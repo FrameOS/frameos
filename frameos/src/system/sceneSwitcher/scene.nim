@@ -767,7 +767,9 @@ proc pressed(self: SceneSwitcherScene, payload: JsonNode) =
   ## BOOT) shows the highlighted scene (opens the frame page on the gear),
   ## back and menu go back. A long press is the frame's where its event map binds it (walk the
   ## scenes, talk); one it leaves free goes back from the key that opens or
-  ## from back, so a board of keys alone (the E1004's REFRESH) has a way out.
+  ## from back, so a board of keys alone (the E1004's REFRESH) has a way out,
+  ## and from an arrow moves a screenful, as a scene direction does (the
+  ## XTEINK X4 Pro's page keys, whose hold no map binds).
   # One way out (no early `return`): each one repeats the clean-up of what
   # was read so far.
   let action = payload{"action"}.getStr()
@@ -790,8 +792,12 @@ proc pressed(self: SceneSwitcherScene, payload: JsonNode) =
     if acted:
       self.touch()
   elif action == "longPress":
-    case payload{"role"}.getStr()
+    let role = payload{"role"}.getStr()
+    case role
     of "primary", "refresh", "menu", "back": self.leave()
+    of "next", "down", "prev", "up":
+      self.screenful(if role in ["next", "down"]: 1 else: -1)
+      self.touch()
     else: discard
 
 proc row(self: SceneSwitcherScene, down: bool): int =

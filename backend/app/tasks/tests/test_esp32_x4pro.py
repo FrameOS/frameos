@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from app.tasks.embedded_firmware import EMBEDDED_FRONTLIGHT_PRESETS
+
 # Runs embedded/esp32/main/tests/test_fos_x4pro_detect.c, and reads the panel
 # table and the presets for the XTEINK X4 Pro's glass.
 #
@@ -91,6 +93,28 @@ def test_the_frontlight_and_the_sd_power_are_the_x4_pros():
     for key in ("frontlight", "frontlightWarmth"):
         assert f'"{key}"' in scene
         assert f'\\"{key}\\"' in frame_settings and f'"{key}"' in frame_settings
+
+
+def test_the_presets_with_a_light_are_the_boards_with_one():
+    """The firmware's boards with a light, the backend's presets, and the
+    copies that offer "Light on/off": the SPA's and the two phone apps'."""
+    board = (ESP32_DIR / "main" / "fos_board.c").read_text()
+    lit = set()
+    for extras in re.finditer(r"fos_board_extras_t (k_\w+) = \{(.*?)\n\};", board, re.S):
+        if re.search(r"\.light = \{\d", extras.group(2)):
+            test = re.search(rf"if \((.*)\) return &{extras.group(1)};", board)
+            assert test and test.group(1) == "is_x4_pro(hardware_preset)", extras.group(1)
+            lit.add("xteink_x4_pro")
+    assert lit == set(EMBEDDED_FRONTLIGHT_PRESETS)
+    kit = "src/main/kotlin/net/frameos/kit/contracts/Frontlight.kt"
+    for path, start, end in (
+        ("frontend/src/utils/frontlight.ts", "FRONTLIGHT_HARDWARE_PRESETS: readonly string[] = [", "]"),
+        ("ios/FrameOSKit/Sources/FrameOSKit/Contracts/Frontlight.swift", "hardwarePresets: Set<String> = [", "]"),
+        (f"android/kit/{kit}", "hardwarePresets = setOf(", ")"),
+    ):
+        source = (REPO_ROOT / path).read_text()
+        listed = source.split(start, 1)[1].split(end, 1)[0]
+        assert set(re.findall(r"""['"](\w+)['"]""", listed)) == lit, path
 
 
 def _c_function(source: str, signature: str) -> str:

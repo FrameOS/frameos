@@ -61,4 +61,16 @@ class ButtonBindingsTest {
         assertTrue(!Accelerometer.present(frameOf("hardware" to mapOf("hardwarePreset" to preset, "imu" to false))))
         assertTrue(!Accelerometer.present(frameOf("id" to 1)))
     }
+
+    /** Whether a frame has a light of its own: the SPA's presets, read out of its file. */
+    @Test
+    fun `frontlight presets match the SPA`() {
+        val source = RepoFixtures.text("frontend/src/utils/frontlight.ts")
+        val list = source.substringAfter("FRONTLIGHT_HARDWARE_PRESETS: readonly string[] = [").substringBefore("]")
+        val presets = Regex("'([^']+)'").findAll(list).map { it.groupValues[1] }.toSet()
+        assertTrue(presets.isNotEmpty())
+        assertEquals(presets, Frontlight.hardwarePresets)
+        assertTrue(Frontlight.present(frameOf("embedded" to mapOf("hardwarePreset" to presets.first()))))
+        assertTrue(!Frontlight.present(frameOf("id" to 1)))
+    }
 }

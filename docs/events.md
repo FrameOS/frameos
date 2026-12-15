@@ -444,6 +444,11 @@ again, and the host fades every picture toward white with the unlocking
 keys marked
 (docs/buttons.md "The screen lock").
 
+**The light.** `toggleLight` is a device command only an event map (or the
+console) says: an e-paper's front light goes off, and on again at the level it
+had (docs/buttons.md "The light"). Nothing is drawn and no scene hears of it;
+a host with no light logs it as unsupported.
+
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A

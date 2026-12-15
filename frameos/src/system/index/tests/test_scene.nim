@@ -371,6 +371,13 @@ suite "system/index scene":
       "LEFT (GPIO 5) long press: previous scene · RIGHT (GPIO 4) long press: next scene · " &
       "REFRESH (GPIO 3) long press: voice chat"
 
+    # The XTEINK X4 Pro's light, on a key of its own.
+    config.eventMap = %*[
+      {"event": "button", "match": {"label": "LEFT", "action": "press"}, "emit": "toggleLight", "as": {}},
+    ]
+    check index_scene.buttonsLine(config) ==
+      "LEFT (GPIO 5) press: light on/off · RIGHT (GPIO 4) · REFRESH (GPIO 3)"
+
     let scenes = @[("weather", "Weather")]
     config.eventMap = %*[
       # A rewrite hands the press on to the scene: not a frame action, and

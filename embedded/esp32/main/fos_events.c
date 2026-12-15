@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 
 #include "fos_client.h"
+#include "fos_frontlight.h"
 #include "fos_http.h"
 #include "fos_input.h"
 #include "fos_json_guard.h"
@@ -245,6 +246,17 @@ static bool run_runtime_command(fos_event_origin_t origin, const char *command,
          * press): a session needs a held key to end on, so there is none. */
         log_event_line("event:unsupported", origin, command, "voice chat starts from a bound key held");
         return false;
+    }
+    if (strcmp(command, FOS_EVENT_TOGGLE_LIGHT) == 0) {
+        int level = fos_frontlight_toggle();
+        if (level < 0) {
+            log_event_line("event:unsupported", origin, command, "no light on this board");
+            return false;
+        }
+        char line[48];
+        snprintf(line, sizeof(line), "{\"event\":\"frontlight\",\"level\":%d}", level);
+        frameos_nim_log_hook(line);
+        return true;
     }
     /* `metrics` (hosts.esp32: false): this firmware samples on its own clock
      * and ships the result with the logs; there is nothing to trigger. Also

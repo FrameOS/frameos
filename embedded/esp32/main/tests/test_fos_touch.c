@@ -321,9 +321,38 @@ static void test_irq_held(void)
     CHECK(fos_touch_irq_held(0x35) == -1, "switch1 0x35 gives %d, want -1", fos_touch_irq_held(0x35));
 }
 
+static void test_key(void)
+{
+    /* A press of the key: down, held by reports that say nothing new, up. */
+    fos_touch_key_t key = {0};
+    CHECK(!fos_touch_key_slid(&key, 100), "a boot's first finger is a finger\n");
+    fos_touch_key_step(&key, true, false, 1000);
+    CHECK(key.down && fos_touch_key_slid(&key, 1000), "the key is down, and a finger now came off it\n");
+    fos_touch_key_step(&key, true, false, 1500);
+    CHECK(key.down, "held: still down\n");
+    /* Slid off it onto the glass, in the same report or the next ones. */
+    fos_touch_key_step(&key, false, false, 1600);
+    CHECK(!key.down && fos_touch_key_slid(&key, 1600) && fos_touch_key_slid(&key, 1600 + FOS_TOUCH_KEY_SLIDE_MS - 1),
+          "up, and the finger that slid off it is no touch\n");
+    CHECK(!fos_touch_key_slid(&key, 1600 + FOS_TOUCH_KEY_SLIDE_MS), "a while later a finger is a finger\n");
+
+    /* Slid from the glass onto it: no press, however long it stays, and no
+     * finger after it came off a key. */
+    fos_touch_key_step(&key, true, true, 5000);
+    CHECK(!key.down && key.raw && !fos_touch_key_slid(&key, 5000), "slid onto it: no press\n");
+    fos_touch_key_step(&key, true, false, 5100);
+    CHECK(!key.down, "nor when it stays\n");
+    fos_touch_key_step(&key, false, false, 5200);
+    CHECK(!key.down && !fos_touch_key_slid(&key, 5200), "nor when it goes\n");
+    /* The next one is a press again. */
+    fos_touch_key_step(&key, true, false, 6000);
+    CHECK(key.down, "the next one is a press\n");
+}
+
 int main(void)
 {
     test_irq_held();
+    test_key();
     test_edge_swipe();
     test_decode_cst92();
     test_passed();

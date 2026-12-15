@@ -250,7 +250,9 @@ What the sections hold:
   strings at the level; toward an end the other string dims to off. The
   frame's own, like Tap and click sounds, and no plane adopts it: NVS
   `frontlight` (default 0, off) and `fl_warmth` (default 50), the console's
-  `set frontlight` and `set frontlight_warmth`. Dark while the screen is
+  `set frontlight` and `set frontlight_warmth`. Two keys of the frame turn it
+  off and on again at the level it had (`fl_last`; docs/buttons.md "The
+  light"). Dark while the screen is
   turned off and in deep sleep.
 - **Stay awake after a press or tap** (an ESP32 that deep-sleeps: `deep_sleep`
   or `deep_sleep_on_battery`): how long a press or a tap keeps it up before it

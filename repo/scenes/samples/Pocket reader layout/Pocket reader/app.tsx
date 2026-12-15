@@ -105,6 +105,7 @@ function said(rule) {
     case 'sceneSwitcher': return 'Scenes'
     case 'sceneSettings': return 'Settings'
     case 'toggleScreen': return 'Screen'
+    case 'toggleLight': return 'Light'
     case 'render': return 'Refresh'
     case 'back': return 'Back'
     case 'forward': return 'Forward'
@@ -263,11 +264,12 @@ function helpLines(map, set, rotate) {
   const held = keyRule(map, board, board.action, 'longPress', rotate)
   if (held) action.push(`hold: ${actionSaid(held, set)}`)
   lines.push({ key: board.actionName, text: action.join(' · ') })
-  // The arrows: here they move through the list, and held, where the map
-  // makes the hold a scene back or on, they move it a page (the list takes a
-  // scene direction as a screenful, scene.nim); in a scene that hold changes
-  // the scene. Which way is the arrow's, so it is not said, and each phrase
-  // fits the column beside the list.
+  // The arrows: here they move through the list, and held they move it a
+  // page, whether the map makes the hold a scene back or on (the list takes a
+  // scene direction as a screenful, scene.nim; in a scene that hold changes
+  // the scene) or leaves it to the scene (the X4 Pro's page keys). Which way
+  // is the arrow's, so it is not said, and each phrase fits the column beside
+  // the list.
   const arrows = ['press: move']
   const [first, second] = Object.keys(board.points)
   const firstHeld = keyRule(map, board, first, 'longPress', rotate)
@@ -275,6 +277,8 @@ function helpLines(map, set, rotate) {
   const walks = (rule) => rule && rule.emit === 'setCurrentScene'
   if (walks(firstHeld) && walks(secondHeld)) {
     arrows.push('hold: page', 'in a scene, hold: change scene')
+  } else if (!firstHeld && !secondHeld) {
+    arrows.push('hold: page')
   } else {
     for (const [label, rule] of [[first, firstHeld], [second, secondHeld]]) {
       if (rule) arrows.push(`hold ${label.toLowerCase()}: ${walks(rule) ? 'page' : said(rule).toLowerCase()}`)
@@ -295,7 +299,8 @@ function helpLines(map, set, rotate) {
   const bothHeld = bothRule(map, 'longPress')
   if (bothHeld) both.push(`hold: ${actionSaid(bothHeld, set)}`)
   // The screen lock (docs/buttons.md): the pair the map makes it, held; the
-  // same again unlocks. One phrase, as the column has room for.
+  // same again unlocks. One phrase, as the column has room for. Pressed, that
+  // pair is the light of a board that has one, and then a line of its own.
   const lock = map.find((rule) => rule.event === 'button' && rule.emit === 'screenLock' && rule.match &&
     rule.match.action === 'longPress' && String(rule.match.label || '').includes('+'))
   if (lock) {
@@ -303,7 +308,10 @@ function helpLines(map, set, rotate) {
     const order = [board.action, first, second]
     const pair = String(lock.match.label).split('+').sort((a, b) => order.indexOf(a) - order.indexOf(b))
       .map((label) => keyName(board, label))
-    both.push(`${pair.join('+')}: lock`)
+    const light = map.find((rule) => rule.event === 'button' && rule.emit === 'toggleLight' && rule.match &&
+      rule.match.action === 'press' && rule.match.label === lock.match.label)
+    if (light) lines.push({ key: pair.join('+'), text: 'press: light · hold: lock' })
+    else both.push(`${pair.join('+')}: lock`)
   }
   if (both.length) lines.push({ key: 'Two keys', text: both.join(' · ') })
   const swipes = []

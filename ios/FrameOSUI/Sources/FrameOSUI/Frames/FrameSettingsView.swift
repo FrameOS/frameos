@@ -437,7 +437,8 @@ struct ButtonMapView: View {
                 scenes: scenes,
                 voice: app.frame(frameId).map { Microphone.present($0, plane: app.current?.kind ?? .cloud) } ?? false,
                 triple: app.frame(frameId).map { ButtonBindings.supportsTriplePress($0, cloud: app.current?.kind != .backend) } ?? false,
-                motion: app.frame(frameId).map { Accelerometer.present($0) } ?? false
+                motion: app.frame(frameId).map { Accelerometer.present($0) } ?? false,
+                light: app.frame(frameId).map { Frontlight.present($0) } ?? false
             ) { binding in
                 bindings.append(binding)
                 changed = true
@@ -454,6 +455,8 @@ struct AddBindingSheet: View {
     let triple: Bool
     /// The frame has an accelerometer (Accelerometer.present): its motions are rows too.
     let motion: Bool
+    /// The frame has a light of its own (Frontlight.present): a press may turn it off and on.
+    let light: Bool
     let add: (ButtonBinding) -> Void
     /// What the row binds: 0 a button, 1 a swipe, 2 a motion of the frame.
     @State private var input = 0
@@ -509,7 +512,7 @@ struct AddBindingSheet: View {
                 }
                 Section("Do") {
                     Picker("Action", selection: $kind) {
-                        ForEach(ButtonBindings.actionKinds + ["showScene"] + (voice ? ["voiceChat"] : []), id: \.self) {
+                        ForEach(ButtonBindings.actionKinds + (light ? ["toggleLight"] : []) + ["showScene"] + (voice ? ["voiceChat"] : []), id: \.self) {
                             Text(ButtonBindings.actionTitles[$0] ?? $0).tag($0)
                         }
                     }

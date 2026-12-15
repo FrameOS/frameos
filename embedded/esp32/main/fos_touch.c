@@ -112,6 +112,22 @@ int fos_touch_move_slot(const fos_touch_event_t *queue, size_t capacity, size_t 
     return -1;
 }
 
+void fos_touch_key_step(fos_touch_key_t *key, bool raw, bool finger_down, int64_t now_ms)
+{
+    if (raw && !key->raw) key->down = !finger_down;
+    if (!raw && key->down) {
+        key->down = false;
+        key->released = true;
+        key->up_ms = now_ms;
+    }
+    key->raw = raw;
+}
+
+bool fos_touch_key_slid(const fos_touch_key_t *key, int64_t now_ms)
+{
+    return key->down || (key->released && now_ms - key->up_ms < FOS_TOUCH_KEY_SLIDE_MS);
+}
+
 void fos_touch_passed_add(fos_touch_passed_t *passed, uint16_t x, uint16_t y)
 {
     if (passed->count >= FOS_TOUCH_PASSED_MAX) {
@@ -317,6 +333,8 @@ static bool s_swap = false;
 /* The GT911's key bit (FOS_TOUCH_STATUS_KEY) as its last ready report had
  * it: written by the touch task, read by the button task's poll. */
 static volatile bool s_key_down = false;
+static fos_touch_key_t s_key; /* the same, and what slid off it: the touch task's */
+static uint8_t s_slid_mask = 0; /* fingers that came off the key, no touch until they lift */
 /* The level the GT911 holds INT at while a report waits, -1 when it pulses
  * (fos_touch_irq_held). */
 static int s_irq_held = -1;
@@ -770,7 +788,11 @@ static int read_points(fos_touch_point_t *points)
         return -1;
     }
     int count = fos_touch_decode(report, sizeof(report), points, FOS_TOUCH_POINTS_MAX);
-    if (report[0] & FOS_TOUCH_STATUS_READY) s_key_down = (report[0] & FOS_TOUCH_STATUS_KEY) != 0;
+    if (report[0] & FOS_TOUCH_STATUS_READY) {
+        fos_touch_key_step(&s_key, (report[0] & FOS_TOUCH_STATUS_KEY) != 0, (s_down_mask | s_settling_mask) != 0,
+                           esp_timer_get_time() / 1000);
+        s_key_down = s_key.down;
+    }
     /* Every ready report is cleared, one that does not decode too: left set,
      * the controller sends no other. And where the line is held for a report,
      * whatever else the status has: it holds the line too. */
@@ -1007,7 +1029,7 @@ static void touch_task(void *arg)
     fos_touch_point_t points[FOS_TOUCH_POINTS_MAX];
     while (true) {
         /* A key beside the glass that is down is watched as a finger is. */
-        bool waiting = s_key_down ||
+        bool waiting = s_key.raw ||
                        (s_irq_held >= 0 && gpio_get_level((gpio_num_t)fos_config()->touch_pins.irq) == s_irq_held);
         uint32_t wait_ms = (s_down_mask | s_settling_mask) || waiting ? TOUCH_POLL_HELD_MS
                            : s_polled                      ? TOUCH_POLL_NO_IRQ_MS
@@ -1053,6 +1075,10 @@ static void touch_task(void *arg)
             uint8_t bit = (uint8_t)(1u << p->id);
             seen |= bit;
             bool was_down = (s_down_mask & bit) != 0;
+            if (!was_down && !(s_settling_mask & bit) && ((s_slid_mask & bit) || fos_touch_key_slid(&s_key, now_ms))) {
+                s_slid_mask |= bit;
+                continue;
+            }
             bool moved = wx != s_last_x[p->id] || wy != s_last_y[p->id];
             s_last_x[p->id] = wx;
             s_last_y[p->id] = wy;
@@ -1117,6 +1143,7 @@ static void touch_task(void *arg)
             }
         }
         s_notice_mask &= seen;
+        s_slid_mask &= seen;
         s_down_mask &= seen; /* a finger still settling is not down yet */
         if (lifted) fos_client_wake_for_events();
     }

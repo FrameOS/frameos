@@ -13,6 +13,11 @@ uint16_t fos_frontlight_duty(int level, int warmth, int warm)
     return (uint16_t)(duty ? duty : 1);
 }
 
+uint8_t fos_frontlight_toggled(uint8_t level, uint8_t last)
+{
+    return level ? 0 : last ? last : 50;
+}
+
 #ifdef ESP_PLATFORM
 #include "driver/gpio.h"
 #include "driver/ledc.h"
@@ -78,12 +83,23 @@ static bool set_up(void)
 void fos_frontlight_apply(void)
 {
     if (!set_up()) return;
-    const fos_config_t *config = fos_config();
+    fos_config_t *config = fos_config();
+    if (config->frontlight) config->frontlight_last = config->frontlight;
     for (int i = 0; i < 2; i++) {
         ledc_set_duty(FL_MODE, FL_CHANNEL(i), s_dark ? 0 : fos_frontlight_duty(config->frontlight,
                                                                               config->frontlight_warmth, i));
         ledc_update_duty(FL_MODE, FL_CHANNEL(i));
     }
+}
+
+int fos_frontlight_toggle(void)
+{
+    if (!fos_frontlight_present()) return -1;
+    fos_config_t *config = fos_config();
+    config->frontlight = fos_frontlight_toggled(config->frontlight, config->frontlight_last);
+    fos_frontlight_apply();
+    fos_config_save();
+    return config->frontlight;
 }
 
 void fos_frontlight_power(bool on)

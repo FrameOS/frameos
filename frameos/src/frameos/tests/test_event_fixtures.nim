@@ -50,9 +50,10 @@ block refused_lists_are_derived:
   # session needs a key held to end on, so no edge can say it — not even the
   # admin API or the system.
   # `uiTimer` is the runtime's own (a JSX UI's timer, made by the tick): the
-  # system's alone.
-  doAssert refusedEvents(eoSchedule) == @["init", "open", "close", "uiTimer", "uploadScenes", "voiceChat"]
-  doAssert refusedEvents(eoHttpAdmin) == @["uiTimer", "voiceChat"]
+  # system's alone. `toggleLight` is a key's at the frame (docs/buttons.md
+  # "The light") or the console's.
+  doAssert refusedEvents(eoSchedule) == @["init", "open", "close", "uiTimer", "uploadScenes", "voiceChat", "toggleLight"]
+  doAssert refusedEvents(eoHttpAdmin) == @["uiTimer", "voiceChat", "toggleLight"]
   doAssert refusedEvents(eoSystem) == @["voiceChat"]
   # A scene is refused the device commands, and the lifecycle events — those
   # are the host's to say, at the moment they are true — and the runtime's

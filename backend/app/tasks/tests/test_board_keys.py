@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.tasks.embedded_firmware import (
     EMBEDDED_BOARD_KEYS,
+    EMBEDDED_FRONTLIGHT_PRESETS,
     EMBEDDED_HARDWARE_PRESETS,
     embedded_preset_has_microphone,
 )
@@ -38,7 +39,12 @@ def test_every_preset_lists_its_keys_and_takes_its_map_from_them():
     assert set(EMBEDDED_BOARD_KEYS) == set(EMBEDDED_HARDWARE_PRESETS)
     for key, preset in EMBEDDED_HARDWARE_PRESETS.items():
         keys = EMBEDDED_BOARD_KEYS[key]
-        expected = default_event_map(keys, touch=bool(preset.get("touchPins")), mic=embedded_preset_has_microphone(preset))
+        expected = default_event_map(
+            keys,
+            touch=bool(preset.get("touchPins")),
+            mic=embedded_preset_has_microphone(preset),
+            light=key in EMBEDDED_FRONTLIGHT_PRESETS,
+        )
         assert (preset.get("eventMap") or []) == expected, key
         labels = {k["label"] for k in keys}
         for button in preset.get("gpioButtons") or []:
@@ -73,7 +79,8 @@ def test_a_board_with_its_own_back_and_home_keys():
     assert _emits(crowpanel, {"label": "HOME", "action": "longPress"}) == "sceneSettings"
     assert _emits(crowpanel, {"label": "EXIT", "action": "press"}) == "back"
     assert _emits(crowpanel, {"label": "EXIT", "action": "longPress"}) == "sceneSwitcher"
-    assert _emits(crowpanel, {"label": "OK", "action": "longPress"}) == "sceneSwitcher"
+    # With a Home key there the Action key held is the scene's, not a second one.
+    assert _emits(crowpanel, {"label": "OK", "action": "longPress"}) is None
     # A Back key of its own: no Back by role, so two keys held together stay two keys.
     assert _emits(crowpanel, {"role": "back", "action": "press"}) is None
 
@@ -109,4 +116,18 @@ def test_the_inky_frame():
     inky = _map("pimoroni_inky_frame_7_3")
     assert _emits(inky, {"label": "D", "action": "press"}) == "back"
     assert _emits(inky, {"label": "E", "action": "press"}) == "sceneSwitcher"
-    assert _emits(inky, {"label": "A", "action": "longPress"}) == "sceneSwitcher"
+    assert _emits(inky, {"label": "A", "action": "longPress"}) is None
+
+
+def test_the_page_keys_of_the_x4_pro():
+    x4 = _map("xteink_x4_pro")
+    # Pressed together the light, held together the screen lock; held alone
+    # they are the scene's, as POWER is beside a Home key.
+    assert _emits(x4, {"label": "LEFT+RIGHT", "action": "press"}) == "toggleLight"
+    assert _emits(x4, {"label": "LEFT+RIGHT", "action": "longPress"}) == "screenLock"
+    assert _emits(x4, {"label": "HOME", "action": "press"}) == "sceneSwitcher"
+    assert {rule["match"].get("label") for rule in x4 if rule["event"] == "button"} == {"HOME", "LEFT+RIGHT"}
+    # The reTerminal Sticky has the lock and no light, and its arrows held walk the scenes.
+    sticky = _map("seeed_reterminal_sticky")
+    assert not any(rule["emit"] == "toggleLight" for rule in sticky)
+    assert _emits(sticky, {"role": "next", "action": "longPress"}) == "setCurrentScene"

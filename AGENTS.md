@@ -354,8 +354,13 @@
   role), but never from the page keys of a reader held in the hand: the
   Sticky's UP and DOWN and the X4 Pro's LEFT and RIGHT held together are
   their screen lock, and a swipe is their Back (Prev and Next squeezed to go
-  back is nothing anyone guesses). A key that points somewhere is configured as its direction
-  (`left`/`right`/`up`/`down`) and delivered as `next`/`prev` through the
+  back is nothing anyone guesses). A board with a Home key gets no second one
+  (its Action key held is the scene's), and the X4 Pro's page keys held alone
+  are the scene's too (`page`), never another scene; pressed together they
+  turn its light off and on (`toggleLight`, docs/buttons.md "The light": a
+  device command the firmware carries out, not `toggleScreen`, after which the
+  next key only wakes the screen). A key that points somewhere is configured
+  as its direction (`left`/`right`/`up`/`down`) and delivered as `next`/`prev` through the
   frame's rotation (`facing`). A `next`/`prev` press no scene hears is its
   `forward`/`back` (`event_loop.nim`).
 - **One function makes every preset's map**: `default_event_map` in

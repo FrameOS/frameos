@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import net.frameos.kit.contracts.Accelerometer
 import net.frameos.kit.contracts.ButtonBinding
 import net.frameos.kit.contracts.ButtonBindings
+import net.frameos.kit.contracts.Frontlight
 import net.frameos.kit.contracts.SceneForm
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.PlaneKind
@@ -127,6 +128,7 @@ fun ButtonMapScreen(app: AppModel, model: FrameModel, plane: PlaneKind, back: ()
             voice = Microphone.present(frame, plane),
             triple = ButtonBindings.supportsTriplePress(frame, cloud = plane != PlaneKind.BACKEND),
             motion = Accelerometer.present(frame),
+            light = Frontlight.present(frame),
             dismiss = { adding = false },
         ) { binding ->
             map = map.copy(bindings = map.bindings + binding)
@@ -143,6 +145,7 @@ private fun AddBindingSheet(
     voice: Boolean,
     triple: Boolean,
     motion: Boolean,
+    light: Boolean,
     dismiss: () -> Unit,
     add: (ButtonBinding) -> Unit,
 ) {
@@ -213,7 +216,7 @@ private fun AddBindingSheet(
             }
 
             Section("Do") {
-                val kinds = ButtonBindings.actionKinds + "showScene" + if (voice) listOf("voiceChat") else emptyList()
+                val kinds = ButtonBindings.actionKinds + listOfNotNull("toggleLight".takeIf { light }, "showScene", "voiceChat".takeIf { voice })
                 ChoiceRow("Action", kinds.map { Choice(it, ButtonBindings.actionTitles[it] ?: it) }, kind) { kind = it }
                 if (kind == "showScene") {
                     ChoiceRow("Scene", listOf(Choice("", "Choose")) + scenes.map { Choice(it.id, it.name) }, sceneId) {

@@ -151,6 +151,24 @@ void fos_touch_passed_add(fos_touch_passed_t *passed, uint16_t x, uint16_t y);
  * and would fill the queue during a slow render. Pure. */
 int fos_touch_move_slot(const fos_touch_event_t *queue, size_t capacity, size_t head, size_t count, uint8_t id);
 
+/* The controller's own key (FOS_TOUCH_STATUS_KEY, the X4 Pro's Home pad
+ * under the glass) and a finger that slides between it and the glass: one
+ * finger is one thing. A swipe up that starts on the pad was the pad's press
+ * and an edge swipe, the scene list opened by one and closed by the other
+ * (X4 Pro, 2026-12-15); a swipe down that ends on it would press it. So the
+ * key is pressed only with no finger on the glass, and a finger first seen
+ * while it is down or within FOS_TOUCH_KEY_SLIDE_MS of its release came off
+ * it, and is no touch until it lifts. Pure. */
+#define FOS_TOUCH_KEY_SLIDE_MS 300
+typedef struct {
+    bool raw;      /* the key bit of the last report */
+    bool down;     /* pressed, as the buttons see it */
+    bool released; /* and once let go, at `up_ms` */
+    int64_t up_ms;
+} fos_touch_key_t;
+void fos_touch_key_step(fos_touch_key_t *key, bool raw, bool finger_down, int64_t now_ms);
+bool fos_touch_key_slid(const fos_touch_key_t *key, int64_t now_ms);
+
 /* What a finger on the glass sounds like: its down and its up click when
  * something took the press, a different down for a finger added to one already
  * there. `held` and `beeped` are finger masks kept between calls. */
@@ -211,8 +229,8 @@ bool fos_touch_process_events(void);
 bool fos_touch_pending(void);
 /* A finger is on the glass now (the touch task's last report). */
 bool fos_touch_finger_down(void);
-/* The controller's own key is down (FOS_TOUCH_STATUS_KEY, as its last
- * ready report said: a key held still sends no new one). */
+/* The controller's own key is pressed (fos_touch_key_t, as its last ready
+ * report said: a key held still sends no new one). */
 bool fos_touch_key_down(void);
 /* The touch panel is configured and answered at boot. */
 bool fos_touch_present(void);

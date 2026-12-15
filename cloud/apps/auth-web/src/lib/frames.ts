@@ -431,6 +431,10 @@ export function frameSettingsRefusal(
   if (eventMap && eventMapEmits(eventMap, "screenLock") && !frameSupportsSettingsFrom(screenLockMinVersion, frame.frameosVersion)) {
     return { error: "settings_need_newer_firmware", minFrameosVersion: screenLockMinVersion };
   }
+  // And so is the light on and off.
+  if (eventMap && eventMapEmits(eventMap, "toggleLight") && !frameSupportsSettingsFrom(toggleLightMinVersion, frame.frameosVersion)) {
+    return { error: "settings_need_newer_firmware", minFrameosVersion: toggleLightMinVersion };
+  }
   return null;
 }
 
@@ -438,6 +442,11 @@ export function frameSettingsRefusal(
 // rule of `event_map` (the reTerminal Sticky's UP and DOWN held). The events
 // contract's `screenLock.since`.
 export const screenLockMinVersion = "2026.11.17";
+
+// 2026.12.5: `toggleLight` (docs/buttons.md "The light"), emitted by a rule of
+// `event_map` (the XTEINK X4 Pro's LEFT and RIGHT pressed together). The
+// events contract's `toggleLight.since`.
+export const toggleLightMinVersion = "2026.12.5";
 
 /** Whether a rule of `rules` emits `emit`. */
 export function eventMapEmits(rules: readonly unknown[], emit: string): boolean {

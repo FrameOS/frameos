@@ -65,6 +65,7 @@ export type ContractEventName =
   | 'uploadScenes'
   | 'voiceChat'
   | 'screenLock'
+  | 'toggleLight'
 
 export interface ContractEventSpec {
   class: EventClass
@@ -1152,6 +1153,24 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "wasm": true
     },
     "since": "2026.11.17"
+  },
+  "toggleLight": {
+    "class": "device-command",
+    "listen": false,
+    "dispatch": false,
+    "origins": [
+      "system",
+      "eventMap"
+    ],
+    "renderAfter": "never",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": false,
+      "esp32": true,
+      "wasm": false
+    },
+    "since": "2026.12.5"
   }
 }
 

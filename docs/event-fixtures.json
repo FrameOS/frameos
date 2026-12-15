@@ -4617,6 +4617,166 @@
     ]
    },
    {
+    "name": "two keys pressed together turn the light off and on, and nothing else",
+    "why": "`toggleLight` (docs/buttons.md \"The light\") is a device command of a frame with a light of its own (the XTEINK X4 Pro): its page keys pressed together say it, and held they are the screen lock. It is handed to the host with no render and no scene hearing the press, and unlike `toggleScreen` the display stays on: the next key is the scene's, not a wake. While the screen is locked the pair pressed does nothing, as any key. Sent from outside (the API) it is refused.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/lightKeys",
+      "name": "lightKeys",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [
+       {
+        "id": "e1",
+        "type": "event",
+        "data": {
+         "keyword": "button"
+        }
+       },
+       {
+        "id": "a1",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "heardButton",
+          "valueJson": true
+         }
+        }
+       }
+      ],
+      "edges": [
+       {
+        "id": "xe1",
+        "source": "e1",
+        "sourceHandle": "next",
+        "target": "a1",
+        "targetHandle": "prev"
+       }
+      ],
+      "fields": []
+     }
+    ],
+    "scene": "fixtures/dispatcher/lightKeys",
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "LEFT+RIGHT",
+       "action": "press"
+      },
+      "emit": "toggleLight",
+      "as": {}
+     },
+     {
+      "event": "button",
+      "match": {
+       "label": "LEFT+RIGHT",
+       "action": "longPress"
+      },
+      "emit": "screenLock",
+      "as": {
+       "keys": [
+        [
+         0.5,
+         1
+        ],
+        [
+         0.5,
+         0
+        ]
+       ]
+      }
+     }
+    ],
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "LEFT+RIGHT",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> toggleLight",
+       "command toggleLight"
+      ],
+      "handled": 2,
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "LEFT",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "run lightKeys button",
+       "render"
+      ],
+      "state": {
+       "heardButton": true
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "LEFT+RIGHT",
+         "action": "longPress"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> screenLock",
+       "render"
+      ],
+      "handled": 2
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "LEFT+RIGHT",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": []
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "toggleLight",
+        "payload": {}
+       }
+      ],
+      "trace": [
+       "refused toggleLight http:write origin"
+      ],
+      "handled": 1
+     }
+    ]
+   },
+   {
     "name": "a frame with one scene has no next scene",
     "why": "`setCurrentScene {direction}` on a list of one resolves to the scene showing, and a switch to the scene showing without `state` changes nothing: no close, no open, no render. The preview is such a frame.",
     "scenes": [

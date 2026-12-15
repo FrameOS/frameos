@@ -18,7 +18,7 @@ data class ButtonBinding(
     /**
      * nextScene, prevScene, back, forward, showScene, sceneSwitcher,
      * sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
-     * screenLock, voiceChat.
+     * toggleLight, screenLock, voiceChat.
      */
     val kind: String,
     /** For `showScene` alone. */
@@ -69,17 +69,21 @@ object ButtonBindings {
         "nextScene" to "Next scene", "prevScene" to "Previous scene", "back" to "Back", "forward" to "Forward",
         "showScene" to "Show scene", "sceneSwitcher" to "Scene switcher", "sceneSettings" to "Scene settings",
         "frameSettings" to "Frame settings", "render" to "Refresh", "turnOn" to "Display on", "turnOff" to "Display off",
-        "toggleScreen" to "Display on/off", "screenLock" to "Screen lock", "voiceChat" to "Voice chat",
+        "toggleScreen" to "Display on/off", "toggleLight" to "Light on/off", "screenLock" to "Screen lock", "voiceChat" to "Voice chat",
     )
 
-    /** The scene-less actions offered (voice chat only where there is a microphone). */
+    /**
+     * The scene-less actions offered (voice chat only where there is a
+     * microphone, the light only where there is one: Frontlight.present).
+     */
     val actionKinds = listOf(
         "nextScene", "prevScene", "back", "forward", "sceneSwitcher", "sceneSettings", "frameSettings", "render",
         "turnOn", "turnOff", "toggleScreen", "screenLock",
     )
 
     private val sceneLessEmits = setOf(
-        "back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn", "turnOff", "toggleScreen", "voiceChat",
+        "back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn", "turnOff", "toggleScreen",
+        "toggleLight", "voiceChat",
     )
 
     /**

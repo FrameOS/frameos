@@ -124,6 +124,7 @@ import {
   frameSettingsRefusal,
   triplePressMinVersion,
   screenLockMinVersion,
+  toggleLightMinVersion,
   gpioButtonRolesMinVersion,
   hardwareFrameSettingKeys,
   hardwareFrameSettingsMinVersion,
@@ -983,6 +984,18 @@ describe("cloud settings push", () => {
     expect(frameSettingsRefusal(linux("2026.11.16"), lock)).toEqual(newer);
     expect(frameSettingsRefusal(esp32(screenLockMinVersion), lock)).toBeNull();
     expect(frameSettingsRefusal(linux(screenLockMinVersion), lock)).toBeNull();
+  });
+
+  it("gates the light on and off on its floor", () => {
+    const esp32 = (frameosVersion: string) => ({ frameosVersion, hardware: { platform: "esp32-s3" } });
+    const light = {
+      event_map: [{ event: "button", match: { label: "LEFT+RIGHT", action: "press" }, emit: "toggleLight", as: {} }],
+    };
+    expect(frameSettingsRefusal(esp32("2026.12.4"), light)).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: toggleLightMinVersion,
+    });
+    expect(frameSettingsRefusal(esp32(toggleLightMinVersion), light)).toBeNull();
   });
 
   it("only includes the extended batch for firmware that knows it", () => {

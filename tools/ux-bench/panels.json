@@ -892,15 +892,6 @@
    {
     "event": "button",
     "match": {
-     "label": "OK",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
      "role": "prev",
      "action": "longPress"
     },
@@ -1021,15 +1012,6 @@
     "event": "button",
     "match": {
      "label": "EXIT",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
-     "label": "OK",
      "action": "longPress"
     },
     "emit": "sceneSwitcher",
@@ -1390,15 +1372,6 @@
    {
     "event": "button",
     "match": {
-     "label": "POWER",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
      "label": "HOME",
      "action": "press"
     },
@@ -1417,24 +1390,11 @@
    {
     "event": "button",
     "match": {
-     "role": "prev",
-     "action": "longPress"
+     "label": "LEFT+RIGHT",
+     "action": "press"
     },
-    "emit": "setCurrentScene",
-    "as": {
-     "direction": "prev"
-    }
-   },
-   {
-    "event": "button",
-    "match": {
-     "role": "next",
-     "action": "longPress"
-    },
-    "emit": "setCurrentScene",
-    "as": {
-     "direction": "next"
-    }
+    "emit": "toggleLight",
+    "as": {}
    },
    {
     "event": "button",
@@ -1553,15 +1513,6 @@
    {
     "event": "button",
     "match": {
-     "label": "POWER",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
      "label": "HOME",
      "action": "press"
     },
@@ -1580,24 +1531,11 @@
    {
     "event": "button",
     "match": {
-     "role": "prev",
-     "action": "longPress"
+     "label": "LEFT+RIGHT",
+     "action": "press"
     },
-    "emit": "setCurrentScene",
-    "as": {
-     "direction": "prev"
-    }
-   },
-   {
-    "event": "button",
-    "match": {
-     "role": "next",
-     "action": "longPress"
-    },
-    "emit": "setCurrentScene",
-    "as": {
-     "direction": "next"
-    }
+    "emit": "toggleLight",
+    "as": {}
    },
    {
     "event": "button",
@@ -2385,15 +2323,6 @@
    }
   ],
   "eventMap": [
-   {
-    "event": "button",
-    "match": {
-     "label": "A",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
    {
     "event": "button",
     "match": {

@@ -10,8 +10,8 @@ map"), the contract in `docs/events-contract.json` (`buttons`).
 
 | Key | Role on the wire | Press | Hold (acts at 1 s, while still held) |
 |---|---|---|---|
-| **Action** | `primary` | the scene's: Enter on a UI, refresh on a scene with nothing to press | the voice chat on a board with a microphone, else **Home** |
-| **Next / Prev** | `next` / `prev` (configured as `left` / `right` / `up` / `down` where a key's place is a direction) | the scene's: the next or previous thing to press on a UI; on a scene with nothing to press, its `forward` / `back` | the next / previous scene |
+| **Action** | `primary` | the scene's: Enter on a UI, refresh on a scene with nothing to press | the voice chat on a board with a microphone, else **Home** (with a Home key on the board, the scene's) |
+| **Next / Prev** | `next` / `prev` (configured as `left` / `right` / `up` / `down` where a key's place is a direction) | the scene's: the next or previous thing to press on a UI; on a scene with nothing to press, its `forward` / `back` | the next / previous scene (a reader's page keys: the scene's) |
 | **Back** | `back` | `back`: a keyboard or list on the screen goes away, then the scene goes back (its page or photo before), the scene list and the settings close | **Home** |
 | **Home** | `menu` | the scene list; pressed again, it closes | the scene's settings |
 | **Screen** | `screen` | the screen off and on (an LCD) | the voice chat where it is the board's only way to talk, else **Home** |
@@ -34,7 +34,9 @@ configured with: they are read as `primary`.
    Back is the swipe in from the left edge, and their page keys held
    together are the screen lock (below). A new board held in the hand goes
    the same way.
-2. **No microphone:** the Action key held is Home.
+2. **No microphone:** the Action key held is Home, on a board with no Home
+   key. With one (the X4 Pro, the CrowPanel e-papers, the Inky Frames) a
+   second way to the same list is no use, and the hold is the scene's.
 3. **A touch screen:** a swipe in from the left edge is `back`, from the right
    `forward`, up from the bottom Home, down from the top the frame's
    settings (the frame page, `sceneSettings {page: "frame"}`; its first row
@@ -55,6 +57,11 @@ configured with: they are read as `primary`.
   delivered the moment the key comes up, so nothing waits 350 ms for a second
   one. A map of someone's own may still bind a `doublePress` or `triplePress`
   of a key: only that key waits.
+- **A reader's page keys turn pages.** On the XTEINK X4 Pro LEFT and RIGHT are
+  what a thumb rests on, and holding one is how a person expects pages to keep
+  turning, not another scene: so the frame's map leaves their hold alone
+  (`page` in `EMBEDDED_BOARD_KEYS`). The scene may listen for it, and in the
+  scene list it moves a screenful. The scenes are a press of HOME away.
 - **Every frame with keys reaches Home.** The one exception is the Waveshare
   13.3E6, whose one key held is its voice key (the voice chat can switch to
   any scene).
@@ -96,13 +103,13 @@ configured with: they are read as `primary`.
 | reTerminal E1003 | REFRESH (voice) | RIGHT / LEFT (see below) | both arrows, or a swipe | held, or a swipe | — |
 | reTerminal E1004 | REFRESH (Home) | LEFT / RIGHT | both arrows together | REFRESH held, both arrows held | — |
 | reTerminal Sticky | AI (voice) | UP / DOWN | a swipe | a swipe (UP and DOWN held: the screen lock) | — |
-| CrowPanel 5.79" / 4.2" e-paper | OK (Home) | PREV / NEXT | EXIT | HOME; EXIT held | — |
+| CrowPanel 5.79" / 4.2" e-paper | OK (the scene's) | PREV / NEXT | EXIT | HOME; EXIT held | — |
 | PhotoPainter | KEY1 (voice) | BOOT is Next | KEY1 and BOOT together | held together | — |
 | ESP32-S3-RLCD-4.2 | BOOT (voice) | KEY is Next | BOOT and KEY together | held together | — |
 | Good Display ESP32-133C02 | SW3 (Home) | SW2 / SW4 | two keys together | held together | — |
 | XIAO ePaper EE02–EE05 | KEY2 (Home) | KEY1 / KEY3 | two keys together | held together | — |
 | TRMNL DIY kits | BOOT (Home) | KEY3 or KEY1 is Next | both together | held together | — |
-| XTEINK X4 Pro | POWER (Home) | LEFT / RIGHT | a swipe | HOME (the touch pad), POWER held, a swipe (LEFT and RIGHT held: the screen lock) | — |
+| XTEINK X4 Pro | POWER (the scene's) | LEFT / RIGHT (held, the scene's) | a swipe | HOME (the touch pad), a swipe (LEFT and RIGHT pressed together: the light; held: the screen lock) | — |
 | TRMNL OG / BWRY, XIAO 7.5", C3 OLED, XTEINK X4 | the one key (Home) | — | — | the key held | — |
 | 13.3E6 | BOOT (voice) | — | — | — | — |
 | SenseCAP Indicator, Sunton 7", CrowPanel Advance 7.0" | — | — | swipe | swipe; the key held | BUTTON / BOOT |
@@ -112,7 +119,7 @@ configured with: they are read as `primary`.
 | CrowPanel 2.01" watch | the crown pushed (voice) | the crown turned | swipe | the power key; BOOT held; swipe | BOOT |
 | CrowPanel 1.46" rotary | the knob pushed (Home) | the knob turned | swipe | BOOT held, the knob held; swipe | BOOT |
 | Guition 4848S040, every HyperPixel | — | — | swipe | swipe | — |
-| Inky Frame (Pico) | A (Home) | B / C | D | E; D held | — |
+| Inky Frame (Pico) | A (the scene's) | B / C | D | E; D held | — |
 | Inky Impression (Pi) | A (Home) | B / C (they point up and down) | D | D held | — |
 
 The E1001-E1003's arrows are printed for someone behind the frame: seen from
@@ -140,9 +147,9 @@ reTerminal Sticky UP and DOWN, its second and third keys, held together for a
 second lock it, with one thumb, and held together again unlock it; on the
 XTEINK X4 Pro, a reader held the same way, LEFT and RIGHT do. No other
 pair does anything there: two keys pressed at once are hard to hit with one
-hand, a pair held short of the lock would mean nothing, and the glass has
-the swipes for Back and Home. That pair is never Back either (rule 1 of
-"When a board lacks a key").
+hand, and the glass has the swipes for Back and Home. That pair is never Back
+either (rule 1 of "When a board lacks a key"); let go before the second is up
+it does nothing on the Sticky, and on the X4 Pro it is the light (below).
 
 - Two keys a board marks `lock` in `EMBEDDED_BOARD_KEYS` (each with where it
   sits on the panel unrotated, `[x, y]` as shares of its width and height)
@@ -168,8 +175,32 @@ the swipes for Back and Home. That pair is never Back either (rule 1 of
   draws everything, so a kept canvas is never faded twice.
 - The lock lives in RAM: a restart unlocks. A board rendered on its plane
   (`render_mode: remote`) does not keep it between pulls.
-- The Sticky's layout says it on its home screen ("Two keys · Up+Down:
-  lock"), read off the frame's map.
+- The Pocket reader layout says it on its home screen ("Two keys · Up+Down:
+  lock", on the X4 Pro "Left+Right · press: light · hold: lock"), read off the
+  frame's map.
+
+## The light
+
+An e-paper with a light of its own (the XTEINK X4 Pro's cool and warm LED
+strings, `fos_frontlight.c`) has a key for it: LEFT and RIGHT pressed together
+and let go turn it off, and on again at the level it had.
+
+- The pair's press emits `toggleLight`, a device command of the contract that
+  an event map may say (Settings > Button actions offers "Light on/off" on any
+  key of such a frame). The firmware carries it out (`fos_frontlight_toggle`):
+  nothing is drawn, no scene hears of it, and it is saved, so it outlives a
+  restart. The level to come back to is the last one that was
+  on (`frontlight_last`, 50 % on a board whose light never was); how bright and
+  how warm is the frame page's Display section (docs/scene-settings.md).
+- It is not `toggleScreen`: that turns the display off, and the next key or
+  touch only wakes it. A frame read by daylight with its light off is on.
+- The light comes on when the first of the two keys comes up, so a hold that
+  becomes the lock never flashes it. While the screen is locked the pair
+  pressed does nothing, as any key.
+- `default_event_map` makes the rule for a board with a lock pair whose preset
+  is in `EMBEDDED_FRONTLIGHT_PRESETS`. A board rendered on its plane
+  (`render_mode: remote`) runs no map, so there the light is the frame page's
+  alone.
 
 ## Where it lives
 
@@ -197,7 +228,8 @@ the swipes for Back and Home. That pair is never Back either (rule 1 of
   `system/sceneSwitcher/scene.nim`.
 - **Frames that exist:** the backend's migration `d1b5e7a9c3f2` gives a frame
   whose stored map is still its preset's old one the new map. A map anyone
-  changed is kept. An ESP32 does the same for itself, for the boards no
+  changed is kept. `a7e3c5d9f1b4` did the same when the boards with a Home
+  key lost the second one and the X4 Pro got its light. An ESP32 does the same for itself, for the boards no
   backend holds (set up in the browser flasher, linked to the cloud): every
   board stored the map it came with in its settings, and a stored map that is
   its preset's old one (the `was` hash in `fos_board_keys_gen.h`, from the
