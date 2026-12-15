@@ -7,7 +7,8 @@ planes' own USB buttons run. Three ways in:
 
 - **A standalone frame.** An ESP32-S3 with no backend and no account: the
   person picks the board (`?board=<preset>` deep links from frameos.net's
-  device pages), a name, the Wi-Fi, the time zone (the browser's) and the
+  device pages), a name, the Wi-Fi, the time zone (the browser's, or one
+  picked from the list the settings pages have) and the
   samples to start with. The frame then installs more from its own Scene
   store scene (a frame with no plane installs by itself,
   `docs/scene-store.md`).

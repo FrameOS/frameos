@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+//
+// flash.frameos.net's form (cloud/docs/flasher.md): what is typed into it. The
+// page lives in cloud-frontend/, which has no test runner, so it is tested from
+// auth-web's vitest across the package boundary.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FlasherApp } from "../../../../../../cloud-frontend/src/flasher/FlasherApp";
+import { flasherLogic } from "../../../../../../cloud-frontend/src/flasher/flasherLogic";
+import { initKea } from "../../../../../../frontend/src/initKea";
+
+const browserZone = vi.hoisted(() => ({ value: "Europe/Brussels" as string | undefined }));
+vi.mock("../../../../../../cloud-frontend/src/lib/browser-time-zone", () => ({
+  browserTimeZone: () => browserZone.value,
+}));
+const usbProvisionWifi = vi.hoisted(() => vi.fn());
+vi.mock("../../../../../../frontend/src/models/embeddedUsbLogsModel", async (original) => ({
+  ...(await original<object>()),
+  usbProvisionWifi,
+}));
+
+function renderFlasher(zone: string | undefined) {
+  browserZone.value = zone;
+  initKea();
+  render(<FlasherApp />);
+}
+
+beforeEach(() => {
+  usbProvisionWifi.mockReset().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { serial: {} }));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("the flasher's Wi-Fi passwords", () => {
+  it("are masked until their own eye is pressed, and masked again after", () => {
+    renderFlasher("Europe/Brussels");
+    const setup = screen.getByLabelText<HTMLInputElement>("Wi-Fi password");
+    const tools = screen.getByLabelText<HTMLInputElement>("Password");
+    fireEvent.change(setup, { target: { value: "correct horse" } });
+    expect([setup.type, tools.type]).toEqual(["password", "password"]);
+
+    fireEvent.click(within(setup.parentElement!).getByRole("button", { name: "Show the password" }));
+    expect([setup.type, tools.type]).toEqual(["text", "password"]);
+    expect(setup.value).toBe("correct horse");
+
+    fireEvent.click(within(setup.parentElement!).getByRole("button", { name: "Hide the password" }));
+    expect(setup.type).toBe("password");
+  });
+
+  // Until 2026-12-15 Set Wi-Fi emptied the field before it read it, and the
+  // board was given the network with no password.
+  it("reach the board from Board tools, and the field empties once they have", async () => {
+    renderFlasher("Europe/Brussels");
+    const password = screen.getByLabelText<HTMLInputElement>("Password");
+    const network = screen.getAllByLabelText<HTMLInputElement>("Wi-Fi network").at(-1)!;
+    fireEvent.change(network, { target: { value: "Home" } });
+    fireEvent.change(password, { target: { value: "correct horse" } });
+    usbProvisionWifi.mockRejectedValueOnce(new Error("the cable came out"));
+
+    const set = screen.getByRole("button", { name: "Set Wi-Fi" });
+    fireEvent.click(set);
+    expect(await screen.findByText(/the cable came out/)).toBeTruthy();
+    expect(usbProvisionWifi.mock.calls[0]?.slice(1, 3)).toEqual(["Home", "correct horse"]);
+    expect(password.value).toBe("correct horse");
+
+    fireEvent.click(set);
+    await waitFor(() => expect(password.value).toBe(""));
+    expect(usbProvisionWifi.mock.calls[1]?.slice(1, 3)).toEqual(["Home", "correct horse"]);
+  });
+});
+
+describe("the flasher's time zone", () => {
+  const zones = () => screen.getByRole<HTMLSelectElement>("combobox", { name: /^Time zone/ });
+
+  it("is picked from a list, the browser's to start with", () => {
+    renderFlasher("Europe/Brussels");
+    expect(zones().value).toBe("Europe/Brussels");
+    expect(flasherLogic.values.choices.timeZone).toBe("Europe/Brussels");
+
+    fireEvent.change(zones(), { target: { value: "America/New_York" } });
+    expect(flasherLogic.values.choices.timeZone).toBe("America/New_York");
+  });
+
+  it("offers a browser's zone the list does not have", () => {
+    renderFlasher("Mars/Olympus_Mons");
+    expect(zones().value).toBe("Mars/Olympus_Mons");
+    expect(zones().options[0]?.value).toBe("Mars/Olympus_Mons");
+  });
+
+  it("is UTC where the browser tells none", () => {
+    renderFlasher(undefined);
+    expect(zones().value).toBe("UTC");
+    expect(flasherLogic.values.choices.timeZone).toBe("UTC");
+  });
+});

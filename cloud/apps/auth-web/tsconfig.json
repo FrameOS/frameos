@@ -248,6 +248,8 @@
     // The flasher's board list reads esp32Hardware.ts, which reaches
     // components/Select.tsx through devices.ts (see device-catalog-mirror),
     // same reason.
-    "src/test/shared-spa/flasher-standalone.test.ts"
+    "src/test/shared-spa/flasher-standalone.test.ts",
+    // Mounts the flasher's page (FlasherApp, flasherLogic), same reason.
+    "src/test/shared-spa/flasher-form.test.tsx"
   ]
 }
