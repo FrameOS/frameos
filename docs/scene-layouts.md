@@ -799,7 +799,9 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   keys, in `BOARDS` at the top of the app (the press key and its name, where
   the arrows point, a Home key), and the board is the one whose labels the
   frame's event map names. Another pocket reader is an entry there and its
-  preset in `settings.devices`, never a copy of the layout. The X4 Pro's help
+  preset in `settings.devices`, never a copy of the layout. `hidden` is how many
+  rows at the top a board's case covers as it is held (2 on the X4 Pro): the bar
+  and the home screen leave them blank. The X4 Pro's help
   says Power, Left/Right and Home where the Sticky's says Action and Up/Down.
   Which way up it draws is the picture's (`context.imageWidth`), never
   `app.frame.width`, the panel's before its turn: an upright board had the

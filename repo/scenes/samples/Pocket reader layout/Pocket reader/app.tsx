@@ -64,12 +64,14 @@ const STICKY_MAP = [
 // the press to the scene, draws the picture again. `points` is where an arrow
 // key points on the panel unturned (the preset's EMBEDDED_BOARD_KEYS), the one
 // that is `prev` as the board is held first; `menu` is a Home key, where there
-// is one. Another board is another entry, and its id in `settings.devices`.
+// is one, and `hidden` how many rows of the glass its case covers at the top,
+// held that way. Another board is another entry, and its id in
+// `settings.devices`.
 const BOARDS = [
   // Seeed prints AI on the Action key, and AI stays its label in the event map.
   { action: 'AI', actionName: 'Action', points: { UP: [-1, 0], DOWN: [1, 0] } },
   // The XTEINK X4 Pro: the page keys on its long sides, the Home pad under the glass.
-  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME' },
+  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 2 },
 ]
 // The board it runs on: the one whose keys the frame's event map names, else
 // the Sticky (a map that names none, the preview).
@@ -95,6 +97,8 @@ function roleOf(board, label, rotate) {
   return (Math.abs(x) >= Math.abs(y) ? x > 0 : y > 0) ? 'next' : 'prev'
 }
 const turnOf = (frame) => ((Number(frame.rotate) || 0) % 360 + 360) % 360
+// The rows at the top nobody sees, left blank over the bar and the home screen.
+const hiddenTop = (frame) => (turnOf(frame) === 270 && boardOf(eventMap(frame)).hidden) || 0
 
 // What the frame's event map makes of a key, in a word. Under an arrow that
 // already says which way, a scene change is just "Scene".
@@ -399,7 +403,7 @@ function Home({ app, u, set, now, wide }) {
   }
   return (
     <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-end px-[${pad}px] pt-[${Math.round(u * 3)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
+      <div className={`flex items-end px-[${pad}px] pt-[${Math.round(u * 3) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
         {heading}
         {status}
       </div>
@@ -423,16 +427,22 @@ function Bar({ app, u, set, now, ruled = true }) {
   // cannot, and then no place to tap either).
   const signal = set.signal && app.frame.wifiRssi !== undefined
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
+  const top = hiddenTop(app.frame)
   return (
     <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-center h-[${Math.round(u * 6.5)}px] px-[${Math.round(u * 3)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
+      <div className={`flex items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.round(u * 3)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
         <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...tap('time', () => frameos.dispatch('sceneSwitcher'))}>
           {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
           {date ? <span className="font-semibold truncate">{date}</span> : null}
         </div>
         {signal || battery ? (
           <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
-            {signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
+            {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
+            {signal ? (
+              <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+                <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+              </div>
+            ) : null}
             {battery ? <Battery percent={app.frame.batteryPercent} u={u} color={INK} /> : null}
           </div>
         ) : null}
