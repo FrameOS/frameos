@@ -275,5 +275,20 @@ suite "the Fonts scene":
     check cancel.len == 1
     scene.tap(cancel[0])
     check scene.state{"getting"}.len == 1 and scene.state{"getting"}[0]{"name"}.getStr() == "Gone Font"
+
+    # A restart halfway goes on from what there is of the file on the card: the
+    # list says which file, never how far, so it is saved once a file.
+    writeFile(assets / "fonts" / "TestSans-Bold.ttf", bold[0 ..< 65536])
+    removeFile(assets / "fonts" / "TestSans-Regular.ttf")
+    ranges = @[]
+    let again = load(config, %*{"catalog": Catalog, "view": "get", "getting": [{"name": "Test Sans", "i": 0, "files": [
+      {"url": "https://fonts.test/s/b/1.ttf", "file": "TestSans-Bold.ttf", "bytes": bold.len},
+      {"url": "https://fonts.test/s/a/1.ttf", "file": "TestSans-Regular.ttf", "bytes": regular.len}]}]})
+    discard again.draw(config)
+    check ranges.len > 0 and ranges[0].startsWith("bytes=65536-")
+    check tapsIn(240, 330, 100).len == 2 # Gone Font's and Galindo's, none for what is coming
+    again.finish(config)
+    check readFile(assets / "fonts" / "TestSans-Bold.ttf") == bold
+    check readFile(assets / "fonts" / "TestSans-Regular.ttf") == regular
     check problems.len == 0
     if problems.len > 0: echo problems

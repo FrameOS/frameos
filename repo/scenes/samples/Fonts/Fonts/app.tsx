@@ -19,7 +19,9 @@
 // its memory) and a request or two a render, the renders following each other
 // until it is done, so a tap is answered between two of them: families wait
 // their turn, and Get is "Downloading" the moment it is pressed. The downloads
-// are the private `getting` field, so one a restart cut short goes on.
+// are the private `getting` field, and how far a file is the file itself, so one
+// a restart cut short goes on, and nothing is saved but when a file is done (a
+// write to a frame's flash holds everything else up, a press included).
 //
 // The font picked is the public `font` field (pick it here, or in the scene's
 // settings); the rest of where you are is private.
@@ -122,8 +124,8 @@ function familyOf(entry) {
 }
 
 // The downloads, in the order they were asked for: a family each, {name,
-// files, i (the file it is at), at (its bytes so far), tries, error}. The
-// first with no error is the one under way, the rest of those wait.
+// files, i (the file it is at), error}. The first with no error is the one
+// under way, the rest of those wait.
 function readJobs(app) {
   let jobs = app.state.getting
   if (typeof jobs === 'string') {
@@ -146,37 +148,57 @@ const showing = (app, jobs) =>
   JSON.stringify([app.state.view, app.state.font, app.state.page, app.state.kind, app.state.shelf, app.state.family,
     frameos.recall('find') || '', confirming, jobs.map((job) => [job.name, !!job.error])])
 
+// The file a download is at: how much of it is here, read off the card the
+// first time (a restart cut it short), and how often its next piece failed.
+let piece = { file: '', at: 0, tries: 0 }
+const pathOf = (f) => `fonts/${f.file}`
+function pieceOf(job) {
+  const f = job.files[job.i]
+  if (piece.file !== f.file) {
+    const here = frameos.assetSize(pathOf(f))
+    piece = { file: f.file, at: here > 0 && here <= f.bytes ? here : 0, tries: 0 }
+  }
+  return piece
+}
+
 // Downloads for up to budget ms, one range at the least: each file a range at
-// a time, written as it comes. The job as it is now: done when i is past its
-// files, `error` when it gave up (tried three times, at three renders).
+// a time, written as it comes. The job as it is now, the same one while it is
+// at the same file: done when i is past its files, `error` when it gave up
+// (tried three times, at three renders).
 function work(job, chunk, budget) {
   const began = Date.now()
   while (job.i < job.files.length && !job.error && Date.now() - began < budget) {
     const f = job.files[job.i]
-    const path = `fonts/${f.file}`
-    // A download a restart cut short goes on from what is on the card.
-    if (job.at > 0 && frameos.assetSize(path) !== job.at) job = { ...job, at: 0 }
-    const res = frameos.httpRequest(f.url, {
-      headers: { Range: `bytes=${job.at}-${Math.min(job.at + chunk, f.bytes) - 1}` },
-      base64: true,
-      timeoutMs: 30000,
-    })
-    const whole = res && res.status === 200 // a server that sends the whole file
-    if (!res || (res.status !== 206 && !whole)) {
-      const why = res && res.status ? `the server answered ${res.status}` : (res && res.error) || 'no answer'
-      if ((job.tries || 0) < 2) return { ...job, tries: (job.tries || 0) + 1 }
-      if (job.at > 0) frameos.deleteAsset(path)
-      return { ...job, error: `Could not get ${f.file}: ${why}` }
+    const path = pathOf(f)
+    const now = pieceOf(job)
+    if (now.at > 0 && frameos.assetSize(path) !== now.at) now.at = 0
+    if (now.at < f.bytes) {
+      const res = frameos.httpRequest(f.url, {
+        headers: { Range: `bytes=${now.at}-${Math.min(now.at + chunk, f.bytes) - 1}` },
+        base64: true,
+        timeoutMs: 30000,
+      })
+      const whole = res && res.status === 200 // a server that sends the whole file
+      if (!res || (res.status !== 206 && !whole)) {
+        const why = res && res.status ? `the server answered ${res.status}` : (res && res.error) || 'no answer'
+        if (++now.tries < 3) return job
+        if (now.at > 0) frameos.deleteAsset(path)
+        piece = { file: '', at: 0, tries: 0 }
+        return { ...job, error: `Could not get ${f.file}: ${why}` }
+      }
+      const b64 = res.bodyBase64 || ''
+      const got = Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
+      const wrote = got > 0 && (whole || now.at === 0 ? frameos.writeAsset(path, b64) : frameos.appendAsset(path, b64))
+      const at = (whole ? 0 : now.at) + got
+      if (!wrote || at > f.bytes || (at === f.bytes && frameos.assetSize(path) !== f.bytes)) {
+        frameos.deleteAsset(path)
+        piece = { file: '', at: 0, tries: 0 }
+        return { ...job, error: wrote ? `${f.file} did not come whole` : `The frame could not write ${f.file}: is there room on its card?` }
+      }
+      now.at = at
+      now.tries = 0
     }
-    const b64 = res.bodyBase64 || ''
-    const got = Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
-    const wrote = got > 0 && (whole || job.at === 0 ? frameos.writeAsset(path, b64) : frameos.appendAsset(path, b64))
-    const at = (whole ? 0 : job.at) + got
-    if (!wrote || at > f.bytes || (at === f.bytes && frameos.assetSize(path) !== f.bytes)) {
-      frameos.deleteAsset(path)
-      return { ...job, error: wrote ? `${f.file} did not come whole` : `The frame could not write ${f.file}: is there room on its card?` }
-    }
-    job = at < f.bytes ? { ...job, at, tries: 0 } : { ...job, i: job.i + 1, at: 0, tries: 0 }
+    if (now.at === f.bytes) job = { ...job, i: job.i + 1 }
   }
   return job
 }
@@ -243,22 +265,24 @@ export function get(app, context) {
   if (underWay(jobs)) {
     const job = underWay(jobs)
     if (!drawn || drawn === showing(app, jobs)) {
-      const now = work(job, app.frame.embedded ? 65536 : 1048576, fast ? 400 : 1500)
-      if (now.i > job.i) listed.at = 0
-      jobs = jobs.map((other) => (other === job ? now : other)).filter((other) => other.i < other.files.length)
-      setJobs(jobs)
+      const now = work(job, app.frame.embedded ? 65536 : 1048576, fast ? 400 : 700)
+      if (now !== job) {
+        if (now.i > job.i) listed.at = 0
+        jobs = jobs.map((other) => (other === job ? now : other)).filter((other) => other.i < other.files.length)
+        setJobs(jobs)
+      }
     }
     if (underWay(jobs)) frameos.setNextSleep(fast ? 0.05 : 0.5)
   }
   drawn = showing(app, jobs)
   const getting = underWay(jobs)
-  const coming = getting && getting.at > 0 ? getting.files[getting.i].file : ''
+  const coming = getting ? getting.files[getting.i].file : '' // not here yet, whatever there is of it
+  const arrived = getting ? bytesIn(getting.files.slice(0, getting.i)) + pieceOf(getting).at : 0
   // How far it is, in steps the screen can show: every render on a fast one, a
   // quarter at a time on black and white e-paper, and not at all on color
   // e-paper, which takes twenty seconds of flashing to say it.
-  const doneOf = (job) => bytesIn(job.files.slice(0, job.i)) + job.at
   const step = fast ? 1 : app.frame.color === false ? 25 : 100
-  const share = getting ? (Math.floor((100 * doneOf(getting)) / bytesIn(getting.files) / step) * step) % 100 : 0
+  const share = getting ? (Math.floor((100 * arrived) / bytesIn(getting.files) / step) * step) % 100 : 0
   const downloading = share ? `Downloading ${share}%` : 'Downloading…'
 
   // One page has nothing to turn: its arrows would be buttons that do nothing.
@@ -310,12 +334,14 @@ export function get(app, context) {
       const asked = readJobs(app)
       if (asked.some((job) => job.name === fam.name && !job.error)) return
       const files = fam.files.filter((f) => !hasFile(f)).map(({ url, file, bytes }) => ({ url, file, bytes }))
-      if (files.length) setJobs(asked.filter((job) => job.name !== fam.name).concat({ name: fam.name, files, i: 0, at: 0, tries: 0 }))
+      if (files.length) setJobs(asked.filter((job) => job.name !== fam.name).concat({ name: fam.name, files, i: 0 }))
     }
     const stop = (fam) => {
       const asked = readJobs(app)
       const job = asked.find((other) => other.name === fam.name)
-      if (job && job.at > 0) frameos.deleteAsset(`fonts/${job.files[job.i].file}`)
+      // What there is of the file it is at.
+      if (job && pieceOf(job).at > 0) frameos.deleteAsset(pathOf(job.files[job.i]))
+      piece = { file: '', at: 0, tries: 0 }
       setJobs(asked.filter((other) => other !== job))
     }
     const remove = (fam) => {
@@ -407,7 +433,7 @@ export function get(app, context) {
       const files = job ? `${job.files.length} ${job.files.length === 1 ? 'file' : 'files'}, ${sizeText(bytesIn(job.files))}` : ''
       const note = mine
         ? fast
-          ? `${getting.files[getting.i].file}: ${sizeText(doneOf(getting))} of ${sizeText(bytesIn(getting.files))}`
+          ? `${getting.files[getting.i].file}: ${sizeText(arrived)} of ${sizeText(bytesIn(getting.files))}`
           : `${downloading} ${files}`
         : waits
           ? `Queued after ${getting.name}: ${files}`

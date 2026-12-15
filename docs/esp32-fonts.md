@@ -267,14 +267,17 @@ permission).
   answer is base64 in a JS string, 87 KB, never a whole file), 1 MB elsewhere;
   each written as it comes (`writeAsset` for the first, `appendAsset` after)
   and the file checked against its size at the end, or deleted. A render
-  downloads for 0.4 s on a fast screen and 1.5 s on e-paper (a range at the
+  downloads for 0.4 s on a fast screen and 0.7 s on e-paper (a range at the
   least), and asks for the next one at once. Both servers answer ranges and send `Access-Control-Allow-Origin: *`,
   what the browser preview's direct requests need (not tried in a browser
   yet; a request that fails there goes through the plane's preview proxy).
 - **Families queue, and a press is answered.** `getting`, a private field on
   disk, is the list of what was asked for, a family each: the first under way
   ("Downloading 42%" where Get was), the rest "Queued", each taken back from
-  its card. A restart goes on from what is on the card. A request that fails
+  its card. The list is saved when a file is done, never at a range: how far a
+  file is, is its size on the card, where a restart goes on from. (A write to
+  an ESP32's flash stops both cores: saved at every range, it held everything
+  else up.) A request that fails
   is tried at the next two renders, then the row says "Failed" with Get beside
   it, and the next family comes. **The render a press asked for downloads
   nothing**: it says "Downloading…" at once, and a press during a download waits
