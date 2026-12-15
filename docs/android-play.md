@@ -12,7 +12,7 @@ is another app with its own listing and keys (`docs/android-frame.md`).
 | Account deletion (User Data) | An app where accounts can be made deletes them in the app, and a web page asks for it without the app | Settings → Delete account (`POST /api/account/delete`: the password, or "Confirm it is you" for an account without one, and the typed email); on the web, `https://cloud.frameos.net/account/security` |
 | Data safety form | Say what is collected and shared, and why | Below ("Data safety") |
 | Privacy policy | A link in the app and in Play Console | Settings → About → Privacy policy, Terms (`cloud.frameos.net/legal/…`) |
-| AI-generated content | Users can report offensive AI output in the app, without leaving it | **Open**: neither plane has a route to report what the AI wrote ("Reporting what the AI wrote", below). The chat asks before its first message what it sends to OpenAI |
+| AI-generated content | Users can report offensive AI output in the app, without leaving it | "Report" under each reply of the AI on FrameOS Cloud ("Reporting what the AI wrote", below). The chat asks before its first message what it sends to OpenAI |
 | User-generated content | Report objectionable content, act on reports | Store scenes: "Report this scene" in the install sheet (`POST /api/store/scenes/{id}/report`, the cloud's report queue, `/admin/reports`) |
 | Payments | Digital goods through Play's billing, or none | None sold: no plan, pricing or billing link in the app (the plan is shown, not sold) |
 | Photo and video permissions | Only an app whose core use is the whole library may ask for it | No media permission: uploads come through the system's photo picker, which hands over only the photos picked |
@@ -24,11 +24,12 @@ is another app with its own listing and keys (`docs/android-frame.md`).
 ### Reporting what the AI wrote
 
 Google Play's AI-generated content policy wants a way, inside the app, to
-report or flag what the AI made. The store's report queue is for store
-scenes; a reply in the chat or a scene the AI made for a frame has no route
-to go to on either plane yet. Until one exists (a cloud route with a queue
-of its own and a retention on the privacy page; a backend's owner is their
-own moderator), the listing should not go to review.
+report or flag what the AI made. Each reply in the chat has **Report** under
+it, the replies that made a scene included: what is wrong with it, typed in
+a dialog, goes to the cloud's queue in `/admin/reports` with the server's
+copy of the reply (`docs/ai-chat.md` "Reporting a reply"). Not on a
+self-hosted backend, whose AI runs on its owner's own key: the review's
+account is a FrameOS Cloud one.
 
 ## Signing
 
@@ -76,7 +77,6 @@ keytool -list -v -keystore frameos-app.p12 -alias frameos-app | grep SHA256   # 
    Play App Signing at the first upload; its SHA-256 in
    `android/release-cert.sha256` and in the cloud's
    `FRAMEOS_ANDROID_APP_CERT_SHA256`.
-4. A route to report what the AI wrote ("Reporting what the AI wrote").
 
 ## A release
 
@@ -134,5 +134,6 @@ two virtual frames that have scenes and an album, as for the App Store
 paid plan, given on `/admin/billing/customers`. Say that a self-hosted
 backend is the owner's own server, often plain http on their network (why
 the app allows cleartext to addresses it is given), that the AI chat sends
-text to OpenAI after asking, that store scenes are reported from the install
-sheet, and where account deletion is (Settings → Delete account).
+text to OpenAI after asking, that a reply of the AI is reported with the
+Report under it and a store scene from its install sheet, and where account
+deletion is (Settings → Delete account).

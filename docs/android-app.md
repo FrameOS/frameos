@@ -21,9 +21,7 @@ and no signing key.
 5. The tabs, Photos, the AI chat, the app's settings, deleting an account
    ("The tabs", below). **Done.**
 6. A tour that photographs every screen (`TourTest`), the Play listing and
-   the release's APK and bundle (`docs/android-play.md`). **Done**, but for
-   reporting what the AI wrote, which Google Play wants in the app and
-   neither plane has a route for yet.
+   the release's APK and bundle (`docs/android-play.md`). **Done.**
 
 ## Frames
 
@@ -181,8 +179,6 @@ with a key of the Android Keystore that never leaves the phone
   (`docs/photos.md`), but for HEIC and the other formats the planes refuse,
   which go as a JPEG of the same picture, as on iOS. Keeping the location
   would take access to the whole library.
-- **Reporting what the AI wrote**: Google Play wants it in the app, and
-  neither plane has a route for it yet (`docs/android-play.md`).
 
 ## Checks
 
