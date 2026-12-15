@@ -58,6 +58,12 @@ final class AppModel {
             for account in AccountList.load() { AccountCredentials.delete(accountId: account.id) }
             AccountList.save([])
             AccountList.setCurrentId(nil)
+            if ProcessInfo.processInfo.arguments.contains("-FrameOSUITestingConfirm") {
+                // SignInUITests.testConfirmSheetOpens: the sheet a cloud
+                // action that wants a recent sign-in opens, with no cloud.
+                reauth = ReauthRequest(error: APIError(status: 403, code: "reauth_required",
+                                                       message: "Confirm it is you."), retry: {})
+            }
         }
         accounts = AccountList.load()
         let currentId = AccountList.currentId()
