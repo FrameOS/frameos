@@ -309,11 +309,11 @@ export function get(app: FrameOSApp) {
   const lowContrast = app.config.lowContrast === true
   let palette = app.config.palette || 'auto'
   if (palette === 'auto') {
-    // Black ink on white where the panel shows no color (1-bit and grey
-    // e-paper) or where asked; the colour e-paper's own inks where it has
-    // them (greys and pastels dither to dots there); vivid everywhere else.
+    // As the panel's look: black ink on white where the panel shows no color
+    // (1-bit and grey e-paper) or where Low contrast is asked for, with colour
+    // e-paper's own inks where it has them; vivid everywhere else.
     const frame = app.frame || {}
-    palette = lowContrast || frame.color === false ? 'mono' : frame.paper ? 'inks' : 'vivid'
+    palette = frame.color === false ? 'mono' : !lowContrast ? 'vivid' : frame.paper ? 'inks' : 'mono'
   }
   // Black outlines a little heavier: they carry the icon alone there.
   const lw = (Number(app.config.lineWidth) > 0 ? Number(app.config.lineWidth) : 3) * (palette === 'mono' ? 1.25 : 1)

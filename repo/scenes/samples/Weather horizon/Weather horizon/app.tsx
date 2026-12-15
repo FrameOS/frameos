@@ -25,17 +25,15 @@ function skyAt(minutes: number) {
   return SKY[SKY.length - 1][1]
 }
 
-// The look. On an LCD the sky in color. On e-paper with no color (1-bit, or
+// The look. In color the sky. On e-paper with no color (1-bit, or
 // 16 greys) black on white: no sky, the nights a black bar along the hours,
-// the rain an outlined curtain, no grey anywhere. On color e-paper the same
-// in the Spectra inks, so they print solid. The Contrast setting can choose
-// either.
+// the rain an outlined curtain, no grey anywhere. The Contrast setting can
+// choose either, or the same in color e-paper's solid inks.
 type Look = 'color' | 'mono' | 'inks'
 function lookOf(app: FrameOSApp): Look {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return 'mono'
-  if (mode === 'color') return 'color'
-  return app.frame.paper ? 'inks' : 'color'
+  return mode === 'inks' ? 'inks' : 'color'
 }
 // The six inks of a Spectra panel, as the colors that come through its fit and
 // dither as one ink each (tried in the bench's simulator of the panel).

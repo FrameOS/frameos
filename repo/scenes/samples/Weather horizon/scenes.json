@@ -245,6 +245,10 @@
             "label": "Color"
           },
           {
+            "value": "inks",
+            "label": "Solid inks"
+          },
+          {
             "value": "high",
             "label": "High contrast"
           }

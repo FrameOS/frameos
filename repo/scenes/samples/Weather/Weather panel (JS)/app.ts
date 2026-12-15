@@ -361,15 +361,16 @@ function skyFor(code, isDay) {
 
 // Which look a panel gets: 'high' (black on white: asked for with Low
 // contrast, and where the panel shows no color, whose greys dither to dots on
-// 1-bit e-paper and fade on 16 greys), 'inks' (white paper and the colour
-// e-paper's own solid inks: its dither turns a gradient, a grey or a pastel
-// into confetti), or 'sky' (the sky's gradient, on screens).
+// 1-bit e-paper and fade on 16 greys), 'inks' (the same on colour e-paper, where
+// Low contrast is asked for, with its own solid red and blue), or 'sky' (the
+// sky's gradient, wherever there is colour: its dither reads as the sky from
+// where a frame is looked at).
 function lookFor(app, lowContrast) {
   const frame = app.frame || {}
-  if (lowContrast || frame.color === false) {
+  if (frame.color === false) {
     return 'high'
   }
-  return frame.paper ? 'inks' : 'sky'
+  return !lowContrast ? 'sky' : frame.paper ? 'inks' : 'high'
 }
 
 function themeFor(code, isDay, look) {

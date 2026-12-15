@@ -15,7 +15,8 @@ const tracks = [
 ]
 
 // High contrast where the panel shows no color (black and white, greys), or
-// when the scene's Contrast setting asks for it.
+// when the scene's Contrast setting asks for it. (Solid inks are a choice of
+// that setting too.)
 const highContrast = (app) => {
   const mode = app.state.contrast || 'auto'
   return mode === 'high' || (mode === 'auto' && app.frame.color === false)
@@ -72,7 +73,7 @@ const THEMES = {
     playIcon: 'text-black',
   },
 }
-const themeOf = (app) => (highContrast(app) ? THEMES.high : app.frame.paper === true ? THEMES.ink : THEMES.color)
+const themeOf = (app) => (highContrast(app) ? THEMES.high : app.state.contrast === 'inks' ? THEMES.ink : THEMES.color)
 
 let index = 0
 let playing = true

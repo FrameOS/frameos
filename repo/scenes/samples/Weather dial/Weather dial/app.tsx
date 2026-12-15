@@ -5,17 +5,15 @@
 // clockwise a whole day round.
 import { wordsFor, degrees, celsius, compass, placeClock, hourIndex, dayIndex, clockText, temperatureColor, mix } from './weather'
 
-// The look. On an LCD the colors below. On e-paper with no color (1-bit, or
+// The look. In color the colors below. On e-paper with no color (1-bit, or
 // 16 greys) black on white: the temperature is how far each hour's slice
-// reaches out, the night a black arc, no grey anywhere. On color e-paper the
-// same in the Spectra inks, so they print solid. The Contrast setting can
-// choose either.
+// reaches out, the night a black arc, no grey anywhere. The Contrast
+// setting can choose either, or the same in color e-paper's solid inks.
 type Look = 'color' | 'mono' | 'inks'
 function lookOf(app: FrameOSApp): Look {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return 'mono'
-  if (mode === 'color') return 'color'
-  return app.frame.paper ? 'inks' : 'color'
+  return mode === 'inks' ? 'inks' : 'color'
 }
 // The six inks of a Spectra panel, as the colors that come through its fit and
 // dither as one ink each (tried in the bench's simulator of the panel).

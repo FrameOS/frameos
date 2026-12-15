@@ -82,13 +82,14 @@ function themeColors(name, custom) {
 
 // High contrast where the panel shows no color: black on white, no gradient,
 // glow, dot field or see-through card (they dither to noise there). Solid
-// inks on color e-paper: white on black, the accent yellow. Null: the theme.
+// inks where the setting asks for them (color e-paper draws the theme, dithered):
+// white on black, the accent yellow. Null: the theme.
 function flatLook(app) {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) {
     return { backgroundStart: '#FFFFFF', backgroundEnd: '#FFFFFF', textColor: '#000000', dateColor: '#000000', accentColor: '#000000', line: '#000000' }
   }
-  if (mode === 'auto' && app.frame.paper === true) {
+  if (mode === 'inks') {
     return { backgroundStart: '#000000', backgroundEnd: '#000000', textColor: '#FFFFFF', dateColor: '#FFFFFF', accentColor: '#FFFF00', line: '#FFFFFF' }
   }
   return null

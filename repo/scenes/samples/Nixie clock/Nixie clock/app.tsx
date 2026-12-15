@@ -15,7 +15,7 @@ const COLD = ['8', '0', '3', '6']
 
 // Flat looks, with no glow, glass or grain: black ink on white where the
 // panel shows no color (a grey tube dithers to noise there), and solid inks
-// on color e-paper (a mahogany base, a brass plate, the digits in the glow's
+// where the Contrast setting asks for them (a mahogany base, a brass plate, the digits in the glow's
 // ink). Null for the glowing look.
 type Flat = { room: string; outline: string; digit: string; edge: string; base: string; socket: string; plate: string; plateRim: string; plateText: string }
 const HIGH: Flat = { room: '#ffffff', outline: '#000000', digit: '#000000', edge: '#000000', base: '#000000', socket: '#000000', plate: '#ffffff', plateRim: '#000000', plateText: '#000000' }
@@ -28,7 +28,7 @@ const INK_DIGITS: Record<string, { digit: string; edge: string }> = {
 function flatLook(app: FrameOSApp): Flat | null {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  if (mode === 'auto' && app.frame.paper === true) {
+  if (mode === 'inks') {
     const ink = INK_DIGITS[app.state.glow] || INK_DIGITS.orange
     return { room: '#000000', outline: '#ffffff', digit: ink.digit, edge: ink.edge, base: '#ff0000', socket: '#000000', plate: '#ffff00', plateRim: '#000000', plateText: '#000000' }
   }

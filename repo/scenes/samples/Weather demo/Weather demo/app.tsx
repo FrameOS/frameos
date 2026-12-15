@@ -53,13 +53,12 @@ const choose = (i) => {
 }
 
 // High contrast where the panel shows no color (black and white, greys), or
-// when the scene's Contrast setting asks for it; solid inks on color e-paper,
-// which has no pale or see-through shades.
+// when the scene's Contrast setting asks for it; color e-paper's solid inks
+// where the setting asks for those.
 const themeOf = (app) => {
   const mode = app.state.contrast || 'auto'
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return THEMES.high
-  if (mode === 'color') return THEMES.color
-  return app.frame.paper ? THEMES.inks : THEMES.color
+  return mode === 'inks' ? THEMES.inks : THEMES.color
 }
 
 // The icons keep their own colors in the color look (tone null) and take
