@@ -42,6 +42,8 @@ import frameos/layout_choice
 import frameos/ui/events
 import frameos/ui/keyboard
 import frameos/frame_settings_hooks
+when not defined(frameosEmbedded):
+  import frameos/app_settings
 export frame_settings_hooks
 import frameos/frame_service_keys
 import frameos/scene_store_hooks
@@ -100,6 +102,7 @@ const
   ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
   ABtStop = 19 ## its end, early (`btStop`)
   ACurrentScene = 15 ## the list's first row: the settings of the scene it was opened over
+  AAppSettings = 20 ## the settings of the app the frame runs in (frameos/app_settings.nim)
   ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
   ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
   ASection = 30 ## + a section (below): its row on the frame page opens it
@@ -254,6 +257,10 @@ proc openedOnFrame(self: SceneSettingsScene): bool =
 proc frameAction(action: string) =
   if not frameSettingsAction.isNil:
     frameSettingsAction(action)
+
+template inApp(): bool =
+  ## The frame runs in an app with settings of its own (an Android frame).
+  when defined(frameosEmbedded): false else: hasAppSettings()
 
 proc sceneUpdates(asker: string): tuple[listed, movable: int, busy: bool] =
   ## The store scenes on the frame with a newer version, as the scene store's
@@ -818,6 +825,9 @@ proc press(self: SceneSettingsScene, action: int) =
     setBrightness(if action == ABrighter: (pct + 10) div 10 * 10 else: (pct - 1) div 10 * 10, false)
   elif action == ARender:
     sendEvent(evRender, newJObject(), eoPanel)
+  elif inApp() and action == AAppSettings:
+    when not defined(frameosEmbedded):
+      discard openAppSettings()
   elif action == ABtPair:
     frameAction("btPair")
   elif action == ABtStop:
@@ -1575,7 +1585,11 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
     buttons.children.add look.pressButton("Render again", ARender)
     if actions.offers("restart"):
       buttons.children.add look.pressButton("Restart FrameOS", ARestart, asking)
-    buttons.children.add look.pressButton("Reboot", AReboot, asking)
+    if inApp():
+      # An app cannot reboot the device it runs on.
+      buttons.children.add look.pressButton("App settings", AAppSettings)
+    else:
+      buttons.children.add look.pressButton("Reboot", AReboot, asking)
   elif section == SWifi and not wifi.isNil and wifi.kind == JObject:
     card.line(look, "Wi-Fi", wifiLine(wifi))
     if wifi.str("state") == "connected":

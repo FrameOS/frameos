@@ -1,4 +1,5 @@
 import asyncdispatch
+from std/json import `$`
 import std/os
 import std/options
 import std/segfaults
@@ -9,7 +10,7 @@ from ./frameos/frameos import startFrameOS, describeFatalStartupError, fatalStar
   loadFatalErrorBehavior, renderFatalStartupError
 from ./frameos/setup import setupFrameOS, setupFrameOSDrivers, scheduleSetupRebootIfRequired,
   startFrameOSSystemdServices, writeSetupReleasePayload
-from ./frameos/upgrade import runFrameOSUpgrade, parseFrameOSUpgradeOptions
+from ./frameos/upgrade import frameOSUpdateCheck, runFrameOSUpgrade, parseFrameOSUpgradeOptions
 from ./frameos/privileged_worker import runPrivilegedWorker
 from ./frameos/display_patch import runSetDisplay
 from ./frameos/version import compiledFrameOSVersion
@@ -32,6 +33,7 @@ proc printHelp() =
   echo "          --device=<key> [--frame-json=PATH] [--width=N] [--height=N] [--rotate=0|90|180|270]"
   echo "          [--vcom=F] [--upload-url=URL]; run driver-setup afterwards"
   echo "  upgrade Upgrade this installed frame to the latest GitHub release"
+  echo "          --check to print the release an upgrade installs next, as JSON, and exit"
   echo "          --dry-run to validate and print the upgrade plan without changing files"
   echo "          --no-reboot to stop after staging when the new release needs a reboot"
   echo "  privileged-worker"
@@ -45,8 +47,9 @@ when isMainModule:
     when defined(android):
       # The Linux image's own paths: an Android frame is updated by its app
       # (the APK carries this runtime), never by a release tarball, and
-      # nothing here runs as root.
-      if args.len > 0 and args[0] in ["setup", "driver-setup", "privileged-worker", "upgrade"]:
+      # nothing here runs as root. `upgrade --check` is the app's question.
+      if args.len > 0 and args[0] in ["setup", "driver-setup", "privileged-worker", "upgrade"] and
+          args != @["upgrade", "--check"]:
         stderr.writeLine("frameos " & args[0] &
           ": not available on Android, the app updates and configures this runtime")
         quit(1)
@@ -108,6 +111,8 @@ when isMainModule:
       quit(0)
     elif args.len > 0 and args[0] == "set-display":
       quit(runSetDisplay(if args.len > 1: args[1 .. ^1] else: @[]))
+    elif args == @["upgrade", "--check"]:
+      echo $frameOSUpdateCheck()
     elif args.len > 0 and args[0] == "upgrade":
       let upgradeArgs = if args.len > 1: args[1 .. ^1] else: @[]
       quit(runFrameOSUpgrade(parseFrameOSUpgradeOptions(upgradeArgs)))

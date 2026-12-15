@@ -179,7 +179,10 @@ What the list holds, top to bottom:
   scenes and Unlink ask for a second tap ("Tap again", red); anything else in
   between asks again. Render, Restart and Reboot send the contract's device
   commands from the origin `panel` (`docs/events-contract.json`), so every
-  host runs the restart and reboot it runs for a schedule.
+  host runs the restart and reboot it runs for a schedule. An Android frame
+  has **App settings** in Reboot's place, which opens its app's own
+  (`docs/android-frame.md` "The panel's own settings"): an app cannot reboot
+  its device.
 - **The rows**, each only where the host hands over what its section holds
   (`frameList` in the scene; `test_scene.nim` "the_frame_page_lists_its_sections"):
 

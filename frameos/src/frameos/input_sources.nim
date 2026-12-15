@@ -39,8 +39,11 @@ proc listsPointer*(devices: string): bool =
 proc pointerAttached*(): bool =
   ## Whether somebody at this frame can point at its screen now: Linux only,
   ## false anywhere else. A file read; a mouse plugged in later shows at the
-  ## next one.
-  when defined(linux) and not defined(frameosWasm) and not defined(frameosEmbedded):
+  ## next one. An Android frame's glass is its app's, which hands over every
+  ## touch, and an app may not read that file.
+  when defined(android):
+    return true
+  elif defined(linux) and not defined(frameosWasm) and not defined(frameosEmbedded):
     try:
       return listsPointer(readFile("/proc/bus/input/devices"))
     except CatchableError:

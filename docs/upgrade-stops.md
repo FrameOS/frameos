@@ -75,6 +75,7 @@ itself. A version that is not a release number (a developer's build,
 | What updates | Who picks the release | Table read |
 | --- | --- | --- |
 | A Linux frame updating itself (its admin page, a cloud `notify_update_available`, a backend's shell-less "Update FrameOS") | the frame, `frameos/upgrade.nim` `frameOSUpgradePath` | its own, merged with the latest release's `upgrade-stops.json` |
+| An Android frame installed from a release's APK (its app's Updates, `docs/android-frame.md` "Updating itself") | the frame: the app asks its runtime, `frameos upgrade --check`, the same `frameOSUpgradePath`; a `linux` stop is its stop too | its own, merged with the latest release's `upgrade-stops.json` |
 | A backend's full deploy to a Linux frame | the backend: always its own release | its own |
 | An ESP32's OTA, from a backend | `GET /api/frames/{id}/embedded/ota/manifest`, `app/api/firmware_release.py` `ota_release_for_device` | its own, merged with the latest release's `upgrade-stops.json` |
 | An ESP32's OTA, from the cloud | `GET /api/frames/{id}/firmware/manifest`, `src/lib/firmware-release.ts` `otaReleaseForDevice` | its own (the cloud deploys from main, so it already holds every stop a release declares) |

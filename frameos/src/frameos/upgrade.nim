@@ -31,6 +31,8 @@ const
     "ubuntu-26.04",
   ]
   SupportedArches = ["arm64", "armhf", "armv6", "amd64"]
+  AndroidTargetPrefix = "android-"
+    ## An Android frame's release is an app, one APK an ABI (docs/android-frame.md).
   MaxReleaseArchiveBytes = 512 * 1024 * 1024
   MaxUpgradeStopsBytes = 256 * 1024
 
@@ -395,6 +397,11 @@ proc detectUpgradeTarget*(): string =
   let overrideTarget = getEnv("FRAMEOS_TARGET").strip()
   if overrideTarget.len > 0:
     return overrideTarget
+  when defined(android):
+    # The ABI this runtime was built for, as the release names its APK
+    # (docker-publish-multi.yml build-android-frame): the same app again, on
+    # a 64-bit tablet with the 32-bit one too.
+    return AndroidTargetPrefix & (when defined(arm64): "arm64-v8a" elif defined(arm): "armeabi-v7a" else: hostCPU)
   let arch = detectArch()
   let values = parseOsRelease()
   if values.len == 0:
@@ -408,12 +415,15 @@ proc detectUpgradeTarget*(): string =
     )
   targetBase & "-" & arch
 
-proc validateGithubReleaseAssetUrl*(url, version: string) =
+proc releaseAssetExtension*(target: string): string =
+  if target.startsWith(AndroidTargetPrefix): ".apk" else: ".tar.gz"
+
+proc validateGithubReleaseAssetUrl*(url, version: string, extension = ".tar.gz") =
   let expectedPrefix = GitHubReleaseDownloadPrefix & "v" & version & "/"
   if not url.startsWith(expectedPrefix):
     raise newException(ValueError, "Refusing non-FrameOS GitHub release asset URL: " & url)
-  if not url.endsWith(".tar.gz"):
-    raise newException(ValueError, "Refusing release asset that is not a .tar.gz archive: " & url)
+  if not url.endsWith(extension):
+    raise newException(ValueError, "Refusing release asset that is not a " & extension & " archive: " & url)
 
 proc releaseSignatureUrl*(assetUrl: string): string =
   assetUrl & ".minisig"
@@ -539,7 +549,8 @@ proc releaseInfoFromPayload*(payload: JsonNode, target: string): FrameOSReleaseI
   if result.version == "unknown":
     raise newException(ValueError, "Latest FrameOS release has no version tag")
   result.target = target
-  result.assetName = "frameos-" & result.version & "-" & target & ".tar.gz"
+  let extension = releaseAssetExtension(target)
+  result.assetName = "frameos-" & result.version & "-" & target & extension
   result.htmlUrl = payload{"html_url"}.getStr("")
   let assets = payload{"assets"}
   if assets == nil or assets.kind != JArray:
@@ -550,7 +561,7 @@ proc releaseInfoFromPayload*(payload: JsonNode, target: string): FrameOSReleaseI
       break
   if result.assetUrl.len == 0:
     raise newException(ValueError, "Latest FrameOS release has no asset for " & target & " (" & result.assetName & ")")
-  validateGithubReleaseAssetUrl(result.assetUrl, result.version)
+  validateGithubReleaseAssetUrl(result.assetUrl, result.version, extension)
 
 # Test seam for the GitHub reads that pick a release (the release API and the
 # upgrade-stops.json asset): nil = the real bounded client.
@@ -750,6 +761,18 @@ proc frameOSUpgradeStatusPayload*(checkLatest = false): JsonNode =
     result["update_available"] = %false
   elif not result.hasKey("update_available"):
     result["update_available"] = %false
+
+proc frameOSUpdateCheck*(currentVersion = installedFrameOSVersion()): JsonNode =
+  ## `frameos upgrade --check`: the release an update from this one installs
+  ## now, a required stop included (docs/upgrade-stops.md), and where its file
+  ## is. Nothing is downloaded, installed or written down. An Android frame's
+  ## app asks its runtime this before it updates itself (docs/android-frame.md
+  ## "Updating itself"), so which release comes next is decided here for it too.
+  result = %*{"current_version": currentVersion, "update_available": false}
+  try:
+    applyUpgradePathToStatus(result, frameOSUpgradePath(detectUpgradeTarget(), currentVersion), currentVersion)
+  except CatchableError as error:
+    result["latest_error"] = %error.msg
 
 proc realPath(path: string): string =
   let resolved = runShellCapture("readlink -f " & shellQuote(path), timeoutMs = 5000, maxOutputBytes = 4096).output.strip()

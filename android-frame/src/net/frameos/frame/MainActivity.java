@@ -134,6 +134,7 @@ public class MainActivity extends Activity {
     // socket with EBADF once the local went out of scope.
     private LocalSocket inputSocket;
     private LocalServerSocket server;
+    private volatile LocalSocket driver;   // the runtime's end of it, while there is one
     private boolean served;
     private boolean drawnOnce;
     private volatile long reloadStartedMs;
@@ -161,6 +162,7 @@ public class MainActivity extends Activity {
     private volatile int retrySeconds = 3;
     // Back twice in a row leaves the app when it is not the home screen.
     private static final long BACK_EXIT_MS = 2000;
+    private static final String SETTINGS_HINT = "Settings: hold the top-left corner for a second";
     private long lastBackAt = 0;
     // The frame's admin login. The password is minted on the first start and
     // kept in this app's own storage, as a Pi's setup script generates one:
@@ -177,8 +179,10 @@ public class MainActivity extends Activity {
     private static final int UNSET = -2;
     // This panel's controller (gslX680) stops reporting after multi-finger
     // gestures (upstream's four-finger tap also never fires: it sees three),
-    // so the panel opens on a one-finger hold in the top-left corner.
-    private static final int ADMIN_CORNER = 140;      // px on either axis
+    // so the panel opens on a one-finger hold in the top-left corner. In dp: the
+    // corner is a place on the glass, and 140 px of a tablet's dense panel is
+    // half of what it is on that one.
+    private static final int ADMIN_CORNER = 140;      // dp on either axis
     private static final long ADMIN_HOLD_MS = 900;
     private SharedPreferences prefs;
     private int storedRotate = AUTO;
@@ -250,7 +254,6 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
         setContentView(root);
-        root.setSystemUiVisibility(immersiveFlags());
         applyBrightness(brightness());
         applyNight();
         startNightClock();
@@ -331,28 +334,7 @@ public class MainActivity extends Activity {
                         Log.w(TAG, "frame.json access: " + e);
                     }
                 }
-                ProcessBuilder pb = new ProcessBuilder(runtimePath());
-                // The runtime's own relative paths (./state, ./assets, a scene's
-                // relative image folder) are the Pi's /srv here: the app's files.
-                pb.directory(files);
-                pb.environment().put("FRAMEOS_ANDROID_DIR", new File(files, "ao").getPath());
-                pb.environment().put("FRAMEOS_CONFIG", new File(boot, "frame.json").getPath());
-                pb.environment().put("FRAMEOS_SCENES_JSON", new File(boot, "scenes.json").getPath());
-                // /tmp does not exist on Android, and the runtime's temp files
-                // (spools, image decodes) live on the app's own storage.
-                pb.environment().put("TMPDIR", tmp.getPath());
-                // OpenSSL is loaded at run time by soname, and the cloud key's
-                // Ed25519 dlopens libcrypto by path: both travel in the APK's
-                // lib/<abi>/ and are unpacked by the installer.
-                String nativeDir = getApplicationInfo().nativeLibraryDir;
-                pb.environment().put("LD_LIBRARY_PATH", nativeDir);
-                pb.environment().put("FRAMEOS_LIBCRYPTO_PATH", nativeDir + "/libcrypto.so");
-                // Android's anchors are MD5-named, which OpenSSL 3 will not
-                // look up in a directory: one bundle, and the runtime loads it.
-                File ca = writeCertBundle(files);
-                if (ca != null) pb.environment().put("FRAMEOS_CA_FILE", ca.getPath());
-                pb.redirectErrorStream(true);
-                Process started = pb.start();
+                Process started = runtimeProcess().start();
                 runtime = started;
                 new Thread(() -> pumpRuntime(started), "frame-log").start();
                 Log.i(TAG, "runtime pid " + runtimePid() + ", fd " + frameFd);
@@ -362,6 +344,37 @@ public class MainActivity extends Activity {
                 synchronized (lock) { startPending = false; }
             }
         }, "frame-runtime").start();
+    }
+
+    /** The runtime as a program, in the surroundings it needs here: alone the frame, else what `args` ask of it. */
+    ProcessBuilder runtimeProcess(String... args) {
+        List<String> command = new java.util.ArrayList<>();
+        command.add(runtimePath());
+        command.addAll(java.util.Arrays.asList(args));
+        ProcessBuilder pb = new ProcessBuilder(command);
+        File files = getFilesDir();
+        File boot = new File(files, "boot");
+        // The runtime's own relative paths (./state, ./assets, a scene's
+        // relative image folder) are the Pi's /srv here: the app's files.
+        pb.directory(files);
+        pb.environment().put("FRAMEOS_ANDROID_DIR", new File(files, "ao").getPath());
+        pb.environment().put("FRAMEOS_CONFIG", new File(boot, "frame.json").getPath());
+        pb.environment().put("FRAMEOS_SCENES_JSON", new File(boot, "scenes.json").getPath());
+        // /tmp does not exist on Android, and the runtime's temp files
+        // (spools, image decodes) live on the app's own storage.
+        pb.environment().put("TMPDIR", new File(files, "tmp").getPath());
+        // OpenSSL is loaded at run time by soname, and the cloud key's
+        // Ed25519 dlopens libcrypto by path: both travel in the APK's
+        // lib/<abi>/ and are unpacked by the installer.
+        String nativeDir = getApplicationInfo().nativeLibraryDir;
+        pb.environment().put("LD_LIBRARY_PATH", nativeDir);
+        pb.environment().put("FRAMEOS_LIBCRYPTO_PATH", nativeDir + "/libcrypto.so");
+        // Android's anchors are MD5-named, which OpenSSL 3 will not
+        // look up in a directory: one bundle, and the runtime loads it.
+        File ca = writeCertBundle(files);
+        if (ca != null) pb.environment().put("FRAMEOS_CA_FILE", ca.getPath());
+        pb.redirectErrorStream(true);
+        return pb;
     }
 
     /** Drains the runtime's output into logcat, counting it for the watchdog. */
@@ -470,7 +483,7 @@ public class MainActivity extends Activity {
      * silently trusts nothing. Written once; a system update is not expected
      * on a frame.
      */
-    private File writeCertBundle(File files) {
+    private synchronized File writeCertBundle(File files) {
         File bundle = new File(files, "etc/ssl/certs/ca-certificates.crt");
         if (bundle.length() > 0) return bundle;
         File[] certs = new File("/system/etc/security/cacerts").listFiles();
@@ -534,14 +547,9 @@ public class MainActivity extends Activity {
         return new File(getApplicationInfo().nativeLibraryDir, "libframeosrt.so").getPath();
     }
 
-    /** The command line every process of ours has: the app's runtime binary. */
-    private String runtimeCommand() {
-        return runtimePath();
-    }
-
-    /** Every process of ours whose path is the runtime, ours to kill or not. */
+    /** Every runtime of ours, ours to kill or not. */
     private void killRuntimes() {
-        String prefix = runtimeCommand();
+        String runtimeCommand = runtimePath();
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return;
         for (File entry : entries) {
@@ -553,9 +561,9 @@ public class MainActivity extends Activity {
             }
             if (pid == android.os.Process.myPid()) continue;
             String command = readSmallFile(new File(entry, "cmdline"));
-            // The runtime is the whole command line; nothing else of ours
-            // starts with that path.
-            if (command == null || !command.startsWith(prefix)) continue;
+            // The runtime is the whole command line: one with arguments
+            // (runtimeProcess) is a question it answers, and draws nothing.
+            if (!runtimeCommand.equals(command)) continue;
             try {
                 Os.kill(pid, android.system.OsConstants.SIGKILL);
                 Log.w(TAG, "killed a stray runtime " + pid);
@@ -579,7 +587,7 @@ public class MainActivity extends Activity {
     /** How many runtimes of ours are alive right now. */
     private int countRuntimes() {
         int count = 0;
-        String prefix = runtimeCommand();
+        String runtimeCommand = runtimePath();
         File[] entries = new File("/proc").listFiles();
         if (entries == null) return 0;
         for (File entry : entries) {
@@ -589,7 +597,7 @@ public class MainActivity extends Activity {
                 continue;
             }
             String command = readSmallFile(new File(entry, "cmdline"));
-            if (command != null && command.startsWith(prefix)) count++;
+            if (runtimeCommand.equals(command)) count++;
         }
         return count;
     }
@@ -660,6 +668,12 @@ public class MainActivity extends Activity {
         if (sensorManager != null && gravitySensor != null) {
             sensorManager.registerListener(gravityListener, gravitySensor, SensorManager.SENSOR_DELAY_GAME);
         }
+    }
+
+    /** Android's bars come back with a dialog, another app or a key: away again with the focus. */
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) getWindow().getDecorView().setSystemUiVisibility(immersiveFlags());
     }
 
     @Override protected void onPause() {
@@ -1137,9 +1151,12 @@ public class MainActivity extends Activity {
         while (running) {
             try {
                 LocalSocket client = server.accept();
+                driver = client;
                 out = client.getOutputStream();
                 Log.i(TAG, "driver connected");
-                while (out != null && running) sleep(200);
+                hearDriver(client);
+                out = null;
+                driver = null;
                 try { client.close(); } catch (Exception ignored) { }
             } catch (Exception e) {
                 Log.w(TAG, "accept failed: " + e);
@@ -1151,6 +1168,23 @@ public class MainActivity extends Activity {
                 serveInput();
                 return;
             }
+        }
+    }
+
+    /**
+     * What the runtime says back over the touch socket, until it goes away:
+     * an `s` when somebody pressed Settings on one of its own screens
+     * (frameos/app_settings.nim).
+     */
+    private void hearDriver(LocalSocket client) {
+        try {
+            InputStream in = client.getInputStream();
+            int said;
+            while (running && (said = in.read()) >= 0) {
+                if (said == 's') runOnUiThread(this::showPanel);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "driver left: " + e);
         }
     }
 
@@ -1290,7 +1324,9 @@ public class MainActivity extends Activity {
         int turn = pictureTurn();
         if (turn == 90 || turn == 180) x = view.getWidth() - 1 - x;
         if (turn == 180 || turn == 270) y = view.getHeight() - 1 - y;
-        return x < ADMIN_CORNER && y < ADMIN_CORNER;
+        // A phone's whole width is not a corner.
+        float corner = Math.min(Ui.dp(this, ADMIN_CORNER), Math.min(view.getWidth(), view.getHeight()) / 4f);
+        return x < corner && y < corner;
     }
 
     private void cancelHold() {
@@ -1319,6 +1355,7 @@ public class MainActivity extends Activity {
     void showPanel() {
         sheet.setTurn(pictureTurn());
         panel.refresh();
+        panel.scrollTo(0, 0);
         sheet.setVisibility(View.VISIBLE);
     }
 
@@ -1740,21 +1777,25 @@ public class MainActivity extends Activity {
     /**
      * Back hides the panel. As the home screen it does nothing else, and a
      * frame has no other way out; installed as an ordinary app, two presses in
-     * a row leave it (and the runtime goes with it).
+     * a row leave it (and the runtime goes with it). Either way it says how the
+     * settings open, which the picture does not.
      */
     @Override public void onBackPressed() {
         if (sheet != null && sheet.isOpen()) {
             if (sheet.closeOver()) panel.refresh(); else hidePanel();
             return;
         }
-        if (launchedAsHome()) return;
+        if (launchedAsHome()) {
+            Toast.makeText(this, SETTINGS_HINT, Toast.LENGTH_LONG).show();
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastBackAt <= BACK_EXIT_MS) {
             finishAndRemoveTask();
             return;
         }
         lastBackAt = now;
-        Toast.makeText(this, "Press Back again to leave FrameOS", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Press Back again to leave FrameOS\n" + SETTINGS_HINT, Toast.LENGTH_SHORT).show();
     }
 
     /**
@@ -2014,7 +2055,13 @@ public class MainActivity extends Activity {
         if (nightHandler != null) nightHandler.removeCallbacks(nightTask);
         if (isFinishing()) stopRuntime();
         if (orientation != null) orientation.disable();
-        try { if (out != null) out.close(); } catch (Exception ignored) { }
+        // Shut down, not closed: a close leaves hearDriver waiting on it, and
+        // the runtime talking to an activity that is gone.
+        LocalSocket client = driver;
+        if (client != null) {
+            try { client.shutdownInput(); } catch (Exception ignored) { }
+            try { client.shutdownOutput(); } catch (Exception ignored) { }
+        }
         try { if (server != null) server.close(); } catch (Exception ignored) { }
         super.onDestroy();
     }

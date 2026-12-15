@@ -24,6 +24,7 @@ import frameos/input_sources
 import frameos/boot_network
 import frameos/frame_settings_hooks
 from frameos/frame_settings_lock import framePageOffered
+import frameos/app_settings
 import frameos/panel_shape
 import frameos/status_buttons
 import frameos/version
@@ -431,8 +432,9 @@ proc buildStatusScreen*(self: Scene, epoch = epochTime()): StatusScreen =
       ipAddress
     else:
       "not connected"
-  # 0.0.0.0 means "listening everywhere" — as a URL it helps nobody, so show
-  # the address the network actually reaches this frame on when we know it.
+  # 0.0.0.0 means "listening everywhere", and 127.0.0.1 (an Android frame's
+  # own, Provision.java) is the reader's device — as a URL neither helps, so
+  # show the address the network actually reaches this frame on when we know it.
   # The image default `frame.local` is just as useless once first boot has
   # given the card its own hostname (a cloud card is named after its frame,
   # `uus2w.local`, and two cards on one network cannot both be frame.local):
@@ -440,7 +442,7 @@ proc buildStatusScreen*(self: Scene, epoch = epochTime()): StatusScreen =
   let configuredFrameHost = if frameConfig.frameHost.len > 0: frameConfig.frameHost else: "0.0.0.0"
   let mdnsHost = facts.mdnsHost
   let frameHost =
-    if configuredFrameHost == "0.0.0.0" and ipAddress.len > 0: ipAddress
+    if configuredFrameHost in ["0.0.0.0", "127.0.0.1"] and ipAddress.len > 0: ipAddress
     elif configuredFrameHost in ["0.0.0.0", "frame.local"] and mdnsHost.len > 0: mdnsHost
     else: configuredFrameHost
   let framePort = if publicPort(frameConfig) > 0: $publicPort(frameConfig) else: "?"
@@ -552,12 +554,17 @@ proc buildStatusScreen*(self: Scene, epoch = epochTime()): StatusScreen =
     result.rows.insert(("Inputs", inputs), 2)
   let version = publishedFrameOSVersion(compiledFrameOSVersion())
   result.footer = if version.len == 0 or version == "unknown": "FrameOS" else: "FrameOS v" & version
+  let inApp = sbSettings in result.buttons and hasAppSettings()
+  if inApp and result.bar.len == 0:
+    # From a scene the app's settings open on a hold that nothing shows.
+    result.bar = "Settings: hold the top-left corner"
   if entries.len == 0:
     # What to do next depends on who is in charge of this frame.
     result.status =
       if cloudConnected: "Connected to FrameOS Cloud. Add a scene from the workspace to get started."
       elif cloudManaged: "Connecting to FrameOS Cloud…"
       elif managedVia.startsWith("self-hosted"): "Waiting for the backend to deploy a scene."
+      elif inApp: &"No scenes installed yet. Tap Settings to choose some, or open {openHint}."
       else: &"No scenes installed yet. Open {openHint} to add one."
     result.notes = @["No scenes installed yet."]
   else:

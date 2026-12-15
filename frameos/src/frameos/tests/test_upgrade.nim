@@ -695,6 +695,48 @@ suite "FrameOS upgrade stops":
     check not status.hasKey("newest_version")
     check not status.hasKey("upgrade_stops")
 
+  test "an Android frame's app is told which APK comes next, a stop included":
+    # `frameos upgrade --check` (docs/android-frame.md "Updating itself").
+    proc withApk(version: string, stopsAsset = false): string =
+      var release = fakeRelease(version, stopsAsset)
+      let name = "frameos-" & version & "-android-arm64-v8a.apk"
+      release["assets"].add(%*{"name": name & ".minisig", "browser_download_url":
+        GitHubReleaseDownloadPrefix & "v" & version & "/" & name & ".minisig"})
+      release["assets"].add(%*{"name": name, "browser_download_url":
+        GitHubReleaseDownloadPrefix & "v" & version & "/" & name})
+      $release
+
+    let hadTarget = existsEnv("FRAMEOS_TARGET")
+    let oldTarget = getEnv("FRAMEOS_TARGET")
+    putEnv("FRAMEOS_TARGET", "android-arm64-v8a")
+    defer:
+      if hadTarget: putEnv("FRAMEOS_TARGET", oldTarget) else: delEnv("FRAMEOS_TARGET")
+
+    cannedMetadata[GitHubLatestReleaseApi] = withApk("9027.2.1")
+    var answer = frameOSUpdateCheck("2026.12.4")
+    check answer{"update_available"}.getBool()
+    check answer{"current_version"}.getStr() == "2026.12.4"
+    check answer{"latest_version"}.getStr() == "9027.2.1"
+    check answer{"latest_release", "asset_url"}.getStr() ==
+      GitHubReleaseDownloadPrefix & "v9027.2.1/frameos-9027.2.1-android-arm64-v8a.apk"
+
+    cannedMetadata[GitHubLatestReleaseApi] = withApk("9027.2.1", stopsAsset = true)
+    cannedMetadata[GitHubReleaseDownloadPrefix & "v9027.2.1/upgrade-stops.json"] = $(%*{
+      "stops": [{"version": "9026.1.1", "components": ["linux"], "reason": "Moves the state folder."}],
+    })
+    cannedMetadata[GitHubReleaseByTagApi & "v9026.1.1"] = withApk("9026.1.1")
+    answer = frameOSUpdateCheck("2026.12.4")
+    check answer{"latest_version"}.getStr() == "9026.1.1"
+    check answer{"latest_release", "asset_name"}.getStr() == "frameos-9026.1.1-android-arm64-v8a.apk"
+    check answer{"newest_version"}.getStr() == "9027.2.1"
+    check answer{"upgrade_stops"}[0]{"reason"}.getStr() == "Moves the state folder."
+
+    # A release without the APK (made without its key) says so, and offers nothing.
+    cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("9027.2.1")
+    answer = frameOSUpdateCheck("2026.12.4")
+    check not answer{"update_available"}.getBool()
+    check "android-arm64-v8a" in answer{"latest_error"}.getStr()
+
   test "an upgrade-stops.json that cannot be read stops the update":
     cannedMetadata[GitHubLatestReleaseApi] = $fakeRelease("2027.2.1", stopsAsset = true)
     expect IOError:

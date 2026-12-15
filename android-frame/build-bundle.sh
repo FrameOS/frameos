@@ -51,17 +51,27 @@ mkdir -p "$B/assets/frameos" "$B/base/manifest" "$B/base/dex" "$B/base/lib" "$B/
 # The one asset: the default scene's first picture (src/scenes/default.nim).
 cp ../e2e/assets/bird.png "$B/assets/frameos/bird.png"
 
+# Play's build does not update itself, which Play forbids: the manifest
+# without what is marked `github` in it, and play/ in place of github/.
+python3 - AndroidManifest.xml "$B/AndroidManifest.xml" <<'PY'
+import re, sys
+text, parts = re.subn(r"<!-- github -->.*?<!-- /github -->", "", open(sys.argv[1]).read(), flags=re.S)
+if parts != 2 or "REQUEST_INSTALL_PACKAGES" in text or "UpdateFile" in text:
+    sys.exit("AndroidManifest.xml: the marked parts are not what they were")
+open(sys.argv[2], "w").write(text)
+PY
+
 # The module in proto format: resources.pb instead of resources.arsc.
 "$BT/aapt2" compile --dir res -o "$B/res.zip"
 "$BT/aapt2" link --proto-format -o "$B/base.apk" -I "$JAR" \
-  --manifest AndroidManifest.xml -A "$B/assets" "$B/res.zip" \
+  --manifest "$B/AndroidManifest.xml" -A "$B/assets" "$B/res.zip" \
   --min-sdk-version 24 --target-sdk-version 36 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
 python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
   "$B/base.apk" "$B/base"
 mv "$B/base/AndroidManifest.xml" "$B/base/manifest/"
 
-javac --release 8 -classpath "$JAR" -d "$B/classes" src/net/frameos/frame/*.java
+javac --release 8 -classpath "$JAR" -d "$B/classes" src/net/frameos/frame/*.java play/net/frameos/frame/*.java
 "$BT/d8" --lib "$JAR" --min-api 24 --output "$B" "$B/classes/net/frameos/frame/"*.class
 mv "$B/classes.dex" "$B/base/dex/classes.dex"
 
@@ -115,6 +125,10 @@ for apk in "$B"/check/splits/*.apk; do
   manifest=$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
   if grep -qE 'extractNativeLibs\([^)]*\)=false' <<<"$manifest"; then
     echo "$(basename "$apk") says extractNativeLibs=false: FrameOS would not run from Play" >&2
+    exit 1
+  fi
+  if grep -q REQUEST_INSTALL_PACKAGES <<<"$manifest"; then
+    echo "$(basename "$apk") asks to install packages: Play's build does not update itself" >&2
     exit 1
   fi
   # Each base APK carries the application element, and the manifest's

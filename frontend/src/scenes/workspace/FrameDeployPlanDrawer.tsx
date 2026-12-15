@@ -1053,7 +1053,7 @@ function ShellLessDeploySection({
         detail={
           <>
             {isAndroid
-              ? 'A newer release is published. Install its APK on the device to update.'
+              ? 'A newer release is published. Update it on the device: Check for updates in the app’s settings, or the new APK by hand.'
               : (stopNotice ?? 'A newer release is published; the frame installs it itself.')}
             {problemLines}
           </>
@@ -1158,7 +1158,7 @@ function ShellLessDeploySection({
               disabled={deviceUpgradeLoading || inFlight || !updateAvailable || isAndroid}
               title={
                 isAndroid
-                  ? "An Android frame's FrameOS comes with its app: install the new release's APK on the device"
+                  ? "An Android frame's FrameOS comes with its app: update it in the app's settings, on the device"
                   : inFlight
                     ? 'The frame is installing the update'
                     : updateAvailable

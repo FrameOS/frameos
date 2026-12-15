@@ -75,7 +75,8 @@ cp ../e2e/assets/bird.png out/assets/frameos/bird.png
 "$BT/aapt2" link -o out/app-unsigned.apk -I "$JAR" --manifest AndroidManifest.xml \
   -A out/assets out/res.zip --min-sdk-version 24 --target-sdk-version 36 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME"
-javac --release 8 -classpath "$JAR" -d out/classes src/net/frameos/frame/*.java
+# github/: the updater, which Google Play's build (build-bundle.sh) has not.
+javac --release 8 -classpath "$JAR" -d out/classes src/net/frameos/frame/*.java github/net/frameos/frame/*.java
 "$BT/d8" --lib "$JAR" --min-api 24 --output out out/classes/net/frameos/frame/*.class
 
 # The one native piece: passing the frame's fd to the runtime (jni/).

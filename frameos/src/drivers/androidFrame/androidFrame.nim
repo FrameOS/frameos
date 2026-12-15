@@ -38,16 +38,18 @@
 ## of g. panel_motion.nim (the ESP32's fos_motion.c) turns it into gravity
 ## along the picture, for setPanelGravity, and the tilt, flick, shake and
 ## orientation gestures. The app's window is the panel (it never resizes), so
-## a finger is already a panel pixel.
+## a finger is already a panel pixel. The other way there is one line, `s`:
+## show the app's settings (frameos/app_settings.nim).
 ##
 ## Why a swapped driver (docs/android-frame.md): the release binary loads
 ## `drivers/frameBuffer.so` and looks up generic symbols (`frameos_driver_*`),
 ## so this module is built as that library and the runtime is not rebuilt for
 ## it.
 
-import std/[os, posix, strutils, json, atomics, monotimes, options]
+import std/[os, posix, strutils, json, atomics, locks, monotimes, options]
 import pixie
 import frameos/driver_context
+import frameos/app_settings
 import frameos/device_setup
 import frameos/driver_abi
 import frameos/driver_render_hint
@@ -126,10 +128,16 @@ const
   CmsgSpaceInt = (sizeof(Cmsghdr) + CmsgAlign - 1) div CmsgAlign * CmsgAlign +
     (sizeof(cint) + CmsgAlign - 1) div CmsgAlign * CmsgAlign
 
+var MSG_NOSIGNAL {.importc, header: "<sys/socket.h>".}: cint
+
 proc cRecvMsg(fd: cint, msg: ptr MsgHdr, flags: cint): int {.
   importc: "recvmsg", header: "<sys/socket.h>".}
 
 var
+  appLock: Lock
+  appConn: cint = -1
+    ## The input thread's connection to the app, under `appLock`: the render
+    ## thread writes to it (openAppSettingsOnApp) while that one reads.
   inputThread: Thread[InputArgs]
   motionDetector: MotionDetector
     ## The input thread's alone: it is made before that thread starts.
@@ -365,6 +373,20 @@ proc requestShm(name: cstring): tuple[fd: cint, bytes: int] =
         return (cast[ptr cint](cast[int](c) + sizeof(Cmsghdr))[], bytes)
     sleep(300)
 
+proc openAppSettingsOnApp() {.nimcall, gcsafe, raises: [].} =
+  ## Not a plain write: an app that just went away would be a SIGPIPE here.
+  {.cast(gcsafe).}:
+    var line = ['s', '\n']
+    withLock appLock:
+      if appConn >= 0:
+        discard posix.send(SocketHandle(appConn), addr line[0], line.len, MSG_NOSIGNAL)
+
+proc setAppConn(fd: cint) =
+  ## Before the old connection is closed, so nothing writes to its number.
+  {.cast(gcsafe).}:
+    withLock appLock:
+      appConn = fd
+
 proc inputLoop(args: InputArgs) {.thread.} =
   ## One client (the app), blocking. A touch costs a read and a channel send,
   ## not a render, so a scene asleep on a long interval hears it at once.
@@ -379,9 +401,11 @@ proc inputLoop(args: InputArgs) {.thread.} =
         sleep(300)
         continue
       connFd = fd
+      setAppConn(fd)
       line.setLen(0)
     let got = posix.read(connFd, buffer, 512)
     if got <= 0:
+      setAppConn(-1)
       discard posix.close(connFd)
       connFd = -1
       continue
@@ -436,6 +460,8 @@ proc init*(frameOS: DriverContext): Driver =
   var args = InputArgs(width: width, height: height)
   for i in 0 ..< min(name.len, args.name.len - 1):
     args.name[i] = name[i]
+  initLock(appLock)
+  openAppSettingsHook = openAppSettingsOnApp
   createThread(inputThread, inputLoop, args)
   result.logEvent("android:frame:ready", %*{"width": width, "height": height,
     "rotates": true, "shm": result.shmFd >= 0, "file": result.frameFile,

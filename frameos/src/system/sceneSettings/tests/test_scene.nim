@@ -12,6 +12,7 @@ import frameos/utils/font
 import system/sceneSwitcher/scene as switcher
 import system/sceneSettings/scene as settings
 import frameos/layout_choice
+import frameos/app_settings
 import frameos/scene_store_hooks
 import frameos/frame_service_keys
 from frameos/apps import CloudServiceSettingsFields
@@ -504,6 +505,29 @@ block the_page_follows_the_frames_scale:
     doAssert abs(uiTarget(SceneSettingsId, 1, create = false).scale - drawn) < 0.01,
       $asked & " drew at " & $uiTarget(SceneSettingsId, 1, create = false).scale
     scene.send("close", %*{})
+
+var appSettingsAsked = 0
+proc countAppSettings() {.nimcall, gcsafe, raises: [].} =
+  {.cast(gcsafe).}: inc appSettingsAsked
+
+block in_an_app_the_frame_page_opens_the_apps_settings:
+  # An Android frame (docs/android-frame.md): App settings where every other
+  # frame has Reboot, which an app cannot do.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    %*{"rotate": 0, "renderScale": 0, "actions": ["restart"], "version": "2026.12.5"}
+  let config = FrameConfig(width: 1280, height: 800, device: "android.frame", scalingMode: "cover", saveAssets: %*false)
+  let page = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+  page.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
+  proc words(): string = texts(SceneSettingsScene(page).tree(1280, 800, false, "", info = frameSettingsRead()))
+  doAssert "Reboot" in words() and "App settings" notin words()
+  openAppSettingsHook = countAppSettings
+  doAssert "App settings" in words() and "Reboot" notin words()
+  let image = page.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-in-app.png")
+  page.tap(regionWith(20000 + 20))
+  doAssert appSettingsAsked == 1, $appSettingsAsked
+  openAppSettingsHook = nil
+  frameSettingsRead = nil
 
 block a_round_panel_has_the_frame_page_inside_its_circle:
   # The Waveshare 1.75" AMOLED's frame page (where a touch board joins
