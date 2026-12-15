@@ -35,16 +35,15 @@ like `setCurrentScene {direction}`:
   of their own, the other one always opens: `sceneSwitcher` over a scene's
   settings opens the list, `sceneSettings` over the list the settings of the
   scene it was opened from.
-- **The gear** in the header opens the settings of the scene the list was
-  opened from (`sceneSettings {page: "scene"}`, with the `fields` and
-  `values` the list read when it opened, because a host that holds one scene
-  let that scene go; docs/buttons.md "Home"), whose own gear is the frame
-  page. Opened with no scene behind it (the frame's home), or over a scene
-  with no settings, the gear goes the other way: `sceneSettings {page:
-  "frame"}` while the switcher shows opens the frame page
-  ([scene-settings.md](scene-settings.md) "The frame page") over the scene
-  the switcher was opened from, in its layout, instead of going back to that
-  scene. A layout that broke every scene can leave the switcher as the one
+- **The gear** in the header always opens the frame's settings
+  (`sceneSettings {page: "frame"}`,
+  [scene-settings.md](scene-settings.md) "The frame page"), over the scene the
+  switcher was opened from, in its layout, instead of going back to that
+  scene. That scene's own settings are the page's first row, Current scene
+  (with the `fields` and `values` the list read when it opened, because a host
+  that holds one scene let that scene go). Until 2026.12.5 the gear opened the
+  scene's settings where it had any and the frame's elsewhere, so what it did
+  depended on where the list was opened. A layout that broke every scene can leave the switcher as the one
   screen still reachable, and the frame page's Layout is where it is taken
   off. On a desktop the frame page opens as its window and the switcher stays
   open in its own. A plain `sceneSettings` still goes back.
@@ -268,14 +267,12 @@ the E1003 and 0.9 MB on the SenseCAP Indicator, where it was 5.3, 5.3 and 4.4
 MB, and each scroll or key after it at about 0.35 MB on the Sticky, where it
 was 1.6 MB.
 
-The header ends with the gear and Close. **A frame that takes no taps has no
-Close**: e-paper whose event map binds its keys and nothing else
-(`takesNoTaps`; every touch preset binds the edge swipes, so a map of keys
-alone is a board of keys alone, the reTerminal E1001, E1002 and E1004). Its
-keys open, walk and go back, and its gear is a stop for them after the last
-tile, so the scene's settings and the frame page are a key's walk away
-(docs/buttons.md); a board whose keys move nothing (one key, no glass:
-`frameHasNoArrows`) has no gear. The gear is there only while the
+The header ends with the search, the gear and Close, one line of one height.
+**A frame that takes no taps has none of the three**: e-paper whose event map
+binds its keys and nothing else (`takesNoTaps`; every touch preset binds the
+edge swipes, so a map of keys alone is a board of keys alone, the reTerminal
+E1001, E1002 and E1004). Its keys open, walk and go back; its Home key held
+opens the scene's settings, whose gear is the frame's (docs/buttons.md). The gear is there only while the
 frame offers its page (`frameSettingsRead` answers, as the scene settings'
 gear): not in an editor's preview, and not while the frame's control plane
 turned the settings on the screen off (`frame_settings_on_screen`), where it
@@ -360,7 +357,7 @@ The preview lists names only.
   scroll it (on e-paper it shows where it got to when the finger lifts, one
   refresh, and a tap after that opens the tile under the finger), swipe in
   from the right edge (the frame's `forward`) to move the highlight a
-  screenful on, tap the gear for the scene's settings, tap Close, swipe in
+  screenful on, tap the gear for the frame's settings, tap Close, swipe in
   from the left (the frame's `back`) or swipe up from the bottom again to go
   back. A
   mouse's wheel scrolls the list (Linux, the preview).

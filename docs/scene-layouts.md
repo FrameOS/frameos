@@ -133,8 +133,13 @@ preview, `single_scene_host`; a Pi's runner parks it at every switch), or made
 afresh when that scene wore none.
 
 **On the frame.** Frame settings' Layout section has a Layout select (its row
-on the list names the layout held), with a gear for that
-layout's fields. It lists the layouts by category, a heading over each: a
+on the list names the layout held), and under it that layout's fields, with
+what they hold. Another layout picked in the select shows its own there at
+once, before anything is saved: the page asks the interpreter what it would be
+put on with (`types.layoutToWear`: read off flash on an ESP32, nothing of it
+started). One Save puts the layout on and keeps what was changed of its fields;
+Back lets both go. (Until 2026.12.5 a gear beside the select opened the fields
+on a page of their own.) The select lists the layouts by category, a heading over each: a
 layout's `settings.category` ("Multi app layouts", "Single app layouts", the
 store's two layout shelves, their former titles going under them, or a name of the owner's own), else the shelf for
 its kind (`settings.desktop`); the groups by name, and in each the layouts by
@@ -145,9 +150,10 @@ and a layout's category as a scene's (`fos_scene_store.c` `make_entry`). The
 select holds the frame's layout whatever has the focus: on a desktop the one
 layout instance goes along with the focus, so the frame page in a window
 beside it wears none itself, and reads what it holds from the frame's choice
-and the scene it was opened from (`heldLayout`), and its gear's fields from
+and the scene it was opened from (`heldLayout`), and its fields from
 the layout around the scene in front (`types.frameLayoutShown`). The choice covers every scene
-until "As each scene says" is picked, and what the gear sets overlays the install's `layout.state`. Both are
+until "As each scene says" is picked, and what is set there overlays the install's `layout.state`: only
+the fields changed on the frame, the rest stay the install's to say. Both are
 the frame's to keep (`layout_choice.nim`, in the hosts' per-scene state files under
 `frame-layout` and the layout's id). No plane is told: the selects in the
 workspace keep showing what each scene was given. An ESP32's console sets the
@@ -529,7 +535,8 @@ The runtime gives a layout three things and keeps no windows of its own:
 **The frame's own scenes are windows too.** The scene settings and the scene
 switcher (`isBuiltInScene`) open over the scene in front the way any scene comes forward, so a layout gives
 them a window like the others; `app.frame.sceneName` says what one shows ("Scene
-settings", "Frame settings", "Layout settings", "Scene switcher"),
+settings", "Frame settings", "Scene switcher"; and "Layout settings" on a
+runtime before 2026.12.5),
 and `Windows 98` names its windows after it ("Clock Properties", "Control
 Panel"; `macOS` "Clock Settings", "System Settings"; `BeOS` "Clock Settings",
 "Preferences"; `OS/2 Warp` "Clock - Settings", "System Setup", "Scenes - Icon
@@ -889,7 +896,7 @@ on e-paper the chrome never wakes the frame sooner than its scene would
 Both are on the store's Device layouts shelf (`settings.devices` names the
 boards), the browser flasher starts those boards on them (its Layout select,
 cloud/docs/flasher.md), and both are set up through their fields, on the install or from the
-frame page's gear: whether the signal, the battery and the time show (24 or 12
+frame page's Layout: whether the signal, the battery and the time show (24 or 12
 hours, or none), whether the small hold words and the help lines do (the
 E-series' hint under the name; the Sticky's date, in its bar and on its home
 screen, and its help under the list), the Sticky's bar or nothing around a scene,

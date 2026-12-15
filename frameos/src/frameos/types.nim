@@ -1073,6 +1073,11 @@ var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe.}
   ## hand, nil outside one. On a desktop that is the scene with the focus: the
   ## frame page drawn in a window beside it wears none itself (the one layout
   ## instance goes along with the focus), and asks here for the frame's.
+var layoutToWear*: proc(id: string): FrameScene {.nimcall, gcsafe.}
+  ## Set by the interpreter: a layout the frame holds and does not wear, as it
+  ## would be put on, its public fields and what they hold, with nothing of it
+  ## started; nil for one that cannot be read. The frame page shows its
+  ## settings where it is picked, before it is saved.
 var builtInScenesStay* {.threadvar.}: bool
   ## Set by a host that runs a frame's scenes side by side (runner.nim, a
   ## windowed single_scene_host): a built-in scene the frame leaves for

@@ -15,7 +15,7 @@ import system/sceneSwitcher/scene as sceneSwitcher
 import system/sceneSettings/scene as sceneSettings
 from ../layout_choice import layoutListing
 from ../ui/events import uiTarget
-from ../ui/layout import ueClick
+from ../ui/layout import ueChange
 
 # The ESP32 and the wasm preview hold one scene, built on first use. A battery
 # ESP32 reads the button that woke it before its first render, so the press is
@@ -969,7 +969,7 @@ block another_layout_lets_the_parked_one_go:
 #
 # Two windows, a scene and the frame page, and the focus moved from the page to
 # the scene: the page stays open in its window and still holds the frame's
-# layout, with that layout's gear. The one layout instance goes along with the
+# layout, with that layout's settings. The one layout instance goes along with the
 # focus, so the page wears none there, and read off its own it said "No
 # layout" (the Windows 98 Control Panel beside the Welcome, 2026-11-17).
 block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
@@ -1010,11 +1010,12 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   proc render() =
     discard w.renderScene(ExecutionContext(scene: w.scene, event: "render",
       payload: %*{}, image: newImage(400, 240), hasImage: true, loopIndex: 0, loopKey: "."))
-  proc layoutGear(): bool =
-    ## The gear beside Layout (the frame page's handler 20004, on its Layout
-    ## section), in what the page's last render laid out.
+  proc layoutSettings(): bool =
+    ## The layout's own field under the Layout select (the Layout section's
+    ## second field, its text's handler 1001), in what the page's last render
+    ## laid out.
     for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-      if r.handlers[ueClick] == 20004 + 1:
+      if r.handlers[ueChange] == 1001 + 1:
         return true
   w.makeCurrent(welcome)
   doAssert w.ensureScene()
@@ -1031,7 +1032,7 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   # tests tap it: sceneSettings/tests/test_scene.nim).
   page.state["section"] = %3
   render()
-  doAssert layoutGear(), "the layout's gear beside its select"
+  doAssert layoutSettings(), "the layout's settings under its select"
   # The focus to the Welcome: the page stays open in its window, drawn there.
   doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": welcome.string})
   doAssert w.ensureScene() and w.scene.id == welcome
@@ -1040,12 +1041,12 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   render()
   doAssert uiTarget(SceneSettingsId, 1).regions.len > 0, "the page was drawn in its window"
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo", "the frame's layout, not none"
-  doAssert layoutGear(), "and its gear"
+  doAssert layoutSettings(), "and its settings"
   # And back: the same.
   doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": SceneSettingsId})
   doAssert w.ensureScene() and w.scene == page
   render()
-  doAssert page.heldLayout(layoutListing()) == "tests/deskTwo" and layoutGear()
+  doAssert page.heldLayout(layoutListing()) == "tests/deskTwo" and layoutSettings()
   w.setWindowed(false)
   sceneSettings.frameSettingsRead = savedRead
   echo "the frame page keeps the frame's layout ok"

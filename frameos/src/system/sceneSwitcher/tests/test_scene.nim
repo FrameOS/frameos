@@ -734,6 +734,10 @@ block the_gear_opens_the_frame_page:
   let r = uiTarget(SceneSwitcherId, 1).regions[gear]
   let grid = switcherGrid(800, 480, thumbnails = false)
   doAssert r.y + r.h <= grid.headerH.float32, $r
+  # The search, the gear and Close: one line, one height.
+  for other in uiTarget(SceneSwitcherId, 1).regions:
+    if other.field > 0 or other.handlers[ueClick] == 3 + 1:
+      doAssert abs(other.y - r.y) < 1 and abs(other.h - r.h) < 1, $other & " beside the gear " & $r
   lcd.send("tap", %*{"x": r.x + r.w / 2, "y": r.y + r.h / 2, "pointerId": 1, "pointerType": "touch"})
   doAssert sent.len == 1 and sent[0][0] == evSceneSettings and sent[0][1] == %*{"page": "frame"}, $sent
   # The keys: after the last tile the gear, inverted on e-paper, then the first.

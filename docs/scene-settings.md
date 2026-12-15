@@ -74,8 +74,7 @@ clicked. The
 frame page is one window, the plain `system/sceneSettings`: `sceneSettings
 {page: "frame"}` opens it over the scene in front, or over the scene whose
 settings are in front, and the gear in a scene's settings brings it forward
-instead of turning that window's page (it has no gear back: the scenes'
-settings have windows of their own). Left for another window, a settings window
+instead of turning that window's page. Left for another window, a settings window
 stays open there as it was, its page and its edits kept, and its idle timeout
 waits until it has the focus again; opened from its scene again, it starts
 afresh, and brought forward by its id it is as it was left. Everywhere else (a
@@ -98,15 +97,20 @@ Commander from F4, the frame's from F1 and the clock.
 
 ## The frame page
 
-A gear left of Save opens the frame's own settings: **Frame settings**, where
-Cancel becomes Back and the gear stays lit. On a rectangular panel the gear and
+The frame's own settings, **Frame settings**: what a swipe down from the top and
+the scene list's gear open. On a scene's form opened straight over its scene (a
+Home key held, docs/buttons.md; a desktop window's own settings) a gear left of
+Save opens them, where Cancel becomes Back and Back is that form with its edits
+kept: on a board with keys alone it is the way there. **No other page has the
+gear**: not the frame's list, its sections or its Service keys, nor the scene's
+form that the list's Current scene row opens, where Back is the list. (Until
+2026.12.5 it was on all of them, lit on the frame's pages, where it went to the
+scene's form: one row of the list it stood over.) On a rectangular panel the gear and
 the code button beside it (docs/code-editor.md) are wider than they are tall,
-for a thumb. The gear is on every page of the panel: the scene's, the frame's
-and a layout's (lit on the last two, where it goes back to the scene's form).
+for a thumb.
 The code button is on the scene's page, where it opens the scene's code, and
-on a layout's, where it opens the layout's; the frame page and its Service
-keys are the frame's and have none. The gear again goes back to the scene's
-form with its edits kept, from anywhere on the frame page; the swipe that
+on the frame page's Layout, where it opens the layout's shown there; the rest of
+the frame page and its Service keys are the frame's and have none. The swipe that
 opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
 swipe down from the top in every touch preset, the tray of the Windows 98
 layout) opens straight on the frame page, and there Back from its list goes to
@@ -117,7 +121,7 @@ Settings button, as a Pi's has beside one for the scene list).
 
 **Current scene.** The list's first row, under its buttons and over Wi-Fi, is the scene the
 page was opened over, by name: it opens that scene's form, where Back goes to
-the list again (and from the list to the scene). So a swipe down reaches the
+the list again (and from the list to the scene), however the panel was opened. So a swipe down reaches the
 scene's settings in one tap and the frame's sections from the same list. On a
 desktop (`builtInScenesStay`) the scene's settings are a window of their own:
 the row asks for `sceneSettings {page: "scene"}`, which the dispatcher answers
@@ -135,7 +139,7 @@ from a section to the list, from the list to the scene's form. Leaving a
 section lets go of what was edited there and not saved, and a section opens at
 its top with nothing typed. Save is in the header only on a page with
 something to change (the sections with fields, the scene's form, the
-sub-pages), and a section stays up after its Save, so a join, a scan or a new
+service keys), and a section stays up after its Save, so a join, a scan or a new
 scale shows where it was asked for. It was one page holding everything until
 2026-11-29, which had grown longer than a small panel can show. Safe mode
 (`docs/scene-layouts.md` "Safe mode") opens straight on Layout, as a layout is
@@ -191,7 +195,7 @@ What the list holds, top to bottom:
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | **Rotation**, **Auto-rotate**, **Scale**, **Light**, **Light color**, **Brightness** |
-| Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, with a gear for that layout's fields (`docs/scene-layouts.md` "On the frame") |
+| Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
 | Sounds | Silent or Normal | **Tap and click sounds** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
 | Date and time | the clock (an ESP32) | **Date and time** |
@@ -711,8 +715,8 @@ A scene with no field to show says so: "This scene has no settings."
 **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
 2.1" Round, the Waveshare ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
 its circle, `RoundInset` (12 px) in from the rim, as the switcher does: the
-scene's name in the top arc, Cancel and Save centred under it with the gear
-between them where the host offers the frame page, and the list as wide as the circle is where the list
+scene's name in the top arc, Cancel and Save centred under it (the gear
+between them on a form that has one), and the list as wide as the circle is where the list
 ends (as far below the centre as it starts above it). With the keyboard up
 it sits on the circle's lower half (`docs/jsx-ui.md`), the name makes way
 for the buttons, and the list ends above the keys. `test_scene.nim` checks

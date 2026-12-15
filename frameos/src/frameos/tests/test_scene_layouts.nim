@@ -360,6 +360,10 @@ let scenesJson = "[" & [
   jsxScene("tests/typingLayout", typingLayoutUi, 1.0, ""","isLayout": true"""),
   jsxScene("tests/typing", fieldUi, 3000.0).withLayout("tests/typingLayout"),
   jsxScene("tests/fullLayout", fullScreenLayoutUi, 1.0, ""","isLayout": true"""),
+  jsxScene("tests/fieldsLayout", yieldUi, 300.0, ""","isLayout": true""").replace("\"fields\": []",
+    """"fields": [{"name": "title", "type": "string", "value": "Hello", "access": "public"},
+      {"name": "rows", "type": "integer", "value": "3", "access": "public"},
+      {"name": "spot", "type": "string", "value": "here", "access": "private"}]"""),
   panel("tests/fullByField", "#0000ff", 600.0).withFullScreenField("true").withLayout("tests/fullLayout"),
   panel("tests/fullBySetting", "#0000ff", 600.0, ""","fullScreen": true""").withLayout("tests/fullLayout"),
   panel("tests/fullFieldOff", "#0000ff", 600.0, ""","fullScreen": true""").withFullScreenField("false").withLayout("tests/fullLayout"),
@@ -1270,6 +1274,23 @@ suite "the layout chosen on the frame":
     discard pass(scene)
     check scene.layoutOf.state{"title"}.getStr() == "From the frame"
     saveLayoutState("tests/uiLayout", %*{})
+
+  test "a layout nobody wears says what it would be put on with, and starts nothing":
+    # The frame page's Layout section, a layout picked there and not saved
+    # (types.layoutToWear): its fields, what each holds, nothing running.
+    saveLayoutState("tests/fieldsLayout", %*{})
+    logged = @[]
+    var layout = layoutToWear("tests/fieldsLayout")
+    check layout.id.string == "tests/fieldsLayout"
+    # Its two and the refresh interval every scene has; not the private one.
+    check InterpretedFrameScene(layout).publicStateFields.len == 3
+    check layout.state == %*{"title": "Hello", "rows": 3, "refreshInterval": 300.0}
+    saveLayoutState("tests/fieldsLayout", %*{"title": "From the frame"})
+    layout = layoutToWear("tests/fieldsLayout")
+    check layout.state == %*{"title": "From the frame", "rows": 3, "refreshInterval": 300.0}
+    check layout.execNode.isNil and logged.len == 0
+    check layoutToWear("tests/no-such-layout").isNil
+    saveLayoutState("tests/fieldsLayout", %*{})
 
   test "the scene list opened over a scene goes on in the chosen layout, told what it opened over":
     # The scene store's Try puts a layout on the frame: a scene with none of its

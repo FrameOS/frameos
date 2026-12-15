@@ -1230,6 +1230,34 @@ suite "a held key's accents":
     discard withKeyboard(240, 240, state, regions)
     check state.accents == 0 and accentRegions(regions).len == 0
 
+  test "every page's keys stay inside the keyboard, upright, across, small and wide":
+    # The number pad's last row was five keys wide in a grid of four: half of
+    # its Tab and half of its enter were off a panel held upright.
+    for (width, height) in [(480, 800), (240, 296), (800, 480), (480, 480), (1404, 1872), (1872, 1404)]:
+      for page in KeyboardPage:
+        var
+          regions: seq[UiRegion]
+          state: UiInput
+        state.page = page
+        discard withKeyboard(width, height, state, regions)
+        var rows: seq[float32]
+        for r in regions:
+          if r.handlers[ueClick] <= KeyBase + 1 or r.w > width.float32 * 0.9: continue
+          checkpoint $page & " at " & $width & "x" & $height & ": " & $r
+          check r.x >= 0 and r.x + r.w <= width.float32
+          if r.y notin rows: rows.add r.y
+        check rows.len == 4
+    # The number pad is four by four, every key as wide as the next.
+    var
+      regions: seq[UiRegion]
+      state: UiInput
+    state.page = kpNumbers
+    discard withKeyboard(480, 800, state, regions)
+    for (above, below) in [(ord('1'), ord(kTab)), (ord('2'), ord(',')), (ord('3'), ord('0')), (ord('-'), ord(kEnter))]:
+      let a = keyRegion(regions, above)
+      let b = keyRegion(regions, below)
+      check abs(a.x - b.x) < 1 and abs(a.w - b.w) < 1
+
   test "a letter's symbol lights first, and the finger's slide walks the row":
     var
       regions: seq[UiRegion]

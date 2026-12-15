@@ -255,7 +255,8 @@ proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bo
       if round:
         # As wide as the circle is at the row's edge farther from its
         # centre, and the row's keys in units that fit there: a character
-        # one, enter two, the others one and a half, space at least three.
+        # one, enter two, the others one and a half, space at least three
+        # (every key one on the number pad, a grid of four by four).
         let
           radius = max(min(width, canvasHeight) div 2 - RoundInset, 8)
           y0 = top + pad + rowIndex * (rowH + gap) - canvasHeight div 2
@@ -267,8 +268,8 @@ proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bo
           if text[j] == '\n': break
           inc keys
           let code = ord(text[j])
-          halves += (if text[j] == ' ': 6 elif code == ord(kEnter): 4
-            elif code < 32 and page != kpNumbers: 3 else: 2)
+          halves += (if text[j] == ' ': 6 elif code >= 32 or page == kpNumbers: 2
+            elif code == ord(kEnter): 4 else: 3)
         rowUnit = max(min(unit, (across - (keys - 1) * gap) * 2 div max(halves, 1)), 8)
       # As wide as the page's widest row (its `cols` keys), not the panel: on a
       # wide panel the keys stop growing, and a row as wide as the panel gave
@@ -283,12 +284,14 @@ proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bo
       code = ord(ch)
       lit = code == ord(kShift) and shift > 0 or code == held and code >= 32
     # Its width: a character one unit, space what is left, enter two, the
-    # other keys one and a half (one on the number pad).
+    # other keys one and a half. On the number pad every key is one: an enter
+    # of two there made its row five wide in a grid of four, half of its Tab
+    # and half of its enter off a panel held upright (2026-12-15).
     c = "flex items-center justify-center rounded-md"
     if ch == ' ': c.add " grow"
+    elif code >= 32 or page == kpNumbers: c.px("w", rowUnit)
     elif code == ord(kEnter): c.px("w", rowUnit * 2)
-    elif code < 32 and page != kpNumbers: c.px("w", rowUnit * 3 div 2)
-    else: c.px("w", rowUnit)
+    else: c.px("w", rowUnit * 3 div 2)
     if paper:
       c.add " border-2 border-black"
       if lit: c.add " bg-black text-white"
