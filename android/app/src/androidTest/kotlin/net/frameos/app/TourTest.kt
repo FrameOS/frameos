@@ -145,9 +145,11 @@ class TourTest {
             shows("Install & activate")
             shot("b14 install")
             compose.onNodeWithText("Install & activate").press()
+            // Back on the frame's page (the store's "Store" gone) with the scene on its list.
             compose.waitUntil(120_000) {
-                compose.onAllNodes(hasText(scene) and hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isNotEmpty() &&
-                    compose.onAllNodesWithText("Render").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("Install & activate").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodesWithText("Store").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodes(hasText(scene) and hasAnyAncestor(hasScrollToNodeAction())).fetchSemanticsNodes().isNotEmpty()
             }
         }
         Thread.sleep(8_000) // the frame renders it
@@ -170,7 +172,8 @@ class TourTest {
             Thread.sleep(3_000)
             shot(name)
             back()
-            shows("Render")
+            // The frame's page by its title: its list comes back scrolled, the tiles at its top not made.
+            shows(frame)
         }
         back()
 
