@@ -2582,6 +2582,39 @@ at its next call. A connection that offered a session is stepped by the glue
 where no state is skipped. +1.4 KB of flash; `test_esp32_tls_sessions.py`
 runs the table's host test and pins the rest.
 
+**A host that speaks TLS 1.3 alone is offered it; everybody else gets 1.2.**
+Garmin's Personal API (`personal.connectapi.garmin.com`, `.cn`) refuses a TLS
+1.2 hello with a "protocol version" alert, and until 2026-12-15 the firmware
+had nothing else to offer: the scene read "Could not connect to ..." while the
+same key worked from a computer. Of the 83 hosts the repo's scenes and apps
+name, those two are the only ones. So the glue offers 1.2 as before, and when
+that alert comes back it connects again at once offering 1.3 and remembers the
+host (`fos_tls13_hosts_t`, four of them), whose next requests go out with 1.3
+from the start. Offering both to everybody would be simpler and slower: a
+server takes 1.3 when it can, 1.3 sessions are not resumed here, and the
+table above is what they are worth (a reTerminal E1002 with 1.3 for every
+host: Wikipedia 2.2 s at every request, against 0.17 to 0.32 s resumed). The
+cloud link, OTA and the frame's own HTTPS server stay on 1.2.
+
+A request to Garmin is 1.5 to 2 s, its handshake whole each time. What it took
+on ESP-IDF 5.5.4 (`frameos_nim_glue.c`, "A host that wants TLS 1.3"), each
+found on the board:
+
+- The dynamic receive buffers corrupt the heap with TLS 1.3: the one-byte
+  "change cipher spec" a server sends after its hello gets a block of its own
+  size, and the certificates after it are read into that. A 1.3 connection has
+  one buffer of a whole record (16 KB, PSRAM) from the server's hello on.
+- ESP-TLS's read loop spins for good on a session ticket mbedTLS cannot take
+  (api.github.com). It is told of none; mbedTLS reads past them.
+- PSA, which holds the keys of 1.3, is not thread-safe in this build: one 1.3
+  handshake runs at a time, under a lock that is recursive because mbedTLS
+  calls `psa_crypto_init` inside the handshake again.
+
+Off on the thin clients (C3, classic ESP32), which run no scene, and on the
+ESP32-S31, whose ESP-IDF 6.1 nobody has tried it on: a scene there still
+cannot reach such a host by itself. Rendering on the server reaches it from
+any board.
+
 Two mbedTLS switches that would speed the first handshake were measured the
 same day and left as they are. `CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`
 (tables in flash for a curve's fixed point): 10 to 25 % off a full ECDSA

@@ -154,6 +154,34 @@ static inline void *fos_tls_sessions_put(fos_tls_sessions_t *table, const char *
     return displaced;
 }
 
+/* Hosts that refused TLS 1.2 ("protocol version", frameos_nim_glue.c "A host
+ * that wants TLS 1.3"): their next connects offer 1.3 at once instead of being
+ * refused first. A few, the one added longest ago out first; one that is put
+ * out, or whose board restarted, is refused once more and is back. */
+#define FOS_TLS13_HOSTS 4
+
+typedef struct {
+    char keys[FOS_TLS13_HOSTS][FOS_TLS_SESSION_KEY_LEN]; /* "host:port"; "": free */
+    uint8_t next;
+} fos_tls13_hosts_t;
+
+static inline bool fos_tls13_hosts_has(const fos_tls13_hosts_t *hosts, const char *key)
+{
+    if (hosts == NULL || key == NULL || key[0] == '\0') return false;
+    for (size_t i = 0; i < FOS_TLS13_HOSTS; i++) {
+        if (strcmp(hosts->keys[i], key) == 0) return true;
+    }
+    return false;
+}
+
+static inline void fos_tls13_hosts_add(fos_tls13_hosts_t *hosts, const char *key)
+{
+    if (hosts == NULL || key == NULL || key[0] == '\0' || strlen(key) >= FOS_TLS_SESSION_KEY_LEN) return;
+    if (fos_tls13_hosts_has(hosts, key)) return;
+    strcpy(hosts->keys[hosts->next], key);
+    hosts->next = (uint8_t)((hosts->next + 1) % FOS_TLS13_HOSTS);
+}
+
 #ifdef __cplusplus
 }
 #endif

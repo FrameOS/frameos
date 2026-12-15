@@ -39,3 +39,8 @@ CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=32
 # The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
 # keeps one clock.
 CONFIG_PM_ENABLE=n
+
+# A thin client runs no scene, so nothing here asks a host that speaks TLS 1.3
+# alone (sdkconfig.defaults).
+# CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set
+# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set
