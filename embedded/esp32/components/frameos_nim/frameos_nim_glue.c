@@ -33,6 +33,7 @@
 #include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_tls_errors.h"
 /* The ROM's inflater (tinfl), for a streamed body that came gzipped. */
 #include "miniz.h"
 #include "mbedtls/ssl.h"
