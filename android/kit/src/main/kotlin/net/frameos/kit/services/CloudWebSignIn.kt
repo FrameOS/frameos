@@ -66,6 +66,9 @@ class CloudWebSignIn(
             ?: throw ApiError(0, "The sign-in did not finish. Try again.", "invalid_grant")
     }
 
+    /** Whether [callback] answers this request (its way back and its state), whatever it says. */
+    fun answers(callback: String): Boolean = cameBack(callback)?.queryParameter("state") == state
+
     /** The callback as an http URL, when it is the way back this request asked for. */
     private fun cameBack(callback: String): HttpUrl? {
         if (link) {

@@ -5,9 +5,15 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
 import mockwebserver3.MockWebServer
 import net.frameos.kit.core.Account
 import net.frameos.kit.core.AccountCredentials
@@ -97,6 +103,50 @@ class AccountsTest {
         accounts.clearSignedOut()
         assertNull(accounts.states.value.signedOut)
     }
+
+    /**
+     * Confirming it is you through the web brings a fresh session for the same
+     * account. The old one is signed out on the cloud, and its answer (a
+     * cleared cookie) must not land over the fresh session in the store: the
+     * iOS app's #1344, held here for the kit.
+     */
+    @Test
+    fun `a confirmed session replaces the old one, and the old one's end does not undo it`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                "/api/auth/login" -> cookie("frameos_session=old; Path=/")
+                "/api/auth/app/token" -> cookie("frameos_session=fresh; Path=/", """{"ok":true,"email":"me@example.com"}""")
+                "/api/auth/logout" -> cookie("frameos_session=; Path=/; Max-Age=0")
+                "/api/account/security" -> MockResponse(body = """{"email":"me@example.com"}""")
+                else -> MockResponse(code = 404, body = "{}")
+            }
+        }
+        val accounts = Accounts(prefs, host)
+        val auth = AuthService(host)
+        val done = auth.cloudSignIn(server.url("/"), "me@example.com", "pw") as CloudStep.Done
+        accounts.add(done.signedIn)
+        val account = done.signedIn.account
+        val old = accounts.client(account)
+
+        val request = CloudWebSignIn(server.url("/"), reauth = true, link = false, state = "s")
+        val callback = "frameos://sign-in?code=c&state=s"
+        assertTrue(request.answers(callback))
+        assertFalse(request.answers("frameos://sign-in?code=c&state=other"))
+        accounts.adopt(auth.cloudFinishWebSignIn(request, callback, expecting = account))
+
+        assertTrue(old.retired)
+        assertNotSame(old, accounts.client(account))
+        assertEquals(1, accounts.states.value.sessions)
+        assertEquals(listOf(account), accounts.states.value.accounts)
+        val kept = AccountCredentials.load(secrets, account.id)!!.cookies.single { it.name == "frameos_session" }
+        assertEquals("fresh", kept.value)
+        // The old one asked the cloud to end its session.
+        val paths = generateSequence { server.takeRequest(0, TimeUnit.SECONDS) }.map { it.url.encodedPath }.toList()
+        assertTrue("/api/auth/logout" in paths, paths.toString())
+    }
+
+    private fun cookie(value: String, body: String = "{}") =
+        MockResponse.Builder().body(body).addHeader("Set-Cookie", value).build()
 
     private fun State(signedOut: Account) = Accounts.State(emptyList(), null, signedOut)
 }

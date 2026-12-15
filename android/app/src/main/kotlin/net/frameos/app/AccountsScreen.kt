@@ -18,10 +18,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.frameos.kit.core.Account
@@ -36,38 +36,30 @@ import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.services.Accounts
 
 /**
- * Signed in: which account is shown, the others, adding and signing out (the
- * iOS app's Settings → Accounts). The frames are the next step
- * (docs/android-app.md "Where it stands").
+ * Which account is shown, the others, adding and signing out (the iOS app's
+ * Settings → Accounts, until the app has its Settings: docs/android-app.md
+ * "Where it stands").
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(accounts: Accounts, state: Accounts.State, addAccount: (PlaneKind) -> Unit) {
+fun AccountsScreen(accounts: Accounts, state: Accounts.State, back: () -> Unit, addAccount: (PlaneKind) -> Unit) {
     val current = state.current ?: return
     var leaving by remember { mutableStateOf<Account?>(null) }
     val scope = rememberCoroutineScope()
-    val notices = remember { SnackbarHostState() }
-    // Another account's sign-in ran out: said once, here.
-    LaunchedEffect(state.signedOut) {
-        val gone = state.signedOut ?: return@LaunchedEffect
-        accounts.clearSignedOut()
-        notices.showSnackbar("Signed out of ${gone.planeLabel}. Sign in again.")
-    }
-    Scaffold(topBar = { TopAppBar(title = { Text("FrameOS") }) }, snackbarHost = { SnackbarHost(notices) }) { insets ->
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Accounts") },
+                navigationIcon = { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") } },
+            )
+        },
+    ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.readableWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                Section {
-                    Text("Signed in to ${current.planeLabel} as ${current.email}.", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Your frames, scenes and photos come to this app next.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Section("Accounts") {
+                Section(footer = "Signed in to ${current.planeLabel} as ${current.email}.") {
                     for (account in state.accounts) {
                         Row(
                             Modifier.fillMaxWidth().clickable { accounts.activate(account) },
