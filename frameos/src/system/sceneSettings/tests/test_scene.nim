@@ -63,6 +63,11 @@ proc regionWith(handler: int): UiRegion =
       return r
   raise newException(ValueError, "no region for handler " & $handler)
 
+proc hasGear(): bool =
+  ## Whether the page drawn last has the gear (scene.nim HGear) in its header.
+  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    if r.handlers[ueClick] == 2 + 1: return true
+
 proc tap(scene: FrameScene, r: UiRegion) =
   scene.send("tap", tapAt(r.x + r.w / 2, r.y + r.h / 2))
 
@@ -552,6 +557,63 @@ block a_round_panel_has_the_frame_page_inside_its_circle:
   doAssert form.state["page"].getStr() == "frame", "the round form's gear opens the frame page"
   allOnTheGlass("the frame page from the form")
   frameSettingsRead = nil
+
+block the_gear_is_only_on_the_way_in:
+  # The gear opens the frame's settings from a scene's, opened straight over
+  # that scene (a Home key held). Nothing under the frame's settings has one:
+  # not its list, a section, the service keys, nor the scene's form its
+  # "Current scene" row opens, where Back is the list.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    %*{"rotate": 0, "renderScale": 0, "version": "2026.12.5", "actions": ["restart"],
+      "wifi": {"ssid": "home", "connected": true, "networks": []}}
+  let state = %*{"from": "scenes/weather", "fields": [{"name": "city", "label": "City", "type": "string"}],
+    "values": {"city": "Oslo"}}
+  for (round, config) in [(false, frameConfig), (true, FrameConfig(width: 480, height: 480,
+      device: "amoled.co5300_466x466", scalingMode: "cover", saveAssets: %*false))]:
+    let where = if round: "round" else: "square"
+    # A swipe down: the frame's list, a section, the keys, the scene's form.
+    let scene = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+    let opened = copy(state)
+    opened["opened"] = %"frame"
+    scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": opened})
+    discard scene.draw()
+    doAssert scene.state["page"].getStr() == "frame" and not hasGear(), where & ": the list"
+    for section in [SWifi, SDisplay, SAbout]:
+      scene.openSection(section)
+      discard scene.draw()
+      doAssert not hasGear(), where & ": section " & $section
+      scene.tap(regionWith(0))
+    discard scene.draw()
+    scene.tap(regionWith(20015)) # Current scene
+    doAssert scene.state["page"].getStr() == "scene"
+    let form = scene.draw()
+    if previews.len > 0: form.writeFile(previews / ("settings-current-scene-" & where & ".png"))
+    doAssert not hasGear(), where & ": the scene's form the list opened"
+    scene.tap(regionWith(0))
+    doAssert scene.state["page"].getStr() == "frame", where & ": Back is the list"
+    scene.send("close", %*{})
+    # Over the scene itself: the gear, and from there on the frame's list is
+    # what its Current scene row goes back to.
+    let direct = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+    direct.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": copy(state)})
+    discard direct.draw()
+    doAssert direct.state{"page"}.getStr() != "frame" and hasGear(), where & ": straight over its scene"
+    direct.tap(regionWith(2))
+    discard direct.draw()
+    doAssert direct.state["page"].getStr() == "frame" and not hasGear(), where
+    direct.tap(regionWith(0))
+    discard direct.draw()
+    doAssert direct.state["page"].getStr() == "scene" and hasGear(), where & ": Back is where it came from"
+    direct.tap(regionWith(2))
+    discard direct.draw()
+    direct.tap(regionWith(20015))
+    discard direct.draw()
+    doAssert direct.state["page"].getStr() == "scene" and not hasGear(), where
+    direct.tap(regionWith(0))
+    doAssert direct.state["page"].getStr() == "frame", where
+    direct.send("close", %*{})
+  frameSettingsRead = nil
+  echo "the gear is only on the way in ok"
 
 block the_about_card:
   # docs/scene-settings.md "About": what the frame is, the host's facts in the
@@ -1048,7 +1110,9 @@ block the_frame_page:
   scene.tap(regionWith(20000 + 2))
   doAssert panelSent == @[evRender, evReboot, evRender, evRestart], $panelSent
   discard scene.draw()
-  # Back, the frame's back and the gear: to the scene's form, never away.
+  # No gear on the frame's pages: Back and the frame's back are the way, to
+  # the scene's form this was opened from, never away.
+  doAssert not hasGear()
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "scene"
   discard scene.draw()
@@ -1064,7 +1128,7 @@ block the_frame_page:
   sent.setLen(0)
   scene.tap(regionWith(1))
   doAssert sent.len >= 1 and sent[0][0] == evSetCurrentScene and sent[0][1]["state"] == %*{"city": "Oslo"}, $sent
-  # On e-paper, black on white, the gear lit inverted.
+  # On e-paper, black on white.
   block on_paper:
     let paper = FrameConfig(width: 480, height: 480, device: "pimoroni.inky_impression_7", scalingMode: "cover",
       saveAssets: %*false)
@@ -1403,16 +1467,15 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
     pick(row)
     doAssert section().strip().endsWith("Gone"), section()
   # Where the frame holds the code editor, Layout has a code button that opens
-  # the layout's code, left of the gear, which is lit; no other page of the
-  # frame's has one.
+  # the layout's code; no other page of the frame's has one.
   pick(2)
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "my-editor", name: "Code editor")]
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-layout-code.png")
-  let layoutGear = regionWith(2)
-  doAssert regionWith(3).x + regionWith(3).w <= layoutGear.x and layoutGear.x + layoutGear.w <= regionWith(1).x
-  doAssert layoutGear.w > layoutGear.h, "wider than tall: " & $layoutGear
+  let codeButton = regionWith(3)
+  doAssert not hasGear() and codeButton.x + codeButton.w <= regionWith(1).x
+  doAssert codeButton.w > codeButton.h, "wider than tall: " & $codeButton
   sent.setLen(0)
   scene.tap(regionWith(3))
   doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "my-editor", "state": {"open": "layouts/bar"}}, $sent

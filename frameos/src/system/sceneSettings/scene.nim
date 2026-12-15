@@ -20,8 +20,7 @@
 ## scrolls: no QuickJS. On a round panel (frameos/panel_shape.nim) the name,
 ## Cancel and Save sit in the top arc and the list is as wide as the circle
 ## lets it be, as the switcher's tiles are (a HyperPixel Round, the Waveshare
-## 1.75" AMOLED), a gear between them, and the frame page is the square
-## panel's page in the square inside the circle. Flash is the budget on an ESP32 (AGENTS.md): one
+## 1.75" AMOLED), and the frame page is laid out the same way. Flash is the budget on an ESP32 (AGENTS.md): one
 ## handler for everything (numbered), classes appended in place, and no Nim
 ## checks in this module (every index is guarded by its loop): JSON arrays
 ## are read through `elems` once their kind is known, since json's `[]` and
@@ -281,8 +280,8 @@ proc ownWindow(self: SceneSettingsScene): bool =
   builtInScenesStay and self.id.string != SceneSettingsId
 
 proc panelWindow(self: SceneSettingsScene): bool =
-  ## The frame page's window on a desktop (Control Panel): no gear back to a
-  ## scene's form, whose settings have windows of their own.
+  ## The frame page's window on a desktop (Control Panel): the scenes'
+  ## settings have windows of their own.
   builtInScenesStay and self.id.string == SceneSettingsId
 
 proc showPage(self: SceneSettingsScene, frame: bool, section = -1) =
@@ -839,6 +838,8 @@ proc press(self: SceneSettingsScene, action: int) =
       # (event_loop.settingsWindows): it comes forward beside this one.
       sendEvent(evSceneSettings, %*{"page": "scene"}, eoScene)
     else:
+      # Back there is this list, however the panel was opened.
+      self.state.put("opened", newJString("frame"))
       self.showPage(false)
   elif action == ASection + SKeys:
     self.openKeysPage()
@@ -940,8 +941,7 @@ proc acting(self: SceneSettingsScene) =
       # The frame page has a window of its own: it comes forward.
       sendEvent(evSceneSettings, %*{"page": "frame"}, eoScene)
     else:
-      # Lit on the frame's page and the service keys: back to the scene's form.
-      self.showPage(not frame and not self.onKeysPage())
+      self.showPage(true)
   elif handler == HBright:
     # Set as the finger moves, so the glass shows it; saved when it lifts.
     setBrightness(int(actedAlong * 20 + 0.5) * 5, not actedUp)
@@ -1040,10 +1040,10 @@ proc iconButton(look: Look, lit: bool, path: string, handler: int, wide = false)
   el("div", move c, look.icon(path, if wide: look.size * 3 div 2 else: 0)).role(
     if lit: "selected" else: "button").on("on-click", handler)
 
-proc gear(look: Look, lit, named: bool): SvgNode =
-  ## The gear that opens the frame page, lit while it shows, with its name beside it where the header has the room.
+proc gear(look: Look, named: bool): SvgNode =
+  ## The gear that opens the frame page, with its name beside it where the header has the room.
   if not named:
-    return look.iconButton(lit, gearPath(), HGear, wide = true)
+    return look.iconButton(false, gearPath(), HGear, wide = true)
   var c = "shrink-0 flex items-center rounded-full font-bold"
   c.px("h", look.line * 4 div 5)
   c.px("px", look.size)
@@ -1785,7 +1785,7 @@ proc roundTree(self: SceneSettingsScene, look: Look, root: SvgNode, width, heigh
   let buttons = el("div", move c)
   buttons.children.add look.button(cancel, HCancel, false)
   if gear:
-    buttons.children.add look.gear(false, named = false)
+    buttons.children.add look.gear(named = false)
   if save:
     buttons.children.add look.button("Save", HSave, saveLit)
   root.children.add buttons
@@ -1801,8 +1801,9 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
     keyboardTop = high(int), info: JsonNode = nil, sizeUnit = 0): SvgNode =
   ## The panel as a UI tree: a header with Cancel, the scene's name and
   ## Save, and under it the fields in a list that scrolls. With the host's
-  ## `info` (frameSettingsRead) a gear left of Save opens the frame page,
-  ## where Cancel is Back. On a `round` panel the scene's alone inside its
+  ## `info` (frameSettingsRead) a gear left of Save opens the frame page
+  ## from a scene's form opened straight over its scene, and no other page has
+  ## one: on the frame's pages, and the form their list opened, Back is the way. On a `round` panel the scene's alone inside its
   ## circle, the keyboard's top at `keyboardTop` while it is up. `sizeUnit`:
   ## what its sizes are a share of (sceneSwitcher's panelUnit: the panel's
   ## shorter edge up to 480, for a UI laid out at its render scale, uiRoom);
@@ -1837,6 +1838,8 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
     # The scene's form reached from the frame page's Current scene row: Back
     # goes to that list (stepBack), so it says Back.
     listBehind = not frame and not info.isNil and self.openedOnFrame()
+    keys = self.onKeysPage()
+    gear = not (info.isNil or frame or keys or listBehind or self.panelWindow())
   if round:
     if frame:
       # The frame page as the form is: its title in the top arc, Back and
@@ -1847,7 +1850,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
         cancel = "Back", saveLit = saveLit, save = fields.elems.len > 0)
     else:
       self.roundTree(look, result, width, height, title, min(keyboardTop, height),
-        gear = not info.isNil and not self.panelWindow(), self.pageList(look, 2, look.gap div 2),
+        gear, self.pageList(look, 2, look.gap div 2),
         cancel = if listBehind: "Back" else: "Cancel")
     return
   c = "shrink-0 flex items-center"
@@ -1855,9 +1858,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   c.px("px", look.pad)
   c.px("gap", look.gap div 2)
   c.add(if paper: " border-b-2 border-black" else: " border-b border-zinc-800")
-  let
-    header = el("div", move c)
-    keys = self.onKeysPage()
+  let header = el("div", move c)
   header.children.add look.button(if frame or keys or listBehind: "Back" else: "Cancel", HCancel, false)
   header.children.add el("span", "grow truncate text-center font-bold", SvgNode(text: pageTitle))
   # The scene's code (on the frame page's Layout the layout's), where the
@@ -1866,12 +1867,10 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   let code = self.codeOf(codeEditor()).len > 0
   if code:
     header.children.add look.iconButton(false, CodePath, HCode, wide = true)
-  if not info.isNil and not self.panelWindow():
-    # Lit on the frame's page and the service keys, which are the frame's. Named
-    # where there are about 31 of the text's size: the two buttons, the
+  if gear:
+    # Named where there are about 31 of the text's size: the two buttons, the
     # title and the name (36 with the code button beside them).
-    header.children.add look.gear(frame or keys,
-      named = not frame and not keys and width >= look.size * (if code: 36 else: 31))
+    header.children.add look.gear(named = width >= look.size * (if code: 36 else: 31))
   if not frame or fields.elems.len > 0:
     header.children.add look.button("Save", HSave, saveLit)
   result.children.add header.role("bar")

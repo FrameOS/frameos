@@ -689,13 +689,9 @@ proc choose(self: SceneSwitcherScene, index: int) =
     wentBack = not builtInScenesStay
     sendEvent(evSetCurrentScene, payload, eoScene)
   elif index == self.entries.len and self.gear:
-    # The settings of the scene it was opened from (read when it opened:
-    # `fields`), whose own gear is the frame page; the frame page itself
-    # when there are none (opened as the frame's home, a scene with no
-    # settings). docs/buttons.md "Scene settings".
-    let fields = self.state{"fields"}
-    let scene = not fields.isNil and fields.kind == JArray and fields.len > 0 and self.opener().len > 0
-    payload.put("page", newJString(if scene: "scene" else: "frame"))
+    # Always the frame's: the settings of the scene this was opened from are
+    # its first row.
+    payload.put("page", newJString("frame"))
     sendEvent(evSceneSettings, payload, eoScene)
 
 proc leave(self: SceneSwitcherScene) =
@@ -1014,11 +1010,13 @@ proc header(self: SceneSwitcherScene, root: SvgNode, grid: SwitcherGrid, paper: 
   c = "grow truncate font-bold"
   c.px("text", size)
   header.children.add el("span", c, txt("Scenes"))
+  # The search, the gear and Close stand in one line, one height.
+  let buttonH = clamp(grid.headerH * 3 div 4, 14, 48)
   if not self.keysOnly:
     # The quick search: what is typed keeps the scenes that hold it.
     c = "shrink min-w-0 rounded-full"
     c.px("w", clamp(width * 2 div 5, 64, max(small * 16, 64)))
-    c.px("h", clamp(grid.headerH * 6 div 10, 14, 40))
+    c.px("h", buttonH)
     c.px("px", max(6, small))
     c.px("text", small)
     if paper: c.add " border-2 border-black bg-white text-black"
@@ -1029,15 +1027,15 @@ proc header(self: SceneSwitcherScene, root: SvgNode, grid: SwitcherGrid, paper: 
     search.attrs.add(("on-change", $SearchHandler))
     header.children.add search.role("field")
   if self.gear:
-    header.children.add self.gearButton(clamp(grid.headerH * 3 div 4, 14, 48), paper,
+    header.children.add self.gearButton(buttonH, paper,
       self.highlighted() == self.entries.len, button, wide = true)
   if self.keysOnly or self.isHome():
     # Nothing to close to at the frame's home.
     root.children.add header.role("bar")
     return
-  c = "shrink-0 rounded-full"
+  c = "shrink-0 flex items-center rounded-full"
+  c.px("h", buttonH)
   c.px("px", max(6, small))
-  c.px("py", max(2, small div 4))
   c.px("text", small)
   c.add button
   header.children.add el("div", c, txt("Close")).role("button").onClick(self.entries.len)

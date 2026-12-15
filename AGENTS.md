@@ -452,13 +452,14 @@
   Save is `setCurrentScene {sceneId: from, state}`, which every host already
   applies to public fields; the same command again, or `sceneSwitcher`,
   goes back unsaved.
-- Bound to a Home key held and the scene list's gear (docs/buttons.md; the
-  generated maps). A swipe down from the top in every touch preset opens the
+- Bound to a Home key held (docs/buttons.md; the generated maps). A swipe
+  down from the top in every touch preset and the scene list's gear open the
   frame page (`sceneSettings {page: "frame"}`), whose first row, Current
   scene, is the scene's form (Back from there is the list). Both
   built-in scenes go through `isBuiltInScene`; a third goes the same way.
-- A gear left of Save opens the **frame page** (doc section "The frame page"):
-  a list, Render again / Restart FrameOS / Reboot over a row per section, each
+- The **frame page** (doc section "The frame page"; a gear left of Save opens
+  it from a form opened straight over its scene, and no page under it has a
+  gear, the Current scene form included): a list, Render again / Restart FrameOS / Reboot over a row per section, each
   saying how it stands and opening a page of its own (Wi-Fi, Display, Layout,
   Sounds, Power, Date and time, Updates, Managed by, Service keys, About: the
   state's `section`, `Sections` in the scene; Back is one step, a section's

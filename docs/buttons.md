@@ -17,8 +17,9 @@ map"), the contract in `docs/events-contract.json` (`buttons`).
 | **Screen** | `screen` | the screen off and on (an LCD) | the voice chat where it is the board's only way to talk, else **Home** |
 
 **Home** is the scene list (`sceneSwitcher`, docs/scene-switcher.md). From it
-every scene opens, and its gear opens the settings of the scene it was opened
-from, whose own gear is the frame page.
+every scene opens, and its gear opens the frame's settings, whose first row is
+the settings of the scene it was opened from. A scene's settings opened with
+the Home key held have a gear of their own to the frame's.
 
 `refresh` and `secondary` are older role names a frame may still be
 configured with: they are read as `primary`.
