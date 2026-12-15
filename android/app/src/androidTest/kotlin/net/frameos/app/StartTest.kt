@@ -22,7 +22,11 @@ class StartTest {
     @Test
     fun opens() {
         compose.onNodeWithText("Control your frames, scenes and photos.").assertIsDisplayed()
-        // Below the fold on a phone: the form scrolls.
-        compose.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed()
+        // Below the fold on a phone: the form scrolls. On a fresh Android 8
+        // the first field takes the focus at launch and the keyboard slides in
+        // after the scroll, moving the form: scrolled to again until it shows.
+        compose.waitUntil(10_000) {
+            runCatching { compose.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed() }.isSuccess
+        }
     }
 }
