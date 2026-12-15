@@ -356,13 +356,15 @@ async def ai_chat_turn(data: AiChatRequest, request: Request, db: Session = Depe
         check_install=check_install,
     )
 
-    def record(content: str, tool: str) -> None:
+    def record(content: str, tool: str) -> str | None:
         stored = find_project_chat(db, project_id, chat_id)
         if stored is None:
-            return
+            return None
         stored.updated_at = datetime.utcnow()
-        db.add(ChatMessage(project_id=project_id, chat_id=stored.id, role="assistant", content=content, tool=tool))
+        message = ChatMessage(project_id=project_id, chat_id=stored.id, role="assistant", content=content, tool=tool)
+        db.add(message)
         db.commit()
+        return message.id
 
     async def run_turn() -> None:
         # The stored id: the browser re-keys the chat it named to it.
@@ -377,8 +379,13 @@ async def ai_chat_turn(data: AiChatRequest, request: Request, db: Session = Depe
                 tools=tools,
                 emit=emit,
             )
-            record(result.reply or "Done.", result.tool)
-            await emit({"type": "done", "tool": result.tool, "reply": result.reply})
+            message_id = record(result.reply or "Done.", result.tool)
+            await emit({
+                "type": "done",
+                "tool": result.tool,
+                "reply": result.reply,
+                **({"messageId": message_id} if message_id else {}),
+            })
         except Exception as error:  # noqa: BLE001 — the turn's failure is the user's to read
             detail = str(error) if isinstance(error, OpenAiRequestError) else f"AI chat failed: {error}"
             try:

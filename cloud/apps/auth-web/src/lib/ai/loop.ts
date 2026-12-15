@@ -43,7 +43,10 @@ export type ChatStreamEvent =
   | ListingEvent
   // A frame change for the user to approve in the UI (add_scene_to_frame).
   | InstallProposalEvent
-  | { type: "done"; tool: string; reply: string }
+  // messageId: the stored reply's, what a report of it names
+  // (docs/ai-chat.md "Reporting a reply"); absent when the chat was deleted
+  // under the turn.
+  | { type: "done"; tool: string; reply: string; messageId?: string }
   | { type: "error"; detail: string }
   // Keepalive from the relay while nothing else is flowing; never buffered,
   // never counted, ignored by clients.

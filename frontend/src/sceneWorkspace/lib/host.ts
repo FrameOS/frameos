@@ -14,6 +14,9 @@ export interface SceneWorkspaceHost {
   aiChatTurnsUrl: string | null
   /** GET `${aiChatsUrl}/${chatId}`: a saved conversation. */
   aiChatsUrl: string
+  /** Whether a reply of the AI can be reported (utils/aiReplyReport.ts): the
+   * cloud's alone. */
+  aiReplyReports: boolean
   /** GET: the service keys ({group: {field: value}}); `?reveal=1` unmasks. */
   settingsUrl: string
   /** Where the browser preview sends the requests a scene makes that the
@@ -42,6 +45,7 @@ const cloudHost: SceneWorkspaceHost = {
   aiChatUrl: '/api/ai/chat',
   aiChatTurnsUrl: '/api/ai/chat/turns',
   aiChatsUrl: '/api/ai/chats',
+  aiReplyReports: true,
   settingsUrl: '/api/settings',
   previewProxyUrl: '/api/store/preview-proxy',
   previewProxyFirst: false,

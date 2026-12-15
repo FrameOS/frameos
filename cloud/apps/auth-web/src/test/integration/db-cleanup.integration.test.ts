@@ -5,6 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import {
   accounts,
+  aiReplyReports,
   auditEvents,
   consentEvents,
   createDb,
@@ -215,6 +216,34 @@ describe.skipIf(!hasPsql)("scripts/db-cleanup.sh", () => {
       "gone-recent",
       "live-old",
     ]);
+  });
+
+  it("drops a reported AI reply after the 90 days the privacy page promises, resolved or not", async () => {
+    const owner = await account();
+    const firstMessage = Date.now();
+    for (const [offset, status, ageDays] of [
+      [0, "open", 91],
+      [1, "resolved", 91],
+      [2, "open", 89],
+      [3, "resolved", 89],
+    ] as const) {
+      await db.insert(aiReplyReports).values({
+        accountId: owner,
+        createdAt: new Date(Date.now() - ageDays * day),
+        messageId: firstMessage + offset,
+        reason: "rude",
+        reply: `${status} ${ageDays}`,
+        status,
+      });
+    }
+
+    runCleanup();
+
+    const kept = await db
+      .select({ reply: aiReplyReports.reply })
+      .from(aiReplyReports)
+      .where(eq(aiReplyReports.accountId, owner));
+    expect(kept.map((row) => row.reply).sort()).toEqual(["open 89", "resolved 89"]);
   });
 
   it("refuses a retention that would delete rows still in their window", async () => {

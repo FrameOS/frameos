@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   Check,
+  Flag,
   KeyRound,
   Loader2,
   MonitorUp,
@@ -21,6 +22,16 @@ import {
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {
+  AI_REPORT_HINT,
+  AI_REPORT_PLACEHOLDER,
+  AI_REPORT_REASON_MAX,
+  AI_REPORT_THANKS,
+  AI_REPORT_TITLE,
+  isReportableReply,
+  reportAiReply,
+  type AiReplyReportStatus,
+} from "../utils/aiReplyReport";
 import { chatLinkPath, parseChatLink } from "../utils/chatLinks";
 import {
   AiChatRequestError,
@@ -91,6 +102,8 @@ type RenderPreview = {
 
 type ChatMessage = {
   id: string;
+  /** The id the server stored the reply under: what a report of it names. */
+  serverId?: string | undefined;
   role: "user" | "assistant";
   content: string;
   /** A render-check feedback turn the panel sent on the user's behalf. */
@@ -207,6 +220,7 @@ function formatCheckFeedback(errors: string[], rendered: boolean): string {
 // MAX_RENDER_PREVIEWS, keeping their status text.
 type RecoveredTurn = {
   content: string;
+  serverId: string | undefined;
   tool: string | null;
   scenes: SceneJson[] | null;
   proposals: AiInstallProposal[];
@@ -238,6 +252,7 @@ function recoverFromHistory({
       if (response.ok) {
         const payload = (await response.json()) as {
           messages?: {
+            id?: string;
             role: string;
             content: string;
             createdAt: string;
@@ -258,6 +273,7 @@ function recoverFromHistory({
           const proposals = reply.payload?.proposals;
           apply({
             content: reply.content,
+            serverId: reply.id,
             proposals: Array.isArray(proposals) ? proposals.filter(isAiInstallProposal) : [],
             scenes: Array.isArray(delivered) && delivered.length > 0 ? (delivered as SceneJson[]) : null,
             tool: reply.tool ?? null,
@@ -484,6 +500,78 @@ function InstallProposalCard({
   );
 }
 
+// Report under a reply: what the AI wrote goes to the FrameOS team with the
+// reason typed (docs/ai-chat.md "Reporting a reply").
+function ReplyReport({ chatId, messageId }: { chatId: string; messageId: string }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [status, setStatus] = useState<AiReplyReportStatus | null>(null);
+  const send = async () => {
+    setOpen(false);
+    setStatus({ state: "sending" });
+    try {
+      const host = sceneWorkspaceHost();
+      await reportAiReply(host.fetch, host.aiChatsUrl, { chatId, messageId, reason });
+      setStatus({ state: "sent" });
+    } catch (error) {
+      setStatus({ error: error instanceof Error ? error.message : String(error), state: "failed" });
+    }
+  };
+  if (status?.state === "sent") {
+    return <span className="ai-panel__muted">{AI_REPORT_THANKS}</span>;
+  }
+  if (!open) {
+    return (
+      <div className="ai-panel__report">
+        {status?.state === "failed" ? (
+          <p className="notice notice-error ai-panel__notice" role="alert">
+            {status.error}
+          </p>
+        ) : null}
+        <button
+          className="ai-panel__report-open"
+          disabled={status?.state === "sending"}
+          onClick={() => setOpen(true)}
+          title={AI_REPORT_TITLE}
+          type="button"
+        >
+          <Flag aria-hidden size={12} />
+          {status?.state === "sending" ? "Reporting…" : "Report"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="ai-panel__proposal" role="group" aria-label={AI_REPORT_TITLE}>
+      <strong className="ai-panel__proposal-title">{AI_REPORT_TITLE}</strong>
+      <p className="copy ai-panel__proposal-copy">{AI_REPORT_HINT}</p>
+      <textarea
+        aria-label={AI_REPORT_PLACEHOLDER}
+        autoFocus
+        className="ai-panel__input"
+        maxLength={AI_REPORT_REASON_MAX}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder={AI_REPORT_PLACEHOLDER}
+        rows={2}
+        value={reason}
+      />
+      <div className="ai-panel__proposal-actions">
+        <button
+          className="button button--small button-primary"
+          disabled={!reason.trim()}
+          onClick={() => void send()}
+          type="button"
+        >
+          Report
+        </button>
+        <button className="button button--small button--subtle" onClick={() => setOpen(false)} type="button">
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ToolActivity({ tools, streaming }: { tools: ToolLine[]; streaming: boolean }) {
   if (tools.length === 0) {
     return null;
@@ -680,6 +768,7 @@ export function SceneAiPanel({
 
       let content = "";
       let streamError: string | null = null;
+      let serverId: string | undefined;
       let deliveredSceneId: string | null = null;
       let aborted = false;
       try {
@@ -784,6 +873,7 @@ export function SceneAiPanel({
                   break;
                 }
                 case "done":
+                  serverId = event.messageId;
                   break;
                 case "error":
                   streamError = event.detail;
@@ -845,6 +935,7 @@ export function SceneAiPanel({
       updateMessage(assistantId, {
         content: content || (streamError || aborted ? "" : "Done."),
         error: streamError,
+        serverId,
         stopped: aborted,
         streaming: false,
       });
@@ -857,6 +948,7 @@ export function SceneAiPanel({
             updateMessage(assistantId, (message) => ({
               content: recovered.content,
               error: null,
+              serverId: recovered.serverId,
               ...(recovered.proposals.length > 0 && !(message.proposals?.length)
                 ? {
                     proposals: recovered.proposals.map((proposal) => ({
@@ -1140,6 +1232,9 @@ export function SceneAiPanel({
                     </button>
                   ) : null}
                 </div>
+              ) : null}
+              {sceneWorkspaceHost().aiReplyReports && message.serverId && isReportableReply(message) ? (
+                <ReplyReport chatId={chatId} messageId={message.serverId} />
               ) : null}
             </div>
           ),

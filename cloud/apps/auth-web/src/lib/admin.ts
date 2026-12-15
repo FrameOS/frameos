@@ -13,6 +13,7 @@ import {
 import {
   accountIdentities,
   accounts,
+  aiReplyReports,
   billingPlans,
   clientBackups,
   connectedBackends,
@@ -243,6 +244,37 @@ export async function listOpenReportsForAdmin(
     .leftJoin(accounts, eq(accounts.id, storeSceneReports.reporterAccountId))
     .where(eq(storeSceneReports.status, "open"))
     .orderBy(storeSceneReports.createdAt)
+    .limit(200);
+}
+
+export type AdminAiReplyReportRow = {
+  createdAt: Date;
+  id: string;
+  reason: string;
+  reply: string;
+  reporterEmail: string | null;
+  tool: string | null;
+};
+
+// The open reports of what the AI chat wrote (docs/ai-chat.md "Reporting a
+// reply"), oldest first. The reply is a private chat's: only these rows, which
+// their owner sent us, are ever listed.
+export async function listOpenAiReplyReportsForAdmin(
+  db: ReturnType<typeof createDb>,
+): Promise<AdminAiReplyReportRow[]> {
+  return db
+    .select({
+      createdAt: aiReplyReports.createdAt,
+      id: aiReplyReports.id,
+      reason: aiReplyReports.reason,
+      reply: aiReplyReports.reply,
+      reporterEmail: accounts.primaryEmail,
+      tool: aiReplyReports.tool,
+    })
+    .from(aiReplyReports)
+    .leftJoin(accounts, eq(accounts.id, aiReplyReports.accountId))
+    .where(eq(aiReplyReports.status, "open"))
+    .orderBy(aiReplyReports.createdAt)
     .limit(200);
 }
 
@@ -484,6 +516,7 @@ export type AdminOverview = {
   // The host's own off-box backups (backup_runs), successful runs only.
   backupRuns: { count: number; last7d: number; lastAt: Date | null; lastBytes: number | null };
   frames: ActiveTotal & { connected: number; pending: number };
+  // Scenes' and AI replies' together: /admin/reports lists both.
   openReports: number;
   // The photo libraries (docs/photos.md): what the object store holds for
   // them, and how many albums (folders), photos (files), links and
@@ -562,6 +595,10 @@ export async function getAdminOverview(
     .select({ count: sql<number>`count(*)::int` })
     .from(storeSceneReports)
     .where(eq(storeSceneReports.status, "open"));
+  const [aiReportRow] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(aiReplyReports)
+    .where(eq(aiReplyReports.status, "open"));
 
   const [sessionRow] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -605,7 +642,7 @@ export async function getAdminOverview(
       pending: frameRow?.pending ?? 0,
       total: frameRow?.total ?? 0,
     },
-    openReports: reportRow?.count ?? 0,
+    openReports: (reportRow?.count ?? 0) + (aiReportRow?.count ?? 0),
     photos: {
       accounts: photoRow?.accounts ?? 0,
       albums: photoRow?.albums ?? 0,

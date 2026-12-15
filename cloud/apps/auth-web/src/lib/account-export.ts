@@ -5,6 +5,7 @@ import {
   accountSettings,
   aiChatMessages,
   aiChats,
+  aiReplyReports,
   auditEvents,
   clientBackups,
   createDb,
@@ -342,6 +343,19 @@ export async function buildAccountExport(
       .where(eq(planWithdrawals.accountId, accountId)),
   ]);
 
+  // What was reported of the AI chat (docs/ai-chat.md "Reporting a reply").
+  const replyReports = await db
+    .select({
+      chatId: aiReplyReports.chatId,
+      createdAt: aiReplyReports.createdAt,
+      reason: aiReplyReports.reason,
+      reply: aiReplyReports.reply,
+      status: aiReplyReports.status,
+    })
+    .from(aiReplyReports)
+    .where(eq(aiReplyReports.accountId, accountId))
+    .orderBy(aiReplyReports.createdAt);
+
   return {
     account,
     billing: {
@@ -358,6 +372,7 @@ export async function buildAccountExport(
       ...chat,
       messages: messages.filter((message) => message.chatId === chat.id),
     })),
+    aiReplyReports: replyReports,
     auditEvents: events,
     backups: backups.map((backup) => ({
       ...backup,

@@ -37,7 +37,9 @@ backend's `run_agent_loop`, `CloudAiChatEvent` in
 - `scenes {tool: build_scene|modify_scene, title?, scenes}` — a scene for the
   editor, applied unsaved (the user presses Save).
 - `proposal {...}` — cloud only: an Install card for `add_scene_to_frame`.
-- `done {tool, reply}` / `error {detail}` — last.
+- `done {tool, reply, messageId?}` / `error {detail}` — last. `messageId` is
+  the stored reply's id, as the history (`GET /api/ai/chats/{id}`) has it;
+  absent when the chat was deleted under the turn.
 - `ping` — keepalive, ignored.
 
 `frontend/src/scenes/frame/panels/Chat/chatLogic.ts` reads it on both planes.
@@ -189,6 +191,27 @@ on an ESP32): the frame it drew is shown under the reply, errors or not, and
 when the check passes it becomes the scene's image (`assignSceneImages`, the
 scene tile) until the frame renders the scene itself. The picture is the
 session's own (an object URL); a chat reopened from history has none.
+
+## Reporting a reply
+
+On FrameOS Cloud every reply of the AI has a **Report** under it: the chat
+drawer, the scene workspace's AI panel and both phone apps. Google Play asks
+for one of every app with a chat. It posts `{reason}` to
+`POST /api/ai/chats/{chatId}/messages/{messageId}/report` (1000 characters;
+20 reports an account a day; `reported`, or `already_reported` for a reply
+reported before, both a thank-you). Only a reply of the AI in a chat of the
+account's own can be reported: 404 for anything else, a failure's text and a
+voice turn's log included. The client never sends what the AI wrote: the
+report (`ai_reply_reports`) is the server's copy of the message, so it
+outlives the chat, and it goes with the account and after 90 days
+(`scripts/db-cleanup.sh`; the privacy page says so). Operators read them in
+`/admin/reports` (`cloud/docs/operational-runbooks.md` "Reported AI
+Replies").
+
+One-sided on purpose: a self-hosted backend's AI runs on its owner's own key,
+so there is nobody but the owner to report to. A backend sends `messageId`
+too, and its clients draw no Report. The words and the rule of what can be
+reported are `frontend/src/utils/aiReplyReport.ts`; the apps' are the same.
 
 ## Links
 

@@ -1632,6 +1632,27 @@ canvas.lightbox__image {
   flex-wrap: wrap;
 }
 
+/* Report, under a reply: there for the one that needs it, quiet otherwise. */
+.ai-panel__report {
+  margin-top: 6px;
+}
+
+.ai-panel__report-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ai-panel__report-open:hover {
+  text-decoration: underline;
+}
+
 .ai-panel__thinking,
 .ai-panel__status,
 .ai-panel__check,

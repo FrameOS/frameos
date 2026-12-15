@@ -216,7 +216,7 @@ export async function POST(request: NextRequest) {
       turnId,
       usage: result.usage,
     });
-    await appendChatMessage(db, chat.id, {
+    const messageId = await appendChatMessage(db, chat.id, {
       content: result.reply,
       // File contents are NOT persisted: they are already in the user's
       // editor, they can be large, and a chat row is not a version store.
@@ -226,6 +226,7 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json({
       chatId: chat.id,
+      ...(messageId === false ? {} : { messageId: String(messageId) }),
       reply: result.reply,
       tool: result.tool,
       ...(result.files ? { files: result.files } : {}),

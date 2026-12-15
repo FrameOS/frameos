@@ -1614,6 +1614,49 @@ export const aiChatMessages = pgTable(
   }),
 );
 
+// A person's report of something the AI chat wrote (migration 0091,
+// docs/ai-chat.md "Reporting a reply"). `reply` is the message as stored when
+// it was reported; the chat may be deleted since. Kept 90 days
+// (scripts/db-cleanup.sh).
+export const aiReplyReports = pgTable(
+  "ai_reply_reports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    chatId: uuid("chat_id").references(() => aiChats.id, {
+      onDelete: "set null",
+    }),
+    // ai_chat_messages.id, unreferenced: the message goes with its chat.
+    messageId: bigint("message_id", { mode: "number" }).notNull(),
+    reply: text("reply").notNull(),
+    tool: text("tool"),
+    reason: text("reason").notNull(),
+    // "open" | "resolved"
+    status: text("status").default("open").notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedByAccountId: uuid("resolved_by_account_id").references(
+      () => accounts.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    accountIdx: index("ai_reply_reports_account_idx").on(table.accountId),
+    chatIdx: index("ai_reply_reports_chat_idx")
+      .on(table.chatId)
+      .where(sql`${table.chatId} is not null`),
+    messageUnique: uniqueIndex("ai_reply_reports_message_unique").on(table.messageId),
+    resolvedByIdx: index("ai_reply_reports_resolved_by_idx")
+      .on(table.resolvedByAccountId)
+      .where(sql`${table.resolvedByAccountId} is not null`),
+    statusIdx: index("ai_reply_reports_status_idx").on(table.status, table.createdAt),
+  }),
+);
+
 // Double-entry accounting (migration 0042). Product code emits an immutable
 // financial_events row; a versioned posting rule in packages/ledger turns it
 // into balanced ledger_entries + ledger_postings; ledger_balances caches the
