@@ -83,7 +83,8 @@ pixels — one line a finger, `id` the app's own pointer id (a line with no id i
 an app from before multitouch, finger 0), `c` letting every finger go — turned
 into `dikPointerDown` / `dikPointerAbs` / `dikPointerUp` / `dikPointerCancel`
 with the wire scale of `docs/events-contract.json`, and `g x y z` in
-thousandths of g for the accelerometer (the section below).
+thousandths of g for the accelerometer (the section below). The driver writes
+one line back, `s`: show the app's settings ("The panel's own settings").
 
 ## The driver
 
@@ -325,10 +326,26 @@ A claim code typed on the portal (`claimToken`) works as on any frame.
 
 ### The panel's own settings
 
-A one-finger hold of ~0.9 s in the top-left corner (`ADMIN_CORNER = 140` px)
-opens a settings sheet over the picture; the same hold closes it, and so does
-Done. Nothing on the picture says so, so the sheet's first lines do, with the
-corner drawn. The upstream four-finger tap does not work on the DPF103's `gslX680`:
+A one-finger hold of ~0.9 s in the top-left corner (`ADMIN_CORNER = 140` dp, a
+place on the glass, so as large on a dense tablet as on the DPF103; a quarter
+of the shorter edge at most) opens a settings sheet over the picture; the same
+hold closes it, and so does Done. Nothing on a scene says so, so everything
+around the scenes does:
+
+- the sheet's first lines, with the corner drawn, and the sheet always opens
+  at its top (the page takes the focus itself: the login on it is selectable
+  text, which Android focused, scrolling past those lines);
+- the runtime's `system/index` (no scenes yet) has a **Settings** button that
+  opens this sheet, and the hold in its bottom band; its frame page (the gear
+  on the list of scenes) has **App settings** where other frames have Reboot,
+  which an app cannot do;
+- Back, which says it in its toast.
+
+The runtime's two buttons reach the app over the touch socket, the one line
+that goes that way: `s`. `frameos/app_settings.nim` is the hook, set by the
+driver; a frame with no app around it has none, and its buttons are as before.
+
+The upstream four-finger tap does not work on the DPF103's `gslX680`:
 the panel sees three fingers, and after any multi-finger gesture the controller
 stops reporting until a reboot. Once the hold opens the sheet the app sends the
 runtime a cancel, so a scene never acts on a hand meant for the panel. On a
@@ -347,7 +364,8 @@ The sheet holds what only the Android side knows: orientation (Auto, the
 accelerometer as before, or a fixed `rotate` for a frame hung on its side),
 brightness, night dimming, keep-awake, a status line (scene size, rotate, fps,
 input, age of the last frame), the frame page's link with its access key, the
-admin login and a QR of that link (the runtime draws it), Redraw and Restart
+admin login and a QR of that link (the runtime draws it), Updates ("Updating
+itself" below), Redraw and Restart
 FrameOS through the runtime's
 frame API on localhost, Android settings, and Leave the frame (Settings >
 Home: the app is the home screen, so this is the way out). It is all kept in
@@ -404,13 +422,46 @@ or the runtime build the armeabi-v7a APK and its App Bundle too
 The APK's `versionName` is FrameOS's (`2026.12.1`) and its `versionCode`
 `yyyy·100000 + mm·1000 + n` (`202612001`), so every release installs over the
 one before; the installer extracts the runtime and OpenSSL it carries afresh
-with each one. An update is a new APK installed on the device (`adb install -r`, or
-a file manager), and an APK signed with another key installs only after an
-uninstall, which takes the frame's settings, scenes and plane link with it.
-Neither plane can update an Android frame: the runtime answers the cloud's
-`notify_update_available` with `unsupported_verb`, and both planes hide the
-update action for a frame whose display is `android.frame`
-(`isAndroidFrame` in `workspaceSurfaces.ts`).
+with each one. An update is a new APK installed on the device (the app's own
+Updates below, `adb install -r`, or a file manager), and an APK signed with
+another key installs only after an uninstall, which takes the frame's settings,
+scenes and plane link with it. Neither plane can update an Android frame: the
+runtime answers the cloud's `notify_update_available` with `unsupported_verb`,
+and both planes hide the update action for a frame whose display is
+`android.frame` (`isAndroidFrame` in `workspaceSurfaces.ts`).
+
+### Updating itself
+
+The APK a release carries has **Updates** in its settings: Check for updates,
+then Install update, which downloads the next release's APK for this device
+from GitHub and hands it to Android's installer. Android asks before it
+installs (and, the first time, whether the app may install apps at all), keeps
+the app's data, and offers to open it again; as the home screen it comes back
+by itself.
+
+- **Which release** is the runtime's to say: the app runs the runtime in the
+  APK as a program, `libframeosrt.so upgrade --check`, which prints as JSON
+  what `frameOSUpgradePath` picks (docs/upgrade-stops.md: the newest release,
+  or a required stop on the way there) with the target `android-<abi>` and the
+  asset's address. As a program and not over its API, so a frame whose runtime
+  does not stay up, or whose admin login is off, can still be updated. The ABI
+  is the one installed.
+- **What may be installed** is Android's to say: only an APK signed with the
+  key that signed the one installed, and never an older one. So the download's
+  minisign signature is not read again. The app looks at the certificate
+  first, for words of its own ("This app is not from a FrameOS release…")
+  instead of Android's "App not installed".
+- `github/net/frameos/frame/Updates.java` is the section, `UpdateFile.java`
+  the one file it hands over. The installer runs in a task of its own: in the
+  app's it went with the app as that was replaced, and the "Open" with it.
+- Android 7.0 does not know the root certificate of the host GitHub's
+  downloads come from (7.1.1 does): there an update is still by hand.
+
+**Not in Google Play's build.** Play allows an app no updates but its own, and
+asks about the permission to install packages. `build-bundle.sh` compiles
+`play/` (an empty class of the same name) in place of `github/`, takes what is
+marked `github` out of the manifest, and refuses a bundle whose APKs still ask
+for the permission.
 
 ### Google Play
 

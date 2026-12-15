@@ -7,6 +7,12 @@
          and uses the same sockets). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <!-- What stands between these marks is in the APK a release carries and
+         not in Google Play's build, which may not update itself:
+         build-bundle.sh takes it out (docs/android-frame.md "Updating itself"). -->
+    <!-- github -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- /github -->
     <!-- extractNativeLibs: the runtime is executed from nativeLibraryDir, and
          a compressed .so in the APK is never extracted there. -->
     <application android:label="FrameOS Frame" android:icon="@drawable/ic_launcher"
@@ -35,5 +41,10 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
+        <!-- github -->
+        <!-- The downloaded APK, for Android's installer alone. -->
+        <provider android:name=".UpdateFile" android:authorities="net.frameos.frame.update"
+            android:exported="false" android:grantUriPermissions="true"/>
+        <!-- /github -->
     </application>
 </manifest>

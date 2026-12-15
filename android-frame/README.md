@@ -21,6 +21,11 @@ No WebView, no libraries, one Activity.
 - `src/net/frameos/frame/CloudLink.java` — the code and QR that link the frame
   to FrameOS Cloud.
 - `src/net/frameos/frame/Ui.java` — the rows, buttons and colors they share.
+- `github/net/frameos/frame/Updates.java`, `UpdateFile.java` — Updates in the
+  settings: the next release's APK, downloaded from GitHub and handed to
+  Android's installer. `build.sh` compiles them; `build-bundle.sh` takes
+  `play/`'s empty `Updates` instead, and the manifest without what is marked
+  `github`, because Google Play lets no app update itself.
 - `AndroidManifest.xml` — `HOME` + `LAUNCHER`, `singleTask`, locked to the
   panel's natural orientation, `configChanges` for every configuration that
   must not recreate the activity.
@@ -76,8 +81,8 @@ No WebView, no libraries, one Activity.
 The app is `net.frameos.frame` ("FrameOS Frame"), versioned as FrameOS
 (`versionName` 2026.12.1, `versionCode` 202612001). Every release publishes
 `frameos-<version>-android-<abi>.apk`, signed with the project's key; an update
-is the next release's APK installed over it (docs/android-frame.md "Releases,
-versions and updates").
+is the next release's APK installed over it, by the app itself from its
+settings or by hand (docs/android-frame.md "Releases, versions and updates").
 
 Network: the runtime keeps Android's (it is the app's child — same uid and the
 same `inet` group, so its sockets are allowed) and resolves names through

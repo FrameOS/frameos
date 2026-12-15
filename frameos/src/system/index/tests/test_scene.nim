@@ -2,6 +2,7 @@ import std/[os, json, algorithm, strutils, times, sequtils, unittest]
 import pixie
 import lib/tz
 import ../../../frameos/types
+import ../../../frameos/app_settings
 import ../../../frameos/channels
 import ../../../frameos/frame_settings_hooks
 import ../../../frameos/input_sources
@@ -57,6 +58,10 @@ proc tapEverywhere(press: proc(x, y: int), width, height: int): seq[(string, Jso
     if (item[1], item[2]) notin result: result.add((item[1], item[2]))
 
 proc noSettings(): JsonNode {.nimcall, gcsafe, raises: [].} = newJObject()
+
+var appSettingsAsked = 0
+proc countAppSettings() {.nimcall, gcsafe, raises: [].} =
+  {.cast(gcsafe).}: inc appSettingsAsked
 
 proc withScenesJson(content: string, body: proc(path: string)) =
   let tempPath = getTempDir() / ("frameos-index-scene-" & $epochTime() & ".json")
@@ -166,6 +171,44 @@ suite "system/index scene":
         check taps.mapIt(it[0]).sorted() == sent.sorted()
         for (event, payload) in taps:
           check payload == (if event == "sceneSettings": %*{"page": "frame"} else: %*{})
+
+  test "in an app, Settings is the app's, and the screen says how to come back to it":
+    # An Android frame (docs/android-frame.md), both ways up.
+    defer:
+      frameSettingsRead = nil
+      openAppSettingsHook = nil
+    withScenesJson("[]") do (_: string):
+      for (width, height) in [(2560, 1600), (800, 1280)]:
+        var config = testConfig()
+        # Any device with a touch screen: what says "app" is the hook.
+        (config.device, config.width, config.height, config.rotate) = ("pimoroni.hyperpixel4sq_touch", width, height, 0)
+        (config.serverHost, config.frameSettingsOnScreen) = ("", true)
+        frameSettingsRead = noSettings
+        openAppSettingsHook = countAppSettings
+        let scene = makeIndexScene(config)
+        let text = scene.buildSceneListText()
+        check "No scenes installed yet. Tap Settings to choose some, or open http://" in text
+        check "Settings: hold the top-left corner" in text
+        let image = newImage(width, height)
+        discard index_scene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
+          image: image, hasImage: true, loopIndex: 0, loopKey: "."))
+        let shots = getEnv("FRAMEOS_STATUS_SHOTS")
+        if shots.len > 0:
+          image.writeFile(shots / "index app " & $width & ".png")
+        appSettingsAsked = 0
+        # Nothing for the runtime's own page: the tap is the app's.
+        check tapEverywhere(proc(x, y: int) =
+          index_scene.runEvent(scene.FrameScene, ExecutionContext(scene: scene, event: "tap", payload: %*{"x": x, "y": y})),
+          width, height).len == 0
+        check appSettingsAsked > 0
+        # A tap from the HTTP write door opens nothing of the frame's.
+        appSettingsAsked = 0
+        withholdFramePage()
+        discard tapEverywhere(proc(x, y: int) =
+          index_scene.runEvent(scene.FrameScene, ExecutionContext(scene: scene, event: "tap", payload: %*{"x": x, "y": y})),
+          width, height)
+        offerFramePage()
+        check appSettingsAsked == 0
 
   test "e-paper with keys alone draws no buttons":
     withScenesJson("""[{"id": "a", "name": "Clock"}]""") do (_: string):

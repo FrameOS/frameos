@@ -73,6 +73,11 @@ final class Panel extends ScrollView {
         LinearLayout body = new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(dp(40), dp(24), dp(40), dp(24));
+        // The page takes the focus itself: the login below is text to select,
+        // and Android gave it the focus and scrolled the page down to it, past
+        // the words on how to open this again.
+        body.setFocusable(true);
+        body.setFocusableInTouchMode(true);
         addView(body, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -149,6 +154,10 @@ final class Panel extends ScrollView {
         LinearLayout.LayoutParams qrParams = new LinearLayout.LayoutParams(dp(220), dp(220));
         qrParams.setMargins(0, dp(8), 0, 0);
         body.addView(qr, qrParams);
+
+        // Nothing in Google Play's build, which Play updates.
+        View updates = Updates.section(host);
+        if (updates != null) body.addView(updates);
 
         body.addView(text("Status", 18, TEXT));
         diagnostics = text("", 14, MUTED);
