@@ -9,7 +9,8 @@
       "backgroundColor": "#ffffff",
       "isLayout": true,
       "devices": [
-        "seeed_reterminal_sticky"
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
       ],
       "icon": "M17,1H7A2,2 0 0,0 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3A2,2 0 0,0 17,1M17,19H7V5H17V19M20,6H22V9H20V6M20,10H22V13H20V10Z"
     },

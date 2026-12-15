@@ -781,7 +781,7 @@ fastest it renders, whatever the chrome's clock says.
 
 ## Made for a device: the reTerminal layouts
 
-Two samples are made for one family of frames. The E-series one knows where
+Two samples are made for particular frames. The E-series one knows where
 its keys are on the case (Seeed's drawings), so what a key does is written
 beside the key: what a press does, and under it, smaller, what holding it
 does; the keys' places are in a table at the top of the app (as a share of
@@ -793,7 +793,14 @@ Both give the settings the whole panel, and draw only when the scene draws:
 on e-paper the chrome never wakes the frame sooner than its scene would
 (`scene_rhythm.nim`).
 
-- **`reTerminal Sticky`** (`layout-reterminal-sticky`). The Sticky is held
+- **`reTerminal Sticky`** (`layout-reterminal-sticky`), for the Sticky and the
+  XTEINK X4 Pro, the same 800x480 glass held the same way. What differs is the
+  keys, in `BOARDS` at the top of the app (the press key and its name, where
+  the arrows point, a Home key), and the board is the one whose labels the
+  frame's event map names. Another pocket reader is an entry there and its
+  preset in `settings.devices`, never a copy of the layout. The X4 Pro's help
+  says Power, Left/Right and Home where the Sticky's says Action and Up/Down.
+  What follows is the Sticky. The Sticky is held
   upright, its panel turned 270, with three keys on its right edge: Action on top
   (Seeed prints AI on it, and `AI` stays its label in event maps, NVS and the
   fixtures), then UP and DOWN. Its presses, in the help's words: once: go (the

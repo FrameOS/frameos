@@ -171,7 +171,7 @@ describe("the flasher's index", () => {
     const titles = index.layouts.map((layout) => layout.title);
     expect(titles.slice(0, 2)).toEqual(["reTerminal", "reTerminal Sticky"]);
     const sticky = index.layouts.find((layout) => layout.id === "layout-reterminal-sticky");
-    expect(sticky?.devices).toEqual(["seeed_reterminal_sticky"]);
+    expect(sticky?.devices).toEqual(["seeed_reterminal_sticky", "xteink_x4_pro"]);
     expect(index.layouts.find((layout) => layout.id === "layout-reterminal")?.devices).toEqual([
       "seeed_reterminal_e1001",
       "seeed_reterminal_e1002",

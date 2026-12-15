@@ -9,7 +9,7 @@ mkdir -p "$OUT"
     echo "$p|--layout|reTerminal layout"
     echo "$p|--layout|reTerminal layout|--builtins|1"
   done
-  for p in sticky sticky-landscape; do
+  for p in sticky sticky-landscape x4pro x4pro-landscape; do
     echo "$p|--layout|reTerminal Sticky layout"
     echo "$p|--layout|reTerminal Sticky layout|--builtins|1"
   done
