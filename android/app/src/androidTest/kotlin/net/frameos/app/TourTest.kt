@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -96,6 +98,17 @@ class TourTest {
 
     @Test
     fun tourOfABackend() {
+        try {
+            tour()
+        } catch (failure: Throwable) {
+            // What the screen showed when it stopped, as a picture and as the text Compose holds.
+            shot("zz failed")
+            File(shots, "zz-failed.txt").writeText(compose.onRoot(useUnmergedTree = true).printToString(maxDepth = Int.MAX_VALUE))
+            throw failure
+        }
+    }
+
+    private fun tour() {
         val frame = argument("tourFrame", "Kitchen")
         val scene = argument("tourScene", "Analog clock face")
 

@@ -183,7 +183,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-tour-screenshots
-          path: android/shots/tour/*.png
+          path: |
+            android/shots/tour/*.png
+            android/shots/tour/*.txt
           if-no-files-found: ignore
 
       - name: Upload the reports
@@ -195,4 +197,5 @@ jobs:
             android/app/build/reports
             android/build/emulator-*.log
             ${{ runner.temp }}/test-backend.log
+            /tmp/frameos-test-backend.*/*.log
           if-no-files-found: ignore
