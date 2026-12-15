@@ -235,7 +235,8 @@ folder.
 
 The **Fonts** sample gets more fonts with no control plane at all: "Get fonts"
 in its bar lists a catalog, a family at a time with its kind, license, styles
-and size, narrowed by kind and a search, and "Get" downloads the family's files
+and size, narrowed by kind and a search, and "Get", at the end of a family's row
+and on its card, downloads the family's files
 straight from where they are into `{assets}/fonts`. Nothing in the firmware is
 for it: the scene is one JS app on the calls every app has (`useFetch` for the
 catalog, `httpRequest` with a `Range` header and `base64`, `writeAsset` /
@@ -266,13 +267,23 @@ permission).
   answer is base64 in a JS string, 87 KB, never a whole file), 1 MB elsewhere;
   each written as it comes (`writeAsset` for the first, `appendAsset` after)
   and the file checked against its size at the end, or deleted. A render
-  downloads for 1.2 s on a fast screen and asks for the next render at once
-  (the progress shows), up to 40 s on e-paper (one refresh with the font). The
-  job is the private `getting` field on disk, so a restart goes on from what
-  is on the card; a request that fails is tried at the next two renders, then
-  said. Both servers answer ranges and send `Access-Control-Allow-Origin: *`,
+  downloads for 0.4 s on a fast screen and 1.5 s on e-paper (a range at the
+  least), and asks for the next one at once. Both servers answer ranges and send `Access-Control-Allow-Origin: *`,
   what the browser preview's direct requests need (not tried in a browser
   yet; a request that fails there goes through the plane's preview proxy).
+- **Families queue, and a press is answered.** `getting`, a private field on
+  disk, is the list of what was asked for, a family each: the first under way
+  ("Downloading 42%" where Get was), the rest "Queued", each taken back from
+  its card. A restart goes on from what is on the card. A request that fails
+  is tried at the next two renders, then the row says "Failed" with Get beside
+  it, and the next family comes. **The render a press asked for downloads
+  nothing**: it says "Downloading…" at once, and a press during a download waits
+  for the range under way at most. (Until 2026.12.5 a render on e-paper
+  downloaded for up to 40 s before it drew, so Get looked stuck and was pressed
+  again and again.) How far it is shows at every render on a fast screen, in
+  quarters on black and white e-paper, and not at all on color e-paper: the
+  picture stays the same between two of them, so the panel refreshes once when
+  Get is pressed and once when the font is there.
 - **Drawn at once.** A face named by its file (`font-[Lora-Regular.ttf]`, the
   Text app's font) that the fonts folder has and its listing does not lists the
   folder again (`svgFontFileFor`), so the font a download just wrote draws in

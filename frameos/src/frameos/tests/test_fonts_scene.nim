@@ -64,6 +64,17 @@ suite "the Fonts scene":
     logger.frameConfig = config
     init(Id.SceneId, config, logger, state)
 
+  proc finish(scene: FrameScene, config: FrameConfig) =
+    ## Draw until no download is under way, a piece a render as a frame does.
+    for i in 0 ..< 40:
+      discard scene.draw(config)
+      var going = false
+      if scene.state{"getting"}.kind == JArray:
+        for job in scene.state{"getting"}:
+          if job{"error"}.isNil: going = true
+      if not going: return
+    check false # still going
+
   proc target(): UiTarget =
     for node in 0 .. 64:
       result = uiTarget(Id, node, create = false)
@@ -172,9 +183,11 @@ suite "the Fonts scene":
     discard scene.draw(config)
     check catalogAsked == 1
     # The families on the left (under the bar and the kind and search row),
-    # the first of them Test Sans.
-    let list = tapsIn(0, 320, 100)
-    check list.len == 3 # three families, on one page: no page buttons
+    # the first of them Test Sans: a row each, with its Get at the end but for
+    # the one that is here already. On one page: no page buttons.
+    let list = tapsIn(0, 240, 100)
+    check list.len == 3
+    check tapsIn(240, 330, 100).len == 2
     scene.tap(list[0])
     check scene.state{"family"}.getStr() == "Test Sans"
     discard scene.draw(config)
@@ -182,10 +195,12 @@ suite "the Fonts scene":
     let card = tapsIn(340, 800, 0)
     check card.len == 1
     scene.tap(card[0])
-    check scene.state{"getting"}{"files"}.len == 2
+    check scene.state{"getting"}.len == 1 and scene.state{"getting"}[0]{"files"}.len == 2
+    # The next picture says so, before a byte of it is asked for; then it comes.
     discard scene.draw(config)
+    check ranges.len == 0 and scene.state{"getting"}.len == 1
+    scene.finish(config)
     # Both files, in 64 KB ranges, the job over and the specimen in its face.
-    check scene.state{"getting"}.kind == JNull
     check ranges.len == 1 + (bold.len + 65535) div 65536
     check ranges[0] == "bytes=0-" & $(regular.len - 1)
     check ranges[1] == "bytes=0-65535"
@@ -211,20 +226,54 @@ suite "the Fonts scene":
     check not fileExists(assets / "fonts" / "TestSans-Bold.ttf")
     check scene.state{"font"}.getStr() == ""
 
-    # A file the server does not have: tried at three renders, then said.
+    # A file the server does not have: tried at three renders, then said, and
+    # what is queued after it comes all the same. Both from their rows' Get.
     discard scene.draw(config)
-    scene.tap(tapsIn(0, 320, 100)[1])
-    check scene.state{"family"}.getStr() == "Gone Font"
+    var gets = tapsIn(240, 330, 100)
+    check gets.len == 2 # Test Sans, gone again, and Gone Font
+    scene.tap(gets[1])
+    check scene.state{"family"}.getStr() == "Test Sans" # the row was not opened
     discard scene.draw(config)
-    scene.tap(tapsIn(340, 800, 0)[0])
+    scene.tap(gets[0])
+    check scene.state{"getting"}.len == 2
+    # Pressed again and again: the row says where it is and takes the taps.
     for i in 0 ..< 3:
+      scene.tap(gets[0])
       discard scene.draw(config)
-    check scene.state{"getting"}{"error"}.getStr().contains("the server answered 404")
+      scene.tap(gets[1])
+    check scene.state{"getting"}.len <= 2 and scene.state{"family"}.getStr() == "Test Sans"
+    scene.finish(config)
+    check scene.state{"getting"}.len == 1
+    check scene.state{"getting"}[0]{"name"}.getStr() == "Gone Font"
+    check scene.state{"getting"}[0]{"error"}.getStr().contains("the server answered 404")
     check not fileExists(assets / "fonts" / "GoneFont-Regular.ttf")
+    check readFile(assets / "fonts" / "TestSans-Bold.ttf") == bold
+    # Asked for again it starts over.
+    gets = tapsIn(240, 330, 100)
+    check gets.len == 1
+    scene.tap(gets[0])
+    check scene.state{"getting"}.len == 1 and scene.state{"getting"}[0]{"error"}.isNil
+    scene.finish(config)
     # A family the frame has is marked so, and Get is not offered.
-    scene.tap(tapsIn(0, 320, 100)[2])
+    scene.tap(tapsIn(0, 240, 100)[2])
     check scene.state{"family"}.getStr() == "Galindo"
     discard scene.draw(config)
     check tapsIn(340, 800, 0).len == 2 # its style and Remove
+
+    # One that waits its turn can be taken back, from its card.
+    scene.tap(tapsIn(340, 800, 0)[^1])
+    discard scene.draw(config)
+    scene.tap(tapsIn(340, 800, 0)[^1])
+    discard scene.draw(config)
+    gets = tapsIn(240, 330, 100)
+    check gets.len == 2 # Gone Font and Galindo
+    scene.tap(gets[0])
+    scene.tap(gets[1])
+    check scene.state{"getting"}.len == 2
+    discard scene.draw(config)
+    let cancel = tapsIn(340, 800, 0)
+    check cancel.len == 1
+    scene.tap(cancel[0])
+    check scene.state{"getting"}.len == 1 and scene.state{"getting"}[0]{"name"}.getStr() == "Gone Font"
     check problems.len == 0
     if problems.len > 0: echo problems
