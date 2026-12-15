@@ -23,6 +23,8 @@ const PANELS = {
   crowepd42: ['elecrow_crowpanel_epd_4in2'],
   sticky: ['seeed_reterminal_sticky'],
   'sticky-landscape': ['seeed_reterminal_sticky', 0],
+  x4pro: ['xteink_x4_pro'],
+  'x4pro-landscape': ['xteink_x4_pro', 0],
   e1002: ['seeed_reterminal_e1002'],
   'e1002-portrait': ['seeed_reterminal_e1002', 90],
   e1003: ['seeed_reterminal_e1003'],

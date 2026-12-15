@@ -1,7 +1,7 @@
 [
   {
     "id": "layout-reterminal-sticky",
-    "name": "reTerminal Sticky",
+    "name": "Pocket reader",
     "settings": {
       "category": "Device layouts",
       "execution": "interpreted",
@@ -9,7 +9,8 @@
       "backgroundColor": "#ffffff",
       "isLayout": true,
       "devices": [
-        "seeed_reterminal_sticky"
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
       ],
       "icon": "M17,1H7A2,2 0 0,0 5,3V21A2,2 0 0,0 7,23H17A2,2 0 0,0 19,21V3A2,2 0 0,0 17,1M17,19H7V5H17V19M20,6H22V9H20V6M20,10H22V13H20V10Z"
     },
@@ -106,7 +107,7 @@
         "name": "colors",
         "type": "select",
         "label": "Colors",
-        "value": "light",
+        "value": "dark",
         "access": "public",
         "persist": "disk",
         "options": [
@@ -146,9 +147,9 @@
     "app": "stickyLayout",
     "apps": {
       "stickyLayout": {
-        "name": "reTerminal Sticky",
+        "name": "Pocket reader",
         "category": "data",
-        "description": "Made for the Seeed reTerminal Sticky. A thin bar along the top of every scene (none on a scene set to full screen, as a reader is) shows the time, the date, the Wi-Fi signal and the battery; tap its left for the scene list and its right for the frame's settings. The scene list becomes a home screen with the same, big, and under it how to get around: what each key does and the swipes, as the frame's event map has them. Swipe up for the list and down for the settings, which hang from the bar. The Action key, the top one: pressed, go (what is picked opens); held, talk. Up and Down held together lock the screen, and unlock it, with one thumb. Or nothing: the scene on the whole glass. Its settings choose what it shows, the time format, white on black and the text size, and what the Action key does for it.",
+        "description": "Made for the Seeed reTerminal Sticky and the XTEINK X4 Pro, which it tells apart by their keys. A thin bar along the top of every scene (none on a scene set to full screen, as a reader is) shows the time, the date, the Wi-Fi signal and the battery; tap its left for the scene list and its right for the frame's settings. The scene list becomes a home screen with the same, big, and under it how to get around: what each key does and the swipes, as the frame's event map has them. Swipe up for the list and down for the settings, which hang from the bar. On the Sticky the Action key, the top one, pressed is go (what is picked opens) and held is talk; on the X4 Pro the Power key pressed is go and held is the scene list, which the Home pad opens too. Up and Down (Left and Right on the X4 Pro) held together lock the screen, and unlock it. Or nothing: the scene on the whole glass. Its settings choose what it shows, the time format, white on black and the text size, and what the Action key does for it.",
         "version": "1.4.0",
         "fields": [],
         "output": [
@@ -158,8 +159,8 @@
           }
         ],
         "sources": {
-          "config.json": "./reTerminal Sticky/config.json",
-          "app.tsx": "./reTerminal Sticky/app.tsx"
+          "config.json": "./Pocket reader/config.json",
+          "app.tsx": "./Pocket reader/app.tsx"
         },
         "origin": "stickyLayout"
       }

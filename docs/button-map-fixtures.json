@@ -1191,6 +1191,39 @@
         }
       },
       "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "LEFT+RIGHT",
+          "action": "press"
+        },
+        "emit": "toggleLight",
+        "as": {}
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "LEFT+RIGHT",
+            "action": "press"
+          },
+          "action": {
+            "kind": "toggleLight"
+          }
+        },
+        "gestureTitle": "LEFT + RIGHT \u00b7 press",
+        "actionTitle": "Light on/off",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "LEFT+RIGHT",
+            "action": "press"
+          },
+          "emit": "toggleLight",
+          "as": {}
+        }
+      }
     }
   ]
 }

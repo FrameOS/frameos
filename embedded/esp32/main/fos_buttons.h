@@ -47,9 +47,12 @@ bool fos_buttons_pending(void);
 /* The board has keys configured (the input hold is for it too). */
 bool fos_buttons_present(void);
 
-/* Whether the screen is locked (docs/buttons.md "The screen lock"), set by
- * the runtime after each render: no voice chat starts while it is. */
+/* Whether the screen is locked (docs/buttons.md "The screen lock"): no voice
+ * chat starts while it is, and an e-paper's own light is out
+ * (fos_frontlight.c). The runtime's dispatcher says so the moment it locks or
+ * unlocks (embedded_runtime.nim). */
 extern bool fos_screen_locked;
+void fos_screen_lock(bool locked);
 /* A key is down or a short press is inside its double-press window: the
  * dispatcher still has a `press`, `doublePress` or `longPress` to deliver.
  * The render task waits in short slices while this holds, and a deep sleep

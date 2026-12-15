@@ -81,6 +81,22 @@ def test_a_touch_board_drags_in_panel_pixels_turned_as_it_hangs(monkeypatch):
     assert benchmarks.touch_drag(FakeConsole(), {'touch': True, 'linux': True}) is None
 
 
+def test_the_switcher_drag_is_turned_as_the_frame_hangs():
+    """The console's pointer events are the panel's: one dragged down the panel
+    of an upright XTEINK X4 Pro went across its picture, and the list that
+    never moved was read as one that fits (2026-12-15)."""
+    from framebench import suites
+    half, down, up = int(32767 * 0.5), int(32767 * 0.8), int(32767 * 0.2)
+    turned = int(32767 * (1 - 0.8)), int(32767 * (1 - 0.2))
+    for rotate, first, last in ((0, (half, down), (half, up)), (90, (turned[0], half), (turned[1], half)),
+                                (180, (half, turned[0]), (half, turned[1])), (270, (down, half), (up, half))):
+        con = FakeConsole()
+        suites.drag(con, 0.8, 0.2, rotate, steps=2)
+        points = [json.loads(c.split(' ', 2)[2]) for _, c in con.sent]
+        assert [(p['x'], p['y']) for p in (points[0], points[-1])] == [first, last], rotate
+        assert [p['buttons'] for p in points] == [1, 1, 1, 0]
+
+
 def test_the_gestures_are_read_off_the_console(monkeypatch):
     from framebench import suites
     monkeypatch.setattr(suites, 'settle_renders', lambda con: None)

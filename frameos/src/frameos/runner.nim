@@ -1227,6 +1227,9 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
     # The ESP32 firmware's (docs/voice-chat.md): a Pi frame has no
     # microphone path, and `hosts.linux` says so in the contract.
     self.logger.log(%*{"event": "voiceChat:unsupported", "message": "Voice chat is not on this frame"})
+  of rcToggleLight:
+    # An ESP32 e-paper's front light (docs/buttons.md "The light").
+    self.logger.log(%*{"event": "toggleLight:unsupported", "message": "This frame has no light of its own"})
   of rcUploadScenes:
     let (mainSceneId, sceneIds) = updateUploadedScenesFromPayload(payload)
     if mainSceneId.isNone:

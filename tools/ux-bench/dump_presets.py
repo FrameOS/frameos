@@ -13,7 +13,7 @@ for key, p in ef.EMBEDDED_HARDWARE_PRESETS.items():
         w, h = int(m.group(1)), int(m.group(2))
     else:
         try:
-            src = convert_waveshare_source(panel.replace("_BW", ""))
+            src = convert_waveshare_source(panel.replace("_BW", "").replace("_X4PRO", ""))
             w, h = src.width, src.height
         except Exception as e:
             pass

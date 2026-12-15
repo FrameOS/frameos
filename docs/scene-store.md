@@ -320,11 +320,17 @@ sceneId}` (`scene-origin.ts`), and the frame keeps it. A store scene a
 backend's workspace installed carries the workspace's longer stamp instead
 (`sceneOriginForTemplate`: `repositoryId`, `repositoryUrl`, `templateId` and
 `templateName` too), and a backend serves the keys sorted, so no reader may
-count on their order. The host reads it off each scene: the ESP32 from each
-scene's file without parsing the scene (`fos_store_read_origin`: the scene's
-own `origin` object, then its keys inside it), cached by the content hash the
-index already has; the Pi from its scenes on disk. That is what "on frame" and
-Update are measured against.
+count on their order. The ESP32 keeps the store's scene and its version in the
+scene index when a scene is stored (`store` and `v` of an entry, `keep_origin`
+in `fos_scene_store.c`; `"store": ""` is a scene from no store), so asking what
+came from the store reads no scene. An entry from before 2026.12.5 says
+nothing: its file is read once (`fos_store_read_origin`: the scene's own
+`origin` object, then its keys inside it, without parsing the scene) and the
+index told (`fos_scenes_keep_origins`). Until then each boot read them all the
+first time the store or the frame page opened: 70 s of flash reads for the 119
+scenes of an XTEINK X4 Pro, every render 4 to 10 times slower meanwhile,
+because a flash read stops both cores. The Pi reads it from its scenes on disk.
+That is what "on frame" and Update are measured against.
 
 ### What has updates
 

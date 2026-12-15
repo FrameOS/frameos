@@ -75,6 +75,7 @@ static struct {
     int display_power;
     int http_presses; /* fos_client_http_press(true) calls */
     int http_lifts;   /* fos_client_http_press(false) calls */
+    int light;        /* the board's light, -1 for none */
 } n;
 
 static void reset(void)
@@ -121,6 +122,7 @@ void fos_client_set_display_power(int on)
     n.display_power_calls++;
     n.display_power = on;
 }
+int fos_frontlight_toggle(void) { return n.light < 0 ? -1 : (n.light = n.light ? 0 : 50); }
 void fos_scenes_request_sync(void) { n.syncs++; }
 
 esp_err_t fos_scenes_select(const char *scene_id)
@@ -449,6 +451,20 @@ static void test_other_commands(void)
     reset();
     CHECK(fos_events_dispatch(FOS_ORIGIN_HTTP_ADMIN, "metrics", NULL) == FOS_EVENT_FAILED);
     CHECK(n.nim_sends == 0 && strstr(n.log, "event:unsupported") != NULL);
+
+    /* The light goes on and off with nothing drawn and no scene told; a
+     * board without one says so. An event map or the console says it, never
+     * the API. */
+    reset();
+    CHECK(fos_events_dispatch(FOS_ORIGIN_SYSTEM, "toggleLight", NULL) == FOS_EVENT_DONE);
+    CHECK(n.light == 50 && n.renders == 0 && n.nim_sends == 0);
+    CHECK(strcmp(n.log, "{\"event\":\"frontlight\",\"level\":50}") == 0);
+    CHECK(fos_events_dispatch(FOS_ORIGIN_HTTP_ADMIN, "toggleLight", NULL) == FOS_EVENT_REFUSED);
+    CHECK(n.light == 50);
+    reset();
+    n.light = -1;
+    CHECK(fos_events_dispatch(FOS_ORIGIN_SYSTEM, "toggleLight", NULL) == FOS_EVENT_FAILED);
+    CHECK(strstr(n.log, "event:unsupported") && strstr(n.log, "no light on this board"));
 }
 
 static void test_scene_events(void)
@@ -708,6 +724,11 @@ static void test_runtime_hook(void)
     reset();
     CHECK(n.hook("reload", NULL));
     CHECK(n.syncs == 1 && n.renders == 1 && n.nim_sends == 0 && n.nim_render_polls == 0);
+
+    /* Two keys pressed together, by the frame's map. */
+    reset();
+    CHECK(n.hook("toggleLight", "{}"));
+    CHECK(n.light == 50 && n.renders == 0 && n.nim_sends == 0 && n.nim_render_polls == 0);
 
     /* Under the runtime lock a restart is always the deferred one: no log
      * upload while the lock is held. */

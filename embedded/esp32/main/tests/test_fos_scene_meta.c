@@ -88,6 +88,7 @@ static void check_against_tree(const char *scene, const char *without)
     }
     static const char *const top[] = {"id", "name", "default", "refreshInterval"};
     static const char *const settings[] = {"isLayout", "desktop", "windowSize", "icon", "category"};
+    static const char *const origin[] = {"storeSceneId", "version"};
     for (size_t i = 0; i < sizeof(top) / sizeof(top[0]); i++) {
         const cJSON *value = cJSON_GetObjectItemCaseSensitive(whole, top[i]);
         if (without != NULL && strcmp(without, top[i]) == 0) {
@@ -109,10 +110,20 @@ static void check_against_tree(const char *scene, const char *without)
             if (!ok) fprintf(stderr, "  settings.%s differs\n  read: %.300s\n", settings[i], text);
         }
     }
+    const cJSON *whole_origin = cJSON_GetObjectItemCaseSensitive(whole, "origin");
+    const cJSON *read_origin = cJSON_GetObjectItemCaseSensitive(read, "origin");
+    for (size_t i = 0; cJSON_IsObject(whole_origin) && i < sizeof(origin) / sizeof(origin[0]); i++) {
+        CHECK(same(cJSON_GetObjectItemCaseSensitive(whole_origin, origin[i]),
+                   cJSON_GetObjectItemCaseSensitive(read_origin, origin[i])));
+    }
     /* Nothing in the reading that the scene does not say. */
     const cJSON *item = NULL;
+    cJSON_ArrayForEach(item, read_origin) {
+        CHECK(same(item, cJSON_GetObjectItemCaseSensitive(whole_origin, item->string)));
+    }
     cJSON_ArrayForEach(item, read) {
         if (strcmp(item->string, "settings") == 0 && cJSON_IsObject(item)) continue;
+        if (strcmp(item->string, "origin") == 0 && cJSON_IsObject(item)) continue;
         CHECK(same(item, cJSON_GetObjectItemCaseSensitive(whole, item->string)));
     }
     cJSON_ArrayForEach(item, read_settings) {
@@ -170,6 +181,11 @@ int main(int argc, char **argv)
                 "{\"id\":\"a\",\"settings\":{\"isLayout\":true,\"category\":\"Photos\"}}");
     expect_text("{\"settings\":{},\"id\":\"a\"}", "{\"settings\":{},\"id\":\"a\"}");
     expect_text("{\"settings\":{\"a\":{}},\"id\":\"a\"}", "{\"settings\":{},\"id\":\"a\"}");
+    /* The origin's the same way, before or after them; an app's is not the scene's. */
+    expect_text("{\"origin\":{\"storeSceneId\":\"u\",\"version\":\"3\",\"more\":{\"x\":1}},\"settings\":{\"icon\":\"M\"},\"id\":\"a\"}",
+                "{\"origin\":{\"storeSceneId\":\"u\",\"version\":\"3\"},\"settings\":{\"icon\":\"M\"},\"id\":\"a\"}");
+    expect_text("{\"id\":\"a\",\"apps\":{\"x\":{\"origin\":{\"storeSceneId\":\"u\"}}},\"origin\":\"repo/a\"}",
+                "{\"id\":\"a\",\"origin\":\"repo/a\"}");
     /* Settings that are not an object are a scalar like any other, or passed over. */
     expect_text("{\"settings\":\"no\",\"id\":\"a\"}", "{\"settings\":\"no\",\"id\":\"a\"}");
     expect_text("{\"settings\":[1,2],\"id\":\"a\"}", "{\"id\":\"a\"}");

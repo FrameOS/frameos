@@ -286,13 +286,14 @@ describe("the layout picked for a board", () => {
   });
   const layouts = [
     layout("reTerminal", { devices: ["seeed_reterminal_e1001", "seeed_reterminal_e1002", "seeed_reterminal_e1004"] }),
-    layout("reTerminal Sticky", { devices: ["seeed_reterminal_sticky"] }),
+    layout("Pocket reader", { devices: ["seeed_reterminal_sticky", "xteink_x4_pro"] }),
     layout("Windows 98", { desktop: true }),
     layout("Top bar"),
   ];
 
   it("starts a reTerminal on the layout made for it, and any other board on none", () => {
-    expect(defaultBoardLayout("seeed_reterminal_sticky", layouts)).toBe("reTerminal Sticky");
+    expect(defaultBoardLayout("seeed_reterminal_sticky", layouts)).toBe("Pocket reader");
+    expect(defaultBoardLayout("xteink_x4_pro", layouts)).toBe("Pocket reader");
     expect(defaultBoardLayout("seeed_reterminal_e1002", layouts)).toBe("reTerminal");
     expect(defaultBoardLayout("seeed_sensecap_indicator", layouts)).toBe("");
     expect(defaultBoardLayout("", layouts)).toBe("");
@@ -300,7 +301,7 @@ describe("the layout picked for a board", () => {
 
   it("offers a board the layouts made for it and those made for any board, grouped", () => {
     expect(boardLayouts("seeed_reterminal_sticky", layouts).map((entry) => entry.name)).toEqual([
-      "reTerminal Sticky",
+      "Pocket reader",
       "Windows 98",
       "Top bar",
     ]);

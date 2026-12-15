@@ -1445,15 +1445,14 @@ def test_embedded_hardware_preset_for_elecrow_crowpanel_5in79():
     assert {"pin": 1, "label": "EXIT", "role": "back"} in frame.gpio_buttons
     assert {"pin": 5, "label": "OK", "role": "primary"} in frame.gpio_buttons
     # HOME (top) opens the switcher and held the settings, EXIT (bottom) is
-    # back and held the switcher, OK held the switcher (no microphone), the
-    # rocker held walks the scenes by role. A Back key of its own: no Back
+    # back and held the switcher, OK held the scene's (a Home key is there),
+    # the rocker held walks the scenes by role. A Back key of its own: no Back
     # made of two keys.
     assert frame.event_map == [
         {"event": "button", "match": {"label": "HOME", "action": "press"}, "emit": "sceneSwitcher", "as": {}},
         {"event": "button", "match": {"label": "HOME", "action": "longPress"}, "emit": "sceneSettings", "as": {}},
         {"event": "button", "match": {"label": "EXIT", "action": "press"}, "emit": "back", "as": {}},
         {"event": "button", "match": {"label": "EXIT", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
-        {"event": "button", "match": {"label": "OK", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
         {
             "event": "button",
             "match": {"role": "prev", "action": "longPress"},
@@ -1562,8 +1561,14 @@ def test_embedded_hardware_preset_for_xteink_x4_pro():
         for rule in preset["eventMap"]
         if rule["event"] == "button"
     }
-    assert rules[("LEFT+RIGHT", "longPress")] == "screenLock"
-    assert rules[("HOME", "press")] == "sceneSwitcher"
+    # Pressed together they are the light. Held alone they are the scene's,
+    # and so is POWER: the board has a Home key.
+    assert rules == {
+        ("HOME", "press"): "sceneSwitcher",
+        ("HOME", "longPress"): "sceneSettings",
+        ("LEFT+RIGHT", "press"): "toggleLight",
+        ("LEFT+RIGHT", "longPress"): "screenLock",
+    }
     assert {rule["match"]["edge"] for rule in preset["eventMap"] if rule["event"] == "edgeSwipe"} == {
         "left", "right", "top", "bottom",
     }

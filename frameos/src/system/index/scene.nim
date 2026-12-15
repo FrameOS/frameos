@@ -265,6 +265,7 @@ proc frameActionWords(rule: JsonNode, scenes: seq[(string, string)]): string =
   of evTurnOn: "display on"
   of evTurnOff: "display off"
   of evVoiceChat: "voice chat"
+  of evToggleLight: "light on/off"
   else: emit
 
 proc buttonsLine*(frameConfig: FrameConfig, scenes: seq[(string, string)] = @[]): string =

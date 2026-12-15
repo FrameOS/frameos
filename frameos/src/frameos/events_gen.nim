@@ -84,6 +84,7 @@ type
     eiUploadScenes
     eiVoiceChat
     eiScreenLock
+    eiToggleLight
     eiCustom
   RuntimeCommand* = enum
     ## The device commands: handled by the host before scene dispatch, never
@@ -94,6 +95,7 @@ type
     rcReboot = "reboot"
     rcUploadScenes = "uploadScenes"
     rcVoiceChat = "voiceChat"
+    rcToggleLight = "toggleLight"
   EventPolicy* = object
     ## No strings and no refs: a policy is read on every thread that sends or
     ## drains events, once per event.
@@ -201,8 +203,9 @@ const
   evUploadScenes* = "uploadScenes"
   evVoiceChat* = "voiceChat"
   evScreenLock* = "screenLock"
+  evToggleLight* = "toggleLight"
 
-  ContractEventNames*: array[44, string] = [
+  ContractEventNames*: array[45, string] = [
     evInit,
     evRender,
     evOpen,
@@ -247,9 +250,10 @@ const
     evUploadScenes,
     evVoiceChat,
     evScreenLock,
+    evToggleLight,
   ]
 
-  ContractEventPolicies*: array[44, EventPolicy] = [
+  ContractEventPolicies*: array[45, EventPolicy] = [
     EventPolicy( # init
       class: ecLifecycle, device: edNone, listen: true, dispatch: false,
       origins: {eoSystem, eoHttpAdmin},
@@ -548,6 +552,12 @@ const
       renderAfter: raAlways, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: true),
+    EventPolicy( # toggleLight
+      class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
+      origins: {eoSystem, eoEventMap},
+      renderAfter: raNever, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: false, esp32: true, wasm: false),
   ]
 
   CustomEventPolicy* = EventPolicy(
@@ -560,7 +570,7 @@ const
   SceneChangedLogEvents*: array[3, string] = ["render:scene", "render:sceneChange", "event:setCurrentScene"]
   SceneStateChangedLogEvents*: array[3, string] = ["event:setSceneState", "event:setCurrentScene", "event:uploadScenes"]
 
-  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\n"
+  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\ntoggleLight\n"
 
 proc contractEventIndex*(name: string): int {.raises: [].} =
   ## Index into the tables above, -1 for a custom event: where `name` stands

@@ -79,6 +79,10 @@ type
       ## or apply `state` when the scene named is the one showing. False when
       ## nothing changed: no such scene, or the one showing and no state for it.
     displayPower*: proc (on: bool)
+    screenLocked*: proc (locked: bool)
+      ## The screen was locked or unlocked just now (docs/buttons.md "The
+      ## screen lock"), before the render that shows it: a light goes out with
+      ## it. nil: nothing here goes with the lock.
     runtimeCommand*: proc (command: RuntimeCommand, payload: JsonNode)
     ## …and how it reaches a scene: the instance an event goes to (nil when
     ## there is none yet) and one run of it.
@@ -1035,6 +1039,8 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of eiScreenLock:
     loop.locked = not loop.locked
     loop.lockKeys = if loop.locked: envelope.payload{"keys"} else: nil
+    if not loop.host.screenLocked.isNil:
+      loop.host.screenLocked(loop.locked)
     # Every panel draws again, faded or not.
     rhythmRequestFreshPass()
     loop.renderWanted = true

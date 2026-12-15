@@ -127,10 +127,14 @@ static void heartbeat_task(void *arg)
  * something that must not blink: the reTerminal E1001/E1002/E1004 switch
  * their battery divider through GPIO21 (a blinking enable line reads as an
  * empty cell, 0 mV on the E1004), the E1003 its IT8951 controller's power
- * (pins.cs2) and the reTerminal Sticky's touch panel interrupts on it. */
+ * (pins.cs2), the reTerminal Sticky's touch panel interrupts on it, and it is
+ * the XTEINK X4 Pro's charger status line (driven, it read back as "not
+ * charging" for as long as it charged, 2026-12-15). */
 static bool heartbeat_pin_free(const fos_config_t *config)
 {
+    const fos_board_extras_t *board = fos_board_extras(config->hardware_preset);
     const int taken[] = {
+        board ? board->charge_pin : -1,
         config->battery_enable_pin, config->led_pin,
         config->pins.rst, config->pins.dc, config->pins.cs, config->pins.cs2,
         config->pins.busy, config->pins.sck, config->pins.mosi, config->pins.pwr,

@@ -38,7 +38,7 @@ to the AI. The runtime does not check: a layout with no yield shows no content.
 **Starters.** Every repo sample whose scene is a layout (`Top bar`, `Bottom bar`,
 `Side rail`, `Windows 98`, `Tiling`, `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy`,
 `Commander`, `Teletext`, `E-reader`, `Polaroid`, `Front page`, `Terminal`,
-`Gallery wall`, `reTerminal Sticky`, `reTerminal` in `repo/scenes/samples`) is also one click away on both planes
+`Gallery wall`, `Pocket reader`, `reTerminal` in `repo/scenes/samples`) is also one click away on both planes
 (`frontend/scripts/generateLayoutStarters.mjs`): "New layout" in the frame's
 Layouts group, "Add layout" at the end of the Add scene drawer while it has none,
 and "Add a layout" in its Settings under Layouts. The iOS app offers the same
@@ -779,9 +779,9 @@ where a render is free, a worn layout renders when its chrome or its scene is
 due; on e-paper or a deep-sleeping frame the scene's own interval stays the
 fastest it renders, whatever the chrome's clock says.
 
-## Made for a device: the reTerminal layouts
+## Made for a device: the reTerminal and Pocket reader layouts
 
-Two samples are made for one family of frames. The E-series one knows where
+Two samples are made for particular frames. The E-series one knows where
 its keys are on the case (Seeed's drawings), so what a key does is written
 beside the key: what a press does, and under it, smaller, what holding it
 does; the keys' places are in a table at the top of the app (as a share of
@@ -793,7 +793,21 @@ Both give the settings the whole panel, and draw only when the scene draws:
 on e-paper the chrome never wakes the frame sooner than its scene would
 (`scene_rhythm.nim`).
 
-- **`reTerminal Sticky`** (`layout-reterminal-sticky`). The Sticky is held
+- **`Pocket reader`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
+  layout until 2026.12.5, and keeps its id), for the Sticky and the
+  XTEINK X4 Pro, the same 800x480 glass held the same way. What differs is the
+  keys, in `BOARDS` at the top of the app (the press key and its name, where
+  the arrows point, a Home key), and the board is the one whose labels the
+  frame's event map names. Another pocket reader is an entry there and its
+  preset in `settings.devices`, never a copy of the layout. `hidden` is how many
+  rows the bar and the home screen leave blank at the top as it is held, for a
+  case that covers the first of them (4 on the X4 Pro). The X4 Pro's help
+  says Power, Left/Right and Home where the Sticky's says Action and Up/Down.
+  Which way up it draws is the picture's (`context.imageWidth`), never
+  `app.frame.width`, the panel's before its turn: an upright board had the
+  sideways home screen until 2026-12-15, and no bench saw it, because the wasm
+  runtime's `app.frame` is turned already.
+  What follows is the Sticky. The Sticky is held
   upright, its panel turned 270, with three keys on its right edge: Action on top
   (Seeed prints AI on it, and `AI` stays its label in event maps, NVS and the
   fixtures), then UP and DOWN. Its presses, in the help's words: once: go (the
@@ -807,7 +821,8 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   signal and the battery on the right (a tap: the frame's page; nothing there
   on a frame that tells neither), a 2 px rule
   under it, one ink and no greys, so it stays crisp on the black-and-white
-  panel. Its two taps are pointer handlers, not `onClick`: an `onClick` is a
+  panel. White on black, a band over a white scene ("Colors" has black on
+  white, the default until 2026-12-15). Its two taps are pointer handlers, not `onClick`: an `onClick` is a
   stop of the keys' ring (docs/jsx-ui.md "Keys"), and the bar would take the
   arrows from every scene with nothing to press, whose arrows are its back and
   forward (the keys reach the same places by their holds). When the scene list is open (a swipe up, two keys held), the same

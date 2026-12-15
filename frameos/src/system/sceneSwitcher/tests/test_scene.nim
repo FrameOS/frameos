@@ -143,9 +143,12 @@ block the_keys_walk_the_tiles_and_every_press_counts:
   doAssert scene.highlightedId == "scene-1", "wraps around: " & scene.highlightedId
   scene.send("button", %*{"label": "LEFT", "role": "prev", "action": "press"}) # the input state gives every button its role
   doAssert scene.highlightedId == "scene-6"
-  # A long press is the frame's (LEFT held: the previous scene), not a step.
+  # An arrow held, where the frame's map leaves it free (the XTEINK X4 Pro's
+  # page keys), is a screenful: these six are one, to its ends.
   scene.send("button", %*{"label": "LEFT", "role": "prev", "action": "longPress"})
-  doAssert scene.highlightedId == "scene-6"
+  doAssert scene.highlightedId == "scene-1", scene.highlightedId
+  scene.send("button", %*{"label": "RIGHT", "role": "next", "action": "longPress"})
+  doAssert scene.highlightedId == "scene-6", scene.highlightedId
   doAssert sent.len == 0
   scene.send("button", %*{"label": "REFRESH", "role": "refresh", "action": "press"})
   doAssert sent.len == 1 and sent[0][0] == evSetCurrentScene and sent[0][1]["sceneId"].getStr() == "scene-6", $sent
@@ -937,7 +940,7 @@ block a_board_of_keys_alone_has_no_buttons_to_tap:
   doAssert sent.len == 1 and sent[0][0] == evSceneSwitcher, $sent
   sent.setLen(0)
   scene.send("button", %*{"label": "LEFT", "role": "prev", "action": "longPress"})
-  doAssert sent.len == 0, "an arrow held is the frame's, else nothing: " & $sent
+  doAssert sent.len == 0, "an arrow held moves the list, and opens or closes nothing: " & $sent
   frameSettingsRead = nil
 
 block on_a_desktop_a_pick_keeps_the_list_open:

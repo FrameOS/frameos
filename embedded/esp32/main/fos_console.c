@@ -356,6 +356,10 @@ static int cmd_status(int argc, char **argv)
            config->touch_beep ? 1 : 0);
     printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
            config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    if (fos_frontlight_present()) {
+        printf("frontlight:  %u%%, warmth %u%%, now driven %u cool, %u warm of %d\n", config->frontlight,
+               config->frontlight_warmth, fos_frontlight_driven(0), fos_frontlight_driven(1), FOS_FRONTLIGHT_DUTY_MAX);
+    }
     if (config->led_pin >= 0) {
         printf("led:         GPIO %d, %s%s\n", (int)config->led_pin, fos_config_led_type_name(config->led_type),
                fos_led_present() ? "" : " (pin refused, see boot log)");

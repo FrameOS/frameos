@@ -897,6 +897,10 @@ EMBEDDED_ACCELEROMETER_PRESETS = frozenset({
     "waveshare_esp32_s3_touch_amoled_1_75",
     "espressif_esp_mosaico",
 })
+# The presets whose e-paper has a light of its own (`light` in fos_board_extras,
+# fos_frontlight.c): `toggleLight` turns it off and on (docs/buttons.md "The
+# light"). Mirrored by FRONTLIGHT_HARDWARE_PRESETS in frontend/src/utils/frontlight.ts.
+EMBEDDED_FRONTLIGHT_PRESETS = frozenset({"xteink_x4_pro"})
 EMBEDDED_SEEED_RETERMINAL_E10XX_LED = {
     "ledPin": 6,
     "ledType": "gpio_inverted",
@@ -1640,13 +1644,18 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     # Laid out as the reTerminal Sticky's: held portrait (rotate 270), the
     # page keys on its long sides point at the panel's bottom (LEFT) and top
     # (RIGHT) edges as it comes, so they are Prev and Next through the
-    # rotation, and held together they lock the screen; Back is a swipe from
-    # the left edge. HOME is the capacitive pad below the glass, the GT911's
-    # key (fos_board_extras): the scene list, and held its settings.
+    # rotation. They turn pages (`page`: held, they are the scene's, not the
+    # next scene); pressed together they turn the light off and on, held
+    # together they lock the screen; Back is a swipe from the left edge. They
+    # sit above the middle of the glass, a third of the way down (a reader in
+    # the hand, 2026-12-15). HOME
+    # is the capacitive pad below the glass, the GT911's key
+    # (fos_board_extras): the scene list, and held its settings. With it
+    # there, POWER held is the scene's too.
     "xteink_x4_pro": [
         {"label": "POWER", "role": "primary"},
-        {"label": "LEFT", "role": "down", "lock": [0.5, 1]},
-        {"label": "RIGHT", "role": "up", "lock": [0.5, 0]},
+        {"label": "LEFT", "role": "down", "lock": [0.32, 1], "page": True},
+        {"label": "RIGHT", "role": "up", "lock": [0.32, 0], "page": True},
         {"label": "HOME", "role": "menu"},
     ],
     "esp32_c3_042_oled": [{"label": "BOOT", "role": "primary"}],
@@ -1723,7 +1732,12 @@ def _apply_board_keys() -> None:
             {**button, "role": roles[button["label"]]} if button["label"] in roles else dict(button)
             for button in preset.get("gpioButtons") or []
         ]
-        event_map = default_event_map(keys, touch=bool(preset.get("touchPins")), mic=embedded_preset_has_microphone(preset))
+        event_map = default_event_map(
+            keys,
+            touch=bool(preset.get("touchPins")),
+            mic=embedded_preset_has_microphone(preset),
+            light=preset_key in EMBEDDED_FRONTLIGHT_PRESETS,
+        )
         if event_map:
             preset["eventMap"] = event_map
         else:

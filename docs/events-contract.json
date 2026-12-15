@@ -920,6 +920,20 @@
       "log": "full",
       "hosts": {"linux": true, "esp32": true, "wasm": true},
       "since": "2026.11.17"
+    },
+    {
+      "name": "toggleLight",
+      "class": "device-command",
+      "description": "Turn the frame's own light off when it is on, and on again at the level it had (docs/buttons.md \"The light\"): the front light of an e-paper that has one, which is no part of the picture, so nothing is drawn and no scene hears of it. Not `toggleScreen`: the screen stays on, and a frame read by daylight with its light off takes keys and touches as ever. An event map binds it to a key; a frame with no light says so in its log.",
+      "listen": false,
+      "dispatch": false,
+      "payload": [],
+      "origins": ["system", "eventMap"],
+      "renderAfter": "never",
+      "coalesce": "none",
+      "log": "full",
+      "hosts": {"linux": false, "esp32": true, "wasm": false},
+      "since": "2026.12.5"
     }
   ],
   "scenes": {

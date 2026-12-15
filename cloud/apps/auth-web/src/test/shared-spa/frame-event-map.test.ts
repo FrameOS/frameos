@@ -4,6 +4,7 @@
 // replaces the press, so the scene never hears it. Round trip pinned here;
 // what a rule MEANS is the dispatcher corpus's (docs/event-fixtures.json).
 import { describe, expect, it } from "vitest";
+import { BOARD_KEYS } from "../../../../../../frontend/src/generated/boardKeys.gen";
 import type { EventMapRule } from "../../../../../../frontend/src/types";
 import {
   cloudEventMapPayload,
@@ -31,6 +32,7 @@ import {
   frameSupportsBackForward,
   frameSupportsSceneSettings,
   frameSupportsSceneSwitcher,
+  frameSupportsToggleLight,
   frameSupportsTriplePress,
   gestureCanVoiceChat,
   parseFrameActionValue,
@@ -39,9 +41,11 @@ import {
   sceneSettingsMinVersion,
   sceneSwitcherMinVersion,
   showSceneStaleSettings,
+  toggleLightMinVersion,
   triplePressMinVersion,
   withShowSceneSetting,
 } from "../../../../../../frontend/src/utils/frameEventMap";
+import { frameHasFrontlight } from "../../../../../../frontend/src/utils/frontlight";
 import { triplePressMinVersion as cloudTriplePressMinVersion } from "../../lib/frames";
 
 // The reTerminal preset: the arrows held walk the scenes.
@@ -84,6 +88,7 @@ describe("bindings and rules", () => {
     const doublePress = { label: "REFRESH", action: "doublePress" };
     const all = {
       voiceChat: true, displayPower: true, sceneSwitcher: true, sceneSettings: true, backForward: true, screenLock: true,
+      light: true,
     };
     expect(frameActionKindsFor(refreshHeld, all)).toEqual([...frameActionKinds, "voiceChat"]);
     expect(frameActionKindsFor(refreshHeld, { ...all, voiceChat: false })).toEqual(frameActionKinds);
@@ -112,6 +117,27 @@ describe("bindings and rules", () => {
     ]);
     expect(bindingConflicts([off])).toEqual([]);
     expect(bindingConflicts([off], { ...offer, displayPower: true })).toEqual([]);
+  });
+
+  it("offers the light on and off only where the e-paper has one, on a FrameOS that knows it", () => {
+    // docs/buttons.md "The light": the XTEINK X4 Pro's page keys pressed together.
+    const pair = { label: "LEFT+RIGHT", action: "press" };
+    const offer = { voiceChat: false, displayPower: false };
+    expect(frameActionKindsFor(pair, offer)).not.toContain("toggleLight");
+    expect(frameActionKindsFor(pair, { ...offer, light: true })).toContain("toggleLight");
+    const light = { gesture: pair, action: { kind: "toggleLight" as const } };
+    expect(frameActionUnavailableReason(light, offer)).toBe(`needs a frame with a light, on FrameOS ${toggleLightMinVersion}`);
+    expect(frameActionUnavailableReason(light, { ...offer, light: true })).toBeNull();
+    expect(frameSupportsToggleLight("2026.12.4", true)).toBe(false);
+    expect(frameSupportsToggleLight(toggleLightMinVersion, true)).toBe(true);
+    expect(frameHasFrontlight({ embedded: { hardwarePreset: "xteink_x4_pro" } })).toBe(true);
+    expect(frameHasFrontlight({ hardware: { hardwarePreset: "seeed_reterminal_sticky" } })).toBe(false);
+    // The preset's own map binds it, beside the same pair held: the screen lock.
+    const { bindings } = frameBindings(BOARD_KEYS.xteink_x4_pro!.eventMap);
+    expect(bindings.filter((binding) => "label" in binding.gesture && binding.gesture.label === "LEFT+RIGHT")).toEqual([
+      light,
+      { gesture: { label: "LEFT+RIGHT", action: "longPress" }, action: { kind: "screenLock", keys: [[0.32, 1], [0.32, 0]] } },
+    ]);
   });
 
   it("reads its own rules back and keeps what it did not write", () => {
@@ -347,7 +373,8 @@ describe("the rules a device or a push carries", () => {
     expect(isEventMapRule("nonsense")).toBe(false);
     // The emits are the contract's: what the eventMap origin may say.
     expect([...eventMapEmits].sort()).toEqual([
-      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "screenLock", "setCurrentScene", "setSceneState", "toggleScreen",
+      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "screenLock", "setCurrentScene", "setSceneState", "toggleLight",
+      "toggleScreen",
       "turnOff", "turnOn", "voiceChat",
     ]);
   });

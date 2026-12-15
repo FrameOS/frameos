@@ -79,6 +79,15 @@ int fos_touch_decode_cst92(const uint8_t *report, size_t len, fos_touch_point_t 
     return out;
 }
 
+int fos_touch_irq_held(uint8_t switch1)
+{
+    switch (switch1 & 0x03) {
+        case 2: return 0;
+        case 3: return 1;
+        default: return -1;
+    }
+}
+
 int fos_touch_wire(int value, int max)
 {
     if (max <= 1) return 0;
@@ -101,6 +110,22 @@ int fos_touch_move_slot(const fos_touch_event_t *queue, size_t capacity, size_t 
         if (queue[slot].id == id) return queue[slot].kind == FOS_TOUCH_MOVE ? (int)slot : -1;
     }
     return -1;
+}
+
+void fos_touch_key_step(fos_touch_key_t *key, bool raw, bool finger_down, int64_t now_ms)
+{
+    if (raw && !key->raw) key->down = !finger_down;
+    if (!raw && key->down) {
+        key->down = false;
+        key->released = true;
+        key->up_ms = now_ms;
+    }
+    key->raw = raw;
+}
+
+bool fos_touch_key_slid(const fos_touch_key_t *key, int64_t now_ms)
+{
+    return key->down || (key->released && now_ms - key->up_ms < FOS_TOUCH_KEY_SLIDE_MS);
 }
 
 void fos_touch_passed_add(fos_touch_passed_t *passed, uint16_t x, uint16_t y)
@@ -257,6 +282,12 @@ static const char *TAG = "fos_touch";
  * task sleeps until the line moves. */
 #define TOUCH_POLL_HELD_MS 10
 #define TOUCH_POLL_IDLE_MS 2000
+/* Not every GT911 pulses: the XTEINK X4 Pro's is configured to hold its line
+ * low for as long as a report waits (s_irq_held), and a burst of them, a press
+ * to its lift, is one long low with an edge at its start alone. So while the
+ * line is held the task reads on at TOUCH_POLL_HELD_MS. Asleep on the next
+ * edge, it read the Home pad's lift two seconds late, every press a hold, and
+ * a tap soon after another not at all (2026-12-15). */
 /* Without an interrupt line (the SenseCAP Indicator's FT6336U: its INT is on
  * the IO expander, unwired) the task polls, every 10 ms with a finger down or
  * not. The first report of a touch is where an edge swipe begins: at 30 ms a
@@ -302,6 +333,11 @@ static bool s_swap = false;
 /* The GT911's key bit (FOS_TOUCH_STATUS_KEY) as its last ready report had
  * it: written by the touch task, read by the button task's poll. */
 static volatile bool s_key_down = false;
+static fos_touch_key_t s_key; /* the same, and what slid off it: the touch task's */
+static uint8_t s_slid_mask = 0; /* fingers that came off the key, no touch until they lift */
+/* The level the GT911 holds INT at while a report waits, -1 when it pulses
+ * (fos_touch_irq_held). */
+static int s_irq_held = -1;
 static int s_mirror = 0; /* FOS_BOARD_TOUCH_MIRROR_*, after the swap */
 static SemaphoreHandle_t s_irq = NULL;
 static portMUX_TYPE s_queue_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -682,7 +718,12 @@ static void reset_cst92(const fos_touch_pins_t *pins)
 static uint8_t probe_reg1(const fos_touch_pins_t *pins, bool reset)
 {
     static const uint8_t addrs[] = {TOUCH_AXS_ADDR, TOUCH_CST816_ADDR};
-    for (size_t i = 0; i < sizeof(addrs); i++) {
+    /* 0x63 is a CW2017 fuel gauge's address too (the XTEINK X4 Pro's), and
+     * this probe asks for an address alone: the gauge's registers read as one
+     * finger that never lifts, its GT911 never looked for (2026-12-15). */
+    const fos_board_extras_t *board = fos_board_extras(fos_config()->hardware_preset);
+    bool gauge = board && board->cw2017_profile;
+    for (size_t i = gauge ? 1 : 0; i < sizeof(addrs); i++) {
         if (i2c_master_probe(s_bus, addrs[i], TOUCH_I2C_TIMEOUT_MS) != ESP_OK) continue;
         if (reset) {
             reset_cst92(pins);
@@ -747,10 +788,15 @@ static int read_points(fos_touch_point_t *points)
         return -1;
     }
     int count = fos_touch_decode(report, sizeof(report), points, FOS_TOUCH_POINTS_MAX);
-    if (report[0] & FOS_TOUCH_STATUS_READY) s_key_down = (report[0] & FOS_TOUCH_STATUS_KEY) != 0;
+    if (report[0] & FOS_TOUCH_STATUS_READY) {
+        fos_touch_key_step(&s_key, (report[0] & FOS_TOUCH_STATUS_KEY) != 0, (s_down_mask | s_settling_mask) != 0,
+                           esp_timer_get_time() / 1000);
+        s_key_down = s_key.down;
+    }
     /* Every ready report is cleared, one that does not decode too: left set,
-     * the controller sends no other. */
-    if (report[0] & FOS_TOUCH_STATUS_READY) reg_write_byte(FOS_TOUCH_REG_STATUS, 0);
+     * the controller sends no other. And where the line is held for a report,
+     * whatever else the status has: it holds the line too. */
+    if ((report[0] & FOS_TOUCH_STATUS_READY) || (s_irq_held >= 0 && report[0])) reg_write_byte(FOS_TOUCH_REG_STATUS, 0);
     return count;
 }
 
@@ -878,6 +924,7 @@ static volatile int64_t s_inject_until_us = 0; /* 0: none; the lift once past it
 static volatile int64_t s_inject_from_us = 0;
 static volatile int16_t s_inject_x = 0, s_inject_y = 0;
 static volatile bool s_inject_drag = false;
+static volatile bool s_inject_read = false; /* the task saw it: a controller keeps a report until it is read */
 static volatile int16_t s_drag_x[2], s_drag_y[2], s_drag_amp, s_drag_waves;
 
 /* The panel's pixel back into the controller's range, the other way round
@@ -903,16 +950,18 @@ static bool inject_points(fos_touch_point_t *points, int *count)
     int64_t until = s_inject_until_us;
     if (until == 0) return false;
     int64_t now = esp_timer_get_time();
-    if (now >= until) {
+    if (now >= until && s_inject_read) {
         s_inject_until_us = 0;
         *count = 0;
         return true;
     }
+    s_inject_read = true;
     if (s_inject_drag) {
         /* Integers (a float's sine is a kilobyte of software doubles here):
          * along the line, and a zigzag across it, `waves` periods of `amp`
          * pixels, sideways to a mostly level drag and up and down otherwise. */
         int64_t done = now - s_inject_from_us, span = until - s_inject_from_us;
+        if (done > span) done = span;
         int dx = s_drag_x[1] - s_drag_x[0], dy = s_drag_y[1] - s_drag_y[0];
         int f = (int)(((int64_t)s_drag_waves * done * 4096 / span) % 4096);
         int zig = f < 1024 ? f : f < 3072 ? 2048 - f : f - 4096; /* -1024..1024 */
@@ -943,6 +992,7 @@ static esp_err_t inject_start(int px, int py, int hold_ms)
     s_inject_y = y;
     s_seen_us = 0;
     s_lit_us = 0;
+    s_inject_read = false;
     s_inject_from_us = esp_timer_get_time();
     s_inject_until_us = s_inject_from_us + (int64_t)hold_ms * 1000;
     xSemaphoreGive(s_irq);
@@ -982,7 +1032,10 @@ static void touch_task(void *arg)
     (void)arg;
     fos_touch_point_t points[FOS_TOUCH_POINTS_MAX];
     while (true) {
-        uint32_t wait_ms = (s_down_mask | s_settling_mask) ? TOUCH_POLL_HELD_MS
+        /* A key beside the glass that is down is watched as a finger is. */
+        bool waiting = s_key.raw ||
+                       (s_irq_held >= 0 && gpio_get_level((gpio_num_t)fos_config()->touch_pins.irq) == s_irq_held);
+        uint32_t wait_ms = (s_down_mask | s_settling_mask) || waiting ? TOUCH_POLL_HELD_MS
                            : s_polled                      ? TOUCH_POLL_NO_IRQ_MS
                                                            : TOUCH_POLL_IDLE_MS;
         bool irq = xSemaphoreTake(s_irq, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
@@ -1026,6 +1079,10 @@ static void touch_task(void *arg)
             uint8_t bit = (uint8_t)(1u << p->id);
             seen |= bit;
             bool was_down = (s_down_mask & bit) != 0;
+            if (!was_down && !(s_settling_mask & bit) && ((s_slid_mask & bit) || fos_touch_key_slid(&s_key, now_ms))) {
+                s_slid_mask |= bit;
+                continue;
+            }
             bool moved = wx != s_last_x[p->id] || wy != s_last_y[p->id];
             s_last_x[p->id] = wx;
             s_last_y[p->id] = wy;
@@ -1090,6 +1147,7 @@ static void touch_task(void *arg)
             }
         }
         s_notice_mask &= seen;
+        s_slid_mask &= seen;
         s_down_mask &= seen; /* a finger still settling is not down yet */
         if (lifted) fos_client_wake_for_events();
     }
@@ -1247,6 +1305,10 @@ esp_err_t fos_touch_start(void)
             id[0] != '9') {
             attach(s_addr, TOUCH_GT911_I2C_HZ);
         }
+    }
+    uint8_t switch1 = 0;
+    if (s_controller == CTRL_GT911 && pins->irq >= 0 && reg_read(FOS_TOUCH_REG_SWITCH1, &switch1, 1) == ESP_OK) {
+        s_irq_held = fos_touch_irq_held(switch1);
     }
     /* A report left over from before the reset would hold the next one back. */
     if (s_controller == CTRL_GT911) reg_write_byte(FOS_TOUCH_REG_STATUS, 0);

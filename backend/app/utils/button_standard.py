@@ -15,9 +15,12 @@ The standard, in short (docs/buttons.md has the why):
 - A short press belongs to the scene. Holds belong to the frame, and so do
   the keys that have one job (Home, Back, Screen).
 - Action (`primary`) held: the voice chat on a board with a microphone,
-  else Home (the scene list).
+  else Home (the scene list). A board with a Home key needs no second one:
+  there the hold is the scene's too.
 - Next / Prev held: the next / previous scene. Matched by role, not label,
-  because a key that points somewhere turns with the frame.
+  because a key that points somewhere turns with the frame. Not the keys a
+  board marks `page` (the XTEINK X4 Pro's LEFT and RIGHT): they turn a
+  reader's pages, and held they stay the scene's.
 - Back pressed: `back`; held: Home. A board with no Back key gets one from
   two keys held together (matched by role: the key made of two has no label
   of its own).
@@ -30,7 +33,8 @@ The standard, in short (docs/buttons.md has the why):
 - No double or triple press, anywhere: two presses are two presses.
 - Two keys a board marks `lock` (the reTerminal Sticky's UP and DOWN) held
   together lock the screen and unlock it, and such a board makes no Back of
-  a pair: its glass has the swipes.
+  a pair: its glass has the swipes. Pressed together they turn the board's
+  own light off and on, where it has one (the XTEINK X4 Pro).
 """
 
 from __future__ import annotations
@@ -77,13 +81,17 @@ def key_kind(role: str) -> str:
     return ""
 
 
-def default_event_map(keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool) -> list[dict[str, Any]]:
+def default_event_map(
+    keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool, light: bool = False
+) -> list[dict[str, Any]]:
     """The frame event map of a board with these keys (each `{label, role,
-    hold?, lock?}`; `hold` false for a key that is only ever pressed, such as a
-    crown's turns, which the firmware makes into presses; `lock` the key's
-    `[x, y]` on the panel unrotated, as shares of its width and height, on the
-    two keys that lock the screen), a touch screen or not, and a microphone or
-    not. An empty list for a board with neither."""
+    hold?, lock?, page?}`; `hold` false for a key that is only ever pressed,
+    such as a crown's turns, which the firmware makes into presses; `lock` the
+    key's `[x, y]` on the panel unrotated, as shares of its width and height,
+    on the two keys that lock the screen; `page` true for an arrow whose hold
+    is the scene's), a touch screen or not, a microphone or not, and a light
+    of its own for the glass or not. An empty list for a board with neither
+    keys nor a touch screen."""
     keys = [k for k in keys if k.get("label") and key_kind(k.get("role", ""))]
     held = [k for k in keys if k.get("hold", True)]
     kinds = {key_kind(k["role"]) for k in keys}
@@ -111,11 +119,11 @@ def default_event_map(keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool)
             if mic and kind == voice_kind and not voice_taken:
                 voice_taken = True
                 rules.append(_key_rule(label, "longPress", "voiceChat"))
-            else:
+            elif kind == "screen" or "home" not in kinds:
                 rules.append(_key_rule(label, "longPress", "sceneSwitcher"))
     # The arrows held walk the scenes, by role: a reTerminal turned upside
     # down has its next key on the left (docs/events.md "Buttons").
-    if any(key_kind(k["role"]) == "arrow" for k in held):
+    if any(key_kind(k["role"]) == "arrow" and not k.get("page") for k in held):
         rules.append(_role_rule("prev", "longPress", "setCurrentScene", {"direction": "prev"}))
         rules.append(_role_rule("next", "longPress", "setCurrentScene", {"direction": "next"}))
     # The screen lock: its two keys held together, by the label the pair
@@ -125,12 +133,13 @@ def default_event_map(keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool)
     lock = [k for k in held if k.get("lock")]
     if len(lock) == 2:
         label = "+".join(sorted(k["label"] for k in lock))
+        if light:
+            rules.append(_key_rule(label, "press", "toggleLight"))
         rules.append(_key_rule(label, "longPress", "screenLock", {"keys": [k["lock"] for k in lock]}))
     # No Back key: two keys held together are one (input_state.nim makes it
     # where a rule binds Back by role). Not on a board whose pair is its lock
     # (the Sticky): two keys pressed at once are hard to hit with one hand,
-    # a pair held short of the lock means nothing, and its glass has the
-    # swipes for Back and Home.
+    # and its glass has the swipes for Back and Home.
     if "back" not in kinds and len(held) >= 2 and len(lock) != 2:
         rules.append(_role_rule("back", "press", "back"))
         rules.append(_role_rule("back", "longPress", "sceneSwitcher"))

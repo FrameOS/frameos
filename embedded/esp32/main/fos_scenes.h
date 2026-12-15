@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include "esp_err.h"
 #include "fos_scene_pieces.h"
+#include "fos_store_scan.h"
 
 struct cJSON;
 
@@ -115,6 +116,10 @@ esp_err_t fos_scenes_apply_patch(const struct cJSON *put, const struct cJSON *or
 
 /* One stored scene's JSON; caller frees. NULL when there is no such scene. */
 char *fos_scenes_get_json(const char *scene_id, size_t *out_len);
+
+/* Where scenes came from, read off files an older firmware indexed, put in
+ * the index (fos_scene_store_keep_origins). Any task but the render task. */
+void fos_scenes_keep_origins(const fos_store_origin_t *rows, int count);
 
 /* What /state holds, added to `report` (nothing when NULL):
  * stateTotalBytes / stateUsedBytes (the partition, `esp_spiffs_info`),

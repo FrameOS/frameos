@@ -133,6 +133,9 @@ type
       ## `turnOn` / `turnOff` / `toggleScreen`: the platform's backlight (an
       ## ESP32 LCD). nil where there is nothing to switch: e-paper holds its
       ## image unpowered, and the preview's canvas has no backlight.
+    screenLocked*: proc (locked: bool)
+      ## The screen was locked or unlocked (EventHost.screenLocked); told
+      ## `false` at `start` too, whose new dispatcher is not locked.
     logEntry*: proc (entry: JsonNode)     ## a frame log line
     note*: proc (message: string)         ## a line for whoever is watching the console
     initialState*: proc (sceneId: SceneId): JsonNode
@@ -749,6 +752,7 @@ proc start*(host: SingleSceneHost) =
     displayPower: proc (on: bool) =
       if not host.displayPower.isNil:
         host.displayPower(on),
+    screenLocked: host.screenLocked,
     runtimeCommand: proc (command: RuntimeCommand, payload: JsonNode) =
       if not host.runtimeCommand.isNil:
         host.runtimeCommand(command, payload),
@@ -782,6 +786,8 @@ proc start*(host: SingleSceneHost) =
       if not host.logEntry.isNil:
         host.logEntry(entry),
   ), host.frameConfig)
+  if not host.screenLocked.isNil:
+    host.screenLocked(false)
 
 proc buildForInput(host: SingleSceneHost) =
   ## The current scene, built for an event that came before its first render.

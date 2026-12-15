@@ -197,7 +197,9 @@ def isolate(con, frame, backend_url: str, layout=None):
     _journal_set(frame['port'], {'backend': backend_url, 'module': frame.get('module'), 'frame_id': frame.get('frame_id'),
                                  'scenes': [], 'layout': layout, 'since': time.strftime('%Y-%m-%dT%H:%M:%S')})
     if layout:
-        set_frame_layout(con, frame, 'none')
+        # Each scene's own, never `none`: that is no layout around anything, and
+        # the layouts suite's scenes were drawn without theirs (2026-12-15).
+        set_frame_layout(con, frame, '-')
     if backend_url:
         con.command(f'set backend {ISOLATED_BACKEND}', 1.5)
 

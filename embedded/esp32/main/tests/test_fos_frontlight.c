@@ -51,6 +51,11 @@ int main(void)
     /* Out of range is held to it. */
     CHECK(both(250, -5, max, 0));
     CHECK(both(-5, 250, 0, 0));
+    /* A key turns it off from any level, and on again at the one it had;
+     * one that was never on comes on at half. */
+    CHECK(fos_frontlight_toggled(10, 10) == 0);
+    CHECK(fos_frontlight_toggled(0, 10) == 10);
+    CHECK(fos_frontlight_toggled(0, 0) == 50);
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

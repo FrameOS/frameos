@@ -1,4 +1,5 @@
-// The reTerminal Sticky's own layout: a thin bar along the top of every scene
+// A pocket reader's own layout (the reTerminal Sticky, the XTEINK X4 Pro: BOARDS
+// below): a thin bar along the top of every scene
 // (the time, the date, the signal, the battery), and around the scene list a
 // home screen with the same, big, and how to get around: what each key does
 // and the swipes, read off the frame's event map. One header that shrinks:
@@ -10,11 +11,11 @@
 // if they were pulled down out of it. The other look: nothing, the scene on
 // the whole glass. What it shows, and what the Action key does for the
 // layout, are its settings.
-// Black on white, or white on black (the "Colors" setting, put in place at
+// White on black, or black on white (the "Colors" setting, put in place at
 // the start of each render).
-let INK = '#000000'
-let GREY = '#555555'
-let PAPER = '#ffffff'
+let INK = '#ffffff'
+let GREY = '#aaaaaa'
+let PAPER = '#000000'
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -31,7 +32,7 @@ function settingsOf(state) {
     signal: on(state.signal),
     battery: on(state.battery),
     clock: state.clock === '12' || state.clock === 'off' ? state.clock : '24',
-    dark: state.colors === 'dark',
+    dark: state.colors !== 'light',
     scale: SIZES[state.size] || 1,
   }
 }
@@ -56,30 +57,48 @@ const STICKY_MAP = [
   { event: 'edgeSwipe', match: { edge: 'bottom' }, emit: 'sceneSwitcher', as: {} },
   { event: 'edgeSwipe', match: { edge: 'top' }, emit: 'sceneSettings', as: {} },
 ]
-// The Action key, the one a hand finds (Seeed prints AI on it, and AI stays
-// its label in the event map): pressed, go; held, talk. The layout listens to
-// it too: a press, where the map leaves the press to the scene, draws the
-// picture again.
-const ACTION_KEY = 'AI'
+// The boards it is made for, each a pocket e-paper held upright (its 800x480
+// panel turned 270): what their keys are called and where they point. `action`
+// is the key a hand finds, the contract's `primary`: pressed, go; held, what
+// the map says. The layout listens to it too: a press, where the map leaves
+// the press to the scene, draws the picture again. `points` is where an arrow
+// key points on the panel unturned (the preset's EMBEDDED_BOARD_KEYS), the one
+// that is `prev` as the board is held first; `menu` is a Home key, where there
+// is one, and `hidden` how many rows at the top to leave blank, held that way, for a
+// case that covers the first of them. Another board is another entry, and its id in
+// `settings.devices`.
+const BOARDS = [
+  // Seeed prints AI on the Action key, and AI stays its label in the event map.
+  { action: 'AI', actionName: 'Action', points: { UP: [-1, 0], DOWN: [1, 0] } },
+  // The XTEINK X4 Pro: the page keys on its long sides, the Home pad under the glass.
+  { action: 'POWER', actionName: 'Power', points: { LEFT: [0, 1], RIGHT: [0, -1] }, menu: 'HOME', hidden: 4 },
+]
+// The board it runs on: the one whose keys the frame's event map names, else
+// the Sticky (a map that names none, the preview).
+function boardOf(map) {
+  const labels = map.flatMap((rule) => (rule.match && rule.match.label ? String(rule.match.label).split('+') : []))
+  return BOARDS.find((board) => labels.some((l) => l === board.action || l === board.menu || board.points[l])) || BOARDS[0]
+}
+const keyName = (board, label) => (label === board.action ? board.actionName : label[0] + label.slice(1).toLowerCase())
 // How long a key is held before it is a hold (buttons.longPressMs).
 const HOLD_MS = 1000
 
-// A key's role as the frame hears it (docs/buttons.md): AI is the Action key,
-// `primary`, and an arrow is `next` where it points to the right or the bottom
-// of the picture as the frame hangs, else `prev` (input_state.nim `facing`; a
-// flip, which a layout is not told, aside). Where an arrow points is where it
-// sits on the panel unturned (the preset's EMBEDDED_BOARD_KEYS): UP and DOWN
-// are up and down in the portrait a Sticky is held in, 270 degrees from its
-// 800x480 panel, so unturned UP is to the left of DOWN. At 270 UP is prev and
+// A key's role as the frame hears it (docs/buttons.md): the Action key is
+// `primary`, a Home key `menu`, and an arrow is `next` where it points to the
+// right or the bottom of the picture as the frame hangs, else `prev`
+// (input_state.nim `facing`; a flip, which a layout is not told, aside). UP
+// and DOWN are up and down in the portrait a Sticky is held in, 270 degrees
+// from its panel, so unturned UP is to the left of DOWN: at 270 UP is prev and
 // DOWN next; held the other way up (90) the other way round.
-const POINTS = { UP: [-1, 0], DOWN: [1, 0] }
-function roleOf(label, rotate) {
-  const p = POINTS[label]
-  if (!p) return 'primary'
+function roleOf(board, label, rotate) {
+  const p = board.points[label]
+  if (!p) return label === board.menu ? 'menu' : 'primary'
   const [x, y] = { 90: [p[1], -p[0]], 180: [-p[0], -p[1]], 270: [-p[1], p[0]] }[rotate] || p
   return (Math.abs(x) >= Math.abs(y) ? x > 0 : y > 0) ? 'next' : 'prev'
 }
 const turnOf = (frame) => ((Number(frame.rotate) || 0) % 360 + 360) % 360
+// The rows left blank over the bar and the home screen.
+const hiddenTop = (frame) => (turnOf(frame) === 270 && boardOf(eventMap(frame)).hidden) || 0
 
 // What the frame's event map makes of a key, in a word. Under an arrow that
 // already says which way, a scene change is just "Scene".
@@ -90,6 +109,7 @@ function said(rule) {
     case 'sceneSwitcher': return 'Scenes'
     case 'sceneSettings': return 'Settings'
     case 'toggleScreen': return 'Screen'
+    case 'toggleLight': return 'Light'
     case 'render': return 'Refresh'
     case 'back': return 'Back'
     case 'forward': return 'Forward'
@@ -103,7 +123,8 @@ function ruleFor(map, press) {
   return map.find((rule) => rule.event === 'button' && rule.match &&
     Object.keys(rule.match).every((key) => String(rule.match[key]) === String(press[key])))
 }
-const keyRule = (map, label, action, rotate) => ruleFor(map, { label, role: roleOf(label, rotate), action })
+const keyRule = (map, board, label, action, rotate) =>
+  ruleFor(map, { label, role: roleOf(board, label, rotate), action })
 // Two keys pressed together: the Back key of a board that has none, where the
 // map binds a `back` by role (docs/buttons.md).
 const bothRule = (map, action) => ruleFor(map, { role: 'back', action })
@@ -129,7 +150,9 @@ let alone = true
 export function onEvent(app, context) {
   const edge = context.payload || {}
   if (context.event !== 'gpio') return false
-  if (edge.label !== ACTION_KEY) {
+  const map = eventMap(app.frame)
+  const board = boardOf(map)
+  if (edge.label !== board.action) {
     if (pressing) alone = false
     return false
   }
@@ -141,8 +164,8 @@ export function onEvent(app, context) {
   pressing = false
   alone = true
   if (!press || app.frame.systemScene || !settingsOf(app.state).refresh) return false
-  const map = eventMap(app.frame)
-  const taken = ['press', 'doublePress', 'triplePress'].some((action) => keyRule(map, ACTION_KEY, action, turnOf(app.frame)))
+  const taken = ['press', 'doublePress', 'triplePress'].some((action) =>
+    keyRule(map, board, board.action, action, turnOf(app.frame)))
   if (!taken) frameos.dispatch('render')
   return false
 }
@@ -235,31 +258,44 @@ function actionSaid(rule, set) {
 // told: nothing on a scene says it (a rail of tabs beside the keys did, and
 // was never used).
 function helpLines(map, set, rotate) {
+  const board = boardOf(map)
   const lines = []
   // The Action key: pressed, the scene's (what is picked opens, and the
   // layout draws the picture again), unless the map binds it; held, the map's.
   const action = []
-  const pressed = keyRule(map, ACTION_KEY, 'press', rotate)
+  const pressed = keyRule(map, board, board.action, 'press', rotate)
   action.push(`press: ${pressed ? actionSaid(pressed, set) : 'go'}`)
-  const held = keyRule(map, ACTION_KEY, 'longPress', rotate)
+  const held = keyRule(map, board, board.action, 'longPress', rotate)
   if (held) action.push(`hold: ${actionSaid(held, set)}`)
-  lines.push({ key: 'Action', text: action.join(' · ') })
-  // The arrows: here they move through the list, and held, where the map
-  // makes the hold a scene back or on, they move it a page (the list takes a
-  // scene direction as a screenful, scene.nim); in a scene that hold changes
-  // the scene. Which way is the arrow's, so it is not said, and each phrase
-  // fits the column beside the list.
+  lines.push({ key: board.actionName, text: action.join(' · ') })
+  // The arrows: here they move through the list, and held they move it a
+  // page, whether the map makes the hold a scene back or on (the list takes a
+  // scene direction as a screenful, scene.nim; in a scene that hold changes
+  // the scene) or leaves it to the scene (the X4 Pro's page keys). Which way
+  // is the arrow's, so it is not said, and each phrase fits the column beside
+  // the list.
   const arrows = ['press: move']
-  const upHeld = keyRule(map, 'UP', 'longPress', rotate)
-  const downHeld = keyRule(map, 'DOWN', 'longPress', rotate)
+  const [first, second] = Object.keys(board.points)
+  const firstHeld = keyRule(map, board, first, 'longPress', rotate)
+  const secondHeld = keyRule(map, board, second, 'longPress', rotate)
   const walks = (rule) => rule && rule.emit === 'setCurrentScene'
-  if (walks(upHeld) && walks(downHeld)) {
+  if (walks(firstHeld) && walks(secondHeld)) {
     arrows.push('hold: page', 'in a scene, hold: change scene')
+  } else if (!firstHeld && !secondHeld) {
+    arrows.push('hold: page')
   } else {
-    if (upHeld) arrows.push(`hold up: ${walks(upHeld) ? 'page' : said(upHeld).toLowerCase()}`)
-    if (downHeld) arrows.push(`hold down: ${walks(downHeld) ? 'page' : said(downHeld).toLowerCase()}`)
+    for (const [label, rule] of [[first, firstHeld], [second, secondHeld]]) {
+      if (rule) arrows.push(`hold ${label.toLowerCase()}: ${walks(rule) ? 'page' : said(rule).toLowerCase()}`)
+    }
   }
-  lines.push({ key: 'Up/Down', text: arrows.join(' · ') })
+  lines.push({ key: `${keyName(board, first)}/${keyName(board, second)}`, text: arrows.join(' · ') })
+  // A Home key, where the board has one.
+  const menu = []
+  for (const [verb, gesture] of [['press', 'press'], ['hold', 'longPress']]) {
+    const rule = board.menu && keyRule(map, board, board.menu, gesture, rotate)
+    if (rule) menu.push(`${verb}: ${actionSaid(rule, set)}`)
+  }
+  if (menu.length) lines.push({ key: keyName(board, board.menu), text: menu.join(' · ') })
   // Two keys together, where the map makes them the Back key.
   const both = []
   const bothPressed = bothRule(map, 'press')
@@ -267,15 +303,19 @@ function helpLines(map, set, rotate) {
   const bothHeld = bothRule(map, 'longPress')
   if (bothHeld) both.push(`hold: ${actionSaid(bothHeld, set)}`)
   // The screen lock (docs/buttons.md): the pair the map makes it, held; the
-  // same again unlocks. One phrase, as the column has room for.
+  // same again unlocks. One phrase, as the column has room for. Pressed, that
+  // pair is the light of a board that has one, and then a line of its own.
   const lock = map.find((rule) => rule.event === 'button' && rule.emit === 'screenLock' && rule.match &&
     rule.match.action === 'longPress' && String(rule.match.label || '').includes('+'))
   if (lock) {
     // In the keys' order down the side (the map names a pair in byte order: "DOWN+UP").
-    const order = [ACTION_KEY, 'UP', 'DOWN']
+    const order = [board.action, first, second]
     const pair = String(lock.match.label).split('+').sort((a, b) => order.indexOf(a) - order.indexOf(b))
-      .map((k) => (k === ACTION_KEY ? 'Action' : k[0] + k.slice(1).toLowerCase()))
-    both.push(`${pair.join('+')}: lock`)
+      .map((label) => keyName(board, label))
+    const light = map.find((rule) => rule.event === 'button' && rule.emit === 'toggleLight' && rule.match &&
+      rule.match.action === 'press' && rule.match.label === lock.match.label)
+    if (light) lines.push({ key: pair.join('+'), text: 'press: light · hold: lock' })
+    else both.push(`${pair.join('+')}: lock`)
   }
   if (both.length) lines.push({ key: 'Two keys', text: both.join(' · ') })
   const swipes = []
@@ -363,7 +403,7 @@ function Home({ app, u, set, now, wide }) {
   }
   return (
     <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-end px-[${pad}px] pt-[${Math.round(u * 3)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
+      <div className={`flex items-end px-[${pad}px] pt-[${Math.round(u * 3) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
         {heading}
         {status}
       </div>
@@ -387,16 +427,22 @@ function Bar({ app, u, set, now, ruled = true }) {
   // cannot, and then no place to tap either).
   const signal = set.signal && app.frame.wifiRssi !== undefined
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
+  const top = hiddenTop(app.frame)
   return (
     <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-center h-[${Math.round(u * 6.5)}px] px-[${Math.round(u * 3)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
+      <div className={`flex items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.round(u * 3)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
         <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...tap('time', () => frameos.dispatch('sceneSwitcher'))}>
           {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
           {date ? <span className="font-semibold truncate">{date}</span> : null}
         </div>
         {signal || battery ? (
           <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
-            {signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
+            {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
+            {signal ? (
+              <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+                <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+              </div>
+            ) : null}
             {battery ? <Battery percent={app.frame.batteryPercent} u={u} color={INK} /> : null}
           </div>
         ) : null}
@@ -408,10 +454,13 @@ function Bar({ app, u, set, now, ruled = true }) {
   )
 }
 
-export function get(app) {
+export function get(app, context) {
   const frame = app.frame
-  const W = frame.width
-  const H = frame.height
+  // The picture's own size, the way up it is held: frame.width is the panel's,
+  // unturned, and an upright board (both are) was given the sideways home.
+  const turned = turnOf(frame) % 180 !== 0
+  const W = context.imageWidth ?? (turned ? frame.height : frame.width)
+  const H = context.imageHeight ?? (turned ? frame.width : frame.height)
   const set = settingsOf(app.state)
   INK = set.dark ? '#ffffff' : '#000000'
   PAPER = set.dark ? '#000000' : '#ffffff'

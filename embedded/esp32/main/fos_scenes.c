@@ -2393,6 +2393,15 @@ cJSON *fos_scenes_read_index(void)
     return tree;
 }
 
+void fos_scenes_keep_origins(const fos_store_origin_t *rows, int count)
+{
+    if (mount_state() != ESP_OK) return;
+    store_lock();
+    fos_scene_store_err_t err = fos_scene_store_keep_origins(rows, count);
+    store_unlock();
+    if (err != FOS_SCENE_STORE_OK) ESP_LOGW(TAG, "origins not kept: %s", fos_scene_store_err_str(err));
+}
+
 bool fos_scenes_showing(const char *scene_id)
 {
     return scene_id != NULL && scene_id[0] && !s_built_in_shown && strcmp(s_resident_scene_id, scene_id) == 0;

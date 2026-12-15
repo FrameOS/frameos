@@ -25,6 +25,7 @@
 #include "fos_config.h"
 #include "fos_events.h"
 #include "fos_events_gen.h"
+#include "fos_frontlight.h"
 #include "fos_i2c.h"
 #include "fos_mem.h"
 #include "fos_touch.h"
@@ -111,10 +112,17 @@ static bool s_enabled[FOS_GPIO_BUTTONS_MAX];
  * clicks nothing and carries `claimed`. */
 static bool s_voice_key[FOS_GPIO_BUTTONS_MAX];
 static fos_voice_hold_t s_hold[FOS_GPIO_BUTTONS_MAX];
-/* The screen lock (docs/buttons.md "The screen lock"), as the runtime last
- * rendered it (embedded_runtime.nim): a voice key held on a locked screen is
- * declined like any other refused start. */
+/* The screen lock (docs/buttons.md "The screen lock"): a voice key held on a
+ * locked screen is declined like any other refused start. */
 bool fos_screen_locked;
+
+void fos_screen_lock(bool locked)
+{
+    if (locked == fos_screen_locked) return;
+    fos_screen_locked = locked;
+    fos_frontlight_apply();
+}
+
 /* The map the voice keys were last read from: 1 KB, in PSRAM where there is
  * some (fos_cold_calloc). Without it the keys are read every time. */
 static char *s_bound_map = NULL;

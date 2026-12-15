@@ -31,6 +31,7 @@ import {
   frameOffersEdgeGestures,
   frameSupportsBackForward,
   frameSupportsScreenLock,
+  frameSupportsToggleLight,
   frameSupportsMotionGestures,
   isMotionGesture,
   motionGestures,
@@ -45,6 +46,7 @@ import {
   withShowSceneSetting,
 } from '../../../../../utils/frameEventMap'
 import { frameHasAccelerometer } from '../../../../../utils/accelerometer'
+import { frameHasFrontlight } from '../../../../../utils/frontlight'
 import { locatedValues, locationFieldPair } from '../../../../../utils/geolocation'
 import { REFRESH_INTERVAL_ROLE, sceneStateFields } from '../../../../../utils/refreshInterval'
 import { buttonGestures, frameButtons } from '../../../../../utils/sceneEventMap'
@@ -198,8 +200,8 @@ export function ButtonActionsSection(): JSX.Element {
   ]
   // What this frame can do with a press: Display on / off only where the
   // device switches the panel (not e-paper), Voice chat only on a frame with a
-  // microphone, and then for a long press alone, the scene switcher from the
-  // FrameOS that has it.
+  // microphone, and then for a long press alone, Light on / off only where the
+  // e-paper has a light, the scene switcher from the FrameOS that has it.
   const offer: FrameActionOffer = {
     voiceChat: voiceChat !== null,
     displayPower: deviceSwitchesDisplay(device),
@@ -207,6 +209,7 @@ export function ButtonActionsSection(): JSX.Element {
     sceneSettings: frameSupportsSceneSettings(frame.frameos_version, cloudProfile),
     backForward: frameSupportsBackForward(frame.frameos_version, cloudProfile),
     screenLock: frameSupportsScreenLock(frame.frameos_version, cloudProfile),
+    light: frameHasFrontlight(frame) && frameSupportsToggleLight(frame.frameos_version, cloudProfile),
   }
   const conflicts = bindingConflicts(bindings, offer)
   // An ESP32 keeps its map in a 1 KB slot; a Show scene's settings are what

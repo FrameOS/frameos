@@ -209,9 +209,9 @@
   "pixelFormat": 9,
   "touch": true,
   "round": false,
-  "mic": false,
+  "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 14346240,
+  "memoryBytes": 31123456,
   "embedded": true,
   "keys": [
    {
@@ -244,7 +244,7 @@
      "label": "AI",
      "action": "longPress"
     },
-    "emit": "sceneSwitcher",
+    "emit": "voiceChat",
     "as": {}
    },
    {
@@ -892,15 +892,6 @@
    {
     "event": "button",
     "match": {
-     "label": "OK",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
      "role": "prev",
      "action": "longPress"
     },
@@ -1021,15 +1012,6 @@
     "event": "button",
     "match": {
      "label": "EXIT",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
-   {
-    "event": "button",
-    "match": {
-     "label": "OK",
      "action": "longPress"
     },
     "emit": "sceneSwitcher",
@@ -1288,6 +1270,288 @@
       ],
       [
        0.38,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "right"
+    },
+    "emit": "forward",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "left"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "bottom"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "top"
+    },
+    "emit": "sceneSettings",
+    "as": {
+     "page": "frame"
+    }
+   }
+  ]
+ },
+ "x4pro": {
+  "preset": "xteink_x4_pro",
+  "panel": "EPD_4in26_X4PRO",
+  "width": 800,
+  "height": 480,
+  "rotate": 270,
+  "pixelFormat": 1,
+  "touch": true,
+  "round": false,
+  "mic": false,
+  "canvasBits": 8,
+  "memoryBytes": 8300032,
+  "embedded": true,
+  "keys": [
+   {
+    "label": "POWER",
+    "role": "primary",
+    "pin": 3
+   },
+   {
+    "label": "LEFT",
+    "role": "down",
+    "pin": 0
+   },
+   {
+    "label": "RIGHT",
+    "role": "up",
+    "pin": 7
+   },
+   {
+    "label": "HOME",
+    "role": "menu",
+    "pin": 200
+   }
+  ],
+  "gpioButtons": [
+   {
+    "pin": 3,
+    "label": "POWER",
+    "role": "primary"
+   },
+   {
+    "pin": 0,
+    "label": "LEFT",
+    "role": "down"
+   },
+   {
+    "pin": 7,
+    "label": "RIGHT",
+    "role": "up"
+   },
+   {
+    "pin": 200,
+    "label": "HOME",
+    "role": "menu"
+   }
+  ],
+  "eventMap": [
+   {
+    "event": "button",
+    "match": {
+     "label": "HOME",
+     "action": "press"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "HOME",
+     "action": "longPress"
+    },
+    "emit": "sceneSettings",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "LEFT+RIGHT",
+     "action": "press"
+    },
+    "emit": "toggleLight",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "LEFT+RIGHT",
+     "action": "longPress"
+    },
+    "emit": "screenLock",
+    "as": {
+     "keys": [
+      [
+       0.32,
+       1
+      ],
+      [
+       0.32,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "right"
+    },
+    "emit": "forward",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "left"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "bottom"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "top"
+    },
+    "emit": "sceneSettings",
+    "as": {
+     "page": "frame"
+    }
+   }
+  ]
+ },
+ "x4pro-landscape": {
+  "preset": "xteink_x4_pro",
+  "panel": "EPD_4in26_X4PRO",
+  "width": 800,
+  "height": 480,
+  "rotate": 0,
+  "pixelFormat": 1,
+  "touch": true,
+  "round": false,
+  "mic": false,
+  "canvasBits": 8,
+  "memoryBytes": 8300032,
+  "embedded": true,
+  "keys": [
+   {
+    "label": "POWER",
+    "role": "primary",
+    "pin": 3
+   },
+   {
+    "label": "LEFT",
+    "role": "down",
+    "pin": 0
+   },
+   {
+    "label": "RIGHT",
+    "role": "up",
+    "pin": 7
+   },
+   {
+    "label": "HOME",
+    "role": "menu",
+    "pin": 200
+   }
+  ],
+  "gpioButtons": [
+   {
+    "pin": 3,
+    "label": "POWER",
+    "role": "primary"
+   },
+   {
+    "pin": 0,
+    "label": "LEFT",
+    "role": "down"
+   },
+   {
+    "pin": 7,
+    "label": "RIGHT",
+    "role": "up"
+   },
+   {
+    "pin": 200,
+    "label": "HOME",
+    "role": "menu"
+   }
+  ],
+  "eventMap": [
+   {
+    "event": "button",
+    "match": {
+     "label": "HOME",
+     "action": "press"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "HOME",
+     "action": "longPress"
+    },
+    "emit": "sceneSettings",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "LEFT+RIGHT",
+     "action": "press"
+    },
+    "emit": "toggleLight",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "LEFT+RIGHT",
+     "action": "longPress"
+    },
+    "emit": "screenLock",
+    "as": {
+     "keys": [
+      [
+       0.32,
+       1
+      ],
+      [
+       0.32,
        0
       ]
      ]
@@ -2059,15 +2323,6 @@
    }
   ],
   "eventMap": [
-   {
-    "event": "button",
-    "match": {
-     "label": "A",
-     "action": "longPress"
-    },
-    "emit": "sceneSwitcher",
-    "as": {}
-   },
    {
     "event": "button",
     "match": {

@@ -1398,18 +1398,22 @@ def _asked_restart(con, frame, t, where, rotate=None):
     return out, issues
 
 
-def drag(con, x_frac, y0_frac, y1_frac, steps=8):
-    """A finger dragged on the glass (wire coordinates, as `tap`)."""
-    x = int(32767 * x_frac)
-    con.send('event pointerDown {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":1}'
-             % (x, int(32767 * y0_frac)))
+def drag(con, y0_frac, y1_frac, rotate=0, steps=8):
+    """A finger dragged down or up the middle of the picture, by the console's
+    pointer events. Those are the panel's (as `tap`), so the picture's vertical
+    is turned the way the frame hangs: along the panel's width, the XTEINK X4
+    Pro's list never moved and the suite said every one of 119 tiles was on
+    the screen (2026-12-15)."""
+    def send(event, f, buttons):
+        x, y = {0: (0.5, f), 90: (1 - f, 0.5), 180: (0.5, 1 - f), 270: (f, 0.5)}[rotate]
+        con.send('event %s {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch",%s}'
+                 % (event, int(32767 * x), int(32767 * y), buttons))
+    send('pointerDown', y0_frac, '"button":0,"buttons":1')
     for i in range(1, steps + 1):
         time.sleep(0.05)
-        y = y0_frac + (y1_frac - y0_frac) * i / steps
-        con.send('event pointerMove {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","buttons":1}' % (x, int(32767 * y)))
+        send('pointerMove', y0_frac + (y1_frac - y0_frac) * i / steps, '"buttons":1')
     time.sleep(0.05)
-    con.send('event pointerUp {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":0}'
-             % (x, int(32767 * y1_frac)))
+    send('pointerUp', y1_frac, '"button":0,"buttons":0')
 
 
 def _switcher_pages(ctx, frame, rounds=2, pages=3):
@@ -1427,6 +1431,7 @@ def _switcher_pages(ctx, frame, rounds=2, pages=3):
     # scenes and has room to spare), and the round has no pages to turn. It
     # used to wait out the switcher's own 300 s and say nothing.
     drag_wait = 20 + 2 * frame.get('refresh_s', 5)
+    rotate = _console_rotate(con) or 0
     for r in range(rounds):
         where = f'switcher round {r + 1}'
         con.drain()
@@ -1446,7 +1451,7 @@ def _switcher_pages(ctx, frame, rounds=2, pages=3):
         for p in range(pages):
             con.drain()
             t = time.time()
-            drag(con, 0.5, 0.8, 0.2)
+            drag(con, 0.8, 0.2, rotate)
             # Renders that come quickly (a list following a finger on an LCD)
             # are summed up in one `render:burst` line, not logged one by one:
             # the AMOLED's page was drawn five times in a second and the suite

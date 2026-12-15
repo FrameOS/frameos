@@ -24,7 +24,8 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
 
     public var gesture: Gesture
     /// nextScene, prevScene, back, forward, showScene, sceneSwitcher,
-    /// sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen, screenLock, voiceChat.
+    /// sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
+    /// toggleLight, screenLock, voiceChat.
     public var kind: String
     /// For `showScene` alone.
     public var sceneId: String?
@@ -67,15 +68,16 @@ public enum ButtonBindings {
         "nextScene": "Next scene", "prevScene": "Previous scene", "back": "Back", "forward": "Forward",
         "showScene": "Show scene", "sceneSwitcher": "Scene switcher", "sceneSettings": "Scene settings",
         "frameSettings": "Frame settings", "render": "Refresh", "turnOn": "Display on", "turnOff": "Display off",
-        "toggleScreen": "Display on/off", "screenLock": "Screen lock", "voiceChat": "Voice chat",
+        "toggleScreen": "Display on/off", "toggleLight": "Light on/off", "screenLock": "Screen lock", "voiceChat": "Voice chat",
     ]
 
-    /// The scene-less actions offered (voice chat only where there is a microphone).
+    /// The scene-less actions offered (voice chat only where there is a
+    /// microphone, the light only where there is one: Frontlight.present).
     public static let actionKinds = ["nextScene", "prevScene", "back", "forward", "sceneSwitcher", "sceneSettings",
                                      "frameSettings", "render", "turnOn", "turnOff", "toggleScreen", "screenLock"]
 
     static let sceneLessEmits: Set<String> = ["back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn",
-                                              "turnOff", "toggleScreen", "voiceChat"]
+                                              "turnOff", "toggleScreen", "toggleLight", "voiceChat"]
 
     /// The first FrameOS that makes a `triplePress` (the events contract's
     /// `buttons.triplePressSince`; the SPA's triplePressMinVersion). The same

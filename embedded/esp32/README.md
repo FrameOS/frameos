@@ -336,7 +336,7 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
-| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display; off by default). No deep sleep: the rails are not held through it |
+| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). No deep sleep: the rails are not held through it |
 
 Board facts worth knowing before reading a schematic (from the Waveshare docs),
 for the two Spectra boards most of the bench work runs on:
@@ -2174,7 +2174,8 @@ What a set this size costs (2026-11-30):
 
 - **The index.** 256 entries that each keep the most an entry may (a
   127-character id, a 256-byte name, a kilobyte of icon, the category and
-  the file types at 128 bytes each) are 469 KB of index, under the 512 KB
+  the file types at 128 bytes each, the store scene it came from) are 483 KB
+  of index, under the 512 KB
   every reader takes (`test_a_full_set_of_the_longest_entries`); only
   escapes go past that, and a change that would is refused with the set as
   it was. The samples average some 360 bytes an entry: 92 KB for 256. Every
@@ -2362,7 +2363,8 @@ the old file goes at the next sweep. A whole payload is split by the same code,
 so the index keeps `isLayout` and a scene's `default` mark however a scene
 arrived. What the index keeps of a scene is bounded (`make_entry`: a name of
 256 bytes or fewer, a `windowSize` of 32, an icon of 1024, a category and
-`opens` of 128 each; a longer one is left out, the scene is kept), and a
+`opens` of 128 each, and the store scene it came from; a longer one is left
+out, the scene is kept), and a
 change whose index would still pass the 512 KB every reader takes is refused
 (400) with the set as it was: an index nobody can read is every scene gone. A
 scene nested deeper than 32 levels is refused by every door, the store's and

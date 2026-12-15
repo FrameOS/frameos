@@ -489,6 +489,28 @@ static void keep_text(cJSON *entry, const cJSON *settings, const char *key, size
     if (end > start && end - start <= max) cJSON_AddStringToObject(entry, key, text);
 }
 
+/* The scene store's scene this one came from (its `origin`, as
+ * fos_store_read_origin reads it off the text) and at which version; "" for
+ * one from no store, so that an entry without a `store` is one written before
+ * the index kept it (fos_scene_store_keep_origins). Reading it off the files
+ * was a minute of flash reads on a frame of 119 scenes, each stopping both
+ * cores, the first time the frame page opened after a boot (2026-12-15). */
+static bool add_origin(cJSON *entry, const char *store, int version)
+{
+    if (cJSON_AddStringToObject(entry, "store", store) == NULL) return false;
+    return !store[0] || cJSON_AddNumberToObject(entry, "v", version) != NULL;
+}
+
+static void keep_origin(cJSON *entry, const cJSON *scene)
+{
+    const cJSON *origin = cJSON_GetObjectItem(scene, "origin");
+    const char *store = cJSON_GetStringValue(cJSON_GetObjectItem(origin, "storeSceneId"));
+    const cJSON *version = cJSON_GetObjectItem(origin, "version");
+    if (store == NULL || strlen(store) >= FOS_STORE_ORIGIN_STORE_LEN) store = "";
+    (void)add_origin(entry, store, cJSON_IsString(version) ? atoi(version->valuestring)
+                                   : cJSON_IsNumber(version) ? version->valueint : 0);
+}
+
 /* What the index keeps of a scene: what the catalog and a boot need, and the
  * hash of the bytes in its file. */
 static cJSON *make_entry(const cJSON *scene, int slot, size_t bytes, uint32_t hash)
@@ -527,6 +549,7 @@ static cJSON *make_entry(const cJSON *scene, int slot, size_t bytes, uint32_t ha
     /* Its category: a desktop groups its scene lists by it, and the frame
      * page its layouts. */
     keep_text(entry, settings, "category", CATEGORY_MAX_LEN);
+    keep_origin(entry, scene);
     return entry;
 }
 
@@ -1273,10 +1296,32 @@ fos_scene_store_err_t fos_scene_store_repoint(const char *scene_id, int slot)
         slot_item->valuedouble = slot;
         bytes_item->valueint = (int)size;
         bytes_item->valuedouble = (double)size;
-        /* The hash was the refused file's: the next whole set writes it. */
+        /* The hash was the refused file's: the next whole set writes it. And
+         * so was where it came from: read again off the file. */
         cJSON_DeleteItemFromObject(entry, "hash");
+        cJSON_DeleteItemFromObject(entry, "store");
         err = write_index(index);
     }
+    cJSON_Delete(index);
+    return err;
+}
+
+fos_scene_store_err_t fos_scene_store_keep_origins(const fos_store_origin_t *rows, int count)
+{
+    cJSON *index = fos_scene_store_read_index();
+    cJSON *scenes = cJSON_GetObjectItem(index, "scenes");
+    bool added = false;
+    fos_scene_store_err_t err = FOS_SCENE_STORE_OK;
+    for (int i = 0; i < count && err == FOS_SCENE_STORE_OK; i++) {
+        cJSON *entry = find_entry(scenes, rows[i].id);
+        const cJSON *hash = cJSON_GetObjectItem(entry, "hash");
+        /* Another scene by now, or one the index says it of. */
+        if (!cJSON_IsNumber(hash) || hash->valuedouble != rows[i].hash || cJSON_GetObjectItem(entry, "store")) continue;
+        cJSON_DeleteItemFromObject(entry, "v");
+        if (!add_origin(entry, rows[i].store, rows[i].v)) err = FOS_SCENE_STORE_ERR_NO_MEMORY;
+        added = true;
+    }
+    if (added && err == FOS_SCENE_STORE_OK) err = write_index(index);
     cJSON_Delete(index);
     return err;
 }

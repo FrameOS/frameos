@@ -63,13 +63,16 @@ static void member_done(fos_scene_meta_t *m)
     m->keeping = false;
 }
 
-/* The member being kept is, so far, the key `"settings"` and its colon as
- * they are written: an escaped key is not it. Read off the text kept, which
- * holds the member from `mark` (after the comma, if it took one). */
-static bool is_settings(const fos_scene_meta_t *m)
+/* The member being kept is, so far, the key `"settings"` or `"origin"` and
+ * its colon as they are written: an escaped key is not it. Read off the text
+ * kept, which holds the member from `mark` (after the comma, if it took one). */
+static bool is_entered(const fos_scene_meta_t *m)
 {
     size_t at = m->mark + (m->text[m->mark] == ',');
-    return m->keeping && m->len - at == 11 && memcmp(m->text + at, "\"settings\":", 11) == 0;
+    size_t len = m->len - at;
+    const char *key = m->text + at;
+    return m->keeping && ((len == 11 && memcmp(key, "\"settings\":", 11) == 0) ||
+                          (len == 9 && memcmp(key, "\"origin\":", 9) == 0));
 }
 
 static void feed(fos_scene_meta_t *m, char c)
@@ -148,7 +151,7 @@ static void feed(fos_scene_meta_t *m, char c)
     case '}':
         if (m->phase != PH_KEY) member_done(m);
         if (m->level == 2) {
-            /* The settings are read: their member of the scene is whole. */
+            /* The settings (or the origin) are read: that member of the scene is whole. */
             put(m, '}');
             m->level = 1;
             m->depth = 1;
@@ -168,8 +171,8 @@ static void feed(fos_scene_meta_t *m, char c)
             return;
         }
         if (++m->depth > m->max_depth) m->max_depth = m->depth;
-        if (c == '{' && m->level == 1 && is_settings(m) && m->len + FOS_SCENE_META_MEMBER_MAX / 4 < FOS_SCENE_META_MAX) {
-            /* The settings' own members, each kept or passed over by itself:
+        if (c == '{' && m->level == 1 && is_entered(m) && m->len + FOS_SCENE_META_MEMBER_MAX / 4 < FOS_SCENE_META_MAX) {
+            /* Its own members, each kept or passed over by itself:
              * the mark is theirs from here, and the member of the scene that
              * holds them stays. */
             put(m, '{');

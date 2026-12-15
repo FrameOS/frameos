@@ -43,6 +43,7 @@ export type FrameActionKind =
   | 'turnOn'
   | 'turnOff'
   | 'toggleScreen'
+  | 'toggleLight'
   | 'screenLock'
   | 'voiceChat'
 
@@ -149,6 +150,7 @@ const ACTION_TITLES: Record<FrameActionKind, string> = {
   turnOn: 'Display on',
   turnOff: 'Display off',
   toggleScreen: 'Display on/off',
+  toggleLight: 'Light on/off',
   screenLock: 'Screen lock',
   voiceChat: 'Voice chat',
 }
@@ -173,6 +175,7 @@ export const frameActionKinds: readonly FrameActionKind[] = [
   'turnOn',
   'turnOff',
   'toggleScreen',
+  'toggleLight',
   'screenLock',
 ]
 
@@ -225,6 +228,17 @@ export function frameSupportsScreenLock(frameosVersion: string | null | undefine
   return cloudFrameSupportsSettingsFrom(screenLockMinVersion, frameosVersion)
 }
 
+/** The first FrameOS that turns its light off and on (the contract's `toggleLight.since`). */
+export const toggleLightMinVersion: string = contractEventSpecs.toggleLight.since ?? '0.0.0'
+
+/** Whether a frame on this FrameOS takes `toggleLight` from its map, as `frameSupportsSceneSwitcher`. */
+export function frameSupportsToggleLight(frameosVersion: string | null | undefined, cloud: boolean): boolean {
+  if (!cloud && (typeof frameosVersion !== 'string' || frameosVersion.trim().length === 0)) {
+    return true
+  }
+  return cloudFrameSupportsSettingsFrom(toggleLightMinVersion, frameosVersion)
+}
+
 /** The first FrameOS that hears its accelerometer (the contract's `flick.since`). */
 export const motionGesturesMinVersion: string = contractEventSpecs.flick.since ?? '0.0.0'
 
@@ -273,6 +287,11 @@ export interface FrameActionOffer {
    * frame's own map alone: a scene's map may lock and could never unlock.
    */
   screenLock?: boolean
+  /**
+   * The frame has a light of its own (`frameHasFrontlight`) and a FrameOS
+   * that turns it off and on for a press (`frameSupportsToggleLight`).
+   */
+  light?: boolean
 }
 
 export function isEdgeGesture(gesture: FrameGesture): gesture is EdgeGesture {
@@ -437,6 +456,9 @@ export function frameActionKindsFor(gesture: FrameGesture, offer: FrameActionOff
   if (offer.displayPower) {
     kinds.push('turnOn', 'turnOff', 'toggleScreen')
   }
+  if (offer.light) {
+    kinds.push('toggleLight')
+  }
   if (offer.screenLock) {
     kinds.push('screenLock')
   }
@@ -466,6 +488,9 @@ export function frameActionUnavailableReason(binding: ButtonBinding, offer: Fram
   }
   if (kind === 'back' || kind === 'forward') {
     return `needs FrameOS ${backForwardMinVersion}`
+  }
+  if (kind === 'toggleLight') {
+    return `needs a frame with a light, on FrameOS ${toggleLightMinVersion}`
   }
   if (kind === 'screenLock') {
     return `needs FrameOS ${screenLockMinVersion}`
@@ -570,6 +595,7 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
     case 'turnOn':
     case 'turnOff':
     case 'toggleScreen':
+    case 'toggleLight':
     case 'voiceChat':
       return { ...on, emit: binding.action.kind, as: {} }
     case 'screenLock':
@@ -586,6 +612,7 @@ const SCENE_LESS_EMITS: readonly string[] = [
   'turnOn',
   'turnOff',
   'toggleScreen',
+  'toggleLight',
   'voiceChat',
 ]
 
