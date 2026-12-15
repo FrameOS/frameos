@@ -135,6 +135,8 @@
     // Same story: renders the frames home's chat drawer with the real
     // workspaceLogic and chatLogic.
     "src/test/shared-spa/ai-chat-drawer-url.test.tsx",
+    // The same drawer, its Report button.
+    "src/test/shared-spa/ai-chat-report.test.tsx",
     // Same story: wasmSceneRenderCheck imports scenesLogic (mocked at run
     // time, but tsc still follows it into the legacy workspace).
     "src/test/shared-spa/render-check-image.test.ts",

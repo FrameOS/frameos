@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { adminRequest } from "../lib/admin-request";
 
-export function ResolveReportButton({ reportId }: { reportId: string }) {
+// `queue` is the route's: a scene's reports, or the AI replies'.
+export function ResolveReportButton({
+  queue = "reports",
+  reportId,
+}: {
+  queue?: "ai-reports" | "reports";
+  reportId: string;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -17,7 +24,7 @@ export function ResolveReportButton({ reportId }: { reportId: string }) {
       body: { status: "resolved" },
       label: "Resolve the report",
       method: "PATCH",
-      url: `/api/admin/reports/${reportId}`,
+      url: `/api/admin/${queue}/${reportId}`,
     });
     if (!answer) {
       return;

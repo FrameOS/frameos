@@ -28,6 +28,7 @@ import {
   type CloudAiInstallProposal,
 } from '../../../../utils/cloudAiChat'
 import { addCloudFrameStoreScene } from '../../../../utils/cloudFrameApi'
+import { reportAiReply, type AiReplyReportStatus } from '../../../../utils/aiReplyReport'
 import { renderSceneCheck } from '../../../../utils/wasmSceneRenderCheck'
 import { assignSceneImages } from '../../../../utils/sceneImages'
 import { frameRenderDevice } from '../../../../utils/frameRenderDevice'
@@ -100,6 +101,10 @@ export type ChatInstallProposal = {
 
 export type ChatMessage = {
   id: string
+  /** The id the server stored it under, once it did: what a report of the
+   * reply names (utils/aiReplyReport.ts). */
+  serverId?: string
+  report?: AiReplyReportStatus
   role: 'user' | 'assistant'
   content: string
   logContent?: string
@@ -257,6 +262,10 @@ export interface chatLogicValues {
   messagesByChatId: Record<string, ChatMessage[]>
   newChatContexts: Record<string, string>
   openedChats: Record<string, ChatSummary>
+  reportDraft: {
+    messageId: string
+    reason: string
+  } | null
   selectedScene: FrameScene | null
   visibleChats: ChatSummary[]
 }
@@ -287,6 +296,9 @@ export interface chatLogicActions {
     proposalId: string
   }
   backToList: () => {}
+  cancelReport: () => {
+    value: true
+  }
   clearChat: (chatId: string) => {
     chatId: string
   }
@@ -380,6 +392,9 @@ export interface chatLogicActions {
   selectChat: (chatId: string) => {
     chatId: string
   }
+  sendReport: () => {
+    value: true
+  }
   setActiveChatId: (chatId: string | null) => {
     chatId: string | null
   }
@@ -409,6 +424,9 @@ export interface chatLogicActions {
     proposalId: string
     status: ChatInstallProposalStatus
   }
+  setReportReason: (reason: string) => {
+    reason: string
+  }
   setSubmitting: (isSubmitting: boolean) => {
     isSubmitting: boolean
   }
@@ -418,6 +436,9 @@ export interface chatLogicActions {
   ) => {
     content: string
     sceneId: string | null | undefined
+  }
+  startReport: (messageId: string) => {
+    messageId: string
   }
   submitMessage: (
     content: string,
@@ -592,6 +613,11 @@ export const chatLogic = kea<chatLogicType>([
       messageId,
       proposalId,
     }),
+    // The reply being reported, its reason as typed so far.
+    startReport: (messageId: string) => ({ messageId }),
+    setReportReason: (reason: string) => ({ reason }),
+    cancelReport: true,
+    sendReport: true,
     clearChat: (chatId: string) => ({ chatId }),
     setActiveRequestId: (requestId: string | null) => ({ requestId }),
     setActiveLogMessageId: (messageId: string | null) => ({ messageId }),
@@ -833,6 +859,7 @@ export const chatLogic = kea<chatLogicType>([
           ...state,
           [chatId]: messages.map((message) => ({
             id: message.id,
+            serverId: message.id,
             role: message.role,
             content: message.content,
             tool: message.tool ?? undefined,
@@ -915,6 +942,16 @@ export const chatLogic = kea<chatLogicType>([
       null as string | null,
       {
         setActiveLogStartTime: (_, { timestamp }) => timestamp,
+        clearChat: () => null,
+      },
+    ],
+    reportDraft: [
+      null as { messageId: string; reason: string } | null,
+      {
+        startReport: (_, { messageId }) => ({ messageId, reason: '' }),
+        setReportReason: (state, { reason }) => (state ? { ...state, reason } : state),
+        cancelReport: () => null,
+        setActiveChatId: () => null,
         clearChat: () => null,
       },
     ],
@@ -1220,6 +1257,28 @@ export const chatLogic = kea<chatLogicType>([
     ],
   }),
   listeners(({ actions, values, props }) => ({
+    sendReport: async () => {
+      const draft = values.reportDraft
+      const chatId = values.activeChatId
+      const reason = draft?.reason.trim()
+      const message = (values.messagesByChatId[chatId ?? ''] ?? []).find(
+        (entry: ChatMessage) => entry.id === draft?.messageId
+      )
+      if (!chatId || !draft || !reason || !message?.serverId) {
+        return
+      }
+      const { serverId } = message
+      actions.cancelReport()
+      actions.updateMessage(chatId, message.id, { report: { state: 'sending' } })
+      try {
+        await reportAiReply(apiFetch, '/api/ai/chats', { chatId, messageId: serverId, reason })
+        actions.updateMessage(chatId, message.id, { report: { state: 'sent' } })
+      } catch (error) {
+        actions.updateMessage(chatId, message.id, {
+          report: { state: 'failed', error: error instanceof Error ? error.message : 'The report did not go through.' },
+        })
+      }
+    },
     approveInstallProposal: async ({ chatId, messageId, proposalId }) => {
       const message = (values.messagesByChatId[chatId] ?? []).find((entry: ChatMessage) => entry.id === messageId)
       const card = message?.proposals?.find((entry) => entry.proposal.proposal_id === proposalId)
@@ -1531,6 +1590,7 @@ export const chatLogic = kea<chatLogicType>([
             tool,
             isStreaming: false,
             isPlaceholder: false,
+            ...(typeof payload?.messageId === 'string' ? { serverId: payload.messageId } : {}),
           })
           if (tool === 'edit_app' && payload?.files && typeof payload.files === 'object') {
             const files = payload.files as Record<string, string>
@@ -1610,6 +1670,7 @@ export const chatLogic = kea<chatLogicType>([
           const proposals: ChatInstallProposal[] = []
           let progressLineIndex: number | null = null
           let finalTool: string | undefined
+          let finalMessageId: string | undefined
           let streamError: string | null = null
           let deliveredSceneId: string | null = null
           const applyBuildScenes = async (scenes: Record<string, any>[], title?: string): Promise<string | null> => {
@@ -1754,6 +1815,7 @@ export const chatLogic = kea<chatLogicType>([
                   break
                 case 'done':
                   finalTool = event.tool
+                  finalMessageId = event.messageId
                   break
                 case 'error':
                   streamError = event.detail
@@ -1778,6 +1840,7 @@ export const chatLogic = kea<chatLogicType>([
             tool: finalTool ?? 'reply',
             isStreaming: false,
             isPlaceholder: false,
+            ...(finalMessageId ? { serverId: finalMessageId } : {}),
           })
           if (deliveredSceneId && frameId !== null) {
             // Render the delivered scene once in the wasm preview runtime and

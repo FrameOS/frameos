@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "8 December 2026";
+const lastUpdated = "15 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -150,7 +150,9 @@ export default function PrivacyPage() {
         be turned into text, and we keep the text: the recording is held in
         memory for that one request and stored nowhere. Chats stay with your
         account, so that you can read them again and a follow-up has what came
-        before. The voice chat can be switched off for each frame, and the AI
+        before. When you report a reply of the AI, we get a copy of that reply
+        with the reason you typed, to look into it, and nothing else of the
+        chat. The voice chat can be switched off for each frame, and the AI
         for the whole account. The legal basis is{" "}
         <strong>performance of a contract</strong>.
       </p>
@@ -169,13 +171,15 @@ export default function PrivacyPage() {
       <h3>Notices to us</h3>
       <p className="copy">
         Our servers tell us when certain things happen: an account is created,
-        a frame joins an account, a scene is published or reported, a photo
-        upload matches the abuse list, a paid plan starts, changes or ends.
+        a frame joins an account, a scene is published or reported, a reply of
+        the AI chat is reported, a photo upload matches the abuse list, a paid
+        plan starts, changes or ends.
         Each is a short record sent to PostHog in the EU under an identifier
         for your account, and PostHog posts it as a message in our private
         Discord channel. A record names a frame or a scene by the name you
-        gave it and a plan by its price, and a report carries the reason you
-        typed. It never carries your name or your email address. For each AI
+        gave it and a plan by its price, and the report of a scene carries the
+        reason you typed; the report of an AI reply says only that there is
+        one. It never carries your name or your email address. For each AI
         chat turn PostHog also
         gets a count: how long it took, which model answered and whether it
         failed, never what was said. The legal basis is our{" "}
@@ -346,6 +350,11 @@ export default function PrivacyPage() {
         <li>
           <strong>Voice recordings</strong> — not kept. The text of what was
           said stays in the chat.
+        </li>
+        <li>
+          <strong>AI replies you reported</strong> — the reply and your
+          reason, 90 days, also when you delete the chat before that. They go
+          with your account.
         </li>
         <li>
           <strong>Sessions</strong> — until they expire or you sign out.

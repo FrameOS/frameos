@@ -762,7 +762,7 @@ export async function POST(request: NextRequest) {
             : tool === "modify_scene"
               ? "Updated the current scene."
               : "Done.");
-        await appendChatMessage(db, chat.id, {
+        const messageId = await appendChatMessage(db, chat.id, {
           content,
           payload:
             scenesDelivered.length > 0 || proposals.length > 0
@@ -776,7 +776,12 @@ export async function POST(request: NextRequest) {
           role: "assistant",
           tool,
         });
-        emit({ reply: content, tool, type: "done" });
+        emit({
+          ...(messageId === false ? {} : { messageId: String(messageId) }),
+          reply: content,
+          tool,
+          type: "done",
+        });
       } catch (error) {
         const detail = `AI chat failed: ${formatAiException(error)}`;
         emit({ detail, type: "error" });

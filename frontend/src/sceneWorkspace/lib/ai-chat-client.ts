@@ -38,7 +38,8 @@ export type AiChatEvent =
   /** A frame change the agent proposes; the chat renders an Install card
    * and only the user's Approve on it deploys anything. */
   | AiInstallProposal
-  | { type: "done"; tool: string; reply: string }
+  /** messageId: the stored reply's id, what a report of it names. */
+  | { type: "done"; tool: string; reply: string; messageId?: string | undefined }
   | { type: "error"; detail: string }
   | { type: "ping" };
 

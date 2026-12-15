@@ -27,7 +27,8 @@ export type CloudAiChatEvent =
   // A frame change the agent proposes (add_scene_to_frame). Nothing is
   // installed until the user approves the card the chat renders from it.
   | CloudAiInstallProposal
-  | { type: 'done'; tool: string; reply: string }
+  /** messageId: the stored reply's id, what a report of it names. */
+  | { type: 'done'; tool: string; reply: string; messageId?: string }
   | { type: 'error'; detail: string }
   | { type: 'ping' }
 

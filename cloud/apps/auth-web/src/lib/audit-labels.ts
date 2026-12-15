@@ -90,6 +90,8 @@ export const eventLabels: Record<string, string> = {
   "store.publisher_verified": "Publisher badge given",
   "store.report_resolved": "Store scene report resolved",
   "store.scene_deleted": "Store scene deleted",
+  "ai.reply_report_resolved": "AI reply report resolved",
+  "ai.reply_reported": "AI reply reported",
   "store.scene_reported": "Store scene reported",
   "store.scene_featured": "Store scene featured",
   "store.scene_content_edited": "Scene contents edited on the web",

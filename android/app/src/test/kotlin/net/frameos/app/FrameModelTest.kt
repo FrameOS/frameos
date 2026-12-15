@@ -28,6 +28,7 @@ import net.frameos.kit.services.AuthService
 @OptIn(ExperimentalCoroutinesApi::class)
 class FrameModelTest {
     private val server = MockWebServer()
+    private val models = TestModels()
     private val answers = ConcurrentHashMap<String, String>()
     private val asked = ConcurrentLinkedQueue<String>()
     private val host = KitHost(MemoryStore())
@@ -52,6 +53,7 @@ class FrameModelTest {
 
     @AfterTest
     fun stop() {
+        models.clear()
         server.close()
         Dispatchers.resetMain()
     }
@@ -80,9 +82,9 @@ class FrameModelTest {
         answers["DELETE /api/projects/1/frames/1/commands/c1"] = """{"ok":true}"""
 
         runBlocking { accounts.add(AuthService(host).backendSignIn(server.url("/"), "owner@example.com", "pw")) }
-        val app = AppModel(accounts, host, SavedStateHandle(), MutableStateFlow(null), debugBuild = true)
+        val app = models.keep("app") { AppModel(accounts, host, SavedStateHandle(), MutableStateFlow(null), debugBuild = true) }
         runBlocking { app.refreshFrames() }
-        val page = FrameModel("1", app)
+        val page = models.keep("page") { FrameModel("1", app) }
         eventually("the page is in") { page.scenes.isNotEmpty() && page.commands.isNotEmpty() && page.states.activeSceneId != null }
 
         // No layouts, no built-in scenes on the list.

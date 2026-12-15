@@ -386,7 +386,13 @@ private fun InstallSheet(
                 if (source is CatalogItem.Source.CloudStore) {
                     // Other people's scenes: the store's report queue, as on the web.
                     BusyButton("Report this scene", kind = ButtonKind.DESTRUCTIVE, icon = R.drawable.ic_flag) { reporting = true }
-                    if (reporting) ReportDialog(dismiss = { reporting = false }) { model.report(source.sceneId, it) }
+                    if (reporting) {
+                        ReportDialog(
+                            "Report this scene",
+                            "Reports go to the FrameOS team, who remove scenes that break the store's rules.",
+                            dismiss = { reporting = false },
+                        ) { model.report(source.sceneId, it) }
+                    }
                 }
             }
             // Always on screen: at the end of the form it was below the bottom of a tablet's sheet.
@@ -400,15 +406,16 @@ private fun InstallSheet(
     }
 }
 
+/** What is wrong with something the FrameOS team should look at: a store's scene, a reply of the AI. */
 @Composable
-private fun ReportDialog(dismiss: () -> Unit, report: (String) -> Unit) {
+internal fun ReportDialog(title: String, hint: String, dismiss: () -> Unit, report: (String) -> Unit) {
     var reason by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Report this scene") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Reports go to the FrameOS team, who remove scenes that break the store's rules.")
+                Text(hint)
                 OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), placeholder = { Text("What is wrong with it?") })
             }
         },

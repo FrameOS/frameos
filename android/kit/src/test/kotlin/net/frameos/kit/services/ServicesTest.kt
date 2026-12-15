@@ -79,6 +79,23 @@ class ServicesTest {
         assertNull(ChatEvent.of(jsonObject("type" to "ping")))
     }
 
+    /**
+     * What Report needs of a chat (docs/ai-chat.md "Reporting a reply"): the
+     * stored reply's id, and only of what the AI wrote.
+     */
+    @Test
+    fun `chat replies name the stored message`() {
+        assertEquals(
+            ChatEvent.Done("Hi.", "42"),
+            ChatEvent.of(jsonObject("type" to "done", "tool" to "reply", "reply" to "Hi.", "messageId" to "42")),
+        )
+        assertEquals(ChatEvent.Done("Hi.", null), ChatEvent.of(jsonObject("type" to "done", "reply" to "Hi.")))
+        assertTrue(ChatMessage("assistant", "Hi.", serverId = "42").reportable)
+        assertFalse(ChatMessage("assistant", "Hi.").reportable)
+        assertFalse(ChatMessage("assistant", "AI chat failed", tool = "error", serverId = "43").reportable)
+        assertFalse(ChatMessage("user", "Hello", serverId = "41").reportable)
+    }
+
     @Test
     fun `log lines that are trouble`() {
         fun line(type: String, line: String) = LogLine(jsonObject("type" to type, "line" to line).entries)

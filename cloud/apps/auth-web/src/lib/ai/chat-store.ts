@@ -174,23 +174,28 @@ export async function deleteChat(
   await db.delete(aiChats).where(eq(aiChats.id, chatId));
 }
 
-// Persists one message. Returns false — and writes nothing — when the chat
-// row no longer exists: a turn whose chat was deleted while it ran must not
-// surface that as a failure of its own.
+// Persists one message and returns its id. Returns false — and writes nothing
+// — when the chat row no longer exists: a turn whose chat was deleted while it
+// ran must not surface that as a failure of its own.
 export async function appendChatMessage(
   db: Database,
   chatId: string,
   message: PersistedMessage,
-): Promise<boolean> {
+): Promise<number | false> {
   const bounded = boundMessageForStorage(message);
+  let messageId: number;
   try {
-    await db.insert(aiChatMessages).values({
-      chatId,
-      content: bounded.content,
-      payload: bounded.payload,
-      role: message.role,
-      tool: message.tool ?? null,
-    });
+    const [row] = await db
+      .insert(aiChatMessages)
+      .values({
+        chatId,
+        content: bounded.content,
+        payload: bounded.payload,
+        role: message.role,
+        tool: message.tool ?? null,
+      })
+      .returning({ id: aiChatMessages.id });
+    messageId = row!.id;
   } catch (error) {
     if (isForeignKeyViolation(error)) {
       return false;
@@ -229,7 +234,38 @@ export async function appendChatMessage(
       })
       .where(eq(aiChats.id, chatId));
   }
-  return true;
+  return messageId;
+}
+
+// The tools a stored assistant row can have that the AI did not write: a
+// failure's text, and the voice chat's log of the tools that ran.
+const notAReply = new Set(["error", "log"]);
+
+// One reply of the AI in a chat of this account, or undefined: what a report
+// is about (app/api/ai/chats/[chatId]/messages/[messageId]/report).
+export async function replyForAccount(
+  db: Database,
+  accountId: string,
+  chatId: string,
+  messageId: string,
+) {
+  // Message ids are bigints that fit a JS number; a longer one is not ours.
+  if (!/^\d{1,15}$/.test(messageId)) {
+    return undefined;
+  }
+  const chat = await chatForAccount(db, accountId, chatId);
+  if (!chat) {
+    return undefined;
+  }
+  const [message] = await db
+    .select()
+    .from(aiChatMessages)
+    .where(and(eq(aiChatMessages.chatId, chat.id), eq(aiChatMessages.id, Number(messageId))))
+    .limit(1);
+  if (!message || message.role !== "assistant" || notAReply.has(message.tool ?? "")) {
+    return undefined;
+  }
+  return { chat, message };
 }
 
 export async function listChats(

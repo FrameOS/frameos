@@ -97,6 +97,19 @@ import Testing
         #expect(SceneLayouts.active([layout]) == nil)
     }
 
+    /// What Report needs of a chat (docs/ai-chat.md "Reporting a reply"): the
+    /// stored reply's id, live and from the history, and only of what the AI
+    /// wrote. The SPA's `isReportableReply`.
+    @Test func chatRepliesNameTheStoredMessage() {
+        #expect(FrameOSService.chatEvent(["type": "done", "tool": "reply", "reply": "Hi.", "messageId": "42"])
+            == .done(reply: "Hi.", messageId: "42"))
+        #expect(FrameOSService.chatEvent(["type": "done", "reply": "Hi."]) == .done(reply: "Hi.", messageId: nil))
+        #expect(ChatMessage(role: "assistant", content: "Hi.", serverId: "42").reportable)
+        #expect(!ChatMessage(role: "assistant", content: "Hi.").reportable)
+        #expect(!ChatMessage(role: "assistant", content: "AI chat failed", tool: "error", serverId: "43").reportable)
+        #expect(!ChatMessage(role: "user", content: "Hello", serverId: "41").reportable)
+    }
+
     @Test func eventMapLimits() {
         let contract = CloudSettingsContract.shared
         #expect(contract.maxItems("event_map", profile: "esp32") == 12)

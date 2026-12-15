@@ -1032,6 +1032,7 @@ NEXT_PUBLIC_POSTHOG_HOST=…                   # optional; defaults to
 | `cloud user signed up` | the new account id   | password signup, first Google sign-in             |
 | `cloud frame added`, `cloud scene published` | the account | `src/lib/activity-notifications.ts` |
 | `store scene reported` | the reporter account | `POST /api/store/scenes/<id>/report` (new report) |
+| `ai reply reported`    | the reporter account | `POST /api/ai/chats/<id>/messages/<id>/report` (new report) |
 | `photo scan matched`   | the uploader account | a photo upload a scanner matched                  |
 | `cloud plan …`         | the paying account   | a paid plan's life (`src/lib/plan-notifications.ts`, `docs/billing.md`) |
 
@@ -1056,7 +1057,7 @@ sent once per change.
 
 All go to the `/capture` endpoint using the same public project key as the
 browser SDK (no extra secret required). The Discord messages for these
-("new user", "scene reported", "photo scan match", and "Cloud plans", which
+("new user", "scene reported", "AI reply reported", "photo scan match", and "Cloud plans", which
 posts every plan event's `summary` to the reports channel) are PostHog
 workflows on the events, configured in PostHog, not in auth-web: auth-web
 posts to Discord directly nowhere, so an event without a workflow notifies

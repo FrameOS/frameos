@@ -13,6 +13,8 @@ final class ChatModel {
     var running = false
     var tools: [(label: String, status: String)] = []
     var error: String?
+    /// Replies reported from here, by their stored id.
+    var reported: Set<String> = []
     private var task: Task<Void, Never>?
 
     init(chatId: String?, frameId: String?) {
@@ -52,8 +54,9 @@ final class ChatModel {
                         }
                     case .proposal(let proposal):
                         reply.proposals.append(proposal)
-                    case .done(let text):
+                    case .done(let text, let messageId):
                         if reply.content.isEmpty, let text { reply.content = text }
+                        reply.serverId = messageId
                     case .failed(let detail):
                         error = detail
                     }
@@ -116,7 +119,7 @@ struct ChatView: View {
                             .padding(.top, 60)
                         }
                         ForEach(model.messages) { message in
-                            MessageBubble(message: message).id(message.id)
+                            MessageBubble(message: message, model: model).id(message.id)
                         }
                         if model.running {
                             VStack(alignment: .leading, spacing: 4) {
@@ -191,6 +194,7 @@ struct GenerateSceneLabel: View {
 struct MessageBubble: View {
     @Environment(AppModel.self) private var app
     let message: ChatMessage
+    let model: ChatModel
 
     var body: some View {
         let mine = message.role == "user"
@@ -205,8 +209,54 @@ struct MessageBubble: View {
             ForEach(Array(message.proposals.enumerated()), id: \.offset) { _, proposal in
                 ProposalCard(proposal: proposal)
             }
+            if app.current?.kind == .cloud, message.reportable, let chatId = model.chatId, let messageId = message.serverId {
+                ReportReply(chatId: chatId, messageId: messageId, model: model)
+            }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+}
+
+/// Report under a reply (docs/ai-chat.md "Reporting a reply"): the FrameOS
+/// team gets what the AI wrote and the reason. The web's words.
+struct ReportReply: View {
+    @Environment(AppModel.self) private var app
+    let chatId: String
+    let messageId: String
+    let model: ChatModel
+    @State private var asking = false
+    @State private var reason = ""
+
+    var body: some View {
+        if model.reported.contains(messageId) {
+            Text("Reported. Thank you.").font(.caption).foregroundStyle(.secondary)
+        } else {
+            Button { asking = true } label: { Label("Report", systemImage: "flag").font(.caption) }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Report this reply")
+                .alert("Report this reply", isPresented: $asking) {
+                    TextField("What is wrong with it?", text: $reason)
+                    Button("Cancel", role: .cancel) { reason = "" }
+                    Button("Report") { send() }
+                } message: {
+                    Text("The FrameOS team gets this reply and your reason.")
+                }
+        }
+    }
+
+    func send() {
+        let words = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        reason = ""
+        guard let service = app.service else { return }
+        Task {
+            await app.perform("Report") {
+                try await service.reportReply(chatId: chatId, messageId: messageId,
+                                              reason: words.isEmpty ? "Reported from the iOS app." : words)
+                await MainActor.run { _ = model.reported.insert(messageId) }
+                return ActionOutcome(kind: .done, message: "Reported. Thank you.")
+            }
+        }
     }
 }
 

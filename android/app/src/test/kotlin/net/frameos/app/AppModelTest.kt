@@ -1,9 +1,6 @@
 package net.frameos.app
 
 import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.AfterTest
@@ -27,7 +24,9 @@ import mockwebserver3.RecordedRequest
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.KitHost
 import net.frameos.kit.core.MemoryStore
+import net.frameos.kit.core.get
 import net.frameos.kit.core.obj
+import net.frameos.kit.core.string
 import net.frameos.kit.models.ActionOutcome
 import net.frameos.kit.models.LogLine
 import net.frameos.kit.services.Accounts
@@ -41,6 +40,7 @@ import net.frameos.kit.services.delete
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppModelTest {
     private val server = MockWebServer()
+    private val models = TestModels()
 
     /** Answers by "METHOD /path", each one once, the last one again and again. */
     private val answers = ConcurrentHashMap<String, ConcurrentLinkedQueue<MockResponse>>()
@@ -75,18 +75,6 @@ class AppModelTest {
         Dispatchers.resetMain()
     }
 
-    /** The models a test makes, let go together when it ends. */
-    private val models = ViewModelStore()
-
-    private inline fun <reified T : ViewModel> kept(key: String, crossinline make: () -> T): T =
-        ViewModelProvider.create(
-            models,
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <M : ViewModel> create(modelClass: Class<M>): M = make() as M
-            },
-        )[key, T::class.java]
-
     private fun answer(key: String, body: String, code: Int = 200) {
         answers.getOrPut(key) { ConcurrentLinkedQueue() } += MockResponse(code = code, body = body)
     }
@@ -94,7 +82,7 @@ class AppModelTest {
     private fun signedIn(): AppModel = runBlocking {
         val done = AuthService(host).cloudSignIn(server.url("/"), "me@example.com", "pw") as CloudStep.Done
         accounts.add(done.signedIn)
-        kept("app") { AppModel(accounts, host, SavedStateHandle(), returns, debugBuild = true) }
+        models.keep("app") { AppModel(accounts, host, SavedStateHandle(), returns, debugBuild = true) }
     }
 
     private fun eventually(what: String, condition: () -> Boolean) {
@@ -225,11 +213,11 @@ class AppModelTest {
                 """{"type":"ping"}""",
                 """{"type":"tool","name":"list_frames","label":"Looking at your frames","status":"done"}""",
                 """{"type":"delta","text":"one frame."}""",
-                """{"type":"done","reply":"You have one frame."}""",
+                """{"type":"done","reply":"You have one frame.","messageId":"42"}""",
             ).joinToString("\n"),
         )
         val model = signedIn()
-        val chat = kept("chat") { ChatModel(model, null, null) }
+        val chat = models.keep("chat") { ChatModel(model, null, null) }
         chat.draft = "How many frames?"
         chat.send()
         eventually("the turn ends") { !chat.running }
@@ -238,6 +226,14 @@ class AppModelTest {
         assertEquals(listOf(ChatTool("Looking at your frames", "done")), chat.tools)
         assertNull(chat.error)
         assertEquals("", chat.draft)
+
+        // Reported by the id the server stored it under, and said once it is.
+        val reply = chat.messages.last()
+        assertTrue(reply.reportable)
+        answer("POST /api/ai/chats/c9/messages/42/report", """{"status":"reported"}""")
+        chat.report(reply, "Wrong count")
+        eventually("the report is taken") { "42" in chat.reported }
+        assertEquals("Wrong count", JsonValue.parseOrNull(bodies.getValue("POST /api/ai/chats/c9/messages/42/report").peek()!!)!!["reason"].string)
 
         // A turn that fails says why, and leaves no empty reply.
         answer("POST /api/ai/chat", """{"type":"error","detail":"No OpenAI key."}""")
@@ -258,13 +254,13 @@ class AppModelTest {
         )
         answer("POST /api/photos/folders", """{"entry":{"path":"Trips/2026","kind":"folder"}}""")
         val model = signedIn()
-        val album = kept("album") { PhotoFolderModel(model, "") }
+        val album = models.keep("album") { PhotoFolderModel(model, "") }
         eventually("the album is in") { album.entries.isNotEmpty() }
         assertEquals(listOf("Trips" to true, "a.jpg" to false), album.entries.map { it.name to it.isFolder })
         assertTrue(album.entries.last().hasLocation)
         assertEquals(1_000_000.0, album.status?.quotaBytes)
 
-        val trips = kept("trips") { PhotoFolderModel(model, "Trips") }
+        val trips = models.keep("trips") { PhotoFolderModel(model, "Trips") }
         val target = trips.child("2026")
         trips.run("New album") {
             it.createAlbum(target)

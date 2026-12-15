@@ -185,7 +185,7 @@ out of the live release so it follows every deploy. It deletes:
 - **Frame logs and frame metrics older than their own retention.** Both are
   already capped per frame at insert time; this bounds them by age too.
 
-Three windows, all in days, overridable in `/etc/frameos-cloud/cleanup.env`
+Four windows, all in days, overridable in `/etc/frameos-cloud/cleanup.env`
 (`ops/cleanup/cleanup.env.example`):
 
 | Variable | Default | Covers |
@@ -193,6 +193,7 @@ Three windows, all in days, overridable in `/etc/frameos-cloud/cleanup.env`
 | `FRAMEOS_CLOUD_CLEANUP_RETENTION_DAYS` | 7 | the bookkeeping rows above |
 | `FRAMEOS_CLOUD_FRAME_LOG_RETENTION_DAYS` | 30 | `frame_logs` |
 | `FRAMEOS_CLOUD_FRAME_METRICS_RETENTION_DAYS` | 30 | `frame_metrics` |
+| `FRAMEOS_CLOUD_AI_REPORT_RETENTION_DAYS` | 90 | `ai_reply_reports`, open or resolved: the privacy page promises it |
 
 Audit and consent events of a live account are never deleted by this job,
 and neither are revoked frames (the owner's record of a device that existed).
@@ -418,6 +419,17 @@ Content that points to a crime threatening someone's life or safety is
 reported to the police (art. 18). A photo upload that matches the abuse list
 is such a case: `/admin/photos` lists each match with its time, fingerprint,
 account and IP address.
+
+## Reported AI Replies
+
+A person can report what the AI chat wrote ([ai-chat.md](../../docs/ai-chat.md)
+"Reporting a reply"); Google Play asks for it of an app with a chat. The
+report is the reply as it was stored, the reason typed and the reporter, in
+`/admin/reports` below the scenes', with the notice `ai reply reported` and
+nothing quoted in it. Look into it: a reply that breaks the rules of the
+model's provider or the terms is a prompt or linter fix
+(`cloud/apps/auth-web/src/lib/ai/`, then the evals), not a moderation
+decision, so resolving mails nobody. Reports go after 90 days.
 
 ## A Withdrawal From a Paid Plan
 

@@ -34,12 +34,18 @@ metrics_retention_days="${FRAMEOS_CLOUD_FRAME_METRICS_RETENTION_DAYS:-30}"
 # Rows still attached to a live account are never pruned here.
 orphan_audit_retention_days="${FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS:-730}"
 
+# What people reported of the AI chat's replies, open or resolved: a private
+# chat's text, kept only to look into it (the privacy page's "How long we keep
+# things": 90 days).
+ai_report_retention_days="${FRAMEOS_CLOUD_AI_REPORT_RETENTION_DAYS:-90}"
+
 # A non-positive retention would flip make_interval into the future and delete
 # rows that have not aged out yet.
 for pair in "FRAMEOS_CLOUD_CLEANUP_RETENTION_DAYS=$retention_days" \
   "FRAMEOS_CLOUD_FRAME_LOG_RETENTION_DAYS=$log_retention_days" \
   "FRAMEOS_CLOUD_FRAME_METRICS_RETENTION_DAYS=$metrics_retention_days" \
-  "FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS=$orphan_audit_retention_days"; do
+  "FRAMEOS_CLOUD_ORPHAN_AUDIT_RETENTION_DAYS=$orphan_audit_retention_days" \
+  "FRAMEOS_CLOUD_AI_REPORT_RETENTION_DAYS=$ai_report_retention_days"; do
   value="${pair#*=}"
   if ! [[ "$value" =~ ^[0-9]+$ ]] || [ "$value" -lt 1 ]; then
     echo "${pair%%=*} must be a positive integer, got: ${value}" >&2
@@ -50,7 +56,8 @@ done
 psql -v ON_ERROR_STOP=1 -v retention_days="$retention_days" \
   -v log_retention_days="$log_retention_days" \
   -v metrics_retention_days="$metrics_retention_days" \
-  -v orphan_audit_retention_days="$orphan_audit_retention_days" <<'SQL'
+  -v orphan_audit_retention_days="$orphan_audit_retention_days" \
+  -v ai_report_retention_days="$ai_report_retention_days" <<'SQL'
 -- The security trail of deleted accounts: audit_events.account_id is
 -- ON DELETE SET NULL, so these rows are exactly the ones the privacy policy
 -- says outlive the account for up to two years.
@@ -135,6 +142,10 @@ WHERE status = 'ready'
 
 DELETE FROM frame_logs
 WHERE inserted_at < now() - make_interval(days => :'log_retention_days'::int);
+
+-- Reports of the AI chat's replies, whatever became of them.
+DELETE FROM ai_reply_reports
+WHERE created_at < now() - make_interval(days => :'ai_report_retention_days'::int);
 
 -- Metrics samples have the same per-frame cap at insert and, until this
 -- line, no age limit at all.

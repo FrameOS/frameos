@@ -1,5 +1,5 @@
 import { useActions, useValues } from 'kea'
-import { chatLogic, type ChatInstallProposal } from './chatLogic'
+import { chatLogic, type ChatInstallProposal, type ChatMessage } from './chatLogic'
 import { cloudSettingsGroupLabels } from '../../../../utils/cloudAiChat'
 import { settingsLogic } from '../../../settings/settingsLogic'
 import { Button } from '../../../../components/Button'
@@ -10,9 +10,17 @@ import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso'
-import { ChatBubbleLeftRightIcon, ClockIcon, PlusIcon } from '@heroicons/react/24/outline'
+import { ChatBubbleLeftRightIcon, ClockIcon, FlagIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { urls } from '../../../../urls'
 import { isCloudMode } from '../../../../utils/cloudMode'
+import {
+  AI_REPORT_HINT,
+  AI_REPORT_PLACEHOLDER,
+  AI_REPORT_REASON_MAX,
+  AI_REPORT_THANKS,
+  AI_REPORT_TITLE,
+  isReportableReply,
+} from '../../../../utils/aiReplyReport'
 import { chatLinkRoute } from '../../../../utils/chatLinks'
 import type { FrameId } from '../../../../types'
 
@@ -42,6 +50,7 @@ export function Chat({ frameId, sceneId = null }: { frameId: FrameId | null; sce
     logExpanded,
     chatLabelForChat,
     chatTitleForChat,
+    reportDraft,
   } = useValues(chatLogic({ frameId, sceneId }))
   const {
     setInput,
@@ -56,6 +65,10 @@ export function Chat({ frameId, sceneId = null }: { frameId: FrameId | null; sce
     dismissInstallProposal,
     openChatScene,
     openChatApp,
+    startReport,
+    setReportReason,
+    cancelReport,
+    sendReport,
   } = useActions(chatLogic({ frameId, sceneId }))
   const [atBottom, setAtBottom] = useState(true)
   const virtuosoRef = useRef<VirtuosoHandle>(null)
@@ -412,6 +425,57 @@ export function Chat({ frameId, sceneId = null }: { frameId: FrameId | null; sce
     )
   }
 
+  // Reporting what the AI wrote goes to the FrameOS team: the cloud's alone
+  // (a backend's AI runs on its owner's key).
+  const renderReplyReport = (message: ChatMessage) => {
+    if (!isCloudMode() || !isReportableReply({ ...message, streaming: message.isStreaming })) {
+      return null
+    }
+    if (reportDraft?.messageId === message.id) {
+      return (
+        <div className="mt-3 space-y-2" role="group" aria-label={AI_REPORT_TITLE}>
+          <div className="font-semibold">{AI_REPORT_TITLE}</div>
+          <div className="frame-tool-muted text-xs">{AI_REPORT_HINT}</div>
+          <TextArea
+            value={reportDraft.reason}
+            placeholder={AI_REPORT_PLACEHOLDER}
+            aria-label={AI_REPORT_PLACEHOLDER}
+            onChange={(value) => setReportReason(value.slice(0, AI_REPORT_REASON_MAX))}
+            rows={2}
+            autoFocus
+          />
+          <div className="flex gap-2">
+            <Button color="primary" size="small" disabled={!reportDraft.reason.trim()} onClick={sendReport}>
+              Report
+            </Button>
+            <Button color="secondary" size="small" onClick={cancelReport}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    const { report } = message
+    if (report?.state === 'sent') {
+      return <div className="frame-tool-muted mt-2 text-xs">{AI_REPORT_THANKS}</div>
+    }
+    return (
+      <div className="mt-2 text-xs">
+        {report?.state === 'failed' ? <div className="text-red-400">{report.error}</div> : null}
+        <button
+          type="button"
+          className="frame-tool-muted inline-flex items-center gap-1 transition hover:underline"
+          disabled={report?.state === 'sending'}
+          onClick={() => startReport(message.id)}
+          title={AI_REPORT_TITLE}
+        >
+          <FlagIcon className="h-3 w-3" />
+          {report?.state === 'sending' ? 'Reporting…' : 'Report'}
+        </button>
+      </div>
+    )
+  }
+
   // Assistant replies are markdown (the cloud agent answers in it); user
   // messages stay plain text so typed characters are never re-interpreted.
   // The frames and scenes it names are frameos:// links to their pages.
@@ -659,6 +723,7 @@ export function Chat({ frameId, sceneId = null }: { frameId: FrameId | null; sce
                             </a>
                           ) : null}
                           {(message.proposals ?? []).map((card) => renderInstallProposal(message.id, card))}
+                          {renderReplyReport(message)}
                         </div>
                       </div>
                     </div>

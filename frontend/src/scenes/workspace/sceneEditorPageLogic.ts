@@ -300,7 +300,12 @@ export const sceneEditorPageLogic = kea<sceneEditorPageLogicType>([
         previewLanAccess: () => values.frame?.lan_access ?? undefined,
         ...(cloud
           ? {}
-          : { previewProxyUrl: proxyUrl, previewProxyFirst: proxyUrl !== null, savedKeysSettingsUrl: null }),
+          : {
+              aiReplyReports: false,
+              previewProxyUrl: proxyUrl,
+              previewProxyFirst: proxyUrl !== null,
+              savedKeysSettingsUrl: null,
+            }),
       })
     // The project is known by now on every way into this page; when it is
     // not, the proxy is set as soon as it is (a preview started before that

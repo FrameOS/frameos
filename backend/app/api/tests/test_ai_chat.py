@@ -106,7 +106,11 @@ async def test_frameless_chat_finds_a_frame_with_the_mcp_tools(async_client, db,
     events = events_of(response)
     chat = db.query(Chat).filter(Chat.project_id == frame.project_id).one()
     assert events[0] == {"type": "chat", "chatId": chat.id}
-    assert events[-1] == {"type": "done", "tool": "reply", "reply": "The kitchen frame is idle."}
+    # `done` names the stored reply, as the cloud's does (docs/ai-chat.md).
+    reply = db.query(ChatMessage).filter(ChatMessage.chat_id == chat.id, ChatMessage.role == "assistant").one()
+    assert events[-1] == {
+        "type": "done", "tool": "reply", "reply": "The kitchen frame is idle.", "messageId": reply.id,
+    }
     assert {"type": "tool", "name": "frames_list", "label": "Frames list", "status": "done"} in events
 
     # The model gets the MCP tools, without project_id (the chat fills it in)

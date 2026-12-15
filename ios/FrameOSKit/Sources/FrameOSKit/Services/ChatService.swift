@@ -10,7 +10,8 @@ public enum ChatEvent: Sendable, Equatable {
     case delta(String)
     case tool(name: String, label: String, status: String, detail: String?)
     case proposal(JSONValue)
-    case done(reply: String?)
+    /// `messageId`: the stored reply's, what a report of it names.
+    case done(reply: String?, messageId: String?)
     case failed(String)
 }
 
@@ -27,9 +28,20 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var content: String
     public var tool: String?
     public var proposals: [JSONValue]
+    /// The id the server stored it under, once it did.
+    public var serverId: String?
 
-    public init(id: String = UUID().uuidString, role: String, content: String, tool: String? = nil, proposals: [JSONValue] = []) {
+    /// Whether this is something the AI wrote that the server can find: what
+    /// Report is for (docs/ai-chat.md "Reporting a reply"; the SPA's
+    /// `isReportableReply`).
+    public var reportable: Bool {
+        role == "assistant" && serverId != nil && tool != "error" && tool != "log"
+    }
+
+    public init(id: String = UUID().uuidString, role: String, content: String, tool: String? = nil, proposals: [JSONValue] = [],
+                serverId: String? = nil) {
         self.id = id
+        self.serverId = serverId
         self.role = role
         self.content = content
         self.tool = tool
@@ -78,7 +90,7 @@ extension FrameOSService {
         case "proposal":
             return .proposal(event)
         case "done":
-            return .done(reply: event["reply"]?.stringValue)
+            return .done(reply: event["reply"]?.stringValue, messageId: event["messageId"]?.stringValue)
         case "error":
             return .failed(event["detail"]?.stringValue ?? "The AI could not answer.")
         default:
@@ -103,8 +115,15 @@ extension FrameOSService {
         return (answer["messages"]?.arrayValue ?? []).map { message in
             ChatMessage(id: message["id"]?.stringValue ?? UUID().uuidString, role: message["role"]?.stringValue ?? "assistant",
                         content: message["content"]?.stringValue ?? "", tool: message["tool"]?.stringValue,
-                        proposals: message["payload"]?["proposals"]?.arrayValue ?? [])
+                        proposals: message["payload"]?["proposals"]?.arrayValue ?? [], serverId: message["id"]?.stringValue)
         }
+    }
+
+    /// Report a reply of the AI to the FrameOS team, FrameOS Cloud's alone:
+    /// the server reports its own copy of the message.
+    public func reportReply(chatId: String, messageId: String, reason: String) async throws {
+        try await client.call("POST", "/api/ai/chats/\(ApiPaths.segment(chatId))/messages/\(ApiPaths.segment(messageId))/report",
+                              body: .json(["reason": .string(reason)]))
     }
 
     public func deleteChat(_ chatId: String) async throws {

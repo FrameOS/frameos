@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setSceneWorkspaceHost } from "../../../../../frontend/src/sceneWorkspace/lib/host";
 import { MAX_RENDER_PREVIEWS, RENDER_CHECK_PREFIX, SceneAiPanel } from "../../../../../frontend/src/sceneWorkspace/SceneAiPanel";
 
 // The render check spins up the wasm preview worker — not something jsdom
@@ -172,6 +173,71 @@ describe("SceneAiPanel", () => {
       { content: "make the title text bigger", role: "user" },
       { content: "Made the title **bigger**.", role: "assistant" },
     ]);
+  });
+
+  it("reports a reply by the id the server stored it under", async () => {
+    fetchMock.mockResolvedValueOnce(
+      ndjson([
+        { chatId: "chat-1", type: "chat" },
+        { text: "Something rude.", type: "delta" },
+        { messageId: "42", reply: "Something rude.", tool: "reply", type: "done" },
+      ]),
+    );
+    renderPanel();
+    sendPrompt("say hi");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Report" }));
+    const form = screen.getByRole("group", { name: "Report this reply" });
+    const send = form.querySelector("button.button-primary") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("What is wrong with it?"), { target: { value: " It is rude. " } });
+
+    fetchMock.mockResolvedValueOnce(Response.json({ error: "rate_limited" }, { status: 429 }));
+    fireEvent.click(send);
+    expect(await screen.findByText("Too many reports today. Try again tomorrow.")).toBeDefined();
+
+    fetchMock.mockResolvedValueOnce(Response.json({ status: "reported" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    fireEvent.click(
+      screen.getByRole("group", { name: "Report this reply" }).querySelector("button.button-primary")!,
+    );
+    expect(await screen.findByText("Reported. Thank you.")).toBeDefined();
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe("/api/ai/chats/chat-1/messages/42/report");
+    expect(JSON.parse(init!.body as string)).toEqual({ reason: "It is rude." });
+  });
+
+  it("offers no Report where there is nobody to report to: a backend, a failure, an unstored reply", async () => {
+    const turns = [
+      [{ chatId: "chat-1", type: "chat" }, { reply: "Hi.", tool: "reply", type: "done" }],
+      [{ chatId: "chat-1", type: "chat" }, { detail: "AI chat failed", type: "error" }],
+    ];
+    for (const turn of turns) {
+      fetchMock.mockResolvedValueOnce(ndjson(turn));
+      renderPanel();
+      sendPrompt("say hi");
+      await waitFor(() => expect(screen.queryByText("Thinking…")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+      cleanup();
+    }
+
+    setSceneWorkspaceHost({ aiReplyReports: false });
+    try {
+      fetchMock.mockResolvedValueOnce(
+        ndjson([
+          { chatId: "chat-1", type: "chat" },
+          { text: "Hi.", type: "delta" },
+          { messageId: "43", reply: "Hi.", tool: "reply", type: "done" },
+        ]),
+      );
+      renderPanel();
+      sendPrompt("say hi");
+      expect(await screen.findByText("Hi.")).toBeDefined();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeDefined());
+      expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
+    } finally {
+      setSceneWorkspaceHost({});
+    }
   });
 
   it("fetches no image the reply names: it is a link to open by choice", async () => {

@@ -381,6 +381,7 @@ export const localSceneEditorLogic = kea<localSceneEditorLogicType>([
     setSceneWorkspaceHost({
       fetch: (path, init) => apiFetch(path, init),
       aiChatTurnsUrl: null,
+      aiReplyReports: false,
       previewProxyUrl: null,
       savedKeysSettingsUrl: null,
     })
