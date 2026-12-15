@@ -833,6 +833,28 @@ proc startLayout(owner: FrameScene, layoutId: string, ownId: string, ownState: J
   if noteLayoutMissing(layoutId):
     owner.logScene("layout:missing", "layoutSceneId", named)
 
+proc unwornLayout(id: string): FrameScene {.nimcall, gcsafe.} =
+  ## types.layoutToWear. On an ESP32 its definition is read off flash and
+  ## stays, for a Save to put it on with.
+  {.cast(gcsafe).}:
+    try:
+      let exported = resolveSceneExport(id.SceneId)
+      if exported of ExportedInterpretedScene:
+        let state = newJObject()
+        for field in ExportedInterpretedScene(exported).publicStateFields:
+          let seed = stateFieldSeed(field)
+          if not seed.isNil:
+            state[field.name] = seed
+        let kept = savedLayoutState(id)
+        if not kept.isNil and kept.kind == JObject:
+          for key, value in kept.pairs:
+            state[key] = value
+        result = InterpretedFrameScene(id: id.SceneId, state: state,
+          publicStateFields: ExportedInterpretedScene(exported).publicStateFields)
+    except CatchableError:
+      discard # its select stands alone, as for a layout without settings
+layoutToWear = unwornLayout
+
 proc ensureLayoutScene(self: InterpretedFrameScene): FrameScene =
   ## The layout this scene is wrapped in, made on the first pass that shows
   ## the scene as the frame's (a scene in a panel has no layout of its own).

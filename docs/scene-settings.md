@@ -101,11 +101,11 @@ Commander from F4, the frame's from F1 and the clock.
 A gear left of Save opens the frame's own settings: **Frame settings**, where
 Cancel becomes Back and the gear stays lit. On a rectangular panel the gear and
 the code button beside it (docs/code-editor.md) are wider than they are tall,
-for a thumb. The gear is on every page of the panel: the scene's, the frame's
-and a layout's (lit on the last two, where it goes back to the scene's form).
+for a thumb. The gear is on every page of the panel: the scene's and the
+frame's (lit on the frame's, where it goes back to the scene's form).
 The code button is on the scene's page, where it opens the scene's code, and
-on a layout's, where it opens the layout's; the frame page and its Service
-keys are the frame's and have none. The gear again goes back to the scene's
+on the frame page's Layout, where it opens the layout's shown there; the rest of
+the frame page and its Service keys are the frame's and have none. The gear again goes back to the scene's
 form with its edits kept, from anywhere on the frame page; the swipe that
 opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
 swipe down from the top in every touch preset, the tray of the Windows 98
@@ -135,7 +135,7 @@ from a section to the list, from the list to the scene's form. Leaving a
 section lets go of what was edited there and not saved, and a section opens at
 its top with nothing typed. Save is in the header only on a page with
 something to change (the sections with fields, the scene's form, the
-sub-pages), and a section stays up after its Save, so a join, a scan or a new
+service keys), and a section stays up after its Save, so a join, a scan or a new
 scale shows where it was asked for. It was one page holding everything until
 2026-11-29, which had grown longer than a small panel can show. Safe mode
 (`docs/scene-layouts.md` "Safe mode") opens straight on Layout, as a layout is
@@ -188,7 +188,7 @@ What the list holds, top to bottom:
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | **Rotation**, **Auto-rotate**, **Scale**, **Light**, **Light color**, **Brightness** |
-| Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, with a gear for that layout's fields (`docs/scene-layouts.md` "On the frame") |
+| Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
 | Sounds | Silent or Normal | **Tap and click sounds** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
 | Date and time | the clock (an ESP32) | **Date and time** |

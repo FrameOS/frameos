@@ -128,7 +128,7 @@ JSX layer's, for any app (`docs/jsx-ui.md` "Fields and the keyboard",
   type when the window changed) for a 2,000-line file; the raster of the
   scrolled box is the rest, as in any scroller.
 - **Opened from the scene settings** (`Code`), it opens on that scene (on
-  the layout settings' page, on that layout): the button switches to the
+  the frame page's Layout, on the layout shown there): the button switches to the
   editor with its public field `open` set to the scene's id (`setCurrentScene {sceneId: "code-editor", state: {open}}`), and
   the app opens it and clears the field (`frameos.setState('open', '')`).
   On a desktop the editor opens in a window of its own and the settings

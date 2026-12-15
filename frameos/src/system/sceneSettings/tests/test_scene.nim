@@ -1291,13 +1291,31 @@ block the_frame_page_links_a_control_plane:
 echo "scene settings: ok"
 
 var aroundFocus: FrameScene
+var layoutsRead: seq[string] # what the page asked of layouts the frame does not wear
+proc layoutUnworn(id: string): FrameScene {.nimcall, gcsafe.} =
+  ## types.layoutToWear, as the interpreter's: a layout with a switch, a field
+  ## called as the page's own select is, and one the panel cannot edit.
+  {.cast(gcsafe).}:
+    layoutsRead.add id
+    if id == "layouts/desk":
+      result = InterpretedFrameScene(id: id.SceneId, state: %*{"clock": true, "layout": "wide", "photo": {"a": 1}},
+        publicStateFields: @[StateField(name: "clock", label: "Clock", fieldType: "boolean"),
+          StateField(name: "photo", label: "Photo", fieldType: "image"),
+          StateField(name: "layout", label: "", fieldType: "string")])
+
 proc layoutAroundFocus(): FrameScene {.nimcall, gcsafe.} =
   {.cast(gcsafe).}:
     aroundFocus
 
 block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   var actions: seq[string]
-  layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} = @[LayoutEntry(id: "layouts/bar", name: "Bar")]
+  layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} =
+    @[LayoutEntry(id: "layouts/bar", name: "Bar"), LayoutEntry(id: "layouts/desk", name: "Desk"),
+      LayoutEntry(id: "layouts/gone", name: "Gone")]
+  layoutToWear = layoutUnworn
+  var applied: seq[JsonNode]
+  frameSettingsApply = proc (changes: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add changes
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
@@ -1306,8 +1324,9 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: actions.add action
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.wornLayout = InterpretedFrameScene(id: "layouts/bar".SceneId, state: %*{"side": "top"},
-    publicStateFields: @[StateField(name: "side", label: "Side", fieldType: "string")])
+  scene.wornLayout = InterpretedFrameScene(id: "layouts/bar".SceneId, state: %*{"side": "top", "seconds": false},
+    publicStateFields: @[StateField(name: "side", label: "Side", fieldType: "string"),
+      StateField(name: "seconds", label: "Show seconds", fieldType: "boolean")])
   # Opened on the frame page by name: that is what it says it is. The
   # dispatcher hands it the layout of the scene it was opened from.
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
@@ -1327,24 +1346,70 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
     $scan & " " & $network
   scene.tap(scan)
   doAssert "scan" in actions, $actions
-  # The gear beside Layout opens the layout's settings, with its fields.
+  # The layout's own settings, under its select, with what they hold.
   discard scene.draw()
   scene.tap(regionWith(0))
   scene.openSection(SLayout)
   image = scene.draw()
   if previews.len > 0: image.writeFile(previews / "settings-frame-layout.png")
-  scene.tap(regionWith(20004))
-  doAssert scene.state["page"].getStr() == "layout"
-  doAssert scene.shownName == "Layout settings"
-  doAssert settings.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
-    image: newImage(480, 480), hasImage: true)) != nil
-  # Its header is the frame page's: the gear lit, and where the frame holds
-  # the code editor a code button that opens the layout's code.
+  let
+    select = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
+    side = regionWith(1001)
+    seconds = regionWith(2002)
+  doAssert select.y + select.h <= side.y and side.y + side.h <= seconds.y, $[select.y, side.y, seconds.y]
+  proc section(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  proc edits(): JsonNode = scene.state{"frameValues"}
+  doAssert "Layout\nNo layout\nBar\nDesk\nGone\nSide\nShow seconds" in section(), section()
+  doAssert layoutsRead.len == 0, "the layout worn is read as it runs"
+  # Save keeps what was changed there on the frame, under the layout's id, and
+  # puts it on the layout at once: the rest stays the install's to say, and
+  # nothing of it is the host's.
+  scene.tap(seconds)
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert scene.wornLayout.state == %*{"side": "top", "seconds": true}, $scene.wornLayout.state
+  doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
+  doAssert chosenLayout() == "" and applied.len == 0 and edits().len == 0
+  doAssert scene.state["section"].getInt() == SLayout, "the section stays up after its Save"
+  # Another layout picked: its settings in their place before anything is
+  # saved, what was changed of the last one's let go. A field may be called as
+  # the select is, and one the panel cannot edit is left out.
+  discard scene.draw()
+  scene.tap(regionWith(2002))
+  doAssert edits().len == 1
+  proc pick(row: int) =
+    ## The select's list open, and its option `row` (from 0) tapped.
+    discard scene.draw()
+    scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+    discard scene.draw()
+    scene.tap(regionWith(OptionBase + row))
+  pick(2)
+  doAssert edits() == %*{"layout": "layouts/desk"}, $edits()
+  doAssert "Gone\nClock\nlayout" in section() and "Side" notin section() and "Photo" notin section(), section()
+  doAssert chosenLayout() == "" and layoutsRead.len > 0
+  image = scene.draw()
+  if previews.len > 0: image.writeFile(previews / "settings-frame-layout-picked.png")
+  # Save: both, at once.
+  scene.tap(regionWith(2001))
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert chosenLayout() == "layouts/desk"
+  doAssert savedLayoutState("layouts/desk") == %*{"clock": false}, $savedLayoutState("layouts/desk")
+  doAssert scene.wornLayout.state == %*{"side": "top", "seconds": true}, "not the one it wore"
+  doAssert applied.len == 0 and scene.state["section"].getInt() == SLayout
+  # One that cannot be read, no layout and each scene's own have none.
+  # (Chosen on the frame now, "As each scene says" is the list's first.)
+  for row in [4, 1, 0]:
+    pick(row)
+    doAssert section().strip().endsWith("Gone"), section()
+  # Where the frame holds the code editor, Layout has a code button that opens
+  # the layout's code, left of the gear, which is lit; no other page of the
+  # frame's has one.
+  pick(2)
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "my-editor", name: "Code editor")]
   image = scene.draw()
-  if previews.len > 0:
-    image.writeFile(previews / "settings-layout.png")
+  if previews.len > 0: image.writeFile(previews / "settings-frame-layout-code.png")
   let layoutGear = regionWith(2)
   doAssert regionWith(3).x + regionWith(3).w <= layoutGear.x and layoutGear.x + layoutGear.w <= regionWith(1).x
   doAssert layoutGear.w > layoutGear.h, "wider than tall: " & $layoutGear
@@ -1352,27 +1417,30 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   scene.tap(regionWith(3))
   doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "my-editor", "state": {"open": "layouts/bar"}}, $sent
   sent.setLen(0)
-  # Back to the frame page's Layout, where it was opened; a layout chosen
-  # there is the frame's, not the host's.
+  # Back goes to the list, and what was picked and not saved with it.
   discard scene.draw()
   scene.tap(regionWith(0))
-  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == SLayout
+  doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
+  doAssert edits().isNil and chosenLayout() == "layouts/desk"
   doAssert scene.shownName == "Frame settings"
-  # The frame page is the frame's, no scene's: no code button on it.
   discard scene.draw()
   for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[ueClick] != 3 + 1, "a code button on the frame page"
+    doAssert r.handlers[ueClick] != 3 + 1, "a code button on the frame page's list"
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+  chooseLayout("")
+  scene.openSection(SLayout)
   # In a window beside the scene with the focus (a desktop) the page wears no
   # layout itself: the one instance went along with the focus. It still holds
-  # the frame's, and its gear is that instance's (types.frameLayoutShown).
+  # the frame's, and its settings are that instance's (types.frameLayoutShown).
   aroundFocus = scene.wornLayout
   scene.wornLayout = nil
   frameLayoutShown = layoutAroundFocus
   doAssert SceneSettingsScene(scene).heldLayout(layoutListing()) == "layouts/bar"
+  layoutsRead.setLen(0)
   discard scene.draw()
-  discard regionWith(20004)
+  discard regionWith(2002)
+  doAssert layoutsRead.len == 0
   frameLayoutShown = nil
   aroundFocus = nil
   # Safe mode (docs/scene-layouts.md): no layout around it, on Layout, as a
@@ -1391,7 +1459,9 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   safe.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
+  frameSettingsApply = nil
   layoutListing = nil
+  layoutToWear = nil
   chooseLayout("")
   echo "layout row ok"
 

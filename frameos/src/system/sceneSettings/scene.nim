@@ -84,7 +84,6 @@ const
   ARender = 1
   ARestart = 2
   AReboot = 3
-  ALayout = 4
   ACheckUpdate = 5
   AInstallUpdate = 6
   AUpdateScenes = 7
@@ -127,6 +126,7 @@ const
   UpdatingWord = "Updating\xe2\x80\xa6"
   OtherValue = "\1" ## a select box's `other` option; no value of its own is this
   HeadingValue = "\2" ## a group's name in a select box's list: picks nothing
+  OfLayout = '\3' ## before the name of a layout's own field, on the Layout section
   # The types the panel cannot edit: what they hold is not text.
   Unedited = ["node", "scene", "image"]
   # The scales offered (frontend/src/utils/renderScale.ts RENDER_SCALE_STEPS).
@@ -186,14 +186,13 @@ proc str(node: JsonNode, key: string): string {.noinline.} =
 
 # ------------------------------------------------------------------ values
 
-proc onSubPage(self: SceneSettingsScene): bool =
-  ## A page of the frame page's that is a form of its own: the layout's
-  ## settings, the service keys.
-  self.state.str("page") in ["layout", "keys"]
+proc onKeysPage(self: SceneSettingsScene): bool =
+  ## The service keys: a page of the frame page's that is a form of its own.
+  self.state.str("page") == "keys"
 
 proc form(self: SceneSettingsScene): JsonNode =
-  ## What the page's fields live in: a sub-page's own, else the scene's.
-  result = if self.onSubPage(): self.state{"pageForm"} else: self.state
+  ## What the page's fields live in: the service keys' own, else the scene's.
+  result = if self.onKeysPage(): self.state{"pageForm"} else: self.state
 
 proc fieldList(self: SceneSettingsScene): JsonNode =
   result = self.form(){"fields"}
@@ -228,12 +227,6 @@ proc frameInfo(): JsonNode =
 
 proc onFrame(self: SceneSettingsScene): bool =
   self.state.str("page") == "frame"
-
-proc onLayoutPage(self: SceneSettingsScene): bool =
-  self.state.str("page") == "layout"
-
-proc onKeysPage(self: SceneSettingsScene): bool =
-  self.state.str("page") == "keys"
 
 proc section(self: SceneSettingsScene): int =
   ## The frame page's section showing (SWifi ...), -1 for its list.
@@ -446,6 +439,15 @@ proc heldLayout*(self: SceneSettingsScene, layouts: seq[LayoutEntry]): string =
     if layouts[i].id == shown:
       result = shown
 
+proc pickedLayout(self: SceneSettingsScene): string =
+  ## The layout the Layout section shows: the one picked in its select and not
+  ## saved yet, else the one it holds. "" for each scene's own, `NoLayout` for
+  ## none.
+  let picked = self.state{"frameValues", "layout"}
+  if not picked.isNil: picked.getStr()
+  elif layoutListing.isNil: NoLayout
+  else: self.heldLayout(layoutListing())
+
 proc layoutName(self: SceneSettingsScene): string =
   ## What the Layout row says: the layout the Layout select holds, by name.
   ## "" on a frame with no layouts on it, which has no such row.
@@ -458,8 +460,8 @@ proc layoutName(self: SceneSettingsScene): string =
         result = layouts[i].name
 
 proc layoutField(self: SceneSettingsScene, info: JsonNode): JsonNode =
-  ## The layout the frame shows its scenes in, its gear beside it for one with
-  ## settings. nil for a frame with no layouts on it. Grouped as the store
+  ## The layout the frame shows its scenes in. nil for a frame with no layouts
+  ## on it. Grouped as the store
   ## shelves them (`layoutGroup`: the category, else Multi app layouts or
   ## Single app layouts by kind), the groups by name and each by name, under a
   ## heading each when there is more than one group.
@@ -480,18 +482,42 @@ proc layoutField(self: SceneSettingsScene, info: JsonNode): JsonNode =
       options.elems.add heading
     options.elems.add option(layouts[i].id, layouts[i].name)
   result.put("options", options)
-  let held = self.heldLayout(layouts)
-  info.put("layout", newJString(held))
-  let worn = self.frameLayout()
-  if not worn.isNil and worn.id.string == held and InterpretedFrameScene(worn).publicStateFields.len > 0:
-    result.put("button", newJInt(ALayout))
+  info.put("layout", newJString(self.heldLayout(layouts)))
+
+proc addLayoutSettings(self: SceneSettingsScene, fields, info: JsonNode) =
+  ## The settings of the layout picked, under its select, with what they hold:
+  ## the one the frame wears as it runs, another as it would be put on
+  ## (types.layoutToWear). Named apart from the frame's own (`OfLayout`), as a
+  ## layout may call a field anything.
+  let id = self.pickedLayout()
+  if id.len == 0 or id == NoLayout:
+    return
+  var layout = self.frameLayout()
+  if layout.isNil or layout.id.string != id:
+    layout = if layoutToWear.isNil: nil else: layoutToWear(id)
+  if layout.isNil:
+    return
+  let own = newJObject()
+  settingsOf(layout, own)
+  let listed = own{"fields"}
+  for i in 0 ..< listed.elems.len:
+    let field = listed.elems[i]
+    if field.str("type") notin Unedited:
+      let value = own{"values", field.str("name")}
+      if field.str("label").len == 0:
+        field.put("label", field{"name"})
+      let name = OfLayout & field.str("name")
+      field.put("name", newJString(name))
+      if not value.isNil:
+        info.put(name, value)
+      fields.elems.add field
 
 proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): JsonNode =
   ## The fields of the frame page's section showing, in the shape of a
   ## scene's, from the host's facts: Wi-Fi's network (those in range, the
   ## saved one first when it is not among them, and a name to type) and its
-  ## password; Display's rotation and scale; the layout; the sounds; the time
-  ## awake; the clock. None on the list and on the sections that only say
+  ## password; Display's rotation and scale; the layout and its settings; the
+  ## sounds; the time awake; the clock. None on the list and on the sections that only say
   ## and do. Every scale the control plane offers, on any panel: the page
   ## itself stops following past a layout of 320 px (uiScale), so it can
   ## always set the scale back. While a plane is being connected, that page's
@@ -539,6 +565,7 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
     let layout = self.layoutField(info)
     if not layout.isNil:
       result.elems.add layout
+      self.addLayoutSettings(result, info)
   var options: JsonNode
   if section == SDisplay:
     var rotate = field("rotate", "Rotation", "integer")
@@ -614,19 +641,17 @@ proc codeEditor(): string =
 
 proc codeOf(self: SceneSettingsScene, editor: string): string =
   ## The scene the header's code button opens in the code editor `editor`:
-  ## on the layout's page the layout's, on the scene's form the scene's it
-  ## was opened from. "" for none: no editor, the frame page and the service
-  ## keys (the frame's, no scene's), a built-in scene, or the editor itself
-  ## (open on it already).
-  if editor.len == 0 or self.onFrame() or self.onKeysPage():
+  ## on the frame page's Layout the layout's shown there, on the scene's form
+  ## the scene's it was opened from. "" for none: no editor, the rest of the
+  ## frame page and the service keys (the frame's, no scene's), a built-in
+  ## scene, or the editor itself (open on it already).
+  if editor.len == 0 or self.onKeysPage():
     return ""
-  if self.onLayoutPage():
-    let worn = self.frameLayout()
-    if not worn.isNil:
-      result = worn.id.string
-  else:
+  if not self.onFrame():
     result = self.opener()
-  if result == editor or isBuiltInScene(result):
+  elif self.section() == SLayout:
+    result = self.pickedLayout()
+  if result == editor or result == NoLayout or isBuiltInScene(result):
     result = ""
 
 proc leave() =
@@ -674,12 +699,46 @@ proc save(self: SceneSettingsScene) =
     return
   goTo(self.opener(), values)
 
+proc saveLayout(self: SceneSettingsScene, id: string, fields, changes: JsonNode) =
+  ## The Layout section's Save: the layout picked, for every scene, and what
+  ## was changed of its settings, kept under its id with what was set there
+  ## before and on the layout at once where the frame wears it. The frame's
+  ## own to keep: no host setting. What nobody changed here stays the
+  ## install's to say.
+  let
+    own = newJObject()
+    before = if fields.elems.len > 1: savedLayoutState(id) else: nil
+    worn = self.frameLayout()
+    live = not worn.isNil and worn.id.string == id
+  var changed = false
+  for i in 0 ..< fields.elems.len:
+    let field = fields.elems[i].str("name")
+    if field[0] == OfLayout:
+      let name = field.substr(1)
+      var value = changes{field}
+      if value.isNil:
+        value = before{name}
+      else:
+        changed = true
+        if live:
+          worn.state.put(name, value)
+      if not value.isNil:
+        own.put(name, value)
+  if changed:
+    saveLayoutState(id, own)
+    if live:
+      rhythmMarkDue(worn)
+  if not changes{"layout"}.isNil:
+    chooseLayout(id)
+
 proc saveFrame(self: SceneSettingsScene, fields: JsonNode) =
   ## The frame page's Save: what was edited there to the host, which applies
   ## what differs from what it has (Wi-Fi joins in the background, the scale
   ## is drawn at once, a rotation restarts the frame) and takes a password
   ## alone for the saved network. The page stays up so what it did shows.
-  let changes = collect(fields, self.objectAt("frameValues"))
+  let
+    changes = collect(fields, self.objectAt("frameValues"))
+    layout = self.pickedLayout()
   self.state.put("frameValues", newJObject())
   self.state.put("address", newJBool(false))
   # A new rotation restarts the frame (the canvas is sized when it starts:
@@ -690,30 +749,12 @@ proc saveFrame(self: SceneSettingsScene, fields: JsonNode) =
   let before = frameInfo()
   if not rotate.isNil and not before.isNil and rotate.getInt(-1) != before{"rotate"}.getInt(-1):
     self.state.put("restarting", newJBool(true))
-  let layout = changes{"layout"}
-  if not layout.isNil:
-    # The frame's own to keep: no host setting.
-    chooseLayout(layout.getStr())
-    changes.delete("layout")
-  if changes.len > 0 and not frameSettingsApply.isNil:
+  if changes.len > 0:
     forgetUiTarget(self.uiId, SettingsNode)
-    frameSettingsApply(changes)
-
-proc openSubPage(self: SceneSettingsScene, page, name: string, form: JsonNode) =
-  self.state.put("pageForm", form)
-  forgetUiTarget(self.uiId, SettingsNode)
-  frameAction("close")
-  self.state.put("page", newJString(page))
-  self.showName(name)
-
-proc openLayoutPage(self: SceneSettingsScene) =
-  ## The settings of the layout showing, on a page of their own.
-  let worn = self.frameLayout()
-  if worn.isNil:
-    return
-  let form = newJObject()
-  settingsOf(worn, form)
-  self.openSubPage("layout", "Layout settings", form)
+    if fields.elems[0].str("name") == "layout":
+      self.saveLayout(layout, fields, changes)
+    elif not frameSettingsApply.isNil:
+      frameSettingsApply(changes)
 
 proc openKeysPage(self: SceneSettingsScene) =
   ## The service keys (docs/scene-settings.md "Service keys"): one field
@@ -745,7 +786,11 @@ proc openKeysPage(self: SceneSettingsScene) =
     fields.elems.add f
   form.put("fields", fields)
   form.put("values", values)
-  self.openSubPage("keys", "Service keys", form)
+  self.state.put("pageForm", form)
+  forgetUiTarget(self.uiId, SettingsNode)
+  frameAction("close")
+  self.state.put("page", newJString("keys"))
+  self.showName("Service keys")
 
 proc saveKeysPage(self: SceneSettingsScene) =
   ## The keys edited here, kept by the host (frame_service_keys.nim): an
@@ -761,17 +806,6 @@ proc saveKeysPage(self: SceneSettingsScene) =
   if names.len > 0 and keepServiceKeys():
     self.logger.log(%*{"event": "settings:frame:keys", "keys": names})
   self.showPage(true)
-
-proc saveLayoutPage(self: SceneSettingsScene) =
-  ## Kept on the frame under the layout's id, and on the bar at once.
-  let worn = self.frameLayout()
-  let values = collect(self.fieldList(), self.valueMap())
-  if not worn.isNil and values.len > 0:
-    saveLayoutState(worn.id.string, values)
-    for key, value in values.pairs:
-      worn.state.put(key, value)
-    rhythmMarkDue(worn)
-  self.showPage(true, SLayout)
 
 proc setBrightness(pct: int, live: bool) =
   ## The glass's brightness to the host, 5 to 100 %: `live` while a finger
@@ -810,8 +844,6 @@ proc press(self: SceneSettingsScene, action: int) =
     self.openKeysPage()
   elif action >= ASection and action < ASection + Sections.len:
     self.openSection(action - ASection)
-  elif action == ALayout:
-    self.openLayoutPage()
   elif action == ADimmer or action == ABrighter:
     # 10 % steps from 5 to 100, saved at each.
     let pct = frameInfo(){"brightness"}.getInt(100)
@@ -851,15 +883,14 @@ proc press(self: SceneSettingsScene, action: int) =
 
 proc stepBack(self: SceneSettingsScene, info: JsonNode): bool =
   ## Back, one step (its button, a key with the role `back`, the frame's
-  ## back): from a sub-page to where it was opened (the layout's settings to
-  ## Layout, the service keys to the frame page's list), from asking to unlink
+  ## back): from the service keys to the frame page's list, from asking to unlink
   ## or from connecting a plane (the link ends) to their section, from a
   ## section to the list, from the list to the scene's form, and from the form,
   ## or the list opened on its own, to the scene, nothing saved (true). The
   ## form reached from a list opened on its own (its "Current scene" row, a
   ## swipe down) goes back to that list.
   let frame = self.onFrame() and not info.isNil
-  if self.onSubPage(): self.showPage(true, if self.onLayoutPage(): SLayout else: -1)
+  if self.onKeysPage(): self.showPage(true)
   elif frame and self.state{"unlinking"}.getBool(): self.state.put("unlinking", newJBool(false))
   elif frame and not info{"link"}.isNil:
     self.state.put("frameValues", newJObject())
@@ -891,11 +922,10 @@ proc acting(self: SceneSettingsScene) =
     discard self.stepBack(info)
   elif handler == HSave:
     if self.onKeysPage(): self.saveKeysPage()
-    elif self.onLayoutPage(): self.saveLayoutPage()
     elif frame: self.saveFrame(fields)
     else: self.save()
   elif handler == HCode:
-    # The scene's code (the layout's, on its page) in the code editor, which
+    # The scene's code (on Layout the layout's) in the code editor, which
     # opens on it (its public field `open`, set as a Save sets the scene's).
     # On a desktop the editor opens in a window of its own and these settings
     # stay open in theirs.
@@ -910,8 +940,8 @@ proc acting(self: SceneSettingsScene) =
       # The frame page has a window of its own: it comes forward.
       sendEvent(evSceneSettings, %*{"page": "frame"}, eoScene)
     else:
-      # Lit on the frame's page and its sub-pages: back to the scene's form.
-      self.showPage(not frame and not self.onSubPage())
+      # Lit on the frame's page and the service keys: back to the scene's form.
+      self.showPage(not frame and not self.onKeysPage())
   elif handler == HBright:
     # Set as the finger moves, so the glass shows it; saved when it lifts.
     setBrightness(int(actedAlong * 20 + 0.5) * 5, not actedUp)
@@ -929,6 +959,10 @@ proc acting(self: SceneSettingsScene) =
       let
         field = fields.elems[index]
         other = actedText == OtherValue
+      if frame and field.str("name") == "layout" and actedText != self.pickedLayout():
+        # Another layout, whose settings show from now on: what was changed of
+        # the last one's goes with them.
+        values.fields.clear()
       values.put(field.str("name"), newJString(if other: "" else: actedText))
       if not frame:
         self.formObject("edited").put(field.str("name"), newJBool(true))
@@ -1007,8 +1041,7 @@ proc iconButton(look: Look, lit: bool, path: string, handler: int, wide = false)
     if lit: "selected" else: "button").on("on-click", handler)
 
 proc gear(look: Look, lit, named: bool): SvgNode =
-  ## The gear that opens the frame page, lit while it or the layout's page
-  ## shows, with its name beside it where the header has the room.
+  ## The gear that opens the frame page, lit while it shows, with its name beside it where the header has the room.
   if not named:
     return look.iconButton(lit, gearPath(), HGear, wide = true)
   var c = "shrink-0 flex items-center rounded-full font-bold"
@@ -1108,9 +1141,9 @@ proc row(look: Look, field: JsonNode, value: JsonNode, index: int, typing = fals
     if action < 0:
       result.children.add box
     else:
-      # A button on the select box's line: scan for networks, a layout's gear.
+      # A button on the select box's line: scan for networks.
       let boxLine = el("div", "flex items-center gap-2", el("div", "flex-1 min-w-0", box))
-      boxLine.children.add look.iconButton(false, if action == AScan: RefreshPath else: gearPath(), HAction + action)
+      boxLine.children.add look.iconButton(false, RefreshPath, HAction + action)
       result.children.add boxLine
     if not typing:
       return
@@ -1796,7 +1829,7 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
       elif frame and section >= 0 and section < Sections.len: Sections[section]
       elif frame: "Frame settings"
       else: title
-    # Save on a page with something to save: the scene's form, a sub-page, and
+    # Save on a page with something to save: the scene's form, the keys, and
     # on the frame page a section with fields. Lit while there is something to
     # save: after a Save it goes quiet, which is how the page says it took it.
     edits = if frame: self.state{"frameValues"} else: self.form(){"edited"}
@@ -1824,21 +1857,21 @@ proc tree*(self: SceneSettingsScene, width, height: int, paper: bool, title: str
   c.add(if paper: " border-b-2 border-black" else: " border-b border-zinc-800")
   let
     header = el("div", move c)
-    subPage = self.onSubPage()
-  header.children.add look.button(if frame or subPage or listBehind: "Back" else: "Cancel", HCancel, false)
+    keys = self.onKeysPage()
+  header.children.add look.button(if frame or keys or listBehind: "Back" else: "Cancel", HCancel, false)
   header.children.add el("span", "grow truncate text-center font-bold", SvgNode(text: pageTitle))
-  # The scene's code (on the layout's page the layout's), where the frame
-  # holds the code editor (not the editor's own: it is open on it already),
-  # and none on the frame's own pages.
+  # The scene's code (on the frame page's Layout the layout's), where the
+  # frame holds the code editor (not the editor's own: it is open on it
+  # already), and none on the frame's other pages.
   let code = self.codeOf(codeEditor()).len > 0
   if code:
     header.children.add look.iconButton(false, CodePath, HCode, wide = true)
   if not info.isNil and not self.panelWindow():
-    # Lit on the frame's page and its sub-pages, which are the frame's. Named
+    # Lit on the frame's page and the service keys, which are the frame's. Named
     # where there are about 31 of the text's size: the two buttons, the
     # title and the name (36 with the code button beside them).
-    header.children.add look.gear(frame or subPage,
-      named = not frame and not subPage and width >= look.size * (if code: 36 else: 31))
+    header.children.add look.gear(frame or keys,
+      named = not frame and not keys and width >= look.size * (if code: 36 else: 31))
   if not frame or fields.elems.len > 0:
     header.children.add look.button("Save", HSave, saveLit)
   result.children.add header.role("bar")
@@ -1850,8 +1883,6 @@ proc title(self: SceneSettingsScene): string =
   ## The scene's name, from the host's scene list (its id without one).
   if self.onKeysPage():
     return "Service keys"
-  if self.onLayoutPage():
-    return "Layout settings"
   self.sceneName()
 
 proc drawForm*(self: SceneSettingsScene, image: Image) =
