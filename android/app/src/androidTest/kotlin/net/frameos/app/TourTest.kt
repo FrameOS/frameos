@@ -121,8 +121,9 @@ class TourTest {
         shot("b10 sign in")
         compose.onNodeWithText("Sign in").performScrollTo().press()
 
-        // The frames, as cards and as a list.
-        shows(frame, seconds = 30)
+        // The frames, as cards and as a list (the one to open may be below
+        // the fold: a list makes only the rows in view).
+        showsAny("Active", "Inactive", seconds = 30)
         Thread.sleep(3_000) // the pictures
         shot("b11 frames")
         compose.onNodeWithContentDescription("Show as a list").press()
@@ -131,7 +132,7 @@ class TourTest {
         compose.onNodeWithContentDescription("Show as cards").press()
 
         // One frame.
-        compose.onAllNodesWithText(frame).onFirst().press()
+        row(frame).press()
         shows("Add scene")
         Thread.sleep(2_000)
         shot("b12 frame")
