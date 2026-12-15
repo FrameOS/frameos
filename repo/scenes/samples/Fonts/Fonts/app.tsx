@@ -661,7 +661,8 @@ export function get(app, context) {
           </span>
         ) : null}
         <div look="button" className={`${button} ${own.button}`} onClick={() => {
-          setJobs(jobs.filter((job) => !job.error)) // what failed last time may go well now
+          const asked = readJobs(app)
+          if (asked.some((job) => job.error)) setJobs(asked.filter((job) => !job.error)) // may go well now
           frameos.setState('view', 'get')
         }}>
           {getting ? downloading : 'Get fonts'}

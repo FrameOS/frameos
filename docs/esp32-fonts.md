@@ -287,6 +287,9 @@ permission).
   quarters on black and white e-paper, and not at all on color e-paper: the
   picture stays the same between two of them, so the panel refreshes once when
   Get is pressed and once when the font is there.
+  An ESP32 that deep-sleeps stays awake five minutes after a press
+  (`awake_after_input_seconds`), some 30 families' worth; what is queued past
+  that comes a range or two a wake.
 - **Drawn at once.** A face named by its file (`font-[Lora-Regular.ttf]`, the
   Text app's font) that the fonts folder has and its listing does not lists the
   folder again (`svgFontFileFor`), so the font a download just wrote draws in
