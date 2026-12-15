@@ -37,6 +37,7 @@
 /* The controller's registers (16-bit addresses, big-endian on the wire). */
 #define FOS_TOUCH_REG_PRODUCT_ID 0x8140 /* 4 bytes, "911" NUL */
 #define FOS_TOUCH_REG_X_MAX 0x8048      /* x_output_max L/H, then y_output_max L/H */
+#define FOS_TOUCH_REG_SWITCH1 0x804D    /* bits 0-1: what INT does with a report (fos_touch_irq_held) */
 #define FOS_TOUCH_REG_STATUS 0x814E     /* bit 7: a report is ready; bits 0-3: fingers */
 #define FOS_TOUCH_STATUS_READY 0x80
 #define FOS_TOUCH_STATUS_KEY 0x10 /* a key beside the glass is down (the X4 Pro's Home pad) */
@@ -54,6 +55,11 @@ typedef struct {
  * down, -1 when the controller has no new report (the ready bit is clear) or
  * the buffer is too short for the fingers it claims. Pure. */
 int fos_touch_decode(const uint8_t *report, size_t len, fos_touch_point_t *points, size_t max);
+
+/* The level a GT911 holds its INT line at from a report until it is cleared,
+ * by its configuration's Module_Switch1: 0 low, 1 high, -1 for one that only
+ * pulses, rising or falling, at each report. Pure. */
+int fos_touch_irq_held(uint8_t switch1);
 
 /* The FocalTech FT5x06/FT6x36 report, read from FOS_TOUCH_FT_REG_TOUCHES:
  * the finger count, then six bytes per finger — event flag and x high

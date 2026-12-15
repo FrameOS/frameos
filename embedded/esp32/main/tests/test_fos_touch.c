@@ -312,8 +312,18 @@ static void test_decode_cst92(void)
     CHECK(fos_touch_decode_cst92(NULL, 0, points, 1) == -1, "NULL report");
 }
 
+static void test_irq_held(void)
+{
+    /* The X4 Pro's as read off the board, then the other three triggers. */
+    CHECK(fos_touch_irq_held(0x06) == 0, "switch1 0x06 gives %d, want 0", fos_touch_irq_held(0x06));
+    CHECK(fos_touch_irq_held(0x3F) == 1, "switch1 0x3F gives %d, want 1", fos_touch_irq_held(0x3F));
+    CHECK(fos_touch_irq_held(0x3C) == -1, "switch1 0x3C gives %d, want -1", fos_touch_irq_held(0x3C));
+    CHECK(fos_touch_irq_held(0x35) == -1, "switch1 0x35 gives %d, want -1", fos_touch_irq_held(0x35));
+}
+
 int main(void)
 {
+    test_irq_held();
     test_edge_swipe();
     test_decode_cst92();
     test_passed();
