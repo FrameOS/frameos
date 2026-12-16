@@ -101,6 +101,10 @@
   requests that break it. Pushes to main run everything. The jobs run on the
   monster pool's 16-core slots from a warm nightly image
   (`tools/gha-runners/README.md`); a full pull request is about five minutes.
+- **A red iOS run may have tested nothing**: GitHub cancels a Mac job no
+  runner took in 15 minutes. `ios-rerun.yml` runs such jobs again by itself
+  (three times, `.github/ci/rerun_unstarted_jobs.py`), never one that failed:
+  look at the jobs before the code, and wait for the last attempt.
 - **What to run first under `cloud/`, `cloud-frontend/` OR `frontend/src`** —
   including a test file under `cloud/apps/auth-web/src/test/shared-spa/` — is
   `pnpm verify` from `cloud/` when it is quicker than a CI round trip, reading
