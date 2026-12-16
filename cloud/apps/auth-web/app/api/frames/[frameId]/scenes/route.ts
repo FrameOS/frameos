@@ -29,6 +29,7 @@ import { rateLimitResponse } from "../../../../../src/lib/rate-limit";
 import { readEventMapsField, sceneEventMapsOf } from "../../../../../src/lib/scene-event-map";
 import { readLayoutsField, sceneLayoutsOf } from "../../../../../src/lib/scene-layouts";
 import { readSession } from "../../../../../src/lib/session";
+import { newestSceneVersionFor } from "../../../../../src/lib/store-offered";
 import { frameosVersionSatisfies } from "../../../../../src/lib/store-versions";
 
 export const runtime = "nodejs";
@@ -88,10 +89,19 @@ export async function GET(
     .from(frameDeviceScenes)
     .where(eq(frameDeviceScenes.frameId, frame.id))
     .limit(1);
+  // The newest version of each scene that this frame runs: the latest, or an
+  // older one when that needs a newer FrameOS (store-offered.ts).
+  const runnable = await Promise.all(
+    rows.map(async (row) =>
+      frameosVersionSatisfies(row.latestFrameosVersion, frame.frameosVersion)
+        ? row.latestVersion
+        : await newestSceneVersionFor(db, row.sceneId, frame.frameosVersion),
+    ),
+  );
   return NextResponse.json({
     assigned_checksum: frame.assignedChecksum,
     device_scenes: deviceScenesSummary(deviceScenes),
-    scenes: rows.map((row) => {
+    scenes: rows.map((row, index) => {
       // The version the frame was last SENT (the pin, or what "latest"
       // resolved to at that push) next to the store's newest one: the frame's
       // copy is behind exactly when the second is ahead of the first. Null on
@@ -107,16 +117,16 @@ export async function GET(
         (row.visibility === "public" ||
           row.sceneAccountId === session.accountId);
       const newer = assignedVersion !== null && row.latestVersion > assignedVersion;
-      // A newer version that needs a newer FrameOS than the frame reports is
-      // not offered: POST /scenes/update would refuse it
-      // (frame_update_required). The field says what the frame needs.
-      const runsOnFrame = frameosVersionSatisfies(
-        row.latestFrameosVersion,
-        frame.frameosVersion,
-      );
+      // What POST /scenes/update would bring: the newest version the frame
+      // runs. A newer one still, that needs a newer FrameOS than the frame
+      // reports, is not offered; the field says what the frame needs.
+      const runs = runnable[index] ?? null;
+      const updateAvailable =
+        installable && assignedVersion !== null && runs !== null && runs > assignedVersion;
       return {
         assigned_version: assignedVersion,
-        latest_version: row.latestVersion,
+        // The store's newest, or the one an update would bring.
+        latest_version: updateAvailable ? runs : row.latestVersion,
         name: row.sceneName,
         position: row.position,
         scene_id: row.sceneId,
@@ -139,8 +149,8 @@ export async function GET(
         ...(sceneLayoutsOf(row.layouts) ? { layouts: sceneLayoutsOf(row.layouts) } : {}),
         slug: row.sceneSlug,
         // POST /scenes/update takes the frame there.
-        update_available: installable && newer && runsOnFrame,
-        ...(installable && newer && !runsOnFrame
+        update_available: updateAvailable,
+        ...(installable && newer && runs !== row.latestVersion
           ? { update_requires_frameos_version: row.latestFrameosVersion }
           : {}),
         visibility: row.visibility,
@@ -151,13 +161,14 @@ export async function GET(
 }
 
 // Replace the frame's scene assignments and enqueue a set_scenes push.
-// Body: {"scenes": [{"scene_id": "...", "scene_version"?: N, "latest"?: true,
+// Body: {"scenes": [{"scene_id": "...", "scene_version"?: N, "latest"?: true, "saved_version"?: N,
 // "settings_groups"?: ["unsplash", …]}, …]} in render order.
 // An unpinned scene (no scene_version) the frame already has is pushed again
 // at the version the frame HOLDS: replacing the list never updates a scene as
-// a side effect. `latest: true` moves that one scene to the newest version
-// (the workspace passes it for the scene it just edited); a scene new to the
-// frame starts at the newest version either way.
+// a side effect. `latest: true` moves that one scene to the newest version the
+// frame runs (the workspace passes it for the scene it just edited, with the
+// version it saved as `saved_version`: that one goes out or the push is
+// refused); a scene new to the frame starts at the newest version either way.
 // `settings_groups` is the owner's grant of the account's service keys to
 // that scene on this frame (docs/cloud-frames.md, "Service settings"):
 // stored ∩ what the version declares; omitted keeps an assigned scene's
@@ -249,6 +260,14 @@ export async function POST(
     if (latest !== undefined && typeof latest !== "boolean") {
       return jsonError("invalid_scenes", 400);
     }
+    // The version this push follows a save of: sent, or refused.
+    const savedVersion = (entry as Record<string, unknown>).saved_version;
+    if (
+      savedVersion !== undefined &&
+      (typeof savedVersion !== "number" || !Number.isInteger(savedVersion) || savedVersion < 1)
+    ) {
+      return jsonError("invalid_scenes", 400);
+    }
     const settingsGroups = readSettingsGroupsField(
       (entry as Record<string, unknown>).settings_groups,
     );
@@ -270,6 +289,7 @@ export async function POST(
       sceneId,
       sceneVersion: typeof sceneVersion === "number" ? sceneVersion : null,
       ...(latest === true ? { latest } : {}),
+      ...(typeof savedVersion === "number" ? { savedVersion } : {}),
       ...(settingsGroups ? { settingsGroups } : {}),
       ...(eventMaps !== undefined ? { eventMaps } : {}),
       ...(layouts !== undefined ? { layouts } : {}),

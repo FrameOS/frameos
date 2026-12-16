@@ -40,6 +40,7 @@ import json
 import re
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from arq import ArqRedis as Redis
@@ -53,6 +54,7 @@ from app.models.log import new_log
 from app.redis import get_redis
 from app.utils.network import guarded_transport
 from app.utils.rate_limit import hit_rate_limit
+from app.utils.retired_apps import frame_runtime_version
 from app.utils.scene_app import scene_app_key
 from . import api_public
 
@@ -101,17 +103,26 @@ def store_provider_url(db: Session) -> str | None:
     return url.rstrip("/") if url else None
 
 
-async def fetch_store_scenes(provider_url: str, store_scene_id: str) -> list[dict[str, Any]]:
+async def fetch_store_scenes(
+    provider_url: str, store_scene_id: str, runtime: str | None = None
+) -> list[dict[str, Any]]:
     """A public store scene's newest scenes.json, each scene stamped by the
-    store with its `origin`. Raises HTTPException with the reason."""
+    store with its `origin`: the newest that `runtime`, the frame's FrameOS,
+    runs, which is the one the store lists for it. Raises HTTPException with
+    the reason."""
     # `app=1`: a scene that is one app as it is written (docs/scene-apps.md);
     # what the frame is sent is decided by its runtime (scenes_for_runtime).
     url = f"{provider_url}/api/store/scenes/{store_scene_id}/scenes.json?app=1"
+    if runtime:
+        url += f"&frameos={quote(runtime, safe='')}"
     try:
         async with httpx.AsyncClient(timeout=30, transport=guarded_transport()) as client:
             async with client.stream("GET", url) as response:
                 if response.status_code == HTTPStatus.NOT_FOUND:
                     raise HTTPException(status_code=HTTPStatus.NOT_FOUND, detail="invalid_scene")
+                if response.status_code == HTTPStatus.CONFLICT:
+                    # No version of it runs on this FrameOS.
+                    raise HTTPException(status_code=HTTPStatus.CONFLICT, detail="frame_update_required")
                 if response.status_code != HTTPStatus.OK:
                     raise HTTPException(status_code=HTTPStatus.BAD_GATEWAY, detail="store_unavailable")
                 body = bytearray()
@@ -143,11 +154,16 @@ async def fetch_store_scenes(provider_url: str, store_scene_id: str) -> list[dic
     return scenes
 
 
-async def fetch_store_listing(provider_url: str, store_scene_id: str) -> dict[str, Any] | None:
+async def fetch_store_listing(
+    provider_url: str, store_scene_id: str, runtime: str | None = None
+) -> dict[str, Any] | None:
     """The store's listing for frames of one scene ({name, version, ...}, what
-    the Scene store's tiles compare with): None for a scene the store offers
-    no frame (private, pulled, unfiled, running shell commands)."""
+    the Scene store's tiles compare with), at the newest version `runtime`
+    runs: None for a scene the store offers no such frame (private, pulled,
+    unfiled, running shell commands, or with no version for it)."""
     url = f"{provider_url}/api/store/device/scenes/{store_scene_id}"
+    if runtime:
+        url += f"?version={quote(runtime, safe='')}"
     try:
         async with httpx.AsyncClient(timeout=15, transport=guarded_transport()) as client:
             async with client.stream("GET", url) as response:
@@ -220,9 +236,9 @@ def update_widens(installed: list[Any], new_scenes: list[Any]) -> list[str]:
     return grants_widened_by(_grants_of(installed), _grants_of(new_scenes))
 
 
-async def scene_updates(provider_url: str, saved: list[Any]) -> list[dict[str, Any]]:
+async def scene_updates(provider_url: str, saved: list[Any], runtime: str | None = None) -> list[dict[str, Any]]:
     """Each public store scene the frame holds that the store has a newer
-    version of, in the frame's order: {store, name, from, to, scenes (the new
+    version of which `runtime` runs, in the frame's order: {store, name, from, to, scenes (the new
     version's), widens (update_widens)}. A scene the store no longer offers a
     frame is left out."""
     by_store: dict[str, list[dict[str, Any]]] = {}
@@ -230,14 +246,14 @@ async def scene_updates(provider_url: str, saved: list[Any]) -> list[dict[str, A
         store = _store_scene_of(scene)
         if STORE_SCENE_ID.match(store):
             by_store.setdefault(store, []).append(scene)
-    listings = await asyncio.gather(*(fetch_store_listing(provider_url, store) for store in by_store))
+    listings = await asyncio.gather(*(fetch_store_listing(provider_url, store, runtime) for store in by_store))
     found: list[dict[str, Any]] = []
     for (store, copies), listing in zip(by_store.items(), listings):
         held = min((version for version in map(_version_of, copies) if version is not None), default=None)
         if listing is None or held is None or listing["version"] <= held:
             continue
         try:
-            scenes = await fetch_store_scenes(provider_url, store)
+            scenes = await fetch_store_scenes(provider_url, store, runtime)
         except HTTPException as error:
             if error.detail == "store_unavailable":
                 raise
@@ -426,6 +442,8 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
     given = body.get("scene_id")
     raw_id = given if isinstance(given, str) else ""
     saved = [scene for scene in (frame.scenes or []) if isinstance(scene, dict)]
+    # The store gives each FrameOS the newest version of a scene it runs.
+    runtime = frame_runtime_version(frame)
 
     from app.utils.embedded_commands import is_queued_embedded_frame, queue_embedded_scene_preview
     from app.utils.frame_commands import discard_scene_preview
@@ -447,7 +465,7 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
             provider = store_provider_url(db)
             if not provider:
                 return _refused("store_unavailable", HTTPStatus.SERVICE_UNAVAILABLE)
-            found = await scene_updates(provider, saved)
+            found = await scene_updates(provider, saved, runtime)
             if action == "updates":
                 return {
                     "ok": True,
@@ -507,7 +525,7 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
                     return {"ok": True, "status": "up_to_date", "already_assigned": True}
                 await _show(db, redis, frame, str(installed[0]["id"]))
                 return {"ok": True, "status": "queued", "already_assigned": True}
-            scenes = await fetch_store_scenes(provider, store_scene_id)
+            scenes = await fetch_store_scenes(provider, store_scene_id, runtime)
             # A saved scene of the same id (an older copy from elsewhere) is
             # replaced as an update replaces it: its values, map and layout
             # stay, and, as for an update, the scenes that take its place may
@@ -544,7 +562,7 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
         if action == "update":
             if not installed:
                 return _refused("scene_not_assigned", HTTPStatus.NOT_FOUND)
-            scenes = await fetch_store_scenes(provider, store_scene_id)
+            scenes = await fetch_store_scenes(provider, store_scene_id, runtime)
             version = str((scenes[0].get("origin") or {}).get("version") or "")
             if all(str((scene.get("origin") or {}).get("version") or "") == version for scene in installed):
                 return {"ok": True, "status": "up_to_date", "version": version}
@@ -565,7 +583,7 @@ async def _panel_scenes(request: Request, id: int | None, authorization: str | N
             return _refused("preview_on_device", HTTPStatus.BAD_REQUEST)
         if installed:
             return _refused("already_assigned", HTTPStatus.CONFLICT)
-        scenes = await fetch_store_scenes(provider, store_scene_id)
+        scenes = await fetch_store_scenes(provider, store_scene_id, runtime)
         held = {scene.get("id") for scene in saved}
         previewed = [scene for scene in scenes if scene["id"] not in held]
         if not previewed:

@@ -1,8 +1,8 @@
 import { and, desc, eq, gt, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { accounts, createDb, storeScenes } from "@frameos-cloud/db";
 import { storePageSize, type StoreBrowseFilters } from "./store-filters";
-import { frameosVersionSatisfiesSql } from "./store-versions-sql";
-import { sceneHasImageSql } from "./store-listing";
+import { sceneHasImageAt } from "./store-listing";
+import { offeredColumns, offeredCondition, olderVersionFor, type OlderVersion } from "./store-offered";
 
 // One definition of "browse the public store": the SQL that applies the
 // filters from store-filters.ts, and the row shape the cards need. The store
@@ -13,8 +13,12 @@ import { sceneHasImageSql } from "./store-listing";
 type Database = ReturnType<typeof createDb>;
 
 // Every query that uses these joins `accounts` (for the publisher's name):
-// the ban condition reads it.
-export function storeBrowseConditions(filters: StoreBrowseFilters): SQL[] {
+// the ban condition reads it, and `older` laterally (store-offered.ts): asked
+// for a FrameOS, the store lists each scene at the newest version it runs.
+export function storeBrowseConditions(
+  filters: StoreBrowseFilters,
+  older: OlderVersion,
+): SQL[] {
   const conditions: SQL[] = [
     eq(storeScenes.visibility, "public"),
     eq(storeScenes.status, "active"),
@@ -41,9 +45,7 @@ export function storeBrowseConditions(filters: StoreBrowseFilters): SQL[] {
     conditions.push(eq(storeScenes.category, filters.category));
   }
   if (filters.version) {
-    conditions.push(
-      frameosVersionSatisfiesSql(storeScenes.frameosVersion, filters.version),
-    );
+    conditions.push(offeredCondition(older, filters.version));
   }
   return conditions;
 }
@@ -64,6 +66,9 @@ export type StoreBrowseRow = {
   slug: string;
   tags: string[];
   updatedAt: Date;
+  // The version listed: the latest, or the newest one the FrameOS asked
+  // about runs (store-offered.ts).
+  version: number;
 };
 
 // The card payload as it crosses into the browser (Dates become ISO strings).
@@ -83,11 +88,13 @@ export async function countStoreScenes(
   db: Database,
   filters: StoreBrowseFilters,
 ) {
+  const older = olderVersionFor(db, filters.version);
   const [counted] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
-    .where(and(...storeBrowseConditions(filters)));
+    .leftJoinLateral(older, sql`true`)
+    .where(and(...storeBrowseConditions(filters, older)));
   return counted?.count ?? 0;
 }
 
@@ -96,26 +103,30 @@ export async function listStoreScenes(
   filters: StoreBrowseFilters,
   page: number,
 ): Promise<StoreBrowseRow[]> {
+  const older = olderVersionFor(db, filters.version);
+  const offered = offeredColumns(older);
   return db
     .select({
       category: storeScenes.category,
-      description: storeScenes.description,
+      description: offered.description,
       downloadCount: storeScenes.downloadCount,
       featuredAt: storeScenes.featuredAt,
-      frameosVersion: storeScenes.frameosVersion,
-      hasPreview: sceneHasImageSql,
-      icon: storeScenes.icon,
+      frameosVersion: offered.frameosVersion,
+      hasPreview: sceneHasImageAt(offered.version),
+      icon: offered.icon,
       id: storeScenes.id,
       name: storeScenes.name,
       publisher: accounts.displayName,
-      riskFlags: storeScenes.riskFlags,
+      riskFlags: offered.riskFlags,
       slug: storeScenes.slug,
       tags: storeScenes.tags,
       updatedAt: storeScenes.updatedAt,
+      version: offered.version,
     })
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
-    .where(and(...storeBrowseConditions(filters)))
+    .leftJoinLateral(older, sql`true`)
+    .where(and(...storeBrowseConditions(filters, older)))
     .orderBy(
       sql`${storeScenes.featuredAt} desc nulls last`,
       desc(storeScenes.downloadCount),

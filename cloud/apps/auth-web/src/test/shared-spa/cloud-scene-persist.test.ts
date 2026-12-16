@@ -253,7 +253,7 @@ describe("cloud scene persistence", () => {
 
     expect(store.updated).toEqual(["mine-1"]);
     expect((store.pushes.at(-1) as { scenes: unknown[] }).scenes).toEqual([
-      { latest: true, scene_id: "mine-1" },
+      { latest: true, saved_version: 2, scene_id: "mine-1" },
       { scene_id: "public-1" },
     ]);
   });
@@ -374,7 +374,7 @@ describe("cloud scene persistence", () => {
     expect(store.scenes.get("mine-1")?.scenes[0]).not.toHaveProperty("eventMap");
     expect((store.pushes.at(-1) as { scenes: unknown[] }).scenes).toEqual([
       { scene_id: "public-1", event_maps: null },
-      { latest: true, scene_id: "mine-1", event_maps: { "rt-2": [rule] } },
+      { latest: true, saved_version: 2, scene_id: "mine-1", event_maps: { "rt-2": [rule] } },
     ]);
   });
 

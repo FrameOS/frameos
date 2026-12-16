@@ -114,7 +114,8 @@ next one.
 
 The store this frame knows (its cloud provider, else `https://cloud.frameos.net`)
 lists for frames at `GET /api/store/device/scenes`: the store front's filters
-(`q`, `category`, `version`: only what runs on this FrameOS), `page`, `limit`
+(`q`, `category`, `version`: the frame's FrameOS, and each scene is listed at
+the newest version that runs on it, below), `page`, `limit`
 (1 to 24: the app asks 24 while it scrolls, a screenful of its grid on
 e-paper), `prefer` (a shelf, or the need `fast`, that goes
 first), `exclude` (shelves left out, comma separated), `without` (what the
@@ -237,9 +238,9 @@ over goes into a URL path on the ESP32, so it must be a UUID or nothing.
 
 | Action | `scene_id` | What the plane does |
 |---|---|---|
-| `install` | store scene uuid | adds it to the list (newest version) and pushes; shows it unless `show: false` (the store installs with `show: false` and stays on the panel). One already there is shown, or nothing at all with `show: false` (`up_to_date`). One that takes the place of a scene the frame holds under the same id is `needs_owner` when it asks for more than that scene, and one new to the frame when it asks for a red permission (below). A layout shown is put around every scene the frame holds and the frame stays where it is (below) |
+| `install` | store scene uuid | adds it to the list (the newest version the frame runs) and pushes; shows it unless `show: false` (the store installs with `show: false` and stays on the panel). One already there is shown, or nothing at all with `show: false` (`up_to_date`). One that takes the place of a scene the frame holds under the same id is `needs_owner` when it asks for more than that scene, and one new to the frame when it asks for a red permission (below). A layout shown is put around every scene the frame holds and the frame stays where it is (below) |
 | `preview` | store scene uuid | pushes it beside the list as a preview (source `panel`, `docs/scene-previews.md`), shown now unless `show: false` (a layout tried): Install or Discard ends it. `needs_owner` when it asks for a red permission (below) |
-| `update` | the installed scene's `origin.storeSceneId` | moves it to the newest version (`up_to_date` when it is); `needs_owner` when that version asks for more (below) |
+| `update` | the installed scene's `origin.storeSceneId` | moves it to the newest version the frame runs (`up_to_date` when it is); `needs_owner` when that version asks for more (below) |
 | `updates` | none | reads, changes nothing: `{"ok": true, "updates": [{store, name, from, to, owner?}]}`, each public store scene the frame holds with a newer version it can run, in the frame's order |
 | `updateAll` | none | moves every one of `updates` without `owner` in ONE push (`{"status", "updated", "kept"}`: `kept` the ones left to the owner) |
 | `remove` | the same | takes it off the list and pushes the rest |
@@ -332,13 +333,29 @@ scenes of an XTEINK X4 Pro, every render 4 to 10 times slower meanwhile,
 because a flash read stops both cores. The Pi reads it from its scenes on disk.
 That is what "on frame" and Update are measured against.
 
+### The version a frame gets
+
+Every version of a scene says the oldest FrameOS it runs on, and the old
+versions stay in the store. So a FrameOS is offered the newest version it
+runs, not the newest there is: the listing says that one (its number, cover,
+description and needs), and what installs it gets that one, because both ask
+one module (`cloud/apps/auth-web/src/lib/store-offered.ts`). A plane sends
+it; a frame with no plane asks for it, `scenes.json?app=1&frameos=<its
+version>` (`storeScenesUrl` in `scene_store_linux.nim`, `install_here` in
+`fos_store.c`), as a backend's panel route does with the frame's version. A
+scene with no version for a FrameOS is not listed there, and asked for anyway
+is `frame_update_required`. A frame from before it said its version is listed
+the older version and handed the newest one, as the graph its runtime reads
+(docs/scene-apps.md).
+
 ### What has updates
 
 Which of them the store has a newer version of is the plane's to say: it
 knows which version it sent (the cloud's `assigned_scene_state`, a backend's
-`origin.version` on `frame.scenes`), which the frame may run (the cloud leaves
-out a version that needs a newer FrameOS or runs shell commands, a backend
-what the store's listing for frames does not offer) and which asks for more.
+`origin.version` on `frame.scenes`), which the frame may run (the newest
+version its FrameOS runs, never one that runs shell commands: the cloud picks
+it, a backend asks the store's listing for frames with the frame's version)
+and which asks for more.
 The host asks `updates` when a read of its facts finds the answer five
 minutes old (or another plane's), after a change it asked for, and on an
 ESP32 with the re-read after a push changed its scenes, and keeps the answer

@@ -172,6 +172,8 @@ export async function POST(
       readServiceSettingGroups(assignment?.declaredSettingsGroups) ?? [],
     granted_settings_groups: granted,
     keys_withheld: keysWithheld,
+    // The version it got: the pin, or the newest the frame's FrameOS runs.
+    scene_version: outcome.result.sceneVersions[sceneId] ?? pinned,
     status: "queued",
   });
 }

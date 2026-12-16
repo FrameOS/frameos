@@ -1,9 +1,10 @@
-import { and, arrayOverlaps, desc, eq, inArray, isNotNull, not, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { accounts, createDb, storeScenes } from "@frameos-cloud/db";
 import { formerCategorySlugs, storeCategories } from "./categories";
 import { storeBrowseConditions } from "./store-browse";
 import { deviceCoverUrls } from "./store-device-covers";
-import { sceneCoverObjectKeySql, sceneHasImageSql } from "./store-listing";
+import { sceneCoverObjectKeyAt, sceneHasImageAt } from "./store-listing";
+import { offeredColumns, olderVersionFor, type OlderVersion } from "./store-offered";
 import type { StoreBrowseFilters } from "./store-filters";
 
 // The store as a frame reads it (docs/scene-store.md): the Scene store scene
@@ -16,8 +17,10 @@ import type { StoreBrowseFilters } from "./store-filters";
 //
 // Only what a frame is offered: public, active, filed under a category (the
 // "Other scenes" shelf is where unverified uploads wait, as for the
-// repository index), and never a scene whose newest version runs shell
-// commands, which no control plane pushes to a frame.
+// repository index), and never a scene whose version runs shell commands,
+// which no control plane pushes to a frame. A frame says its FrameOS, and
+// each scene is listed at the newest version that runs there, with what that
+// version needs and asks for (store-offered.ts).
 
 type Database = ReturnType<typeof createDb>;
 
@@ -116,15 +119,17 @@ export function parseStoreDeviceOptions(params: URLSearchParams): StoreDeviceOpt
 
 function storeDeviceConditions(
   filters: StoreBrowseFilters,
+  older: OlderVersion,
   exclude: string[] = [],
   without: string[] = [],
 ): SQL[] {
+  const offered = offeredColumns(older);
   return [
-    ...storeBrowseConditions(filters),
+    ...storeBrowseConditions(filters, older),
     isNotNull(storeScenes.category),
-    sql`not (${storeScenes.riskFlags} @> array['shell']::text[])`,
+    sql`not (${offered.riskFlags} @> array['shell']::text[])`,
     ...(exclude.length > 0 ? [notInArray(storeScenes.category, exclude)] : []),
-    ...(without.length > 0 ? [not(arrayOverlaps(storeScenes.needs, without))] : []),
+    ...(without.length > 0 ? [sql`not (${offered.needs} && array[${sql.join(without.map((need) => sql`${need}`), sql`, `)}]::text[])`] : []),
   ];
 }
 
@@ -143,7 +148,7 @@ type DeviceRow = {
   hasPreview: boolean;
   icon: string | null;
   id: string;
-  latestVersion: number;
+  version: number;
   name: string;
   publisher: string | null;
 };
@@ -155,10 +160,10 @@ function deviceScene(row: DeviceRow, thumb: string | null): StoreDeviceScene {
     category: row.category,
     id: row.id,
     // Versioned, so a frame that keeps covers keeps them by this path.
-    image: row.hasPreview ? `/api/store/scenes/${row.id}/image?version=${row.latestVersion}` : null,
+    image: row.hasPreview ? `/api/store/scenes/${row.id}/image?version=${row.version}` : null,
     name: clip(row.name, maxNameLength),
     thumb,
-    version: row.latestVersion,
+    version: row.version,
     ...(row.icon ? { icon: row.icon } : {}),
     ...(row.needs.length > 0 ? { needs: row.needs } : {}),
   };
@@ -169,18 +174,21 @@ async function deviceScenes(rows: DeviceRow[]): Promise<StoreDeviceScene[]> {
   return rows.map((row, index) => deviceScene(row, thumbs[index] ?? null));
 }
 
-const deviceColumns = {
-  category: storeScenes.category,
-  coverKey: sceneCoverObjectKeySql,
-  description: storeScenes.description,
-  hasPreview: sceneHasImageSql,
-  icon: storeScenes.icon,
-  id: storeScenes.id,
-  latestVersion: storeScenes.latestVersion,
-  name: storeScenes.name,
-  needs: storeScenes.needs,
-  publisher: accounts.displayName,
-};
+function deviceColumns(older: OlderVersion) {
+  const offered = offeredColumns(older);
+  return {
+    category: storeScenes.category,
+    coverKey: sceneCoverObjectKeyAt(offered.version),
+    description: offered.description,
+    hasPreview: sceneHasImageAt(offered.version),
+    icon: offered.icon,
+    id: storeScenes.id,
+    name: storeScenes.name,
+    needs: offered.needs,
+    publisher: accounts.displayName,
+    version: offered.version,
+  };
+}
 
 // The app's Featured (`featured=1`, no search and no shelf): what an admin
 // featured, newest first, then the best of each shelf by turns, the shelves
@@ -195,7 +203,9 @@ async function featuredForDevice(
   options: StoreDeviceOptions,
   size: number,
 ): Promise<StoreDeviceScene[]> {
-  const needsFirst = (options.preferNeeds ?? []).map((need) => sql`(${need} = any(${storeScenes.needs})) desc`);
+  const older = olderVersionFor(db, filters.version);
+  const { needs } = offeredColumns(older);
+  const needsFirst = (options.preferNeeds ?? []).map((need) => sql`(${need} = any(${needs})) desc`);
   const rank = sql<number>`row_number() over (partition by ${storeScenes.category} order by ${sql.join(
     [...needsFirst, sql`${storeScenes.downloadCount} desc`, sql`${storeScenes.updatedAt} desc`, sql`${storeScenes.id}`],
     sql`, `,
@@ -213,7 +223,8 @@ async function featuredForDevice(
     })
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
-    .where(and(...storeDeviceConditions(filters, options.exclude, options.without)))
+    .leftJoinLateral(older, sql`true`)
+    .where(and(...storeDeviceConditions(filters, older, options.exclude, options.without)))
     .as("ranked");
   const picked = await db
     .select({ id: ranked.id })
@@ -231,9 +242,10 @@ async function featuredForDevice(
   }
   const ids = picked.map((row) => row.id);
   const rows = await db
-    .select(deviceColumns)
+    .select(deviceColumns(older))
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
+    .leftJoinLateral(older, sql`true`)
     .where(inArray(storeScenes.id, ids));
   const byId = new Map(rows.map((row) => [row.id, row]));
   return deviceScenes(ids.map((id) => byId.get(id)).filter((row): row is DeviceRow => !!row));
@@ -250,14 +262,17 @@ export async function listStoreScenesForDevice(
     return { more: false, scenes: page === 1 ? await featuredForDevice(db, filters, options, size) : [] };
   }
   // One row past the page says whether there is another, without a count.
+  const older = olderVersionFor(db, filters.version);
+  const { needs } = offeredColumns(older);
   const rows = await db
-    .select(deviceColumns)
+    .select(deviceColumns(older))
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
-    .where(and(...storeDeviceConditions(filters, options.exclude, options.without)))
+    .leftJoinLateral(older, sql`true`)
+    .where(and(...storeDeviceConditions(filters, older, options.exclude, options.without)))
     .orderBy(
       ...(options.prefer ? [sql`(${storeScenes.category} = ${options.prefer}) desc`] : []),
-      ...(options.preferNeeds ?? []).map((need) => sql`(${need} = any(${storeScenes.needs})) desc`),
+      ...(options.preferNeeds ?? []).map((need) => sql`(${need} = any(${needs})) desc`),
       sql`${storeScenes.featuredAt} desc nulls last`,
       desc(storeScenes.downloadCount),
       desc(storeScenes.updatedAt),
@@ -272,16 +287,20 @@ export async function listStoreScenesForDevice(
 }
 
 // One scene a frame may be offered, with a short description: what the frame
-// shows for an installed store scene, and the version an update would bring.
+// shows for an installed store scene, and the version an update would bring
+// (with `version`, the frame's FrameOS: the newest one that runs there).
 export async function storeSceneForDevice(
   db: Database,
   sceneId: string,
+  version = "",
 ): Promise<StoreDeviceSceneInfo | null> {
+  const older = olderVersionFor(db, version);
   const [row] = await db
-    .select(deviceColumns)
+    .select(deviceColumns(older))
     .from(storeScenes)
     .innerJoin(accounts, eq(accounts.id, storeScenes.accountId))
-    .where(and(eq(storeScenes.id, sceneId), ...storeDeviceConditions({ category: "", query: "", tag: "", version: "" })))
+    .leftJoinLateral(older, sql`true`)
+    .where(and(eq(storeScenes.id, sceneId), ...storeDeviceConditions({ category: "", query: "", tag: "", version }, older)))
     .limit(1);
   if (!row) {
     return null;

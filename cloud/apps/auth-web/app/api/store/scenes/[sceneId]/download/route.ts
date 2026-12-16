@@ -16,6 +16,8 @@ import {
 import { clientLimitKey, rateLimitResponse } from "../../../../../../src/lib/rate-limit";
 import { rebuildZipWithSceneOrigins } from "../../../../../../src/lib/scene-origin";
 import { storeRoute } from "../../../../../../src/lib/store-cache";
+import { newestSceneVersionFor } from "../../../../../../src/lib/store-offered";
+import { normalizeRequestedFrameosVersion } from "../../../../../../src/lib/store-versions";
 import { shouldCountDownload } from "../../../../../../src/lib/store-download-count";
 import {
   photoLinkRefusal,
@@ -99,6 +101,17 @@ async function handleGet(request: NextRequest, context: RouteContext) {
   if (requestedVersion === null) {
     return jsonError("invalid_version", 400);
   }
+  // `frameos`: who installs this, so the default is the newest version that
+  // FrameOS runs, the one its listing offered (store-offered.ts).
+  const frameos = normalizeRequestedFrameosVersion(
+    request.nextUrl.searchParams.get("frameos"),
+  );
+  const wantedVersion =
+    requestedVersion ??
+    (frameos ? await newestSceneVersionFor(db, scene.id, frameos) : undefined);
+  if (wantedVersion === null) {
+    return jsonError("frame_update_required", 409);
+  }
 
   // Default to the newest non-yanked version. A yanked one asked for by
   // number is its owner's, a moderator's and the frames' that hold it, and
@@ -109,8 +122,8 @@ async function handleGet(request: NextRequest, context: RouteContext) {
     .where(
       and(
         eq(storeSceneVersions.sceneId, scene.id),
-        requestedVersion
-          ? eq(storeSceneVersions.version, requestedVersion)
+        wantedVersion
+          ? eq(storeSceneVersions.version, wantedVersion)
           : isNull(storeSceneVersions.yankedAt),
       ),
     )

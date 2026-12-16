@@ -551,6 +551,14 @@
   (`frameos/scene_store_preview.nim`, `previewOnly`): a store scene loads
   beside the page's scenes, and the page's scene select follows the runtime
   (the worker's `sceneInfo`).
+- **A FrameOS is offered the newest version of a scene it runs, not the newest
+  there is** (doc section "The version a frame gets"): one module,
+  `cloud/apps/auth-web/src/lib/store-offered.ts`, picks it for every listing
+  asked with a version (the versioned `repository.json` a backend tracks, the
+  store's browse, the listing for frames) and for every install, update and
+  preview the cloud sends. A new listing or installer goes through it, and a
+  client that fetches a scene itself says its FrameOS (`&frameos=`), or it is
+  listed one version and handed another.
 - Browsing is the app's own `fetch` of the store's listing for frames
   (`/api/store/device/scenes`, from the host's `url`; 24 a page while it scrolls and a screenful on e-paper, `prefer=fast` / `without=fast,linux`
   from what the scene needs, `frontend/src/utils/sceneNeeds.ts`, never a category). A layout is tried: a `preview` with
