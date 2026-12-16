@@ -1436,9 +1436,9 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     version before the Nim one goes, in turn on one board.
   - **The pilot (2026-12-12): `input_state.nim`**, the first Nim module
     ported to C (`frameos/src/frameos/input/fos_input_state.c`, one file for
-    every host; the Nim module is its JSON, geometry and keyboard side). The
-    S3 image was **8,816 B** smaller for it when it was written. The
-    module was 24,015 B and is 15,360: 8,038 of C and 7,322 of Nim, 37 %
+    every host; the Nim module is its JSON, geometry and keyboard side). On
+    the S3 image: 3,414,464 → 3,405,600 B, **−8,864** (2026-12-16). The
+    module was 23,987 B and is 15,173: 7,846 of C and 7,327 of Nim, 37 %
     less. The rules alone halved (about 16 KB of Nim, 8 of C); the JSON side
     is as big as it was, and goes only when a payload is no `JsonNode`.
     One table of fields reads a JSON event into the struct and writes the
