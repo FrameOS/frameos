@@ -4,7 +4,7 @@
 ## as every host runs it. FRAMEOS_SWITCHER_PREVIEWS=<dir> also writes the
 ## pictures.
 
-import std/[algorithm, json, options, os, sequtils, strutils, times, unicode]
+import std/[algorithm, json, options, os, sequtils, strutils, tables, times, unicode]
 import pixie
 import frameos/channels
 import frameos/types
@@ -297,9 +297,10 @@ block it_is_a_system_app:
   discard scene.draw(newImage(800, 480))
   doAssert scene.systemApp and InterpretedFrameScene(scene).jsKind == sjSystem
   doAssert systemContextsForTest() == 1
-  # One app (scene.json's `app`, docs/scene-apps.md): its render runs no
-  # program, so opening it compiles nothing but reads its app.
-  doAssert InterpretedFrameScene(scene).program.sceneApp == appNode.NodeId
+  # One app (scene.json's `app`, docs/scene-apps.md): the scene stands on it
+  # alone, no graph and so no graph interpreter beside it.
+  doAssert InterpretedFrameScene(scene).appNode == appNode.NodeId
+  doAssert InterpretedFrameScene(scene).appsByNodeId.len == 1
   doAssert isBuiltInScene(SceneSwitcherId) and not isBuiltInScene("system/index")
   doAssert systemSceneExport(SceneSwitcherId).name == "Scene switcher"
 

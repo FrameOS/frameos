@@ -422,7 +422,7 @@
 ## The scene switcher: `docs/scene-switcher.md`
 
 - `system/sceneSwitcher` (the contract's `scenes.switcher`) is a scene built
-  into every runtime, a system app (below): `frameos/src/system/apps/sceneSwitcher/`,
+  into every runtime, a system app (above): `frameos/src/system/apps/sceneSwitcher/`,
   every scene on the frame as a tile. The `sceneSwitcher` scene command opens it
   and the dispatcher resolves it (`event_loop.nim` hands it `state.from`;
   while it or the scene settings show, either command goes back there, but

@@ -15,7 +15,7 @@ import ../scene_listing
 import system/sceneSettings/scene as sceneSettings
 from ../layout_choice import layoutListing
 from ../ui/events import uiTarget
-from ../ui/layout import ueChange
+from ../ui/layout import ueChange, ueClick
 
 # The ESP32 and the wasm preview hold one scene, built on first use. A battery
 # ESP32 reads the button that woke it before its first render, so the press is

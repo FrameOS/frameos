@@ -28,12 +28,11 @@ A folder under `frameos/src/system/apps/<name>/`:
 
 - `scene.json`: one scene, the shape of a scenes.json entry without its
   apps' files, written as the one app it is (`"app": "<key>"` and no nodes,
-  docs/scene-apps.md): its render runs no scene program (no graph is
-  compiled to JavaScript and parsed when it opens), and the image holds no
-  graph. Its public
-  fields are what the
-  dispatcher hands it (`from`, `home`, `layout`, `fields`, `values`: the
-  built-in scene contract, docs/scene-switcher.md "Opening and closing it").
+  docs/scene-apps.md): the scene stands on that app alone, so no graph
+  interpreter (docs/graph-interpreter.md) starts beside it, and the image
+  holds no graph. Its public fields are what the dispatcher hands it (`from`,
+  `home`, `layout`, `fields`, `values`: the built-in scene contract,
+  docs/scene-switcher.md "Opening and closing it").
 - `config.json`: the app's, as any app's (strict JSON, docs/app-config-fixtures.json).
   No `permissions`: a system app is given what it needs through `app.frame`
   (below), never a red tag.
@@ -84,10 +83,11 @@ context as any scene's do in its own.
 
 On a Pi and in the preview a system app's `app.tsx` is compiled when its
 scene first runs, as any app's. An ESP32 holds no source:
-`tools/prelude_bytecode.nim` (which already wrote the preludes) compiles each
-system app to a QuickJS module's bytecode at build time (`SystemApps`,
-`compileModule`), deflates it, and writes it beside the preludes with the
-source's checksum; `system/apps.nim` refuses to compile against a stale one.
+`tools/prelude_bytecode.nim` (which already wrote the preludes and the graph
+interpreter's files) compiles each system app to a QuickJS module's bytecode
+at build time (`SystemApps`, `compileModule`), deflates it, and writes it
+beside them with the source's checksum; `system/apps.nim` refuses to compile
+against a stale one.
 The scene's first run inflates it (`fos_inflate_image`, the ROM's tinfl) and
 reads it in (`evalModuleNamespaceBytecode`: `JS_ReadObject`, the module's
 imports resolved, run): nothing is parsed on the device. The firmware's

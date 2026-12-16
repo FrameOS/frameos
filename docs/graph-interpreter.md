@@ -27,7 +27,8 @@ old runtime"), and a second way to do everything an app does.
 A part is read by the first node that needs it (`PART` in core.js): of the 60
 sample diagrams about half need the core alone, and six the time helpers. They are global
 scripts whose value is a function (the firmware's `JS_ReadObject` reads
-nothing else), and `tools/prelude_bytecode.nim` writes them into the image.
+that and a system app's module, docs/system-apps.md, and nothing else), and
+`tools/prelude_bytecode.nim` writes them into the image.
 
 ## How a graph runs
 

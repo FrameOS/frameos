@@ -51,8 +51,9 @@ foreach(signature IN LISTS FOS_QJS_HOT)
 endforeach()
 
 # JS_ReadObject reads one kind of input on a frame: the image's own bytecode
-# (tools/prelude_bytecode.nim: the two preludes and the programs' kit, global
-# scripts compiled and serialized at build time, and the system apps' modules,
+# (tools/prelude_bytecode.nim: the two preludes and the graph interpreter's
+# files, global scripts compiled and serialized at build time, and the system
+# apps' modules,
 # docs/system-apps.md; nothing else calls it, and JS_WriteObject is not in the
 # image). A compiled script or module is a function's bytecode and the
 # constants the compiler pools: strings, numbers, BigInts, template arrays,
