@@ -24,6 +24,12 @@
 // disk) holds the bookmarks, highlights and notes. A book handed over by
 // another scene (the Files app, through `settings.opens`) comes in `file`.
 //
+// `reading` (private) asks the frame's layout for the whole panel, and only
+// while a book is open and "Full screen" is on: the library, the catalogs and
+// the stats keep the layout's bar. The layout is asked before a render, so
+// whatever opens or leaves a book says so first (`glass`); what nobody saw
+// coming is put right by a render straight after.
+//
 // Keys: in a book Next / Prev turn pages, Action opens the book's menu, Back
 // goes a page back (Escape: the library). In a list Next / Prev move, Action
 // opens. Pages with buttons (a book's page in a catalog, the stats) are
@@ -63,6 +69,17 @@ function readJson(value) {
     }
   }
   return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+}
+
+// In a book: its page and the pages about it, which keep the page's size.
+const inBook = (spot) => BOOK_VIEWS.includes(spot.view) && !!spot.book
+
+// Whether the layout gives the whole panel. True when that changed.
+function glass(app, reading) {
+  const want = !!reading && String(app.state.fullScreen) !== 'false'
+  if ((String(app.state.reading) === 'true') === want) return false
+  frameos.setState('reading', want)
+  return true
 }
 
 const readSpot = (app) => readJson(app.state.spot)
@@ -212,6 +229,12 @@ export function onEvent(app, context) {
   const event = context.event
   const spot = readSpot(app)
   const view = VIEWS.includes(spot.view) ? spot.view : 'library'
+  if (event === 'open') {
+    // The scene shows, before its first render: in the book it was left in,
+    // or the one it was handed.
+    glass(app, inBook(spot) || (typeof app.state.file === 'string' && app.state.file.trim() !== ''))
+    return false
+  }
   const sheet = view === 'book' && spot.sheet && !spot.selm
   let cmd = null
   if (event === 'button') {
@@ -252,6 +275,9 @@ export function onEvent(app, context) {
   if (!cmd) return false
   // An empty library has only its buttons: the keys walk them and press them.
   if (spot.empty === true && (event === 'button' || event === 'keyDown') && view === 'library') return false
+  const opens = view === 'library' && (cmd === 'select' ? spot.lit === true : cmd === 'back' && !!spot.book && !!(spot.books && spot.books[spot.book]))
+  const leaves = view === 'book' && cmd === 'back' && !spot.sheet && !spot.selm
+  glass(app, opens || (inBook(spot) && !leaves))
   spot.cmd = cmd
   spot.keys = true
   saveSpot(spot)
@@ -263,6 +289,7 @@ export function onEvent(app, context) {
 export function get(app, context) {
   ROUND.canvas = null
   const out = draw(app, context)
+  if (glass(app, out.reading)) frameos.setNextSleep(0.05)
   if (!ROUND.canvas) return out.ui
   const { width, height, side } = ROUND.canvas
   return (
@@ -314,13 +341,15 @@ function draw(app, context) {
   }
   const A = {
     ui,
-    go: (change) => {
+    // `opens` says whether a command opens a book; else the view tells.
+    go: (change, opens) => {
       touched()
       if (typeof change === 'function') change()
       else Object.assign(spot, change)
       if (!change || !('notice' in change)) delete spot.notice
       delete spot.sure
       spot.keys = false
+      glass(app, opens === undefined ? inBook(spot) : opens)
       save()
     },
     turn: (by) => A.go({ cmd: by > 0 ? 'next' : 'prev' }),
@@ -352,7 +381,7 @@ function draw(app, context) {
     dropMark: (mark) => A.go({ cmd: 'dropMark', markId: mark.id }),
     exportAll: () => A.go({ cmd: 'export' }),
     importAll: () => A.go({ cmd: 'import' }),
-    openPath: (path) => A.go({ cmd: 'openPath', openKey: keyOf('assets', path) }),
+    openPath: (path) => A.go({ cmd: 'openPath', openKey: keyOf('assets', path) }, true),
     download: (entry, path) =>
       A.go(() => {
         frameos.makeAssetFolder(home)
@@ -517,7 +546,7 @@ function draw(app, context) {
     return c
   }
   let cmd = take()
-  const result = (node, sheet) => ({ ui: node, sheet: !!sheet, look: ui })
+  const result = (node, sheet) => ({ ui: node, sheet: !!sheet, look: ui, reading: inBook(spot) })
 
   const bookViews = (cmd) => {
     const book = openBook(spot.book)
@@ -1003,6 +1032,9 @@ function draw(app, context) {
         return null
       }
     }
+    const isBook = (i) => rows.some((row) => row.index === i && !!row.key)
+    A.open = (i) => A.go({ cmd: 'open', openIndex: i }, isBook(i))
+    spot.lit = isBook(l.sel)
     // Titles and covers for the page showing (the shelf keeps them), the
     // covers small, decoded once while the app lives.
     const showing = new Set((l.pages[l.page] || []).filter((row) => row.key).map((row) => row.key))

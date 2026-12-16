@@ -44,12 +44,20 @@
       {
         "name": "fullScreen",
         "type": "boolean",
-        "label": "Full screen",
+        "label": "Full screen while reading",
         "value": "true",
         "access": "public",
         "persist": "disk",
-        "role": "fullScreen",
-        "hint": "The whole glass for the book: no bar of the frame's layout around it."
+        "hint": "The whole glass for an open book: no bar of the frame's layout around it. The library keeps the bar."
+      },
+      {
+        "name": "reading",
+        "type": "boolean",
+        "label": "Reading, full screen",
+        "value": "false",
+        "access": "private",
+        "persist": "disk",
+        "role": "fullScreen"
       },
       {
         "name": "languages",
