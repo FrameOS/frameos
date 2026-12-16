@@ -254,12 +254,19 @@ when defined(frameosEmbedded) or defined(frameosWasm):
     proc fos_nim_http_stream_open(url: cstring, headers: pointer, headersLen: csize_t,
                                   timeoutMs: cint, outStatus: ptr cint,
                                   outContentLength: ptr int64,
+                                  outUrl: cstring, outUrlLen: csize_t,
                                   errBuf: cstring, errLen: csize_t): pointer
                                   {.importc: "fos_nim_http_stream_open", cdecl.}
     proc fos_nim_http_stream_read(stream: pointer, buf: pointer, len: csize_t): cint
                                   {.importc: "fos_nim_http_stream_read", cdecl.}
     proc fos_nim_http_stream_close(stream: pointer)
                                   {.importc: "fos_nim_http_stream_close", cdecl.}
+
+    const FinalUrlBytes = 1024
+
+    var streamedFrom*: string
+      ## Where the last stream's answer came from when a redirect led there,
+      ## "" when none did.
 
     const HttpBodyStreamReplayBytes = 16 * 1024
       ## How much of the body's start is kept so a rewind can replay it
@@ -320,9 +327,11 @@ when defined(frameosEmbedded) or defined(frameosWasm):
       var errBuf = newString(224)
       let headerPtr = if stream.headerBlock.len > 0: unsafeAddr stream.headerBlock[0] else: nil
       stream.openedAt = getMonoTime()
+      streamedFrom = newString(FinalUrlBytes)
       stream.handle = fos_nim_http_stream_open(stream.url.cstring, headerPtr,
-        stream.headerBlock.len.csize_t, stream.timeoutMs.cint, addr status,
-        addr contentLength, errBuf.cstring, errBuf.len.csize_t)
+        stream.headerBlock.len.csize_t, stream.timeoutMs.cint, addr status, addr contentLength,
+        streamedFrom.cstring, FinalUrlBytes.csize_t, errBuf.cstring, errBuf.len.csize_t)
+      streamedFrom = $streamedFrom.cstring
       if stream.handle != nil:
         heldStreams.add(stream.handle)
       stream.prefix = ""

@@ -6,6 +6,8 @@ import frameos/types
 import frameos/utils/http_client
 import frameos/utils/image
 from frameos/utils/memory import runsAsEmbedded
+import frameos/utils/photo_card
+from pixie/fileformats/jpeg import decodedJpeg
 from frameos/panel_shape import panelIsRound
 
 proc contextImage*(context: ExecutionContext): Image {.inline.} =
@@ -203,6 +205,10 @@ proc downloadImageWithDataForContext*(self: AppRoot, context: ExecutionContext, 
     else: self.maxImageResponseBytes()
 
   let (decodeTarget, decodeScalingMode) = self.takeDecodeTarget(context)
+  if cardPhoto(decodeTarget, decodeScalingMode): return (decodeTarget, "")
+  decodedJpeg = (0, 0)
+  defer:
+    if not decodeTarget.isNil and result.image == decodeTarget: keepCardPhoto(decodeTarget, decodeScalingMode)
 
   when defined(testing):
     if contextDownloadHook != nil:

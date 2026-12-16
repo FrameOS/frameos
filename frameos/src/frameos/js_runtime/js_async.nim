@@ -20,11 +20,6 @@
 const jsAsyncOn* = not defined(frameosWasm)
   ## A transport to make requests on (js_io.nim) and a loop to pump.
 
-var asyncPumped* = not defined(frameosEmbedded) and not defined(frameosWasm)
-  ## Whether something calls `pumpJsAsync` between renders and keeps the
-  ## interpreters: a Pi's runner always; an ESP32 that stays awake
-  ## (embedded_runtime.nim sets it with keepJsRuntimes).
-
 proc jsAsyncMode(ctx: ptr JSContext): JSValue {.nimcall.} =
   ## The prelude's question: promises that settle later, or blocking calls.
   nimBoolToJS(ctx, jsAsyncOn and asyncPumped)

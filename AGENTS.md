@@ -164,7 +164,11 @@
   photo is decoded where it is shown, words and colors are painted there, a
   picture one node wanted is changed in place and let go once drawn from (the
   doc's "On a board with no room for a second picture"). A new node that
-  makes a picture asks for its size through `bounded`.
+  makes a picture asks for its size through `bounded`. A cached photo with no
+  room in memory is kept as its pixels on the SD card
+  (`utils/photo_card.nim`), and without a card the same photo is fetched
+  again (`bring`, `replay` in `core.js`): a new way to fetch one for a node
+  goes through `fetching`.
 - **What stands between a render and an app's own code is kept short**: a
   board's render task has 27 KB of stack for a layout, a split in it, the
   scene in its cell and that scene's app. A scene node is drawn once the
