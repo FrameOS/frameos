@@ -2,12 +2,14 @@ import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { accounts, createDb, storeScenes } from "@frameos-cloud/db";
 import { accountPublisherBadge } from "../../../../../frontend/src/utils/publisherBadge";
 import { getScenesBaseUrl } from "./env";
-import { frameosVersionSatisfiesSql } from "./store-versions-sql";
-import { sceneCoverHeightSql, sceneCoverWidthSql, sceneHasImageSql } from "./store-listing";
+import { sceneCoverHeightAt, sceneCoverWidthAt, sceneHasImageAt } from "./store-listing";
+import { offeredColumns, offeredCondition, olderVersionFor } from "./store-offered";
 
 // The public store index in the frameos repository JSON format, shared by the
 // unversioned index (/api/store/repository.json) and the per-version ones
-// (/api/store/{frameosVersion}/repository.json).
+// (/api/store/{frameosVersion}/repository.json). A per-version index lists
+// each scene at the newest version that FrameOS runs (store-offered.ts), its
+// zip and its cover by number when that is not the latest.
 
 type Database = ReturnType<typeof createDb>;
 
@@ -30,10 +32,10 @@ export async function buildStoreRepository(
     // curated.
     isNotNull(storeScenes.category),
   ];
+  const older = olderVersionFor(db, frameosVersion);
+  const offered = offeredColumns(older);
   if (frameosVersion) {
-    conditions.push(
-      frameosVersionSatisfiesSql(storeScenes.frameosVersion, frameosVersion),
-    );
+    conditions.push(offeredCondition(older, frameosVersion));
   }
 
   const scenes = await db
@@ -44,25 +46,27 @@ export async function buildStoreRepository(
       authorVerifiedAt: accounts.verifiedPublisherAt,
       category: storeScenes.category,
       createdAt: storeScenes.createdAt,
-      description: storeScenes.description,
+      description: offered.description,
       downloadCount: storeScenes.downloadCount,
       featuredAt: storeScenes.featuredAt,
-      frameosVersion: storeScenes.frameosVersion,
-      hasPreview: sceneHasImageSql,
-      icon: storeScenes.icon,
+      frameosVersion: offered.frameosVersion,
+      hasPreview: sceneHasImageAt(offered.version),
+      icon: offered.icon,
       id: storeScenes.id,
-      latestVersion: storeScenes.latestVersion,
+      isOlder: offered.isOlder,
       name: storeScenes.name,
-      previewImageHeight: sceneCoverHeightSql,
-      previewImageWidth: sceneCoverWidthSql,
-      riskFlags: storeScenes.riskFlags,
-      needs: storeScenes.needs,
+      previewImageHeight: sceneCoverHeightAt(offered.version),
+      previewImageWidth: sceneCoverWidthAt(offered.version),
+      riskFlags: offered.riskFlags,
+      needs: offered.needs,
       slug: storeScenes.slug,
       tags: storeScenes.tags,
       updatedAt: storeScenes.updatedAt,
+      version: offered.version,
     })
     .from(storeScenes)
     .leftJoin(accounts, eq(accounts.id, storeScenes.accountId))
+    .leftJoinLateral(older, sql`true`)
     .where(and(...conditions))
     .orderBy(
       sql`${storeScenes.featuredAt} desc nulls last`,
@@ -122,7 +126,9 @@ export async function buildStoreRepository(
       // ?v pins the preview to the published version, making the image URL
       // immutable — the route answers it with a forever cache-control, so
       // the CDN edge serves thumbnails without touching Postgres.
-      image: scene.hasPreview ? asset(`/scenes/${scene.id}/image?v=${scene.latestVersion}`) : undefined,
+      image: scene.hasPreview
+        ? asset(`/scenes/${scene.id}/image?${scene.isOlder ? "version" : "v"}=${scene.version}`)
+        : undefined,
       imageHeight: scene.previewImageHeight ?? undefined,
       imageWidth: scene.previewImageWidth ?? undefined,
       name: scene.name,
@@ -141,8 +147,8 @@ export async function buildStoreRepository(
       // panel); absolute because it lives outside the /api/store/ prefix
       // that the "./" URLs resolve against.
       url: absolute(`/s/${scene.slug}`),
-      version: String(scene.latestVersion),
-      zip: asset(`/scenes/${scene.id}/download`),
+      version: String(scene.version),
+      zip: asset(`/scenes/${scene.id}/download${scene.isOlder ? `?version=${scene.version}` : ""}`),
     })),
   };
 }

@@ -26,6 +26,7 @@ import {
   frameContractProfile,
   grantedServiceSettingGroupsUnion,
   grantedSettingsGroupsForAssignment,
+  newestVersionForFrame,
   pinnedSceneVersion,
   readServiceSettingGroups,
   supersedePendingCommands,
@@ -78,6 +79,10 @@ export type RequestedScene = {
   // anything else updates every scene whenever one of them changes. A scene
   // new to the frame starts at the newest version either way.
   latest?: boolean | undefined;
+  // With `latest`, the version the caller just saved and pushes this for: a
+  // frame that cannot run it is refused (frame_update_required), never sent
+  // an older one as if the edit were on it.
+  savedVersion?: number | undefined;
   // The owner's button maps for this scene on this frame, by runtime scene
   // id (scene-event-map.ts; docs/events.md "Event map"). Omitted: an already
   // assigned scene keeps its maps (a scene update, a reorder, a grant never
@@ -301,21 +306,44 @@ export async function customEventRoutingForFrame(
   });
 }
 
+// The refusal of a version that needs a newer FrameOS than the frame runs.
+function frameUpdateRequired(
+  frame: { frameosVersion?: string | null | undefined },
+  scene: { id: string; name: string },
+  version: { frameosVersion: string | null; version: number },
+): AssignScenesFailure {
+  return {
+    code: "frame_update_required",
+    detail: {
+      // The sentence the workspace and the chat show as it is.
+      detail: `${scene.name} needs FrameOS ${version.frameosVersion} or later, and this frame runs ${frame.frameosVersion}. Update FrameOS on the frame first.`,
+      frameos_version: frame.frameosVersion,
+      min_frameos_version: version.frameosVersion,
+      scene_id: scene.id,
+      scene_version: version.version,
+    },
+    status: 409,
+  };
+}
+
 // Every scene must be accessible to this account (own scene or public), the
 // pinned version must exist, and a version carrying the store's "shell" risk
 // class is refused outright — a cloud push may never carry it (the device
 // refuses them independently). The risk flags checked are the PINNED
 // version's, not store_scenes.risk_flags, which only mirrors the latest.
 //
-// A version that declares a minimum FrameOS newer than the frame reports
-// (store_scene_versions.frameos_version, from its template.json) is refused
-// with frame_update_required: the frame would show nothing (a JSX scene on a
-// runtime before 2026.10.21). Only a version the push MOVES the frame to is
+// An unpinned scene that is to be at its newest gets the newest version the
+// frame runs (newestVersionForFrame), the one the store lists for it; a pin,
+// or a scene with no such version, whose minimum FrameOS is newer than the
+// frame reports (store_scene_versions.frameos_version, from its
+// template.json) is refused with frame_update_required: the frame would show
+// nothing (a JSX scene on a runtime before 2026.10.21). Only a version the push MOVES the frame to is
 // checked — one the frame was already sent keeps going out with every other
 // push, so an old install never blocks a reorder or a grant. A frame that
 // reports no version, or a version without a minimum, passes
 // (frameosVersionSatisfies). Self-hosted backends get the same rule from the
-// versioned store index, which lists only what their version runs.
+// versioned store index, which lists each scene at the newest version theirs
+// runs.
 async function checkScenesAssignable(
   db: Database,
   accountId: string,
@@ -342,7 +370,7 @@ async function checkScenesAssignable(
       ),
     );
   const byId = new Map(sceneRows.map((row) => [row.id, row]));
-  for (const { sceneId, sceneVersion } of requested) {
+  for (const { savedVersion, sceneId, sceneVersion } of requested) {
     const scene = byId.get(sceneId);
     if (!scene || scene.status !== "active") {
       return { code: "invalid_scene", detail: { scene_id: sceneId }, status: 400 };
@@ -363,10 +391,18 @@ async function checkScenesAssignable(
       latestSceneIds,
     );
     const version =
-      (await pinnedSceneVersion(db, sceneId, wanted)) ??
-      (sceneVersion === null && wanted !== null
-        ? await pinnedSceneVersion(db, sceneId, null)
-        : undefined);
+      wanted === null
+        ? await newestVersionForFrame(db, sceneId, frame.frameosVersion)
+        : ((await pinnedSceneVersion(db, sceneId, wanted)) ??
+          (sceneVersion === null
+            ? await newestVersionForFrame(db, sceneId, frame.frameosVersion)
+            : undefined));
+    if (wanted === null && savedVersion && version && version.version < savedVersion) {
+      const saved = await pinnedSceneVersion(db, sceneId, savedVersion);
+      if (saved) {
+        return frameUpdateRequired(frame, scene, saved);
+      }
+    }
     if (!version) {
       return {
         code: "scene_version_missing",
@@ -390,18 +426,7 @@ async function checkScenesAssignable(
       !alreadySent &&
       !frameosVersionSatisfies(version.frameosVersion, frame.frameosVersion)
     ) {
-      return {
-        code: "frame_update_required",
-        detail: {
-          // The sentence the workspace and the chat show as it is.
-          detail: `${scene.name} needs FrameOS ${version.frameosVersion} or later, and this frame runs ${frame.frameosVersion}. Update FrameOS on the frame first.`,
-          frameos_version: frame.frameosVersion,
-          min_frameos_version: version.frameosVersion,
-          scene_id: sceneId,
-          scene_version: version.version,
-        },
-        status: 409,
-      };
+      return frameUpdateRequired(frame, scene, version);
     }
   }
   return null;
@@ -727,10 +752,31 @@ export type UpdateScenesOutcome =
     }
   | { ok: false; failure: AssignScenesFailure };
 
+// What an update of one scene brings this frame: `latest`, the newest version
+// it runs, beside `newest`, the newest there is. The version the frame holds
+// is kept over an older one while the store has it (a frame whose FrameOS was
+// moved back is not moved back with it); a yanked one is left for what runs.
+export async function sceneUpdateTarget(
+  db: Database,
+  frame: { frameosVersion?: string | null | undefined },
+  sceneId: string,
+  held: number | null | undefined,
+) {
+  const newest = await pinnedSceneVersion(db, sceneId, null);
+  const runs = await newestVersionForFrame(db, sceneId, frame.frameosVersion);
+  const kept =
+    typeof held === "number" && runs && runs.version < held
+      ? await pinnedSceneVersion(db, sceneId, held)
+      : undefined;
+  return { latest: kept ?? runs, newest };
+}
+
 /**
  * "Update to latest" for the assigned store scenes the caller NAMES — one
  * (the "Update" flag on a scene) or several ("Update all scenes") — in ONE
- * push: move them to their newest published versions. A pinned assignment is
+ * push: move them to their newest published versions that the frame runs (one
+ * the frame is at already, with a newer one it cannot run, is refused with
+ * what that one needs). A pinned assignment is
  * re-pinned at that version (it stays pinned — whoever pinned it asked for no
  * surprises); an unpinned one is resolved to the newest version by the push.
  * Every other assignment stays at the version the frame holds — the push
@@ -772,8 +818,10 @@ export async function updateAssignedScenesToLatest(
         },
       };
     }
-    const latest = await pinnedSceneVersion(db, sceneId, null);
-    if (!latest) {
+    const previousVersion =
+      assignedSceneVersion(frame, sceneId) ?? current.sceneVersion ?? undefined;
+    const { latest, newest } = await sceneUpdateTarget(db, frame, sceneId, previousVersion);
+    if (!latest || !newest) {
       return {
         ok: false,
         failure: {
@@ -783,11 +831,20 @@ export async function updateAssignedScenesToLatest(
         },
       };
     }
-    const previousVersion =
-      assignedSceneVersion(frame, sceneId) ?? current.sceneVersion ?? undefined;
     const pinMoves =
       current.sceneVersion !== null && current.sceneVersion !== latest.version;
     const updated = previousVersion !== latest.version || pinMoves;
+    if (!updated && newest.version > latest.version) {
+      const [scene] = await db
+        .select({ name: storeScenes.name })
+        .from(storeScenes)
+        .where(eq(storeScenes.id, sceneId))
+        .limit(1);
+      return {
+        ok: false,
+        failure: frameUpdateRequired(frame, { id: sceneId, name: scene?.name ?? "This scene" }, newest),
+      };
+    }
     if (updated) {
       moves.set(sceneId, latest.version);
     }

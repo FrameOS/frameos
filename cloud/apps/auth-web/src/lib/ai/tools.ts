@@ -44,6 +44,7 @@ import {
   enqueueFrameCommand,
   frameForAccount,
   frameSummary,
+  newestVersionForFrame,
   pinnedSceneVersion,
   supersedePendingCommands,
 } from "../frames";
@@ -1109,7 +1110,11 @@ async function proposeSceneInstall(ctx: ToolContext, args: JsonObject): Promise<
   ) {
     return JSON.stringify({ error: "invalid_scene", scene_id: sceneId });
   }
-  const pinned = await pinnedSceneVersion(ctx.db, sceneId, sceneVersion);
+  // Unpinned, the version the install would bring: the newest the frame runs.
+  const pinned =
+    sceneVersion === null
+      ? await newestVersionForFrame(ctx.db, sceneId, frame.frameosVersion)
+      : await pinnedSceneVersion(ctx.db, sceneId, sceneVersion);
   if (!pinned) {
     return JSON.stringify({
       error: "scene_version_missing",

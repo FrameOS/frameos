@@ -9,6 +9,7 @@ import {
   currentSceneAssignments,
   maxScenesPerFrame,
   redeployAssignedScenesToFrame,
+  sceneUpdateTarget,
   updateAssignedScenesToLatest,
 } from "./frame-scenes";
 import {
@@ -18,7 +19,7 @@ import {
   discardScenePreview,
   enqueueFrameCommand,
   extractScenesJson,
-  pinnedSceneVersion,
+  newestVersionForFrame,
   publicStoreSceneForFrame,
   readFrameSettings,
   supersedePendingCommands,
@@ -174,7 +175,7 @@ async function panelSceneUpdates(
     // A frame from before the per-scene ledger records nothing it holds: no
     // update is claimed (as GET …/scenes).
     const held = assignedSceneVersion(frame, row.sceneId) ?? row.sceneVersion;
-    const latest = await pinnedSceneVersion(db, row.sceneId, null);
+    const latest = await newestVersionForFrame(db, row.sceneId, frame.frameosVersion);
     if (
       held === null ||
       !latest ||
@@ -387,7 +388,7 @@ export async function runPanelSceneAction(
         return refused("invalid_scene", 404);
       }
       const held = assignedSceneVersion(frame, assigned.sceneId) ?? assigned.sceneVersion;
-      const latest = await pinnedSceneVersion(db, assigned.sceneId, null);
+      const { latest } = await sceneUpdateTarget(db, frame, assigned.sceneId, held);
       if (latest && latest.version !== held) {
         const needs = await updateWidens(db, assigned.sceneId, held, latest.version);
         if (needs.length > 0) {

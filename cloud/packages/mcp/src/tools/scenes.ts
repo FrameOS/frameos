@@ -657,7 +657,7 @@ export function registerSceneTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        `Browse the public scene store: full-text q (name, description, publisher, tags), one tag, a category (${storeCategoryList}), frameos_version (only scenes that run on that version), page (48 per page). Each row carries the scene's icon (an SVG path in a 24 box, or null). Featured and popular scenes come first. Install a result on a frame with frame_scene_install(scene_id).`,
+        `Browse the public scene store: full-text q (name, description, publisher, tags), one tag, a category (${storeCategoryList}), frameos_version (each scene at the newest version that runs there, its number in version), page (48 per page). Each row carries the scene's icon (an SVG path in a 24 box, or null). Featured and popular scenes come first. Install a result on a frame with frame_scene_install(scene_id).`,
       inputSchema: {
         category: z.enum(storeCategories).optional(),
         frameos_version: z.string().max(40).optional(),

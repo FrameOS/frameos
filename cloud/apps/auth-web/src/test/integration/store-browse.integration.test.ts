@@ -1,14 +1,20 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import {
   createDb,
   storeScenes,
+  storeSceneVersions,
   upsertAccountFromIdentity,
 } from "@frameos-cloud/db";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as getBrowse } from "../../../app/api/store/browse/route";
+import { GET as getDeviceScenes } from "../../../app/api/store/device/scenes/route";
+import { GET as getDeviceScene } from "../../../app/api/store/device/scenes/[sceneId]/route";
+import { GET as getDownload } from "../../../app/api/store/scenes/[sceneId]/download/route";
+import { GET as getScenesJson } from "../../../app/api/store/scenes/[sceneId]/scenes.json/route";
 import { GET as getRepositoryJson } from "../../../app/api/store/repository.json/route";
 import { GET as getVersionedRepositoryJson } from "../../../app/api/store/[frameosVersion]/repository.json/route";
+import { zipSync } from "fflate";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
 import { storePageSize } from "../../lib/store-filters";
 
@@ -88,6 +94,39 @@ async function seedScene(
   return row!;
 }
 
+// A version of a seeded scene, with what its own manifest says; the scene row
+// mirrors the latest one, as a publish leaves it.
+async function seedVersion(
+  sceneId: string,
+  version: number,
+  frameosVersion: string | null,
+  extra: { description?: string; needs?: string[]; riskFlags?: string[]; yanked?: boolean } = {},
+) {
+  const listed = {
+    description: extra.description ?? null,
+    frameosVersion,
+    needs: extra.needs ?? [],
+    riskFlags: extra.riskFlags ?? [],
+  };
+  const scenes = [
+    { edges: [], id: "rt", name: `Version ${version}`, nodes: [], settings: { execution: "interpreted" } },
+  ];
+  await db.insert(storeSceneVersions).values({
+    ...listed,
+    content: Buffer.from(zipSync({ "scene/scenes.json": new TextEncoder().encode(JSON.stringify(scenes)) })),
+    contentType: "application/zip",
+    listingRecorded: true,
+    sceneId,
+    sha256: `browse-${sceneId}-${version}`,
+    sizeBytes: 1000,
+    version,
+    ...(extra.yanked ? { yankedAt: new Date() } : {}),
+  });
+  if (!extra.yanked) {
+    await db.update(storeScenes).set({ ...listed, latestVersion: version }).where(eq(storeScenes.id, sceneId));
+  }
+}
+
 function templateNames(payload: Record<string, unknown>) {
   return (payload.templates as { name: string }[]).map(
     (template) => template.name,
@@ -138,6 +177,89 @@ describe("store repository indexes", () => {
     expect(templateNames(eight).sort()).toEqual(["Nightly", "Undeclared"]);
   });
 
+
+  describe("a scene whose newest version needs a newer FrameOS", () => {
+    async function seedClock() {
+      const accountId = await seedPublisher();
+      const scene = await seedScene(accountId, { name: "Clock" });
+      await seedVersion(scene.id, 1, "2026.8.0", { description: "The first" });
+      await seedVersion(scene.id, 2, "2026.9.0", { description: "The second", needs: ["video"] });
+      await seedVersion(scene.id, 3, "2026.9.0", { yanked: true });
+      await seedVersion(scene.id, 4, "2026.12.3", { description: "The newest", needs: ["fast"] });
+      return scene;
+    }
+
+    async function index(frameosVersion: string) {
+      const payload = await readJson(
+        await getVersionedRepositoryJson(request(`/api/store/${frameosVersion}/repository.json`), {
+          params: Promise.resolve({ frameosVersion }),
+        }),
+      );
+      return payload.templates as { description: string; frameosVersion: string; version: string; zip: string }[];
+    }
+
+    it("is listed at the newest version each FrameOS runs, to download by number", async () => {
+      const scene = await seedClock();
+      const download = `${baseUrl}/api/store/scenes/${scene.id}/download`;
+      expect(await index("2026.11.17")).toMatchObject([
+        { description: "The second", frameosVersion: "2026.9.0", needs: ["video"], version: "2", zip: `${download}?version=2` },
+      ]);
+      expect(await index("2026.8.2")).toMatchObject([
+        { description: "The first", frameosVersion: "2026.8.0", version: "1", zip: `${download}?version=1` },
+      ]);
+      expect(await index("2026.12.3")).toMatchObject([
+        { description: "The newest", frameosVersion: "2026.12.3", needs: ["fast"], version: "4", zip: download },
+      ]);
+      // None of its versions runs there.
+      expect(await index("2026.7.0")).toEqual([]);
+
+      const browsed = await readJson(await getBrowse(request("/api/store/browse?version=2026.11.17")));
+      expect(browsed.scenes).toMatchObject([{ description: "The second", version: 2 }]);
+    });
+
+    it("is listed for frames the same way, and scenes.json hands a FrameOS that version", async () => {
+      const scene = await seedClock();
+      const ctx = { params: Promise.resolve({ sceneId: scene.id }) };
+      const listed = await readJson(await getDeviceScenes(request("/api/store/device/scenes?version=2026.11.17")));
+      expect(listed.scenes).toMatchObject([{ id: scene.id, needs: ["video"], version: 2 }]);
+      const without = await readJson(
+        await getDeviceScenes(request("/api/store/device/scenes?version=2026.11.17&without=video")),
+      );
+      expect(without.scenes).toEqual([]);
+      const one = async (query: string) =>
+        readJson(await getDeviceScene(request(`/api/store/device/scenes/${scene.id}${query}`), ctx));
+      expect(await one("?version=2026.11.17")).toMatchObject({ version: 2 });
+      expect(await one("")).toMatchObject({ version: 4 });
+
+      const served = async (query: string) => {
+        const response = await getScenesJson(request(`/api/store/scenes/${scene.id}/scenes.json${query}`), ctx);
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { name: string }[])[0]?.name;
+      };
+      expect(await served("?app=1&frameos=2026.11.17")).toBe("Version 2");
+      expect(await served("?app=1&frameos=2026.12.4")).toBe("Version 4");
+      expect(await served("?app=1")).toBe("Version 4");
+      // A version named is the one served, whoever asks.
+      expect(await served("?version=1&frameos=2026.12.4")).toBe("Version 1");
+      for (const get of [getScenesJson, getDownload]) {
+        const none = await get(request(`/api/store/scenes/${scene.id}/scenes.json?frameos=2026.7.0`), ctx);
+        expect(none.status).toBe(409);
+        expect(await none.json()).toMatchObject({ error: "frame_update_required" });
+      }
+    });
+
+    it("is judged for a frame by the version it is listed at: shell commands, then and now", async () => {
+      const accountId = await seedPublisher();
+      const cleaned = await seedScene(accountId, { name: "Cleaned up" });
+      await seedVersion(cleaned.id, 1, "2026.8.0", { riskFlags: ["shell"] });
+      await seedVersion(cleaned.id, 2, "2026.12.3");
+      const names = async (version: string) =>
+        ((await readJson(await getDeviceScenes(request(`/api/store/device/scenes?version=${version}`)))).scenes as { name: string }[])
+          .map((entry) => entry.name);
+      expect(await names("2026.11.17")).toEqual([]);
+      expect(await names("2026.12.3")).toEqual(["Cleaned up"]);
+    });
+  });
 
   it("leaves uncategorized scenes out of the exported index", async () => {
     // The "Other scenes" shelf is where unverified uploads land until they

@@ -15,7 +15,7 @@ import { frameosVersionComponents, frameosVersionKey } from "./store-versions";
 // This lives in its own module because store-versions.ts is imported by client
 // components — drizzle must not follow it into the browser bundle.
 export function frameosVersionSatisfiesSql(
-  column: PgColumn,
+  column: PgColumn | SQL,
   target: string,
 ): SQL {
   const key = frameosVersionKey(target);

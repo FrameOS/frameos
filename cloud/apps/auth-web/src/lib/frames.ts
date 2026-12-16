@@ -44,6 +44,7 @@ import { nimSceneNames } from "./store";
 import { maxSceneZipUncompressedBytes } from "./store";
 import { readSceneZipScenes } from "./scene-zip";
 import { sceneHashes } from "./scenes-patch";
+import { newestSceneVersionFor } from "./store-offered";
 import { frameosVersionSatisfies } from "./store-versions";
 import {
   allContractSettingKeys,
@@ -2032,6 +2033,22 @@ export async function pinnedSceneVersion(
   return row;
 }
 
+// The version a frame gets of a scene it is to have the newest of: the newest
+// one its FrameOS runs, which is the one the store's listing offers it
+// (store-offered.ts). When it runs none of them, the newest there is, whose
+// minimum is what the refusal names.
+export async function newestVersionForFrame(
+  db: FramesDatabase,
+  sceneId: string,
+  frameosVersion: string | null | undefined,
+) {
+  return pinnedSceneVersion(
+    db,
+    sceneId,
+    await newestSceneVersionFor(db, sceneId, frameosVersion),
+  );
+}
+
 // The version of a store scene the LAST assignment push to this frame carried
 // (frames.assigned_scene_state, written by every push). For a pinned
 // assignment that is the pin; for an unpinned one it is the version it was
@@ -2056,7 +2073,8 @@ export function assignedSceneVersion(
 // Which version of an assignment a push asks the store for: the pin; else,
 // for a scene that is not being moved to the latest, the version the frame
 // was last sent; else null — the newest one (a new install, an explicit
-// update, a frame from before the per-scene ledger).
+// update, a frame from before the per-scene ledger), which is the newest one
+// the frame runs (newestVersionForFrame).
 export function assignmentVersionToSend(
   frame: { assignedSceneState: unknown },
   assignment: { sceneId: string; sceneVersion: number | null | undefined },
@@ -2104,7 +2122,7 @@ export async function buildScenesPayloadForFrame(
     runtimeVersion,
   }: {
     // Store scene ids whose UNPINNED assignment moves to the newest version
-    // on this build (an explicit update, a re-install, the workspace saving
+    // the frame runs on this build (an explicit update, a re-install, the workspace saving
     // its own edit). Every other unpinned assignment holds the version the
     // frame was last sent.
     latestSceneIds?: ReadonlySet<string> | undefined;
@@ -2203,12 +2221,15 @@ export async function buildScenesPayloadForFrame(
     // holds what the frame was last sent; only a scene named in
     // latestSceneIds moves. A held version that was yanked since falls
     // through to the newest one.
+    const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
+    const newestRow = async () =>
+      versionRowAt(await newestSceneVersionFor(db, assignment.sceneId, targetVersion));
     const wanted = assignmentVersionToSend(frameRow, assignment, latestSceneIds);
     const versionRow =
-      (await versionRowAt(wanted)) ??
-      (assignment.sceneVersion === null && wanted !== null
-        ? await versionRowAt(null)
-        : undefined);
+      wanted === null
+        ? await newestRow()
+        : ((await versionRowAt(wanted)) ??
+          (assignment.sceneVersion === null ? await newestRow() : undefined));
     if (!versionRow) {
       return { error: "scene_version_missing" };
     }
@@ -2257,7 +2278,6 @@ export async function buildScenesPayloadForFrame(
     // config.json `permissions` (scene-origin.ts): a firmware update across
     // APP_PERMISSIONS_FROM changes the payload, which is what makes the hub
     // send the lists the moment the frame starts enforcing them.
-    const targetVersion = runtimeVersion !== undefined ? runtimeVersion : frameRow.frameosVersion;
     // ...and with the owner's button maps for THIS install written on as
     // `eventMap` (scene-event-map.ts): the installed copy's, kept on the
     // assignment row across versions, never part of the published bytes.
@@ -2318,11 +2338,11 @@ export async function buildScenesPayloadForFrame(
   };
 }
 
-// A PUBLIC store scene's newest version as a push to this frame carries it:
+// A PUBLIC store scene's newest version this frame runs, as a push carries it:
 // stamped with its origin, in the frame's runtime form, refused where
 // buildScenesPayloadForFrame refuses an assignment (pulled, shell, compiled,
-// too big) and where checkScenesAssignable would (a version newer than the
-// frame's FrameOS). For a store scene the frame previews from its own screen
+// too big) and where checkScenesAssignable would (no version the frame's
+// FrameOS runs). For a store scene the frame previews from its own screen
 // (panel-scenes.ts), which has no assignment row and no maps of its own.
 export async function publicStoreSceneForFrame(
   db: FramesDatabase,
@@ -2337,6 +2357,7 @@ export async function publicStoreSceneForFrame(
   if (!scene || scene.status !== "active" || scene.visibility !== "public") {
     return { error: "invalid_scene" };
   }
+  const runs = await newestSceneVersionFor(db, storeSceneId, frame.frameosVersion);
   const [versionRow] = await db
     .select({
       content: storeSceneVersions.content,
@@ -2346,7 +2367,13 @@ export async function publicStoreSceneForFrame(
       version: storeSceneVersions.version,
     })
     .from(storeSceneVersions)
-    .where(and(eq(storeSceneVersions.sceneId, storeSceneId), isNull(storeSceneVersions.yankedAt)))
+    .where(
+      and(
+        eq(storeSceneVersions.sceneId, storeSceneId),
+        isNull(storeSceneVersions.yankedAt),
+        ...(runs === null ? [] : [eq(storeSceneVersions.version, runs)]),
+      ),
+    )
     .orderBy(desc(storeSceneVersions.version))
     .limit(1);
   if (!versionRow) {

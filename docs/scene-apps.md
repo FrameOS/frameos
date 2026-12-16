@@ -243,7 +243,9 @@ the release with #1268). `runtime` in the corpus is what each is sent:
   editors, the MCP tools, a backend's own store install, and a frame whose
   runtime reads `app` (`scene_store_linux.storeScenesUrl`, the ESP32's
   `fos_store.c`) ask for it as written; a frame from before, and an app from
-  before this, say nothing and get what they have always got.
+  before this, say nothing and get what they have always got. A frame and a
+  backend say their FrameOS too (`&frameos=`), and get the newest version that
+  runs there (docs/scene-store.md "The version a frame gets").
 - **A store zip** (`GET /api/store/scenes/<id>/download`) is saved by hand
   and imported anywhere, an older backend included, so it holds the graph
   too unless asked `?app=1` (`rebuildZipWithSceneOrigins`). A backend that

@@ -36,12 +36,20 @@ def store_scene(store_id: str, version: int, ids=("radar-rt",), value_default="B
 
 
 @pytest.fixture
-def store(monkeypatch):
-    """The provider's scenes.json route: what each store scene serves now."""
+def asked() -> list[str]:
+    """Every path the store was asked for, in order."""
+    return []
+
+
+@pytest.fixture
+def store(monkeypatch, asked):
+    """The provider's scenes.json route: what each store scene serves now
+    (an empty list: a scene with no version for the FrameOS asking)."""
     served: dict[str, list[dict]] = {}
     real_client = httpx.AsyncClient
 
     def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url).removeprefix("https://cloud.example"))
         parts = request.url.path.split("/")
         if parts[3:5] == ["device", "scenes"]:
             # The listing for frames: a scene's name and newest version.
@@ -53,6 +61,9 @@ def store(monkeypatch):
         scene_id = parts[4] if len(parts) > 4 else ""
         if scene_id not in served:
             return httpx.Response(404, json={"error": "scene_not_found"})
+        if not served[scene_id]:
+            # No version of it runs on the FrameOS that asks.
+            return httpx.Response(409, json={"error": "frame_update_required"})
         return httpx.Response(200, content=json.dumps(served[scene_id]).encode())
 
     def client(*args, **kwargs):
@@ -159,6 +170,35 @@ async def test_update_keeps_the_frame_copy_and_its_values(async_client, no_auth_
 
     again = await ask(no_auth_client, frame, {"action": "update", "scene_id": RADAR})
     assert again.json() == {"ok": True, "status": "up_to_date", "version": "2"}
+
+
+@pytest.mark.asyncio
+async def test_the_store_is_asked_for_what_the_frame_runs(async_client, no_auth_client, db, store, asked):
+    # The store answers with the newest version that FrameOS runs, in the
+    # listing and in the scenes alike (the cloud's store-offered.ts).
+    frame = await panel_frame(async_client, db)
+    frame.embedded = {**(frame.embedded or {}), "lastBoot": {"frameosVersion": "2026.11.17"}}
+    db.add(frame)
+    db.commit()
+    store[RADAR] = store_scene(RADAR, 1)
+    installed = await ask(no_auth_client, frame, {"action": "install", "scene_id": RADAR})
+    assert installed.status_code == 200, installed.text
+    assert asked == [f"/api/store/scenes/{RADAR}/scenes.json?app=1&frameos=2026.11.17"]
+
+    asked.clear()
+    store[RADAR] = store_scene(RADAR, 2)
+    listed = await ask(no_auth_client, frame, {"action": "updates"})
+    assert [row["to"] for row in listed.json()["updates"]] == [2]
+    assert asked == [
+        f"/api/store/device/scenes/{RADAR}?version=2026.11.17",
+        f"/api/store/scenes/{RADAR}/scenes.json?app=1&frameos=2026.11.17",
+    ]
+
+    # No version for it: refused as the cloud refuses, not "gone".
+    store[RADAR] = []
+    refused = await ask(no_auth_client, frame, {"action": "update", "scene_id": RADAR})
+    assert refused.status_code == 409
+    assert refused.json()["error"] == "frame_update_required"
 
 
 def test_update_maps_a_copy_installed_under_other_ids():

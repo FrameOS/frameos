@@ -229,9 +229,10 @@ block what_asks_for_a_red_permission:
     "app.tsx": "export function get() { return null }", "config.json": $(%*{"permissions": ["frame"]})}}}}])
 
 # This runtime reads a scene that is one app, so it asks the store for it as
-# it is written; the store hands anyone who does not ask the graph.
-doAssert storeScenesUrl("https://scenes.example", "0f3d1c2a-1111-4222-8333-444455556666") ==
-  "https://scenes.example/api/store/scenes/0f3d1c2a-1111-4222-8333-444455556666/scenes.json?app=1"
+# it is written; the store hands anyone who does not ask the graph. It says
+# its FrameOS too, and gets the newest version that runs there.
+doAssert storeScenesUrl("https://scenes.example", "0f3d1c2a-1111-4222-8333-444455556666", "2026.12.5") ==
+  "https://scenes.example/api/store/scenes/0f3d1c2a-1111-4222-8333-444455556666/scenes.json?app=1&frameos=2026.12.5"
 
 removeDir(dir)
 echo "scene store (linux): ok"

@@ -433,6 +433,8 @@ export interface CloudSceneAssignmentInput {
    * effect ("Update" on one scene used to update all of them).
    */
   latest?: boolean | undefined
+  /** With `latest`, the version this save just made: sent, or the push is refused, never an older one instead. */
+  saved_version?: number | undefined
 }
 
 function cloudSceneAssignmentEntry(scene: CloudSceneAssignmentInput): Record<string, unknown> {
@@ -440,6 +442,7 @@ function cloudSceneAssignmentEntry(scene: CloudSceneAssignmentInput): Record<str
     scene_id: scene.scene_id,
     ...(scene.scene_version ? { scene_version: scene.scene_version } : {}),
     ...(scene.latest ? { latest: true } : {}),
+    ...(scene.saved_version ? { saved_version: scene.saved_version } : {}),
     ...(scene.settings_groups ? { settings_groups: scene.settings_groups } : {}),
     ...(scene.event_maps !== undefined ? { event_maps: scene.event_maps } : {}),
     ...(scene.layouts !== undefined ? { layouts: scene.layouts } : {}),

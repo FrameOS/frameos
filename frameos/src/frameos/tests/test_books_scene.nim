@@ -14,6 +14,7 @@
 import std/[base64, json, os, strutils, times, unittest]
 import pixie
 import zippy
+import ../full_screen
 import ../interpreter
 import ../js_runtime/app_runtime
 import ../scene_rhythm
@@ -371,7 +372,7 @@ suite "the Books scene":
     check config["permissions"] == %*["assets", "assets-write"]
     var names: seq[string]
     for field in scene["fields"]: names.add field["name"].getStr()
-    for name in ["folder", "file", "fullScreen", "languages", "catalogs", "marks", "spot"]:
+    for name in ["folder", "file", "fullScreen", "reading", "languages", "catalogs", "marks", "spot"]:
       check name in names
 
   test "the library lists the card's books by title, filters them, and says what is not one":
@@ -394,6 +395,70 @@ suite "the Books scene":
     check scene.spot{"filter"}.getStr() == "done"
     # No book rows: Get free books and the stats.
     check rows().len == 2
+    noProblems()
+
+  test "asks the layout for the whole panel while a book is open, before the render that opens or leaves it":
+    problems = @[]
+    let config = frame(800, 480)
+    var scene = load(config)
+    proc full(): bool = scene.sceneWantsFullScreen()
+    scene.state["spot"] = %*{"view": "library"}
+    discard scene.draw(config, "")
+    check not full()
+    # By finger: a book's row, the menu over it, the library again.
+    scene.tap(rows()[2])
+    check full()
+    discard scene.draw(config, "")
+    check scene.view == "book"
+    scene.tap(tools()[^1])
+    check full()
+    discard scene.draw(config, "")
+    check scene.view == "menu"
+    check full()
+    scene.tap(tapsIn(0, 60, 0, 56)[0])
+    discard scene.draw(config, "")
+    check scene.view == "book"
+    scene.tap(tools()[0])
+    check not full()
+    discard scene.draw(config, "")
+    check scene.view == "library"
+    # Get books keeps the bar.
+    scene.tap(tapsIn(600, 700, 0, 56)[0])
+    check not full()
+    discard scene.draw(config, "")
+    check scene.view == "catalog"
+    check not full()
+    # A file that is no book is asked the whole panel for, and gives it back.
+    scene.state["spot"] = %*{"view": "library"}
+    discard scene.draw(config, "")
+    scene.tap(rows()[0])
+    discard scene.draw(config, "")
+    check scene.view == "library"
+    check not full()
+    # With the keys: the lit book, then the library again.
+    scene.state["spot"] = %*{"view": "library", "sel": 2}
+    discard scene.draw(config, "")
+    scene.press("OK")
+    check full()
+    discard scene.draw(config, "")
+    check scene.view == "book"
+    scene.send("keyDown", %*{"key": "Escape"})
+    check not full()
+    discard scene.draw(config, "")
+    check scene.view == "library"
+    # A book another scene hands over, and the one it was left in at a boot.
+    scene = load(config, %*{"file": "assets:Books/the-long-walk.epub"})
+    check not full()
+    scene.send("open", %*{"sceneId": "books"})
+    check full()
+    discard scene.draw(config, "")
+    check scene.view == "book"
+    check full()
+    # "Full screen while reading" off: the bar stays around the book too.
+    scene.state["fullScreen"] = %false
+    discard scene.draw(config, "")
+    check scene.view == "book"
+    check not full()
     noProblems()
 
   test "opens a book past its cover, turns pages forward and back to the same page":

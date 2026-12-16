@@ -384,7 +384,12 @@ async function savePanelCode(db: Database, frame: FrameRow, body: Record<string,
       storeSceneId = storeScene.id;
       requested = existing.map((entry) =>
         entry === assignment
-          ? { ...entry, latest: true, sceneVersion: entry.sceneVersion === null ? null : appended.version }
+          ? {
+              ...entry,
+              latest: true,
+              savedVersion: appended.version,
+              sceneVersion: entry.sceneVersion === null ? null : appended.version,
+            }
           : entry,
       );
     } else {

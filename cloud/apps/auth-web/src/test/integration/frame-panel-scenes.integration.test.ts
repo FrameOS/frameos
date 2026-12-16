@@ -547,6 +547,44 @@ describe("POST /api/frames/{id}/panel/scenes", () => {
     expect(await again.json()).toMatchObject({ ok: true, status: "up_to_date" });
   });
 
+  it("installs and updates to the newest version the frame's FrameOS runs", async () => {
+    const frame = await activeFrame();
+    const { accountId: publisherId } = await account("Publisher");
+    const radar = await storeScene(publisherId, "Rain radar", { runtimeIds: ["radar-rt"] });
+    const clock = await storeScene(publisherId, "Clock", { runtimeIds: ["clock-rt"] });
+    // The frame runs 2026.11.6.
+    const needs = (sceneId: string, version: number, frameosVersion: string) =>
+      db
+        .update(storeSceneVersions)
+        .set({ frameosVersion })
+        .where(and(eq(storeSceneVersions.sceneId, sceneId), eq(storeSceneVersions.version, version)));
+    for (const scene of [radar, clock]) {
+      await addVersion(scene.id, 2, scene.runtimeIds, "Scene");
+      await needs(scene.id, 2, "2026.12.3");
+    }
+    await assignScenes(frame.frame_id, [clock.id]);
+
+    const installed = await panel(frame.frame_id, frame.access_token, { action: "install", scene_id: radar.id });
+    expect(installed.status).toBe(200);
+    expect(await installed.json()).toMatchObject({ ok: true, version: 1 });
+    const push = await newestPush(frame.frame_id);
+    expect(push?.scenes.map((scene) => scene.origin)).toMatchObject([
+      { storeSceneId: clock.id, version: "1" },
+      { storeSceneId: radar.id, version: "1" },
+    ]);
+    const updates = async () =>
+      ((await (await panel(frame.frame_id, frame.access_token, { action: "updates" })).json()) as { updates: unknown[] })
+        .updates;
+    expect(await updates()).toEqual([]);
+
+    await addVersion(radar.id, 3, ["radar-rt"], "Rain radar");
+    await addVersion(radar.id, 4, ["radar-rt"], "Rain radar");
+    await needs(radar.id, 4, "2026.12.3");
+    expect(await updates()).toEqual([{ from: 1, name: "Rain radar", store: radar.id, to: 3 }]);
+    const updated = await panel(frame.frame_id, frame.access_token, { action: "update", scene_id: radar.id });
+    expect(await updated.json()).toMatchObject({ ok: true, status: "queued", version: 3 });
+  });
+
   it("lists the updates a frame may take and takes them all in one push", async () => {
     const frame = await activeFrame();
     const clock = await storeScene(frame.accountId, "Clock", { visibility: "private" });
