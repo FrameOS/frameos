@@ -100,7 +100,10 @@ Every FrameOS release builds the app (`build-android-app`): its version is
 the release's and its version code grows with it (`app/build.gradle.kts`).
 The release attaches `frameos-<version>-app.apk`, signed with the app
 signing key and with a `.minisig` like every asset, and the run keeps the
-App Bundle for Play. Upload the bundle to the internal testing track in
+App Bundle for Play (`play-app-bundle-<version>`). Both builds try again when a
+download is refused; should the bundle fail all the same, the release goes out
+without it, the run says so, and the job "Build the Android app's App Bundle"
+can be run again by itself. Upload the bundle to the internal testing track in
 Play Console, then promote it. Internal testing is up to 100 people and needs
 no review, so it is where the sign-in with Google is tried on a real phone.
 
