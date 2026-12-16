@@ -171,15 +171,7 @@ proc pass(scene: FrameScene, canvas = newImage(W, H)): Image =
   render(scene, context)
 
 proc child(scene: FrameScene, nodeId: int): FrameScene =
-  ## The scene in the panel that node `nodeId` of the split's graph names: the
-  ## split runs as the app written of it, its panels that app's `<Scene>`s,
-  ## there once it has drawn.
-  for node in uploaded[scene.id].nodes:
-    if node.id.int == nodeId:
-      for instance in InterpretedFrameScene(scene).sceneNodes.values:
-        if instance.id.string == node.data{"keyword"}.getStr():
-          return instance
-  doAssert false, "no scene in the panel of node " & $nodeId & " of " & scene.id.string
+  InterpretedFrameScene(scene).sceneNodes[nodeId.NodeId]
 
 proc runs(scene: FrameScene): int =
   scene.state{"runs"}.getInt()
@@ -200,17 +192,6 @@ proc countEvent(name: string): int =
 proc lastEvent(name: string): JsonNode =
   for entry in logged:
     if entry{"event"}.getStr() == name: result = entry
-
-proc refusedCopies(scene: FrameScene): int =
-  ## How often a copy of this scene's picture was refused.
-  for entry in logged:
-    if entry{"event"}.getStr() == "render:rhythm:copyRefused" and entry{"sceneId"}.getStr() == scene.id.string:
-      inc result
-
-proc panels(scene: FrameScene, id: SceneId): seq[FrameScene] =
-  ## Every instance of scene `id` the split draws.
-  for instance in InterpretedFrameScene(scene).sceneNodes.values:
-    if instance.id == id: result.add instance
 
 suite "scene rhythm":
   setup:
@@ -300,29 +281,14 @@ suite "scene rhythm":
     check abs(scene.child(4).rhythm.dueAt - 1010.0) < 0.001
 
   test "a scene with its own interval keeps it, and its panels still keep their pictures":
-    # It runs as the app written of it, its panels that app's `<Scene>`s,
-    # written `wakes={false}`: a scene node never brought the scene holding
-    # it forward, so its 1 s clock ticks every 60 s, with the scene.
     let scene = newScene(plainSplitId)
     discard scene.pass()
     check abs(scene.refreshInterval - 60.0) < 0.001
-    check not scene.child(3).state.hasKey("wakes") # the tag's word, no state of the panel's
     rhythmClockOverride = 1060.0
     let second = scene.pass()
     check scene.child(3).runs == 2
     check scene.child(4).runs == 1
     check second.pixel(30, 5).b == 255
-
-  test "and so it does on e-paper":
-    rhythmHoldFloor = true
-    defer: rhythmHoldFloor = false
-    let scene = newScene(plainSplitId)
-    discard scene.pass()
-    check abs(scene.refreshInterval - 60.0) < 0.001
-    rhythmClockOverride = 1060.0
-    discard scene.pass()
-    check scene.child(3).runs == 2
-    check abs(scene.refreshInterval - 60.0) < 0.001
 
   test "a panel whose state changed runs although it is not due":
     let scene = newScene(splitId)
@@ -378,7 +344,7 @@ suite "scene rhythm":
     discard scene.pass()
     let photo = scene.child(4)
     check photo.rhythm.copies.len == 0
-    check photo.refusedCopies == 1
+    check countEvent("render:rhythm:copyRefused") == 1
     rhythmClockOverride = 1001.0
     let second = scene.pass()
     check photo.runs == 2                  # it ran again...
@@ -386,7 +352,7 @@ suite "scene rhythm":
     check second.pixel(30, 5).b == 255
     check lastEvent("render:rhythm"){"repainted"}.getInt() == 1
     # Refused once, logged once.
-    check photo.refusedCopies == 1
+    check countEvent("render:rhythm:copyRefused") == 1
 
   test "a repaint is marked on the scene while it runs":
     let scene = newScene(markedSplitId)
@@ -401,40 +367,33 @@ suite "scene rhythm":
 
   test "copies stay within a quarter of free render memory":
     let scene = newScene(splitId)
-    # The photo's half of the canvas is W/2 * H * 4 = 1600 bytes, and the
-    # pictures of a split's panels count together: a quarter of 12000 has
-    # the room, a quarter of 6000 has not.
-    availableRenderBytesOverride = 12000
+    # The photo's half of the canvas is W/2 * H * 4 = 1600 bytes; a quarter
+    # of 8000 is 2000, so it fits, and with 4000 it does not.
+    availableRenderBytesOverride = 8000
     discard scene.pass()
     check scene.child(4).rhythm.copies.len == 1
     let other = newScene(splitId)
-    availableRenderBytesOverride = 6000
+    availableRenderBytesOverride = 4000
     discard other.pass()
     check other.child(4).rhythm.copies.len == 0
 
-  test "one scene node drawn into several cells is a scene in each, each kept in its cell":
-    # The split's default renderer fills two cells: the app written of the
-    # graph draws a `<Scene>` in each, a scene of its own with its own state.
+  test "one scene drawn into several cells runs in all of them or in none, and keeps each cell":
     let scene = newScene(sharedId)
     let first = scene.pass()
-    let photos = scene.panels(photoId)
-    check photos.len == 2
-    for photo in photos:
-      check photo.runs == 1
-      check photo.rhythm.copies.len == 1
+    let photo = scene.child(3)
+    check photo.runs == 2                  # once per cell
+    check photo.rhythm.copies.len == 2     # one copy per cell, found by its place
     rhythmClockOverride = 1001.0
     let second = scene.pass()
-    for photo in photos:
-      check photo.runs == 1                # neither cell ran
+    check photo.runs == 2                  # neither cell ran
     check second.pixel(20, 5).b == 255 and second.pixel(33, 5).b == 255
     check first.pixel(20, 5) == second.pixel(20, 5)
     check second.pixel(5, 5).r == 255      # the clock ran
-    # Its next due run rewrites each copy in place, and nothing else is held.
+    # Its next due run rewrites both copies in place, and nothing else is held.
     rhythmClockOverride = 1600.0
     discard scene.pass()
-    for photo in photos:
-      check photo.runs == 2
-      check photo.rhythm.copies.len == 1
+    check photo.runs == 4
+    check photo.rhythm.copies.len == 2
 
   test "copies of cells a due run no longer drew are dropped":
     let scene = newScene(splitId)
@@ -492,13 +451,10 @@ suite "scene rhythm":
       false
     try:
       let scene = newScene(lazySplitId)
-      check scene.pass().pixel(30, 5).g == 255
       check scene.child(4).id == lazyPanelId
-      # A panel the frame does not have is left empty, and the split says so.
-      let refused = newScene(refusedSplitId)
-      let picture = refused.pass()
-      check picture.pixel(5, 5).r == 255   # the clock beside it
-      check picture.pixel(30, 5) == rgbx(16, 16, 16, 255) # the split's background
-      check lastEvent("scene:embed:unknown"){"embedded"}.getStr() == "tests/rhythm/nowhere"
+      check scene.pass().pixel(30, 5).g == 255
+      # A panel the firmware does not have fails the split as it always did.
+      expect Exception:
+        discard newScene(refusedSplitId)
     finally:
       sceneLoader = nil
