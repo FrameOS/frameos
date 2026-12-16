@@ -1436,8 +1436,8 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     version before the Nim one goes, in turn on one board.
   - **The pilot (2026-12-12): `input_state.nim`**, the first Nim module
     ported to C (`frameos/src/frameos/input/fos_input_state.c`, one file for
-    every host; the Nim module is its JSON, geometry and keyboard side). On
-    the S3 image of #1308's head: 3,364,608 → 3,355,792 B, **−8,816**. The
+    every host; the Nim module is its JSON, geometry and keyboard side). The
+    S3 image was **8,816 B** smaller for it when it was written. The
     module was 24,015 B and is 15,360: 8,038 of C and 7,322 of Nim, 37 %
     less. The rules alone halved (about 16 KB of Nim, 8 of C); the JSON side
     is as big as it was, and goes only when a payload is no `JsonNode`.
@@ -1445,9 +1445,12 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     struct out as JSON.
     Held to the Nim module it replaces: ten million random inputs through
     both doors made the same events, key order included, and ASan found
-    nothing. A width is what to look for in the next one: an `int` of Nim's
-    is 64 bits on the host it was tested on and a C `int` is 32, so the
-    fuzzer feeds the ends of both. What is different on purpose: at most 12 pointers and 8 keys
+    nothing. Two things to look for in the next one. A width: an `int` of
+    Nim's is 64 bits on the host it was tested on and a C `int` is 32, so
+    the fuzzer feeds the ends of both. A rounding: Nim's `inMilliseconds`
+    goes towards zero and the C went down, which showed in 3 of 8 million
+    inputs, and in the first ten thousand once the fuzzer gave two events
+    one stamp. What is different on purpose: at most 12 pointers and 8 keys
     are kept (the Nim lists had no end: a caller that never sent an `up`
     grew them), a label is held to 47 bytes, and a pointer that changes its
     type inside a press held at an edge says the new one. The state is 2.9 KB.
