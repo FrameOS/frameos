@@ -451,6 +451,46 @@ suite "docs/graph-fixtures.json":
         check before.states == now.states
         check before.sleeps == now.sleeps
 
+suite "the stack under a render":
+  test "a scene's app stands on few functions, in a split in a scene too":
+    # A board's render task has 27 KB of stack for a layout, a split in it, the
+    # scene in its cell and that scene's app (docs/esp32-memory.md "Where
+    # JavaScript stops"), and every JavaScript function between them takes of
+    # it: two interpreters on top of each other were a stack overflow on a
+    # SenseCAP (2026-12-16).
+    const app = "export function get(app) {\n  frameos.setState('depth', new Error('here').stack.trim().split('\\n').length)\n" &
+      "  return frameos.svg('<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>')\n}\n"
+    let cached = %*{"enabled": true, "durationEnabled": true, "duration": "60"}
+    let inner = %*{"id": "tests/stack/inner", "name": "inner",
+      "fields": [{"name": "depth", "type": "integer", "value": "0"}],
+      "apps": {"deep": {"sources": {"app.ts": app, "config.json": $(%*{"name": "Deep", "category": "data",
+        "fields": [{"name": "text", "type": "string", "value": ""}], "output": [{"name": "image", "type": "image"}]})}}},
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+        {"id": "a", "type": "app", "data": {"keyword": "deep", "config": {}, "cache": cached}}],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "i", "targetHandle": "prev"},
+        {"id": "2", "source": "a", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"}]}
+    let outer = %*{"id": "tests/stack/outer", "name": "outer",
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "s", "type": "app", "data": {"keyword": "render/split", "config": {"columns": "2"}}},
+        {"id": "c", "type": "scene", "data": {"keyword": "tests/stack/inner", "config": {}}}],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "s", "targetHandle": "prev"},
+        {"id": "2", "source": "s", "sourceHandle": "field/render_functions[1][1]", "target": "c", "targetHandle": "prev"}]}
+    proc depth(scene: FrameScene): int =
+      for _, child in InterpretedFrameScene(scene).sceneNodes: return child.state{"depth"}.getInt()
+      scene.state{"depth"}.getInt()
+    graphInterpreter = true
+    defer: graphInterpreter = false
+    for (scene, others) in [(inner, newSeq[JsonNode]()), (outer, @[inner])]:
+      upload(scene, others)
+      let config = testConfig(64, 48)
+      let instance = init(scene["id"].getStr().SceneId, config, storeLogger(LogStore()), %*{})
+      discard render(instance, ExecutionContext(scene: instance, event: "render", payload: %*{}, hasImage: false,
+        loopIndex: 0, loopKey: "."))
+      checkpoint scene["name"].getStr() & ": " & $depth(instance)
+      check depth(instance) in 1 .. 13
+      letGo(instance)
+
 # ---------------------------------------------------------------- the graphs there are
 
 proc sceneFiles(dir: string): seq[string] =

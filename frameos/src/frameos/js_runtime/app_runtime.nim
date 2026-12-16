@@ -1562,9 +1562,11 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       runtime.images.del(runtime.keptImageIds[0])
       runtime.keptImageIds.delete(0)
       inc dropped
-  frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
-    "width": width, "height": height, "dropped": dropped,
-    "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
+  # (A node's cache asks at every render, and draws the photo either way.)
+  if not spare:
+    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
+      "width": width, "height": height, "dropped": dropped,
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
