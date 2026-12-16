@@ -7,6 +7,9 @@
 #   ./tools/build_wasm.sh --out DIR       # custom output directory
 #   ./tools/build_wasm.sh clean           # remove build artifacts + nimcache
 #
+# FRAMEOS_EXTRA_NIM_FLAGS adds flags to the Nim compile, as it does for the
+# ESP32 image (-d:frameosNoGraph: graphs on the graph interpreter alone).
+#
 # Requirements: nim (2.2+), nimble, python3, emscripten (emcc/emar on PATH).
 set -euo pipefail
 
@@ -154,6 +157,7 @@ nim c \
     -d:useMalloc \
     -d:noSignalHandler \
     --define:frameosVersion:"$FRAMEOS_VERSION" \
+    ${FRAMEOS_EXTRA_NIM_FLAGS:-} \
     --nimcache:"$NIMCACHE" \
     --out:"$BUILD_DIR/frameos.js" \
     --passC:"-I$FRAMEOS_DIR/tools/wasm" \

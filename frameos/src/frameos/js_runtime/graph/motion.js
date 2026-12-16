@@ -5,7 +5,7 @@
 "use strict";
 (K, S) => {
 const { api, read, sized, onto, place, pictureOf, asking, note, tell, said } = K
-const turns = {}
+const { turns } = K.M
 const unit = (t) => (t < 0 ? 0 : t > 1 ? 1 : t)
 const eased = (t, e) => ((t = unit(t)), e == "easeInOut" ? t * t * (3 - 2 * t) : e == "sine" ? (1 - Math.cos(t * Math.PI)) / 2 : t)
 const pong = (t) => ((t = unit(t)), t < 0.5 ? t * 2 : 2 - t * 2)
@@ -28,7 +28,7 @@ const drift = (w, h, seed, t) => {
   return [x + (unit(cx + jx) - x) * t, y + (unit(cy + jy) - y) * t]
 }
 return {
-  zoomPan(id, c, make, a) {
+  zoomPan(id, c, make, a, own) {
     const [cw, ch] = sized()
     const fails = (message) => {
       note("Error rendering zoom & pan: " + message)
@@ -84,6 +84,7 @@ return {
     const r = place(v, undefined, { part: [(v.width - w) * unit(f[0]), (v.height - h) * unit(f[1]), w, h], autoFit: false })
     // (Nothing is drawn of a picture that is the canvas itself.)
     if (!r) return
+    K.drop(v, own)
     S.canvas = r
     if (key) api.setState(key, cycles)
   },

@@ -1018,6 +1018,11 @@ var renderedThisProcess = false
 proc frameos_wasm_render_guarded(): cint {.importc: "frameos_wasm_render", cdecl.}
   ## The render behind tools/wasm/fos_wasm_mem.c's out-of-memory guard.
 
+proc frameos_wasm_recover_impl() {.exportc, cdecl.} =
+  ## After a simulated out-of-memory abort of the render below
+  ## (tools/wasm/fos_wasm_mem.c), as embedded_runtime does after a real one.
+  discard host.recoverAbortedRun()
+
 proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
   ## Render the current scene into an RGBA buffer owned by Nim; read it via
   ## frameos_wasm_buffer/_buffer_len/_width/_height. Returns 0 on success,

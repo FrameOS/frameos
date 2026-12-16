@@ -1,7 +1,7 @@
 // The graph interpreter's part for the built-in nodes that draw in their room.
 "use strict";
 (K, S) => {
-const { api, read, here, box, onto, blank, pictureOf, wrong } = K
+const { api, read, here, box, onto, blank, pictureOf, wrong, drop } = K
 const words = (c) => ({
   text: read(c.text, "s", ""), richText: read(c.richText, "s", "disabled"),
   position: read(c.position, "s", "center"), vAlign: read(c.vAlign, "s", "middle"),
@@ -43,10 +43,19 @@ return {
     api.draw(p, text)
     onto()
     K.place(p, "stretch", { offsetX, offsetY, blend, autoFit: false })
+    drop(p, true)
   },
   // Opacity: from a flow what is in the room, else a copy of the picture given.
   fade: (c) => api.fade(onto(), { opacity: read(c.opacity, "f", 1), box: S.room || undefined }),
-  opacity: (c) => (c.image == null ? blank() : api.copyImage(pictureOf(c.image), { opacity: read(c.opacity, "f", 1) })),
+  // (`own`: the picture is nobody else's, and is changed where it is.)
+  opacity(c, fit, id, again, own) {
+    if (c.image == null) return blank()
+    const v = pictureOf(c.image), opacity = read(c.opacity, "f", 1)
+    if (own && api.fade(v, { opacity })) return v
+    const made = api.copyImage(v, { opacity })
+    drop(v, own && made)
+    return made
+  },
   // Split: a grid of cells (frameos.splitBox: the Split app's), each a room for
   // the flow that draws there. `scenes`: the cells that are a scene node's,
   // which paints its own background or leaves what the canvas holds.

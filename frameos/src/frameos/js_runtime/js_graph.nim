@@ -161,7 +161,36 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
     discard JS_SetPropertyUint32(ctx, mods, own.id.uint32, o)
   let app = JS_GetPropertyStr(ctx, kit, "app")
   JS_FreeValue(ctx, kit)
-  called(app, [graphToJs(ctx, graph), mods, parts])
+  result = called(app, [graphToJs(ctx, graph), mods, parts, nimStringToJS(ctx, graph.saved)])
+  for (id, image) in graph.held:
+    runtime.images[id] = image
+    runtime.keptImageIds.add id
+  graph.saved = ""
+  graph.held.setLen(0)
+
+proc saveGraph(runtime: JsAppRuntime, pictures: bool) {.raises: [].} =
+  ## Before a graph's interpreter is let go for its memory: what its nodes
+  ## keep between renders, as text, and the pictures among it, for the next
+  ## one (graphNamespace). A frame short of memory lets interpreters go at
+  ## every render, and a feed cached for an hour or a photo for a day was
+  ## fetched again at each. `pictures`: not when an allocation just failed.
+  let graph = runtime.graph
+  graph.saved = ""
+  graph.held.setLen(0)
+  try:
+    let ctx = runtime.js.context
+    let args = [JS_NewInt32(ctx, runtime.appKey.int32), nimStringToJS(ctx, "save")]
+    let text = callGlobalFunction(ctx, "__frameosInvoke", args)
+    for value in args: JS_FreeValue(ctx, value)
+    if JS_IsException(text) != 0: JS_FreeValue(ctx, JS_GetException(ctx))
+    elif jsIsString(text): graph.saved = toNimString(ctx, text)
+    JS_FreeValue(ctx, text)
+    if graph.saved.len > 0 and pictures:
+      for id in runtime.keptImageIds:
+        let image = runtime.images.getOrDefault(id, nil)
+        if not image.isNil: graph.held.add((id, image))
+  except Exception:
+    graph.saved = "" # nothing is kept: it is made again
 
 proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramNode, name: string,
     sources: JsonNode, reload: proc (): JsonNode): AppRoot =
@@ -201,6 +230,9 @@ var graphSceneRunner*: proc(scene: InterpretedFrameScene, nodeId: NodeId, state:
     context: ExecutionContext) {.nimcall.}
   ## Set by the interpreter: a scene node's turn, `state` what its wired
   ## inputs set of its scene's, in `context` (its canvas the node's room).
+
+const PictureSpareBytes = 256 * 1024
+  ## Render memory a picture of a graph's own leaves on a device.
 
 proc payAround(context: ExecutionContext, canvas: Image, boxes: seq[array[4, int]]) =
   ## The background the render owes, painted around `boxes` (x, y, width,
@@ -251,6 +283,14 @@ proc fitGraphUis*(app: AppRoot, context: ExecutionContext) =
     for r in graph.fits: applyAutoFitToDrawn(context.image, r[0], r[1], r[2], r[3])
   graph.fits.setLen(0)
 
+proc jsRoom(ctx: ptr JSContext, room: JSValueConst): array[4, float32] =
+  ## A room as the interpreter writes one; nothing (the whole picture) for null.
+  if jsIsObject(room):
+    for i in 0 ..< 4:
+      let v = JS_GetPropertyUint32(ctx, room, i.uint32)
+      result[i] = jsNumber(ctx, v, 0)
+      JS_FreeValue(ctx, v)
+
 proc graphScene(e: JsAppEvalEnv, ctx: ptr JSContext, id: NodeId, target, box, state: JSValueConst, index: int, key: string) =
   ## A scene node in a flow: its scene in the node's room, as the Split app
   ## ran it in a cell; an event's flow hands it the event.
@@ -260,12 +300,7 @@ proc graphScene(e: JsAppEvalEnv, ctx: ptr JSContext, id: NodeId, target, box, st
   if context.event != "render" or not context.hasImage or context.image.isNil:
     graphSceneRunner(owner, id, given, context)
     return
-  var r: array[4, float32]
-  if jsIsObject(box):
-    for i in 0 ..< 4:
-      let v = JS_GetPropertyUint32(ctx, box, i.uint32)
-      r[i] = jsNumber(ctx, v, 0)
-      JS_FreeValue(ctx, v)
+  let r = jsRoom(ctx, box)
   var image: Image
   if jsIsObject(target):
     image = e.drawTarget(refId(ctx, target), r).image
@@ -335,13 +370,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
     except CatchableError as err:
       return JS_ThrowInternalError(ctx, "%s", err.msg.cstring)
   of 4: # (picture, message, room or null, fitted): an error in words
-    var r: array[4, float32]
-    if jsIsObject(a(3)):
-      for i in 0 ..< 4:
-        let v = JS_GetPropertyUint32(ctx, a(3), i.uint32)
-        r[i] = jsNumber(ctx, v, 0)
-        JS_FreeValue(ctx, v)
-    let image = e.drawTarget(refId(ctx, a(1)), r).image
+    let image = e.drawTarget(refId(ctx, a(1)), jsRoom(ctx, a(3))).image
     if not image.isNil:
       renderErrorInto(image, image.width, image.height, valueText(ctx, a(2)))
       if toNimBool(ctx, a(4)): e.fitPlaced(image)
@@ -354,6 +383,31 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
     let name = "<frameos:" & valueText(ctx, a(1)) & ">"
     return compileStack(ctx, JS_Eval(ctx, text.cstring, text.len.csize_t, name.cstring,
       (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT or snippetEvalFlags).cint))
+  of 7: # (width, height, as many again): the size a picture of that size may have now
+    let (width, height) = (max(1, jsNumber(ctx, a(1), 1).int), max(1, jsNumber(ctx, a(2), 1).int))
+    let bytes = width * height * 4
+    # All of it where it fits with room for what is drawn next; else what a
+    # decoded picture may have, and what it is placed in stretches it.
+    var size = (width: width, height: height)
+    if runsAsEmbedded() and (bytes > availableRenderBytes() or
+        bytes * (1 + jsNumber(ctx, a(3), 0).int) + PictureSpareBytes > decodeHeadroomBytes()):
+      size = boundedRequestedDimensions(width, height)
+    return jsonToJS(ctx, %*[size.width, size.height])
+  of 10: # (picture): one of this render's, drawn from for the last time
+    let id = refId(ctx, a(1))
+    let at = e.runtime.transientImageIds.find(id)
+    if at >= 0:
+      e.runtime.transientImageIds.delete(at)
+      e.runtime.images.del(id)
+  of 8: # (picture, box): a photo decoded into a picture, fitted as its image node did
+    let image = e.drawTarget(refId(ctx, a(1)), jsRoom(ctx, a(2))).image
+    if not image.isNil and not isImageGraded(image): applyAutoFitToDrawn(image, 0, 0, image.width, image.height)
+  of 9: # (picture): turned half way round, where it is
+    let image = e.runtime.images.getOrDefault(refId(ctx, a(1)), nil)
+    if image.isNil: return nimBoolToJS(ctx, false)
+    image.flipHorizontal()
+    image.flipVertical()
+    return nimBoolToJS(ctx, true)
   else: discard
 
 proc flowDynamicJsApp*(app: AppRoot, context: ExecutionContext): int =

@@ -95,7 +95,8 @@ const wrong = (message, fitted) => jsGraph(4, onto(), message, S.room, !!fitted 
 // A picture an app made, in the room: a UI waits, SVG is drawn.
 const put = (v, sole) => {
   if (sole || isUi(v)) return S.ui.push([S.room, v])
-  api.draw(onto(), typeof v.svg == "string" ? v.svg : v, { box: S.room || undefined, autoFit: !S.apart })
+  if (!api.draw(onto(), typeof v.svg == "string" ? v.svg : v, { box: S.room || undefined, autoFit: !S.apart }))
+    wrong("The SVG could not be drawn", true)
 }
 const at = (name, n) => (n < 0 ? "-" : "") + name + "-[" + Math.abs(n) + "px]"
 // What waited, as the render's picture: one over the whole canvas as it is,
@@ -124,24 +125,33 @@ const into = (p, flow) => {
   }
   return p
 }
+// The size asked, held to what a decoded picture may have here: beside a
+// 13.3" canvas on 8 MB there is no room for a second one.
+const bounded = (w, h) => jsGraph(7, w, h)
 // A clear picture as large as the room.
 const blank = () => {
-  const [width, height] = sized()
+  const [width, height] = bounded(...sized())
   return api.picture({ width, height })
 }
+// A picture that has been drawn from for the last time, let go before the next is made.
+const drop = (v, own) => own && isRef(v) && jsGraph(10, v)
 // What a node made, as a picture to hand on.
 const pictureOf = (v) => {
   if (v == null) throw new Error("No image provided.")
   if (isRef(v)) return v
-  if (v.type != "svg" && typeof v.svg != "string" && !isUi(v)) return jsGraph(3, v, ...sized())
-  return into(v.width > 0 && v.height > 0 ? api.picture({ width: v.width, height: v.height }) : blank(), () => put(v))
+  if (v.words != null) {
+    const p = blank()
+    jsGraph(4, p, v.words)
+    return p
+  }
+  if (v.type != "svg" && typeof v.svg != "string" && !isUi(v)) return jsGraph(3, v, ...bounded(...sized()))
+  const [width, height] = bounded(...(v.width > 0 && v.height > 0 ? [v.width, v.height] : sized()))
+  return into(api.picture({ width, height }), () => put(v))
 }
-// A node's error as its picture.
-const errorPicture = (message) => {
-  const p = blank()
-  jsGraph(4, p, message)
-  return p
-}
+// A node's error as its picture: its words, painted where they are shown. A
+// picture of them as large as the room is made only for a node that works on
+// one: beside a 13.3" canvas there is no room for it.
+const errorPicture = (words) => ({ words })
 // Render Image's draw, the app's own (frameos.placeImage with a fit).
 const place = (v, fit, o) => api.placeImage(S.apart ? S.canvas : null, v, { fit, ...o, box: S.room || undefined })
 // The size a photo node is asked for its picture at by the node that shows it
@@ -157,7 +167,8 @@ const asking = (a) => {
 // Render Image: its picture, placed in the room. Alone in a render it is the
 // scene's picture as it comes; beside others a photo is decoded into its box
 // of the canvas. What made the picture failing is an error in its place.
-const image = (id, fit, make, sole, o, a) => {
+// `own`: the picture is nobody else's.
+const image = (id, fit, make, sole, o, a, own) => {
   let v
   const was = S.lone, before = S.bounds
   sole = sole && !S.apart
@@ -179,6 +190,7 @@ const image = (id, fit, make, sole, o, a) => {
     note("Error rendering image: No image provided.")
     return wrong("Error rendering image: No image provided.")
   }
+  if (v.words != null && !o) return wrong(v.words, true)
   const drawing = v.type == "svg" || typeof v.svg == "string" || isUi(v)
   if (!isRef(v) && (o || !(sole || drawing))) v = pictureOf(v)
   if (!isRef(v)) return put(v, sole)
@@ -186,14 +198,20 @@ const image = (id, fit, make, sole, o, a) => {
     // Stretched is what the scene does with its app's picture; one of the
     // canvas's size was fitted where it was made.
     const [W, H] = sized()
-    if (o || !(fit == "stretch" || !W || !H || (v.width == W && v.height == H))) v = place(v, fit, o) || v
+    if (o || !(fit == "stretch" || !W || !H || (v.width == W && v.height == H))) {
+      const r = place(v, fit, o)
+      if (r) drop(v, own)
+      v = r || v
+    }
     S.canvas = v
     return
   }
   // In its box already when the fetch that made it was given one (fetching).
   if (v.id !== S.placed) {
     onto()
-    v = place(v, fit, o)
+    const r = place(v, fit, o)
+    drop(v, own && r)
+    v = r
   }
   if (v == null) throw new Error("The picture could not be placed")
   S.canvas = v
@@ -209,23 +227,30 @@ const image = (id, fit, make, sole, o, a) => {
 // whole. `S.kept` is that picture, or -1 when there was no room to keep one.
 const refOf = (r) => r && (r.image || (r.id ? r : null))
 const keepFor = (call, what, o, w, h, more) => {
-  const r = call(what, { ...o, ...more, keep: true, width: w, height: h }), p = refOf(r)
-  S.kept = p ? p.id : -1
+  // (`spare`: never in the place of one kept for another node, and with room left beside it.)
+  // One that comes whole is kept once it is there, while the frame affords it.
+  const asked = { ...o, ...more, spare: true, width: w, height: h }, whole = !!asked.whole
+  asked.keep = !whole
+  const r = call(what, asked), p = refOf(r)
+  S.kept = p && (!whole || api.keepImage(p)) ? p.id : -1
   return p || (r && r.error && r.error.indexOf("no room") != 0) ? r : undefined
 }
 const keeps = (o) => S.keeping && !S.kept && !(o && (o.keep || o.fit || o.box || o.whole || o.colors))
 const keptAs = (call, what, o, w, h) => {
   if (S.fit != "contain" && S.fit != "stretch") return keepFor(call, what, o, w, h, S.fit == "cover" ? { fit: "cover" } : { whole: true })
+  // (Only beside room for as much again: else it is decoded into the canvas, at every render.)
+  const [bw, bh] = jsGraph(7, w, h, 1)
+  if (bw != w || bh != h) return
   const into = api.picture({ width: w, height: h })
-  if (!into || into.width != w || into.height != h) return
   const r = call(what, { ...o, fit: S.fit, into }), p = refOf(r)
   if (p) S.kept = api.keepImage(p) ? p.id : -1
   return r
 }
 // A fetch an app of the graph makes, placed as the image node it feeds says:
 // alone in a render under that fit, beside others in the box of the canvas
-// that is its node's room. One no image node asked for is decoded apart: the
-// canvas is taken first, or the fetch would decode into it.
+// (or of the picture drawn into) that is its node's room. One no image node
+// asked for is decoded apart: the canvas is taken first, or the fetch would
+// decode into it.
 const fetching = (call, what, o, id) => {
   const own = o && (o.keep || o.fit || o.box || o.whole)
   if (S.bounds && S.bounds[2] === id && !own) {
@@ -234,7 +259,7 @@ const fetching = (call, what, o, id) => {
     const r = keeps(o) ? keepFor(call, what, asked, width, height) : undefined
     return r !== undefined ? r : call(what, asked)
   }
-  if (!S.fit || (o && o.keep) || S.apart) {
+  if (!S.fit || (o && o.keep)) {
     if (!(o && o.keep)) api.canvas()
     return call(what, o)
   }
@@ -242,12 +267,17 @@ const fetching = (call, what, o, id) => {
     const r = keptAs(call, what, o, ...sized())
     if (r !== undefined) return r
   }
-  if (S.lone) return call(what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit })
+  if (S.lone && !S.apart) return call(what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit })
   onto()
   const [x, y, w, h] = here(), b = o && o.box
-  const r = call(what, { ...o, fit: (o && o.fit) || S.fit, box: b ? [x + b[0], y + b[1], b[2], b[3]] : [x, y, w, h] })
-  const p = refOf(r)
-  if (p) S.placed = p.id
+  const placed = { ...o, fit: (o && o.fit) || S.fit, box: b ? [x + b[0], y + b[1], b[2], b[3]] : [x, y, w, h] }
+  if (S.apart) placed.into = S.canvas
+  const r = call(what, placed), p = refOf(r)
+  // (What is not decoded into a picture of the app's own comes back as it is, for its image node to place.)
+  if (p && (!S.apart || p.id === S.canvas.id)) {
+    S.placed = p.id
+    if (S.apart) jsGraph(8, p, placed.box)
+  }
   return r
 }
 // `frameos` as one node's app sees it: what it fetches is its node's, what it
@@ -263,7 +293,11 @@ globalThis.__frameosFor = (id) => ({
 
 // ---- a node's cache
 
-const kept = {}
+// What nodes keep between renders: their caches, where a view is, a stream
+// read again. An interpreter let go for its memory hands it over as text
+// (`save`) and the next one takes it back, so it is data and nothing else:
+// a picture in it is its ref, which the runtime goes on holding.
+const M = { kept: {}, turns: {}, streams: {} }
 // The key of a node's inputs: a picture among them by its size alone.
 const keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width, v.height] : v))
 // A node's value while its seconds, its expression and its inputs say it is
@@ -276,7 +310,7 @@ const keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.wid
 // same value again (`again`). `whole`: a value made of inputs that failed is
 // this render's alone.
 const cached = (id, seconds, expr, key, make, fit, whole) => {
-  let k = kept[id]
+  let k = M.kept[id]
   const now = Date.now()
   const good = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key) &&
     (seconds == null || now <= k.at + seconds * 1000)
@@ -295,7 +329,7 @@ const cached = (id, seconds, expr, key, make, fit, whole) => {
     if (good && (k.pass ? k.pass == S.pass : !k.held)) return k.value
   }
   const again = !!good
-  if (!again) k = kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
+  if (!again) k = M.kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
   const was = [S.keeping, S.kept], short = S.short
   S.keeping = !k.plain
   S.kept = 0
@@ -310,7 +344,7 @@ const cached = (id, seconds, expr, key, make, fit, whole) => {
     if (!made) {
       release()
       if (mine > 0) api.releaseImage({ id: mine })
-      delete kept[id]
+      delete M.kept[id]
     }
   }
   if (!made) return value
@@ -439,13 +473,14 @@ const link = (graph, mods) => {
   const V = (id) => (fit) => {
     const was = S.at, node = by[id]
     S.at = id
-    if (node.working) throw new Error("Node " + id + " depends on itself: its input is produced by a node that is still resolving it")
-    node.working = true
+    // (Stamped with the run: an out-of-memory abort skips every `finally`.)
+    if (node.working === S.pass) throw new Error("Node " + id + " depends on itself: its input is produced by a node that is still resolving it")
+    node.working = S.pass
     let v
     try {
       v = (node.value || (node.value = valueOf(node)))(fit)
     } finally {
-      node.working = false
+      node.working = 0
     }
     S.at = was
     return v
@@ -455,17 +490,17 @@ const link = (graph, mods) => {
     try {
       for (let at = id; at !== undefined; at = next[at]) {
         const node = by[at]
-        if (!node || node.busy) {
+        if (!node || node.busy === S.pass) {
           jsGraph(0, node ? { event: "interpreter:graph:cycle", atNodeId: at } : { event: "interpreter:nodeNotFound", nodeId: at })
           break
         }
         S.at = at
-        node.busy = true
+        node.busy = S.pass
         ran.push(node)
         ;(node.flow || (node.flow = flowOf(node)))()
       }
     } finally {
-      for (const node of ran) node.busy = false
+      for (const node of ran) node.busy = 0
     }
     S.at = was
   } : null
@@ -530,6 +565,7 @@ const link = (graph, mods) => {
         if (by % 1 != 0) return 0
         if (by % 2 != 0) turned ^= 1
       } else if (node.key == "render/zoomPan") times *= zoomOf(node)
+      else if (node.key == "render/opacity") continue
       else return 0
     }
     return 0
@@ -566,6 +602,23 @@ const link = (graph, mods) => {
   }
   const baseOf = (node) => node.base || (node.base = configOf(node))
   let sole = true
+  // Whether a node's picture is its one consumer's to change and let go: made
+  // for it alone, and kept by no cache.
+  const passing = (node) => {
+    const i = input(node.id, "image"), from = i && !i.own && by[i.source]
+    if (!from || from.type != "app" || from.mod || obj(from.data.cache).enabled === true) return false
+    let takers = 0
+    for (const t in ins) for (const j of ins[t]) if (!j.own && j.source == from.id) takers++
+    return takers == 1
+  }
+  // A color or a gradient asked for its picture by one image node, opaque by
+  // what the scene says: painted where it is shown, with no picture of it.
+  const opaque = (node) => {
+    const from = by[input(node.id, "image").source], c = from.config
+    const names = { "render/color": ["color"], "render/gradient": ["startColor", "endColor"] }[from.key]
+    return names && !input(from.id, "inputImage") && c.inputImage == null &&
+      names.every((k) => !input(from.id, k) && /^(#([0-9a-f]{3}|[0-9a-f]{6})|rgb\([^)]*\))$/i.test(c[k] ?? "#000")) && drawOf(from, false)
+  }
 
   // What a node that draws does in its room. `alone`: whether it is the only one of the render.
   const drawOf = (node, alone) => {
@@ -577,14 +630,19 @@ const link = (graph, mods) => {
       if (config.blendMode && config.blendMode != "normal") under.blend = config.blendMode
       const a = config.inputImage == null ? asks(node, 1, false) : 0
       const make = i ? made(i, id) : () => null
-      const rest = fed(node, {}, inputs(id, "image", "inputImage"))
+      const rest = fed(node, {}, inputs(id, "image", "inputImage")), own = passing(node)
+      const paint = own && !Object.keys(under).length && !inputs(id, "image", "inputImage", "placement").length && opaque(node)
+      if (paint) return () => {
+        paint()
+        jsGraph(8, onto(), S.room)
+      }
       return () => {
         const c = rest(), o = { ...under }
         for (const k in c) {
           if (k == "blendMode") o.blend = typed("string", c[k])
           else if (k != "placement") o[k] = typed("integer", c[k])
         }
-        image(id, "placement" in c ? typed("string", c.placement) : config.placement || "cover", make, alone && sole, Object.keys(o).length ? o : undefined, a)
+        image(id, "placement" in c ? typed("string", c.placement) : config.placement || "cover", make, alone && sole, Object.keys(o).length ? o : undefined, a, own)
       }
     }
     if (key == "render/split") {
@@ -608,8 +666,8 @@ const link = (graph, mods) => {
       const a = config.inputImage == null && !input(id, "inputImage") ? asks(node, zoomOf(node), true) : 0
       const { image: _, inputImage: __, ...base } = config
       const c = fed(node, base, inputs(id, "image", "inputImage"))
-      const make = i ? made(i, id) : () => null
-      return () => K.zoomPan(id, c(), make, a)
+      const make = i ? made(i, id) : () => null, own = passing(node)
+      return () => K.zoomPan(id, c(), make, a, own)
     }
     const c = fed(node, config, inputs(id, key == "render/opacity" ? "image" : "inputImage"))
     const draw = K[{ "render/text": "text", "render/color": "fill", "render/gradient": "gradient", "render/svg": "svg", "render/opacity": "fade" }[key]]
@@ -680,7 +738,8 @@ const link = (graph, mods) => {
         return () => K.again(fresh())
       }
       if (key == "render/text" && !input(id, "inputImage")) return behind(node, config, list, (c) => K.textPicture(c))
-      if (DATA[key]) return behind(node, config, list, (c, fit, again) => DATA[key](c, fit, id, again))
+      const own = passing(node)
+      if (DATA[key]) return behind(node, config, list, (c, fit, again) => DATA[key](c, fit, id, again, own))
       if (DRAWS[key]) {
         const t = input(id, "inputImage"), draw = drawOf(node, false)
         return behind(node, {}, [], () => into(t ? made(t, id)() : blank(), draw))
@@ -800,6 +859,7 @@ const link = (graph, mods) => {
     S.app = a
     S.context = c
     S.pass++
+    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0 })
   }
   return {
     get(a, c) {
@@ -850,11 +910,24 @@ const link = (graph, mods) => {
 }
 // The app js_graph.nim installs: linked at its first call, when there is a
 // scene to name in the log.
-K.app = (graph, mods, parts) => {
+K.app = (graph, mods, parts, saved) => {
+  if (saved) Object.assign(M, JSON.parse(saved))
   for (const part of parts) Object.assign(K, part(K, S))
   let linked
   const on = () => linked || (linked = link(graph, mods))
-  return { get: (a, c) => on().get(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {} }
+  return { get: (a, c) => on().get(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {}, save }
 }
-return Object.assign(K, { S, api, read, isRef, here, sized, scale, box, onto, wrong, note, tell, said, place, asking, fetching, into, blank, pictureOf, errorPicture, cached })
+// (A picture of one render is no more: its node makes it again, the same one.)
+const save = () => {
+  for (const id in M.kept) {
+    const k = M.kept[id]
+    if (k.pass) {
+      k.pass = -1
+      k.value = undefined
+    }
+    if (k.loose) k.loose[0] = -1
+  }
+  return JSON.stringify(M)
+}
+return Object.assign(K, { S, M, api, read, isRef, here, sized, scale, box, onto, wrong, note, tell, said, place, drop, asking, fetching, into, blank, pictureOf, errorPicture, cached })
 }

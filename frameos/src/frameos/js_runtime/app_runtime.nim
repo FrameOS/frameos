@@ -145,6 +145,8 @@ type
     edges*: seq[DiagramEdge]
     fields*: seq[StateField]
     own*: seq[GraphOwnApp]
+    saved: string ## what its nodes keep, of an interpreter let go for its memory (saveGraph)
+    held: seq[tuple[id: int, image: Image]] ## and the pictures among it
     fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
     parts: set[1 .. 4] ## the parts of the interpreter its nodes need
 
@@ -405,7 +407,8 @@ proc forgetJsApp(runtime: JsAppRuntime) =
   ## What an app held for its interpreter, let go on the Nim side: the
   ## interpreter is gone (closed already), going, or not its own.
   runtime.closeVideos()
-  runtime.closeFetchedStreams()
+  # (What a graph's nodes keep names its streams: they stay for its next interpreter.)
+  if runtime.graph.isNil or runtime.graph.saved.len == 0: runtime.closeFetchedStreams()
   runtime.js = QuickJS()
   runtime.host = nil
   runtime.modulePrefix = ""
@@ -500,6 +503,9 @@ proc spared(runtime: JsAppRuntime, spare: openArray[FrameScene]): bool =
       return true
   false
 
+proc saveGraph(runtime: JsAppRuntime, pictures: bool) {.raises: [].}
+  ## js_graph.nim, below.
+
 proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
     spare: openArray[FrameScene] = []): bool {.discardable.} =
   ## Drop every JS app interpreter that is not mid-call. The single-scene host
@@ -545,6 +551,7 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
       continue
     if reason.len > 0:
       noteInterpreterDiscard(runtime, reason)
+      if not runtime.graph.isNil: runtime.saveGraph(pictures = reason != "alloc failed")
     if scene.isNil:
       teardownJsRuntime(runtime)
       result = true
@@ -1497,8 +1504,15 @@ proc keptPictureBytes(like: Image, width, height: int): int =
       of pfGray8: pixels
       of pfGray4: ((width.int64 + 1) div 2) * height.int64)
 
+proc keptSpareBytes(width, height: int): int =
+  ## Render headroom a picture kept for a graph node's cache leaves beside it
+  ## on a device (`spare`), for the next decode and the rest: 1 MiB for a
+  ## picture of over 1 MiB in full color, as the cache of a graph asked
+  ## (affordsKeeping), half of it for a smaller one.
+  if width * height * 4 > 1024 * 1024: 1024 * 1024 else: 512 * 1024
+
 proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
-    width, height: int, atSource: tuple[width, height: int]): Image =
+    width, height: int, atSource: tuple[width, height: int], spare = false): Image =
   ## A kept picture's image, in the canvas's format, when there is room for
   ## it beside the render's reserve (utils/memory): at the size asked, which
   ## the draw copies (scaling it on every render took the E1003 40 s); short
@@ -1512,7 +1526,10 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   ## for 2.67 MB). The allocation itself must not fail: on an
   ## ESP32 a failed one aborts the render and leaks what it held, and two in
   ## a row restart the firmware (Gallery on a reTerminal E1003, two kept
-  ## 1.09 MB photos and a third on its way, 2026-11-10).
+  ## 1.09 MB photos and a third on its way, 2026-11-10). `spare`: only into
+  ## memory to spare, with no older one let go for it: a scene of nodes keeps
+  ## a picture a node, and each dropping the last kept none (four photos on a
+  ## reTerminal E1004).
   var sizes = @[(width, height)]
   if atSource.width * atSource.height < width * height and
       atSource.width * 2 > width and atSource.height * 2 > height:
@@ -1527,7 +1544,8 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       # runtime it is nothing left under the reserve, and an allocation there
       # is an out-of-memory abort (decodeIntoTargetWithDegrade, 2026-11-16).
       if (contiguous <= 0 and not runsAsEmbedded()) or
-          (bytes <= contiguous and bytes <= availableRenderHeadroomBytes()):
+          (bytes <= contiguous and (if spare: bytes + keptSpareBytes(w, h) <= decodeHeadroomBytes()
+            else: bytes <= availableRenderHeadroomBytes())):
         if dropped > 0 or step > 0:
           frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
@@ -1536,7 +1554,7 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
         if not like.isNil:
           result.ditherStores = like.ditherStores # as a decode into the canvas
         return
-      if runtime.keptImageIds.len == 0:
+      if spare or runtime.keptImageIds.len == 0:
         break
       runtime.images.del(runtime.keptImageIds[0])
       runtime.keptImageIds.delete(0)
@@ -1547,14 +1565,14 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
-    width, height: int, fit: ScaledDecodeFit): DecodeTargetProc =
+    width, height: int, fit: ScaledDecodeFit, spare = false): DecodeTargetProc =
   ## What a kept picture of `width` x `height` decodes into, once the start
   ## of the download says the photo's own size (utils/image.nim
   ## downloadImageWithDataSizedBy): keptPictureTarget at the size asked, or
   ## at the photo's own resolution when there is no room for that.
   result = proc(sourceWidth, sourceHeight: int): Image =
     runtime.keptPictureTarget(owner, like, width, height,
-      keptDecodeSize(width, height, sourceWidth, sourceHeight, fit))
+      keptDecodeSize(width, height, sourceWidth, sourceHeight, fit), spare)
 
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode
 
@@ -1762,6 +1780,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
     let keep = forceKeep or options{"keep"}.getBool(false)
+    let spare = options{"spare"}.getBool(false)
     # `into`: a picture of the app's own to decode into (offerBox).
     var into = if keep: 0 else: options{"into"}{"id"}.getInt(0)
     if not keep and options{"fit"}.getStr() in OwnFits:
@@ -1823,13 +1842,13 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
             if contextDownloadHook != nil and not urlStr.startsWith("data:"):
               var into: Image
               if contextDownloadIntoKept:
-                into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit)(0, 0)
+                into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit, spare)(0, 0)
                 if into.isNil:
                   raise newException(PixieError, NoRoomForPicture)
               downloaded = contextDownloadHook(urlStr, maxBytes, into, fit, keepWidth, keepHeight)
               break sized
           downloaded = downloadImageWithDataSizedBy(urlStr,
-            e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
+            e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit, spare), keepWidth, keepHeight,
             maxBytes = maxBytes, headers = headers, fit = fit)
       else:
         block plain:
@@ -2156,7 +2175,7 @@ type AssetOptions = object
   ## calls, 14.8 KB of the ESP32 image for this one bridge.
   storage, entry, background: string
   fit: string ## a placement the picture is decoded under (image.isDecodeFit), else ""
-  shallow, strict, text, keep, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
+  shallow, strict, text, keep, spare, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
   into: int ## a picture of the app's own to decode into (offerBox), by its id
   box: PictureBox
@@ -2181,6 +2200,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.strict = options{"strict"}.getBool(false)
   result.text = options{"text"}.getBool(false)
   result.keep = options{"keep"}.getBool(false)
+  result.spare = options{"spare"}.getBool(false)
   result.whole = options{"whole"}.getBool(false)
   let fit = options{"fit"}.getStr()
   if isDecodeFit(fit): result.fit = fit
@@ -2339,16 +2359,17 @@ proc assetsRead(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSVa
     return result
   nimStringToJS(ctx, if options.text: utf8Whole(contents, offset > 0) else: encode(contents))
 
-proc assetPicture(e: JsAppEvalEnv, keep: bool, width, height: int): Image =
+proc assetPicture(e: JsAppEvalEnv, options: AssetOptions): Image =
   ## A picture of that size in the canvas's format, as fetchImage's kept
   ## pictures are; a kept one in the app's own slot.
   let
     context = e.context
+    (width, height) = (options.width, options.height)
     like =
       if not context.isNil and not context.decodeTargetImage.isNil: context.decodeTargetImage
       elif context.isNil: nil
       else: context.contextImage()
-  if keep: e.runtime.keptPictureTarget(e.owner, like, width, height, (0, 0))
+  if options.keep: e.runtime.keptPictureTarget(e.owner, like, width, height, (0, 0), options.spare)
   elif like.isNil: newImage(width, height)
   else: newImageLike(like, width, height)
 
@@ -2401,7 +2422,7 @@ proc assetPartImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
           uint8(c.b.uint32 * a div 255), uint8(c.a.uint32 * a div 255))
     except FileSliceError, PixieError:
       discard # no mask: the picture opaque
-  result = assetPicture(e, options.keep, options.width, options.height)
+  result = assetPicture(e, options)
   if result.isNil:
     return nil
   if options.background.len > 0:
@@ -2420,7 +2441,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     # At the size asked, in the canvas's format: a browser's thumbnail of
     # a 12-megapixel photo is a scaled JPEG decode, never the photo.
     let fit = if options.fit == "contain": "contain" else: "cover"
-    result = assetPicture(e, options.keep, options.width, options.height)
+    result = assetPicture(e, options)
     if result.isNil:
       return nil
     if not readImageIntoTarget(full, result, fit):
@@ -4824,6 +4845,11 @@ proc releaseJsAppRuntime*(app: AppRoot) =
   let runtime = DynamicJsApp(app).runtime
   if runtime.isNil:
     return
+  if not runtime.graph.isNil:
+    # The scene goes, and what its nodes keep.
+    runtime.graph.saved = ""
+    runtime.graph.held.setLen(0)
+    if not runtime.ready: runtime.closeFetchedStreams()
   # Never pull the rug from under a runtime that is mid-call; scene teardown
   # runs between renders, so this is belt-and-braces.
   if jsRuntimeStack.contains(runtime):

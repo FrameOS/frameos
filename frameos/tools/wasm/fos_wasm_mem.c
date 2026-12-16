@@ -176,6 +176,11 @@ void frameos_wasm_memory_reset_peak(void)
 /* The Nim render entry point, renamed so this wrapper can own the exported
  * `frameos_wasm_render` symbol (src/wasm/wasm_main.nim). */
 extern int frameos_wasm_render_impl(void);
+/* What the render's skipped `finally`s would have put back, and the JavaScript
+ * interpreters it was in, which can be neither run nor freed, dropped: the
+ * next render of a preview called into one and ended in a wild access. An
+ * ESP32 does the same after an abort (frameos_nim_glue.c). */
+extern void frameos_wasm_recover_impl(void);
 
 int frameos_wasm_render(void)
 {
@@ -186,6 +191,12 @@ int frameos_wasm_render(void)
     g_guard_armed = 1;
     if (setjmp(g_oom_jmp) != 0) {
         g_guard_armed = 0;
+        {   /* (It allocates a little itself: not under the ceiling it just hit.) */
+            size_t limit = g_limit;
+            g_limit = 0;
+            frameos_wasm_recover_impl();
+            g_limit = limit;
+        }
         return FOS_WASM_RENDER_OOM;
     }
     rc = frameos_wasm_render_impl();

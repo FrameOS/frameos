@@ -296,7 +296,7 @@ proc availableRenderHeadroomBytes*(): int =
     # Development hosts: plenty of memory, keep decodes bounded anyway.
     1024 * 1024 * 1024
 
-proc decodeHeadroomBytes(): int =
+proc decodeHeadroomBytes*(): int =
   ## The headroom a decoder may plan for. On the device that is free PSRAM
   ## less EmbeddedReserveBytes, which also covers what a decode allocates
   ## outside its plan. The preview's ESP32 presets leave that reserve out of
