@@ -147,12 +147,12 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
   graph.saved = ""
   graph.held.setLen(0)
 
-proc saveGraph(runtime: JsAppRuntime, pictures: bool) {.raises: [].} =
+proc saveGraph(runtime: JsAppRuntime) {.raises: [].} =
   ## Before a graph's interpreter is let go for its memory: what its nodes
   ## keep between renders, as text, and the pictures among it, for the next
   ## one (graphNamespace). A frame short of memory lets interpreters go at
   ## every render, and a feed cached for an hour or a photo for a day was
-  ## fetched again at each. `pictures`: not when an allocation just failed.
+  ## fetched again at each.
   let graph = runtime.graph
   graph.saved = ""
   graph.held.setLen(0)
@@ -164,7 +164,7 @@ proc saveGraph(runtime: JsAppRuntime, pictures: bool) {.raises: [].} =
     if JS_IsException(text) != 0: JS_FreeValue(ctx, JS_GetException(ctx))
     elif jsIsString(text): graph.saved = toNimString(ctx, text)
     JS_FreeValue(ctx, text)
-    if graph.saved.len > 0 and pictures:
+    if graph.saved.len > 0:
       for id in runtime.keptImageIds:
         let image = runtime.images.getOrDefault(id, nil)
         if not image.isNil: graph.held.add((id, image))

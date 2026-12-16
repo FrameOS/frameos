@@ -1051,8 +1051,7 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   sceneSettings.frameSettingsRead = savedRead
   echo "the frame page keeps the frame's layout ok"
 
-# A scene that cannot be built (an app this runtime does not have, a split's
-# panel scene that is gone) keeps the frame's own keys and swipes: the held
+# A scene that cannot be built (a split's panel scene that is gone) keeps the frame's own keys and swipes: the held
 # key still opens the scene list. The exception used to take every event with
 # it, and the frame could only be left from its control plane (the UX bench,
 # 2026-11-27).
@@ -1063,7 +1062,7 @@ block a_scene_that_fails_to_start_keeps_the_frame_map:
   withBroken.add %*{"id": brokenId.string, "name": "Broken",
     "settings": {"execution": "interpreted", "refreshInterval": 300},
     "nodes": [{"id": "e1", "type": "event", "data": {"keyword": "render"}},
-      {"id": "a1", "type": "app", "data": {"keyword": "data/noSuchApp", "config": {}}}],
+      {"id": "a1", "type": "scene", "data": {"keyword": "fixtures/noSuchScene", "config": {}}}],
     "edges": [{"id": "x1", "source": "e1", "sourceHandle": "next", "target": "a1", "targetHandle": "prev"}],
     "fields": []}
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($withBroken)))

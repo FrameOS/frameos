@@ -506,7 +506,7 @@ proc spared(runtime: JsAppRuntime, spare: openArray[FrameScene]): bool =
       return true
   false
 
-proc saveGraph(runtime: JsAppRuntime, pictures: bool) {.raises: [].}
+proc saveGraph(runtime: JsAppRuntime) {.raises: [].}
   ## js_graph.nim, below.
 
 proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
@@ -554,7 +554,8 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
       continue
     if reason.len > 0:
       noteInterpreterDiscard(runtime, reason)
-      if not runtime.graph.isNil: runtime.saveGraph(pictures = reason != "alloc failed")
+      # (Not when an allocation just failed: saving takes memory itself.)
+      if not runtime.graph.isNil and reason != "alloc failed": runtime.saveGraph()
     if scene.isNil:
       teardownJsRuntime(runtime)
       result = true
