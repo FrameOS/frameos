@@ -22,13 +22,18 @@ const api = frameos
 // throws leaves it there, so the log names the node that failed.
 const S = {
   app: null, context: null, top: null, room: null, canvas: null, ui: [], apart: false,
-  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0,
+  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0,
 }
 const K = {}
 const said = (e) => (e && e.message) || String(e)
 const tell = (event, id, e, more) =>
   jsGraph(0, { event, nodeId: id, error: said(e), stacktrace: (e && e.stack) || "", ...more })
-const note = (message) => jsGraph(0, { event: "interpreter:nodeError", nodeId: S.at, error: message })
+// A node's own lines in the log, under its number and name as an app's are.
+const names = {}
+const line = (kind, id, more, tail) => jsGraph(0, { event: kind + ":" + id + (names[id] ? ":" + names[id] : "") + (tail ? ":" + tail : ""), nodeId: id, ...more })
+const words = (a) => a.map((x) => (typeof x == "string" ? x : x instanceof Error ? said(x) : JSON.stringify(x))).join(" ")
+const note = (message) => line("error", S.at, { error: message })
+const logged = (message) => line("log", S.at, { message })
 
 // ---- values
 
@@ -147,6 +152,25 @@ const pictureOf = (v) => {
   if (v.type != "svg" && typeof v.svg != "string" && !isUi(v)) return jsGraph(3, v, ...bounded(...sized()))
   const [width, height] = bounded(...(v.width > 0 && v.height > 0 ? [v.width, v.height] : sized()))
   return into(api.picture({ width, height }), () => put(v))
+}
+// A picture turned or made clearer. `own`: it is nobody else's, and is changed
+// where it is, or let go once it is copied. A copy there is no room for is of
+// the picture made smaller, which the node that shows it stretches.
+const changed = (v, own, how) => {
+  const { opacity, rotate } = how, half = Math.abs(rotate) == 180
+  const within = (p) => (rotate ? half && jsGraph(9, p) : opacity === undefined || api.fade(p, { opacity }))
+  if (own && within(v)) return v
+  const [width, height] = jsGraph(7, v.width, v.height, rotate && !half ? 1 : 0)
+  let from = v
+  if (width != v.width || height != v.height) {
+    from = api.placeImage(api.picture({ width, height }), v, { fit: "stretch", blend: "overwrite", autoFit: false })
+    drop(v, own)
+    if (within(from)) return from
+    own = true
+  }
+  const made = api.copyImage(from, how)
+  drop(from, own && made)
+  return made
 }
 // A node's error as its picture: its words, painted where they are shown. A
 // picture of them as large as the room is made only for a node that works on
@@ -288,7 +312,8 @@ globalThis.__frameosFor = (id) => ({
   loadAssetImage: (path, o) => fetching(api.loadAssetImage, path, o, id),
   remember: (key, value) => api.remember(id + ":" + key, value),
   recall: (key) => api.recall(id + ":" + key),
-  error: (...a) => jsGraph(0, { event: "interpreter:nodeError", nodeId: id, error: a.map((x) => (typeof x == "string" ? x : x instanceof Error ? x.message : JSON.stringify(x))).join(" ") }),
+  log: (...a) => line("log", id, { message: words(a) }),
+  error: (...a) => line("error", id, { error: words(a) }),
 })
 
 // ---- a node's cache
@@ -370,7 +395,7 @@ const missing = {}
 const appOf = (node, config) =>
   (ran[node.id] = {
     nodeId: node.id, nodeName: String(node.data.name || node.key), category: String(node.mod.config.category || ""), config,
-    get state() { return S.app.state }, get frame() { return S.app.frame }, log: S.app.log, logError: S.app.logError,
+    get state() { return S.app.state }, get frame() { return S.app.frame }, log: (...a) => line("log", node.id, { message: words(a) }), logError: (...a) => line("error", node.id, { error: words(a) }),
   })
 // One of a module's functions, when it has it: one without the function its
 // node calls does nothing and says so once. `fit`: how the image node it feeds
@@ -452,6 +477,7 @@ const link = (graph, mods) => {
   for (const { id, type, data } of graph.nodes) {
     const mod = mods[id]
     if (mod) for (const f of obj(mod.config).fields || []) if (obj(obj(f).capabilities).byteIter) mod.bytes = { ...mod.bytes, [f.name]: 1 }
+    names[id] = data.name || (mod ? data.keyword : "")
     by[id] = { id, type, key: String(data.keyword || ""), data, config: { ...obj(data.config) }, mod }
   }
   for (const { source, target, sourceHandle: from, targetHandle: to } of graph.edges) {
@@ -473,19 +499,22 @@ const link = (graph, mods) => {
   const V = (id) => (fit) => {
     const was = S.at, node = by[id]
     S.at = id
+    if (S.deep > 64) throw new Error("Node " + id + " is nested deeper than 64 levels of producers; refusing to resolve it")
     // (Stamped with the run: an out-of-memory abort skips every `finally`.)
     if (node.working === S.pass) throw new Error("Node " + id + " depends on itself: its input is produced by a node that is still resolving it")
     node.working = S.pass
+    S.deep++
     let v
     try {
       v = (node.value || (node.value = valueOf(node)))(fit)
     } finally {
       node.working = 0
+      S.deep--
     }
     S.at = was
     return v
   }
-  const F = (id) => by[id] ? () => {
+  const F = (id) => id === undefined || id === null || id === "" || id === 0 ? null : () => {
     const was = S.at, ran = []
     try {
       for (let at = id; at !== undefined; at = next[at]) {
@@ -503,7 +532,7 @@ const link = (graph, mods) => {
       for (const node of ran) node.busy = 0
     }
     S.at = was
-  } : null
+  }
   const made = (i, id) => (i.own ? () => (i.f ? inline(i.f, id) : null) : V(i.source))
   // A node's config under its inputs, worked out when it is asked. An input
   // that could not be made is a log line: its field stays as the node set it,
@@ -671,12 +700,12 @@ const link = (graph, mods) => {
     }
     const c = fed(node, config, inputs(id, key == "render/opacity" ? "image" : "inputImage"))
     const draw = K[{ "render/text": "text", "render/color": "fill", "render/gradient": "gradient", "render/svg": "svg", "render/opacity": "fade" }[key]]
-    return () => draw(c())
+    return () => draw(c(), alone && sole && !S.room && !S.apart)
   }
   const DATA = {
     "data/log": (c) => {
       const x = read(c.inputJson, "j", null)
-      if (x != null) api.log(x)
+      if (x != null) line("log", S.at, { message: x }, "log")
       return x
     },
     "data/parseJson": (c) => {
@@ -797,13 +826,13 @@ const link = (graph, mods) => {
       case "logic/nextSleepDuration": return () => {
         const seconds = read(c().duration, "f", 0)
         api.setNextSleep(seconds)
-        api.log("Set sleep duration between renders to " + seconds + " seconds")
+        logged("Set sleep duration between renders to " + seconds + " seconds")
       }
       case "logic/setAsState": return () => {
         const g = c(), text = read(g.valueString, "s", ""), json = read(g.valueJson, "j", null), k = read(g.stateKey, "s", "")
         if (text && json != null) return note("Both valueString and valueJson are set. Only one can be set.")
         if (json != null || text) api.setState(k, json ?? text)
-        if (read(g.debugLog, "b", false)) api.log({ key: k, value: S.app.state[k] ?? null })
+        if (read(g.debugLog, "b", false)) line("log", id, { key: k, value: S.app.state[k] ?? null }, "setAsState")
       }
     }
     return DRAWS[key] ? drawOf(node, true) : refuse(node)
@@ -859,7 +888,7 @@ const link = (graph, mods) => {
     S.app = a
     S.context = c
     S.pass++
-    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0 })
+    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0, deep: 0 })
   }
   return {
     get(a, c) {
@@ -881,6 +910,12 @@ const link = (graph, mods) => {
         jsGraph(6, ui.filter(([, v]) => v.type != "Scene").map(([r]) => r || here()).flat())
       }
       return laid(ui)
+    },
+    // A node's value (a test's question).
+    value(a, c) {
+      enter(a, c)
+      S.top = c.hasImage ? c : null
+      return V(+c.loopKey)("")
     },
     // The event nodes' flows; how many listeners ran.
     flow(a, c) {
@@ -915,7 +950,7 @@ K.app = (graph, mods, parts, saved) => {
   for (const part of parts) Object.assign(K, part(K, S))
   let linked
   const on = () => linked || (linked = link(graph, mods))
-  return { get: (a, c) => on().get(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {}, save }
+  return { get: (a, c) => on().get(a, c), value: (a, c) => on().value(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {}, save }
 }
 // (A picture of one render is no more: its node makes it again, the same one.)
 const save = () => {
@@ -929,5 +964,5 @@ const save = () => {
   }
   return JSON.stringify(M)
 }
-return Object.assign(K, { S, M, api, read, isRef, here, sized, scale, box, onto, wrong, note, tell, said, place, drop, asking, fetching, into, blank, pictureOf, errorPicture, cached })
+return Object.assign(K, { S, M, api, read, isRef, here, sized, scale, box, onto, wrong, note, logged, tell, said, place, drop, bounded, asking, fetching, into, blank, pictureOf, errorPicture, changed, cached })
 }

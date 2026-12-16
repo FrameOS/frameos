@@ -2,7 +2,7 @@
 // fetch a text, and a dispatch node's setSceneState.
 "use strict";
 (K, S) => {
-const { api, read, scale, sized, into, pictureOf, errorPicture, note, said, drop } = K
+const { api, read, scale, sized, into, pictureOf, errorPicture, note, said, drop, bounded, changed } = K
 const { streams } = K.M
 // Under a node's cache the runtime keeps the picture for the app (cached).
 const hold = () => S.keeping && !S.kept
@@ -20,18 +20,12 @@ return {
     const v = pictureOf(c.image), width = read(c.width, "i", 0), height = read(c.height, "i", 0)
     let fit = read(c.scalingMode, "s", "contain")
     if (fit == "contain" && v.width <= width && v.height <= height) fit = "center"
-    const made = api.placeImage(api.picture({ width, height }), v, { fit, blend: "overwrite", autoFit: false })
+    const [w, h] = bounded(width, height)
+    const made = api.placeImage(api.picture({ width: w, height: h }), v, { fit, blend: "overwrite", autoFit: false })
     drop(v, own && made)
     return made
   },
-  // (`own`: the picture is nobody else's, and half a turn is made where it is.)
-  rotate(c, fit, id, again, own) {
-    const v = pictureOf(c.image), rotate = read(c.rotationDegree, "f", 0)
-    if (own && (rotate == 0 || (Math.abs(rotate) == 180 && jsGraph(9, v)))) return v
-    const made = api.copyImage(v, { rotate })
-    drop(v, own && made)
-    return made
-  },
+  rotate: (c, fit, id, again, own) => changed(pictureOf(c.image), own, { rotate: read(c.rotationDegree, "f", 0) }),
   // The QR Code app's own picture (frameos.qrImage). The frame's own address is
   // the runtime's to write: `link` says which.
   qr(c) {

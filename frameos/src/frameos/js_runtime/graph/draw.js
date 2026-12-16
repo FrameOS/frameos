@@ -1,7 +1,7 @@
 // The graph interpreter's part for the built-in nodes that draw in their room.
 "use strict";
 (K, S) => {
-const { api, read, here, box, onto, blank, pictureOf, wrong, drop } = K
+const { api, read, here, box, onto, blank, pictureOf, changed, wrong, drop } = K
 const words = (c) => ({
   text: read(c.text, "s", ""), richText: read(c.richText, "s", "disabled"),
   position: read(c.position, "s", "center"), vAlign: read(c.vAlign, "s", "middle"),
@@ -28,7 +28,9 @@ return {
       "\" fill=\"url(#a)\"/></svg>", box())
   },
   // Render SVG: its markup, or a data: URL of it, at the size of the room.
-  svg(c) {
+  // Alone in a render it is the scene's picture, which the runtime draws
+  // itself: over no background when it covers it, and only what changed.
+  svg(c, whole) {
     let text = read(c.svg, "s", "")
     if (text.startsWith("data:")) {
       const comma = text.indexOf(",")
@@ -38,7 +40,12 @@ return {
     }
     if (!text) throw new Error("No SVG provided.")
     const blend = read(c.blendMode, "s", "normal"), offsetX = read(c.offsetX, "i", 0), offsetY = read(c.offsetY, "i", 0)
-    if (!offsetX && !offsetY && blend == "normal") return api.draw(onto(), text, box())
+    if (!offsetX && !offsetY && blend == "normal") {
+      if (!whole) return api.draw(onto(), text, box()) || wrong("The SVG could not be drawn")
+      // (As it is drawn: the panel's fit is an image node's.)
+      jsGraph(11, 0)
+      return S.ui.push([null, api.svg(text)])
+    }
     const p = blank()
     api.draw(p, text)
     onto()
@@ -47,15 +54,8 @@ return {
   },
   // Opacity: from a flow what is in the room, else a copy of the picture given.
   fade: (c) => api.fade(onto(), { opacity: read(c.opacity, "f", 1), box: S.room || undefined }),
-  // (`own`: the picture is nobody else's, and is changed where it is.)
-  opacity(c, fit, id, again, own) {
-    if (c.image == null) return blank()
-    const v = pictureOf(c.image), opacity = read(c.opacity, "f", 1)
-    if (own && api.fade(v, { opacity })) return v
-    const made = api.copyImage(v, { opacity })
-    drop(v, own && made)
-    return made
-  },
+  opacity: (c, fit, id, again, own) =>
+    c.image == null ? blank() : changed(pictureOf(c.image), own, { opacity: read(c.opacity, "f", 1) }),
   // Split: a grid of cells (frameos.splitBox: the Split app's), each a room for
   // the flow that draws there. `scenes`: the cells that are a scene node's,
   // which paints its own background or leaves what the canvas holds.

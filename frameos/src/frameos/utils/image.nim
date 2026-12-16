@@ -79,8 +79,13 @@ proc decodeOutputMaxPixels*(plain = false): int =
   ## under the reserve, not "unknown": the floor then. Read as unlimited, it
   ## let a JS app's 800x480 SVG ask for 1.5 MB with 1.1 MB free on the
   ## reTerminal E1002 (2026-11-16), an out-of-memory abort.
+  ##
+  ## No more than a third of what a decoder may plan for either: the preview
+  ## of a board keeps the decoders' reserve out of the rest (memory.nim
+  ## decodeHeadroomBytes), and a picture planned without it was then refused
+  ## by its own decoder.
   const FloorPixels = 65_536
-  let available = availableRenderBytes()
+  let available = if plain: availableRenderBytes() else: min(availableRenderBytes(), decodeHeadroomBytes())
   if available <= 0:
     return if runsAsEmbedded(): FloorPixels else: 0
   max(FloorPixels, (if plain: available else: available div 3) div 4)

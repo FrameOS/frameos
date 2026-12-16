@@ -2065,6 +2065,8 @@ proc programFlow(scene: InterpretedFrameScene, nodeId: NodeId, context: Executio
 proc programData(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext): Value =
   ## A node's value: what an app's `getDataNode` reads. A scene that is one
   ## app has no node to read.
+  when defined(testing):
+    if scene.graphApp.int != 0: return graphValueForTest(scene.appOf(scene.graphApp), nodeId, context)
   if scene.program.sceneApp.int != 0: return VNone()
   when GraphRuntime:
     programRun(scene, context, 2, JS_NewInt32(scene.js.context, nodeId.int32)):

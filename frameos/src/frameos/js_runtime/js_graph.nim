@@ -393,6 +393,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
         bytes * (1 + jsNumber(ctx, a(3), 0).int) + PictureSpareBytes > decodeHeadroomBytes()):
       size = boundedRequestedDimensions(width, height)
     return jsonToJS(ctx, %*[size.width, size.height])
+  of 11: e.context.fitByApp = true # the render's picture is left as it is drawn
   of 10: # (picture): one of this render's, drawn from for the last time
     let id = refId(ctx, a(1))
     let at = e.runtime.transientImageIds.find(id)
@@ -422,3 +423,21 @@ proc flowDynamicJsApp*(app: AppRoot, context: ExecutionContext): int =
       JS_FreeValue(runtime.js.context, ran)
   finally:
     runtime.clearTransientImages()
+
+when defined(testing):
+  proc graphValueForTest*(app: AppRoot, nodeId: NodeId, context: ExecutionContext): Value =
+    ## A node's value, as the nodes it feeds get it.
+    let dynamicApp = DynamicJsApp(app)
+    let runtime = dynamicApp.runtime
+    let was = context.loopKey
+    context.loopKey = $nodeId.int
+    defer: context.loopKey = was
+    runtime.init(dynamicApp, dynamicApp.configJson)
+    runtime.midCall:
+      let value = runtime.invoke(dynamicApp, dynamicApp.configJson, context, "value", raiseOnError = true)
+      let id = refId(runtime.js.context, value)
+      result =
+        if jsIsObject(value) and JS_IsArray(runtime.js.context, value) == 0 and id in runtime.images: VImage(runtime.images[id])
+        elif jsIsObject(value) or JS_IsArray(runtime.js.context, value) != 0: VJson(appValueToJson(runtime.js.context, value))
+        else: runtime.toValue(dynamicApp, context, value, "")
+      JS_FreeValue(runtime.js.context, value)

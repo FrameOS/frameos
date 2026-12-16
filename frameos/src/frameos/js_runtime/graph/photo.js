@@ -145,7 +145,7 @@ return {
         m.counter = (at + 1) % n
       }
       if (counterKey) api.setState(counterKey, m.counter)
-      api.log("Loading image: " + whole(files[at]))
+      K.logged("Loading image: " + whole(files[at]))
     }
     const file = files[at]
     // It moves on before the picture is read: one that cannot be read does not stall the node.
