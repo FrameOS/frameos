@@ -81,6 +81,7 @@ targets:
     platform: iOS
     sources:
       - path: FrameOSUITests
+      - path: FrameOSKit/Tests/FrameOSKitTests/StandInCloud.swift
     dependencies:
       - target: FrameOS
     settings:

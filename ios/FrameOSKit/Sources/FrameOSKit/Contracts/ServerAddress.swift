@@ -105,6 +105,24 @@ public enum ServerAddress {
         let portSuffix = port.map { $0 == defaultPort ? "" : ":\($0)" } ?? ""
         return URL(string: "\(scheme)://\(parts.host)\(portSuffix)")
     }
+
+    /// The address a new frame is told its backend at (the SPA's
+    /// `defaultNewFrameServerHost`): Settings' default (`defaults.backendHost`,
+    /// `backendPort`) when there is one, else the address this app reached the
+    /// backend at. https is said, http left out; a default that names no
+    /// scheme takes the app's own only for the same port. Replayed from
+    /// docs/add-frame-fixtures.json (`serverHost`).
+    public static func newFrameServerHost(reached: URL, defaults: JSONValue?) -> String {
+        let own = split(reached.absoluteString)
+        let ownPort = String(own.port ?? (own.scheme == "https" ? 443 : 80))
+        let configured = split(defaults?["backendHost"]?.stringValue ?? "")
+        let configuredPort = (defaults?["backendPort"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = configured.host.isEmpty ? own.host : configured.host
+        let port = configuredPort.isEmpty ? configured.port.map(String.init) ?? ownPort : configuredPort
+        var scheme = configured.scheme
+        if scheme.isEmpty, configured.host.isEmpty || port == ownPort { scheme = own.scheme }
+        return (scheme == "https" ? "https://" : "") + "\(host):\(port)"
+    }
 }
 
 private extension Character {

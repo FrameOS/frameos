@@ -353,6 +353,19 @@ final class AppModel {
         }
     }
 
+    /// `perform` for a form that says its own refusal, beside its fields:
+    /// `refused` gets the words, and "Confirm it is you" is asked as for any action.
+    func submit(_ refused: @escaping (String) -> Void, _ action: @escaping () async throws -> Void) async {
+        do {
+            try await action()
+        } catch let error as APIError where error.needsReauth {
+            reauth = ReauthRequest(error: error) { [weak self] in await self?.submit(refused, action) }
+        } catch {
+            refused(error.localizedDescription)
+            Haptics.failure()
+        }
+    }
+
     func show(_ text: String, tone: Notice.Tone = .info) {
         notice = Notice(text: text, tone: tone)
     }

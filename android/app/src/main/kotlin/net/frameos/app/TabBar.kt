@@ -97,7 +97,14 @@ fun AppPages(
 ) {
     val current = state.current ?: return
     when (screen) {
-        Screen.Frames -> FramesScreen(app, accounts, state, openFrame = { nav.open(Screen.FramePage(it)) }, addAccount = addAccount)
+        Screen.Frames -> FramesScreen(
+            app, accounts, state, openFrame = { nav.open(Screen.FramePage(it)) },
+            addFrame = { nav.open(Screen.AddFrame(Screen.AddFrame.Step.CHOOSE)) }, addAccount = addAccount,
+        )
+        is Screen.AddFrame -> AddFrameScreen(screen, app, current.kind, nav::open, back) { frame ->
+            app.replace(frame)
+            nav.frameAdded(frame.id)
+        }
         Screen.Store -> CatalogScreen(app, null, current.kind, nav::open, back = null, installed = {})
         is Screen.Album -> PhotosScreen(app, screen.path, nav::open, if (screen.path.isEmpty()) null else back)
         is Screen.Photo -> PhotoScreen(app, screen.entry, back)

@@ -1,0 +1,131 @@
+{
+  "description": "What the phone apps' Add frame decides, held to the web's. `adoptPaste`, `adoptCode`, `loopback` and `adoptRequest` are the SPA's frontend/src/scenes/frames/adoptFrame.ts (what a self-hosted backend's POST /api/frames/adopt is sent); `serverHost` is defaultNewFrameServerHost (frontend/src/utils/backendAddress.ts): the address a new frame reaches its backend at, from Settings' defaults and the address this client reached it at; `enrolled` is findEnrolledFrame (cloud-frontend/src/components/enrollmentWatch.ts): which frame of the list is the one just linked; `virtualSizes` is the cloud's sizeChoices (cloud-frontend/src/components/VirtualFrameForm.tsx) and `virtualColors` the backend's virtualColorModes (frontend/src/devices.ts). `linkCode` is the apps' alone: the web's field sends what was typed, the server reads it, and an app also takes the link of the frame's QR code (verification_uri_complete). Runners: cloud/apps/auth-web/src/test/shared-spa/add-frame-fixtures.test.ts, ios/FrameOSKit/Tests/FrameOSKitTests/AddFrameFixtureTests.swift, android/kit/src/test/kotlin/net/frameos/kit/contracts/AddFrameTest.kt.",
+  "adoptPaste": [
+    { "input": "192.168.1.20:8787 123456", "expected": { "host": "192.168.1.20", "port": "8787", "code": "123456" } },
+    { "input": "10.0.0.42 654321", "expected": { "host": "10.0.0.42", "port": "", "code": "654321" } },
+    { "input": "  frame.local:8787   123 456 ", "expected": { "host": "frame.local", "port": "8787", "code": "123456" } },
+    { "input": "frame.local 123-456", "expected": { "host": "frame.local", "port": "", "code": "123456" } },
+    { "input": "[fd00::10]:8787 123456", "expected": { "host": "[fd00::10]", "port": "8787", "code": "123456" } },
+    { "input": "192.168.1.20", "expected": null },
+    { "input": "192.168.1.20:8787", "expected": null },
+    { "input": "http://192.168.1.20 123456", "expected": null },
+    { "input": "192.168.1.20 12345", "expected": null },
+    { "input": "", "expected": null }
+  ],
+  "adoptCode": [
+    { "input": "123456", "expected": "123456" },
+    { "input": "12a3-45 678", "expected": "123456" },
+    { "input": "123 4", "expected": "1234" },
+    { "input": "", "expected": "" }
+  ],
+  "loopback": [
+    { "input": "localhost:8989", "expected": true },
+    { "input": "http://127.0.0.1:8989/", "expected": true },
+    { "input": "https://LOCALHOST", "expected": true },
+    { "input": "[::1]:8989", "expected": true },
+    { "input": "0.0.0.0", "expected": true },
+    { "input": "10.0.0.5:8989", "expected": false },
+    { "input": "localhost.example.com", "expected": false },
+    { "input": "", "expected": false }
+  ],
+  "adoptRequest": [
+    {
+      "name": "by code, the port left to the backend",
+      "fields": { "method": "code", "host": " 10.0.0.42 ", "port": "", "code": "123456", "adminUser": "", "adminPass": "", "serverHost": "10.0.0.5:8989", "name": "" },
+      "canSubmit": true,
+      "body": { "frame_host": "10.0.0.42", "code": "123456", "server_host": "10.0.0.5:8989" }
+    },
+    {
+      "name": "by code, with a port and a name",
+      "fields": { "method": "code", "host": "frame.local", "port": "8787", "code": "123456", "adminUser": "x", "adminPass": "y", "serverHost": " https://frames.example.com:443 ", "name": " Kitchen " },
+      "canSubmit": true,
+      "body": { "frame_host": "frame.local", "frame_port": 8787, "code": "123456", "server_host": "https://frames.example.com:443", "name": "Kitchen" }
+    },
+    {
+      "name": "a Pi's admin login",
+      "fields": { "method": "login", "host": "frame.local", "port": "0", "code": "123456", "adminUser": " admin ", "adminPass": " se cret ", "serverHost": "10.0.0.5:8989", "name": "" },
+      "canSubmit": true,
+      "body": { "frame_host": "frame.local", "admin_username": "admin", "admin_password": " se cret ", "server_host": "10.0.0.5:8989" }
+    },
+    {
+      "name": "half a code",
+      "fields": { "method": "code", "host": "frame.local", "port": "", "code": "123", "adminUser": "", "adminPass": "", "serverHost": "10.0.0.5:8989", "name": "" },
+      "canSubmit": false
+    },
+    {
+      "name": "no frame address",
+      "fields": { "method": "code", "host": "  ", "port": "", "code": "123456", "adminUser": "", "adminPass": "", "serverHost": "10.0.0.5:8989", "name": "" },
+      "canSubmit": false
+    },
+    {
+      "name": "no address for the frame to come to",
+      "fields": { "method": "code", "host": "frame.local", "port": "", "code": "123456", "adminUser": "", "adminPass": "", "serverHost": " ", "name": "" },
+      "canSubmit": false
+    },
+    {
+      "name": "a login without its password",
+      "fields": { "method": "login", "host": "frame.local", "port": "", "code": "123456", "adminUser": "admin", "adminPass": "", "serverHost": "10.0.0.5:8989", "name": "" },
+      "canSubmit": false
+    }
+  ],
+  "serverHost": [
+    { "reached": "http://192.168.1.10:8989", "defaults": {}, "expected": "192.168.1.10:8989" },
+    { "reached": "http://frames.local", "defaults": {}, "expected": "frames.local:80" },
+    { "reached": "https://frames.example.com", "defaults": {}, "expected": "https://frames.example.com:443" },
+    { "reached": "https://frames.example.com:8443", "defaults": {}, "expected": "https://frames.example.com:8443" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "frames.lan" }, "expected": "frames.lan:8989" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "frames.lan:9000" }, "expected": "frames.lan:9000" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "frames.lan", "backendPort": 9000 }, "expected": "frames.lan:9000" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "", "backendPort": "" }, "expected": "192.168.1.10:8989" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "https://frames.example.com/" }, "expected": "https://frames.example.com:8989" },
+    { "reached": "http://192.168.1.10:8989", "defaults": { "backendHost": "[fd00::10]:8989" }, "expected": "[fd00::10]:8989" },
+    { "reached": "https://frames.example.com:8443", "defaults": { "backendHost": "frames.lan" }, "expected": "https://frames.lan:8443" },
+    { "reached": "https://frames.example.com:8443", "defaults": { "backendHost": "frames.lan:8989" }, "expected": "frames.lan:8989" }
+  ],
+  "enrolled": [
+    { "name": "nothing new", "known": ["a", "b"], "frames": [{ "id": "a" }, { "id": "b" }], "expected": null },
+    {
+      "name": "the one that was not there before",
+      "known": ["a"],
+      "frames": [{ "id": "a", "created_at": "2026-09-05T00:00:00Z", "status": "active" }, { "id": "b", "created_at": "2026-09-04T00:00:00Z", "status": "active" }],
+      "expected": "b"
+    },
+    {
+      "name": "the newest of several",
+      "known": [],
+      "frames": [{ "id": "a", "created_at": "2026-09-04T00:00:00Z", "status": "active" }, { "id": "b", "created_at": "2026-09-05T00:00:00Z", "status": "active" }],
+      "expected": "b"
+    },
+    {
+      "name": "one waiting for its owner before a newer one that is not",
+      "known": [],
+      "frames": [{ "id": "a", "created_at": "2026-09-04T00:00:00Z", "status": "pending" }, { "id": "b", "created_at": "2026-09-05T00:00:00Z", "status": "active" }],
+      "expected": "a"
+    }
+  ],
+  "linkCode": [
+    { "input": "h7lu-jlwn", "expected": "H7LU-JLWN", "whole": true },
+    { "input": "h7lujlwn", "expected": "H7LUJLWN", "whole": true },
+    { "input": " h7lu jlwn ", "expected": "H7LUJLWN", "whole": true },
+    { "input": "H7LU-JLWN-9", "expected": "H7LU-JLWN", "whole": true },
+    { "input": "h7lu-", "expected": "H7LU-", "whole": false },
+    { "input": "", "expected": "", "whole": false },
+    { "input": "https://cloud.frameos.net/device?user_code=H7LU-JLWN", "expected": "H7LU-JLWN", "whole": true },
+    { "input": "https://cloud.frameos.net/device?user_code=h7lujlwn&return_to=%2F", "expected": "H7LUJLWN", "whole": true }
+  ],
+  "virtualSizes": [
+    { "label": "800 × 480", "width": 800, "height": 480 },
+    { "label": "1280 × 720 (HD)", "width": 1280, "height": 720 },
+    { "label": "1920 × 1080 (Full HD)", "width": 1920, "height": 1080 },
+    { "label": "1080 × 1920 (Full HD, portrait)", "width": 1080, "height": 1920 },
+    { "label": "1024 × 768 (tablet)", "width": 1024, "height": 768 }
+  ],
+  "virtualColors": [
+    { "value": "rgb", "label": "Full color" },
+    { "value": "bw", "label": "Black & white" },
+    { "value": "gray4", "label": "4-level grayscale" },
+    { "value": "bwyr", "label": "Black/White/Yellow/Red" },
+    { "value": "sevencolor", "label": "7-color ACeP" },
+    { "value": "spectra6", "label": "Spectra 6" }
+  ]
+}

@@ -43,6 +43,9 @@ you".
   by the kit's `AccountsTest`).
 - **Navigation** is Navigation 3: a back stack of `Screen`s, saved as text,
   each page's model dropped with the page.
+- **Add frame** (`AddFrameScreens.kt`, `docs/mobile-apps.md` of that name) is
+  pages of that stack: the new frame's page opens in place of them, so Back is
+  the list, and nowhere when they were left meanwhile.
 
 ## A frame's pages
 
@@ -187,7 +190,8 @@ the tabs' back stacks saved and read);
 as errors. On a device (`bin/ui-test`): the app opens, the encrypted store,
 and a backend through the screens: signing in, its frame on the list, the
 frame's page, a scene's page and Activate with a value, Settings, Files and
-Logs, the Scenes and AI tabs, and the accounts in Settings. With
+Logs, the Scenes and AI tabs, and the accounts in Settings; and Add frame on
+each plane (`AddFrameTest`). With
 `FRAMEOS_UITEST_BACKEND` it also runs the tour (`TourTest`, the iOS app's
 TourUITests): every screen against a real backend, a picture of each in
 `android/shots/tour/`, a scene installed from the store on the way. The

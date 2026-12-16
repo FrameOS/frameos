@@ -13,6 +13,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import net.frameos.kit.contracts.AdoptFrame
 import net.frameos.kit.contracts.ButtonBinding
 import net.frameos.kit.contracts.ButtonBindings
 import net.frameos.kit.contracts.DeployProgress
@@ -27,11 +28,14 @@ import net.frameos.kit.core.MemoryStore
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.double
 import net.frameos.kit.core.get
+import net.frameos.kit.core.int
 import net.frameos.kit.core.items
 import net.frameos.kit.core.jsonObject
 import net.frameos.kit.core.string
 import net.frameos.kit.models.Frame
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 
 /**
@@ -106,12 +110,37 @@ class BackendIntegrationTest {
         service.delete(virtual)
     }
 
+    /**
+     * Add frame: a virtual one, whose link anyone can open, and what an
+     * adoption of a frame that is not there says.
+     */
+    @Test
+    fun `adding frames`() = runBlocking {
+        val service = signedIn()
+        assertEquals("${address.host}:${address.port}", service.newFrameServerHost())
+        val made = service.createVirtualFrame("Android virtual frame", 1280, 720, colorMode = "bw")
+        assertEquals("Android virtual frame", made.frame.name)
+        assertEquals(1280 to 720, made.frame["width"].int to made.frame["height"].int)
+        assertEquals("bw", made.frame.deviceConfig["colorMode"].string)
+        val url = assertNotNull(made.viewUrl)
+        OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { assertEquals(200, it.code, "$url with no sign-in") }
+        service.delete(made.frame)
+
+        val known = service.frames().map { it.id }.toSet()
+        val nowhere = AdoptFrame(host = "127.0.0.1", port = "9", code = "123456", serverHost = "10.0.0.5:8989")
+        val silent = assertFailsWith<ApiError> { service.adoptFrame(nowhere) }
+        assertTrue("127.0.0.1:9" in silent.message, silent.message)
+        val loopback = assertFailsWith<ApiError> { service.adoptFrame(nowhere.copy(serverHost = "localhost:8989")) }
+        assertTrue("cannot reach this backend at localhost" in loopback.message, loopback.message)
+        assertEquals(known, service.frames().map { it.id }.toSet(), "a refused adoption leaves nothing behind")
+    }
+
     @Test
     fun `end to end`() = runBlocking {
         val service = signedIn()
         val client = service.client
 
-        // A frame (the app does not add frames; the web does).
+        // A Pi as the web's SSH setup makes one (the app does not).
         var frame = service.createPi("Android test frame")
         suspend fun reload() { frame = service.frame(frame.id) }
         assertTrue(service.frames().any { it.id == frame.id })

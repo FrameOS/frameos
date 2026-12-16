@@ -22,6 +22,11 @@ sealed interface Screen {
     /** The Frames tab: the account's frames. */
     data object Frames : Screen
 
+    /** Add frame: what there is to add, then the page of the one picked. */
+    data class AddFrame(val step: Step) : Screen {
+        enum class Step(val wire: String) { CHOOSE("choose"), LINK("link"), ADOPT("adopt"), VIRTUAL("virtual") }
+    }
+
     /** The Scenes tab: the store, installed on a frame picked at install time. */
     data object Store : Screen
 
@@ -99,6 +104,7 @@ sealed interface Screen {
     companion object {
         internal fun write(screen: Screen): String = when (screen) {
             Frames -> jsonObject("page" to "frames")
+            is AddFrame -> jsonObject("page" to "add-frame", "step" to screen.step.wire)
             Store -> jsonObject("page" to "store")
             is Album -> jsonObject("page" to "album", "path" to screen.path)
             is Photo -> jsonObject("page" to "photo", "entry" to screen.entry)
@@ -126,6 +132,7 @@ sealed interface Screen {
             val saved = JsonValue.parseOrNull(text) ?: return null
             when (saved["page"].string ?: return null) {
                 "frames" -> return Frames
+                "add-frame" -> return AddFrame.Step.entries.firstOrNull { it.wire == saved["step"].string }?.let(::AddFrame)
                 "store" -> return Store
                 "album" -> return Album(saved["path"].string.orEmpty())
                 "photo" -> return Photo(saved["entry"].string ?: return null)
@@ -259,6 +266,19 @@ class Nav(private val tabs: Tabs) {
                 stack.removeAt(at)
                 return
             }
+        }
+    }
+
+    /**
+     * Add frame is done: its pages close and the new frame's opens in their
+     * place. Nothing opens when they were left meanwhile (an adoption takes up
+     * to a minute).
+     */
+    fun frameAdded(frameId: String) {
+        for (stack in tabs.stacks.values) {
+            if (stack.none { it is Screen.AddFrame }) continue
+            stack.add(Screen.FramePage(frameId))
+            stack.removeAll { it is Screen.AddFrame }
         }
     }
 

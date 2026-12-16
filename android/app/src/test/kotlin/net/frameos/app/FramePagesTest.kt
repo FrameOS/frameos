@@ -253,7 +253,7 @@ class FramePagesTest {
             Screen.LayoutPage("1", "desk"), Screen.LayoutSettingsPage("1", "desk", listOf("a", "b"), "For every scene wearing it"),
             Screen.LayoutSettingsPage("1", "desk", listOf("a"), null), Screen.FilesPage("1", ""), Screen.FilesPage("1", "photos/2026"),
             Screen.FilePage("1", "notes: one.txt"),
-        ) + Screen.Part.entries.map { Screen.FramePart("frame:1", it) }
+        ) + Screen.Part.entries.map { Screen.FramePart("frame:1", it) } + Screen.AddFrame.Step.entries.map(Screen::AddFrame)
         for (screen in screens) assertEquals(screen, Screen.read(Screen.write(screen)))
         assertNull(Screen.read("frame:1"), "what an older app wrote is no screen")
         assertNull(Screen.read("""{"page":"accounts"}"""), "a page the app no longer has")
@@ -273,5 +273,21 @@ class FramePagesTest {
         assertEquals(3, again.stack.size)
         // Every tab starts on its own page, even from nothing.
         assertEquals(Tab.entries.map { listOf(it.root) }, Tab.entries.map { Tabs.read("not json").stacks.getValue(it).toList() })
+    }
+
+    @Test
+    fun `an added frame opens in place of the pages that added it`() {
+        val tabs = Tabs()
+        val nav = Nav(tabs)
+        nav.open(Screen.AddFrame(Screen.AddFrame.Step.CHOOSE))
+        nav.open(Screen.AddFrame(Screen.AddFrame.Step.ADOPT))
+        // The adoption goes on behind another tab.
+        nav.show(Tab.PHOTOS)
+        nav.frameAdded("7")
+        assertEquals(listOf(Screen.Frames, Screen.FramePage("7")), tabs.stacks.getValue(Tab.FRAMES).toList())
+        assertEquals(1, tabs.stack.size)
+        // Left meanwhile: the frame is in the list, and nothing opens.
+        nav.frameAdded("8")
+        assertEquals(listOf(Screen.Frames, Screen.FramePage("7")), tabs.stacks.getValue(Tab.FRAMES).toList())
     }
 }

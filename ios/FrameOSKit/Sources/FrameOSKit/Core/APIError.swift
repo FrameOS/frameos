@@ -115,6 +115,16 @@ public struct APIError: Error, LocalizedError, Sendable, Equatable {
         case "too_many_turns": return "The AI is busy with other messages. Try again in a moment."
         case "no_preview": return "The frame shows no preview."
         case "chunk_too_large", "too_large": return "That file is too large."
+        // Linking a frame and making a virtual one (the web's LinkRunningFrameForm, VirtualFrameForm).
+        case "invalid_user_code": return "No frame is waiting with that code. Check the code on the frame: it is 8 letters and digits."
+        case "device_request_approved": return "That code was already approved."
+        case "device_request_denied": return "That request was cancelled. Ask the frame for a new code."
+        case "device_request_expired", "expired_token": return "That code ran out. Ask the frame for a new one."
+        case "device_request_conflict": return "That request changed meanwhile. Type the code again."
+        case "encryption_not_configured": return "FrameOS Cloud cannot link frames right now. Try again later."
+        case "invalid_size": return "Width and height are whole numbers from 16 to 4096."
+        case "size_too_large": return "That is more pixels than one frame can have. Make it smaller."
+        case "invalid_name": return "That name will not work. Try a shorter one."
         default: return ""
         }
     }

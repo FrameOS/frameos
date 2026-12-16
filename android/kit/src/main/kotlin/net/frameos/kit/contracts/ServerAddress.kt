@@ -1,5 +1,9 @@
 package net.frameos.kit.contracts
 
+import net.frameos.kit.core.Account
+import net.frameos.kit.core.JsonValue
+import net.frameos.kit.core.get
+import net.frameos.kit.core.string
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -76,5 +80,23 @@ object ServerAddress {
         val scheme = parts.scheme.ifEmpty { parts.port?.let(::schemeFromPort) ?: "http" }
         val port = parts.port ?: if (parts.scheme.isEmpty()) 8989 else null
         return "$scheme://${parts.host}${port?.let { ":$it" }.orEmpty()}".toHttpUrlOrNull()
+    }
+
+    /**
+     * The address a new frame is told its backend at (the SPA's
+     * `defaultNewFrameServerHost`): Settings' default (`defaults.backendHost`,
+     * `backendPort`) when there is one, else the address this app reached the
+     * backend at. https is said, http left out; a default that names no scheme
+     * takes the app's own only for the same port. Replayed from
+     * docs/add-frame-fixtures.json (`serverHost`).
+     */
+    fun newFrameServerHost(reached: HttpUrl, defaults: JsonValue?): String {
+        val own = split(Account.origin(reached))
+        val ownPort = reached.port.toString()
+        val configured = split(defaults["backendHost"].string.orEmpty())
+        val host = configured.host.ifEmpty { own.host }
+        val port = defaults["backendPort"].string.orEmpty().trim().ifEmpty { configured.port?.toString() ?: ownPort }
+        val scheme = configured.scheme.ifEmpty { if (configured.host.isEmpty() || port == ownPort) own.scheme else "" }
+        return (if (scheme == "https") "https://" else "") + "$host:$port"
     }
 }

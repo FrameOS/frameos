@@ -30,7 +30,7 @@ the `.xcodeproj`.
 | `FrameOSKit/Tests/` | the runners of the repo's shared corpora (`docs/*-fixtures.json`) and the client's own tests |
 | `FrameOSUI/` | a Swift package with the screens, one folder per tab; each screen's state is an `@Observable` model next to it |
 | `project.yml` | the XcodeGen spec |
-| `FrameOSUITests/` | the UI tests: the sign-in screen, and a tour of the whole app against a backend |
+| `FrameOSUITests/` | the UI tests: the sign-in screen, Add frame on a plane of the test's own (`AddFrameUITests`), and a tour of the whole app against a backend |
 | `project.yml` | the XcodeGen spec |
 | `bin/` | `open`, `test`, `check-ui`, `ui-test`, `simulator` (the one the UI tests use), `test-backend` |
 

@@ -53,7 +53,15 @@ import { defaultNewFrameServerHost } from '../../utils/backendAddress'
 import { apiFetch } from '../../utils/apiFetch'
 import { framesModel } from '../../models/framesModel'
 import { useState } from 'react'
-import { AdoptFields, AdoptMethod, adoptCanSubmit, adoptCodeInput, adoptPaste, adoptRequestBody } from './adoptFrame'
+import {
+  AdoptFields,
+  AdoptMethod,
+  adoptCanSubmit,
+  adoptCodeInput,
+  adoptPaste,
+  adoptRequestBody,
+  isLoopbackServerHost,
+} from './adoptFrame'
 import { flasherUrl } from '../../utils/flasherBridge'
 import { webSerialNeedsFlasher } from '../../utils/webSerial'
 import { workspaceMode } from '../workspace/workspaceSurfaces'
@@ -1907,9 +1915,7 @@ function AdoptFramePane({ cancel }: { cancel: () => void }): JSX.Element {
   const [name, setName] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const serverHostIsLoopback = /^(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)(:\d+)?\/?$/i.test(
-    serverHost.trim()
-  )
+  const serverHostIsLoopback = isLoopbackServerHost(serverHost)
   const fields: AdoptFields = { method, host, port, code, adminUser, adminPass, serverHost, name }
 
   async function adopt(): Promise<void> {

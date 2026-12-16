@@ -68,6 +68,15 @@ extension View {
         #endif
     }
 
+    /// The code a frame shows to be linked: letters and digits, capitals.
+    func linkCodeInput() -> some View {
+        #if os(iOS)
+        return keyboardType(.asciiCapable).textInputAutocapitalization(.characters).autocorrectionDisabled()
+        #else
+        return autocorrectionDisabled()
+        #endif
+    }
+
     func urlInput() -> some View {
         #if os(iOS)
         return keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
