@@ -265,6 +265,62 @@ static void test_the_pulses(void)
     p.deep = NULL;
 }
 
+/* The whole stream of the next pulse, as the driver sends it. */
+static void stream_of(const fos_ssd2677_pulses_t *p, uint8_t *out)
+{
+    for (size_t y = 0; y < p->rows; y++) fos_ssd2677_pulses_row(p, y, 0, p->row_bytes, out + y * 2 * p->row_bytes);
+}
+
+/* What the driver's reuse of the controller's RAM stands on: the next
+ * pulse's stream is the last one's unless a target turned (retarget says so)
+ * or a pixel finished (advance says so). */
+static void test_the_stream_stays(void)
+{
+    uint8_t glass[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    uint8_t target[4], left[FOS_SSD2677_PULSE_PLANES][4];
+    fos_ssd2677_pulses_t p = {.target = target, .row_bytes = 2, .rows = 2};
+    for (int b = 0; b < FOS_SSD2677_PULSE_PLANES; b++) p.left[b] = left[b];
+    fos_ssd2677_pulses_reset(&p, glass);
+    CHECK(!fos_ssd2677_pulses_advance(&p)); /* nothing owed: nothing finished */
+
+    /* (0, 0) turns black with 3 pulses; then (3, 1) with 5, a pulse later. */
+    uint8_t one[4] = {0x7F, 0xFF, 0xFF, 0xFF}, two[4] = {0x7F, 0xFF, 0xEF, 0xFF};
+    uint8_t sent[8], now[8];
+    CHECK(fos_ssd2677_pulses_retarget(&p, one, 3, 3, 0));
+    stream_of(&p, sent);
+    CHECK(!fos_ssd2677_pulses_advance(&p)); /* 2 left */
+    stream_of(&p, now);
+    CHECK(memcmp(sent, now, sizeof(now)) == 0);
+    CHECK(fos_ssd2677_pulses_retarget(&p, two, 5, 5, 0));
+    stream_of(&p, now);
+    CHECK(memcmp(sent, now, sizeof(now)) != 0);
+    memcpy(sent, now, sizeof(sent));
+    CHECK(!fos_ssd2677_pulses_advance(&p)); /* 1 and 4 left */
+    stream_of(&p, now);
+    CHECK(memcmp(sent, now, sizeof(now)) == 0);
+    /* (0, 0) finishes: it goes back to held, the stream is another. */
+    CHECK(fos_ssd2677_pulses_advance(&p));
+    CHECK(fos_ssd2677_pulses_left(&p, 0, 0) == 0 && fos_ssd2677_pulses_left(&p, 3, 1) == 3);
+    stream_of(&p, now);
+    CHECK(memcmp(sent, now, sizeof(now)) != 0);
+    CHECK(now[0] == 0x3F); /* 00 11 11 11: held black */
+    memcpy(sent, now, sizeof(sent));
+    for (int i = 0; i < 2; i++) {
+        CHECK(!fos_ssd2677_pulses_advance(&p));
+        stream_of(&p, now);
+        CHECK(memcmp(sent, now, sizeof(now)) == 0);
+    }
+    /* The last pixel's last pulse; then nothing is owed and nothing finishes. */
+    CHECK(fos_ssd2677_pulses_advance(&p));
+    CHECK(!fos_ssd2677_pulses_owed(&p));
+    CHECK(!fos_ssd2677_pulses_advance(&p));
+    /* The same picture again turns nothing: the stream stays. */
+    stream_of(&p, sent);
+    CHECK(!fos_ssd2677_pulses_retarget(&p, two, 5, 5, 0));
+    stream_of(&p, now);
+    CHECK(memcmp(sent, now, sizeof(now)) == 0);
+}
+
 int main(void)
 {
     test_the_revision();
@@ -274,6 +330,7 @@ int main(void)
     test_a_partial_row();
     test_the_pulse_table();
     test_the_pulses();
+    test_the_stream_stays();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

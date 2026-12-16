@@ -129,7 +129,13 @@ the targets and the deep pixels 336 KB of PSRAM), a new picture retargets
 between pulses (a pixel that turns back gets a new budget the other way, one
 whose target stays keeps what it has left), and each pulse sends only the
 rectangle where pulses are left (`0x83`, with the last pulse's, whose finished
-pixels go back to held), each pixel in it towards its target or held.
+pixels go back to held), each pixel in it towards its target or held. A
+rectangle the controller holds already is not sent again: until a target
+turns or a pixel finishes the next pulse's stream is the last one's, and the
+pulse is its start alone (`0x12`), as SolarOS runs it. The whole glass is
+96 KB, 77 ms on the bus at 10 MHz, longer than the pulse it starts: by that
+arithmetic a page that turned settles in about half the time (12 pulses in
+0.8 s where they took 1.6), and a small thing that moves gains nothing.
 SolarOS gives a change 8 pulses; on the owner's Sticky they left the moving
 DVD logo's trail grey, 12 did not (2026-12-05). A partial update is one pulse, started and not
 waited for; the display layer runs the rest between renders
@@ -151,6 +157,24 @@ not a held one over the whole glass (80 ms of the half second the DVD logo
 stood still after each refresh; the power off, the reset and the power on
 before the next pulse are the rest). Were that wrong, the glass outside the
 moving thing would drift with every pulse until the next full refresh.
+
+A pulse the controller does not take (BUSY does not fall within 50 ms of the
+start) or does not end (2 s) is not counted, as SolarOS counts none, and no
+pulse follows it: the glass is between two pictures, so the display layer
+draws the last one with the panel's own full refresh
+(`fos_ssd2677_pulse_failed`; before a deep sleep too, `fos_display_park`),
+whose reset is what a stuck controller gets, and pulses go on after it. Three
+such pulses with none run between and the frame is on the panel's own partial
+updates until it starts again (SolarOS leaves its pulse mode at the first).
+A start nobody watched is not a failed one: a flash erase stops both cores
+for longer than a pulse lasts, so BUSY not looked at for 10 ms is taken as a
+pulse that ran.
+
+The reuse of the controller's RAM and the failed pulse were written after the
+run on the owner's Sticky (2026-12-17, from a second reading of SolarOS's
+driver) and have run on the host alone: what to watch on the glass is that
+nothing held drifts while one rectangle is pulsed 24 times, and that the log
+never says `pulse: BUSY did not answer` on a board that works.
 
 The controller and the pulse are SolarOS's measurements, not its maker's;
 the waveform is not adjusted for temperature. How far a pulse takes a pixel

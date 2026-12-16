@@ -177,10 +177,11 @@ bool fos_ssd2677_pulses_retarget(fos_ssd2677_pulses_t *p, const uint8_t *image, 
     return turned_any;
 }
 
-void fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p)
+bool fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p)
 {
-    if (p->y0 >= p->y1) return;
+    if (p->y0 >= p->y1) return false;
     size_t x0 = p->x0, x1 = p->x1, y0 = p->y0, y1 = p->y1;
+    uint8_t finished = 0;
     p->x0 = p->x1 = p->y0 = p->y1 = 0;
     for (size_t y = y0; y < y1; y++) {
         size_t row = y * p->row_bytes;
@@ -188,15 +189,18 @@ void fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p)
             size_t i = row + x;
             /* One less for every pixel with any left: a subtraction over the
              * planes, the borrow running up from the lowest. */
-            uint8_t borrow = pending(p, i);
+            uint8_t had = pending(p, i), borrow = had;
             for (int b = 0; b < FOS_SSD2677_PULSE_PLANES && borrow; b++) {
                 uint8_t bit = p->left[b][i];
                 p->left[b][i] = (uint8_t)(bit ^ borrow);
                 borrow = (uint8_t)(borrow & (uint8_t)~bit);
             }
-            if (pending(p, i)) grow(p, x, y);
+            uint8_t has = pending(p, i);
+            if (has) grow(p, x, y);
+            finished |= (uint8_t)(had & (uint8_t)~has);
         }
     }
+    return finished != 0;
 }
 
 unsigned fos_ssd2677_pulses_left(const fos_ssd2677_pulses_t *p, size_t x, size_t y)

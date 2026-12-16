@@ -94,8 +94,11 @@ void fos_ssd2677_pulses_reset(fos_ssd2677_pulses_t *p, const uint8_t *glass);
  * when any target turned. */
 bool fos_ssd2677_pulses_retarget(fos_ssd2677_pulses_t *p, const uint8_t *image, unsigned white, unsigned black,
                                  unsigned first);
-/* A pulse ran to its end: every pixel that had pulses left has one fewer. */
-void fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p);
+/* A pulse ran to its end: every pixel that had pulses left has one fewer.
+ * True when one of them has none left now: only then, or at a retarget, does
+ * the next pulse's stream differ from the last one's, so the controller can
+ * run it again from its own RAM (SolarOS: the mask is sent when it changed). */
+bool fos_ssd2677_pulses_advance(fos_ssd2677_pulses_t *p);
 bool fos_ssd2677_pulses_owed(const fos_ssd2677_pulses_t *p);
 /* Pulses left for the pixel at (x, y). For the tests. */
 unsigned fos_ssd2677_pulses_left(const fos_ssd2677_pulses_t *p, size_t x, size_t y);
@@ -128,6 +131,12 @@ void fos_ssd2677_rest(void);
  * (the glass has not reached the last picture), and the next one, with the
  * bus held, started and not waited for unless one runs still. */
 bool fos_ssd2677_pulsing(void);
+/* The controller did not take a pulse or did not end it (asked once: it is
+ * forgotten here). That pulse was not counted and none follows: the glass is
+ * between two pictures until the panel's own full refresh, after which
+ * pulses go on, unless it was the third in a row: then partial updates are
+ * the panel's own until the frame starts again. */
+bool fos_ssd2677_pulse_failed(void);
 /* The pulse profile, for the bench (the console's `pulse`), until the next
  * boot: pulses a change gets towards white, towards black and as a pixel's
  * first after a full refresh (each 1 to FOS_SSD2677_PULSE_MAX_DRIVES), and

@@ -93,7 +93,7 @@ static int64_t s_last_partial_us = 0;
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
 /* A partial update sends two whole frames: the SSD1677's rated write clock.
  * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's
- * own code runs the bus at 2): nobody runs it faster. */
+ * own code runs the bus at 2, SolarOS at 20: not tried on this wiring). */
 #define FOS_PARTIAL_SPI_HZ (20 * 1000 * 1000)
 #define FOS_SSD2677_SPI_HZ (10 * 1000 * 1000)
 
@@ -1255,6 +1255,9 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     warm_wait();
     if (!s_panel) return ESP_ERR_INVALID_STATE;
     if (!buf || len != fos_display_buffer_size()) return ESP_ERR_INVALID_SIZE;
+    /* A pulse failed since the last picture (fos_display_pulse_step): this
+     * one is a full refresh. */
+    if (s_pulses && fos_ssd2677_pulse_failed()) s_glass_known = false;
     /* A controller that keeps the picture says what changed itself. */
     bool controller_keeps = s_partial && s_partial->changed;
     if (controller_keeps) {
@@ -1406,7 +1409,14 @@ bool fos_display_pulses_due(void)
 
 void fos_display_pulse_step(void)
 {
-    if (!fos_display_pulses_due() || fos_display_refreshing()) return;
+    if (!s_pulses || fos_display_refreshing()) return;
+    /* A pulse the controller did not take or end left the glass between two
+     * pictures: the last one again, with the panel's own full refresh. */
+    if (fos_ssd2677_pulse_failed()) {
+        if (s_glass_known && fos_display_blit(s_glass, fos_display_buffer_size()) != ESP_OK) s_glass_known = false;
+        return;
+    }
+    if (!fos_display_pulses_due()) return;
     refresh_wait();
     DEV_SPI_Acquire();
     fos_ssd2677_pulse_step();
@@ -1427,6 +1437,11 @@ void fos_display_park(void)
     s_panel->sleep();
     DEV_SPI_Release();
     s_panel_awake = false;
+    /* One of them failed: the picture whole, and the panel put away again. */
+    if (s_pulses && s_glass_known && fos_ssd2677_pulse_failed()) {
+        fos_display_blit(s_glass, fos_display_buffer_size());
+        fos_display_park();
+    }
 }
 
 esp_err_t fos_display_prepare_deep_sleep(void)

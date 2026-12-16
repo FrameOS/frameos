@@ -114,6 +114,16 @@ static fos_ssd2677_pulses_t s_pulses;
  * RAM holds no mask, and the first pulse sends the whole glass. */
 static bool s_window_valid = false;
 static size_t s_win_x0, s_win_x1, s_win_y0, s_win_y1;
+/* The controller's RAM holds the next pulse's rectangle as it is: no target
+ * turned and no pixel finished since it was sent, so the pulse is its start
+ * alone, as SolarOS runs it (a full rectangle is 96 KB, longer on the bus
+ * than the pulse it starts). */
+static bool s_mask_sent = false;
+/* A pulse the controller did not take or did not end, until the full refresh
+ * that answers it (fos_ssd2677_pulse_failed); and how many in a row. */
+static bool s_pulse_failed = false;
+static uint8_t s_pulse_fails = 0;
+#define PULSE_FAILS 3
 static int64_t s_pulse_started_us = 0;
 static int64_t s_pulse_us = 60000; /* the last pulse's length */
 
@@ -152,38 +162,60 @@ static void ssd_wait(void)
     DEV_Busy_Wait("ssd2677", 0, 10);
 }
 
+/* The controller did not take a pulse (BUSY never fell) or did not end it
+ * (BUSY low after 2 s): it is not counted, as SolarOS counts none, and no
+ * pulse follows it. Where the glass is nobody knows, so the display layer
+ * puts the picture there with the panel's own full refresh
+ * (fos_ssd2677_pulse_failed), whose reset is also what a stuck controller
+ * gets. Pulses go on after it, until three have failed with none run
+ * between: then the frame is on the panel's own partial updates until it
+ * starts again (SolarOS leaves its pulse mode at the first). */
+static void pulse_fail(void)
+{
+    s_pulse_fails++;
+    ESP_LOGW(TAG, "pulse: BUSY did not answer (%u of %u); a stock refresh next", s_pulse_fails, PULSE_FAILS);
+    s_pulse = false;
+    s_pulse_failed = true;
+    s_pulses_known = false;
+    s_mask_sent = false;
+}
+
 /* A pulse's end, to the fraction of a millisecond: a tick is 10 ms here, a
  * sixth of a pulse. Asleep in ticks until about the last pulse's length,
- * then a short poll. */
-static void pulse_wait(void)
+ * then a short poll. False: it did not end. */
+#define PULSE_END_US 2000000
+static bool pulse_wait(void)
 {
-    int64_t deadline = s_pulse_started_us + 2000000;
+    int64_t deadline = s_pulse_started_us + PULSE_END_US;
     while (!DEV_Digital_Read(EPD_BUSY_PIN)) {
         int64_t now = esp_timer_get_time();
-        if (now > deadline) {
-            ESP_LOGW(TAG, "pulse: BUSY still low after 2 s");
-            s_pulses_known = false; /* where the glass is: the next show's picture before */
-            return;
-        }
+        if (now > deadline) return false;
         if (s_pulse_started_us + s_pulse_us - now > 12000) vTaskDelay(1);
         else esp_rom_delay_us(200);
     }
     s_pulse_us = esp_timer_get_time() - s_pulse_started_us;
+    return true;
 }
 
 /* The partial update started last, waited for before the panel's next use:
  * the render task takes taps while the glass changes. A pulse that ran is
- * counted (one fewer for every pixel it drove). */
+ * counted (one fewer for every pixel it drove), and a pixel it finished goes
+ * back to held in the next one's rectangle. */
 static void ssd_finish(void)
 {
     if (!s_pending) return;
-    if (s_pulse_running) pulse_wait();
-    else ssd_wait();
     s_pending = false;
-    if (s_pulse_running) {
-        s_pulse_running = false;
-        fos_ssd2677_pulses_advance(&s_pulses);
+    if (!s_pulse_running) {
+        ssd_wait();
+        return;
     }
+    s_pulse_running = false;
+    if (!pulse_wait()) {
+        pulse_fail();
+        return;
+    }
+    s_pulse_fails = 0;
+    if (fos_ssd2677_pulses_advance(&s_pulses)) s_mask_sent = false;
 }
 
 static void ssd_power_on(void)
@@ -227,6 +259,7 @@ int fos_ssd2677_init(void)
      * picture whole). */
     s_pulse = false;
     s_window_valid = false;
+    s_mask_sent = false;
     s_pulses_known = false;
     s_pulses.x0 = s_pulses.x1 = s_pulses.y0 = s_pulses.y1 = 0;
     DEV_Digital_Write(EPD_RST_PIN, 0);
@@ -284,6 +317,7 @@ static void ssd_stream(const uint8_t *image, const uint8_t *previous, uint8_t fi
 static void ssd_full(const uint8_t *image, uint8_t fill)
 {
     ssd_finish();
+    s_pulse_failed = false; /* this is the refresh a failed pulse asks for */
     ssd_load_waveform(false);
     ssd_stream(image, NULL, fill);
     ssd_power_on();
@@ -293,7 +327,7 @@ static void ssd_full(const uint8_t *image, uint8_t fill)
     ssd_power_off();
 }
 
-static bool pulses_ready(void);
+static bool pulses_on(void);
 
 void fos_ssd2677_display(uint8_t *image)
 {
@@ -304,7 +338,7 @@ void fos_ssd2677_display(uint8_t *image)
      * pulse holds), which a reset with the supply on keeps or clears to a
      * held code, so the first pulse sends only its own rectangle, not a held
      * one over the whole glass (80 ms). */
-    if (EPD_Waveform() != EPD_WAVEFORM_PULSE || !pulses_ready()) return;
+    if (!pulses_on()) return;
     memset(s_pulses.deep, 0xFF, SSD2677_ROW_BYTES * SSD2677_HEIGHT);
     fos_ssd2677_partial_init();
     s_win_x0 = SSD2677_ROW_BYTES;
@@ -339,6 +373,13 @@ static bool pulses_ready(void)
     return true;
 }
 
+/* The frame pulses: its waveform, the room for the counts, and a controller
+ * that takes pulses (pulse_fail). */
+static bool pulses_on(void)
+{
+    return s_pulse_fails < PULSE_FAILS && EPD_Waveform() == EPD_WAVEFORM_PULSE && pulses_ready();
+}
+
 volatile uint8_t fos_ssd2677_pulse_profile[4] = {
     [FOS_PULSE_WHITE] = FOS_SSD2677_PULSE_DRIVES,
     [FOS_PULSE_BLACK] = FOS_SSD2677_PULSE_DRIVES,
@@ -351,7 +392,7 @@ void fos_ssd2677_partial_init(void)
 {
     fos_ssd2677_init();
     s_pulse_running = false;
-    s_pulse = EPD_Waveform() == EPD_WAVEFORM_PULSE && pulses_ready();
+    s_pulse = pulses_on();
     if (!s_pulse) {
         ssd_load_waveform(true);
         return;
@@ -371,57 +412,81 @@ void fos_ssd2677_partial_init(void)
 /* The next pulse, started and not waited for: the rectangle of what has
  * pulses left (with the last pulse's, whose finished pixels go back to held,
  * or the whole glass the first time), each pixel in it towards its target or
- * held. Rows in eights, as SolarOS sends them. */
+ * held, unless the controller holds that rectangle already (s_mask_sent).
+ * Rows in eights, as SolarOS sends them. */
 static void pulse_start(void)
 {
-    if (!fos_ssd2677_pulses_owed(&s_pulses)) return;
-    size_t ax0 = s_pulses.x0, ax1 = s_pulses.x1;
-    size_t ay0 = s_pulses.y0 & ~(size_t)7, ay1 = (s_pulses.y1 + 7) & ~(size_t)7;
-    size_t x0 = 0, x1 = SSD2677_ROW_BYTES, y0 = 0, y1 = SSD2677_HEIGHT;
-    if (s_window_valid) {
-        x0 = ax0 < s_win_x0 ? ax0 : s_win_x0;
-        x1 = ax1 > s_win_x1 ? ax1 : s_win_x1;
-        y0 = ay0 < s_win_y0 ? ay0 : s_win_y0;
-        y1 = ay1 > s_win_y1 ? ay1 : s_win_y1;
-    }
-    /* The window in the controller's terms: sources in pixels, gates counted
-     * from the frame's bottom row (the glass is mounted so: ssd_stream). */
-    uint16_t xs = (uint16_t)(x0 * 8), xe = (uint16_t)(x1 * 8 - 1);
-    uint16_t ys = (uint16_t)(SSD2677_HEIGHT - y1), ye = (uint16_t)(SSD2677_HEIGHT - 1 - y0);
-    const UBYTE ptlw[] = {xs >> 8, xs & 0xFF, xe >> 8, xe & 0xFF, ys >> 8, ys & 0xFF, ye >> 8, ye & 0xFF, 0x01};
-    ssd_send(SSD2677_PTLW, ptlw, sizeof(ptlw));
-    static uint8_t out[SSD2677_CHUNK_ROWS * SSD2677_ROW_BYTES * 2];
-    size_t row_out = 2 * (x1 - x0), at = 0;
-    ssd_command(SSD2677_DTM1);
-    DEV_Digital_Write(EPD_DC_PIN, 1);
-    DEV_Digital_Write(EPD_CS_PIN, 0);
-    for (size_t y = y1; y-- > y0;) {
-        fos_ssd2677_pulses_row(&s_pulses, y, x0, x1, out + at);
-        at += row_out;
-        if (at + row_out > sizeof(out) || y == y0) {
-            DEV_SPI_Write_nByte(out, (uint32_t)at);
-            at = 0;
+    if (!s_pulse || !fos_ssd2677_pulses_owed(&s_pulses)) return;
+    if (!s_mask_sent) {
+        size_t ax0 = s_pulses.x0, ax1 = s_pulses.x1;
+        size_t ay0 = s_pulses.y0 & ~(size_t)7, ay1 = (s_pulses.y1 + 7) & ~(size_t)7;
+        size_t x0 = 0, x1 = SSD2677_ROW_BYTES, y0 = 0, y1 = SSD2677_HEIGHT;
+        if (s_window_valid) {
+            x0 = ax0 < s_win_x0 ? ax0 : s_win_x0;
+            x1 = ax1 > s_win_x1 ? ax1 : s_win_x1;
+            y0 = ay0 < s_win_y0 ? ay0 : s_win_y0;
+            y1 = ay1 > s_win_y1 ? ay1 : s_win_y1;
         }
+        /* The window in the controller's terms: sources in pixels, gates
+         * counted from the frame's bottom row (the glass is mounted so:
+         * ssd_stream). */
+        uint16_t xs = (uint16_t)(x0 * 8), xe = (uint16_t)(x1 * 8 - 1);
+        uint16_t ys = (uint16_t)(SSD2677_HEIGHT - y1), ye = (uint16_t)(SSD2677_HEIGHT - 1 - y0);
+        const UBYTE ptlw[] = {xs >> 8, xs & 0xFF, xe >> 8, xe & 0xFF, ys >> 8, ys & 0xFF, ye >> 8, ye & 0xFF, 0x01};
+        ssd_send(SSD2677_PTLW, ptlw, sizeof(ptlw));
+        static uint8_t out[SSD2677_CHUNK_ROWS * SSD2677_ROW_BYTES * 2];
+        size_t row_out = 2 * (x1 - x0), at = 0;
+        ssd_command(SSD2677_DTM1);
+        DEV_Digital_Write(EPD_DC_PIN, 1);
+        DEV_Digital_Write(EPD_CS_PIN, 0);
+        for (size_t y = y1; y-- > y0;) {
+            fos_ssd2677_pulses_row(&s_pulses, y, x0, x1, out + at);
+            at += row_out;
+            if (at + row_out > sizeof(out) || y == y0) {
+                DEV_SPI_Write_nByte(out, (uint32_t)at);
+                at = 0;
+            }
+        }
+        DEV_Digital_Write(EPD_CS_PIN, 1);
+        s_win_x0 = ax0;
+        s_win_x1 = ax1;
+        s_win_y0 = ay0;
+        s_win_y1 = ay1;
+        s_window_valid = true;
+        s_mask_sent = true;
     }
-    DEV_Digital_Write(EPD_CS_PIN, 1);
     ssd_power_on();
     ssd_byte(SSD2677_PLL, fos_ssd2677_frame_rate(true));
     ssd_byte(SSD2677_DRF, 0x00);
     s_pulse_started_us = esp_timer_get_time();
-    /* Under way once BUSY falls (SolarOS waits 50 ms for it). */
-    while (DEV_Digital_Read(EPD_BUSY_PIN) && esp_timer_get_time() - s_pulse_started_us < 50000) esp_rom_delay_us(100);
+    /* Under way once BUSY falls, within 50 ms (SolarOS's wait) or not at
+     * all. Not looked at for 10 ms (a flash erase elsewhere stops both cores
+     * for longer than a pulse): it may have come and gone, and is taken as
+     * run, as every pulse was before this check. */
+    for (int64_t seen = s_pulse_started_us; DEV_Digital_Read(EPD_BUSY_PIN);) {
+        int64_t now = esp_timer_get_time();
+        if (now - seen >= 10000) break;
+        if (now - s_pulse_started_us >= 50000) {
+            pulse_fail();
+            return;
+        }
+        seen = now;
+        esp_rom_delay_us(100);
+    }
     s_pending = true;
     s_pulse_running = true;
-    s_win_x0 = ax0;
-    s_win_x1 = ax1;
-    s_win_y0 = ay0;
-    s_win_y1 = ay1;
-    s_window_valid = true;
 }
 
 bool fos_ssd2677_pulsing(void)
 {
     return s_pulse;
+}
+
+bool fos_ssd2677_pulse_failed(void)
+{
+    bool failed = s_pulse_failed;
+    s_pulse_failed = false;
+    return failed;
 }
 
 bool fos_ssd2677_pulses_due(void)
@@ -432,8 +497,10 @@ bool fos_ssd2677_pulses_due(void)
 void fos_ssd2677_pulse_step(void)
 {
     if (!s_pulse) return;
-    /* The glass is still on the last one. */
-    if (s_pending && !DEV_Digital_Read(EPD_BUSY_PIN)) return;
+    /* The glass is still on the last one; past its time, ssd_finish says so. */
+    if (s_pending && !DEV_Digital_Read(EPD_BUSY_PIN) && esp_timer_get_time() - s_pulse_started_us < PULSE_END_US) {
+        return;
+    }
     ssd_finish();
     pulse_start();
 }
@@ -453,6 +520,8 @@ void fos_ssd2677_pulse_drain(void)
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
 {
     ssd_finish();
+    /* A pulse failed: the display layer's stock refresh draws this picture. */
+    if (s_pulse_failed) return;
     volatile uint8_t *profile = fos_ssd2677_pulse_profile;
     /* A new frame count from the console: the waveform again (a reset). */
     if (s_pulse && s_lut_frames != profile[FOS_PULSE_FRAMES]) fos_ssd2677_partial_init();
@@ -460,9 +529,12 @@ void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
         if (!s_pulses_known) {
             fos_ssd2677_pulses_reset(&s_pulses, previous ? previous : image);
             s_pulses_known = true;
+            s_mask_sent = false;
         }
-        fos_ssd2677_pulses_retarget(&s_pulses, image, profile[FOS_PULSE_WHITE], profile[FOS_PULSE_BLACK],
-                                    profile[FOS_PULSE_FIRST]);
+        if (fos_ssd2677_pulses_retarget(&s_pulses, image, profile[FOS_PULSE_WHITE], profile[FOS_PULSE_BLACK],
+                                        profile[FOS_PULSE_FIRST])) {
+            s_mask_sent = false;
+        }
         pulse_start();
         return;
     }
