@@ -41,14 +41,6 @@ CONFIG_TINYUSB_DESC_CDC_STRING="FrameOS console"
 # nothing, its commands read and run (on the Mosaico, 2026-12-03).
 CONFIG_VFS_MAX_COUNT=12
 
-# Roots ESP-IDF 6.1's common list is without, besides it (roots_esp32s31.pem):
-# SSL.com's two of 2022, which sign for Cloudflare's hosts. 5.5's list reaches
-# them through Comodo's AAA root, which 6.1 dropped with four others; of the 92
-# hosts the repo's scenes and apps name only Garmin's Chinese two were lost by
-# it (connect.garmin.cn, personal.connectapi.garmin.cn; 2026-12-16).
-CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
-CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="roots_esp32s31.pem"
-
 # The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
 # keeps one clock.
 CONFIG_PM_ENABLE=n

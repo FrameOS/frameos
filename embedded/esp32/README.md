@@ -2620,16 +2620,17 @@ found on the board:
 less: mbedTLS has its own locks there (`MBEDTLS_THREADING_C`), and ESP-TLS
 gives a ticket up after ten reads (two a ticket, so a server that sends more
 than five fails; OpenSSL and the CDNs send two). 6.1's common roots are
-without Comodo's AAA, which Garmin's Chinese hosts' chain ends at, so the
-S31's image adds SSL.com's two (`roots_esp32s31.pem`); no other of the 92
-hosts the repo names was lost by it. No S31 board has run it: it was tried in
-QEMU (2026-12-16), which has no S31, on a C3 (the same RISC-V, without the
-S31's hardware ECC) built on that ESP-IDF with the glue's own TLS code and
-this `sdkconfig`'s TLS switches. 13 hosts with 1.3 for each, from one task
-and then two at once: 78 of 78 answered, the heap whole, no memory lost. A
-server that asks for a second hello and one that sends its certificates in
-512-byte records answer too. A 1.3 handshake takes 4.1 KB of stack, a 1.2 one
-3.6 KB.
+without Comodo's AAA, which Garmin's Chinese hosts' chain ends at; SSL.com's
+own roots in `extra_ca_roots.pem` reach them, and no other of the 92 hosts the
+repo names was lost by it. On an ESP-Mosaico (2026-12-16), 13 hosts asked by
+the render task and the request task at once: 78 of 78 requests answered as
+shipped, Garmin's API hosts in 0.6 to 2 s, and all 130 of a build that offers
+1.3 to every host (api.github.com and its tickets among them, the chip's ECC
+hardware in use), the memory level after. Before that it was tried in QEMU,
+which has no S31, on a C3 (the same RISC-V, without that hardware) with the
+glue's own TLS code: there a server that asks for a second hello and one that
+sends its certificates in 512-byte records answer too. A 1.3 handshake takes
+4.1 KB of stack, a 1.2 one 3.6 KB.
 
 Off on the thin clients (C3, classic ESP32), which run no scene. Rendering on
 the server reaches such a host from any board.

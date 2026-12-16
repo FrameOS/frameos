@@ -2278,5 +2278,5 @@ most of PSA's 11.6 KB, at the price of keeping a copy of mbedTLS's
 The ESP32-S31 (2026-12-16): +19,072, to 3,935,376 bytes, 95.3 % of its
 4032 KB slot and 193,392 free. mbedTLS 4 does all of TLS through PSA, so that
 part was in its image already; the server half is there too (ESP-IDF 6.1 has
-its own wrap of that entry), and 0.8 KB is SSL.com's two roots
-(`roots_esp32s31.pem`).
+its own wrap of that entry), and 0.8 KB is two SSL.com roots (in
+`extra_ca_roots.pem` since, every chip's).

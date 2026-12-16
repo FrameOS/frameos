@@ -291,13 +291,9 @@ def test_the_esp32_s31_has_it_too_on_esp_idf_6():
 
 def test_the_esp32_s31_trusts_the_roots_esp_idf_6_dropped():
     # ESP-IDF 6.1's common roots are without Comodo's AAA, which Garmin's
-    # Chinese hosts' chain ended at on 5.5: the S31 gets SSL.com's own.
-    sdkconfig = (ESP32_DIR / "sdkconfig.defaults.esp32s31").read_text()
-    assert "CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y" in sdkconfig
-    path = re.search(r'^CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="(.+)"$', sdkconfig, re.M)
-    roots = (ESP32_DIR / path.group(1)).read_text()
-    assert re.findall(r"^SSL\.com TLS (?:ECC|RSA) Root CA 2022$", roots, re.M) == [
-        "SSL.com TLS ECC Root CA 2022",
-        "SSL.com TLS RSA Root CA 2022",
-    ]
-    assert roots.count("-----BEGIN CERTIFICATE-----") == 2
+    # Chinese hosts' chain ended at on 5.5: SSL.com's own are among the extra
+    # roots. One list for every chip: a second one named in a chip's own
+    # defaults would take the place of the first, and its hosts with it.
+    assert "SSL.com TLS ECC Root CA 2022" in (ESP32_DIR / "extra_ca_roots.pem").read_text()
+    for defaults in ESP32_DIR.glob("sdkconfig*defaults.*"):
+        assert "CERTIFICATE_BUNDLE_PATH" not in defaults.read_text(), defaults.name
