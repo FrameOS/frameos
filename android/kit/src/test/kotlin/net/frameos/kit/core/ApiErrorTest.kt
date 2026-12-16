@@ -36,9 +36,9 @@ class ApiErrorTest {
     @Test
     fun `the plan's cloud-rendered frames are used up`() {
         fun words(max: Int) = error(403, """{"error":"cloud_rendered_frame_quota_exceeded","max_cloud_rendered_frames":$max}""").message
-        assertEquals("Your plan has no frames rendered on FrameOS Cloud. A paid plan includes them.", words(0))
+        assertEquals("Your plan has no frames rendered on FrameOS Cloud.", words(0))
         assertEquals(
-            "Your plan renders 2 frames on FrameOS Cloud, and all of them are in use. Free one up or move to a larger plan.", words(2),
+            "Your plan renders 2 frames on FrameOS Cloud, and all of them are in use. Free one up first.", words(2),
         )
     }
 }

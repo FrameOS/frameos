@@ -66,11 +66,12 @@ public struct APIError: Error, LocalizedError, Sendable, Equatable {
     }
 
     /// The plan's cloud-rendered frames are all in use: a virtual frame, or
-    /// "Render scenes: On FrameOS Cloud" (the SPA's cloudFrameApi.ts words).
+    /// "Render scenes: On FrameOS Cloud" (the SPA's cloudFrameApi.ts words,
+    /// which go on to a larger plan: an app in a store does not).
     static func cloudRenderedQuotaWords(max: Int) -> String {
         max > 0
-            ? "Your plan renders \(max) frame\(max == 1 ? "" : "s") on FrameOS Cloud, and all of them are in use. Free one up or move to a larger plan."
-            : "Your plan has no frames rendered on FrameOS Cloud. A paid plan includes them."
+            ? "Your plan renders \(max) frame\(max == 1 ? "" : "s") on FrameOS Cloud, and all of them are in use. Free one up first."
+            : "Your plan has no frames rendered on FrameOS Cloud."
     }
 
     /// Plain words for the cloud's codes a person meets in the app.
