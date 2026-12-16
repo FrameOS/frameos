@@ -96,22 +96,22 @@ struct LinkFrameView: View {
                 waiting
             } else {
                 Section {
-                    // onChange, not a Binding that keeps its own version: the
-                    // field would go on showing what was typed (or the link
-                    // pasted) until the keyboard goes.
                     TextField("H7LU-JLWN", text: $code)
-                    .onChange(of: code) { before, typed in
-                        let kept = LinkCode.input(typed)
-                        if kept != LinkCode.input(before) {
-                            request = nil
-                            refusal = nil
+                        .linkCodeInput()
+                        .font(.title3.monospaced())
+                        .accessibilityLabel("Code from the frame")
+                        .onChange(of: code) { before, typed in
+                            let kept = LinkCode.input(typed)
+                            if kept != LinkCode.input(before) {
+                                request = nil
+                                refusal = nil
+                            }
+                            // Written back for a link pasted or a key too many,
+                            // never for the case of a letter: a key typed
+                            // meanwhile would be lost.
+                            if kept != typed.uppercased() { code = kept }
                         }
-                        code = kept
-                    }
-                    .linkCodeInput()
-                    .font(.title3.monospaced())
-                    .accessibilityLabel("Code from the frame")
-                    .onSubmit { Task { await find() } }
+                        .onSubmit { Task { await find() } }
                 } header: {
                     Text("Code from the frame")
                 } footer: {
@@ -171,14 +171,14 @@ struct LinkFrameView: View {
     }
 
     func find() async {
-        guard LinkCode.isWhole(code), let service = app.service else { return }
-        let asked = code
+        let asked = LinkCode.input(code)
+        guard LinkCode.isWhole(asked), let service = app.service else { return }
         refusal = nil
         do {
             let answer = try await service.deviceLinkRequest(code: asked)
-            if asked == code { request = answer }
+            if asked == LinkCode.input(code) { request = answer }
         } catch {
-            if asked == code { refusal = error.localizedDescription }
+            if asked == LinkCode.input(code) { refusal = error.localizedDescription }
         }
     }
 

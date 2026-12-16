@@ -76,7 +76,8 @@ final class AddFrameUITests: XCTestCase {
         press(app, "Find frame")
         waitForText(app, "No frame is waiting with that code.")
         code.tap()
-        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "h7lujlwn")
+        code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "h7lujlwnx")
+        // The key too many is gone from the field at once, not when the keyboard goes.
         waitForValue(code, "H7LUJLWN")
         snapshot(app, "a12 link a frame")
         press(app, "Find frame")
