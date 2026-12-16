@@ -1577,29 +1577,31 @@ proc profileEnd(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, valu
     if value.kind == fkImage and not value.img.isNil:
       profile["valueWidth"] = %value.img.width
       profile["valueHeight"] = %value.img.height
-    if value.kind == fkSpool:
-      profile["valueTier"] = %(if value.sp.isFileBacked(): "storage" else: "memory")
-      profile["valueTotalBytes"] = %value.sp.len
+    when GraphRuntime:
+      if value.kind == fkSpool:
+        profile["valueTier"] = %(if value.sp.isFileBacked(): "storage" else: "memory")
+        profile["valueTotalBytes"] = %value.sp.len
   let after = renderMemoryInUse()
   if entry.memoryBefore.known and after.known:
     profile["heapDeltaBytes"] = %(after.bytes - entry.memoryBefore.bytes)
-  let plan = scene.imageFusionPlans.getOrDefault(nodeId, nil)
-  if not plan.isNil:
-    # Applied: the offer was made. Claimed: the planned producer took it. A
-    # persistent applied-but-unclaimed edge is a producer allocating its own
-    # value while the plan says fused.
-    profile["fusion"] = %*{"input": plan.inputName, "applied": entry.fit.len > 0,
-      "claimed": entry.fit.len > 0 and context.decodeTargetClaimedBy == plan.producerNodeId,
-      "tier": (if entry.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
-      "plannedTier": (if plan.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
-      "producerNodeId": plan.producerNodeId.int, "forwardedThrough": plan.inPlaceNodeIds.len,
-      "fit": entry.fit}
-  let bounds = scene.imageBoundsPlans.getOrDefault(nodeId, nil)
-  if not bounds.isNil:
-    profile["bounds"] = %*{"input": bounds.inputName, "applied": entry.boundsWidth > 0,
-      "claimed": entry.boundsWidth > 0 and context.decodeBoundsClaimedBy == bounds.producerNodeId,
-      "producerNodeId": bounds.producerNodeId.int, "width": entry.boundsWidth,
-      "height": entry.boundsHeight}
+  when GraphRuntime:
+    let plan = scene.imageFusionPlans.getOrDefault(nodeId, nil)
+    if not plan.isNil:
+      # Applied: the offer was made. Claimed: the planned producer took it. A
+      # persistent applied-but-unclaimed edge is a producer allocating its own
+      # value while the plan says fused.
+      profile["fusion"] = %*{"input": plan.inputName, "applied": entry.fit.len > 0,
+        "claimed": entry.fit.len > 0 and context.decodeTargetClaimedBy == plan.producerNodeId,
+        "tier": (if entry.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
+        "plannedTier": (if plan.tier == iftLiveCanvas: "liveCanvas" else: "ownedScratch"),
+        "producerNodeId": plan.producerNodeId.int, "forwardedThrough": plan.inPlaceNodeIds.len,
+        "fit": entry.fit}
+    let bounds = scene.imageBoundsPlans.getOrDefault(nodeId, nil)
+    if not bounds.isNil:
+      profile["bounds"] = %*{"input": bounds.inputName, "applied": entry.boundsWidth > 0,
+        "claimed": entry.boundsWidth > 0 and context.decodeBoundsClaimedBy == bounds.producerNodeId,
+        "producerNodeId": bounds.producerNodeId.int, "width": entry.boundsWidth,
+        "height": entry.boundsHeight}
   scene.logger.log(profile)
 
 proc contextValue(ctx: ptr JSContext, context: ExecutionContext, key: string): JSValue =

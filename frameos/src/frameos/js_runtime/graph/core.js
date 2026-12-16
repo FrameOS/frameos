@@ -465,6 +465,20 @@ const code = (id, type, f, args) => {
     return ZERO[type] ?? null
   }
 }
+// Which part has a node's work (js_graph.nim GraphFiles), and the parts that
+// are read: each once, by the first node that needs it.
+const PART = {
+  "render/text": 1, "render/color": 1, "render/gradient": 1, "render/svg": 1, "render/opacity": 1, "render/split": 1,
+  "data/newImage": 2, "data/resizeImage": 2, "data/rotateImage": 2, "data/qr": 2, "data/rstpSnapshot": 2, "data/downloadUrl": 2, setSceneState: 2,
+  "data/downloadImage": 3, "data/localImage": 3, "render/zoomPan": 4,
+}
+const need = (key) => {
+  const n = PART[key]
+  if (n && !PART[n]) {
+    Object.assign(K, jsGraph(13, n)(K, S))
+    PART[n] = 1
+  }
+}
 const link = (graph, mods) => {
   const by = {}, next = {}, ins = {}, types = {}
   // Text of the scene's as a function, compiled alone: one that does not
@@ -476,14 +490,16 @@ const link = (graph, mods) => {
       tell("interpreter:jsCompileError", id, e, { sourceKind: name })
     }
   }
-  for (const f of graph.fields) types[f.name] = f.type || "string"
-  for (const { id, type, data } of graph.nodes) {
-    const mod = mods[id]
+  const [nodes, edges, fields] = graph
+  for (let i = 0; i < fields.length; i += 2) types[fields[i]] = fields[i + 1] || "string"
+  for (let i = 0; i < nodes.length; i += 3) {
+    const id = nodes[i], type = nodes[i + 1], data = nodes[i + 2], mod = mods[id]
     if (mod) for (const f of obj(mod.config).fields || []) if (obj(obj(f).capabilities).byteIter) mod.bytes = { ...mod.bytes, [f.name]: 1 }
     names[id] = data.name || (mod ? data.keyword : "")
     by[id] = { id, type, key: String(data.keyword || ""), data, config: { ...obj(data.config) }, mod }
   }
-  for (const { source, target, sourceHandle: from, targetHandle: to } of graph.edges) {
+  for (let i = 0; i < edges.length; i += 4) {
+    const source = edges[i], target = edges[i + 1], from = edges[i + 2], to = edges[i + 3]
     if (from == "next" && to == "prev") next[source] = target
     else if (/^(fieldInput|codeField)\//.test(to)) {
       const own = from.startsWith("code/")
@@ -554,7 +570,7 @@ const link = (graph, mods) => {
         } catch (e) {
           S.short++
           gone.push(i.field + " failed: " + said(e).slice(0, 200))
-          tell(isCode ? "interpreter:codeArg:error" : "interpreter:setField:error", S.at, e, { [isCode ? "arg" : "input"]: i.field, of: node.id })
+          tell(isCode ? "interpreter:codeArg:error" : "interpreter:setField:error", S.at, e, { [isCode ? "arg" : "input"]: i.field, of: node.id, producer: i.own ? 0 : i.source })
           S.at = node.id
           if (isCode) c[i.field] = i.field in zeros ? zeros[i.field] : []
           else if (i.field == "image") c.image = errorPicture(said(e))
@@ -657,12 +673,14 @@ const link = (graph, mods) => {
   // What a node that draws does in its room. `alone`: whether it is the only one of the render.
   const drawOf = (node, alone) => {
     const { key, config, id } = node
+    need(key)
     const i = input(id, "image")
     if (key == "render/image") {
       const under = {}
       for (const k of ["offsetX", "offsetY"]) if (+config[k]) under[k] = +config[k]
       if (config.blendMode && config.blendMode != "normal") under.blend = config.blendMode
-      const a = config.inputImage == null ? asks(node, 1, false) : 0
+      // (Under an offset or a blend mode it is placed here, not by its fetch: asked for at the room's size.)
+      const a = config.inputImage == null ? asks(node, 1, Object.keys(under).length + inputs(id, "image", "inputImage", "placement").length > 0) : 0
       const make = i ? made(i, id) : () => null
       const rest = fed(node, {}, inputs(id, "image", "inputImage")), own = passing(node)
       const paint = own && !Object.keys(under).length && !inputs(id, "image", "inputImage", "placement").length && opaque(node)
@@ -721,15 +739,9 @@ const link = (graph, mods) => {
       }
     },
     "data/prettyJson": (c) => JSON.stringify(read(c.json, "j", null), null, read(c.prettify, "b", true) ? read(c.ident, "i", 2) : 0),
-    "data/resizeImage": K.resize,
-    "data/rotateImage": K.rotate,
-    "data/qr": K.qr,
-    "data/rstpSnapshot": K.snapshot,
-    "data/downloadUrl": K.webText,
-    "data/downloadImage": K.download,
-    "data/localImage": K.localImage,
-    "data/newImage": K.newImage,
-    "render/opacity": K.opacity,
+    // (The parts' own, by name.)
+    "data/resizeImage": "resize", "data/rotateImage": "rotate", "data/qr": "qr", "data/rstpSnapshot": "snapshot", "data/downloadUrl": "webText",
+    "data/downloadImage": "download", "data/localImage": "localImage", "data/newImage": "newImage", "render/opacity": "opacity",
   }
   // Downloaded text wired only into fields that read bytes as they come
   // (byteIter) is a stream, never a string of the app's.
@@ -743,6 +755,7 @@ const link = (graph, mods) => {
   }
   const valueOf = (node) => {
     const { id, key, config, type } = node
+    need(key)
     const list = inputs(id)
     if (type == "state") return () => typed(types[key] || "string", S.app.state[key])
     if (type == "code") {
@@ -773,7 +786,8 @@ const link = (graph, mods) => {
       }
       if (key == "render/text" && !input(id, "inputImage")) return behind(node, config, list, (c) => K.textPicture(c))
       const own = passing(node)
-      if (DATA[key]) return behind(node, config, list, (c, fit, again) => DATA[key](c, fit, id, again, own))
+      const work = K[DATA[key]] || DATA[key]
+      if (work) return behind(node, config, list, (c, fit, again) => work(c, fit, id, again, own))
       if (DRAWS[key]) {
         const t = input(id, "inputImage"), draw = drawOf(node, false)
         return behind(node, {}, [], () => into(t ? made(t, id)() : blank(), draw))
@@ -786,6 +800,7 @@ const link = (graph, mods) => {
   }
   const flowOf = (node) => {
     const { id, key, config, type } = node
+    need(key)
     const list = inputs(id)
     if (type == "state" || key == "data/downloadImage" || key == "data/localImage") return () => {}
     if (type == "code" || (type == "app" && DATA[key] && key != "render/opacity")) return V(id)
@@ -953,9 +968,8 @@ const link = (graph, mods) => {
 }
 // The app js_graph.nim installs: linked at its first call, when there is a
 // scene to name in the log.
-K.app = (graph, mods, parts, saved) => {
+K.app = (graph, mods, saved) => {
   if (saved) Object.assign(M, JSON.parse(saved))
-  for (const part of parts) Object.assign(K, part(K, S))
   let linked
   const on = () => linked || (linked = link(graph, mods))
   return { get: (a, c) => on().get(a, c), value: (a, c) => on().value(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {}, save }

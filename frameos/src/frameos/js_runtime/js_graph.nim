@@ -5,12 +5,12 @@
 ## scene of nodes has one JS app, this one: its `get()` runs the render
 ## events' flows, its `flow()` another event's, its `onEvent()` the scene's
 ## own apps that hear it. What is here: the app made of a scene
-## (`initGraphApp`), its interpreter started (`graphNamespace`: the core, the
-## parts its nodes need, the scene's own apps as modules), and `jsGraph`, the
+## (`initGraphApp`), its interpreter started (`graphNamespace`: the core and
+## the scene's own apps as modules), and `jsGraph`, the
 ## one native of its own, for what only the runtime can do.
 
 const GraphFiles = [
-  ## The core, then the parts in `GraphPart`'s order.
+  ## The core, then its parts (`PART` in core.js), each read by the first node of its.
   compactJs(staticRead("graph/core.js")),
   compactJs(staticRead("graph/draw.js")),
   compactJs(staticRead("graph/make.js")),
@@ -29,18 +29,6 @@ else:
   var graphCompiled: array[GraphFiles.len, string]
     ## Each file as bytecode, compiled by the first scene that needs it.
 
-proc graphPartsFor(nodes: seq[DiagramNode]): set[1 .. 4] =
-  ## The parts a scene's nodes need (the index in `GraphFiles`).
-  for node in nodes:
-    let keyword = if node.data.isNil: "" else: node.data{"keyword"}.getStr()
-    case keyword
-    of "render/text", "render/color", "render/gradient", "render/svg", "render/opacity", "render/split": result.incl 1
-    of "data/newImage", "data/resizeImage", "data/rotateImage", "data/qr", "data/rstpSnapshot", "data/downloadUrl",
-       "setSceneState": result.incl 2
-    of "data/downloadImage", "data/localImage": result.incl 3
-    of "render/zoomPan": result.incl 4
-    else: discard
-
 proc graphFunction(ctx: ptr JSContext, i: int): JSValue =
   ## A file of the interpreter evaluated: the function it is.
   when defined(frameosPreludeBytecode):
@@ -50,13 +38,19 @@ proc graphFunction(ctx: ptr JSContext, i: int): JSValue =
       graphCompiled[i] = scriptBytecode(ctx, GraphFiles[i], "<frameos:graph>")
     evalScriptBytecode(ctx, graphCompiled[i])
 
-proc setOwned(ctx: ptr JSContext, o: JSValue, name: cstring, value: JSValue) {.inline.} =
+proc setOwned(ctx: ptr JSContext, o: JSValue, name: cstring, value: JSValue) {.noinline.} =
   discard JS_SetPropertyStr(ctx, o, name, value)
 
 proc graphToJs(ctx: ptr JSContext, graph: GraphApp): JSValue =
-  ## The nodes, the edges and the fields' types as `link` reads them.
-  let nodes = JS_NewArray(ctx)
-  for i, node in graph.nodes:
+  ## The nodes, the edges and the fields' types as `link` reads them: three
+  ## flat lists, one value after the other.
+  var lists: array[3, JSValue]
+  for list in lists.mitems: list = JS_NewArray(ctx)
+  var n: array[3, uint32]
+  proc add(list: int, value: JSValue) =
+    discard JS_SetPropertyUint32(ctx, lists[list], n[list], value)
+    inc n[list]
+  for node in graph.nodes:
     var data = node.data
     if data.isNil or data.kind != JObject:
       data = newJObject()
@@ -65,29 +59,19 @@ proc graphToJs(ctx: ptr JSContext, graph: GraphApp): JSValue =
       data = newJObject()
       for key, value in node.data:
         if key != "sources": data[key] = value
-    let o = JS_NewObject(ctx)
-    ctx.setOwned(o, "id", JS_NewInt32(ctx, node.id.int32))
-    ctx.setOwned(o, "type", nimStringToJS(ctx, node.nodeType))
-    ctx.setOwned(o, "data", jsonToJS(ctx, data))
-    discard JS_SetPropertyUint32(ctx, nodes, i.uint32, o)
-  let edges = JS_NewArray(ctx)
-  for i, edge in graph.edges:
-    let o = JS_NewObject(ctx)
-    ctx.setOwned(o, "source", JS_NewInt32(ctx, edge.source.int32))
-    ctx.setOwned(o, "target", JS_NewInt32(ctx, edge.target.int32))
-    ctx.setOwned(o, "sourceHandle", nimStringToJS(ctx, edge.sourceHandle))
-    ctx.setOwned(o, "targetHandle", nimStringToJS(ctx, edge.targetHandle))
-    discard JS_SetPropertyUint32(ctx, edges, i.uint32, o)
-  let fields = JS_NewArray(ctx)
-  for i, field in graph.fields:
-    let o = JS_NewObject(ctx)
-    ctx.setOwned(o, "name", nimStringToJS(ctx, field.name))
-    ctx.setOwned(o, "type", nimStringToJS(ctx, field.fieldType))
-    discard JS_SetPropertyUint32(ctx, fields, i.uint32, o)
-  result = JS_NewObject(ctx)
-  ctx.setOwned(result, "nodes", nodes)
-  ctx.setOwned(result, "edges", edges)
-  ctx.setOwned(result, "fields", fields)
+    add(0, JS_NewInt32(ctx, node.id.int32))
+    add(0, nimStringToJS(ctx, node.nodeType))
+    add(0, jsonToJS(ctx, data))
+  for edge in graph.edges:
+    add(1, JS_NewInt32(ctx, edge.source.int32))
+    add(1, JS_NewInt32(ctx, edge.target.int32))
+    add(1, nimStringToJS(ctx, edge.sourceHandle))
+    add(1, nimStringToJS(ctx, edge.targetHandle))
+  for field in graph.fields:
+    add(2, nimStringToJS(ctx, field.name))
+    add(2, nimStringToJS(ctx, field.fieldType))
+  result = JS_NewArray(ctx)
+  for i, list in lists: discard JS_SetPropertyUint32(ctx, result, i.uint32, list)
 
 proc inComment(text: string, at: int): bool =
   ## Whether `at` is in a comment: after a `//` on its line, or between a `/*`
@@ -133,11 +117,6 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
     if JS_IsException(result) != 0:
       raise newException(JSException, "The graph interpreter did not start: " & jsExceptionDetails(ctx).message)
   let kit = called(graphFunction(ctx, 0), [nimBoolToJS(ctx, runtime.sourceName.endsWith('x'))])
-  let parts = JS_NewArray(ctx)
-  var n = 0'u32
-  for part in graph.parts:
-    discard JS_SetPropertyUint32(ctx, parts, n, graphFunction(ctx, part))
-    inc n
   # The scene's own apps, each node's a module of its own. One that does not
   # compile fails its node, at every call, not the scene.
   let mods = JS_NewObject(ctx)
@@ -161,7 +140,7 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
     discard JS_SetPropertyUint32(ctx, mods, own.id.uint32, o)
   let app = JS_GetPropertyStr(ctx, kit, "app")
   JS_FreeValue(ctx, kit)
-  result = called(app, [graphToJs(ctx, graph), mods, parts, nimStringToJS(ctx, graph.saved)])
+  result = called(app, [graphToJs(ctx, graph), mods, nimStringToJS(ctx, graph.saved)])
   for (id, image) in graph.held:
     runtime.images[id] = image
     runtime.keptImageIds.add id
@@ -210,15 +189,14 @@ proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramN
         if item notin lists[i].elems: lists[i].add item
     if own.config{"jsx"}.getStr() == "tree": tree = true
     if sources.hasAppFile(own.folder & "/app.tsx") or sources.hasAppFile(own.folder & "/app.jsx"): scaled = true
-  graph.parts = graphPartsFor(graph.nodes)
-  if 3 in graph.parts:
+  for node in graph.nodes:
     # Local Image's reach: a folder anywhere on the frame.
-    lists[0].add %"files"
-  let config = %*{"category": "data", "output": [{"name": "image", "type": "image"}],
-    "permissions": lists[0], "settings": lists[1]}
-  if lists[2].len > 0: config["events"] = lists[2]
+    if not node.data.isNil and node.data{"keyword"}.getStr() == "data/localImage": lists[0].add %"files"
+  var config = """{"category":"data","output":[{"name":"image","type":"image"}]"""
+  for i, name in Names:
+    if lists[i].len > 0: config.add ",\"" & name & "\":" & $lists[i]
   result = initDynamicJsApp("graph", DiagramNode(id: node.id, nodeType: "app", data: %*{"name": name}), scene,
-    %*{"app.js": "graph", "config.json": $config})
+    %*{"app.js": "graph", "config.json": config & "}"})
   let runtime = DynamicJsApp(result).runtime
   runtime.graph = graph
   runtime.sourceName = if scaled: "graph.jsx" else: "graph.js"
@@ -352,6 +330,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   template a(i: int): JSValue = (if i < args.len: args[i] else: jsUndefined(ctx))
   case jsNumber(ctx, args[0], -1).int
   of 0: e.graphLog(ctx, a(1)) # (line)
+  of 13: return graphFunction(ctx, jsNumber(ctx, a(1), 1).int) # (part)
   of 1: # (node, target or null, room or null, state, loopIndex, loopKey)
     try:
       e.graphScene(ctx, jsNumber(ctx, a(1), 0).int.NodeId, a(2), a(3), a(4), jsNumber(ctx, a(5), 0).int, valueText(ctx, a(6)))

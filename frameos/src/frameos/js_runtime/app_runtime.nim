@@ -148,7 +148,6 @@ type
     saved: string ## what its nodes keep, of an interpreter let go for its memory (saveGraph)
     held: seq[tuple[id: int, image: Image]] ## and the pictures among it
     fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
-    parts: set[1 .. 4] ## the parts of the interpreter its nodes need
 
   JsAppRuntime* = ref object
     graph*: GraphApp
