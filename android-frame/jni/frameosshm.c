@@ -63,3 +63,11 @@ Java_net_frameos_frame_MainActivity_mapFrameRegion(JNIEnv *env, jclass clazz,
     if (p == MAP_FAILED) return NULL;
     return (*env)->NewDirectByteBuffer(env, p, (jlong)length);
 }
+
+/** Gives it back. Nothing may read the buffer, or a copy of it, after this. */
+JNIEXPORT void JNICALL
+Java_net_frameos_frame_MainActivity_unmapFrameRegion(JNIEnv *env, jclass clazz, jobject region) {
+    void *p = (*env)->GetDirectBufferAddress(env, region);
+    jlong length = (*env)->GetDirectBufferCapacity(env, region);
+    if (p != NULL && length > 0) munmap(p, (size_t)length);
+}
