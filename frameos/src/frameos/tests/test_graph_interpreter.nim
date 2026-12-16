@@ -8,7 +8,7 @@
 ## half, as a report; `FRAMEOS_GRAPH_SHOTS=<dir>` writes both pictures of every
 ## render that differs.
 
-import std/[algorithm, base64, json, math, os, posix, strutils, tables, unittest]
+import std/[algorithm, base64, json, math, os, posix, sequtils, strutils, tables, unittest]
 import pixie
 import apps/data/rstpSnapshot/app as camera_app
 import ../interpreter
@@ -450,6 +450,25 @@ suite "docs/graph-fixtures.json":
                   check not samePixels(run.images[i], run.images[j])
         check before.states == now.states
         check before.sleeps == now.sleeps
+
+suite "a code node's log":
+  test "a code node set to log its output says what it gave, and one that is not says nothing":
+    let graph = %*{"id": "tests/graph/logs", "name": "logs",
+      "fields": [{"name": "count", "type": "integer", "value": "3"}],
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "t", "type": "app", "data": {"keyword": "render/text", "config": {}}},
+        {"id": "loud", "type": "code", "data": {"codeJS": "({ twice: quiet * 2 })", "logOutput": true,
+          "codeArgs": [{"name": "quiet", "type": "integer"}], "codeOutputs": [{"name": "value", "type": "json"}]}},
+        {"id": "quiet", "type": "code", "data": {"codeJS": "state.count + 1", "codeArgs": [],
+          "codeOutputs": [{"name": "value", "type": "integer"}]}}],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "t", "targetHandle": "prev"},
+        {"id": "2", "source": "loud", "sourceHandle": "fieldOutput", "target": "t", "targetHandle": "fieldInput/text"},
+        {"id": "3", "source": "quiet", "sourceHandle": "fieldOutput", "target": "loud", "targetHandle": "codeField/quiet"}]}
+    let now = run(graph, testConfig(64, 48), %*[{"event": "render"}], @[], interpreted = true)
+    let said = now.log.filterIt(it{"event"}.getStr() == "codeNode:output")
+    check said.len == 1
+    check said[0]{"value"} == %*{"twice": 8}
+    check said[0]{"sceneId"}.getStr() == "tests/graph/logs"
 
 suite "the stack under a render":
   test "a scene's app stands on few functions, in a split in a scene too":

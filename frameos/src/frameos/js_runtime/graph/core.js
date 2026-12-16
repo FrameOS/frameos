@@ -786,7 +786,12 @@ var link = (graph, mods) => {
         head += "const " + v + "=args[" + JSON.stringify(name) + "];"
       }
       var f = compiled(id, "code", head, typeof codeJS == "string" ? codeJS.replace(/[\s,;]+$/, "").replace(/^\s+/, "") : text || "")
-      return behind(node, {}, list, (c) => code(id, out && TYPED.includes(out.type) ? out.type : "", f, c))
+      return behind(node, {}, list, (c) => {
+        var v = code(id, out && TYPED.includes(out.type) ? out.type : "", f, c)
+        // "Log output" on the node: what it gave, each time it is worked out.
+        if (node.data.logOutput) jsGraph(0, { event: "codeNode:output", nodeId: id, value: isRef(v) ? "<image " + v.width + "x" + v.height + ">" : v ?? null })
+        return v
+      })
     }
     if (type == "dispatch") return flowOf(node)
     if (type == "app") {
