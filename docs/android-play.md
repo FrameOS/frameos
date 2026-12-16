@@ -19,7 +19,7 @@ here too.
 | Privacy policy | A link in the app and in Play Console | Settings → About → Privacy policy, Terms (`cloud.frameos.net/legal/…`) |
 | AI-generated content | Users can report offensive AI output in the app, without leaving it | "Report" under each reply of the AI on FrameOS Cloud ("Reporting what the AI wrote", below). The chat asks before its first message what it sends to OpenAI |
 | User-generated content | Report objectionable content, act on reports | Store scenes: "Report this scene" in the install sheet (`POST /api/store/scenes/{id}/report`, the cloud's report queue, `/admin/reports`) |
-| Payments | Digital goods through Play's billing, or none | None sold: no plan, pricing or billing link in the app (the plan is shown, not sold) |
+| Payments | Digital goods through Play's billing, or none | None sold: no plan, pricing or billing link in the app (the plan is shown, not sold), and a limit that is full says so without sending anyone to a larger plan |
 | Photo and video permissions | Only an app whose core use is the whole library may ask for it | No media permission: uploads come through the system's photo picker, which hands over only the photos picked |
 | Permissions | Ask only for what is used | `INTERNET` alone. From `targetSdk` 37 a backend on the local network needs `ACCESS_LOCAL_NETWORK` (`docs/android-app.md` "What differs from iOS") |
 | Target API level | New apps target a recent level | `targetSdk` 36 (Android 16) |

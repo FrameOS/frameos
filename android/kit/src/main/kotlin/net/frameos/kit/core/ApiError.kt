@@ -53,14 +53,15 @@ class ApiError(
 
         /**
          * The plan's cloud-rendered frames are all in use: a virtual frame, or
-         * "Render scenes: On FrameOS Cloud" (the SPA's cloudFrameApi.ts words).
+         * "Render scenes: On FrameOS Cloud" (the SPA's cloudFrameApi.ts words,
+         * which go on to a larger plan: an app in a store does not).
          */
         private fun cloudRenderedQuotaWords(max: Int): String =
             if (max > 0) {
                 "Your plan renders $max frame${if (max == 1) "" else "s"} on FrameOS Cloud, and all of them are in use. " +
-                    "Free one up or move to a larger plan."
+                    "Free one up first."
             } else {
-                "Your plan has no frames rendered on FrameOS Cloud. A paid plan includes them."
+                "Your plan has no frames rendered on FrameOS Cloud."
             }
 
         /** Plain words for the cloud's codes a person meets in the app. */

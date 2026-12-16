@@ -12,9 +12,9 @@ Review, and where it stands against the App Review Guidelines.
 | 5.1.1(i) Privacy policy | A link in the app and in App Store Connect | Settings → About → Privacy policy, Terms (`cloud.frameos.net/legal/…`) |
 | 5.1.2(i) Data shared with third-party AI | Say so and ask before sharing | The AI chat asks once before the first message ("Before you chat"): messages and frame details go to OpenAI |
 | 1.2 User-generated content | Report objectionable content, act on reports, contact details | Store scenes: "Report this scene" (`POST /api/store/scenes/{id}/report`, the cloud's report queue); the store's moderation and `/admin/reports`; the support address on every cloud page |
-| 3.1.1 / 3.1.3(f) In-app purchase | A free companion to a paid web service may skip in-app purchase only with no purchasing and no calls to buy outside the app | No plan, pricing or billing links in the app (the plan is shown, not sold); the cloud's sign-in pages inside the app's sheet leave out "Pricing" (`AuthCard inApp`) |
+| 3.1.1 / 3.1.3(f) In-app purchase | A free companion to a paid web service may skip in-app purchase only with no purchasing and no calls to buy outside the app | No plan, pricing or billing links in the app (the plan is shown, not sold), and a limit that is full says so without sending anyone to a larger plan; the cloud's sign-in pages inside the app's sheet leave out "Pricing" (`AuthCard inApp`) |
 | 2.1 App completeness | Works for the reviewer | Needs a demo account, below |
-| 2.5.1 / Privacy manifest | `PrivacyInfo.xcprivacy` declares required-reason APIs and collected data | `ios/FrameOS/PrivacyInfo.xcprivacy`: UserDefaults (CA92.1); email, name (from Apple or Google sign-in), photos, other user content, for app functionality; no tracking |
+| 2.5.1 / Privacy manifest | `PrivacyInfo.xcprivacy` declares required-reason APIs and collected data | `ios/FrameOS/PrivacyInfo.xcprivacy`: UserDefaults (CA92.1); email, name (from Apple or Google sign-in), photos, other user content, for app functionality; the account's identifier, for app functionality and analytics; no tracking |
 | App Transport Security | Justify arbitrary loads | A self-hosted backend is often plain http on the owner's own network or hostname; the cloud is https. Say so in the review notes |
 | Export compliance | Declare encryption | `ITSAppUsesNonExemptEncryption: false` (HTTPS only), so uploads skip the question |
 | 4.2 Minimum functionality | More than a website | Native screens for frames, scenes, photos, assets, logs, AI |
@@ -99,8 +99,11 @@ the destination, then Run.
 - **Age rating**: answer yes to user-generated content (store scenes).
 - **App Privacy** (App Store Connect's labels, matching the manifest):
   Contact Info → Name, Email Address; User Content → Photos or Videos, Other
-  User Content. All linked to the user, for App Functionality, none for
-  tracking. The name is the one Apple or Google gives at sign-in (the
+  User Content; Identifiers → User ID. All linked to the user, for App
+  Functionality, none for tracking. User ID is for Analytics too: the cloud's
+  error reports and operator notices reach PostHog under the account's
+  identifier (Google Play's form says the same, `docs/android-play.md`
+  "Data safety"). The name is the one Apple or Google gives at sign-in (the
   account's display name).
 - **Screenshots**: 6.9-inch iPhone and 13-inch iPad. `ios/bin/ui-test` writes
   every screen to `ios/ui-test-shots/`: run the tour on "iPhone 18 Pro Max"

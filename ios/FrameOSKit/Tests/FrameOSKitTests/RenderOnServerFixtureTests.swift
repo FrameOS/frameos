@@ -109,9 +109,9 @@ import Testing
     @Test func quotaRefusalInWords() {
         let none = APIError.from(status: 403, data: Data(#"{"error":"cloud_rendered_frame_quota_exceeded","max_cloud_rendered_frames":0}"#.utf8),
                                  headers: [:])
-        #expect(none.message == "Your plan has no frames rendered on FrameOS Cloud. A paid plan includes them.")
+        #expect(none.message == "Your plan has no frames rendered on FrameOS Cloud.")
         let two = APIError.from(status: 403, data: Data(#"{"error":"cloud_rendered_frame_quota_exceeded","max_cloud_rendered_frames":2}"#.utf8),
                                 headers: [:])
-        #expect(two.message == "Your plan renders 2 frames on FrameOS Cloud, and all of them are in use. Free one up or move to a larger plan.")
+        #expect(two.message == "Your plan renders 2 frames on FrameOS Cloud, and all of them are in use. Free one up first.")
     }
 }
