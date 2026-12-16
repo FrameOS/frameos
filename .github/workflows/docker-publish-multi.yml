@@ -1088,7 +1088,7 @@ jobs:
           DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :app:assembleRelease
+          ../.github/ci/retry.sh ./gradlew --no-daemon :app:assembleRelease
           mkdir -p ../release-assets
           cp app/build/outputs/apk/release/app-release-unsigned.apk "../release-assets/frameos-$DOCKER_VERSION-app.apk"
           ls -lh ../release-assets
@@ -1132,7 +1132,7 @@ jobs:
           ANDROID_APP_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_APP_UPLOAD_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :app:bundleRelease
+          ../.github/ci/retry.sh ./gradlew --no-daemon :app:bundleRelease
           bundle=app/build/outputs/bundle/release/app-release.aab
           if [ -z "${ANDROID_APP_UPLOAD_KEYSTORE_BASE64:-}" ]; then
             echo "::warning::ANDROID_APP_UPLOAD_KEYSTORE_BASE64 is not set: the App Bundle is built and not kept"
@@ -1158,6 +1158,17 @@ jobs:
           name: play-app-bundle-${{ needs.update-versions.outputs.docker_version }}
           path: play/*.aab
           if-no-files-found: error
+
+      # The run stays green without the bundle (continue-on-error), so it
+      # says so: 2026.12.5 went out without one and nobody was told.
+      - name: Say that there is no bundle
+        if: failure()
+        env:
+          DOCKER_VERSION: ${{ needs.update-versions.outputs.docker_version }}
+        run: |
+          message="FrameOS $DOCKER_VERSION has no App Bundle for Google Play. Run this job again by itself: nothing else runs with it, and the release stays as it is."
+          echo "::error title=No Play bundle::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
   # The runtime image, one native build per platform:
   # amd64 on an epyc-8 slot, arm64 on GitHub's free Ampere runners, where the
