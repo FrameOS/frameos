@@ -2495,7 +2495,8 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
   lines). `--minify-syntax` gives 34 B on the app prelude and drops a file
   whose value is a function.
 - **Which compressor, were the bytecode stored deflated** ("Not done" above).
-  The seven blobs, each alone, as the parts read one by one need:
+  The seven blobs there were before `graph/time.js`, each alone, as the
+  parts read one by one need:
 
   | | Bytes | Saves |
   |---|---:|---:|
