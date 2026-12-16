@@ -743,7 +743,8 @@ behaviour change.
   jsony's own tree, walked, was 1.6× slower. The loops run at jsony's speed
   (45 ms against 44). `tests/test_scene_reader.nim`
   keeps the old hooks and reads all 46 repo and 83 e2e scenes both ways,
-  field by field.
+  field by field. (jsony's pieces went too, 2026-12-17: "The scene reader's
+  own strings and numbers" below.)
 - **Seqs** (`src/embedded/patched_seqs_v2.nim`, `patchFile` in `config.nims`):
   Nim copies the three into the image per element type, each with its own
   capacity check, call to grow the block and overflow checks (29.2 KB in 338
@@ -2439,3 +2440,88 @@ One build; what each part saved is read off the two linker maps.
   held in PSRAM or read off flash at every interpreter start; and it is new
   JSON text across the boundary, which the freeze forbids. Under 1.5 KB at
   best: not built.
+
+---
+
+# The scene reader's own strings and numbers: −4,064 (2026-12-17)
+
+The scene reader (`interpreter.nim`, "Reading scenes.json") has been a loop
+per type over the keys since "Four cuts after 2026.11.7", written on jsony's
+string, float, bool and `JsonNode` readers: the one use of that package in the
+image, a second reader of strings and numbers beside std/json's parser. The
+pieces are `utils/json_text.nim` now. The S3 generic image, measured on the
+class reader in C (#1324), before the two sections above:
+
+| | Image | Δ |
+|---|---:|---:|
+| base | 3,402,432 | |
+| the reader's pieces its own, jsony out of the image | 3,398,368 | −4,064 |
+
+By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
+`parseUnicodeEscape` 530 and `parseSymbol` 124 were instantiated there, with
+0.8 KB of their literals and what `readFlag` and `readNumber` had inlined),
+`json_text.nim` +2,667 (`readString` 851, `readScalar` 444, the rest under
+220 each).
+
+- **The same values.** `utils/tests/test_json_text.nim` reads 43,000
+  generated strings, numbers and documents with jsony's hooks and with these,
+  to the same value and the same place in the text, with what JSON does not
+  write and jsony took: a control character inside a string, an unknown
+  escape, half a surrogate pair, `1_000`, a whole number past an `int` (a
+  float, which on an ESP32 is anything past 32 bits). `test_scene_reader.nim`
+  still reads every repo and e2e scene against jsony's typed parse.
+- **Inside the text.** jsony is compiled with its checks off in a release
+  build (`{.push checks: off.}`), and its string reader looked at the
+  character after a backslash and the four after `\u` without asking where the
+  text ends: a scene cut short inside an escape was read a few bytes past its
+  end. These keep every index in the text and refuse what ends early, and the
+  test reads every prefix of 300 documents with a test build's checks on.
+- **Time**, on the host, all 248 repo and e2e scene files (8.6 MB) read once:
+  10.5 → 11.1 ms with the apps' files passed over, as a frame reads them, and
+  15.0 → 13.4 ms with them kept (a run between two escapes is one copy).
+- jsony stays the Linux runtime's reader of `frame.json` (`config.nim`), which
+  the ESP32 never linked. The three `dumpHook`s `interpreter.nim` had for it
+  wrote scenes for nobody and are gone.
+
+## Looked at with it, not built
+
+- **The bytecode's names shortened** by a minifier before
+  `tools/prelude_bytecode.nim` compiles: −544 B of 60,809 with esbuild's
+  `--minify-identifiers`. QuickJS's debug strip (`JS_STRIP_DEBUG`) already
+  leaves out the name of every local, argument and captured variable. What
+  the atom tables still hold (10.6 KB) is property names, the names of
+  globals, strings, and each function's own name, which is all an error
+  inside the interpreter has to say where it was (stripped bytecode has no
+  lines). `--minify-syntax` gives 34 B on the app prelude and drops a file
+  whose value is a function.
+- **Which compressor, were the bytecode stored deflated** ("Not done" above).
+  The seven blobs, each alone, as the parts read one by one need:
+
+  | | Bytes | Saves |
+  |---|---:|---:|
+  | as it is | 60,809 | |
+  | LZ4 (HC) | 41,406 | −19,403 |
+  | deflate, zlib -9 | 33,182 | −27,627 |
+  | zstd -19 | 31,959 | −28,850 |
+  | deflate, zopfli | 31,318 | −29,491 |
+  | brotli -q 11 | 29,825 | −30,984 |
+  | LZMA, the best `lc`/`lp`/`pb` a blob | 29,624 | −31,185 |
+
+  Deflate's reader is in the image twice already (the ROM's tinfl, pixie's
+  for PNG). LZMA's best is 1.7 KB under zopfli's deflate before a decoder
+  the image does not have (not built: a few KB of code, and LZMA decodes
+  several times slower than inflate); brotli's decoder brings a 120 KB
+  dictionary and zstd's is tens of KB. So deflate, from zopfli: the same
+  format, 1.9 KB smaller than zlib's for nothing on the frame. One stream for
+  all seven would be 2 KB less again (29,361) and inflate all of it for any
+  part.
+- **What a deflated blob holds in RAM**: nothing after it is read. QuickJS
+  copies a function's bytecode into its own heap as it reads it
+  (`JS_ReadFunctionBytecode`; only `JS_READ_OBJ_ROM_DATA`, which FrameOS does
+  not pass, runs it from the buffer it was given), and makes its strings and
+  atoms anew. A context holds its own copy of what it loaded today, whatever
+  the image stores. Deflated, the read needs the blob inflated for its
+  duration, 28 KB for the core, and the deflated bytes are read from flash
+  where they lie. In the prototype the inflate itself (pixie's, a SenseCAP)
+  was 10.2 ms for the app prelude, 17.8 ms for the core and 1.7 ms for the
+  scene prelude (medians of 33 starts or more); the ROM's tinfl was not timed.

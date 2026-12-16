@@ -1,5 +1,4 @@
 import std/unittest
-import jsony
 
 import ../interpreter
 import ../types
@@ -39,10 +38,3 @@ suite "select field options":
     check options[3] == StateFieldOption(value: "12", label: "12")
     check options[4] == StateFieldOption(value: "", label: "")
     check options[5] == StateFieldOption(value: "", label: "")
-
-  test "dumps back to the shape it came in as":
-    let options = @[
-      StateFieldOption(value: "dark", label: "dark"),
-      StateFieldOption(value: "light", label: "Light mode"),
-    ]
-    check options.toJson() == """["dark",{"value":"light","label":"Light mode"}]"""

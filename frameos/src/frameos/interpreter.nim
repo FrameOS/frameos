@@ -41,8 +41,9 @@ import frameos/events_gen
 import std/hashes
 from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
-import tables, json, os, zippy, chroma, pixie, jsony, sequtils, options, strutils, times, math
+import tables, json, os, zippy, chroma, pixie, sequtils, options, strutils, times, math
 import frameos/utils/json_depth
+import frameos/utils/json_text
 # What a scene's dispatch node may not reach is the contract's: every event
 # whose `origins` (docs/events-contract.json) does not list "scene".
 
@@ -1948,36 +1949,17 @@ proc forgetSceneGraph*(scene: InterpretedFrameScene) =
   scene.sceneNodes.clear()
   cleanupSceneJs(scene)
 
-proc dumpHook*(s: var string, v: StateFieldOption) =
-  ## Round-trips back to the shape it came in as: a bare string unless it
-  ## carries a label of its own.
-  if v.label == "" or v.label == v.value:
-    dumpHook(s, v.value)
-  else:
-    s.add("{\"value\":")
-    dumpHook(s, v.value)
-    s.add(",\"label\":")
-    dumpHook(s, v.label)
-    s.add('}')
-
-proc dumpHook*(s: var string, v: SplitLayoutMarker) =
-  s.add(if v.present: "{}" else: "null")
-
-proc dumpHook*(s: var string, v: Color) =
-  s.add('"')
-  s.add(toHtmlHex(v))
-  s.add('"')
-
 # -------------------------
 # Reading scenes.json
 # -------------------------
 #
-# jsony's untyped pieces (strings, numbers, JsonNode, skipping a value) and a
-# loop per type over the keys. jsony read this JSON straight into the types
-# until 2026-11-14, and its generic typed parse was 27 KB of the ESP32
+# A loop per type over the keys, on the pieces of utils/json_text.nim (a
+# string, a number, a flag, a scalar). jsony read this JSON straight into the
+# types until 2026-11-14, and its generic typed parse was 27 KB of the ESP32
 # firmware, all for this one call; a tree from std/json walked afterwards was
 # a third the size and three times slower, which a deep sleeper pays on every
-# wake. The loops read the JSON as jsony did: a key names a field by its name
+# wake. The pieces were jsony's own for a month more (5.7 KB, with its checks
+# off). The loops read the JSON as jsony did: a key names a field by its name
 # or its snake_case form ("type" is the node's, the edge's and the field's
 # kind), the last of a repeated key wins, an absent key leaves the default, a
 # JSON field keeps the value it was given (null included), unknown keys are
@@ -1987,8 +1969,8 @@ proc dumpHook*(s: var string, v: Color) =
 # that fails to parse takes the whole frame down. tests/test_scene_reader.nim
 # reads every repo and e2e scene both ways and compares.
 #
-# Two things are not jsony's any more, because a scene's JSON is anyone's and
-# jsony calls itself once for every `[` or `{` it meets: a value passed over is
+# Two things were never taken from jsony, because a scene's JSON is anyone's
+# and jsony calls itself once for every `[` or `{` it meets: a value passed over is
 # counted through (skipJson), and a value kept as JSON is read to MaxJsonDepth
 # levels and no deeper (readJson). A few thousand brackets in a node's data
 # were the end of an ESP32's 40 KB render stack, and of any thread's on a Pi
@@ -2035,7 +2017,7 @@ proc skipJson(s: string, i: var int) =
         return
       inc i
     else:
-      discard parseSymbol(s, i)
+      discard readSymbol(s, i)
     if depth == 0:
       return
 
@@ -2049,12 +2031,11 @@ proc openValue(s: string, i: var int, open: char): bool =
   skipJson(s, i)
 
 proc expectChar(s: string, i: var int, c: char) =
-  ## jsony's eatChar, which is a template: its message is built once here.
   eatSpace(s, i)
   if i < s.len and s[i] == c:
     inc i
   else:
-    raise newException(jsony.JsonError, "Expected " & c & " at offset " & $i)
+    raise newException(JsonTextError, "Expected " & c & " at offset " & $i)
 
 proc moreItems(s: string, i: var int, close: char): bool =
   ## Before the next key or item of the object or list `openValue` opened:
@@ -2070,42 +2051,40 @@ proc moreItems(s: string, i: var int, close: char): bool =
   true
 
 proc readKey(s: string, i: var int): string =
-  parseHook(s, i, result)
+  result = readString(s, i)
   expectChar(s, i, ':')
 
 proc readText(s: string, i: var int): string =
   ## A string; null and anything else are "" (anything else is skipped).
   eatSpace(s, i)
   if i < s.len and s[i] in {'"', 'n'}:
-    parseHook(s, i, result)
+    result = readString(s, i)
   elif i < s.len and s[i] in {'-', '+', '0'..'9', 't', 'f'}:
-    result = parseSymbol(s, i) # a number or a boolean, as written
+    result = readSymbol(s, i) # a number or a boolean, as written
   else:
     skipJson(s, i)
 
 proc readNumber(s: string, i: var int): float =
   eatSpace(s, i)
   if i < s.len and s[i] in {'-', '+', '0'..'9'}:
-    parseHook(s, i, result)
+    result = readFloat(s, i)
   else:
     skipJson(s, i)
 
 proc readFlag(s: string, i: var int): bool =
   eatSpace(s, i)
   if i < s.len and s[i] in {'t', 'f'}:
-    parseHook(s, i, result)
+    result = readBool(s, i)
   else:
     skipJson(s, i)
 
 proc readJson(s: string, i: var int, depth = 0): JsonNode =
   ## A value kept as JSON (a node's data, a field's value, an app's files),
-  ## as jsony's parseHook reads one (which still reads the strings, the
-  ## numbers and the rest), to MaxJsonDepth levels (utils/json_depth.nim):
-  ## what nests deeper is null, and the scene around it loads.
+  ## to MaxJsonDepth levels (utils/json_depth.nim): what nests deeper is
+  ## null, and the scene around it loads.
   eatSpace(s, i)
   if i >= s.len or s[i] notin {'{', '['}:
-    parseHook(s, i, result)
-    return
+    return readScalar(s, i)
   if depth >= MaxJsonDepth:
     skipJson(s, i)
     return newJNull()
@@ -2411,7 +2390,7 @@ proc parseInterpretedSceneInput*(data: string, files = SceneFiles()): seq[FrameS
     result.add(scene)
   eatSpace(data, i)
   if i < data.len:
-    raise newException(jsony.JsonError, "Unexpected text after the scene at offset " & $i)
+    raise newException(JsonTextError, "Unexpected text after the scene at offset " & $i)
 
 proc buildInterpretedScenes*(scenes: seq[FrameSceneInput]): Table[SceneId, ExportedInterpretedScene] =
   result = initTable[SceneId, ExportedInterpretedScene]()
