@@ -32,6 +32,25 @@ suite "render scale":
     # 150 ppi is 1.16, but a 13.3" panel is read from across a room: 2 (600x800).
     check autoRenderScale(1200, 1600, "embedded", 13.3) == 2.0
 
+  test "an Android frame follows Android's own display size":
+    # FRAMEOS_DISPLAY_SCALE, from the app: density over 160 dpi.
+    defer: displayScale = 0.0
+    for (width, height, density, scale) in [
+        (2560, 1600, 2.0, 2.0),   # 320 dpi, a Galaxy Tab
+        (2560, 1600, 2.125, 2.0), # 340 dpi
+        (2560, 1600, 2.5, 3.0),   # its owner asked for larger
+        (2560, 1600, 1.0, 1.0),   # and for small
+        (1920, 1200, 1.5, 2.0),
+        (1280, 800, 1.0, 1.0),    # the DPF103
+        (1080, 2400, 2.625, 2.0), # a phone: a layout keeps 480 px
+        (2560, 1600, 0.0, 2.0)]:  # not told
+      displayScale = density
+      check autoRenderScale(width, height, "android.frame") == scale
+      check autoRenderScale(800, 480, "waveshare.EPD_7in5_V2") == 1.0 # nobody else's
+    displayScale = 2.0
+    check frameRenderScale(FrameConfig(width: 2560, height: 1600, device: "android.frame")) == 2.0
+    check frameRenderScale(FrameConfig(width: 2560, height: 1600, device: "android.frame", renderScale: 1.0)) == 1.0
+
   test "a frame's own scale, else the automatic one":
     check frameRenderScale(FrameConfig(width: 1200, height: 1600)) == 1.0 # no device: no panel
     check frameRenderScale(FrameConfig(width: 1872, height: 1404, device: "embedded")) == 1.0 # size unknown

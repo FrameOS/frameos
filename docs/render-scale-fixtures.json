@@ -196,6 +196,27 @@
       "device": "framebuffer",
       "scale": 4,
       "why": "HDMI 8K"
+    },
+    {
+      "width": 2560,
+      "height": 1600,
+      "device": "android.frame",
+      "scale": 2,
+      "why": "an Android tablet, without Android's own word for it (a plane): the room, 576 px left"
+    },
+    {
+      "width": 1200,
+      "height": 1920,
+      "device": "android.frame",
+      "scale": 2,
+      "why": "a 1920x1200 tablet, hung tall"
+    },
+    {
+      "width": 1280,
+      "height": 800,
+      "device": "android.frame",
+      "scale": 1,
+      "why": "the DPF103, a 10\" 1280x800 photo frame"
     }
   ],
   "panelInches": [

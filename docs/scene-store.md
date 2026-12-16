@@ -374,7 +374,10 @@ scene's own). **Keep** installs it shown (`install`, `show: true`): the plane
 writes it onto every scene the frame holds (the cloud's `layouts` column, a
 backend's `layout` on each `frame.scenes` entry, the way the frame's Settings
 choose one for every scene) and the store sets the frame's own choice back to
-each scene's. **Discard** drops the preview and puts back the choice the frame
+each scene's. A frame with no plane (`removeAny`) has nobody to write it: there
+Keep installs it without showing it, and the frame's own choice stays on it
+(until 2026-12-16 it was taken back there too, so a layout kept was gone at
+once). **Discard** drops the preview and puts back the choice the frame
 had before the try. A layout already on the frame has **Use**, the frame's own
 choice alone. In the browser preview, Try works the same way and nothing is
 kept.

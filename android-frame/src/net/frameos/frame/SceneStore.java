@@ -56,15 +56,38 @@ final class SceneStore {
     static final String STORE_NAME = "Scene store";
     private static final String STARTER_SHELF = "A few to start with";
 
-    // A layout shows nothing of its own, and this frame has no ffmpeg, no
-    // Chromium and no shell.
-    private static final Set<String> LAYOUTS = new HashSet<>(Arrays.asList("desktops", "layouts", "devices"));
+    // The store's shelves of layouts, which go around the scenes and show
+    // nothing of their own. A new frame wears DEFAULT_LAYOUT until somebody
+    // says otherwise: a bar with the time over every scene, and a tap on it is
+    // the list of them. With none its scenes fill the glass one at a time, and
+    // nothing on it leads to the next. It stands among the layouts made for
+    // one device each, by its old name where the store has not got the new one
+    // yet; the others there are about keys a tablet has not.
+    private static final List<String> LAYOUTS = Arrays.asList("desktops", "layouts", "devices");
+    private static final String DEVICE_LAYOUTS = "devices";
+    private static final String DEFAULT_LAYOUT = "Pocket reader", DEFAULT_LAYOUT_WAS = "reTerminal Sticky";
+    /** The runtime's word for no layout at all (frameos/layout_choice.nim). */
+    static final String NO_LAYOUT = "none";
+    // This frame has no ffmpeg, no Chromium and no shell.
     private static final Set<String> CANNOT = new HashSet<>(Arrays.asList("linux", "video"));
 
     static final class Scene {
         String id, name, about, category, thumb;
         boolean trusted;     // its publisher has a badge
         boolean installed;   // on this frame already
+    }
+
+    /** What the store has for this frame: scenes by its shelves, and layouts by theirs. */
+    static final class Listing {
+        final List<Shelf> scenes = new ArrayList<>();
+        final List<Shelf> layouts = new ArrayList<>();
+
+        /** The layout a new frame starts with; null when the store does not list it. */
+        Scene defaultLayout() {
+            List<Scene> all = new ArrayList<>();
+            for (Shelf shelf : layouts) all.addAll(shelf.scenes);
+            return named(all, DEFAULT_LAYOUT);
+        }
     }
 
     static final class Shelf {
@@ -81,18 +104,37 @@ final class SceneStore {
         boolean locked;               // the owner turned the settings on the screen off
         String provider = "https://cloud.frameos.net";
         String version = "";
-        int scenes;
+        int scenes;                   // without the layouts
         final Set<String> fromStore = new HashSet<>();
+        String layout = "";           // chosen on the frame: an id, NO_LAYOUT, or "" for each scene's own
+        private String ownLayout = "";                                 // what the first scene to name one names
+        private final Map<String, String> layouts = new HashMap<>();   // on the frame: id to name
+        private final Map<String, String> layoutIds = new HashMap<>(); // and the store's id to it
 
         boolean installsHere() { return plane.isEmpty() && !locked; }
 
         boolean canLink() { return plane.isEmpty() && !linked && !locked; }
+
+        /** The id of the layout the scenes wear, as the runtime decides it; "" for none. */
+        String wornLayout() {
+            String worn = layout.isEmpty() || !layout.equals(NO_LAYOUT) && !layouts.containsKey(layout)
+                    ? ownLayout : layout;
+            return layouts.containsKey(worn) ? worn : "";
+        }
+
+        String layoutName() {
+            String name = layouts.get(wornLayout());
+            return name == null ? "" : name;
+        }
+
+        /** This layout's id on the frame; null when the frame does not have it. */
+        String idOf(Scene layout) { return layoutIds.get(layout.id); }
     }
 
     interface Progress { void at(int done, int total); }
 
     static final class Installed {
-        final List<String> sceneIds = new ArrayList<>();   // the frame's ids, in the order picked
+        final List<String> sceneIds = new ArrayList<>();   // the frame's ids, in the order picked, no layout's
         int failed;
     }
 
@@ -132,11 +174,11 @@ final class SceneStore {
                     case "scenes":
                         if (json.peek() != JsonToken.BEGIN_ARRAY) { json.skipValue(); break; }
                         json.beginArray();
-                        while (json.hasNext()) {
-                            state.scenes++;
-                            readOrigin(json, state.fromStore);
-                        }
+                        while (json.hasNext()) readScene(json, state);
                         json.endArray();
+                        break;
+                    case "layout_choice":
+                        state.layout = string(json);
                         break;
                     default:
                         json.skipValue();
@@ -159,22 +201,46 @@ final class SceneStore {
         throw new Exception("no frame in the answer");
     }
 
-    private static void readOrigin(JsonReader json, Set<String> fromStore) throws Exception {
+    private static void readScene(JsonReader json, FrameState state) throws Exception {
         if (json.peek() != JsonToken.BEGIN_OBJECT) { json.skipValue(); return; }
+        String id = "", name = "", store = "", wears = "";
+        boolean layout = false;
         json.beginObject();
         while (json.hasNext()) {
-            if (!"origin".equals(json.nextName()) || json.peek() != JsonToken.BEGIN_OBJECT) {
-                json.skipValue();
-                continue;
+            String key = json.nextName();
+            switch (key) {
+                case "id": id = string(json); break;
+                case "name": name = string(json); break;
+                case "origin":
+                case "layout":
+                case "settings":
+                    if (json.peek() != JsonToken.BEGIN_OBJECT) { json.skipValue(); break; }
+                    json.beginObject();
+                    while (json.hasNext()) {
+                        switch (key + "." + json.nextName()) {
+                            case "origin.storeSceneId": store = string(json).toLowerCase(); break;
+                            case "layout.sceneId": wears = string(json); break;
+                            case "settings.isLayout":
+                                if (json.peek() == JsonToken.BOOLEAN) layout = json.nextBoolean();
+                                else json.skipValue();
+                                break;
+                            default: json.skipValue();
+                        }
+                    }
+                    json.endObject();
+                    break;
+                default: json.skipValue();
             }
-            json.beginObject();
-            while (json.hasNext()) {
-                if ("storeSceneId".equals(json.nextName())) fromStore.add(string(json).toLowerCase());
-                else json.skipValue();
-            }
-            json.endObject();
         }
         json.endObject();
+        if (!store.isEmpty()) state.fromStore.add(store);
+        if (layout) {
+            state.layouts.put(id, name);
+            if (!store.isEmpty()) state.layoutIds.put(store, id);
+        } else {
+            state.scenes++;
+            if (state.ownLayout.isEmpty()) state.ownLayout = wears;
+        }
     }
 
     private static String string(JsonReader json) throws Exception {
@@ -187,10 +253,11 @@ final class SceneStore {
 
     /**
      * The store's scenes this frame can run, by the store's shelves, a few to
-     * start with first. Left out, as the flasher and the cloud's Add frame
-     * leave them out: what needs a key nobody has given this frame yet.
+     * start with first, and its layouts by theirs. Left out, as the flasher and
+     * the cloud's Add frame leave them out: what needs a key nobody has given
+     * this frame yet.
      */
-    static List<Shelf> listing(FrameState frame) throws Exception {
+    static Listing listing(FrameState frame) throws Exception {
         String index = frame.provider + "/api/store/"
                 + (frame.version.isEmpty() ? "" : frame.version + "/") + "repository.json";
         JSONArray templates = new JSONObject(text(open(index, 20000))).getJSONArray("templates");
@@ -205,7 +272,11 @@ final class SceneStore {
             scene.trusted = !entry.isNull("authorBadge") && !entry.optString("authorBadge", "").isEmpty();
             scene.installed = frame.fromStore.contains(scene.id);
             if (!scene.id.matches("[0-9a-f-]{36}") || scene.name.isEmpty()
-                    || LAYOUTS.contains(scene.category) || cannotRun(entry)) continue;
+                    || cannotRun(entry)) continue;
+            if (scene.category.equals(DEVICE_LAYOUTS)) {
+                if (scene.name.equals(DEFAULT_LAYOUT_WAS)) scene.name = DEFAULT_LAYOUT;
+                if (!scene.name.equals(DEFAULT_LAYOUT)) continue;
+            }
             scenes.add(scene);
         }
         Map<String, Shelf> shelves = new LinkedHashMap<>();
@@ -226,10 +297,18 @@ final class SceneStore {
             }
             shelf.scenes.add(scene);
         }
-        List<Shelf> result = new ArrayList<>();
-        result.add(starters);
-        result.addAll(shelves.values());
-        for (int i = result.size() - 1; i >= 0; i--) if (result.get(i).scenes.isEmpty()) result.remove(i);
+        Listing result = new Listing();
+        if (!starters.scenes.isEmpty()) result.scenes.add(starters);
+        for (Map.Entry<String, Shelf> shelf : shelves.entrySet()) {
+            if (shelf.getValue().scenes.isEmpty()) continue;
+            if (shelf.getKey().equals(DEVICE_LAYOUTS)) {
+                Shelf first = new Shelf("What a new frame starts with");
+                first.scenes.addAll(shelf.getValue().scenes);
+                result.layouts.add(0, first);
+                continue;
+            }
+            (LAYOUTS.contains(shelf.getKey()) ? result.layouts : result.scenes).add(shelf.getValue());
+        }
         return result;
     }
 
@@ -256,8 +335,8 @@ final class SceneStore {
     }
 
     /** The Scene store scene itself; null when the store does not list it. */
-    static Scene storeScene(List<Shelf> shelves) {
-        for (Shelf shelf : shelves) {
+    static Scene storeScene(Listing listing) {
+        for (Shelf shelf : listing.scenes) {
             Scene scene = named(shelf.scenes, STORE_NAME);
             if (scene != null) return scene;
         }
@@ -275,14 +354,14 @@ final class SceneStore {
         for (Scene scene : scenes) byId.put(scene.id, scene);
         // All pages at once: the index says about how many there are, and one
         // past the end is an empty answer. The listing holds back nothing but
-        // layouts and what this frame cannot run, so it has a few more scenes.
+        // what this frame cannot run, so it has a few more scenes.
         int pages = Math.min(MAX_PAGES, (scenes.size() + PAGE) / PAGE + 1);
         ExecutorService requests = Executors.newFixedThreadPool(DOWNLOADS);
         try {
             List<Future<JSONObject>> answers = new ArrayList<>();
             for (int page = 1; page <= pages; page++) {
                 String url = frame.provider + "/api/store/device/scenes?limit=" + PAGE + "&page=" + page
-                        + "&without=linux,video&exclude=desktops,layouts,devices"
+                        + "&without=linux,video"
                         + (frame.version.isEmpty() ? "" : "&version=" + frame.version)
                         + (page == 1 ? "&categories=1" : "");
                 answers.add(requests.submit(() -> new JSONObject(text(open(url, 15000)))));
@@ -315,12 +394,14 @@ final class SceneStore {
      * Downloads the scenes and saves them behind the ones the frame has, in
      * one save. A scene that did not download is left out and counted; a
      * scene the frame has under the same id stays as it is, since it may have
-     * been changed there.
+     * been changed there. `wear`, one of the picks or null, is the layout every
+     * scene is shown in from then on.
      */
-    static Installed install(MainActivity host, FrameState frame, List<Scene> picks,
+    static Installed install(MainActivity host, FrameState frame, List<Scene> picks, Scene wear,
                              Progress progress) throws Exception {
         Installed result = new Installed();
         List<JSONObject> fresh = new ArrayList<>();
+        String worn = null;
         boolean limited = false;
         ExecutorService downloads = Executors.newFixedThreadPool(DOWNLOADS);
         try {
@@ -328,7 +409,11 @@ final class SceneStore {
             for (Scene pick : picks) waiting.add(downloads.submit(() -> download(frame, pick)));
             for (int i = 0; i < waiting.size(); i++) {
                 try {
-                    fresh.addAll(waiting.get(i).get());
+                    List<JSONObject> scenes = waiting.get(i).get();
+                    fresh.addAll(scenes);
+                    if (picks.get(i) == wear) {
+                        for (JSONObject scene : scenes) if (worn == null && isLayout(scene)) worn = scene.getString("id");
+                    }
                 } catch (java.util.concurrent.ExecutionException e) {
                     Log.w(TAG, "scene " + picks.get(i).name + ": " + e.getCause());
                     result.failed++;
@@ -343,13 +428,24 @@ final class SceneStore {
         File body = File.createTempFile("scenes", ".json", host.getCacheDir());
         try {
             try (OutputStream out = new BufferedOutputStream(new FileOutputStream(body))) {
-                writeScenes(host, fresh, out, result);
+                writeScenes(host, fresh, worn, out, result);
             }
             save(host, body);
         } finally {
             body.delete();
         }
         return result;
+    }
+
+    private static boolean isLayout(JSONObject scene) {
+        JSONObject settings = scene.optJSONObject("settings");
+        return settings != null && settings.optBoolean("isLayout");
+    }
+
+    /** A layout the frame has already, or NO_LAYOUT, around every scene from now on. */
+    static void wear(MainActivity host, String layoutId) throws Exception {
+        int code = host.postFrame("", new JSONObject().put("layout_choice", layoutId).toString());
+        if (code != 200) throw new Exception("FrameOS refused the layout: http " + code);
     }
 
     private static List<JSONObject> download(FrameState frame, Scene pick) throws Exception {
@@ -379,12 +475,17 @@ final class SceneStore {
         return scenes;
     }
 
-    /** `{"scenes": [...]}`: the frame's own copied as they stand, then the fresh ones. */
-    private static void writeScenes(MainActivity host, List<JSONObject> fresh, OutputStream out,
+    /**
+     * `{"scenes": [...]}`: the frame's own copied as they stand, then the fresh
+     * ones; before them the layout to wear, when there is one.
+     */
+    private static void writeScenes(MainActivity host, List<JSONObject> fresh, String worn, OutputStream out,
                                     Installed result) throws Exception {
         Set<String> ids = new HashSet<>();
         OutputStreamWriter text = new OutputStreamWriter(out, "UTF-8");
-        text.write("{\"scenes\":[");
+        text.write("{");
+        if (worn != null) text.write("\"layout_choice\":" + JSONObject.quote(worn) + ",");
+        text.write("\"scenes\":[");
         boolean first = true;
         try (JsonReader json = reader(frame(host, "/api/frames/" + host.frameId(), 30000))) {
             enterFrame(json);
@@ -411,7 +512,7 @@ final class SceneStore {
                 first = false;
                 text.write(scene.toString());
             }
-            result.sceneIds.add(id);
+            if (!isLayout(scene)) result.sceneIds.add(id);
         }
         text.write("]}");
         text.flush();

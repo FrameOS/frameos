@@ -12,6 +12,7 @@ import assets/apps as appsAsset
 import drivers/drivers as drivers
 import frameos/apps
 import frameos/channels
+import frameos/layout_choice
 import frameos/local_access
 import frameos/types
 import frameos/utils/image
@@ -147,6 +148,10 @@ proc fileModifiedIso(path: string): JsonNode =
 const frameSyncCurrentRevisionKey = "frame_sync_current_revision"
 const frameSyncDeployedRevisionKey = "frame_sync_deployed_revision"
 const frameSyncMarkDeployedKey = "frame_sync_mark_deployed"
+const layoutChoiceKey* = "layout_choice"
+  ## The layout chosen on the frame for every scene (layout_choice.nim), in a
+  ## save and in what GET answers: a layout's id, "none", or "" for each
+  ## scene's own. No setting of frame.json's, so it is not echoed there.
 
 proc nextFrameSyncRevision(frameApi: JsonNode): string =
   let previous = frameApi{frameSyncCurrentRevisionKey}.getStr("")
@@ -460,7 +465,7 @@ proc frontendFramePayloadToRuntimeConfig*(payload: JsonNode, existing: JsonNode)
   # parsed again on every config read (2026-11-24 bench).
   for key in payload.keys:
     if key != "next_action" and key != "skip_runtime_reload" and key != frameSyncMarkDeployedKey and
-        key != "settings" and key != "scenes":
+        key != "settings" and key != "scenes" and key != layoutChoiceKey:
       frameApi[key] = copy(payload[key])
   if frameApi.hasKey("scenes"):
     frameApi.delete("scenes") # an older runtime's echo
@@ -1127,6 +1132,7 @@ proc frameApiPayload*(connectionsState: ConnectionsState, exposeSecrets = false)
   result["archived"] = %false
   result["version"] = %compiledFrameOSVersion()
   result["scenes"] = loadScenePayload()
+  result[layoutChoiceKey] = %layoutChoiceTold()
   result["last_log_at"] = newJNull()
   result["terminal_history"] = storedApiOrConfigValue(
     configJson, storedFrameApi, "terminal_history", "terminalHistory", %*[])

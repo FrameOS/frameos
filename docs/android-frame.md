@@ -127,6 +127,15 @@ tools (`android-frame/build.sh`; no Gradle, no signing key in the repository).
 - immersive flags include the `LAYOUT_*` ones so the picture's area never
   shrinks while a system bar shows.
 
+### Swipes
+
+An Android frame is a touch screen with no keys, so it runs the HyperPixels'
+event map until it is given one (`device_event_map.nim`, the SPA's
+`deviceEventMap`): up from the bottom is the list of scenes, down from the top
+the frame's page (with App settings), in from a side the scene's own back and
+forward. In the immersive mode the app runs in, Android shows its bars for a
+moment at a swipe from an edge and hands the app the touch all the same.
+
 ### A fixed panel, the turn in the picture
 
 The activity is locked to the display's natural orientation
@@ -154,6 +163,17 @@ Touch is even simpler: the window is the panel, so `MotionEvent.getX/Y` is
 already a panel pixel. The app sends it as is, and the runtime's
 `pointerToScenePoint` turns it into the scene's pixel with the same `rotate`
 (`180` included). No inverse transform in the app or the driver.
+
+### Scale
+
+Android knows how dense the glass is and how large its owner wants things on it
+(Display size in its settings), so the runtime's automatic render scale
+(docs/jsx-ui.md "Scale") is Android's, to a whole number: the app starts the
+runtime with `FRAMEOS_DISPLAY_SCALE`, the display's density over 160 dpi, and
+starts it again when that changes. A 2560x1600 tablet at 320 dpi is 2, the
+DPF103 (1280x800, 160 dpi) 1. A layout keeps 480 px of the shorter edge, so a
+phone at 2.6 is 2. The frame's own Scale setting wins, as everywhere. A control
+plane is not told: its select says "Automatic (Android's display size)".
 
 ### The accelerometer
 
@@ -293,10 +313,15 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   its shelves, each with its picture and a tick: a whole shelf at once, or all
   of them. "A few to start with" is first and ticked on a frame that has none
   (the flasher's starters of a touch board, `cloud-frontend`
-  `starterScenes.ts`). Left out: layouts, what needs `linux` or `video`, shell
-  scenes, and scenes that wait for a service key.
-- **Just the Scene store** installs that one scene and shows it: the rest is
-  installed from there (docs/scene-store.md).
+  `starterScenes.ts`). Left out: what needs `linux` or `video`, shell scenes,
+  and scenes that wait for a service key.
+- **A layout comes with them** (one tile, ticked): `Pocket reader`
+  (`SceneStore.DEFAULT_LAYOUT`), a thin bar with the time over every scene; a
+  tap on it is the list of them, as a home screen. Without one a scene has the
+  whole glass and nothing on it leads to the next. Only on a frame with no
+  scenes and no layout: one that has either is left as it is.
+- **Just the Scene store** installs that one scene, in the same layout, and
+  shows it: the rest is installed from there (docs/scene-store.md).
 - `SceneStore.java` does the work, all in the app: the listing is
   `/api/store/<version>/repository.json` of the frame's own provider, the small
   covers and the shelves' titles are the listing for frames
@@ -312,6 +337,14 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   next push would take them away again, so there the sheet says where the
   scenes come from. A frame whose settings on the screen are off
   (`frameSettingsOnScreen`) offers none of it.
+- **Layout** (on the sheet from the first scene on) says what the scenes are
+  shown in, and Choose a layout is the same page with the store's layouts, to
+  pick one, or none. It is the frame's own choice (docs/scene-layouts.md "On
+  the frame"), the one its settings page and the Scene store's Use make, saved
+  as `layout_choice` in `POST /api/frames/<id>`, beside the scenes when the
+  layout is new. Not offered where a plane keeps the scenes, which keeps their
+  layout too. Of the store's "Device layouts" only Pocket reader is there: the
+  rest are about keys a tablet has not.
 - **Link to cloud** (`CloudLink.java`) is the runtime's own device flow
   (`cloud/device_flow.nim`) through the routes its admin page uses: `POST
   /api/cloud/connect` with that page's scopes, then `/poll` until it is
@@ -436,8 +469,8 @@ The APK a release carries has **Updates** in its settings: Check for updates,
 then Install update, which downloads the next release's APK for this device
 from GitHub and hands it to Android's installer. Android asks before it
 installs (and, the first time, whether the app may install apps at all), keeps
-the app's data, and offers to open it again; as the home screen it comes back
-by itself.
+the app's data, and offers to open it again. That Open is how the frame comes
+back: Android starts its own launcher in the place of a home app it replaced.
 
 - **Which release** is the runtime's to say: the app runs the runtime in the
   APK as a program, `libframeosrt.so upgrade --check`, which prints as JSON

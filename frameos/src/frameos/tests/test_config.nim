@@ -210,7 +210,9 @@ block test_read_config_has_no_side_effects_on_the_loaded_object:
 block test_a_hyperpixel_never_given_an_event_map_swipes_back_forward_and_to_the_built_in_scenes:
     # docs/events.md "Event map": the device's own map (device_event_map.nim)
     # for a frame that has none; the owner's, an empty one included, wins.
-    for device in ["pimoroni.hyperpixel4sq_touch", "pimoroni.hyperpixel4_touch", "pimoroni.hyperpixel2r"]:
+    # An Android frame is a touch screen with no keys too.
+    for device in ["pimoroni.hyperpixel4sq_touch", "pimoroni.hyperpixel4_touch", "pimoroni.hyperpixel2r",
+                   "android.frame"]:
         let config = parseFrameConfig($(%*{"device": device}))
         doAssert config.eventMap.kind == JArray
         doAssert config.eventMap.len == 4

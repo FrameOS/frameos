@@ -1272,7 +1272,8 @@
   at least 2 on a panel of 12" or more (a poster, read from across a room),
   never leaving a layout under 576 px; the size from the driver's name
   `EPD_10in3` or `NamedPanelInches`, an ESP32's display and a plane's render
-  passing theirs; HDMI by the room it leaves, 1080 px; unknown 1: 2 on the
+  passing theirs; an Android frame by Android's own display density, from its
+  app; HDMI by the room it leaves, 1080 px; unknown 1: 2 on the
   E1003, the 13.3" E1004 and on 4K. The SPA's copy is `utils/renderScale.ts`, both pinned by
   `docs/render-scale-fixtures.json`). It is the ONE setting that sizes
   every scene: the built-in scenes are sized for a 480 px panel and laid out
