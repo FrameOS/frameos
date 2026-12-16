@@ -935,9 +935,9 @@ fastar==0.12.0 \
     # via
     #   fastapi
     #   fastapi-cloud-cli
-filelock==4.2.12 \
-    --hash=sha256:21decfec02f116ed4c954433cdb31f28c3b346b784543177b6d7059da2702ee9 \
-    --hash=sha256:7e7da24d3ac39268b0f156e56870001de44886318f092f9d851e692f7114d6dd
+filelock==4.6.1 \
+    --hash=sha256:0f1ee9110f1af1516e3261b747b6b0e37329f441130399837c305e1d1344a091 \
+    --hash=sha256:b72b07931ad7e6033dd8c056d539727a97ada691de0b78cdc4c6cdc917fcc5c0
     # via
     #   python-discovery
     #   virtualenv

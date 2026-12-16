@@ -27,6 +27,9 @@ overrides:
   postcss@8: '>=8.5.23'
   qs@6: '^6.16.1'
   svgo@4: '^4.1.0'
+  # svgo 4.1 and its css-select 6 ask for css-what 7, which has no fixed release;
+  # 8 is the same API as an ES module only (require() of it needs Node 22.12).
+  css-what@7: '^8.1.0'
   nanoid@3: '>=3.3.18 <4'
   dompurify@3: '^3.5.0'
   # The frame hub's WebSocket server: memory exhaustion through unbounded
@@ -40,7 +43,7 @@ overrides:
   postcss-selector-parser@7: '^7.1.6'
   colord@2: '^2.9.4'
   js-yaml@4: '^4.3.2'
-  minimatch@10: '^11.0.1'
+  minimatch@10: '^11.0.10'
   fast-uri@3: '^3.1.9'
   ip-address@10: '^10.7.4'
   proxy-addr@2: '^2.0.8'
