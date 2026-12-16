@@ -120,6 +120,8 @@ interface AssignmentPlan {
   scene_version?: number | null
   /** Push the store's newest version of this (unpinned) scene, not the held one. */
   latest?: boolean | undefined
+  /** The version this save made of it: that one goes out, or the push is refused. */
+  saved_version?: number | undefined
   /** The grant this save posts for the scene; omitted = keep as is. */
   settings_groups?: string[] | undefined
   /** The install's button maps by runtime scene id; omitted = keep, null = none. */
@@ -382,6 +384,7 @@ async function persistAndPushCloudFrameScenesNow(
         // this push that moves, the rest stay at the version the frame holds.
         scene_version: row.scene_version ? (version ?? null) : null,
         latest: true,
+        saved_version: version,
         settings_groups: keptGrant(row),
         event_maps,
         layouts,

@@ -4671,7 +4671,62 @@ describe("scene updates: a newer store version of an assigned scene", () => {
       expect(await sceneRows(frame_id)).toMatchObject([{ assigned_version: 2, update_available: false }]);
     });
 
-    it("refuses a new install of such a version, takes an older pinned one, and never blocks what the frame already holds", async () => {
+    it("installs and updates to the newest version the frame runs, saying what a newer one needs", async () => {
+      const { accountId, frame_id } = await confirmedFrame();
+      await frameRunning(frame_id, "2026.10.12");
+      const scene = await createStoreScene(accountId, { name: "Word clock" });
+      await publishSceneVersion(scene.id, 2, [], "2026.10.0");
+      await publishSceneVersion(scene.id, 3, [], "2026.11.0");
+
+      // Nobody named a version: the one this frame runs goes out.
+      const installed = await add(frame_id, { scene_id: scene.id });
+      expect(installed.status).toBe(200);
+      expect(await installed.json()).toMatchObject({ scene_version: 2 });
+      expect(await sceneRows(frame_id)).toMatchObject([
+        { assigned_version: 2, scene_version: null, update_available: false, update_requires_frameos_version: "2026.11.0" },
+      ]);
+
+      // A newer one it runs is an update, and the one past it still says
+      // what it needs.
+      await publishSceneVersion(scene.id, 4, [], "2026.10.12");
+      await publishSceneVersion(scene.id, 5, [], "2026.11.0");
+      expect(await sceneRows(frame_id)).toMatchObject([
+        { assigned_version: 2, latest_version: 4, update_available: true, update_requires_frameos_version: "2026.11.0" },
+      ]);
+      const updated = await update(frame_id, { scene_id: scene.id });
+      expect(updated.status).toBe(200);
+      expect(await updated.json()).toMatchObject({ previous_version: 2, scene_version: 4 });
+      const push = (await setScenesCommands(frame_id)).find((command) => command.status === "pending");
+      expect((push?.payload as { scenes: { id: string }[] }).scenes.map((entry) => entry.id)).toEqual([`${scene.id}-v4`]);
+
+      // A frame whose FrameOS went back keeps the version it holds.
+      await frameRunning(frame_id, "2026.10.1");
+      expect(await sceneRows(frame_id)).toMatchObject([{ assigned_version: 4, update_available: false }]);
+      expect((await update(frame_id, { scene_id: scene.id })).status).toBe(409);
+      expect(await sceneRows(frame_id)).toMatchObject([{ assigned_version: 4 }]);
+    });
+
+    it("refuses the push of an edit the frame cannot run, instead of sending an older version", async () => {
+      const { accountId, frame_id } = await confirmedFrame();
+      await frameRunning(frame_id, "2026.10.12");
+      const scene = await createStoreScene(accountId, { name: "Mine" });
+      expect((await add(frame_id, { scene_id: scene.id })).status).toBe(200);
+      await publishSceneVersion(scene.id, 2, [], "2026.11.0");
+      const push = (entry: Record<string, unknown>) =>
+        assignFrameScenes(
+          postJson(`/api/frames/${frame_id}/scenes`, { scenes: [{ scene_id: scene.id, ...entry }] }, { origin: baseUrl }),
+          routeParams(frame_id),
+        );
+      const refused = await push({ latest: true, saved_version: 2 });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: "frame_update_required", scene_version: 2 });
+      expect((await push({ latest: true, saved_version: "2" })).status).toBe(400);
+      await frameRunning(frame_id, "2026.11.0");
+      expect((await push({ latest: true, saved_version: 2 })).status).toBe(200);
+      expect(await sceneRows(frame_id)).toMatchObject([{ assigned_version: 2 }]);
+    });
+
+    it("refuses a new install when no version runs, takes an older pinned one, and never blocks what the frame already holds", async () => {
       const { accountId, frame_id } = await confirmedFrame();
       await frameRunning(frame_id, "2026.10.12");
       const held = await createStoreScene(accountId, { name: "Held" });
@@ -4679,7 +4734,15 @@ describe("scene updates: a newer store version of an assigned scene", () => {
 
       const jsx = await createStoreScene(accountId, { name: "Word clock" });
       await publishSceneVersion(jsx.id, 2, [], "2026.11.0");
-      const refused = await add(frame_id, { scene_id: jsx.id });
+      const pinnedTooNew = await add(frame_id, { scene_id: jsx.id, scene_version: 2 });
+      expect(pinnedTooNew.status).toBe(409);
+      const tooNew = await createStoreScene(accountId, { name: "Too new" });
+      await db
+        .update(storeSceneVersions)
+        .set({ frameosVersion: "2026.10.21" })
+        .where(eq(storeSceneVersions.sceneId, tooNew.id));
+      await publishSceneVersion(tooNew.id, 2, [], "2026.11.0");
+      const refused = await add(frame_id, { scene_id: tooNew.id });
       expect(refused.status).toBe(409);
       expect(await refused.json()).toMatchObject({
         error: "frame_update_required",

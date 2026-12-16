@@ -1637,7 +1637,7 @@ POST {provider}/api/frames/{id}/scenes/update  # {"scene_id"} → that scene's n
 POST {provider}/api/frames/{id}/panel/scenes   # DEVICE-authed: {"action": install|preview|update|remove|discard, "scene_id", "show"?} asked by the Scene store scene on the frame (docs/scene-store.md): public store scenes only, nothing granted, refused while frame_settings_on_screen is off; the push that follows is the answer
 POST {provider}/api/frames/{id}/panel/code     # DEVICE-authed: {"action": "ask", "prompt", "scene"?} → {"ok", "scene", "summary"} (the scene AI on a typed request, nothing saved) | {"action": "save", "scene", "show"?} → the scene as a new version of the account's own private scene, else a new private scene (a copy in a public scene's place), pushed; never widens a grant (needs_owner); asked by the Code editor scene (docs/code-editor.md)
 GET  {provider}/api/store/device/scenes?q=&category=&page=&limit=&prefer=&exclude=&version=&categories=1   # public: the store as a frame lists it, {id, name, category, version, by, about, image, thumb, icon?} a scene
-GET  {provider}/api/store/device/scenes/{id}   # public: one of those, with a longer description and its newest version
+GET  {provider}/api/store/device/scenes/{id}   # public: one of those, with a longer description and its newest version (?version=<the frame's FrameOS>: the newest that runs there)
 GET  {provider}/api/frames/{id}/device-scenes  # what the frame ran before it joined (names only), or null
 POST {provider}/api/frames/{id}/device-scenes  # {"action": "import" | "dismiss"} (see "Importing a frame's own scenes")
 POST {provider}/api/frames/{id}/settings       # declarative settings → persists them, enqueues set_settings
@@ -1707,7 +1707,9 @@ scene set, and each unpinned scene goes out again at the version the frame
 holds (`frames.assigned_scene_state`) unless that push moves it explicitly —
 the update below, a re-install (`POST …/scenes/add`), or an entry of
 `POST …/scenes` with `"latest": true` (the workspace's Save sets it on the
-scene it just edited). A held version that was yanked falls through to the
+scene it just edited, with the version it saved as `"saved_version"`: that
+one goes out or the push is refused, never an older one the frame could run
+in its place). A held version that was yanked falls through to the
 newest one. A yanked version is still read by number
 (`/api/store/scenes/{id}/scenes.json?version=N`, `…/download?version=N`) by
 its owner, a moderator's browser session and an account one of whose frames
@@ -1716,9 +1718,10 @@ else. `GET /api/frames/{id}/scenes` says where each scene is:
 `scene_version` (the pin, or null), `assigned_version` (the version the frame
 was last sent, from the per-scene deploy ledger; null only on an unpinned
 scene of a frame that predates the ledger), `latest_version`, and
-`update_available` — the store is ahead of the frame AND the account can still
-install the scene (not pulled, not taken private by its publisher) AND the
-frame runs the newest version's minimum FrameOS (below). The
+`update_available` — the store has a version newer than the frame's that the
+frame runs (its minimum FrameOS, below; `latest_version` is then that one) AND
+the account can still install the scene (not pulled, not taken private by its
+publisher). The
 workspace shows the *assigned* version's content, lays an "Update" flag over
 the scene's image and offers "Update to latest" in the scene menu; both ask
 first, and the dialog stays up (its button spinning, the flag reading
@@ -1756,7 +1759,12 @@ every scene on the frame.
 FrameOS it runs on (`store_scene_versions.frameos_version`, from its
 template.json; the scene row mirrors the latest version's). The store's
 JSX scenes need 2026.10.21 or later, and a runtime older than that draws
-nothing for them. So every assignment push checks the version it MOVES the
+nothing for them. A scene's older versions stay in the store, so **a frame
+gets the newest version it runs** (`cloud/apps/auth-web/src/lib/store-offered.ts`):
+the listings asked with a FrameOS version say that one, an install or an
+update that names no version sends it, and `update_available` /
+`latest_version` speak of it. What no choice of version can help is refused:
+every assignment push checks the version it MOVES the
 frame to (an install through `POST …/scenes/add` or the chat's install
 card, an update, a `POST …/scenes` entry at a new version or with
 `"latest": true`) against the frame's reported `frameos_version`, and
@@ -1765,13 +1773,15 @@ refuses it with `409 frame_update_required` (`min_frameos_version`,
 workspace shows as it is). A version the frame already holds is not checked
 again, so an old install never blocks a reorder or a grant; a frame that
 reports no version, or a version that declares no minimum, passes.
-`GET …/scenes` then offers no update and says why:
+`GET …/scenes` says what a still newer version needs:
 `update_requires_frameos_version` on a scene whose newest version the frame
-cannot run. An older version can still be installed pinned
-(`scene_version`). The self-hosted backend gets the same rule another way:
-it tracks `/api/store/{its version}/repository.json`, which lists only what
-its FrameOS runs, so a scene whose newest version needs more drops out of
-its store list and its update banner.
+cannot run, and `POST …/scenes/update` refuses with the same when the frame
+is already at the newest it runs. A frame whose FrameOS went back keeps the
+version it holds. The self-hosted backend gets the same rule another way: it
+tracks `/api/store/{its version}/repository.json`, which lists each scene at
+the newest version its FrameOS runs and links that version's zip, and its
+panel route asks the store with the frame's version. A scene with no version
+for a FrameOS is in none of its listings.
 
 **Importing a frame's own scenes.** `GET /api/frames/{id}/scenes` carries
 `device_scenes` next to the assignments — `null` for a frame that reported

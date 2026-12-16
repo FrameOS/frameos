@@ -432,13 +432,17 @@ protocol at all**: the public store is a plain scenes repository —
 
 ```http
 GET {provider}/api/store/repository.json               # public, standard repository JSON
-GET {provider}/api/store/{frameosVersion}/repository.json  # same, filtered to scenes that run on that release
-GET {provider}/api/store/scenes/{id}/download          # public; ?version=N; the template zip
+GET {provider}/api/store/{frameosVersion}/repository.json  # same, each scene at the newest version that release runs
+GET {provider}/api/store/scenes/{id}/download          # public; ?version=N, or ?frameos=<release> for the newest it runs; the template zip
 GET {provider}/api/store/scenes/{id}/image             # public; preview image
 ```
 
 The versioned index lives one directory deeper, so it emits absolute image and
-zip URLs (a `./scenes/…` would resolve inside the version folder).
+zip URLs (a `./scenes/…` would resolve inside the version folder). A scene
+whose newest version needs a newer FrameOS is listed there at an older one,
+with that version's description, flags, minimum and cover, and a `zip` that
+names it (`/download?version=8`); a scene with no version for that release is
+left out.
 
 Repository entries may carry extra fields older installs simply ignore:
 `author` (publisher display name, rendered as "by {name}" in the Templates

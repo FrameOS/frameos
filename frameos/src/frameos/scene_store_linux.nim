@@ -97,11 +97,12 @@ proc storeBase(): string =
 
 proc get(url: string, maxBytes: int): tuple[body, error: string] =
   ## The body when it is JSON the store answered with, else an error code for
-  ## the page. A 404 is a store scene that is gone (as main/fos_store.c reads
-  ## it).
+  ## the page. A 404 is a store scene that is gone, a 409 one with no version
+  ## for this FrameOS (as main/fos_store.c reads them).
   try:
     let response = boundedRequestWithHeaders(url, timeoutMs = FetchTimeoutMs, maxBytes = maxBytes, maxRedirects = 2)
     if response.code == 404: return ("", "invalid_scene")
+    if response.code == 409: return ("", "frame_update_required")
     if response.code == 429: return ("", "rate_limited")
     if response.code != 200: return ("", "store_unavailable")
     discard parseJson(response.body)
@@ -177,15 +178,17 @@ proc readOrigins(): seq[Origin] =
       if origin.store.len > 0:
         result.add origin
 
-proc storeScenesUrl*(base, store: string): string =
+proc storeScenesUrl*(base, store, version: string): string =
   ## Where a store scene's scenes.json is. `app=1`: this runtime reads a
   ## scene that is one app (docs/scene-apps.md), so it asks for it as it is
   ## written; the store hands anyone who does not ask the graph it stands
-  ## for. The ESP32 asks the same (main/fos_store.c `install_here`).
-  base & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json?app=1"
+  ## for. `frameos` is the FrameOS that will run it: the store answers with
+  ## the newest version it runs, the one its listing offered. The ESP32 asks
+  ## the same (main/fos_store.c `install_here`).
+  base & "/api/store/scenes/" & encodeUrl(store) & "/scenes.json?app=1&frameos=" & encodeUrl(version)
 
 proc storeScenes(store: string): tuple[scenes: seq[JsonNode], error: string] =
-  let (body, error) = get(storeScenesUrl(storeBase(), store), ScenesMaxBytes)
+  let (body, error) = get(storeScenesUrl(storeBase(), store, installedFrameOSVersion()), ScenesMaxBytes)
   if error.len > 0:
     return (@[], error)
   for scene in parseJson(body).getElems():

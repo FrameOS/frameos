@@ -98,8 +98,8 @@ export function togglePick(picked: readonly string[], id: string): string[] {
   return picked.length < MAX_STARTER_SCENES ? [...picked, id] : [...picked]
 }
 
-/** The store's listing for the release the flasher writes ("v2026.12.2"): a
- * scene that needs a newer one is not offered. */
+/** The store's listing for the release the flasher writes ("v2026.12.2"): each
+ * scene at the newest version it runs, and none with no such version. */
 export function starterListingUrl(release: string | null | undefined): string {
   const version = /^v?(\d+\.\d+\.\d+)$/.exec((release ?? '').trim())?.[1]
   return version ? `/api/store/${version}/repository.json` : '/api/store/repository.json'

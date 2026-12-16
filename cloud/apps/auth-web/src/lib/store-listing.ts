@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import {
   storeImages,
   storeSceneVersionImages,
@@ -185,16 +185,24 @@ export async function moderateListingChanges(options: {
 // single-table select drizzle strips the qualifier from columns inside a
 // `sql` field, and a bare "id" inside the subquery resolves against the
 // wrong table.
-export const sceneHasImageSql = sql<boolean>`exists (select 1 from ${storeSceneVersions} v join ${storeSceneVersionImages} vi on vi.version_id = v.id where v.scene_id = ${storeScenes}.id and v.version = ${storeScenes}.latest_version)`;
+//
+// Each takes the version it is about: the latest one, or the older one a
+// listing offers a FrameOS that cannot run the latest (store-offered.ts).
+const latestVersionSql = sql`${storeScenes}.latest_version`;
+export const sceneHasImageAt = (version: SQL) =>
+  sql<boolean>`exists (select 1 from ${storeSceneVersions} v join ${storeSceneVersionImages} vi on vi.version_id = v.id where v.scene_id = ${storeScenes}.id and v.version = ${version})`;
+export const sceneHasImageSql = sceneHasImageAt(latestVersionSql);
 
 // The cover's pixel size (position 0 of the latest version's set), for
 // listings and social cards; null when unknown or when there is no cover.
-const coverColumn = (column: "width" | "height") =>
-  sql<number | null>`(select i.${sql.raw(column)} from ${storeSceneVersions} v join ${storeSceneVersionImages} vi on vi.version_id = v.id join ${storeImages} i on i.sha256 = vi.image_sha256 where v.scene_id = ${storeScenes}.id and v.version = ${storeScenes}.latest_version and vi.position = 0)`;
-export const sceneCoverWidthSql = coverColumn("width");
-export const sceneCoverHeightSql = coverColumn("height");
+const coverColumn = <T>(column: "width" | "height" | "object_key", version: SQL) =>
+  sql<T | null>`(select i.${sql.raw(column)} from ${storeSceneVersions} v join ${storeSceneVersionImages} vi on vi.version_id = v.id join ${storeImages} i on i.sha256 = vi.image_sha256 where v.scene_id = ${storeScenes}.id and v.version = ${version} and vi.position = 0)`;
+export const sceneCoverWidthAt = (version: SQL) => coverColumn<number>("width", version);
+export const sceneCoverHeightAt = (version: SQL) => coverColumn<number>("height", version);
+export const sceneCoverWidthSql = sceneCoverWidthAt(latestVersionSql);
+export const sceneCoverHeightSql = sceneCoverHeightAt(latestVersionSql);
 // The cover's object key, for the copy frames are offered (store-device-covers.ts).
-export const sceneCoverObjectKeySql = sql<string | null>`(select i.object_key from ${storeSceneVersions} v join ${storeSceneVersionImages} vi on vi.version_id = v.id join ${storeImages} i on i.sha256 = vi.image_sha256 where v.scene_id = ${storeScenes}.id and v.version = ${storeScenes}.latest_version and vi.position = 0)`;
+export const sceneCoverObjectKeyAt = (version: SQL) => coverColumn<string>("object_key", version);
 
 /** Drizzle condition: the version row of `scene` numbered `version`. */
 export function versionRowCondition(sceneId: string, version: number) {

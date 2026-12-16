@@ -316,6 +316,8 @@ static const char *fetch(const char *url, size_t max, char **body, size_t *len)
     if (err != ESP_OK || res.status == 0) error = "store_unavailable";
     /* A store scene that is gone. */
     else if (res.status == 404) error = "invalid_scene";
+    /* No version of it runs on this FrameOS. */
+    else if (res.status == 409) error = "frame_update_required";
     else if (res.status == 429) error = "rate_limited";
     else if (res.status != 200 || res.body == NULL || res.too_large) error = res.too_large ? "no_room" : "store_unavailable";
     if (error == NULL) {
@@ -524,12 +526,15 @@ static bool scan_origins(void)
  * scenes.json split into one file a scene, the first shown when `show`. */
 static const char *install_here(const char *store, bool show, char *first, size_t first_len)
 {
-    char url[FOS_URL_LEN + 96];
+    char url[FOS_URL_LEN + 144];
     store_base(url, sizeof(url));
     /* app=1: this runtime reads a scene that is one app (docs/scene-apps.md),
      * so it asks for it as it is written; the store hands anyone who does not
-     * ask the graph it stands for. A Pi asks the same (scene_store_linux.nim). */
-    snprintf(url + strlen(url), sizeof(url) - strlen(url), "/api/store/scenes/%s/scenes.json?app=1", store);
+     * ask the graph it stands for. frameos: the newest version this FrameOS
+     * runs, the one the listing offered. A Pi asks the same
+     * (scene_store_linux.nim). */
+    snprintf(url + strlen(url), sizeof(url) - strlen(url), "/api/store/scenes/%s/scenes.json?app=1&frameos=", store);
+    add_encoded(url, sizeof(url), esp_app_get_description()->version);
     char *body = NULL;
     size_t len = 0;
     const char *error = fetch(url, SCENES_MAX, &body, &len);
