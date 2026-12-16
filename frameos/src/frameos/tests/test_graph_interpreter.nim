@@ -352,6 +352,39 @@ proc asBoard(on: bool, config: FrameConfig = nil, memory = 0) =
     availableRenderBytesOverride = 8 * 1024 * 1024
   refreshDecodeBudget()
 
+# ---------------------------------------------------------------- what is held
+
+const HeldPath = "src/frameos/tests/fixtures/graph-held.json"
+  ## What every graph draws and leaves behind, on the interpreter, taken while
+  ## it was held to the runtime before it: `FRAMEOS_GRAPH_RECORD=1` writes it.
+  ## By graph, then by how it ran (`host`, `device`, `board`).
+var recorded = newJObject()
+
+proc seen(image: Image): string =
+  ## A picture as the mean color of its 8x6 tiles, six hex digits a tile.
+  for ty in 0 ..< 6:
+    for tx in 0 ..< 8:
+      let (x0, x1) = (tx * image.width div 8, max(tx * image.width div 8 + 1, (tx + 1) * image.width div 8))
+      let (y0, y1) = (ty * image.height div 6, max(ty * image.height div 6 + 1, (ty + 1) * image.height div 6))
+      var sum: array[3, int]
+      for y in y0 ..< min(y1, image.height):
+        for x in x0 ..< min(x1, image.width):
+          let p = image.data[image.dataIndex(x, y)]
+          sum[0] += p.r.int
+          sum[1] += p.g.int
+          sum[2] += p.b.int
+      let count = max(1, (min(y1, image.height) - y0) * (min(x1, image.width) - x0))
+      for channel in sum: result.add toHex(channel div count, 2).toLowerAscii()
+
+proc holds(run: Run, pictures = true): JsonNode =
+  ## `pictures`: not for pictures dealt at random, nor for words with the
+  ## test's own folder in them.
+  result = %*{"states": run.states, "sleeps": run.sleeps}
+  if pictures:
+    result["pictures"] = newJArray()
+    for image in run.images: result["pictures"].add %seen(image)
+  result = parseJson(($result).replace(filesRoot, "$ROOT"))
+
 let fixtures = parseJson(readFile("../docs/graph-fixtures.json"))
 
 suite "docs/graph-fixtures.json":
@@ -381,6 +414,9 @@ suite "docs/graph-fixtures.json":
         if item.hasKey("files"): putFiles(item["files"])
         asBoard(false)
         httpRequestSeam = nil
+        if not recorded.hasKey(name): recorded[name] = newJObject()
+        recorded[name][["host", "device", "board"][mode]] = holds(now,
+          item{"round"}.getInt() == 0 and not (item.hasKey("files") and errors(now.log).len > 0))
         checkpoint ["as a host decodes", "as a device decodes", "as a board"][mode]
         if item{"fails"}.getBool():
           check errors(before.log).len > 0
@@ -540,6 +576,10 @@ suite "the graphs of e2e/scenes":
             elif exact: tally.compared.add label
             elif text: tally.asText.add label
             else: tally.asView.add label
+            if ours:
+              let key = "e2e: " & label.replace(", as a board")
+              if not recorded.hasKey(key): recorded[key] = newJObject()
+              recorded[key][if board: "board" else: "host"] = holds(now)
             # The scenes of the tree are held exactly; a folder handed in is a report.
             if ours: check same
     asBoard(false)
@@ -555,3 +595,9 @@ suite "the graphs of e2e/scenes":
         tally.failing.len, " failing in both (", tally.failing.join(", "), ")"
     check host.compared.len >= 30
     check board.differs.len == 0
+
+if getEnv("FRAMEOS_GRAPH_RECORD") == "1":
+  # One line a graph: a change to one is one line of a diff.
+  var lines: seq[string]
+  for name, held in recorded: lines.add escapeJson(name) & ":" & $held
+  writeFile(HeldPath, "{" & lines.join(",\n") & "}\n")
