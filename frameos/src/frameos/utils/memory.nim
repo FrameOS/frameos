@@ -296,11 +296,11 @@ proc availableRenderHeadroomBytes*(): int =
     # Development hosts: plenty of memory, keep decodes bounded anyway.
     1024 * 1024 * 1024
 
-proc decodeHeadroomBytes(): int =
+proc decodeHeadroomBytes*(): int =
   ## The headroom a decoder may plan for. On the device that is free PSRAM
   ## less EmbeddedReserveBytes, which also covers what a decode allocates
   ## outside its plan. The preview's ESP32 presets leave that reserve out of
-  ## the ceiling, because the planner then declined to fuse a panel the
+  ## the ceiling, because a decode then declined a panel the
   ## device fuses (frameos/wasm/src/devices.ts), so it is kept here, for the
   ## decoders alone. Without it a 1920 px photo on a 13.3" panel planned
   ## right up to the ceiling and the next allocation was refused, where the

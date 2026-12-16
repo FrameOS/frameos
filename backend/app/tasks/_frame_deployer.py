@@ -32,8 +32,6 @@ from app.codegen.drivers_nim import (
 )
 from app.tasks.utils import find_nimbase_file
 from app.tasks.utils import find_nim_v2
-from app.codegen.apps_nim import write_apps_nim
-from app.codegen.app_loader_nim import write_app_loader_nim
 
 # useMalloc routes Nim's heap through glibc malloc so the mallopt/malloc_trim
 # tuning in setupRenderMemory()/reclaimRenderMemory() actually governs image
@@ -110,19 +108,6 @@ def local_pixie_override_path() -> Path | None:
             f"FRAMEOS_PIXIE_PATH must point to a pixie checkout with src/pixie/ (got {configured})"
         )
     return candidate.resolve()
-
-
-def _iter_config_app_dirs(apps_root: str) -> Iterable[str]:
-    if not os.path.isdir(apps_root):
-        return
-    for category in sorted(os.listdir(apps_root)):
-        category_dir = os.path.join(apps_root, category)
-        if not os.path.isdir(category_dir):
-            continue
-        for keyword in sorted(os.listdir(category_dir)):
-            app_dir = os.path.join(category_dir, keyword)
-            if os.path.isdir(app_dir) and os.path.exists(os.path.join(app_dir, "config.json")):
-                yield app_dir
 
 
 def _frameos_version_from_json(path: Path) -> str:
@@ -372,30 +357,10 @@ class FrameDeployer:
         drivers_override: dict[str, Driver] | None = None,
         drivers_nim_source: str | None = None,
     ):
-        """Generate what a release build compiles: the built-in apps' loaders
-        and registry, and the driver registry with a `.so` per driver. No
-        scene is ever compiled into FrameOS (removed in 2026.12.0)."""
+        """Generate what a release build compiles: the driver registry with
+        a `.so` per driver. No scene is ever compiled into FrameOS (removed in
+        2026.12.0), and no app is built into it: a scene carries its own."""
         frame = self.frame
-
-        os.makedirs(os.path.join(source_dir, "src", "apps"), exist_ok=True)
-        for app_dir in _iter_config_app_dirs(os.path.join(source_dir, "src", "apps")):
-            config_path = os.path.join(app_dir, "config.json")
-            if os.path.exists(config_path):
-                with open(config_path, "r") as f:
-                    config = json.load(f)
-                loader_path = os.path.join(app_dir, "app_loader.nim")
-                if config.get("program") is True:
-                    # Run by the scene's program as JavaScript (scene_compiler.nim
-                    # `ProgramApps`): no Nim module, so no loader
-                    # (frameos/tools/makeapploaders.py does the same).
-                    if os.path.exists(loader_path):
-                        os.unlink(loader_path)
-                    continue
-                with open(loader_path, "w") as lf:
-                    lf.write(write_app_loader_nim(app_dir, config))
-
-        with open(os.path.join(source_dir, "src", "apps", "apps.nim"), "w") as f:
-            f.write(write_apps_nim(source_dir))
 
         drivers = drivers_override or drivers_for_frame(frame)
         with open(os.path.join(source_dir, "src", "drivers", "drivers.nim"), "w") as f:

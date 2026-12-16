@@ -31,7 +31,6 @@
     {"field": "render_mode", "type": "enum", "nvs": "render_mode", "setting": "render_mode", "default": "FRAMEOS_DEFAULT_RENDER_MODE", "flags": ["customApply", "describe"]},
     {"field": "server_send_logs", "type": "bool", "nvs": "send_logs", "console": "server_send_logs", "default": "FRAMEOS_DEFAULT_SERVER_SEND_LOGS"},
     {"field": "debug_logging", "type": "bool", "nvs": "debug", "console": "debug", "setting": "debug", "frame": null, "flags": ["describe"]},
-    {"field": "image_fusion", "type": "bool", "nvs": "fusion", "console": "fusion", "default": "1"},
     {"field": "allow_local_network", "type": "bool", "nvs": "allow_lan", "console": "allow_local_network", "default": "FRAMEOS_DEFAULT_ALLOW_LOCAL_NETWORK"},
     {"field": "frame_settings_on_screen", "type": "bool", "nvs": "fs_on_screen", "console": "frame_settings_on_screen", "setting": "frame_settings_on_screen", "default": "1", "flags": ["describe"]},
     {"field": "settings_unlock", "type": "bool", "nvs": "settings_unlock", "console": "settings_unlock"},

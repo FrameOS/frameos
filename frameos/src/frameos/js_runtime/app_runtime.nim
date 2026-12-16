@@ -133,7 +133,33 @@ type
     fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
     fvWentBack, fvTone, fvListing
 
+  GraphOwnApp* = object
+    ## One of a scene's own apps in its graph: its node, the folder its files
+    ## are modules under, its config.json, and whether it is a built-in app
+    ## that was retired for one that returns the picture it drew.
+    node*: DiagramNode
+    folder*: string
+    same*: int ## the first of the apps whose files are this one's
+    config*: JsonNode
+    draws*: bool
+
+  GraphApp* = ref object
+    ## What the graph interpreter runs (js_graph.nim): a scene's nodes, its
+    ## edges, its fields with their types, its own apps.
+    nodes*: seq[DiagramNode]
+    edges*: seq[DiagramEdge]
+    fields*: seq[StateField]
+    own*: seq[GraphOwnApp]
+    saved: string ## what its nodes keep, of an interpreter let go for its memory (saveGraph)
+    held: seq[tuple[id: int, image: Image]] ## and the pictures among it
+    scenes: seq[tuple[id: NodeId, state: JsonNode, cell: ExecutionContext, room: Image]]
+      ## scene nodes of this render, drawn once the interpreter is done (runGraphScenes)
+    fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
+
   JsAppRuntime* = ref object
+    graph*: GraphApp
+      ## The app is the graph interpreter, for a scene of nodes: its files are
+      ## those of the scene's own apps (docs/graph-interpreter.md).
     category*: string
     outputType*: string
     source*: string
@@ -387,7 +413,8 @@ proc forgetJsApp(runtime: JsAppRuntime) =
   ## What an app held for its interpreter, let go on the Nim side: the
   ## interpreter is gone (closed already), going, or not its own.
   runtime.closeVideos()
-  runtime.closeFetchedStreams()
+  # (What a graph's nodes keep names its streams: they stay for its next interpreter.)
+  if runtime.graph.isNil or runtime.graph.saved.len == 0: runtime.closeFetchedStreams()
   runtime.js = QuickJS()
   runtime.host = nil
   runtime.modulePrefix = ""
@@ -410,7 +437,6 @@ proc teardownJsRuntime(runtime: JsAppRuntime) =
   if runtime.isNil or not runtime.ready:
     return
   if runtime.host.isNil:
-    clearJsSourceMaps(runtime.js.context)
     runtime.js.close()
     forgetJsApp(runtime)
   else:
@@ -482,6 +508,9 @@ proc spared(runtime: JsAppRuntime, spare: openArray[FrameScene]): bool =
       return true
   false
 
+proc saveGraph(runtime: JsAppRuntime) {.raises: [].}
+  ## js_graph.nim, below.
+
 proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
     spare: openArray[FrameScene] = []): bool {.discardable.} =
   ## Drop every JS app interpreter that is not mid-call. The single-scene host
@@ -506,9 +535,8 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
   ## reports it. Empty for a release nobody loses by (a frame about to sleep).
   ## `keepAnswering`: not the ones holding a UI's handlers. Whether any went.
   ##
-  ## Apps in their scene's context go with the whole of it, the scene's
-  ## program included (evaluated again on its next run), and only when none
-  ## of them is held and the program is not running.
+  ## Apps in their scene's context go with the whole of it, and only when
+  ## none of them is held.
   ##
   ## `spare`: scenes whose interpreters stay whatever the reason
   ## (settleIdleJsAppRuntimes: the scene showing and the layout it wears).
@@ -518,7 +546,6 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
     let scene = runtime.host
     var held = jsRuntimeStack.contains(runtime) or (keepAnswering and runtime.jsxMemo.handlers > 0)
     if not scene.isNil and not held:
-      held = sceneJsRunning(scene)
       for other in liveJsRuntimes:
         if other.host == scene and (jsRuntimeStack.contains(other) or
             (keepAnswering and other.jsxMemo.handlers > 0)):
@@ -527,6 +554,8 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
       continue
     if reason.len > 0:
       noteInterpreterDiscard(runtime, reason)
+      # (Not when an allocation just failed: saving takes memory itself.)
+      if not runtime.graph.isNil and reason != "alloc failed": runtime.saveGraph()
     if scene.isNil:
       teardownJsRuntime(runtime)
       result = true
@@ -638,9 +667,6 @@ proc abandonMidCallJsAppRuntimes*(): tuple[count, bytes: int] =
       # (runtime.abandonMidCallSceneJs, right after), and the app with it.
       noteSceneJsMidCall(runtime.host)
       continue
-    let ctx = runtime.js.context
-    if not ctx.isNil:
-      clearJsSourceMaps(ctx)
     result.bytes += runtime.js.abandon()
     inc result.count
     runtime.ready = false
@@ -660,6 +686,15 @@ proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## The call in progress, when it is in `ctx` (a promise job of another
   ## scene's realm, run at this call's checkpoint, gets nothing).
   if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
+
+proc callTimeZone(ctx: ptr JSContext): string {.nimcall, raises: [].} =
+  ## The zone `format()` and the other time helpers answer in while an app
+  ## runs: its frame's (runtime.jsTimeZone).
+  let e = env(ctx)
+  if e != nil and e.owner != nil and e.owner.frameConfig != nil:
+    result = e.owner.frameConfig.timeZone
+
+jsCallTimeZone = callTimeZone
 
 proc appValueToJson(ctx: ptr JSContext, v: JSValueConst): JsonNode =
   ## A value an app hands over, as the runtime keeps it: read off its
@@ -1404,7 +1439,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
 
 const DecoderFits = ["cover", "contain", "stretch"]
   ## The placements a decode can honour while it streams into a target. The
-  ## planner offers a JS node the consumer's target under EVERY placement
+  ## scene offers its app the consumer's target under EVERY placement
   ## (`NaturalFit`: a generator's output is target-sized whatever the
   ## placement says), and that promise does not hold for a photo.
 
@@ -1479,8 +1514,15 @@ proc keptPictureBytes(like: Image, width, height: int): int =
       of pfGray8: pixels
       of pfGray4: ((width.int64 + 1) div 2) * height.int64)
 
+proc keptSpareBytes(width, height: int): int =
+  ## Render headroom a picture kept for a graph node's cache leaves beside it
+  ## on a device (`spare`), for the next decode and the rest: 1 MiB for a
+  ## picture of over 1 MiB in full color, as the cache of a graph asked
+  ## (affordsKeeping), half of it for a smaller one.
+  if width * height * 4 > 1024 * 1024: 1024 * 1024 else: 512 * 1024
+
 proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
-    width, height: int, atSource: tuple[width, height: int]): Image =
+    width, height: int, atSource: tuple[width, height: int], spare = false): Image =
   ## A kept picture's image, in the canvas's format, when there is room for
   ## it beside the render's reserve (utils/memory): at the size asked, which
   ## the draw copies (scaling it on every render took the E1003 40 s); short
@@ -1494,7 +1536,10 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   ## for 2.67 MB). The allocation itself must not fail: on an
   ## ESP32 a failed one aborts the render and leaks what it held, and two in
   ## a row restart the firmware (Gallery on a reTerminal E1003, two kept
-  ## 1.09 MB photos and a third on its way, 2026-11-10).
+  ## 1.09 MB photos and a third on its way, 2026-11-10). `spare`: only into
+  ## memory to spare, with no older one let go for it: a scene of nodes keeps
+  ## a picture a node, and each dropping the last kept none (four photos on a
+  ## reTerminal E1004).
   var sizes = @[(width, height)]
   if atSource.width * atSource.height < width * height and
       atSource.width * 2 > width and atSource.height * 2 > height:
@@ -1509,7 +1554,8 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       # runtime it is nothing left under the reserve, and an allocation there
       # is an out-of-memory abort (decodeIntoTargetWithDegrade, 2026-11-16).
       if (contiguous <= 0 and not runsAsEmbedded()) or
-          (bytes <= contiguous and bytes <= availableRenderHeadroomBytes()):
+          (bytes <= contiguous and (if spare: bytes + keptSpareBytes(w, h) <= decodeHeadroomBytes()
+            else: bytes <= availableRenderHeadroomBytes())):
         if dropped > 0 or step > 0:
           frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
@@ -1518,25 +1564,27 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
         if not like.isNil:
           result.ditherStores = like.ditherStores # as a decode into the canvas
         return
-      if runtime.keptImageIds.len == 0:
+      if spare or runtime.keptImageIds.len == 0:
         break
       runtime.images.del(runtime.keptImageIds[0])
       runtime.keptImageIds.delete(0)
       inc dropped
-  frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
-    "width": width, "height": height, "dropped": dropped,
-    "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
+  # (A node's cache asks at every render, and draws the photo either way.)
+  if not spare:
+    frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
+      "width": width, "height": height, "dropped": dropped,
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
-    width, height: int, fit: ScaledDecodeFit): DecodeTargetProc =
+    width, height: int, fit: ScaledDecodeFit, spare = false): DecodeTargetProc =
   ## What a kept picture of `width` x `height` decodes into, once the start
   ## of the download says the photo's own size (utils/image.nim
   ## downloadImageWithDataSizedBy): keptPictureTarget at the size asked, or
   ## at the photo's own resolution when there is no room for that.
   result = proc(sourceWidth, sourceHeight: int): Image =
     runtime.keptPictureTarget(owner, like, width, height,
-      keptDecodeSize(width, height, sourceWidth, sourceHeight, fit))
+      keptDecodeSize(width, height, sourceWidth, sourceHeight, fit), spare)
 
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode
 
@@ -1550,7 +1598,7 @@ proc jsFetchImage(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVal
   ## same way, which is how an app shows an image an API returned as base64.
   ##
   ## This is the producer's half of the `intoTarget` handshake for a JS app
-  ## (docs/value-pipeline.md). The planner offers a JS node the consumer's
+  ## (docs/value-pipeline.md). The scene offers a JS node the consumer's
   ## target with a natural fit — every placement, since a natural-size
   ## producer draws 1:1 — but a decode fits, so the target is claimed only
   ## under a fit a decoder honours (cover/contain/stretch). Under any other
@@ -1613,7 +1661,7 @@ when defined(frameosEmbedded):
   template unofferedCanvas(e: JsAppEvalEnv): Image = Image(nil)
 else:
   proc unofferedCanvas(e: JsAppEvalEnv): Image =
-    ## What an app's picture is placed in when the planner offered no canvas
+    ## What an app's picture is placed in when the scene offered no canvas
     ## (it is off, or the edge cannot fuse): on a host a picture of the size
     ## the app's is drawn at, clear, which the consumer draws over the
     ## canvas. The materialized floor of docs/value-pipeline.md (principles 3
@@ -1744,6 +1792,7 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     let context = e.context
     let maxBytes = frameos_apps.maxImageResponseBytes(owner)
     let keep = forceKeep or options{"keep"}.getBool(false)
+    let spare = options{"spare"}.getBool(false)
     # `into`: a picture of the app's own to decode into (offerBox).
     var into = if keep: 0 else: options{"into"}{"id"}.getInt(0)
     if not keep and options{"fit"}.getStr() in OwnFits:
@@ -1805,13 +1854,13 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
             if contextDownloadHook != nil and not urlStr.startsWith("data:"):
               var into: Image
               if contextDownloadIntoKept:
-                into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit)(0, 0)
+                into = e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit, spare)(0, 0)
                 if into.isNil:
                   raise newException(PixieError, NoRoomForPicture)
               downloaded = contextDownloadHook(urlStr, maxBytes, into, fit, keepWidth, keepHeight)
               break sized
           downloaded = downloadImageWithDataSizedBy(urlStr,
-            e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit), keepWidth, keepHeight,
+            e.runtime.keptTargetFor(owner, like, keepWidth, keepHeight, fit, spare), keepWidth, keepHeight,
             maxBytes = maxBytes, headers = headers, fit = fit)
       else:
         block plain:
@@ -2138,7 +2187,7 @@ type AssetOptions = object
   ## calls, 14.8 KB of the ESP32 image for this one bridge.
   storage, entry, background: string
   fit: string ## a placement the picture is decoded under (image.isDecodeFit), else ""
-  shallow, strict, text, keep, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
+  shallow, strict, text, keep, spare, whole, exif, hasLength, inflate, bytes, hasPixels, hasMask, maskInflate: bool
   offset, length, width, height, maskOffset, maskLength: int
   into: int ## a picture of the app's own to decode into (offerBox), by its id
   box: PictureBox
@@ -2163,6 +2212,7 @@ proc assetOptions(ctx: ptr JSContext, data: JSValue): AssetOptions {.noinline.} 
   result.strict = options{"strict"}.getBool(false)
   result.text = options{"text"}.getBool(false)
   result.keep = options{"keep"}.getBool(false)
+  result.spare = options{"spare"}.getBool(false)
   result.whole = options{"whole"}.getBool(false)
   let fit = options{"fit"}.getStr()
   if isDecodeFit(fit): result.fit = fit
@@ -2321,16 +2371,17 @@ proc assetsRead(ctx: ptr JSContext, e: JsAppEvalEnv, pathStr: string, data: JSVa
     return result
   nimStringToJS(ctx, if options.text: utf8Whole(contents, offset > 0) else: encode(contents))
 
-proc assetPicture(e: JsAppEvalEnv, keep: bool, width, height: int): Image =
+proc assetPicture(e: JsAppEvalEnv, options: AssetOptions): Image =
   ## A picture of that size in the canvas's format, as fetchImage's kept
   ## pictures are; a kept one in the app's own slot.
   let
     context = e.context
+    (width, height) = (options.width, options.height)
     like =
       if not context.isNil and not context.decodeTargetImage.isNil: context.decodeTargetImage
       elif context.isNil: nil
       else: context.contextImage()
-  if keep: e.runtime.keptPictureTarget(e.owner, like, width, height, (0, 0))
+  if options.keep: e.runtime.keptPictureTarget(e.owner, like, width, height, (0, 0), options.spare)
   elif like.isNil: newImage(width, height)
   else: newImageLike(like, width, height)
 
@@ -2383,7 +2434,7 @@ proc assetPartImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
           uint8(c.b.uint32 * a div 255), uint8(c.a.uint32 * a div 255))
     except FileSliceError, PixieError:
       discard # no mask: the picture opaque
-  result = assetPicture(e, options.keep, options.width, options.height)
+  result = assetPicture(e, options)
   if result.isNil:
     return nil
   if options.background.len > 0:
@@ -2402,7 +2453,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
     # At the size asked, in the canvas's format: a browser's thumbnail of
     # a 12-megapixel photo is a scaled JPEG decode, never the photo.
     let fit = if options.fit == "contain": "contain" else: "cover"
-    result = assetPicture(e, options.keep, options.width, options.height)
+    result = assetPicture(e, options)
     if result.isNil:
       return nil
     if not readImageIntoTarget(full, result, fit):
@@ -2444,9 +2495,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
         readImageIntoTarget(full, target, mode):
       result = target
     else:
-      let (boundWidth, boundHeight) =
-        if target.isNil and not context.isNil: e.owner.takeDecodeBounds(context) else: (0, 0)
-      result = readImageWithDisplayBounds(full, boundWidth = boundWidth, boundHeight = boundHeight)
+      result = readImageWithDisplayBounds(full)
       # Its own fit, and the decode did not go into the target: placed there
       # below, once the profile has had the photo alone. With no target
       # offered at all, in a picture of the canvas's size (unofferedCanvas).
@@ -3750,12 +3799,22 @@ proc loadAppJsonModule(ctx: ptr JSContext, name: string, text: string): ptr JSMo
   discard JS_AddModuleExport(ctx, result, "default")
   discard JS_SetModulePrivateValue(ctx, result, parsed)
 
+proc ownFrameos(runtime: JsAppRuntime, name: string): string
+proc graphNamespace(runtime: JsAppRuntime): JSValue
+proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.}
+  ## js_graph.nim, below.
+
 proc loadAppScriptModule(ctx: ptr JSContext, runtime: JsAppRuntime, name: string): ptr JSModuleDef =
   # Straight from the scene JSON: no transpile, no copy, no source map. Error
   # locations are already in this file's own lines. QuickJS keeps the compiled
   # module in its loaded-modules list, so nothing is tracked here either.
   let moduleName = runtime.modulePrefix & name
-  result = compileModule(ctx, runtime.appFile(name), moduleName, quicktsFlagsFor(name))
+  let text = runtime.appFile(name)
+  if not runtime.graph.isNil:
+    result = compileModule(ctx, runtime.ownFrameos(name) & text, moduleName, quicktsFlagsFor(name))
+    if result != nil: return
+    JS_FreeValue(ctx, JS_GetException(ctx))
+  result = compileModule(ctx, text, moduleName, quicktsFlagsFor(name))
   if result == nil:
     rethrowNamingModule(ctx, moduleName)
 
@@ -4609,7 +4668,7 @@ proc jsAppValueToJson(runtime: JsAppRuntime, value: Value): JsonNode =
     return %* value.nId.int
   of fkScene:
     return %* value.sId.string
-  of fkImageSpool, fkNone:
+  of fkNone:
     # A spooled image is a cache-internal tier; the interpreter materializes
     # it to fkImage before any app — JS included — can see the value.
     return newJNull()
@@ -4731,13 +4790,14 @@ template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config)
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
-    reload: proc (): JsonNode = nil): AppRoot =
+    reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =
   ## `reload`: the app's files read again, so that its interpreter keeps none
-  ## of them once compiled (JsAppRuntime.reload).
+  ## of them once compiled (JsAppRuntime.reload). `config`: its config.json,
+  ## where that is none of its files (the graph interpreter's).
   let source = jsAppSourceFromSources(sources)
   if source.len == 0:
     raise newException(ValueError, "Missing JavaScript app source for keyword: " & keyword)
-  let config = configFromSources(sources)
+  let config = if config.isNil: configFromSources(sources) else: config
   let category = config{"category"}.getStr().toLowerAscii()
   let outputType = outputTypeFromConfig(config)
   let grants = grantsFromConfig(config)
@@ -4769,10 +4829,6 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     events: config{"events"},
     byteIterFields: byteIterFields
   )
-  if scene of InterpretedFrameScene:
-    # Its scene's context is where it runs: one of the scene's own, whether
-    # or not the scene has code (runtime.ensureSceneJs).
-    InterpretedFrameScene(scene).hasJsApps = true
   when not defined(frameosEmbedded):
     app.trackDynamicJsApp()
   return app
@@ -4800,6 +4856,11 @@ proc releaseJsAppRuntime*(app: AppRoot) =
   let runtime = DynamicJsApp(app).runtime
   if runtime.isNil:
     return
+  if not runtime.graph.isNil:
+    # The scene goes, and what its nodes keep.
+    runtime.graph.saved = ""
+    runtime.graph.held.setLen(0)
+    if not runtime.ready: runtime.closeFetchedStreams()
   # Never pull the rug from under a runtime that is mid-call; scene teardown
   # runs between renders, so this is belt-and-braces.
   if jsRuntimeStack.contains(runtime):
@@ -4840,7 +4901,7 @@ const appJsPrelude* = compactJs("""
   const __appReplacer = (k, v) =>
     (typeof v === 'bigint') ? { __bigint: v.toString() } : v;
   globalThis.__frameosAppStringify = (v) => JSON.stringify(v, __appReplacer);
-  globalThis.__frameosSpecRest = (s) => { const r = { ...s }; delete r.svg; return r; };
+  globalThis.__frameosSpecRest = (s) => { var r = { ...s }; delete r.svg; return r; };
   const __frameosUnwrap = (v) => (v && v.__frameosUndef === true) ? undefined : v;
   // app.config, app.state and app.frame are plain frozen objects the
   // runtime makes when they are first read and again when what they show
@@ -4858,10 +4919,10 @@ const appJsPrelude* = compactJs("""
   // "name: value" header lines as an object: names in lower case, a repeated
   // one joined with ", " as the web's Headers does.
   const __frameosAnswer = (a) => {
-    const h = {};
+    var h = {};
     if (typeof a.headers !== "string") return a;
-    for (const line of a.headers.split("\n")) {
-      const i = line.indexOf(":"), k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
+    for (var line of a.headers.split("\n")) {
+      var i = line.indexOf(":"), k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
       if (i > 0) h[k] = k in h ? h[k] + ", " + v : v;
     }
     a.headers = h;
@@ -4875,7 +4936,7 @@ const appJsPrelude* = compactJs("""
   // frameos.frame and frameos.code: arg as JSON text when json is true, else the
   // plain string; JSON text back, "" is null and "!" a reason to throw.
   const __frameosOp = (fn, name, op, arg, json) => {
-    const r = fn(String(op), json ? JSON.stringify(arg || {}, __appReplacer) : String(arg ?? ""));
+    var r = fn(String(op), json ? JSON.stringify(arg || {}, __appReplacer) : String(arg ?? ""));
     if (r[0] === "!") throw new Error("frameos." + name + ": " + r.slice(1));
     return JSON.parse(r || "null");
   };
@@ -4891,9 +4952,9 @@ const appJsPrelude* = compactJs("""
     dispatch: (event, payload) => jsDispatch(String(event || ""), payload || {}),
     store: () => JSON.parse(jsStore() || "null"),
     accelerometer: () => {
-      const r = jsAccelerometer();
+      var r = jsAccelerometer();
       if (!r) return null;
-      const v = r.split(" ");
+      var v = r.split(" ");
       return { x: v[0] / 1000, y: v[1] / 1000, z: v[2] / 1000 };
     },
     tone: (notes, ms) => jsTone(notes == null ? "" : Array.isArray(notes)
@@ -4974,7 +5035,7 @@ const appJsPrelude* = compactJs("""
       JSON.stringify(value === undefined ? null : value, __appReplacer)
     ) === true,
     recall: (key) => {
-      const kept = jsRecall(String(key || ""));
+      var kept = jsRecall(String(key || ""));
       return kept ? JSON.parse(kept) : undefined;
     },
   };
@@ -5000,7 +5061,7 @@ const appJsPrelude* = compactJs("""
   // preview, a board that sleeps) fetch blocks and settles at once.
   const __waits = new Map();
   const __wait = (kind, arg, options, resolve, reject) => {
-    const id = jsAsyncStart(kind, arg, options);
+    var id = jsAsyncStart(kind, arg, options);
     if (id > 0) __waits.set(id, [resolve, reject]);
     else reject(new Error(kind + " could not start"));
     return id;
@@ -5009,7 +5070,7 @@ const appJsPrelude* = compactJs("""
   // An answer comes as JSON text or as an object (a fetch's, its body a string
   // of its own); one that cannot be read rejects rather than waits for ever.
   globalThis.__frameosSettle = (id, text, failed) => {
-    const w = __waits.get(id);
+    var w = __waits.get(id);
     if (!w) return;
     __waits.delete(id);
     if (failed) return w[1](new Error(text));
@@ -5020,7 +5081,7 @@ const appJsPrelude* = compactJs("""
     body: init.body == null || typeof init.body === "string" ? init.body : JSON.stringify(init.body) });
   const __response = (url, a) => {
     if (!a.status) throw new TypeError("fetch failed: " + (a.error || url));
-    const body = a.body ?? "", h = a.headers || {};
+    var body = a.body ?? "", h = a.headers || {};
     return { ok: a.status > 199 && a.status < 300, status: a.status, statusText: "", url: a.url || url, redirected: false,
       headers: { get: (n) => h[String(n).toLowerCase()] ?? null, has: (n) => String(n).toLowerCase() in h,
         forEach: (f) => Object.keys(h).forEach((k) => f(h[k], k)) },
@@ -5033,22 +5094,22 @@ const appJsPrelude* = compactJs("""
   const __chunks = new Map();
   let __chunkSeq = 0;
   globalThis.__frameosChunk = (id, text, status, head, bytes, done, error) => {
-    const c = __chunks.get(id);
+    var c = __chunks.get(id);
     if (!c) return false;
-    const info = c[1], h = info.headers;
+    var info = c[1], h = info.headers;
     info.status = status;
     if (head) {
-      const lines = head.split("\n");
+      var lines = head.split("\n");
       if (lines[0]) info.url = lines[0];
-      for (const line of lines.slice(1)) {
-        const at = line.indexOf(":"), k = line.slice(0, at).trim().toLowerCase(), v = line.slice(at + 1).trim();
+      for (var line of lines.slice(1)) {
+        var at = line.indexOf(":"), k = line.slice(0, at).trim().toLowerCase(), v = line.slice(at + 1).trim();
         if (at > 0) h[k] = k in h ? h[k] + (k === "set-cookie" ? "\n" : ", ") + v : v;
       }
       // HTML the runtime slims on the way (docs/html-slim.md): "html" when the pieces are.
       info.slim = h["frameos-slim"] || "";
       delete h["frameos-slim"];
     }
-    let go = false;
+    var go = false;
     try {
       if (!status) throw new TypeError("fetch failed: " + (error || info.url));
       info.bytes = bytes; info.done = done;
@@ -5060,11 +5121,11 @@ const appJsPrelude* = compactJs("""
     return go;
   };
   globalThis.fetch = (input, init = {}) => {
-    const url = String((input && input.url) || input || ""), o = __fetchInit(init), s = init.signal;
+    var url = String((input && input.url) || input || ""), o = __fetchInit(init), s = init.signal;
     return new Promise((ok, no) => {
       if (s && s.aborted) return no(s.reason);
       if (typeof init.onChunk === "function") {
-        const c = [init.onChunk, { status: 0, url, headers: {}, done: false, bytes: 0 }, ok, no];
+        var c = [init.onChunk, { status: 0, url, headers: {}, done: false, bytes: 0 }, ok, no];
         if (!jsAsyncMode()) {
           // Nothing pumps promises: every piece is handed over in this call
           // (an ESP32's I/O task is asked as ever, and answers in it).
@@ -5098,14 +5159,14 @@ const appJsPrelude* = compactJs("""
     addEventListener(type, fn) { if (type === "abort") this.__on.push(fn); }
     removeEventListener(type, fn) { this.__on = this.__on.filter((f) => f !== fn); }
     throwIfAborted() { if (this.aborted) throw this.reason; }
-    static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
+    static abort(reason) { var c = new AbortController(); c.abort(reason); return c.signal; }
     static timeout(ms) {
-      const c = new AbortController();
+      var c = new AbortController();
       setTimeout(() => c.abort(__abortError("TimeoutError", "The operation timed out.")), ms);
       return c.signal;
     }
     static any(signals) {
-      const c = new AbortController();
+      var c = new AbortController();
       for (const s of signals) {
         if (s.aborted) { c.abort(s.reason); break; }
         s.addEventListener("abort", () => c.abort(s.reason));
@@ -5116,11 +5177,11 @@ const appJsPrelude* = compactJs("""
   class AbortController {
     constructor() { this.signal = new AbortSignal(); }
     abort(reason) {
-      const s = this.signal;
+      var s = this.signal;
       if (s.aborted) return;
       s.aborted = true;
       s.reason = reason === undefined ? __abortError("AbortError", "This operation was aborted") : reason;
-      for (const fn of [...s.__on, s.onabort]) if (typeof fn === "function") fn({ type: "abort", target: s });
+      for (var fn of [...s.__on, s.onabort]) if (typeof fn === "function") fn({ type: "abort", target: s });
     }
   }
   globalThis.queueMicrotask = (fn) => { Promise.resolve().then(fn); };
@@ -5129,9 +5190,9 @@ const appJsPrelude* = compactJs("""
   const __timers = new Map();
   let __timerSeq = 0;
   const __timer = (fn, ms, args, every) => {
-    const t = ++__timerSeq, s = String(Math.max(every ? 10 : 0, Number(ms) || 0) / 1000);
-    const arm = () => {
-      const id = __wait("sleep", s, "", () => {
+    var t = ++__timerSeq, s = String(Math.max(every ? 10 : 0, Number(ms) || 0) / 1000);
+    var arm = () => {
+      var id = __wait("sleep", s, "", () => {
         if (!__timers.has(t)) return;
         if (every) arm(); else __timers.delete(t);
         fn(...args);
@@ -5144,7 +5205,7 @@ const appJsPrelude* = compactJs("""
   globalThis.setTimeout = (fn, ms, ...args) => __timer(fn, ms, args, false);
   globalThis.setInterval = (fn, ms, ...args) => __timer(fn, ms, args, true);
   globalThis.clearTimeout = globalThis.clearInterval = (t) => {
-    const id = __timers.get(t);
+    var id = __timers.get(t);
     __timers.delete(t);
     if (id) { __waits.delete(id); jsAsyncCancel(id); }
   };
@@ -5152,23 +5213,23 @@ const appJsPrelude* = compactJs("""
   const __fetched = new Map();
   frameos.useFetch = (url, init = {}) => {
     url = String(url || "");
-    const key = url + " " + JSON.stringify(init, __appReplacer);
-    let s = __fetched.get(key);
+    var key = url + " " + JSON.stringify(init, __appReplacer);
+    var s = __fetched.get(key);
     if (s && (s.loading || !(init.maxAge > 0) || Date.now() - s.at < init.maxAge * 1000)) return s;
     if (!s) {
       if (__fetched.size >= 32) __fetched.delete(__fetched.keys().next().value);
       __fetched.set(key, s = { data: undefined, error: undefined, status: 0, ok: false });
     }
     s.loading = true;
-    const take = (r, body) => {
+    var take = (r, body) => {
       s.status = r.status; s.ok = r.ok; s.error = undefined;
       s.data = init.as === "text" ? body : JSON.parse(body);
     };
-    const fail = (e) => { s.error = (e && e.message) || String(e); };
-    const end = () => { s.loading = false; s.at = Date.now(); };
+    var fail = (e) => { s.error = (e && e.message) || String(e); };
+    var end = () => { s.loading = false; s.at = Date.now(); };
     if (!jsAsyncMode()) {
       try {
-        const a = __frameosAnswer(jsHttpRequest(url, __fetchInit(init)));
+        var a = __frameosAnswer(jsHttpRequest(url, __fetchInit(init)));
         take(__response(url, a), a.body ?? "");
       } catch (e) { fail(e); }
       end();
@@ -5200,26 +5261,26 @@ const appJsPrelude* = compactJs("""
       loopIndex: undefined, loopKey: undefined,
       get nextSleep() { return __frameosUnwrap(jsGetAppContext("nextSleep")); },
     }, shown: [] };
-    const hidden = { writable: true, value: undefined };
+    var hidden = { writable: true, value: undefined };
     Object.defineProperties(__frameosApps[key].app, { __c: hidden, __s: hidden, __f: hidden });
   };
   globalThis.__frameosDropApp = (key) => { delete __frameosApps[key]; };
   // A node in a flow calls run(), a node feeding a field calls get(). An app
   // without the one its node needs does nothing, so say so, once.
   globalThis.__frameosInvoke = (key, name, ...v) => {
-    const a = __frameosApps[key];
+    var a = __frameosApps[key];
     if (!a) return undefined;
-    const o = a.context, was = a.shown;
+    var o = a.context, was = a.shown;
     v.forEach((x, i) => {
       if (i == 2 || i == 5 || x === was[i]) return;
       was[i] = x;
-      const k = __frameosContextKeys[i];
+      var k = __frameosContextKeys[i];
       // What the canvas and the target say is there when they are; repainting (13) always is.
       if (i > 6 && i < 13 && !x) delete o[k];
       else Object.defineProperty(o, k, i == 7 ? __frameosImage : { enumerable: true, configurable: true, writable: false, value: x });
     });
-    const mod = (a.module && a.module.default) || a.module || {};
-    const fn = mod[name];
+    var mod = (a.module && a.module.default) || a.module || {};
+    var fn = mod[name];
     if (name === "get") {
       globalThis.__frameosRender = (globalThis.__frameosRender | 0) + 1;
       if (typeof __frameosNextRender === "function") __frameosNextRender();
@@ -5227,7 +5288,7 @@ const appJsPrelude* = compactJs("""
       globalThis.__frameosDirty = [];
     }
     if (typeof fn === "function") {
-      const r = fn(a.app, a.context);
+      var r = fn(a.app, a.context);
       // An async init() goes on between renders (docs/async-js.md): a throw
       // in it, or a rejection nobody caught, is the app's log line.
       if (name === "init" && r && typeof r.then === "function")
@@ -5310,6 +5371,7 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsTypedOps", jsTypedOps)
   js.registerFunction("jsMeasureText", jsMeasureText)
   js.registerFunction("jsPaint", jsPaint)
+  js.registerFunction("jsGraph", jsGraph)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
   probe(phPrelude):
@@ -5322,17 +5384,12 @@ const
     ## with this much render memory free and a JS heap under this size.
 
 proc sceneContextFor(scene: FrameScene): InterpretedFrameScene =
-  ## The scene whose context an app of `scene` runs in, set up: the scene's
-  ## own, beside its program (runtime.ensureSceneJs). nil when there is none
-  ## to share: no interpreted scene, or one whose JavaScript started in the
-  ## context of the scenes without code before it knew of its apps.
+  ## The scene whose context an app of `scene` runs in, set up
+  ## (runtime.ensureSceneJs). nil when there is none: no interpreted scene.
   if scene.isNil or not (scene of InterpretedFrameScene):
     return nil
   let host = InterpretedFrameScene(scene)
-  host.hasJsApps = true
   ensureSceneJs(host)
-  if host.jsKind == sjShared:
-    return nil
   let ctx = host.js.context
   for known in appContexts:
     if known.context == ctx:
@@ -5404,7 +5461,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   # What a module's compile allocates stays, so a collection in the middle
   # of it walks the heap and frees nothing: two of them in the first scene
   # start after a boot, where the heap passes QuickJS's first 256 KB (39 ms
-  # of a SenseCAP's 1.73 s, docs/scene-compiler.md). Held on an ESP32 with
+  # of a SenseCAP's 1.73 s, docs/scene-apps.md "Where the app runs"). Held on an ESP32 with
   # memory to spare and a small heap: short of memory, or with a megabyte
   # that may be garbage, a pass is worth what it frees.
   var held: csize_t
@@ -5414,13 +5471,14 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   try:
     probe(phCompile):
       try:
-        namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+        namespace =
+          if runtime.graph.isNil: runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+          else: runtime.graphNamespace()
       finally:
         runtime.js.releaseCollections(held)
   except CatchableError as error:
-    let message = runtime.appText(mapJsErrorText(ctx, error.msg))
+    let message = runtime.appText(error.msg)
     if runtime.host.isNil:
-      clearJsSourceMaps(ctx)
       runtime.js.close()
     forgetJsApp(runtime)
     raise newException(JSException, message)
@@ -5481,7 +5539,7 @@ proc svgStretchesOnto*(fit: string, requestedWidth, requestedHeight, offeredWidt
 
 proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNode,
     requestedWidth, requestedHeight: int, reuse = false): Image =
-  ## Rasterizes an SVG into the target the planner offered this node, when
+  ## Rasterizes an SVG into the target the scene offered this node, when
   ## there is one of the size the scene asked for; nil when the caller should
   ## rasterize standalone.
   ##
@@ -5526,7 +5584,7 @@ proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNod
       payBackground(target, owed.get())
     return if rendered: target else: nil
   if offeredWidth != requestedWidth or offeredHeight != requestedHeight:
-    # An offer of some other size (a planner that scaled the cell): only a
+    # An offer of some other size (a cell that was scaled): only a
     # raster of exactly that size can claim it.
     # The bound walks the PSRAM heap on an ESP32, so it is worked out only
     # here and where the SVG is rasterized standalone, never per frame for
@@ -5606,7 +5664,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       let requestedHeight = defaultImageHeight(owner, context, spec)
       # The same `intoTarget` handshake as the plain-canvas branch below: an
       # SVG panel is the common shape for a JS render app, and rasterizing it
-      # into the target the planner offered is what keeps a full-size second
+      # into the target the scene offered is what keeps a full-size second
       # image off the heap.
       # Rasterize into whatever target was offered, including the live canvas.
       #
@@ -5648,7 +5706,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     let (width, height) = boundedRequestedDimensions(
       defaultImageWidth(owner, context, spec), defaultImageHeight(owner, context, spec))
     # The consumer's half of `intoTarget`, for a JS app that asked for a plain
-    # canvas: when the planner offered this node a target of exactly the size
+    # canvas: when the scene offered this node a target of exactly the size
     # we were about to allocate, draw into that instead. The JS drawing calls
     # composite onto it exactly as they would onto a fresh canvas that was
     # afterwards drawn over the same pixels — which is why this is sound, and
@@ -5660,12 +5718,11 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     var fillColor: Color
     if hasFill:
       fillColor = colorWithOpacity(spec)
-    # A fill is a SET, not a composite. On a target the chain owns it lands on
-    # fresh transparency, exactly like on the canvas we were about to allocate;
-    # on the live render canvas it is only equivalent when the color is opaque
+    # A fill is a SET, not a composite: on the live render canvas it is only
+    # what a canvas of its own would have given when the color is opaque
     # — a semi-transparent fill would replace the scene's pixels where the
     # materialized path composites over them.
-    let fillSafe = not hasFill or fillColor.a >= 1.0 or context.decodeTargetIsOwned()
+    let fillSafe = not hasFill or fillColor.a >= 1.0
     let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
     if fillSafe and offeredWidth == width and offeredHeight == height:
       let (target, _) = owner.takeDecodeTarget(context)
@@ -5747,7 +5804,7 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
           name == "scroll" and signalMarks() == marks)
     if JS_IsException(returned) != 0:
       frameos_apps.logError(owner, "JS app handler failed: " &
-        runtime.appText(mappedJsExceptionDetails(ctx).message))
+        runtime.appText(jsExceptionDetails(ctx).message))
     JS_FreeValue(ctx, returned)
 
 proc keepUiRegions(runtime: JsAppRuntime, owner: AppRoot, sceneId: string,
@@ -5855,7 +5912,7 @@ proc placed(v, scale: float32, limit: int): int =
 
 proc holesOf(owner: AppRoot, context: ExecutionContext, target: UiTarget,
     requestedWidth, requestedHeight: int, regionScale: float32): UiHoles =
-  ## Where this UI's embedded scenes can be holes in the canvas the planner
+  ## Where this UI's embedded scenes can be holes in the canvas the scene
   ## offered: its whole render this one node, drawn at the canvas's own size.
   if owner.scene.isNil or not context.wholeFrame or not context.hasImage or context.image.isNil or
       context.decodeTargetImage != context.image or
@@ -5894,7 +5951,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
   ## A JSX tree an app returned: an `<svg>` drawn as it is, anything else a
   ## UI laid out at the size of the image asked for (ui/layout.nim) and drawn
   ## as the SVG that makes. The same road as `frameos.svg` from there: into
-  ## the target the planner offered when there is one, repainting only what
+  ## the target the scene offered when there is one, repainting only what
   ## changed on an LCD, else rasterized on its own.
   ##
   ## A UI's handlers, hover: and active: classes leave regions behind for the
@@ -6161,7 +6218,7 @@ proc imageFromPixels(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCo
   ## 8-bit palette mode: a frame of cells, each one byte, an index into a
   ## palette of up to 256 0xRRGGBB colors, every cell a `pixelSize` square
   ## (`width` x `height` cells, the frame over `pixelSize` by default). It is
-  ## written straight into the target the planner offered (the panel's own
+  ## written straight into the target the scene offered (the panel's own
   ## buffer on an LCD), with no canvas to copy from and no JSX to lay out, and
   ## an app never sees how the panel stores a pixel. A grid that covers the
   ## target waives the background it owes; one that stops short pays it. Each
@@ -6439,7 +6496,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
           # Read now: the checkpoint below runs under a deadline of its own,
           # and arming that forgets which clock stopped this call (a runaway
           # app said a bare "interrupted").
-          details = mappedJsExceptionDetails(ctx)
+          details = jsExceptionDetails(ctx)
         # The microtask checkpoint at the end of a call, as a browser has at
         # the end of a task: the callbacks of promises the call settled run
         # now, while the bridge still knows whose call it is (a `fetch` that
@@ -6475,7 +6532,7 @@ proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: Js
       payload = callGlobalFunction(ctx, fnName, [])
     defer: JS_FreeValue(ctx, payload)
     if JS_IsException(payload) != 0:
-      let details = mappedJsExceptionDetails(ctx)
+      let details = jsExceptionDetails(ctx)
       raise newException(JsAppError, runtime.appText(details.message))
     return toNimString(ctx, payload)
 
@@ -6637,6 +6694,8 @@ proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
             min(drawn.height, context.image.height), drawn)
   finally:
     runtime.clearTransientImages()
+
+include frameos/js_runtime/js_graph
 
 proc dynamicJsAppSubscribes*(app: AppRoot): bool =
   app.isDynamicJsApp() and not DynamicJsApp(app).events.isNil and DynamicJsApp(app).events.kind == JArray

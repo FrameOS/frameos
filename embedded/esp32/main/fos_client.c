@@ -4876,7 +4876,6 @@ static void client_task(void *arg)
             /* Same for `set debug`: the per-node memory profile is meant to be
              * switched on over the console mid-flight, without a rebuild. */
             frameos_nim_set_debug(config->debug_logging ? 1 : 0);
-            frameos_nim_set_fusion(config->image_fusion ? 1 : 0);
             /* Fallback fit for consumers without their own placement — settings
              * sync, cloud set_settings and the console all write it live. */
             frameos_nim_set_scaling_mode(config->scaling_mode);

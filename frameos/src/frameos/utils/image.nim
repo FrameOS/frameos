@@ -79,8 +79,13 @@ proc decodeOutputMaxPixels*(plain = false): int =
   ## under the reserve, not "unknown": the floor then. Read as unlimited, it
   ## let a JS app's 800x480 SVG ask for 1.5 MB with 1.1 MB free on the
   ## reTerminal E1002 (2026-11-16), an out-of-memory abort.
+  ##
+  ## No more than a third of what a decoder may plan for either: the preview
+  ## of a board keeps the decoders' reserve out of the rest (memory.nim
+  ## decodeHeadroomBytes), and a picture planned without it was then refused
+  ## by its own decoder.
   const FloorPixels = 65_536
-  let available = availableRenderBytes()
+  let available = if plain: availableRenderBytes() else: min(availableRenderBytes(), decodeHeadroomBytes())
   if available <= 0:
     return if runsAsEmbedded(): FloorPixels else: 0
   max(FloorPixels, (if plain: available else: available div 3) div 4)
@@ -301,7 +306,7 @@ proc renderSvgIntoTarget*(svg: string, target: Image): bool =
 proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHeight: int): bool =
   ## The SVG rung of the degrade ladder (decodeIntoTargetWithDegrade is the
   ## decoders'): rasterize at a size the budget allows, then stretch that onto
-  ## the full-size target the planner already owns. The target costs nothing
+  ## the full-size target the canvas already is. The target costs nothing
   ## extra — it is the cell of the live canvas or the chain's scratch — so the
   ## only allocation is the small raster.
   ##
@@ -701,6 +706,14 @@ proc boundedDecodeDims*(srcWidth, srcHeight, boundWidth, boundHeight: int):
     result.height = max(1, (
       (srcHeight.int64 * boundWidth.int64 + srcWidth.int64 - 1) div
       srcWidth.int64).int)
+
+proc budgetedBoundedDims(srcWidth, srcHeight, boundWidth, boundHeight: int):
+    tuple[width, height: int] =
+  ## boundedDecodeDims within what a decoded picture may have now: covering a
+  ## 1200x1600 panel with a 3:2 photo is a picture of 15 MB, which an 8 MB
+  ## board asked for and ran out of memory (2026-12-16).
+  let bounded = boundedDecodeDims(srcWidth, srcHeight, boundWidth, boundHeight)
+  displayDecodeDimensions(bounded.width, bounded.height, maxEdge = 0, maxPixels = 0)
 
 proc readImageWithDisplayBounds*(path: string,
     maxEdge = DisplayDecodeMaxEdge,
@@ -1187,7 +1200,7 @@ proc decodeImageBounded*(content: string, boundWidth, boundHeight: int): Image =
   if looksLikeSvg(content):
     return decodeImageWithFallback(content)
   let dims = decodeImageDimensions(content)
-  let target = boundedDecodeDims(dims.width, dims.height, boundWidth, boundHeight)
+  let target = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
   if target.width >= dims.width and target.height >= dims.height:
     var native = content
     return decodeImageWithDisplayBounds(native, maxEdge = 0, maxPixels = 0)
@@ -1255,10 +1268,10 @@ when defined(frameosEmbedded):
 
   proc decodeBodyBounded(data: pointer, len: int,
       boundWidth, boundHeight: int): Image =
-    ## The embedded half of requestedBounds for a contiguous body: probe the
-    ## dimensions, decode straight into a bounded target when the source is
-    ## larger than useful, and fall back to the display-bounded native decode
-    ## when it is not (or when the probe cannot say).
+    ## A contiguous body with no target: its dimensions probed, and decoded
+    ## straight into a picture of them when the source is larger than what is
+    ## useful (`boundWidth` x `boundHeight`, 0: any size is) or than memory
+    ## has room for, natively when it is not (or when the probe cannot say).
     var
       dims: ImageDimensions
       probed = true
@@ -1267,8 +1280,9 @@ when defined(frameosEmbedded):
     except CatchableError:
       probed = false
     if probed:
-      let bounded = boundedDecodeDims(dims.width, dims.height, boundWidth, boundHeight)
-      if bounded.width < dims.width or bounded.height < dims.height:
+      let bounded = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
+      if bounded.width < dims.width or bounded.height < dims.height or
+          dims.width * dims.height * 4 > EmbeddedMaxDirectRgbaBytes:
         let target = newImage(bounded.width, bounded.height)
         return decodeImageWithFallback(data, len, target, fitStretch)
     decodeImageWithFallback(data, len)
@@ -1412,6 +1426,22 @@ when defined(frameosEmbedded):
     ## brought (js_runtime/js_async.nim). `targetFor` sizes the target from
     ## the source's dimensions, as on the streamed path.
     var target = target
+    var fit = fit
+    if target.isNil and targetFor.isNil and response.code < 400 and response.spillPath.len > 0:
+      # On the card, and decoded from there into a picture of its size, or
+      # what of it is useful and fits.
+      try:
+        var file: File
+        if file.open(response.spillPath):
+          var head = newString(SourceProbeBytes)
+          head.setLen(max(0, file.readBuffer(addr head[0], head.len)))
+          file.close()
+          let dims = decodeImageDimensions(head)
+          let size = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
+          target = newImage(size.width, size.height)
+          fit = fitStretch
+      except PixieError:
+        discard # the decode below says what is wrong with it
     if target.isNil and not targetFor.isNil and response.code < 400:
       # Sized by the source, as on the streamed path; a spilled body's start
       # is on the card, and the requested size stands for it.
@@ -1465,10 +1495,8 @@ when defined(frameosEmbedded):
             discard decodeImageWithFallback(body, bodyLen, dst, fit))
         elif not target.isNil:
           decodeImageWithFallback(response.body, response.bodyLen, target, fit)
-        elif boundWidth > 0 and boundHeight > 0:
-          decodeBodyBounded(response.body, response.bodyLen, boundWidth, boundHeight)
         else:
-          decodeImageWithFallback(response.body, response.bodyLen)
+          decodeBodyBounded(response.body, response.bodyLen, boundWidth, boundHeight)
       result = image
     finally:
       response.freeHttpBufferResponse()
@@ -1478,7 +1506,22 @@ when defined(frameosEmbedded):
       boundWidth = 0, boundHeight = 0, targetFor: DecodeTargetProc = nil):
       tuple[image: Image, data: string] =
     var target = target
-    if boundWidth <= 0 and boundHeight <= 0:
+    if boundWidth > 0 and boundHeight > 0:
+      # Off the socket into a picture of the size asked, as large as the
+      # budget has it, once the body's start has said the photo's own. Held
+      # whole first, a 2 MB photo went to the card beside a 13.3" canvas,
+      # and nothing decoded it from there at a size of its own.
+      let sized: DecodeTargetProc = proc(width, height: int): Image =
+        if width <= 0 or height <= 0: # the buffered path's to say
+          raise newException(PixieError, "the start of the body does not say the picture's size")
+        let size = budgetedBoundedDims(width, height, boundWidth, boundHeight)
+        newImage(size.width, size.height)
+      for attempt in 0 .. 1:
+        var made: Image
+        if downloadImageStreamingInto(url, maxBytes, made, headers, fitStretch, sized):
+          return (made, "")
+        if not lastStreamCut: break
+    else:
       if downloadImageStreamingInto(url, maxBytes, target, headers, fit, targetFor):
         return (target, "")
       # The socket stays open for the whole decode (30 s for a gallery JPEG
@@ -1519,7 +1562,7 @@ when defined(frameosWasm):
   proc downloadDecodingIntoTarget(url: string, maxBytes: int, target: Image,
       headers: seq[SimpleHttpHeader], fit: ScaledDecodeFit): Image =
     ## The preview running as an ESP32 (runsAsEmbedded) decodes a download the
-    ## way the device does: straight into the canvas region the planner
+    ## way the device does: straight into the canvas region the scene
     ## offered, with the plan clamped to the memory budget and degraded rather
     ## than refused. The device streams the body off the socket and holds
     ## none of it; here it is the HTTP hook's buffer, which the simulated
@@ -1996,85 +2039,6 @@ proc writeError*(image: Image, width, height: int, message: string, round = fals
     let at = translate(vec2(ox.float + padding, oy.float + padding))
     image.strokeText(borderTypes, at, strokeWidth = 2)
     image.fillText(types, at)
-
-proc spillImageToSpool*(image: Image, name: string, preferredDir = ""): ImageSpool =
-  ## The disk tier of the image side: write the image's pixels to a spill file
-  ## as raw premultiplied RGBX rows, so a cache can hold them without holding
-  ## memory. Returns nil when there is nowhere to write or the write fails —
-  ## the caller keeps yesterday's behavior instead of raising (principle 3,
-  ## docs/value-pipeline.md).
-  ##
-  ## Stride-aware: a view spills exactly its own rectangle, one row per span,
-  ## so what lands in the file is always width*height*4 bytes of this image
-  ## and nothing of the buffer around it.
-  if image.isNil or image.width <= 0 or image.height <= 0:
-    return nil
-  let path = newSpillFilePath(name, preferredDir)
-  if path.len == 0:
-    return nil
-  # The file is width*height*4 whatever the image's own format; a spill that
-  # will not fit is refused here rather than filling the filesystem first.
-  if spoolHeadroomShortfall(path.parentDir, image.width * image.height * 4).len > 0:
-    return nil
-  var file: File
-  if not file.open(path, fmWrite):
-    return nil
-  var ok = true
-  try:
-    if image.format == pfRgbx:
-      image.forEachSpan:
-        if ok:
-          let bytes = spanLen * 4
-          if file.writeBuffer(addr image.data[spanStart], bytes) != bytes:
-            ok = false
-    else:
-      # The file format is RGBX rows whatever the image is; a 565 image is
-      # expanded a row at a time on the way out.
-      var row = newSeq[ColorRGBX](image.width)
-      let bytes = image.width * 4
-      for y in 0 ..< image.height:
-        if not ok:
-          break
-        for x in 0 ..< image.width:
-          row[x] = image.unsafe[x, y]
-        if file.writeBuffer(addr row[0], bytes) != bytes:
-          ok = false
-  except CatchableError:
-    ok = false
-  file.close()
-  if not ok:
-    # A partial file is a wrong answer waiting to be read back; degrade to
-    # "no disk tier" rather than storing it.
-    try:
-      removeFile(path)
-    except CatchableError:
-      discard
-    return nil
-  newImageSpool(path, image.width, image.height)
-
-proc materializeImageSpool*(spool: ImageSpool): Image =
-  ## The floor read of the disk tier: the whole image back in memory, byte for
-  ## byte what was spilled. Returns nil when the file is gone or truncated —
-  ## the storage got pulled or swept — or when the allocation itself would not
-  ## fit in live memory; the caller treats any nil as a cache miss and
-  ## recomputes, which is exactly what a cache with no entry would have done.
-  if spool.isNil or spool.width <= 0 or spool.height <= 0:
-    return nil
-  let bytes = spool.byteSize()
-  if not roomForImage(bytes):
-    return nil
-  var file: File
-  if not file.open(spool.path):
-    return nil
-  defer: file.close()
-  var image: Image
-  try:
-    image = newImage(spool.width, spool.height)
-  except CatchableError:
-    return nil
-  if file.readBuffer(addr image.data[0], bytes) != bytes:
-    return nil
-  image
 
 proc renderErrorInto*(image: Image, width, height: int, message: string, round = false) =
   image.fill(parseHtmlColor("#ffffff"))

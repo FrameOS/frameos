@@ -58,7 +58,7 @@ proc newHarness(rotate = 0): Harness =
 proc render(h: Harness, config: JsonNode, target: tuple[width, height: int, fit: string] = (0, 0, ""),
     targetNode = 0.NodeId): Value =
   ## The config a scene node hands the app: every field's default, then the node's own values.
-  ## `target` is the decode target the planner addressed to `targetNode` (this node when 0).
+  ## `target` is the decode target the scene addressed to `targetNode` (this node when 0).
   var full = %*{"category": "cute", "categoryOther": "", "format": "jpg", "fit": "auto"}
   for key, value in config.pairs:
     full[key] = value
@@ -67,8 +67,7 @@ proc render(h: Harness, config: JsonNode, target: tuple[width, height: int, fit:
   let context = ExecutionContext(scene: h.scene, event: "render", payload: %*{}, hasImage: true,
     image: newImage(frameConfig.renderWidth(), frameConfig.renderHeight()), loopIndex: 0, loopKey: ".", nextSleep: -1)
   if target.width > 0:
-    context.decodeTargetWidth = target.width
-    context.decodeTargetHeight = target.height
+    context.decodeTargetImage = newImage(target.width, target.height)
     context.decodeTargetScalingMode = target.fit
     context.decodeTargetNodeId = if targetNode == 0.NodeId: h.owner.nodeId else: targetNode
   h.runtime.get(h.owner, full, context)

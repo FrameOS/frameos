@@ -1,5 +1,16 @@
 # Value pipeline: capability-negotiated execution
 
+> **A record, not the runtime's rules any more.** The value pipeline was how
+> a scene's graph ran until December 2026: the planner, the capability model,
+> fusion, the node cache and its disk tier. A scene of nodes runs on an
+> interpreter in JavaScript now ([graph-interpreter.md](graph-interpreter.md)),
+> and `planner.nim`, `app_capabilities.nim`, `cache_key.nim` and the registry
+> named below are out of the tree. What it found lives on there ("On a board
+> with no room for a second picture") and in what an app is offered: the
+> canvas as the place to draw, a photo decoded into its room at the size
+> asked, a body read as a stream. The measurements below are why. The switches
+> named below (`FRAMEOS_DISABLE_BOUNDS`, `set fusion`) went with it.
+
 How FrameOS decides, per edge of a scene graph, whether a value has to exist
 whole in memory — and what happens when it doesn't have to. The design
 record for the shipped system (image side, byte side, compiled-scene parity,

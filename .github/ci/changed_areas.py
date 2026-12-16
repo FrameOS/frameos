@@ -81,7 +81,7 @@ AREAS: dict[str, list[tuple[str, bool]]] = {
         ),
     ],
     # e2e/Makefile's renderer snapshots: the runtime plus the backend files the
-    # Makefile copies into its build (the driver and app-loader codegen,
+    # Makefile copies into its build (the driver codegen,
     # drivers, js_apps.py).
     "renderer": [
         ("backend/app/codegen/**", True),

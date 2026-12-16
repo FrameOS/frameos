@@ -151,7 +151,6 @@ int frameos_nim_load_scenes(const char *const *scenes, const size_t *lens, int c
     return 0;
 }
 void frameos_nim_set_debug(int enabled) { (void)enabled; }
-void frameos_nim_set_fusion(int enabled) { (void)enabled; }
 void frameos_nim_set_scaling_mode(const char *mode) { (void)mode; }
 void frameos_nim_set_render_scale(double scale) { (void)scale; }
 bool frameos_nim_set_rotation(int rotate) { (void)rotate; return false; }

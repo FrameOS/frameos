@@ -340,7 +340,7 @@ type
 
   FieldKind* = enum
     fkString, fkText, fkFloat, fkInteger, fkBoolean, fkColor, fkJson, fkImage, fkNode, fkScene,
-    fkSpool, fkImageSpool, fkNone
+    fkSpool, fkNone
 
   ## A compact tagged union for interpreter values.
   Value* = object
@@ -365,62 +365,12 @@ type
       j*: JsonNode  ## std/json node (ref object)
     of fkImage:
       img*: Image   ## pixie image (ref object)
-    of fkImageSpool:
-      ## An image whose pixels live on disk (frameos/spool.nim). The disk tier
-      ## of the interpreter's node cache: it is stored and resolved inside
-      ## withCache and never handed to an app — consumers always receive a
-      ## materialized fkImage.
-      imgSp*: ImageSpool
     of fkNode:
       nId*: NodeId  ## custom node type (ref object)
     of fkScene:
       sId*: SceneId ## custom scene type (ref object)
     of fkNone:
       discard
-
-  ImageBoundsPlan* = ref object
-    ## Decided once per scene load, like the fusion plans: an image edge that
-    ## cannot fuse still carries the consumer's useful resolution upstream,
-    ## so the terminal producer decodes bounded instead of at native
-    ## resolution (the `requestedBounds` protocol, docs/value-pipeline.md).
-    ## Static shapes only: a wired rotation degree or resize dimension means
-    ## no plan, never a wrong bound.
-    inputName*: string          ## the consumer input the bounds derive from
-    producerNodeId*: NodeId     ## who may take them
-    fromCanvas*: bool           ## bounds follow the render canvas dimensions
-    fixedWidth*: int            ## a transformer pinned them instead (resize)
-    fixedHeight*: int
-    swapped*: bool              ## a 90/270 rotation sits mid-chain
-    scale*: float               ## static zoom multiplier (zoomPan), >= 1.0
-
-  ImageFusionTier* = enum
-    ## How far a planned image edge gets to skip materialization. Ordered by
-    ## preference; the always-available floor is "no plan at all", which is a
-    ## fully materialized `Value` (docs/value-pipeline.md, principle 3).
-    iftLiveCanvas,   ## the producer writes straight into the render canvas
-    iftOwnedScratch  ## the chain allocates a canvas-sized image it alone owns
-
-  ImageFusionPlan* = ref object
-    ## Decided once per scene load by frameos/planner.nim, from the
-    ## capabilities apps declare in their config.json. Everything here is a
-    ## property of the graph's shape, which is static between deploys; the
-    ## per-render facts (is there a canvas, what does a wired state field say)
-    ## stay cheap runtime checks against this plan.
-    inputName*: string          ## the consumer input the target is offered on
-    tier*: ImageFusionTier
-    fit*: string                ## resolved fit, empty when `fitFromNodeId` is set
-    fitFromNodeId*: NodeId      ## state node to read the fit from, -1 when static
-    defaultFit*: string         ## config.json default, for an empty state read
-    fits*: seq[string]          ## fits both ends of the chain agree on
-    excludedFits*: seq[string]  ## fits the owned-scratch tier must refuse
-    inPlaceNodeIds*: seq[NodeId] ## transformers cleared to mutate in place
-    producerNodeId*: NodeId
-    ## True when the owned-scratch tier was chosen *only* because the terminal
-    ## producer has a node cache — not because a transformer needs something of
-    ## its own to mutate. That distinction matters at render time: an embedded
-    ## cache refuses to store frame-sized images, so above that size there is no
-    ## cache to protect and the live canvas is safe after all.
-    ownedForCache*: bool
 
   # Runtime state while running the scene (for compiled frames)
   FrameScene* = ref object of RootObj
@@ -610,14 +560,12 @@ type
   # Exported data/functions for interpreted scenes, adds some local state that's normally compiled into the scene
   ExportedInterpretedScene* {.acyclic.} = ref object of ExportedScene
     name*: string
-    compiled*: CompiledScene ## its program, made by the first instance (scene_compiler.nim)
-    graph*: SceneGraph ## its edges, read by the first instance (scene_compiler.sceneGraph)
     backgroundColor*: Color
     refreshInterval*: float
     nodes*: seq[DiagramNode]
     edges*: seq[DiagramEdge]
     apps*: JsonNode ## its apps without their files, unless `files` is sfResident
-    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is that graph, it has no program
+    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is the three names it stands for
     files*: SceneFiles ## where its apps' files are
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
@@ -720,83 +668,18 @@ type
     ## nodes.
     app*: string
 
-  # A scene's diagram as one JavaScript program (frameos/scene_compiler.nim),
-  # made once per scene and shared by the scene's instances.
-  ProgramSnippetKind* = enum
-    psCode, psInline, psCache
-
-  ProgramSnippet* = object
-    ## A piece of the scene's own code in the program: where it sits, so an
-    ## error's line can be put back into the snippet, and what it is, so a
-    ## snippet that does not compile can be named.
-    nodeId*: NodeId
-    kind*: ProgramSnippetKind
-    name*: string      ## the field or argument an inline snippet feeds
-    snippet*: string
-    firstLine*: int    ## its first line in the program, 1-based
-    lastLine*: int
-
-  CompiledScene* = ref object
-    source*: string
-    ## The events at least one event node listens for: what `sceneListensTo`
-    ## answers, and the events worth entering the program for.
-    listens*: seq[string]
-    ## One render listener whose flow is one node: that node draws the whole
-    ## frame (ExecutionContext.wholeFrame).
-    wholeFrame*: bool
-    snippets*: seq[ProgramSnippet]
-    ## Compiled with the per-node debug profile (frameConfig.debug).
-    profile*: bool
-    ## Cached nodes whose expression did not compile, and why: they say so
-    ## on every run instead of taking the scene down.
-    brokenCache*: seq[(NodeId, string)]
-    ## Every snippet has been checked to stay inside the parentheses the
-    ## program puts around it (interpreter.snippetStaysInside), once.
-    confined*: bool
-    ## A scene that says it is one app (docs/scene-apps.md): its app and the
-    ## render/image that draws it. Such a scene has no program (`source` is
-    ## empty): interpreter.runSceneApp renders it.
-    sceneApp*, sceneImage*: NodeId
-
-  SceneInput* = object
-    ## An edge into a node's field or code argument: from another node's
-    ## value, or inline code.
-    field*: string
-    source*: int       ## the producer's node id, for a wired input
-    snippet*: string   ## the code, for an inline one
-    inline*: bool
-
-  SceneGraph* {.acyclic.} = ref object
-    ## A scene's edges, read once (scene_compiler.sceneGraph) and shared by
-    ## the program's compiler, the image planner and every instance of the
-    ## scene. Acyclic like the export that holds it.
-    nodes*: seq[DiagramNode]
-    index*: Table[int, int]               ## node id -> position in `nodes`
-    next*: Table[int, int]                ## a `next` edge: node id -> node id
-    appInputs*: Table[int, seq[SceneInput]]  ## into app, dispatch and scene node fields
-    codeInputs*: Table[int, seq[SceneInput]] ## into code node arguments
-    fieldTargets*: seq[int]               ## nodes a `field/<name>` edge names
-    ignored*: seq[DiagramEdge]            ## edges nothing reads, logged at init
-
   SceneJsKind* = enum
-    ## Where a scene's program runs (js_runtime/runtime.nim, ensureSceneJs).
-    sjShared,   ## the programs' runtime's first context: a scene without code or JS apps
+    ## Where a scene's apps run (js_runtime/runtime.nim, ensureSceneJs).
+    sjNone,     ## nowhere: its app has not started, or the scene has none
     sjRealm,    ## a context of its own in that runtime (a board with 8 MB or less)
     sjRuntime   ## a QuickJS runtime of its own
 
   NodeProfile* = object
-    ## One node's debug profile while it runs (interpreter.nim, `n0`/`n1`).
+    ## One node's debug profile while it runs (interpreter.nim, runSceneApp).
     nodeId*: NodeId
     startedAt*: float
     memoryBefore*: tuple[known: bool, bytes: int]
     keyword*: string
-    fit*: string       ## the fit a producer was offered this pass, "" for none
-    tier*: ImageFusionTier
-    boundsWidth*, boundsHeight*: int
-
-  NodeCacheConfig* = tuple[
-    enabled, inputEnabled, durationEnabled: bool, durationSec: float,
-    expressionEnabled: bool, expression: string]
 
   # Runtime state while running the scene (for interpreted frames)
   InterpretedFrameScene* = ref object of FrameScene
@@ -804,44 +687,25 @@ type
     apps*: JsonNode
     eventApps*: seq[NodeId]                                                    # JS app nodes with `events` in their config.json
     appsByNodeId*: Table[NodeId, AppRoot] # mapping from node id to instantiated app for quick lookup
-    graph*: SceneGraph # its edges as the program and the planner read them (scene_compiler.sceneGraph)
     sceneNodes*: Table[NodeId, FrameScene]                                     # cache of instantiated child scenes
     layoutSceneId*: SceneId
     layoutState*: JsonNode
     layoutFailedFor*: string                                                   # logged once; the scene shows without it
     capturedChild*: FrameScene                                                 # the embedded scene a pointer pressed on, until it lifts
     capturedPointer*: int
-    sceneExportByNodeId*: Table[NodeId, ExportedScene]                         # exported metadata for cached child scenes
     publicStateFields*: seq[StateField]
     js*: QuickJS       ## its context in the programs' runtime (runtime.nim)
     jsReady*: bool
-    jsKind*: SceneJsKind ## the shared context, a realm of its own, or a runtime of its own
+    jsKind*: SceneJsKind ## a realm of its own or a runtime of its own, once its app starts
     jsGeneration*: int ## which programs' runtime `js` and the program's entries are in
-    hasJsApps*: bool ## JS app nodes, which run in `js` too: never the context code-less scenes share
-    ## The scene's program (scene_compiler.nim), evaluated into `js` when
-    ## `programReady`: its three ways in, `ev`, `flow` and `data`.
     source*: ExportedInterpretedScene ## what it was started from
-    program*: CompiledScene
-    programReady*: bool
-    programEntries*: array[3, JSValue]
-    programHandle*: int32 ## what its natives find it by while its program is evaluated (runtime.programHandle); 0 for none
-    ## The context the program runs in right now, and how many runs of it are
-    ## on the stack (an app's execNode runs a flow inside a flow).
-    programCtx*: ExecutionContext
-    programDepth*: int
-    ## What the program's nodes produced in this run, by handle (index + 1;
-    ## 0 is nothing). Emptied when the outermost run ends.
-    values*: seq[Value]
-    cacheConfigs*: Table[NodeId, NodeCacheConfig] # nodes with their cache on
-    cacheInputKeys*: Table[NodeId, seq[(uint64, uint64)]] # their inputs this run, field by field (cache_key.nim)
-    cachePending*: Table[NodeId, tuple[key, expr: uint64]] # a code node's miss, until its result is stored
+    ## The scene's one app (docs/scene-apps.md) and the place its picture is
+    ## put, as the node ids its log lines and its debug profile carry
+    ## (scene_app.nim). 0: a scene with nothing in it, which draws its
+    ## background.
+    appNode*, imageNode*: NodeId
+    listens*: seq[string] ## what it runs for: `render`, or what the event nodes of a scene of nodes name
     profiles*: seq[NodeProfile]                   # the nodes being profiled (frameConfig.debug)
-    cacheValues*: Table[NodeId, Value]
-    cacheTimes*: Table[NodeId, float]
-    cacheKeys*: Table[NodeId, uint64]   # the inputs' key the held value was made for (cache_key.nim)
-    cacheExprs*: Table[NodeId, uint64]  # the cache expression's
-    imageFusionPlans*: Table[NodeId, ImageFusionPlan] # consumer node -> planned image edge
-    imageBoundsPlans*: Table[NodeId, ImageBoundsPlan] # consumer node -> bounded unfused edge
 
   # Context passed around during execution of a node/event in a scene
   ExecutionContext* = ref object
@@ -884,63 +748,11 @@ type
     # stretch) and return it, skipping a full-size intermediate copy.
     decodeTargetImage*: Image
     decodeTargetScalingMode*: string
-    # Same hint, for a producer whose own node cache is on. Handing such a
-    # producer the live canvas is not allowed (its cache would hold the
-    # canvas and redraw it onto itself on every hit), but the decode still
-    # has to be bounded — a native-resolution intermediate is what OOMs an
-    # ESP32. The producer allocates this size itself, decodes into it with
-    # `decodeTargetScalingMode`, and caches that instead. Allocating here
-    # would waste a canvas-sized image on every cache HIT, when the
-    # producer never runs.
-    decodeTargetWidth*: int
-    decodeTargetHeight*: int
     # The node the target is addressed to. The hint travels on the context, so
     # without this it is a broadcast: any producer that happened to run while
-    # one was in flight could take a target meant for a different edge. The
-    # planner names the terminal producer, and `takeDecodeTarget` hands the
-    # target only to that node.
+    # one was in flight could take a target meant for another:
+    # `takeDecodeTarget` hands it only to that node.
     decodeTargetNodeId*: NodeId
-    # True when the target is one the chain allocated for itself, and so is
-    # freshly transparent. It matters to producers that COMPOSITE rather than
-    # overwrite — an SVG rasterizer, say: onto transparency it is bit-identical
-    # to rendering standalone, while onto a canvas that already has content the
-    # per-path rounding differs and, after dithering, moves a lot of pixels.
-    decodeTargetOwned*: bool
-    # Transformers the planner cleared to mutate their image input in place and
-    # return the very same image, instead of copying it (the `forwardsTarget`
-    # protocol). Set alongside a decode target and cleared with it; an app must
-    # still check that the target was actually taken before trusting it, which
-    # is what `mayMutateImageInPlace` does.
-    inPlaceImageNodes*: seq[NodeId]
-    # Who actually took the target this pass (0 = nobody). The plan is an
-    # offer, and an unclaimed offer is free by design — which also makes a
-    # producer that silently ignores it invisible. wikicommons allocated its
-    # own 1.7MB target for months of "fused: liveCanvas" inventory rows before
-    # a fragmented heap exposed it; this field is what lets the node profile
-    # say claimed, not just planned.
-    decodeTargetClaimedBy*: NodeId
-    # The requestedBounds protocol (docs/value-pipeline.md): when an image
-    # edge cannot fuse — a 90° rotation between producer and consumer, a
-    # resize, a refused shape — the consumer's useful resolution still
-    # travels up so the producer decodes bounded instead of at native
-    # resolution. Bounds are an upper limit with cover semantics (enough
-    # pixels for any placement into the box, aspect preserved, never
-    # upscaled), addressed and one-shot like the decode target.
-    decodeBoundsWidth*: int
-    decodeBoundsHeight*: int
-    decodeBoundsNodeId*: NodeId
-    decodeBoundsClaimedBy*: NodeId
-    # The bounds that producer took (decodeBoundsClaimedBy's), so the node
-    # cache can tell a bounded value from a native-resolution one.
-    decodeBoundsClaimedWidth*: int
-    decodeBoundsClaimedHeight*: int
-    # Set while a cached producer runs again only because the node cache could
-    # not keep what it made last time, and that value is still current (same
-    # expression, inputs and duration): the producer should make the same
-    # value again, not step on. A slideshow (data/localImage) under an
-    # animation would otherwise advance a photo, and write its persisted
-    # counter, every frame.
-    remakingCachedValue*: bool
 
   # One choice of a "select" state field. Scenes store these either as a plain
   # string (value doubles as the label) or as {"value": .., "label": ..}; the

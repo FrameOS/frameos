@@ -912,7 +912,19 @@ runtime's, on both planes.
     (the compiler was ported to JavaScript once, kept as bytecode in the
     image: −7,152 B and +0.1 s a graph scene's start on the S3; never
     merged). The owner's to take.
-- [ ] **1.7 Decision: the graph's runtime off the device.** The compiler is
+- [x] **1.7 The graph's runtime off the device.**
+  - **Done (2026-12-16), another way than planned:** the graph stays, on the
+    frame and in scenes.json, and nothing lowers it. What runs it is an app in
+    JavaScript, an interpreter shipped as bytecode
+    ([graph-interpreter.md](graph-interpreter.md)), over the calls any app
+    has. The compiler, the planner, the node cache and the Nim apps are out of
+    the tree: the S3 image is 99 KB smaller
+    ([esp32-image-size.md](esp32-image-size.md), "The graph's old runtime"),
+    no plane converts anything and no stored scene changes. The lowering below
+    was built too (#1308, a graph written as an app): 112 KB, with a converter on both
+    planes and on every frame, and scenes that came back as code. What follows
+    is the record.
+  - **As it was put:** the compiler is
   24 KB; what runs the graph is the rest of the 180 KB (decision 1's
   table). Once a graph arrives as a module (1.6), its nodes are calls: the
   fifteen Nim apps become natives a module calls with the target to draw
