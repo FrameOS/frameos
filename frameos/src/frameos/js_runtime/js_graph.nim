@@ -241,29 +241,52 @@ proc jsRoom(ctx: ptr JSContext, room: JSValueConst): array[4, float32] =
       result[i] = jsNumber(ctx, v, 0)
       JS_FreeValue(ctx, v)
 
+proc runGraphScenes*(app: AppRoot, context: ExecutionContext) =
+  ## The scene nodes a render came to, each drawn in its room now: with the
+  ## interpreter that named them off the stack, where a split in a layout had
+  ## two of them above its scene's own (stack overflow on an ESP32).
+  let graph = DynamicJsApp(app).runtime.graph
+  if graph.isNil or graph.scenes.len == 0: return
+  let scene = InterpretedFrameScene(app.scene)
+  let waiting = move graph.scenes
+  graph.scenes = @[]
+  for it in waiting:
+    it.cell.nextSleep = context.nextSleep
+    try:
+      graphSceneRunner(scene, it.id, it.state, it.cell)
+      if it.cell.image != it.room: it.room.draw(it.cell.image)
+    except CatchableError as error:
+      scene.logger.log(%*{"event": "runEventInterpreted:error", "sceneId": scene.id.string,
+        "contextEvent": context.event, "nodeId": it.id.int, "error": error.msg})
+    context.nextSleep = it.cell.nextSleep
+
+proc forgetGraphScenes*(app: AppRoot) =
+  ## Before a render, after one that failed or was aborted.
+  let graph = DynamicJsApp(app).runtime.graph
+  if not graph.isNil: graph.scenes.setLen(0)
+
 proc graphScene(e: JsAppEvalEnv, ctx: ptr JSContext, id: NodeId, target, box, state: JSValueConst, index: int, key: string) =
   ## A scene node in a flow: its scene in the node's room, as the Split app
-  ## ran it in a cell; an event's flow hands it the event.
+  ## ran it in a cell, once the render's own canvas is the room's; an event's
+  ## flow hands it the event.
   let context = e.context
-  let owner = InterpretedFrameScene(e.owner.scene)
-  var cell = context
+  let given = appValueToJson(ctx, state)
+  if context.event != "render" or not context.hasImage or context.image.isNil:
+    graphSceneRunner(InterpretedFrameScene(e.owner.scene), id, given, context)
+    return
+  let r = jsRoom(ctx, box)
   var image: Image
-  if context.event == "render" and context.hasImage and not context.image.isNil:
-    let r = jsRoom(ctx, box)
-    if jsIsObject(target):
-      image = e.drawTarget(refId(ctx, target), r).image
-    else:
-      context.fitByApp = true
-      image = e.appCanvas()
-      if not image.isNil and r[2] > 0: image = e.boxView(image, r)
-    if image.isNil:
-      raise newException(ValueError, "This render has no canvas to draw into")
-    cell = ExecutionContext(scene: context.scene, image: image, hasImage: true, event: context.event,
-      payload: context.payload, parent: context, loopIndex: index, loopKey: key, nextSleep: context.nextSleep)
-  graphSceneRunner(owner, id, appValueToJson(ctx, state), cell)
-  context.nextSleep = cell.nextSleep
-  if not image.isNil and cell.image != image:
-    image.draw(cell.image)
+  if jsIsObject(target):
+    image = e.drawTarget(refId(ctx, target), r).image
+  else:
+    context.fitByApp = true
+    image = e.appCanvas()
+    if not image.isNil and r[2] > 0: image = e.boxView(image, r)
+  if image.isNil:
+    raise newException(ValueError, "This render has no canvas to draw into")
+  e.runtime.graph.scenes.add((id, given, ExecutionContext(scene: context.scene, image: image, hasImage: true,
+    event: context.event, payload: context.payload, parent: context, loopIndex: index, loopKey: key), image))
+  if jsIsObject(target): runGraphScenes(e.owner, context)
 
 proc graphLog(e: JsAppEvalEnv, ctx: ptr JSContext, payload: JSValueConst) =
   ## A log line about a node: whose scene it is, the app's own file names in
@@ -290,6 +313,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   case n[0]
   of 0: e.graphLog(ctx, a[1]) # (line)
   of 13: return graphFunction(ctx, n[1]) # (part)
+  of 14: runGraphScenes(e.owner, e.context)
   of 1: # (node, target or null, room or null, state, loopIndex, loopKey)
     e.graphScene(ctx, n[1].NodeId, a[2], a[3], a[4], jsNumber(ctx, a[5], 0).int, valueText(ctx, a[6]))
   of 2: # (the boxes, four numbers each)

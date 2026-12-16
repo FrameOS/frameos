@@ -2421,10 +2421,13 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
     var picture = canvas
     try:
       if profile: scene.profileStart(appId, true, context)
+      if scene.graphApp.int != 0: forgetGraphScenes(scene.appOf(appId))
       let value = scene.appOf(appId).getDynamicJsApp(context)
       if profile: scene.profileEnd(appId, true, value, context)
       picture = value.asImage()
-      if scene.graphApp.int != 0: fitGraphUis(scene.appOf(appId), context)
+      if scene.graphApp.int != 0:
+        runGraphScenes(scene.appOf(appId), context)
+        fitGraphUis(scene.appOf(appId), context)
     except Exception as e:
       # An app that threw, or returned no picture: its error is the picture,
       # painted over the canvas (never a second full-frame image beside it).

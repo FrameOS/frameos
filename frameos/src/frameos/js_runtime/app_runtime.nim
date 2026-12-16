@@ -152,6 +152,8 @@ type
     own*: seq[GraphOwnApp]
     saved: string ## what its nodes keep, of an interpreter let go for its memory (saveGraph)
     held: seq[tuple[id: int, image: Image]] ## and the pictures among it
+    scenes: seq[tuple[id: NodeId, state: JsonNode, cell: ExecutionContext, room: Image]]
+      ## scene nodes of this render, drawn once the interpreter is done (runGraphScenes)
     fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
 
   JsAppRuntime* = ref object

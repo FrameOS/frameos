@@ -24,7 +24,7 @@ var api = frameos
 // over the canvas, so its handlers live. `at` is the node that runs: what it
 // throws leaves it there, so the log names the node that failed.
 var S = {
-  app: null, context: null, top: null, room: null, canvas: null, ui: [], apart: false,
+  app: null, context: null, top: null, room: null, canvas: null, ui: [], scenes: [], apart: false,
   lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0, gone: null,
 }
 var K = {}
@@ -338,7 +338,7 @@ var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width
 // keep. A cache still good while its picture is gone has the node make the
 // same value again (`again`). `whole`: a value made of inputs that failed is
 // this render's alone.
-var cached = (id, seconds, expr, key, make, fit, whole) => {
+var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
   var k = M.kept[id]
   var now = Date.now()
   var good = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key) &&
@@ -364,7 +364,7 @@ var cached = (id, seconds, expr, key, make, fit, whole) => {
   S.kept = 0
   var value, mine, made = false
   try {
-    value = make(again)
+    value = make(all ? all() : c, fit, again)
     made = !whole || S.short == short
   } finally {
     mine = S.kept
@@ -431,7 +431,6 @@ var call = (node, name, a, fit) => {
 }
 // Its init(), before the first call of the node: an async one goes on between renders.
 var start = (node, a) => {
-  if (node.started) return
   node.started = true
   var fail = (e) => tell("interpreter:nodeError", node.id, "init() failed: " + said(e))
   try {
@@ -441,9 +440,12 @@ var start = (node, a) => {
     fail(e)
   }
 }
+// A node's own app run. (What stands between a render and the app's own code is
+// kept short: a board's render task has 27 KB of stack for all of it, and a
+// scene may be in a split in a layout.)
 var runOwn = (node, name, config, fit) => {
   var a = appOf(node, config)
-  start(node, a)
+  if (!node.started) start(node, a)
   return call(node, name, a, fit)
 }
 
@@ -539,6 +541,13 @@ var link = (graph, mods) => {
     S.at = was
     return v
   }
+  // The scenes that wait to be drawn, drawn now: before a node whose room is
+  // over one of theirs, and before a UI is handed on.
+  var settle = (all) => {
+    if (!all && !S.scenes.some((r) => meets(r, S.room))) return
+    S.scenes = []
+    jsGraph(14)
+  }
   var F = (id) => id === undefined || id === null || id === "" || id === 0 ? null : () => {
     var was = S.at, ran = []
     try {
@@ -551,6 +560,7 @@ var link = (graph, mods) => {
         S.at = at
         node.busy = S.pass
         ran.push(node)
+        if (S.scenes.length && node.type != "scene") settle()
         ;(node.flow || (node.flow = flowOf(node)))()
       }
     } finally {
@@ -638,10 +648,10 @@ var link = (graph, mods) => {
     var expr = () => (f ? JSON.stringify(inline(f, id)) : undefined)
     var whole = node.type == "code"
     if (c.inputEnabled !== true || !list.length)
-      return (fit) => cached(id, seconds, expr(), undefined, (again) => make(all(), fit, again), fit, whole)
+      return (fit) => cached(id, seconds, expr(), undefined, make, null, all, fit, whole)
     return (fit) => {
       var c = all()
-      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), (again) => make(c, fit, again), fit, whole)
+      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), make, c, null, fit, whole)
     }
   }
   // A module's config: its config.json's defaults under what the node set, each in its field's type.
@@ -826,8 +836,13 @@ var link = (graph, mods) => {
       // Its scene runs where it stands in the flow, in the room (interpreter.nim runChildScene).
       return () => {
         if (S.ui.some(([r]) => meets(r, S.room))) onto()
-        // (The background it leaves around its room is painted first.)
-        if (!S.apart) jsGraph(2, here())
+        // (The background it leaves around its room is painted first. In a
+        // render of the canvas the scene is drawn once get() is back, with none
+        // of this left on the stack: `settle`.)
+        if (!S.apart) {
+          jsGraph(2, here())
+          S.scenes.push(S.room)
+        }
         jsGraph(1, id, S.apart ? S.canvas : null, S.room, given(), S.context.loopIndex || 0, S.context.loopKey || ".")
       }
     }
@@ -921,7 +936,7 @@ var link = (graph, mods) => {
   return {
     get(a, c) {
       enter(a, c)
-      Object.assign(S, { top: c, room: null, ui: [], canvas: null, apart: false, lone: true })
+      Object.assign(S, { top: c, room: null, ui: [], scenes: [], canvas: null, apart: false, lone: true })
       S.rendering++
       try {
         all("render")
@@ -929,6 +944,7 @@ var link = (graph, mods) => {
         S.rendering--
       }
       var ui = S.ui
+      if (ui.length && S.scenes.length) settle(true)
       S.ui = []
       if (!ui.length) return S.canvas || api.canvas()
       // Beside other pictures a UI is fitted to the panel's colors in its room,
@@ -964,7 +980,7 @@ var link = (graph, mods) => {
         S.at = node.id
         try {
           const a = ran[node.id] || appOf(node, baseOf(node))
-          start(node, a)
+          if (!node.started) start(node, a)
           takes = call(node, "onEvent", a, "") === true || takes
         } catch (e) {
           tell("interpreter:nodeError", node.id, e, { contextEvent: c.event })
@@ -980,7 +996,12 @@ K.app = (graph, mods, saved) => {
   if (saved) Object.assign(M, JSON.parse(saved))
   var linked
   var on = () => linked || (linked = link(graph, mods))
-  return { get: (a, c) => on().get(a, c), value: (a, c) => on().value(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c), init() {}, save }
+  // (Its own functions once it is linked: one less on the stack under every render.)
+  var app = {
+    get: (a, c) => on().get(a, c), value: (a, c) => on().value(a, c), flow: (a, c) => on().flow(a, c), onEvent: (a, c) => on().onEvent(a, c),
+    init: () => void Object.assign(app, on()), save,
+  }
+  return app
 }
 // (A picture of one render is no more: its node makes it again, the same one.)
 var save = () => {
