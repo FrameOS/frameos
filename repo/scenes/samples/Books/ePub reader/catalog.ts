@@ -320,6 +320,27 @@ function totalOf(res) {
   return null
 }
 
+// The start of an answer as text (its markup is all that is looked for).
+function textStart(b64, chars) {
+  let out = ''
+  const end = Math.min(b64.length, chars)
+  for (let i = 0; i + 3 < end; i += 4) {
+    const n = (B64.indexOf(b64[i]) << 18) | (B64.indexOf(b64[i + 1]) << 12) | ((B64.indexOf(b64[i + 2]) & 63) << 6) | (B64.indexOf(b64[i + 3]) & 63)
+    out += String.fromCharCode((n >> 16) & 255, (n >> 8) & 255, n & 255)
+  }
+  return out
+}
+
+// Where a page sends its reader on to, on the same server: Standard Ebooks
+// answers a book's address with a page that thanks, asks for a donation and
+// goes on to the file, at an address good for half a minute.
+export function forwardOf(b64, url) {
+  const tag = /<meta\b[^>]*http-equiv=["']?refresh[^>]*>/i.exec(textStart(String(b64 || ''), 12000))
+  const to = tag && /url=['"]?([^"'>]+)/i.exec(tag[0])
+  const next = to ? absolute(to[1], url) : ''
+  return /^https?:/i.test(next) && hostOf(next) === hostOf(url) ? next : ''
+}
+
 // A new download: the entry's addresses tried in turn, into `path`.
 export function startDownload(entry, path, now) {
   return { title: entry.title, author: entry.author || '', urls: entry.urls.slice(), lighter: entry.lighter || 0, u: 0, path, offset: 0, total: null, retries: 0, at: now, state: 'busy', error: '' }
@@ -334,7 +355,7 @@ export function stepDownload(job, limits) {
   }
   // The next address, when this one failed before a byte came.
   const nextUrl = (error) => {
-    if (job.offset === 0 && job.u + 1 < job.urls.length) return { ...job, u: job.u + 1, retries: 0, total: null, lastError: error }
+    if (job.offset === 0 && job.u + 1 < job.urls.length) return { ...job, u: job.u + 1, forward: '', retries: 0, total: null, lastError: error }
     return null
   }
   // A server that is not reached at all (down, or with a certificate the frame
@@ -346,7 +367,7 @@ export function stepDownload(job, limits) {
     if (retries >= 3) return nextUrl(error) || fail(plain(error))
     return { ...job, retries, lastError: plain(error) }
   }
-  const url = job.urls[job.u]
+  const url = job.forward || job.urls[job.u]
   const last = typeof job.total === 'number' ? Math.min(job.offset + limits.chunk, job.total) - 1 : job.offset + limits.chunk - 1
   const res = frameos.httpRequest(url, { headers: { Range: `bytes=${job.offset}-${last}` }, base64: true, timeoutMs: 30000 })
   if (!res || res.error || !res.status) {
@@ -354,13 +375,22 @@ export function stepDownload(job, limits) {
     return retry(res && res.error)
   }
   const write = (b64) => (job.offset === 0 ? frameos.writeAsset(job.path, b64) : frameos.appendAsset(job.path, b64))
+  // The address a page went on to has brought some of the book and no longer
+  // does: its time is up, and the book's own address gives another.
+  const stale = job.forward && job.offset > job.forwardAt
   const CANNOT = 'The frame could not write the book: it needs room on its disk, and the scene permission to write the assets folder.'
+  if ((res.status === 200 || job.offset === 0) && res.status < 300 && !/^UEsD/.test(res.bodyBase64 || '')) {
+    if (stale) return { ...job, forward: '' }
+    const forward = job.forward ? '' : forwardOf(res.bodyBase64, url)
+    if (forward) return { ...job, forward, forwardAt: job.offset }
+    return nextUrl('not a book') || fail('The address did not answer with an EPUB book.')
+  }
   if (res.status === 206 || res.status === 200) {
     const total = res.status === 206 ? (job.total ?? totalOf(res)) : null
     // A very big book with its pictures, on a frame with little memory: the
     // one without them, when there is one.
     if (job.offset === 0 && total && limits.lightAbove && total > limits.lightAbove && job.lighter && job.u < job.lighter) {
-      return { ...job, u: job.lighter, total: null, retries: 0 }
+      return { ...job, u: job.lighter, forward: '', total: null, retries: 0 }
     }
     if (total !== null && total > limits.maxBytes) return fail(`The book is ${Math.round(total / 1048576)} MB, more than this frame keeps.`)
     const b64 = res.bodyBase64 || ''
@@ -368,16 +398,15 @@ export function stepDownload(job, limits) {
     if (res.status === 200) {
       // The whole book at once: the server ignored the range.
       if (bytes > limits.maxBytes) return fail('The book is bigger than this frame keeps.')
-      if (bytes < 4 || !/^UEsD/.test(b64)) return nextUrl('not a book') || fail('The address did not answer with an EPUB book.')
       if (!frameos.writeAsset(job.path, b64)) return fail(CANNOT)
       return { ...job, offset: bytes, total: bytes, state: 'done' }
     }
-    if (job.offset === 0 && !/^UEsD/.test(b64)) return nextUrl('not a book') || fail('The address did not answer with an EPUB book.')
     if (bytes > 0 && !write(b64)) return fail(CANNOT)
     const offset = job.offset + bytes
     const done = total !== null ? offset >= total || bytes === 0 : bytes < limits.chunk
     return { ...job, offset, total, retries: 0, lastError: '', state: done ? 'done' : 'busy' }
   }
   if (res.status === 416 && job.offset > 0) return { ...job, state: 'done' }
+  if (stale) return { ...job, forward: '' }
   return nextUrl(answered(res.status)) || fail(answered(res.status))
 }

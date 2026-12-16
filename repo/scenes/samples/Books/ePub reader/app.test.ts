@@ -1,4 +1,4 @@
-import { feedsOf, hostOf, request, absolute, parseAtom, searchTemplate, fromGutendex, personName, bookFile, gutendexUrl, stepDownload, startDownload } from './catalog'
+import { feedsOf, forwardOf, hostOf, request, absolute, parseAtom, searchTemplate, fromGutendex, personName, bookFile, gutendexUrl, stepDownload, startDownload } from './catalog'
 import { toClippings, toMarkdown, mergeBackup, bookmarkOn, textBetween, putMark, dropMark, fileName } from './marks'
 import { countTurn, streak, summary } from './stats'
 import { prefsOf, layoutPage, justified, xOf, DEFAULT_SIZE } from './pages'
@@ -92,6 +92,51 @@ describe('catalogs', () => {
     job = stepDownload(job, { chunk: 1024, maxBytes: 1 << 20 })
     expect(job.state).toBe('done')
     expect(asked).toEqual(['https://down.example/b.epub bytes=0-1023', 'https://up.example/b.epub bytes=0-1023'])
+  })
+  it('goes on to the file from a page that forwards to it, and asks again when that address has run out', () => {
+    const book = 'UEsDBBQAAAAIAAAA'
+    const page = (n) => `<?xml version="1.0"?><html><head><title>Your Download Has Started!</title><meta http-equiv="refresh" content="0; url=/d/b.epub?a=1&amp;token=${n}" /></head></html>`
+    const b64 = (text) => {
+      const C = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+      let out = ''
+      for (let i = 0; i < text.length; i += 3) {
+        const n = (text.charCodeAt(i) << 16) | ((text.charCodeAt(i + 1) || 32) << 8) | (text.charCodeAt(i + 2) || 32)
+        out += C[(n >> 18) & 63] + C[(n >> 12) & 63] + C[(n >> 6) & 63] + C[n & 63]
+      }
+      return out
+    }
+    const asked = []
+    let tokens = 0
+    let uses = 0
+    mock.httpRequest((url, options) => {
+      const range = options.headers.Range
+      asked.push(url.replace('https://books.example', '') + ' ' + range)
+      if (!url.includes('token=') || uses === 2) {
+        uses = 0
+        return { status: 200, bodyBase64: b64(page(++tokens)), headers: {} }
+      }
+      uses++
+      return { status: 206, bodyBase64: book, headers: { 'content-range': `${range.replace('=', ' ')}/36` } }
+    })
+    mock.writeAsset(() => true)
+    mock.appendAsset(() => true)
+    let job = startDownload({ title: 'T', urls: ['https://books.example/d/b.epub?source=feed'] }, 'Books/T.epub', 0)
+    for (let i = 0; i < 12 && job.state === 'busy'; i++) job = stepDownload(job, { chunk: 12, maxBytes: 1 << 20 })
+    expect(job).toMatchObject({ state: 'done', offset: 36, total: 36 })
+    expect(asked).toEqual([
+      '/d/b.epub?source=feed bytes=0-11',
+      '/d/b.epub?a=1&token=1 bytes=0-11',
+      '/d/b.epub?a=1&token=1 bytes=12-23',
+      '/d/b.epub?a=1&token=1 bytes=24-35',
+      '/d/b.epub?source=feed bytes=24-35',
+      '/d/b.epub?a=1&token=3 bytes=24-35',
+    ])
+    // A page that only goes round, or to another server, is no book.
+    mock.httpRequest(() => ({ status: 200, bodyBase64: b64(page(1)), headers: {} }))
+    job = startDownload({ title: 'T', urls: ['https://books.example/b.epub'] }, 'Books/T.epub', 0)
+    for (let i = 0; i < 5 && job.state === 'busy'; i++) job = stepDownload(job, { chunk: 12, maxBytes: 1 << 20 })
+    expect(job.state).toBe('failed')
+    expect(forwardOf(b64('<meta http-equiv="refresh" content="0; url=https://elsewhere.example/x">'), 'https://books.example/b')).toBe('')
   })
   it('asks a server it cannot reach once while there is another, and the last one three times', () => {
     const asked = []
