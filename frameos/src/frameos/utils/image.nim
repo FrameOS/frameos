@@ -1268,10 +1268,10 @@ when defined(frameosEmbedded):
 
   proc decodeBodyBounded(data: pointer, len: int,
       boundWidth, boundHeight: int): Image =
-    ## The embedded half of requestedBounds for a contiguous body: probe the
-    ## dimensions, decode straight into a bounded target when the source is
-    ## larger than useful, and fall back to the display-bounded native decode
-    ## when it is not (or when the probe cannot say).
+    ## A contiguous body with no target: its dimensions probed, and decoded
+    ## straight into a picture of them when the source is larger than what is
+    ## useful (`boundWidth` x `boundHeight`, 0: any size is) or than memory
+    ## has room for, natively when it is not (or when the probe cannot say).
     var
       dims: ImageDimensions
       probed = true
@@ -1281,7 +1281,8 @@ when defined(frameosEmbedded):
       probed = false
     if probed:
       let bounded = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
-      if bounded.width < dims.width or bounded.height < dims.height:
+      if bounded.width < dims.width or bounded.height < dims.height or
+          dims.width * dims.height * 4 > EmbeddedMaxDirectRgbaBytes:
         let target = newImage(bounded.width, bounded.height)
         return decodeImageWithFallback(data, len, target, fitStretch)
     decodeImageWithFallback(data, len)
@@ -1425,6 +1426,22 @@ when defined(frameosEmbedded):
     ## brought (js_runtime/js_async.nim). `targetFor` sizes the target from
     ## the source's dimensions, as on the streamed path.
     var target = target
+    var fit = fit
+    if target.isNil and targetFor.isNil and response.code < 400 and response.spillPath.len > 0:
+      # On the card, and decoded from there into a picture of its size, or
+      # what of it is useful and fits.
+      try:
+        var file: File
+        if file.open(response.spillPath):
+          var head = newString(SourceProbeBytes)
+          head.setLen(max(0, file.readBuffer(addr head[0], head.len)))
+          file.close()
+          let dims = decodeImageDimensions(head)
+          let size = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
+          target = newImage(size.width, size.height)
+          fit = fitStretch
+      except PixieError:
+        discard # the decode below says what is wrong with it
     if target.isNil and not targetFor.isNil and response.code < 400:
       # Sized by the source, as on the streamed path; a spilled body's start
       # is on the card, and the requested size stands for it.
@@ -1478,10 +1495,8 @@ when defined(frameosEmbedded):
             discard decodeImageWithFallback(body, bodyLen, dst, fit))
         elif not target.isNil:
           decodeImageWithFallback(response.body, response.bodyLen, target, fit)
-        elif boundWidth > 0 and boundHeight > 0:
-          decodeBodyBounded(response.body, response.bodyLen, boundWidth, boundHeight)
         else:
-          decodeImageWithFallback(response.body, response.bodyLen)
+          decodeBodyBounded(response.body, response.bodyLen, boundWidth, boundHeight)
       result = image
     finally:
       response.freeHttpBufferResponse()
