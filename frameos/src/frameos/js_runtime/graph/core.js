@@ -22,7 +22,7 @@ const api = frameos
 // throws leaves it there, so the log names the node that failed.
 const S = {
   app: null, context: null, top: null, room: null, canvas: null, ui: [], apart: false,
-  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0,
+  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0, gone: null,
 }
 const K = {}
 const said = (e) => (e && e.message) || String(e)
@@ -77,7 +77,7 @@ const inline = (f, id) => {
 const scale = () => (scaled ? S.app.frame.scale || 1 : 1)
 const isRef = (v) => v != null && v.__frameosType == "imageRef"
 const isUi = (v) => typeof v.type == "string" && v.type != "svg" && v.props != null
-const here = () => S.room || [0, 0, S.top.imageWidth, S.top.imageHeight]
+const here = () => S.room || (S.top ? [0, 0, S.top.imageWidth, S.top.imageHeight] : [0, 0, S.app.frame.width, S.app.frame.height])
 // The room in the panel's pixels.
 const sized = () => {
   const s = scale(), [, , w, h] = here()
@@ -453,12 +453,15 @@ const ident = (name) => name.replace(/[^A-Za-z0-9_$]/g, "_").replace(/^[^A-Za-z_
 const filterOf = (v) => (v == null ? (v === null ? "null" : "") : typeof v == "object" ? JSON.stringify(v) : String(v).trim())
 // A code node's value in its output's type, the type's zero when it throws.
 const code = (id, type, f, args) => {
+  const gone = S.gone
+  S.gone = null
   if (!f) return ZERO[type] ?? null
   try {
     const v = f(S.app.state, args, S.context)
     return typed(type, v === undefined ? null : v)
   } catch (e) {
-    tell("interpreter:jsError", id, e)
+    // (What it was missing is more often why than its own line is.)
+    tell("interpreter:jsError", id, e, gone && { error: said(e) + " (defaulted inputs: " + gone.join("; ") + ")" })
     return ZERO[type] ?? null
   }
 }
@@ -539,23 +542,25 @@ const link = (graph, mods) => {
   // a picture's is the error in words, a code node's argument its type's zero.
   const fed = (node, base, list) => {
     if (!list.length) return () => base
-    const makes = list.map((i) => [i, made(i, node.id)])
+    const isCode = node.type == "code"
+    const makes = list.map((i) => [i, isCode && i.own ? () => i.f(S.app.state, {}, S.context) : made(i, node.id)])
     const zeros = {}
-    for (const a of node.type == "code" ? node.data.codeArgs || [] : []) if (a && a.name) zeros[a.name] = a.type == "image" ? null : ZERO[a.type] ?? []
+    for (const a of isCode ? node.data.codeArgs || [] : []) if (a && a.name) zeros[a.name] = a.type == "image" ? null : ZERO[a.type] ?? []
     return () => {
-      const c = { ...base }
+      const c = { ...base }, gone = []
       for (const [i, make] of makes) {
         try {
           c[i.field] = make()
         } catch (e) {
           S.short++
-          const isCode = node.type == "code"
+          gone.push(i.field + " failed: " + said(e).slice(0, 200))
           tell(isCode ? "interpreter:codeArg:error" : "interpreter:setField:error", S.at, e, { [isCode ? "arg" : "input"]: i.field, of: node.id })
           S.at = node.id
           if (isCode) c[i.field] = i.field in zeros ? zeros[i.field] : []
-          else if (i.field == "image" && S.top) c.image = errorPicture(said(e))
+          else if (i.field == "image") c.image = errorPicture(said(e))
         }
       }
+      if (isCode && gone.length) S.gone = gone
       return c
     }
   }
@@ -791,7 +796,7 @@ const link = (graph, mods) => {
         if (types[k] && types[k] != "json") kinds[k] = { integer: "i", float: "f", boolean: "b" }[types[k]] || "s"
       return () => {
         const p = key == "setSceneState" ? K.sceneState(c(), kinds) : c()
-        api.dispatch(key, p)
+        jsGraph(12, id, key, p)
         return p
       }
     }
@@ -888,7 +893,7 @@ const link = (graph, mods) => {
     S.app = a
     S.context = c
     S.pass++
-    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0, deep: 0 })
+    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0, deep: 0, gone: null })
   }
   return {
     get(a, c) {
@@ -911,16 +916,19 @@ const link = (graph, mods) => {
       }
       return laid(ui)
     },
-    // A node's value (a test's question).
+    // A node's value, or the flow from it (a test's question).
     value(a, c) {
       enter(a, c)
       S.top = c.hasImage ? c : null
-      return V(+c.loopKey)("")
+      S.room = null
+      S.rendering = c.loopIndex >> 1
+      return c.loopIndex & 1 ? F(+c.loopKey)() : V(+c.loopKey)("")
     },
     // The event nodes' flows; how many listeners ran.
     flow(a, c) {
       enter(a, c)
       S.top = c.hasImage ? c : null
+      S.room = null
       return all(c.event)
     },
     // The scene's own apps that hear the event by their config.json.

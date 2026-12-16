@@ -1231,6 +1231,14 @@ proc fos_nim_set_fusion_impl(enabled: cint) {.exportc, cdecl.} =
   ##
   ## Plans are built when a scene loads, so the flag alone would not take
   ## effect: drop the live scene and let the next render re-plan it.
+  when GraphRuntime:
+    # (While there are two: `set fusion 0` puts scenes of nodes on the graph
+    # interpreter, 1 on the program and the Nim apps.)
+    graphInterpreter = enabled == 0
+    host.dropScene()
+    host.renderRequested = true
+    log("scenes of nodes run " & (if graphInterpreter: "on the graph interpreter" else: "as programs"))
+    return
   let wanted = enabled != 0
   if imageFusionEnabled == wanted:
     return

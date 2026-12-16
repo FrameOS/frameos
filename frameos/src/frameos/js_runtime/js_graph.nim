@@ -381,8 +381,12 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   of 5: # (name, text): text of the scene's as a function, compiled alone
     let text = valueText(ctx, a(2))
     let name = "<frameos:" & valueText(ctx, a(1)) & ">"
-    return compileStack(ctx, JS_Eval(ctx, text.cstring, text.len.csize_t, name.cstring,
+    result = compileStack(ctx, JS_Eval(ctx, text.cstring, text.len.csize_t, name.cstring,
       (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT or snippetEvalFlags).cint))
+    if JS_IsException(result) == 0 and JS_IsFunction(ctx, result) == 0:
+      # Text that closed the function around it.
+      JS_FreeValue(ctx, result)
+      return JS_ThrowSyntaxError(ctx, "%s", "the code closes a bracket it did not open".cstring)
   of 7: # (width, height, as many again): the size a picture of that size may have now
     let (width, height) = (max(1, jsNumber(ctx, a(1), 1).int), max(1, jsNumber(ctx, a(2), 1).int))
     let bytes = width * height * 4
@@ -393,6 +397,8 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
         bytes * (1 + jsNumber(ctx, a(3), 0).int) + PictureSpareBytes > decodeHeadroomBytes()):
       size = boundedRequestedDimensions(width, height)
     return jsonToJS(ctx, %*[size.width, size.height])
+  of 12: # (node, event, payload): a dispatch node
+    dispatchFromScene(e.owner.scene, valueText(ctx, a(2)), appValueToJson(ctx, a(3)), jsNumber(ctx, a(1), 0).int, e.context.event)
   of 11: e.context.fitByApp = true # the render's picture is left as it is drawn
   of 10: # (picture): one of this render's, drawn from for the last time
     let id = refId(ctx, a(1))
@@ -425,13 +431,14 @@ proc flowDynamicJsApp*(app: AppRoot, context: ExecutionContext): int =
     runtime.clearTransientImages()
 
 when defined(testing):
-  proc graphValueForTest*(app: AppRoot, nodeId: NodeId, context: ExecutionContext): Value =
-    ## A node's value, as the nodes it feeds get it.
+  proc graphValueForTest*(app: AppRoot, nodeId: NodeId, context: ExecutionContext, flow = false): Value =
+    ## A node's value, as the nodes it feeds get it; with `flow`, the flow from it run.
     let dynamicApp = DynamicJsApp(app)
     let runtime = dynamicApp.runtime
-    let was = context.loopKey
+    let was = (context.loopKey, context.loopIndex)
     context.loopKey = $nodeId.int
-    defer: context.loopKey = was
+    context.loopIndex = ord(flow) + 2 * ord(InterpretedFrameScene(app.scene).isRendering)
+    defer: (context.loopKey, context.loopIndex) = was
     runtime.init(dynamicApp, dynamicApp.configJson)
     runtime.midCall:
       let value = runtime.invoke(dynamicApp, dynamicApp.configJson, context, "value", raiseOnError = true)

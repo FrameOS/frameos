@@ -2057,6 +2057,9 @@ proc programEvent(scene: InterpretedFrameScene, context: ExecutionContext): int 
 proc programFlow(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext) =
   ## The flow from a node: what an app's `execNode` runs. A scene that is one
   ## app has no node to run from.
+  when defined(testing):
+    if scene.graphApp.int != 0:
+      discard graphValueForTest(scene.appOf(scene.graphApp), nodeId, context, flow = true)
   if scene.program.sceneApp.int != 0: return
   when GraphRuntime:
     programRun(scene, context, 1, JS_NewInt32(scene.js.context, nodeId.int32)):
