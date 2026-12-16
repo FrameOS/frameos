@@ -38,6 +38,7 @@
 #include "miniz.h"
 #include "mbedtls/ssl.h"
 #if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
+#include "esp_idf_version.h"
 #include <sys/lock.h>
 #include "psa/crypto.h"
 #if CONFIG_MBEDTLS_DYNAMIC_BUFFER
@@ -2773,15 +2774,28 @@ static void tls_resume_end(bool connected)
  * byte. Every connect to Garmin corrupted the heap (a reTerminal E1002,
  * 2026-12-15).
  *
- * With those buffers on, ESP-TLS has mbedTLS hand each ticket over
- * (mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets) so that the
- * record after it gets a buffer of its own. Nothing here wants the ticket, the
- * buffer is whole, and a ticket mbedTLS could not read held ESP-TLS in its
- * read loop for good (esp_mbedtls_read: "while the state is new session
- * ticket"; api.github.com, the same day). So that call does nothing, and
- * mbedTLS reads past tickets by itself. */
+ * A session ticket comes after the handshake, and mbedTLS reads it with a
+ * step of it: mbedtls_ssl_read meets one, sets a state of its own and calls
+ * mbedtls_ssl_handshake, the wrap below, again. Its loop ends where mbedTLS's
+ * does, at the state HANDSHAKE_OVER itself: the ticket's comes after that one
+ * in the enum, so mbedtls_ssl_is_handshake_over() calls it over, and a loop on
+ * that read no ticket and never came back (api.github.com, the same day).
+ *
+ * The ESP32-S3 is on ESP-IDF 5.5 with mbedTLS 3.6, the ESP32-S31 on 6.1 with
+ * mbedTLS 4. What 5.5 needs alone is under TLS13_IDF5:
+ * - The lock. On 6.1 mbedTLS has its own (MBEDTLS_THREADING_C).
+ * - No ticket at all: ESP-TLS asks mbedTLS to signal each one, and reads on
+ *   while one is pending (esp_mbedtls_read) without end, so a ticket mbedTLS
+ *   refuses would hold the task for good. Nothing here wants one, and its
+ *   asking does nothing. mbedTLS 4 always signals; ESP-TLS 6.1 gives up after
+ *   ten reads, two a ticket.
+ * - The server half left out by a wrap, which on 6.1 is ESP-IDF's own. */
 #if CONFIG_MBEDTLS_SSL_PROTO_TLS1_3
+#define TLS13_IDF5 (ESP_IDF_VERSION_MAJOR < 6)
+#if TLS13_IDF5
 static _lock_t s_tls13_lock;
+#define tls13_lock() _lock_acquire_recursive(&s_tls13_lock)
+#define tls13_unlock() _lock_release_recursive(&s_tls13_lock)
 
 psa_status_t __real_psa_crypto_init(void);
 
@@ -2789,11 +2803,30 @@ psa_status_t __real_psa_crypto_init(void);
  * 1.3 handshake: the lock is recursive. */
 psa_status_t __wrap_psa_crypto_init(void)
 {
-    _lock_acquire_recursive(&s_tls13_lock);
+    tls13_lock();
     psa_status_t status = __real_psa_crypto_init();
-    _lock_release_recursive(&s_tls13_lock);
+    tls13_unlock();
     return status;
 }
+
+void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl_config *conf, int signal)
+{
+    (void)conf;
+    (void)signal;
+}
+
+int __wrap_mbedtls_ssl_tls13_handshake_server_step(mbedtls_ssl_context *ssl)
+{
+    (void)ssl;
+    return MBEDTLS_ERR_SSL_BAD_CONFIG;
+}
+#else
+#if !CONFIG_MBEDTLS_THREADING_C
+#error "TLS 1.3 needs mbedTLS's own locks on ESP-IDF 6 (CONFIG_MBEDTLS_THREADING_C)"
+#endif
+#define tls13_lock() ((void)0)
+#define tls13_unlock() ((void)0)
+#endif
 
 int __real_mbedtls_ssl_config_defaults(mbedtls_ssl_config *conf, int endpoint, int transport, int preset);
 
@@ -2809,18 +2842,6 @@ int __wrap_mbedtls_ssl_config_defaults(mbedtls_ssl_config *conf, int endpoint, i
     }
     if (!tls13) mbedtls_ssl_conf_max_tls_version(conf, MBEDTLS_SSL_VERSION_TLS1_2);
     return ret;
-}
-
-void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl_config *conf, int signal)
-{
-    (void)conf;
-    (void)signal;
-}
-
-int __wrap_mbedtls_ssl_tls13_handshake_server_step(mbedtls_ssl_context *ssl)
-{
-    (void)ssl;
-    return MBEDTLS_ERR_SSL_BAD_CONFIG;
 }
 
 /* After a handshake that failed: did the server answer the hello with
@@ -2860,9 +2881,10 @@ static int tls_handshake(mbedtls_ssl_context *ssl)
     /* The version a connection may end up with, until the server chose. */
     if (mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3) {
         int ret = 0;
-        _lock_acquire_recursive(&s_tls13_lock);
-        /* A step at a time, as mbedtls_ssl_handshake does it. */
-        while (ret == 0 && !mbedtls_ssl_is_handshake_over(ssl)) {
+        tls13_lock();
+        /* A step at a time, to the state mbedtls_ssl_handshake stops at (not
+         * mbedtls_ssl_is_handshake_over: the tickets, above). */
+        while (ret == 0 && ssl->MBEDTLS_PRIVATE(state) != MBEDTLS_SSL_HANDSHAKE_OVER) {
 #if CONFIG_MBEDTLS_DYNAMIC_BUFFER
             int before = ssl->MBEDTLS_PRIVATE(state);
 #endif
@@ -2879,7 +2901,7 @@ static int tls_handshake(mbedtls_ssl_context *ssl)
             }
 #endif
         }
-        _lock_release_recursive(&s_tls13_lock);
+        tls13_unlock();
         return ret;
     }
 #endif

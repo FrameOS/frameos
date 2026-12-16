@@ -44,8 +44,3 @@ CONFIG_VFS_MAX_COUNT=12
 # The waiting clock (sdkconfig.defaults) has only met an ESP32-S3: this chip
 # keeps one clock.
 CONFIG_PM_ENABLE=n
-
-# TLS 1.3 (sdkconfig.defaults) has only met ESP-IDF 5.5's mbedTLS 3.6: this
-# chip's 6.1 brings mbedTLS 4, which nobody has tried it on here.
-# CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set
-# CONFIG_MBEDTLS_SSL_KEEP_PEER_CERTIFICATE is not set

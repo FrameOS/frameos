@@ -2606,16 +2606,34 @@ found on the board:
   "change cipher spec" a server sends after its hello gets a block of its own
   size, and the certificates after it are read into that. A 1.3 connection has
   one buffer of a whole record (16 KB, PSRAM) from the server's hello on.
-- ESP-TLS's read loop spins for good on a session ticket mbedTLS cannot take
-  (api.github.com). It is told of none; mbedTLS reads past them.
+- A session ticket, which comes after the handshake, is read by a step of it
+  in a state past "handshake over". The glue steps a 1.3 handshake itself, so
+  its loop ends at that state exactly, as mbedTLS's does; ending at
+  `mbedtls_ssl_is_handshake_over` it never read one, and the render task hung
+  (api.github.com). ESP-TLS is told of no ticket either: its own loop has no
+  end on 5.5 while mbedTLS refuses one.
 - PSA, which holds the keys of 1.3, is not thread-safe in this build: one 1.3
   handshake runs at a time, under a lock that is recursive because mbedTLS
   calls `psa_crypto_init` inside the handshake again.
 
-Off on the thin clients (C3, classic ESP32), which run no scene, and on the
-ESP32-S31, whose ESP-IDF 6.1 nobody has tried it on: a scene there still
-cannot reach such a host by itself. Rendering on the server reaches it from
-any board.
+**The ESP32-S31 has it too**, on ESP-IDF 6.1.1 with mbedTLS 4.1.1, and needs
+less: mbedTLS has its own locks there (`MBEDTLS_THREADING_C`), and ESP-TLS
+gives a ticket up after ten reads (two a ticket, so a server that sends more
+than five fails; OpenSSL and the CDNs send two). 6.1's common roots are
+without Comodo's AAA, which Garmin's Chinese hosts' chain ends at; SSL.com's
+own roots in `extra_ca_roots.pem` reach them, and no other of the 92 hosts the
+repo names was lost by it. On an ESP-Mosaico (2026-12-16), 13 hosts asked by
+the render task and the request task at once: 78 of 78 requests answered as
+shipped, Garmin's API hosts in 0.6 to 2 s, and all 130 of a build that offers
+1.3 to every host (api.github.com and its tickets among them, the chip's ECC
+hardware in use), the memory level after. Before that it was tried in QEMU,
+which has no S31, on a C3 (the same RISC-V, without that hardware) with the
+glue's own TLS code: there a server that asks for a second hello and one that
+sends its certificates in 512-byte records answer too. A 1.3 handshake takes
+4.1 KB of stack, a 1.2 one 3.6 KB.
+
+Off on the thin clients (C3, classic ESP32), which run no scene. Rendering on
+the server reaches such a host from any board.
 
 Two mbedTLS switches that would speed the first handshake were measured the
 same day and left as they are. `CONFIG_MBEDTLS_ECP_FIXED_POINT_OPTIM`
