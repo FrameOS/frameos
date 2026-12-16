@@ -289,6 +289,19 @@ final class Panel extends ScrollView {
         if (frame.scenes > 0) buttons.addView(button("Show all scenes", v -> host.showAllScenes()));
         if (frame.installsHere()) buttons.addView(button("Install more", v -> host.openScenePicker()));
         scenes.addView(buttons);
+        // Whose scenes a plane keeps, it keeps their layout too.
+        if (frame.installsHere()) showLayout();
+    }
+
+    private void showLayout() {
+        String name = frame.layoutName();
+        scenes.addView(text("Layout", 18, TEXT));
+        scenes.addView(text(name.isEmpty()
+                ? "Each scene fills the whole screen. A layout puts a bar with the time over them, or opens them in windows like a desktop."
+                : "Scenes are shown in " + name + ".", 13, MUTED));
+        LinearLayout buttons = row();
+        buttons.addView(button("Choose a layout", v -> host.openLayoutPicker()));
+        scenes.addView(buttons);
     }
 
     /** Nothing here for a backend's frame: it has one plane at a time. */
@@ -323,19 +336,22 @@ final class Panel extends ScrollView {
         scenes.addView(status);
         SceneStore.FrameState state = frame;
         new Thread(() -> {
-            SceneStore.Scene found = null;
+            SceneStore.Scene found = null, around = null;
             try {
-                found = SceneStore.storeScene(SceneStore.listing(state));
+                SceneStore.Listing listing = SceneStore.listing(state);
+                found = SceneStore.storeScene(listing);
+                around = listing.defaultLayout();
             } catch (Exception e) {
                 android.util.Log.w("FrameOSFrame", "scene store: " + e);
             }
-            final SceneStore.Scene store = found;
+            final SceneStore.Scene store = found, layout = around;
             host.runOnUiThread(() -> {
                 if (store == null) {
                     storeFailed("The scene store could not be reached. Check that this device is on Wi-Fi, then try again.");
                     return;
                 }
-                host.installScenes(state, java.util.Collections.singletonList(store), status::setText, this::storeFailed);
+                host.installScenes(state, layout == null ? java.util.Collections.singletonList(store)
+                        : java.util.Arrays.asList(store, layout), layout, status::setText, this::storeFailed);
             });
         }, "frame-store").start();
     }

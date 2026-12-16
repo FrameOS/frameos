@@ -34,7 +34,9 @@
 ##   (`EPD_10in3`) or `NamedPanelInches`; one of unknown size is 1. HDMI, a
 ##   screen of unknown size seen from across a room, is the largest whole
 ##   number that leaves 1080 px (a 4K screen is 2), and no panel (`web_only`)
-##   is 1. A panel of 12" or more (`PosterInches`) hangs like a poster and is
+##   is 1. An Android frame follows Android, which knows the panel and what
+##   its owner set as its display size (`displayScale`, from the app): that
+##   scale to the nearest whole number, leaving a layout 480 px. A panel of 12" or more (`PosterInches`) hangs like a poster and is
 ##   read from across a room: at least 2 where its layout keeps its 576 px
 ##   (a 13.3" 1200x1600 e-paper, 150 ppi, lays out at 600x800: at 1 the
 ##   scenes and pages made for 480 px drew small on it; the UX bench,
@@ -45,12 +47,15 @@
 ## `frontend/src/utils/renderScale.ts`; keep the two in step.
 
 import std/[json, math]
+when defined(android):
+  import std/[os, strutils]
 import frameos/types
 import frameos/refresh_interval
 
 const
   RenderScaleRole* = "renderScale"
   HdmiDevice = "framebuffer"
+  AndroidDevice = "android.frame"
   NoPanel = "web_only" ## a frame that draws for nobody: no panel to fit
   ## The density a scene's pixels are drawn at as made: the 7" to 7.5" 800x480
   ## panels most scenes are made on (124 to 133 ppi).
@@ -61,6 +66,9 @@ const
   MinLayoutEdge = 576
   ## HDMI: the layout's shorter edge the automatic scale leaves at least.
   HdmiRoom = 1080
+  ## What following the system's own scale leaves at least: the edge scenes
+  ## are made for. Its owner asked for that size.
+  MinSystemLayoutEdge = 480
   ## A panel this big or bigger (a 13.3" e-paper) hangs like a poster and is
   ## read from across a room: at least 2 where its layout keeps its 576 px.
   PosterInches = 12.0
@@ -74,6 +82,17 @@ const
     ("pimoroni.hyperpixel4sq_touch", 3.95),
   ]
   MaxRenderScale* = 4.0
+
+when not defined(frameosEmbedded):
+  var displayScale*: float
+    ## What the system around the runtime draws at, 1 being 160 dpi: Android's
+    ## display density, handed over by the app that starts it
+    ## (docs/android-frame.md "Scale"). 0 = there is none. Set once, as the
+    ## process starts.
+  when defined(android):
+    displayScale =
+      try: parseFloat(getEnv("FRAMEOS_DISPLAY_SCALE"))
+      except ValueError: 0.0
 
 proc panelInches*(device: string): float =
   ## The panel's diagonal in inches from its driver's name: the number around
@@ -114,6 +133,14 @@ proc autoRenderScale*(width, height: int, device: string, inches = 0.0): float =
     return
   if device == HdmiDevice:
     return clamp(float(edge div HdmiRoom), 1.0, MaxRenderScale)
+  when not defined(frameosEmbedded):
+    if device == AndroidDevice:
+      # Without Android's word (a plane's preview of the frame), the room alone:
+      # what Android gives a tablet of that many pixels, near enough.
+      return clamp(
+        if displayScale > 0.0: min(floor(displayScale + 0.5), float(edge div MinSystemLayoutEdge))
+        else: float(edge div MinLayoutEdge),
+        1.0, MaxRenderScale)
   let diagonal = if inches > 0.0: inches else: panelInches(device)
   if diagonal <= 0.0:
     return

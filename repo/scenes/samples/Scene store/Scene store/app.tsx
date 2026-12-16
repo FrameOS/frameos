@@ -793,10 +793,12 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
     buttons.push(<span className={`text-[${px(14)}] ${look.muted}`}>Previews and installs happen on the frame itself.</span>)
   } else if (preview && isLayout) {
     // Kept: installed and put around every scene by the plane, so the
-    // frame's own choice goes back to each scene's (now this one).
+    // frame's own choice goes back to each scene's (now this one). A frame
+    // with no plane has nobody to do that: its own choice stays on it.
+    const alone = !!(facts && facts.removeAny)
     if (!previewOnly) {
       buttons.push(
-        <Button look={look} strong disabled={busy} onClick={() => { spot.tried = null; ask('install', { show: true }); frameos.storeAction('layout', { id: '' }) }}>Keep</Button>
+        <Button look={look} strong disabled={busy} onClick={() => { spot.tried = null; ask('install', { show: !alone }); if (!alone) frameos.storeAction('layout', { id: '' }) }}>Keep</Button>
       )
     }
     buttons.push(<Button look={look} strong={previewOnly} disabled={busy} onClick={discard}>Discard</Button>)

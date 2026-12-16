@@ -23,8 +23,12 @@ import java.util.concurrent.Executors;
 
 /**
  * The scene store's scenes to tick and install, by the store's shelves, each
- * with its picture. A page over the settings (Sheet.showOver): it is made when
- * it opens and its pictures go with it.
+ * with its picture; or its layouts, to pick the one that goes around every
+ * scene. A page over the settings (Sheet.showOver): it is made when it opens
+ * and its pictures go with it.
+ *
+ * A new frame's scenes come with a layout ticked (SceneStore.defaultLayout):
+ * one tile, to leave out or keep. The rest are on the layouts' own page.
  */
 final class ScenePicker extends LinearLayout {
     private static final String TAG = "FrameOSFrame";
@@ -32,6 +36,7 @@ final class ScenePicker extends LinearLayout {
     private static final int MAX_PICTURE = 4 * 1024 * 1024;
 
     private final MainActivity host;
+    private final boolean layouts;                  // the layouts' page, where one is picked
     private final LinearLayout shelves;
     private final Button all, install;
     private final TextView status;
@@ -40,9 +45,10 @@ final class ScenePicker extends LinearLayout {
     private SceneStore.FrameState frame;
     private boolean installing, closed;
 
-    ScenePicker(MainActivity host) {
+    ScenePicker(MainActivity host, boolean layouts) {
         super(host);
         this.host = host;
+        this.layouts = layouts;
         setOrientation(VERTICAL);
         setClickable(true);   // a tap between the tiles is not the settings' below
         int side = Ui.dp(host, 24);
@@ -53,11 +59,13 @@ final class ScenePicker extends LinearLayout {
         Button back = Ui.button(host, "Back", v -> host.closeOver());
         back.setLayoutParams(wide(100));
         header.addView(back);
-        TextView title = Ui.text(host, "Choose scenes", 22, Ui.TEXT);
+        TextView title = Ui.text(host, layouts ? "Choose a layout" : "Choose scenes", 22, Ui.TEXT);
         title.setTypeface(null, Typeface.BOLD);
         title.setPadding(Ui.dp(host, 12), 0, 0, 0);
         header.addView(title, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        all = Ui.button(host, "Select all", v -> tickAll(tiles));
+        all = Ui.button(host, layouts ? "No layout" : "Select all", v -> {
+            if (layouts) wear(SceneStore.NO_LAYOUT); else tickAll(tiles);
+        });
         all.setLayoutParams(wide(140));
         all.setVisibility(GONE);
         header.addView(all);
@@ -105,7 +113,7 @@ final class ScenePicker extends LinearLayout {
         new Thread(() -> {
             try {
                 SceneStore.FrameState state = SceneStore.readFrame(host);
-                List<SceneStore.Shelf> listing = SceneStore.listing(state);
+                SceneStore.Listing listing = SceneStore.listing(state);
                 host.runOnUiThread(() -> { if (!closed) show(state, listing); });
             } catch (Exception e) {
                 Log.w(TAG, "scene store: " + e);
@@ -124,66 +132,106 @@ final class ScenePicker extends LinearLayout {
         shelves.addView(row);
     }
 
-    private void show(SceneStore.FrameState state, List<SceneStore.Shelf> listing) {
+    private void show(SceneStore.FrameState state, SceneStore.Listing listing) {
         frame = state;
-        boolean fresh = state.scenes == 0;
-        for (int i = 0; i < listing.size(); i++) {
-            SceneStore.Shelf shelf = listing.get(i);
-            List<Tile> here = new ArrayList<>();
-            Grid grid = new Grid();
-            for (SceneStore.Scene scene : shelf.scenes) {
-                Tile tile = new Tile(scene);
-                // A new frame starts with the first shelf ticked.
-                tile.tick(fresh && i == 0);
-                here.add(tile);
-                grid.addView(tile);
-            }
-            tiles.addAll(here);
-            LinearLayout heading = Ui.row(host);
-            heading.setGravity(Gravity.CENTER_VERTICAL);
-            heading.setPadding(0, Ui.dp(host, 14), 0, 0);
-            TextView title = Ui.text(host, shelf.title, 18, Ui.TEXT);
-            title.setTypeface(null, Typeface.BOLD);
-            heading.addView(title, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-            TextView toggle = Ui.text(host, "Select all", 14, Ui.MUTED);
-            toggle.setPadding(Ui.dp(host, 16), Ui.dp(host, 10), Ui.dp(host, 4), Ui.dp(host, 10));
-            toggle.setOnClickListener(v -> tickAll(here));
-            boolean any = false;
-            for (Tile tile : here) any |= !tile.scene.installed;
-            toggle.setVisibility(any ? VISIBLE : INVISIBLE);
-            heading.addView(toggle);
-            shelves.addView(heading);
-            shelves.addView(grid);
+        // A new frame starts with the first shelf ticked, and the layout after it.
+        boolean fresh = state.scenes == 0 && !layouts;
+        SceneStore.Scene start = fresh && state.wornLayout().isEmpty() ? listing.defaultLayout() : null;
+        List<SceneStore.Shelf> shown = layouts ? listing.layouts : listing.scenes;
+        for (int i = 0; i < shown.size(); i++) {
+            show(shown.get(i), layouts, fresh && i == 0);
+            if (i > 0 || start == null) continue;
+            SceneStore.Shelf around = new SceneStore.Shelf("Layout");
+            around.scenes.add(start);
+            show(around, true, true);
         }
-        all.setVisibility(VISIBLE);
+        all.setVisibility(layouts && state.wornLayout().isEmpty() ? GONE : VISIBLE);
         update();
         for (Tile tile : tiles) tile.loadPicture();
+    }
+
+    private void show(SceneStore.Shelf shelf, boolean ofLayouts, boolean ticked) {
+        List<Tile> here = new ArrayList<>();
+        Grid grid = new Grid();
+        for (SceneStore.Scene scene : shelf.scenes) {
+            Tile tile = new Tile(scene, ofLayouts);
+            tile.tick(ticked);
+            here.add(tile);
+            grid.addView(tile);
+        }
+        tiles.addAll(here);
+        LinearLayout heading = Ui.row(host);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPadding(0, Ui.dp(host, 14), 0, 0);
+        TextView title = Ui.text(host, shelf.title, 18, Ui.TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        heading.addView(title, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+        TextView toggle = Ui.text(host, "Select all", 14, Ui.MUTED);
+        toggle.setPadding(Ui.dp(host, 16), Ui.dp(host, 10), Ui.dp(host, 4), Ui.dp(host, 10));
+        toggle.setOnClickListener(v -> tickAll(here));
+        boolean any = false;
+        for (Tile tile : here) any |= !tile.scene.installed;
+        toggle.setVisibility(any && !ofLayouts ? VISIBLE : INVISIBLE);
+        heading.addView(toggle);
+        shelves.addView(heading);
+        shelves.addView(grid);
     }
 
     /** Every one of them, or none when they all are already. */
     private void tickAll(List<Tile> which) {
         if (installing) return;
         boolean on = false;
-        for (Tile tile : which) if (!tile.scene.installed && !tile.ticked) on = true;
-        for (Tile tile : which) tile.tick(on);
+        for (Tile tile : which) if (!tile.layout && !tile.scene.installed && !tile.ticked) on = true;
+        for (Tile tile : which) if (!tile.layout) tile.tick(on);
         update();
+    }
+
+    /** The one layout ticked, on either page; null for none. */
+    private Tile layout() {
+        for (Tile tile : tiles) if (tile.layout && tile.ticked) return tile;
+        return null;
+    }
+
+    private void pickLayout(Tile picked) {
+        boolean on = !picked.ticked;
+        for (Tile tile : tiles) if (tile.layout) tile.tick(on && tile == picked);
     }
 
     private List<SceneStore.Scene> ticked() {
         List<SceneStore.Scene> scenes = new ArrayList<>();
-        for (Tile tile : tiles) if (tile.ticked) scenes.add(tile.scene);
+        for (Tile tile : tiles) if (tile.ticked && !tile.layout) scenes.add(tile.scene);
         return scenes;
     }
 
     private void update() {
+        if (layouts) {
+            updateLayouts();
+            return;
+        }
         int count = ticked().size(), open = 0;
-        for (Tile tile : tiles) if (!tile.scene.installed) open++;
+        for (Tile tile : tiles) if (!tile.scene.installed && !tile.layout) open++;
         all.setText(count > 0 && count == open ? "Select none" : "Select all");
         if (!installing) {
             install.setText(count == 0 ? "Install" : count == 1 ? "Install 1 scene" : "Install " + count + " scenes");
             if (!tiles.isEmpty()) status.setText(count == 0 ? "Tick the scenes to put on this frame." : count + " of " + open + " selected");
         }
-        boolean ready = count > 0 && !installing;
+        ready(count > 0);
+    }
+
+    private void updateLayouts() {
+        Tile picked = layout();
+        if (!installing) {
+            install.setText(picked == null ? "Use this layout" : "Use " + picked.scene.name);
+            if (!tiles.isEmpty()) status.setText(picked != null ? picked.scene.about
+                    : frame.layoutName().isEmpty() ? "Pick one to go around every scene on this frame."
+                    : "Scenes are shown in " + frame.layoutName() + ".");
+        }
+        ready(picked != null);
+        all.setEnabled(!installing);
+    }
+
+    private void ready(boolean picked) {
+        boolean ready = picked && !installing;
         install.setEnabled(ready);
         install.setAlpha(ready ? 1f : 0.5f);
         install.setBackground(Ui.background(host, ready ? Ui.ACCENT : Ui.BUTTON));
@@ -191,15 +239,31 @@ final class ScenePicker extends LinearLayout {
 
     private void installTicked() {
         List<SceneStore.Scene> picks = ticked();
-        if (installing || picks.isEmpty()) return;
+        Tile around = layout();
+        SceneStore.Scene wear = around == null ? null : around.scene;
+        if (installing || picks.isEmpty() && wear == null) return;
+        if (layouts && frame.idOf(wear) != null) {
+            wear(frame.idOf(wear));
+            return;
+        }
+        if (wear != null) picks.add(wear);
         installing = true;
         install.setText("Installing...");
         update();
-        host.installScenes(frame, picks, message -> status.setText(message), failure -> {
-            installing = false;
-            update();
-            status.setText(failure);
-        });
+        host.installScenes(frame, picks, wear, message -> status.setText(message), this::failed);
+    }
+
+    private void wear(String layoutId) {
+        if (installing) return;
+        installing = true;
+        update();
+        host.wearLayout(layoutId, this::failed);
+    }
+
+    private void failed(String why) {
+        installing = false;
+        update();
+        status.setText(why);
     }
 
     // ------------------------------------------------------------- the tiles
@@ -242,16 +306,18 @@ final class ScenePicker extends LinearLayout {
         }
     }
 
-    /** One scene: its picture with the tick on it, its name and a line about it. */
+    /** One scene or layout: its picture with the tick on it, its name and a line about it. */
     private final class Tile extends LinearLayout {
         final SceneStore.Scene scene;
+        final boolean layout;
         boolean ticked;
         private final ImageView picture;
         private final TextView tick;
 
-        Tile(SceneStore.Scene scene) {
+        Tile(SceneStore.Scene scene, boolean layout) {
             super(host);
             this.scene = scene;
+            this.layout = layout;
             setOrientation(VERTICAL);
             int pad = Ui.dp(host, 6);
             setPadding(pad, pad, pad, pad);
@@ -290,26 +356,35 @@ final class ScenePicker extends LinearLayout {
             addView(about);
 
             setOnClickListener(v -> {
-                if (installing || scene.installed) return;
-                tick(!ticked);
+                if (installing || fixed()) return;
+                if (layout) pickLayout(this); else tick(!ticked);
                 update();
             });
             tick(false);
         }
 
+        /** Nothing left to do for it: a scene that is installed, the layout in use. */
+        private boolean fixed() { return layout ? inUse() : scene.installed; }
+
+        private boolean inUse() {
+            return frame != null && scene.installed && frame.wornLayout().equals(frame.idOf(scene));
+        }
+
         void tick(boolean on) {
-            ticked = on && !scene.installed;
+            ticked = on && !fixed();
+            String standing = layout && inUse() ? "In use" : scene.installed ? "Installed" : "";
             GradientDrawable card = Ui.background(host, Ui.CARD);
             card.setStroke(Ui.dp(host, 2), ticked ? Ui.ACCENT : Ui.CARD);
             setBackground(card);
             GradientDrawable badge = Ui.background(host,
-                    ticked ? Ui.ACCENT : scene.installed ? Ui.BUTTON : 0x99000000);
+                    ticked ? Ui.ACCENT : !standing.isEmpty() ? Ui.BUTTON : 0x99000000);
             badge.setCornerRadius(Ui.dp(host, 13));
-            if (!ticked && !scene.installed) badge.setStroke(Ui.dp(host, 2), 0xCCFFFFFF);
+            if (!ticked && standing.isEmpty()) badge.setStroke(Ui.dp(host, 2), 0xCCFFFFFF);
             tick.setBackground(badge);
-            tick.setText(scene.installed ? "Installed" : ticked ? "✓" : "");
-            setAlpha(scene.installed ? 0.6f : 1f);
-            setContentDescription(scene.name + (scene.installed ? ", installed" : ticked ? ", selected" : ", not selected"));
+            tick.setText(ticked ? "✓" : standing);
+            setAlpha(fixed() ? 0.6f : 1f);
+            setContentDescription(scene.name + (ticked ? ", selected"
+                    : standing.isEmpty() ? ", not selected" : ", " + standing.toLowerCase()));
         }
 
         void loadPicture() {

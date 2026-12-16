@@ -155,7 +155,11 @@ the layout around the scene in front (`types.frameLayoutShown`). The choice cove
 until "As each scene says" is picked, and what is set there overlays the install's `layout.state`: only
 the fields changed on the frame, the rest stay the install's to say. Both are
 the frame's to keep (`layout_choice.nim`, in the hosts' per-scene state files under
-`frame-layout` and the layout's id). No plane is told: the selects in the
+`frame-layout` and the layout's id; until 2026.12.5 a Pi wrote the files and did not
+read them back, so a restart forgot both). The frame's own API takes the choice
+too: `layout_choice` in `POST /api/frames/<id>` (an id, `none`, or empty for each
+scene's own), taken by the runner at the reload the save ends in, which is how the
+Android app sets it; `GET` answers it. No plane is told: the selects in the
 workspace keep showing what each scene was given. An ESP32's console sets the
 choice too (`set layout <id>`, `none`, or `-` for each scene's own; read at
 the next start), and the browser flasher sends the layout it picked for a
@@ -521,7 +525,8 @@ The runtime gives a layout three things and keeps no windows of its own:
   another), the runtime hands that list to the new layout's fresh instance
   (`carriedOpen` in `interpreter.nim`), and a desktop that starts
   with no windows of its own opens those, the frame's own scenes named by what
-  they are. The scenes are the host's, so they run on as they were. Where each
+  they are. At a reload a Pi lets its built-in scenes go with the others and
+  none starts by itself, so those are left out there (`builtInsGo`). The scenes are the host's, so they run on as they were. Where each
   one was goes along too, by a convention of the layouts the runtime only
   carries: **`openPlaces`**, beside `openScenes`, by scene id, `{x, y, w, h}` as
   shares (0 to 1) of the whole picture (so a desktop whose bars are elsewhere

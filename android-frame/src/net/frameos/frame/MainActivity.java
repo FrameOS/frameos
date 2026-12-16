@@ -102,6 +102,7 @@ public class MainActivity extends Activity {
 
     /** The region, mapped read-only here: `jni/frameosshm.c`. */
     private static native ByteBuffer mapFrameRegion(int fd, int length);
+    private static native void unmapFrameRegion(ByteBuffer region);
 
     private final Object lock = new Object();
     private final Bitmap[] slots = new Bitmap[SLOTS];
@@ -111,12 +112,12 @@ public class MainActivity extends Activity {
     // by the inherited fd: RAM only, no file on the frame's flash, and no root
     // for either side. `frameFd` is a dup so nothing closes it behind the map.
     private MemoryFile frameMemory;
-    private int frameFd = -1;
+    private volatile int frameFd = -1;
     private int frameBytes;
     private ByteBuffer frameMap;
     private int newest = -1;           // a published frame the view has not drawn
     private volatile int lastSlot = -1; // the last frame that reached the screen
-    private boolean running = true;
+    private volatile boolean running = true;   // until this screen is destroyed
     private volatile int width = 1280, height = 800;      // the picture (scene canvas)
     private volatile int rotate = 0;                      // the picture's turn
     private volatile int requestedRotate = -1;            // the last rotate asked for
@@ -129,12 +130,9 @@ public class MainActivity extends Activity {
 
     private Frame view;
     private volatile OutputStream out;
-    // The bound socket behind `server`: LocalServerSocket borrows its fd and
-    // LocalSocket closes it when collected, which killed this app's input
-    // socket with EBADF once the local went out of scope.
-    private LocalSocket inputSocket;
-    private LocalServerSocket server;
-    private volatile LocalSocket driver;   // the runtime's end of it, while there is one
+    private final Door inputDoor = new Door(SOCKET_NAME);
+    private final Door shmDoor = new Door(SHM_SOCKET);
+    private volatile LocalSocket driver;   // the runtime's end of the first, while there is one
     private boolean served;
     private boolean drawnOnce;
     private volatile long reloadStartedMs;
@@ -208,6 +206,7 @@ public class MainActivity extends Activity {
     // nothing else may start.
     private volatile boolean startPending;
     private volatile Process runtime;
+    private int densityDpi;                // the display's, as the runtime was told it
     // What the frame is doing before its runtime exists: "" when there is one.
     private volatile boolean provisioning;
     private volatile String provisionStatus = "";
@@ -261,6 +260,7 @@ public class MainActivity extends Activity {
         ensureInput();
         openFrameMemory();
         if (frameFd >= 0) new Thread(this::serveShm, "frame-shm").start();
+        densityDpi = getResources().getConfiguration().densityDpi;
         startRuntime();
         new Thread(this::watchRuntime, "frame-watchdog").start();
         new Thread(this::readLoop, "frame-read").start();
@@ -336,6 +336,8 @@ public class MainActivity extends Activity {
                 }
                 Process started = runtimeProcess().start();
                 runtime = started;
+                // Closed while it started: nobody is left to stop it.
+                if (!running) started.destroy();
                 new Thread(() -> pumpRuntime(started), "frame-log").start();
                 Log.i(TAG, "runtime pid " + runtimePid() + ", fd " + frameFd);
             } catch (Exception e) {
@@ -363,6 +365,9 @@ public class MainActivity extends Activity {
         // /tmp does not exist on Android, and the runtime's temp files
         // (spools, image decodes) live on the app's own storage.
         pb.environment().put("TMPDIR", new File(files, "tmp").getPath());
+        // What Android draws at, its owner's display size included: the
+        // runtime's automatic scale follows it (frameos/render_scale.nim).
+        pb.environment().put("FRAMEOS_DISPLAY_SCALE", String.valueOf(getResources().getDisplayMetrics().density));
         // OpenSSL is loaded at run time by soname, and the cloud key's
         // Ed25519 dlopens libcrypto by path: both travel in the APK's
         // lib/<abi>/ and are unpacked by the installer.
@@ -670,6 +675,14 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Android's display size was changed: the runtime reads it as it starts. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration next) {
+        super.onConfigurationChanged(next);
+        if (next.densityDpi == densityDpi) return;
+        densityDpi = next.densityDpi;
+        startRuntime();
+    }
+
     /** Android's bars come back with a dialog, another app or a key: away again with the focus. */
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
@@ -805,23 +818,82 @@ public class MainActivity extends Activity {
      * of lines.
      */
     private void serveShm() {
-        LocalServerSocket server;
-        try {
-            server = new LocalServerSocket(SHM_SOCKET);
-        } catch (Exception e) {
-            Log.w(TAG, "no shm socket: " + e);
-            return;
-        }
-        while (running) {
-            try (LocalSocket peer = server.accept()) {
-                if (frameFd < 0) continue;
+        LocalSocket asking;
+        while ((asking = shmDoor.accept()) != null) {
+            try (LocalSocket peer = asking) {
+                int region = frameFd;
+                if (region < 0) continue;
                 FileDescriptor fd = (FileDescriptor) LocalSocket.class
                         .getMethod("getFileDescriptor").invoke(peer);
-                int sent = sendFd(fd, frameFd, String.valueOf(frameBytes));
-                Log.i(TAG, "frame fd " + frameFd + " -> runtime (" + sent + " bytes)");
+                int sent = sendFd(fd, region, String.valueOf(frameBytes));
+                Log.i(TAG, "frame fd " + region + " -> runtime (" + sent + " bytes)");
             } catch (Throwable e) {
                 Log.w(TAG, "shm peer: " + e);
             }
+        }
+    }
+
+    /**
+     * Where the runtime finds this screen: a listening socket on a name there
+     * is one of. The name has to go with the screen. Left open by one that was
+     * closed (Back twice), it answered the runtime of the next: that drew into
+     * the memory of the screen before, and FrameOS opened again was black until
+     * Android ended the app.
+     */
+    private final class Door {
+        private final String name;
+        private LocalSocket bound;            // owns the socket; `server` borrows it
+        private LocalServerSocket server;
+
+        Door(String name) { this.name = name; }
+
+        /** Whoever comes next, waited for; null once this screen is gone. */
+        LocalSocket accept() {
+            long backoff = 100;
+            while (running) {
+                LocalServerSocket listening = null;
+                try {
+                    listening = listen();
+                    return listening.accept();
+                } catch (Exception e) {
+                    if (!running) break;
+                    // The name is taken: the screen before this one is on its
+                    // way out. Or the socket died, and never comes back on its
+                    // own: a new one, instead of spinning on a dead fd.
+                    Log.w(TAG, "@" + name + ": " + e + ", again in " + backoff + " ms");
+                    if (listening != null) close();
+                    sleep(backoff);
+                    backoff = Math.min(backoff * 2, 10000);
+                }
+            }
+            close();
+            return null;
+        }
+
+        /** Not LocalServerSocket's own constructor for a name: it leaks its socket when the name is taken. */
+        private synchronized LocalServerSocket listen() throws Exception {
+            if (server != null) return server;
+            LocalSocket socket = new LocalSocket();
+            try {
+                socket.bind(new LocalSocketAddress(name, LocalSocketAddress.Namespace.ABSTRACT));
+                server = new LocalServerSocket(socket.getFileDescriptor());
+            } catch (Exception e) {
+                try { socket.close(); } catch (Exception ignored) { }
+                throw e;
+            }
+            bound = socket;
+            Log.i(TAG, "listening on @" + name);
+            return server;
+        }
+
+        /** Shut down first: closed alone, the socket and its name stay with the thread that waits in accept. */
+        synchronized void close() {
+            if (bound == null) return;
+            try { Os.shutdown(bound.getFileDescriptor(), android.system.OsConstants.SHUT_RDWR); } catch (Exception ignored) { }
+            try { server.close(); } catch (Exception ignored) { }
+            try { bound.close(); } catch (Exception ignored) { }
+            server = null;
+            bound = null;
         }
     }
 
@@ -913,6 +985,23 @@ public class MainActivity extends Activity {
                 lastFps = frames;
                 frames = 0;
                 lastReport = now;
+            }
+        }
+        closeFrameMemory();
+    }
+
+    /** With this screen gone, by the one thread that reads it: 16 MB of a 2560x1600 tablet's each time it is opened. */
+    private void closeFrameMemory() {
+        int fd = frameFd;
+        frameFd = -1;
+        if (frameMap != null) unmapFrameRegion(frameMap);
+        frameMap = null;
+        if (frameMemory != null) frameMemory.close();
+        if (fd >= 0) {
+            try (android.os.ParcelFileDescriptor closing = android.os.ParcelFileDescriptor.adoptFd(fd)) {
+                Log.i(TAG, "frame fd " + fd + " closed");
+            } catch (Exception e) {
+                Log.w(TAG, "frame fd: " + e);
             }
         }
     }
@@ -1124,50 +1213,20 @@ public class MainActivity extends Activity {
      */
     private void serveInput() {
         // An abstract socket: no filesystem path, and so no SELinux file label
-        // the runtime would have to be allowed to connect to. A quick restart
-        // can find the name still taken by the previous instance, so binding is
-        // retried rather than given up on.
-        // LocalServerSocket leaks its socket when the bind fails (a restart can
-        // find the abstract name still taken), and this loop retried every
-        // 500 ms until the app hit EMFILE and stopped drawing. Bind a
-        // LocalSocket we own, close it on failure, and back off.
-        long backoff = 500;
-        while (running && server == null) {
-            LocalSocket bound = new LocalSocket();
+        // the runtime would have to be allowed to connect to.
+        LocalSocket client;
+        while ((client = inputDoor.accept()) != null) {
             try {
-                bound.bind(new LocalSocketAddress(SOCKET_NAME,
-                        LocalSocketAddress.Namespace.ABSTRACT));
-                inputSocket = bound;   // keeps the fd open for `server`
-                server = new LocalServerSocket(bound.getFileDescriptor());
-                Log.i(TAG, "input listening on @" + SOCKET_NAME);
-            } catch (Exception e) {
-                try { bound.close(); } catch (Exception ignored) { }
-                Log.w(TAG, "input listen failed: " + e + ", retrying in " + backoff + " ms");
-                sleep(backoff);
-                backoff = Math.min(backoff * 2, 10000);
-            }
-        }
-        if (server == null) return;
-        while (running) {
-            try {
-                LocalSocket client = server.accept();
                 driver = client;
                 out = client.getOutputStream();
                 Log.i(TAG, "driver connected");
                 hearDriver(client);
-                out = null;
-                driver = null;
-                try { client.close(); } catch (Exception ignored) { }
             } catch (Exception e) {
-                Log.w(TAG, "accept failed: " + e);
-                sleep(500);
-                // A listening socket that died never comes back on its own:
-                // rebuild it instead of spinning on a dead fd.
-                try { server.close(); } catch (Exception ignored) { }
-                server = null;
-                serveInput();
-                return;
+                Log.w(TAG, "driver: " + e);
             }
+            out = null;
+            driver = null;
+            try { client.close(); } catch (Exception ignored) { }
         }
     }
 
@@ -1193,6 +1252,11 @@ public class MainActivity extends Activity {
      * never resized, so the finger is already a panel pixel. The runtime turns
      * it into a scene point with the frame's `rotate`. The finger keeps the id
      * Android gave it, so two fingers are two pointers in the scene.
+     *
+     * Written and not flushed, here and below: the socket has it at once, and
+     * Android's flush of a local socket sleeps until the other end has read it,
+     * on the thread that draws. Fifty accelerometer readings a second of that
+     * were "FrameOS Frame isn't responding" on a slow device.
      */
     void sendTouch(char kind, int index, MotionEvent event) {
         OutputStream stream = out;
@@ -1214,7 +1278,6 @@ public class MainActivity extends Activity {
         int by = Math.min(ch - 1, (int) (y * ch / h));
         try {
             stream.write((kind + " " + event.getPointerId(index) + " " + bx + " " + by + "\n").getBytes());
-            stream.flush();
         } catch (Exception e) {
             Log.w(TAG, "touch failed: " + e);
             out = null;
@@ -1227,7 +1290,6 @@ public class MainActivity extends Activity {
         if (stream == null) return;
         try {
             stream.write("c\n".getBytes());
-            stream.flush();
         } catch (Exception e) {
             Log.w(TAG, "cancel failed: " + e);
             out = null;
@@ -1258,7 +1320,6 @@ public class MainActivity extends Activity {
         try {
             stream.write(("a " + Math.round(x * scale) + " " + Math.round(-y * scale)
                     + " " + Math.round(z * scale) + "\n").getBytes());
-            stream.flush();
         } catch (Exception e) {
             Log.w(TAG, "accelerometer failed: " + e);
             out = null;
@@ -1366,7 +1427,9 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ the scenes
 
-    void openScenePicker() { sheet.showOver(new ScenePicker(this)); }
+    void openScenePicker() { sheet.showOver(new ScenePicker(this, false)); }
+
+    void openLayoutPicker() { sheet.showOver(new ScenePicker(this, true)); }
 
     /** The page over the settings goes, and the settings are read again. */
     void closeOver() {
@@ -1418,10 +1481,12 @@ public class MainActivity extends Activity {
 
     /**
      * Installs the scenes off the UI thread and then shows them: one by
-     * itself, several as the runtime's own list of every scene. `progress` and
-     * `failed` are called on the UI thread.
+     * itself, several as the runtime's own list of every scene. `wear`, one
+     * of them or null, is the layout they are shown in. `progress` and `failed`
+     * are called on the UI thread.
      */
-    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, Say progress, Say failed) {
+    void installScenes(SceneStore.FrameState frame, List<SceneStore.Scene> picks, SceneStore.Scene wear,
+                       Say progress, Say failed) {
         // Two at once would each save the frame's scenes without the other's.
         if (installing) {
             failed.say("The scenes picked before are still being installed.");
@@ -1430,15 +1495,17 @@ public class MainActivity extends Activity {
         installing = true;
         new Thread(() -> {
             try {
-                SceneStore.Installed installed = SceneStore.install(this, frame, picks,
+                SceneStore.Installed installed = SceneStore.install(this, frame, picks, wear,
                         (done, total) -> runOnUiThread(() -> progress.say(done < total
                                 ? "Downloading " + (done + 1) + " of " + total + "..."
                                 : "Installing...")));
                 Log.i(TAG, "installed " + installed.sceneIds.size() + " scenes, " + installed.failed + " failed");
                 // The first one picked, and for several the list over it: what
                 // the runtime would start with by itself is any of them.
-                postFrame("/event/setCurrentScene",
-                        new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                if (!installed.sceneIds.isEmpty()) {
+                    postFrame("/event/setCurrentScene",
+                            new JSONObject().put("sceneId", installed.sceneIds.get(0)).toString());
+                }
                 if (installed.sceneIds.size() > 1) postFrame("/event/sceneSwitcher", "{}");
                 runOnUiThread(() -> {
                     installing = false;
@@ -1460,6 +1527,21 @@ public class MainActivity extends Activity {
                 });
             }
         }, "frame-install").start();
+    }
+
+    /** A layout the frame has, or none, around every scene; then the picture, to see it. */
+    void wearLayout(String layoutId, Say failed) {
+        new Thread(() -> {
+            String problem = null;
+            try {
+                SceneStore.wear(this, layoutId);
+            } catch (Exception e) {
+                Log.w(TAG, "layout: " + e);
+                problem = "The layout could not be changed. Try again.";
+            }
+            final String why = problem;
+            runOnUiThread(() -> { if (why == null) hidePanel(); else failed.say(why); });
+        }, "frame-action").start();
     }
 
     /** Closes the sheet on the runtime's list of every scene (docs/scene-switcher.md). */
@@ -1897,7 +1979,7 @@ public class MainActivity extends Activity {
      * admin login itself failed, which is what a runtime still starting looks
      * like: the caller has its own retry.
      */
-    private int postFrame(String suffix, String body) throws Exception {
+    int postFrame(String suffix, String body) throws Exception {
         String cookie = session();
         if (cookie == null) return 0;
         String id = frameId();
@@ -2053,7 +2135,10 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         running = false;
         if (nightHandler != null) nightHandler.removeCallbacks(nightTask);
-        if (isFinishing()) stopRuntime();
+        // This screen's own runtime, finishing or not: the next screen starts
+        // one for itself, and may have by now.
+        Process own = runtime;
+        if (own != null) own.destroy();
         if (orientation != null) orientation.disable();
         // Shut down, not closed: a close leaves hearDriver waiting on it, and
         // the runtime talking to an activity that is gone.
@@ -2062,7 +2147,8 @@ public class MainActivity extends Activity {
             try { client.shutdownInput(); } catch (Exception ignored) { }
             try { client.shutdownOutput(); } catch (Exception ignored) { }
         }
-        try { if (server != null) server.close(); } catch (Exception ignored) { }
+        inputDoor.close();
+        shmDoor.close();
         super.onDestroy();
     }
 }

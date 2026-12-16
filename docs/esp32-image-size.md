@@ -144,6 +144,8 @@ runtime.
 2. ~~**CA bundle → common roots** (−51 KB)~~ — **done**, common bundle covers
    ISRG/Let's Encrypt, DigiCert, Amazon, Google, GlobalSign, Sectigo, GoDaddy,
    IdenTrust etc.; private CAs were never in the full bundle either.
+   Not SSL.com, which `www.gutenberg.org` moved to in October 2026: its two
+   RSA roots are in `embedded/esp32/extra_ca_roots.pem` since (+1.3 KB).
 3. ~~**Silent assertions + checks + no esp_err name table**~~ — **done**
    (`CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT`,
    `CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT`, `ESP_ERR_TO_NAME_LOOKUP=n`).

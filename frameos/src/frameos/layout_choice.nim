@@ -7,6 +7,8 @@
 ## its Wi-Fi network. Hosts keep it where they keep scene state.
 
 import std/[algorithm, json, strutils]
+when not defined(frameosEmbedded):
+  import std/locks
 
 type LayoutEntry* = object
   id*, name*: string
@@ -74,19 +76,60 @@ proc saveLayoutState*(id: string, state: JsonNode) =
   if not layoutStateWrite.isNil:
     layoutStateWrite(id, state)
 
+when not defined(frameosEmbedded):
+  # The choice is the render thread's. A save on the frame's own API (the
+  # Android app's settings) comes in on a web server's: what it asks for waits
+  # here until the reload that save ends in, and what was chosen is told here.
+  var
+    askLock: Lock
+    asked: string
+    isAsked: bool
+    told: string
+  initLock(askLock)
+
+  proc askForLayout*(layoutId: string) =
+    ## Any thread: chosen at the next reload (`takeAskedLayout`).
+    {.cast(gcsafe).}:
+      withLock askLock:
+        asked = layoutId
+        isAsked = true
+
+  proc layoutChoiceTold*(): string =
+    ## Any thread: the choice as the render thread last read or made it.
+    {.cast(gcsafe).}:
+      withLock askLock:
+        result = if isAsked: asked else: told
+
+  proc tellLayoutChoice(layoutId: string) =
+    withLock askLock:
+      told = layoutId
+
 proc chosenLayout*(): string =
   ## "" for each scene's own, `NoLayout`, or a layout's id.
   if not chosenRead:
     chosenRead = true
     chosen = savedLayoutState(ChoiceStateId){"active"}.getStr()
+    when not defined(frameosEmbedded): tellLayoutChoice(chosen)
   chosen
 
 proc chooseLayout*(layoutId: string) =
   chosenRead = true
   chosen = layoutId
+  when not defined(frameosEmbedded): tellLayoutChoice(layoutId)
   let state = newJObject()
   state["active"] = newJString(layoutId)
   saveLayoutState(ChoiceStateId, state)
+
+when not defined(frameosEmbedded):
+  proc takeAskedLayout*() =
+    ## The render thread's, as it reloads.
+    var layoutId = ""
+    withLock askLock:
+      if not isAsked:
+        return
+      layoutId = asked
+      isAsked = false
+    chooseLayout(layoutId)
 
 proc layoutOnFrame(id: string): bool =
   ## Whether the frame holds this layout: a choice outlives the scenes it was

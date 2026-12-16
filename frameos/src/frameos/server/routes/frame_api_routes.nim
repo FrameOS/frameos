@@ -9,6 +9,7 @@ import pixie
 import frameos/config
 import frameos/types
 import frameos/channels
+import frameos/layout_choice
 import frameos/utils/font
 import frameos/utils/image
 import frameos/utils/http_client
@@ -515,10 +516,17 @@ proc addFrameApiRoutes*(router: var Router, connectionsState: ConnectionsState) 
           log(serverNotice)
           discard notifyPreviousBackend(preview.existing, serverNotice)
         persistFrameApiUpdate(payload)
+        # The layout every scene wears, chosen on the frame
+        # (docs/scene-layouts.md "On the frame"): the runner's to take, as it
+        # reloads, beside the scenes it may have come with.
+        let layoutChoice = payload{layoutChoiceKey}
+        let choosesLayout = not layoutChoice.isNil and layoutChoice.kind == JString
+        if choosesLayout:
+          askForLayout(layoutChoice.getStr())
         let skipRuntimeReload = payload{"skip_runtime_reload"}.getBool(false)
         let jobs = settingsJobsFor(preview.change, preview.next{"mode"}.getStr(""))
         var runtimeAction = "none"
-        if payload.hasKey("scenes") or preview.change.any:
+        if payload.hasKey("scenes") or choosesLayout or preview.change.any:
           if preview.change.restart:
             runtimeAction = "restart"
           elif not skipRuntimeReload:

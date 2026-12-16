@@ -386,7 +386,9 @@ function draw(app, context) {
         if (size !== dl.offset) dl = { ...dl, offset: size > 0 ? size : 0 }
       }
       const limits = { chunk: ui.embedded ? 64 * 1024 : 1024 * 1024, maxBytes: 200 * 1048576, lightAbove: ui.embedded ? 12 * 1048576 : 0 }
-      const budget = ui.fast ? 400 : 25000
+      // A press waits for the render it comes in: short ones, so Stop and Back
+      // answer. Not on color e-paper, which takes twenty seconds to refresh.
+      const budget = ui.fast ? 400 : app.frame.color === false ? 1500 : 25000
       const began = Date.now()
       while (dl.state === 'busy' && Date.now() - began < budget) {
         dl = stepDownload(dl, limits)

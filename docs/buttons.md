@@ -119,7 +119,7 @@ configured with: they are read as `primary`.
 | ESP-Mosaico | AI (Home; the microphone is not used yet) | — | swipe | swipe; BOOT held | BOOT (POWER is the power chip's) |
 | CrowPanel 2.01" watch | the crown pushed (voice) | the crown turned | swipe | the power key; BOOT held; swipe | BOOT |
 | CrowPanel 1.46" rotary | the knob pushed (Home) | the knob turned | swipe | BOOT held, the knob held; swipe | BOOT |
-| Guition 4848S040, every HyperPixel | — | — | swipe | swipe | — |
+| Guition 4848S040, every HyperPixel, an Android frame | — | — | swipe | swipe | — |
 | Inky Frame (Pico) | A (the scene's) | B / C | D | E; D held | — |
 | Inky Impression (Pi) | A (Home) | B / C (they point up and down) | D | D held | — |
 

@@ -15,6 +15,7 @@ import frameos/event_log
 import frameos/event_loop
 from frameos/input_state import initInputState
 import frameos/interpreter
+from frameos/layout_choice import takeAskedLayout
 from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane
 import frameos/display_detect
 import frameos/panel_canvas
@@ -1079,7 +1080,7 @@ proc carryLayout(self: RunnerThread, fromId, toId: SceneId) =
 proc carryDesktop(self: RunnerThread) =
   ## What the layout worn or parked keeps, for its next instance.
   let shown = self.scenes.getOrDefault(self.currentSceneId, nil)
-  carryLayoutState(if not shown.isNil and not shown.wornLayout.isNil: shown else: parkedLayout)
+  carryLayoutState(if not shown.isNil and not shown.wornLayout.isNil: shown else: parkedLayout, builtInsGo = true)
 
 proc windowScene(self: RunnerThread, sceneId: SceneId): FrameScene =
   ## `hostSceneFor`: the scene this runner holds, started if it has not run.
@@ -1198,6 +1199,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       self.logger.log(%*{"event": "reload:config:error", "error": e.msg, "stacktrace": e.getStackTrace()})
     reloadInterpretedScenes(self.logger)
     applyDeployToUploads()
+    # The layout a save named with them (`layout_choice`).
+    takeAskedLayout()
     # Every scene is read again, the layouts too: what a desktop kept (its
     # windows) goes to the next one (interpreter.carryLayoutState).
     self.carryDesktop()
