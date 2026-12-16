@@ -160,6 +160,15 @@
   function of `graph/`, and a new node type or edge kind is a case in
   `core.js` (`valueOf`, `flowOf`, `drawOf`) on calls every app has.
   `frameos/src/apps/<category>/<app>/config.json` is the editor's catalog.
+- **The scene host models no node.** A scene has one app
+  (`InterpretedFrameScene.app`: its own, or the interpreter) and the host
+  asks it for one thing, a picture (`app_runtime.picture`). It keeps no
+  table of nodes or of apps by node, only the ids its log lines carry
+  (`appNode`, `imageNode`). A node's value and its kinds (`Value`,
+  `values.nim`) are the interpreter's, in JavaScript: in Nim they are what a
+  test asks of an app by itself (`get`, `getDataNode`, under `-d:testing`)
+  and a Pi's built-in scenes, and no ESP32 build converts through one. What
+  a field of a type holds of a JSON value is `typedJson`, JSON to JSON.
 - **A picture the size of the canvas is never made beside the canvas.** A
   photo is decoded where it is shown, words and colors are painted there, a
   picture one node wanted is changed in place and let go once drawn from (the
@@ -331,7 +340,7 @@
   feature (`embedded/esp32/README.md` "Qualification and licences"). `docs/events.md` "Input" is the spec; `test_input_state.nim` and the
   evdev translator's `test_translate.nim` are where a rule gets its test.
   A JS app subscribes in its `config.json` (`events`, `"*"` per the contract's
-  `heardByAll`) and hears through `onEvent`: `eventApps` beside `eventListeners`,
+  `heardByAll`) and hears through `onEvent`: `appsHear` beside `eventListeners`,
   so `sceneListensTo` stays a question no JavaScript answers.
 
 - **Two event maps, one rule shape** (`docs/events.md` "Event map";

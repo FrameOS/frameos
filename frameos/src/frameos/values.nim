@@ -145,77 +145,82 @@ proc parseBoolish*(s: string): bool =
   let t = s.toLowerAscii()
   result = (t in ["true", "1", "yes", "y"])
 
+# What a field of a type holds of a JSON value: one rule each, for the JSON
+# a scene's state and an app's config are kept as (`typedJson`) and for a
+# `Value` (`valueFromJsonByType`).
+
+proc fieldInt*(j: JsonNode): int64 =
+  ## 64 bits on every host: an ESP32's int is 32 (a timestamp overflowed it).
+  if j.kind == JInt:
+    result = j.getBiggestInt().int64
+  elif j.kind == JFloat:
+    result = int64(j.getFloat())
+  elif j.kind == JString:
+    try: result = parseBiggestInt(j.getStr()).int64
+    except CatchableError: discard
+
+proc fieldFloat*(j: JsonNode): float =
+  if j.kind == JFloat:
+    result = j.getFloat()
+  elif j.kind == JInt:
+    result = j.getBiggestInt().float
+  elif j.kind == JString:
+    try: result = parseFloat(j.getStr())
+    except CatchableError: discard
+
+proc fieldBool(j: JsonNode): bool =
+  if j.kind == JBool:
+    result = j.getBool()
+  elif j.kind == JString:
+    result = parseBoolish(j.getStr())
+
+proc fieldColor(j: JsonNode): Color =
+  if j.kind == JString:
+    try: return parseHtmlColor(j.getStr())
+    except CatchableError: discard
+  parseHtmlColor("#000000")
+
+proc fieldNode(j: JsonNode): int =
+  if j.kind == JInt:
+    result = j.getInt()
+  elif j.kind == JFloat:
+    result = int(j.getFloat())
+  elif j.kind == JString:
+    try: result = parseInt(j.getStr())
+    except CatchableError: discard
+
+proc fieldText(j: JsonNode): string =
+  ## A string, a text, a select, anything unknown.
+  if j.kind == JString: j.getStr() else: $j
+
+proc typedJson*(value: JsonNode; fieldType: string): JsonNode =
+  ## `value` as a field of this type holds it, as JSON: what a scene's state
+  ## is seeded with and an app's config is given. The same value
+  ## `valueToJson(valueFromJsonByType(value, fieldType))` is
+  ## (tests/test_values.nim holds the two together), with no `Value` made.
+  let j = if value.isNil: newJNull() else: value
+  case fieldType
+  of "integer": newJInt(fieldInt(j))
+  of "float": newJFloat(fieldFloat(j))
+  of "boolean": newJBool(fieldBool(j))
+  of "color": newJString(fieldColor(j).toHtmlHex) # "#RRGGBB"
+  of "json": j
+  of "node": newJInt(fieldNode(j))
+  of "scene": newJString(if j.kind == JString: j.getStr() else: "")
+  else: newJString(fieldText(j))
+
 proc valueFromJsonByType*(j: JsonNode; fieldType: string): Value =
   if j.isNil:
     return valueFromJsonByType(newJNull(), fieldType)
-
   case fieldType
-  of "integer":
-    # 64 bits on every host: an ESP32's int is 32 (a timestamp overflowed it).
-    var v: int64 = 0
-    if j.kind == JInt:
-      v = j.getBiggestInt().int64
-    elif j.kind == JFloat:
-      v = int64(j.getFloat())
-    elif j.kind == JString:
-      try: v = parseBiggestInt(j.getStr()).int64
-      except CatchableError: discard
-    return VInt(v)
-
-  of "float":
-    var v = 0.0
-    if j.kind == JFloat:
-      v = j.getFloat()
-    elif j.kind == JInt:
-      v = j.getBiggestInt().float
-    elif j.kind == JString:
-      try: v = parseFloat(j.getStr())
-      except CatchableError: discard
-    return VFloat(v)
-
-  of "boolean":
-    var v = false
-    if j.kind == JBool:
-      v = j.getBool()
-    elif j.kind == JString:
-      v = parseBoolish(j.getStr())
-    return VBool(v)
-
-  of "color":
-    var c: Color
-    if j.kind == JString:
-      try: c = parseHtmlColor(j.getStr())
-      except CatchableError: c = parseHtmlColor("#000000")
-    else:
-      c = parseHtmlColor("#000000")
-    return VColor(c)
-
-  of "json":
-    if j.isNil:
-      return VJson(%*{})
-    return VJson(j)
-
-  of "node":
-    var nid = 0
-    if j.kind == JInt:
-      nid = j.getInt()
-    elif j.kind == JFloat:
-      nid = int(j.getFloat())
-    elif j.kind == JString:
-      try: nid = parseInt(j.getStr())
-      except CatchableError: discard
-    return VNode(NodeId(nid))
-
-  of "scene":
-    var sid = ""
-    if j.kind == JString:
-      sid = j.getStr()
-    return VScene(SceneId(sid))
-
-  # default: treat as string (string, text, select, anything unknown)
-  else:
-    let s = if j.kind == JString: j.getStr() else: $j
-    return VString(s)
+  of "integer": VInt(fieldInt(j))
+  of "float": VFloat(fieldFloat(j))
+  of "boolean": VBool(fieldBool(j))
+  of "color": VColor(fieldColor(j))
+  of "json": VJson(j)
+  of "node": VNode(NodeId(fieldNode(j)))
+  of "scene": VScene(SceneId(if j.kind == JString: j.getStr() else: ""))
+  else: VString(fieldText(j))
 
 proc eventFilterValue*(value: JsonNode): string =
   ## A listener filter's (or an event map rule's) value as the string the
@@ -282,7 +287,7 @@ proc stateFieldSeed*(field: StateField): JsonNode =
       seedValue = parseJsonBounded(seedValue.getStr())
     except CatchableError:
       discard
-  valueToJson(valueFromJsonByType(seedValue, field.fieldType))
+  typedJson(seedValue, field.fieldType)
 
 proc stateAtDeclaredDefault*(field: StateField, value: JsonNode): bool =
   ## The live value is the field's declared default, so a state file would
@@ -300,7 +305,7 @@ proc stateAtDeclaredDefault*(field: StateField, value: JsonNode): bool =
   if value == seed:
     return true
   try:
-    valueToJson(valueFromJsonByType(value, field.fieldType)) == seed
+    typedJson(value, field.fieldType) == seed
   except CatchableError:
     false
 

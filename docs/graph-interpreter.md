@@ -22,7 +22,7 @@ old runtime"), and a second way to do everything an app does.
 | `graph/draw.js`, `make.js`, `photo.js`, `motion.js` | its parts, the built-in nodes: what draws in its room; what makes a picture or fetches a text; Download Image and Local Image; Zoom & Pan |
 | `graph/time.js` | the part for a scene's own code: `format(ts, pattern)` and `parseTs(pattern, text)` |
 | `js_runtime/js_graph.nim` | the app made of a scene (`initGraphApp`), its interpreter started (`graphNamespace`), and its one native, `jsGraph` |
-| `interpreter.nim` `initGraph` | a scene of nodes as that app: its own apps' files, its child scenes, what it listens for |
+| `interpreter.nim` `initGraph` | a scene of nodes as that app: its own apps' files, its child scenes, what it listens for. The scene keeps the app and one node's id for its log lines, and no table of its nodes |
 
 A part is read by the first node that needs it (`PART` in core.js): of the 60
 sample diagrams about half need the core alone, and six the time helpers. They are global

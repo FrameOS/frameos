@@ -1,8 +1,9 @@
 ## A scene that is one app (docs/scene-apps.md): `"app": "<key>"` naming an
 ## entry of the scene's own `apps`, and no nodes. The runtime gives it that
-## app and what draws it (`render` runs `image`, render/image stretched,
-## whose image is `app`'s value) and no program: interpreter.runSceneApp
-## renders it. The scene says so itself: no graph is ever taken for one app
+## app and no node: interpreter.runSceneApp renders it. The graph it stands
+## for (`render` runs `image`, render/image stretched, whose image is `app`'s
+## value) is what a reader of its JSON is handed, and what its log lines'
+## node ids name. The scene says so itself: no graph is ever taken for one app
 ## by its shape. `docs/scene-app-fixtures.json` pins those nodes and which
 ## scenes are one app.
 ##
@@ -31,9 +32,10 @@ proc sceneAppKey*(scene: JsonNode): string =
     return ""
   app.getStr()
 
-# The graph as text, read by the scene reader itself (interpreter.readScene)
-# and by `parseJson` here: one constant, no code per node. The app's key goes
-# between the two halves of the nodes, as a JSON string.
+# The graph as text, for a reader of a scene's raw JSON (`sceneNodes`,
+# `sceneEdges`). The runtime makes none of it: it keeps the names
+# (`SceneAppNodeIds`, interpreter.sceneAppNames). The app's key goes between
+# the two halves of the nodes, as a JSON string.
 const
   SceneAppNodesHead = """[{"id":"render","type":"event","position":{"x":0,"y":0},"data":{"keyword":"render"}},""" &
     """{"id":"app","type":"app","position":{"x":0,"y":200},"data":{"keyword":"""

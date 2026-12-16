@@ -35,7 +35,7 @@ proc node(id: int, nodeType: string, data: JsonNode): DiagramNode =
 
 proc edge(id, source: int, sourceHandle: string, target: int, targetHandle: string): DiagramEdge =
   DiagramEdge(id: id.NodeId, source: source.NodeId, sourceHandle: sourceHandle,
-    target: target.NodeId, targetHandle: targetHandle, data: %*{})
+    target: target.NodeId, targetHandle: targetHandle)
 
 proc panel(name, hex: string, interval: float, nextSleep = -1.0): ExportedInterpretedScene =
   ## render -> color -> setAsState(runs = runs + 1) [-> nextSleepDuration]

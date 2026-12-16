@@ -88,7 +88,6 @@ suite "scene runtime cleanup":
       frameConfig: config,
       state: %*{},
       logger: logger,
-      appsByNodeId: initTable[NodeId, AppRoot](),
       sceneNodes: initTable[NodeId, FrameScene](),
     )
     let runtime = newJsAppRuntime(
@@ -100,7 +99,7 @@ suite "scene runtime cleanup":
       nodeId: 1.NodeId, nodeName: "jsApp", scene: scene, frameConfig: config,
       configJson: %*{}, runtime: runtime
     )
-    scene.appsByNodeId[1.NodeId] = AppRoot(app)
+    scene.app = AppRoot(app)
 
     let context = ExecutionContext(scene: scene, event: "render", payload: %*{},
       hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)

@@ -83,7 +83,7 @@ proc config(device: string): FrameConfig =
 
 proc heard(scene: FrameScene): Table[string, (bool, bool, bool)] =
   ## What each phase remembered: (fast, paper, color).
-  for app in InterpretedFrameScene(scene).appsByNodeId.values:
+  for app in [InterpretedFrameScene(scene).app]:
     if app of DynamicJsApp:
       for phase, text in DynamicJsApp(app).runtime.memory:
         let seen = parseJson(text)

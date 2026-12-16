@@ -351,7 +351,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
     let context = ExecutionContext(scene: e.context.scene, hasImage: true, event: e.context.event,
       payload: e.context.payload, loopIndex: 0, loopKey: ".", nextSleep: e.context.nextSleep,
       image: newImage(max(1, n[2]), max(1, n[3])))
-    let image = e.runtime.toValue(e.owner, context, a[1], "image").asImage()
+    let image = gotten[Image](e.runtime, e.owner, context, a[1], "image")
     if image.isNil: return jsNull(ctx)
     return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
   of 4: # (picture, message, room or null, fitted): an error in words
@@ -431,5 +431,5 @@ when defined(testing):
       result =
         if jsIsObject(value) and JS_IsArray(runtime.js.context, value) == 0 and id in runtime.images: VImage(runtime.images[id])
         elif jsIsObject(value) or JS_IsArray(runtime.js.context, value) != 0: VJson(appValueToJson(runtime.js.context, value))
-        else: runtime.toValue(dynamicApp, context, value, "")
+        else: gotten[Value](runtime, dynamicApp, context, value, "")
       JS_FreeValue(runtime.js.context, value)

@@ -19,10 +19,6 @@ proc renameHook(v: var DiagramNode, fieldName: var string) =
   if fieldName == "type":
     fieldName = "nodeType"
 
-proc renameHook(v: var DiagramEdge, fieldName: var string) =
-  if fieldName == "type":
-    fieldName = "edgeType"
-
 proc renameHook(v: var StateField, fieldName: var string) =
   if fieldName == "type":
     fieldName = "fieldType"
@@ -81,14 +77,11 @@ proc parseHook(s: string, i: var int, v: var Color) =
 
 proc jsonyRead(data: string): seq[FrameSceneInput] =
   result = data.fromJson(seq[FrameSceneInput])
-  # A scene that is one app (scene_app.nim; most samples are) is read as the
-  # graph it stands for: the one thing the reader does that jsony never did.
+  # A scene that is one app (scene_app.nim; most samples are) keeps its key
+  # and gets no node: the one thing the reader decides that jsony never did.
   let raw = parseJson(data)
   for i in 0 ..< result.len:
-    let key = sceneAppKey(raw[i])
-    if key.len > 0:
-      result[i].nodes = sceneAppNodesText(key).fromJson(seq[DiagramNode])
-      result[i].edges = SceneAppEdgesText.fromJson(seq[DiagramEdge])
+    result[i].app = sceneAppKey(raw[i])
 
 # ---- the comparison ----
 
@@ -117,6 +110,7 @@ proc sameScenes(a, b: seq[FrameSceneInput], where: string): bool =
     let at = where & " scene " & $s
     differs(at & " id", x.id.string, y.id.string)
     differs(at & " name", x.name, y.name)
+    differs(at & " app", x.app, y.app)
     differs(at & " nodes", x.nodes.len, y.nodes.len)
     differs(at & " edges", x.edges.len, y.edges.len)
     differs(at & " fields", x.fields.len, y.fields.len)
@@ -133,8 +127,6 @@ proc sameScenes(a, b: seq[FrameSceneInput], where: string): bool =
       differs(at & " edge target", p.target.int, q.target.int)
       differs(at & " edge sourceHandle", p.sourceHandle, q.sourceHandle)
       differs(at & " edge targetHandle", p.targetHandle, q.targetHandle)
-      differs(at & " edge type", p.edgeType, q.edgeType)
-      result = same(p.data, q.data, at & " edge data") and result
     for f in 0 ..< x.fields.len:
       let (p, q) = (x.fields[f], y.fields[f])
       differs(at & " field name", p.name, q.name)
