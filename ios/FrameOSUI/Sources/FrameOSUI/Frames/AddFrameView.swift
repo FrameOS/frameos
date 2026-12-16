@@ -96,12 +96,18 @@ struct LinkFrameView: View {
                 waiting
             } else {
                 Section {
-                    TextField("H7LU-JLWN", text: Binding { code } set: { typed in
+                    // onChange, not a Binding that keeps its own version: the
+                    // field would go on showing what was typed (or the link
+                    // pasted) until the keyboard goes.
+                    TextField("H7LU-JLWN", text: $code)
+                    .onChange(of: code) { before, typed in
                         let kept = LinkCode.input(typed)
-                        if kept != code { request = nil }
+                        if kept != LinkCode.input(before) {
+                            request = nil
+                            refusal = nil
+                        }
                         code = kept
-                        refusal = nil
-                    })
+                    }
                     .linkCodeInput()
                     .font(.title3.monospaced())
                     .accessibilityLabel("Code from the frame")
@@ -233,13 +239,13 @@ struct AdoptFrameView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                TextField("Address", text: Binding { adoption.host } set: { adoption.typeHost($0) },
-                          prompt: Text("frame.local or 10.0.0.42")).urlInput()
+                TextField("Address", text: $adoption.host, prompt: Text("frame.local or 10.0.0.42")).urlInput()
+                    .onChange(of: adoption.host) { _, typed in adoption.typeHost(typed) }
                 TextField("Port", text: $adoption.port, prompt: Text("Port (8787, or 80 for an ESP32)")).numberInput(decimal: false)
                 switch adoption.method {
                 case .code:
-                    TextField("Code", text: Binding { adoption.code } set: { adoption.code = AdoptFrame.codeInput($0) },
-                              prompt: Text("Six-digit code")).numberInput(decimal: false)
+                    TextField("Code", text: $adoption.code, prompt: Text("Six-digit code")).numberInput(decimal: false)
+                        .onChange(of: adoption.code) { _, typed in adoption.code = AdoptFrame.codeInput(typed) }
                 case .login:
                     TextField("Admin username", text: $adoption.adminUser).plainInput()
                     SecureField("Admin password", text: $adoption.adminPassword)

@@ -25,6 +25,14 @@ final class AddFrameUITests: XCTestCase {
         button.tap()
     }
 
+    /// A field shows these words, with the keyboard still up.
+    @MainActor
+    func waitForValue(_ field: XCUIElement, _ words: String, file: StaticString = #filePath, line: UInt = #line) {
+        let shown = expectation(for: NSPredicate(format: "value == %@", words), evaluatedWith: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [shown], timeout: 10), .completed,
+                       "the field shows \(field.value ?? "nothing"), not \(words)", file: file, line: line)
+    }
+
     @MainActor
     func testLinksAFrameByItsCode() async throws {
         let address = try await plane.start()
@@ -69,6 +77,7 @@ final class AddFrameUITests: XCTestCase {
         waitForText(app, "No frame is waiting with that code.")
         code.tap()
         code.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "h7lujlwn")
+        waitForValue(code, "H7LUJLWN")
         snapshot(app, "a12 link a frame")
         press(app, "Find frame")
         waitForText(app, "uus2w")
@@ -123,8 +132,12 @@ final class AddFrameUITests: XCTestCase {
         snapshot(app, "a20 add frame, backend")
         press(app, "Adopt a frame that already runs")
         waitForText(app, "10.0.0.5:\(port)")
-        type(app.textFields["frame.local or 10.0.0.42"], "10.0.0.42")
-        type(app.textFields["Six-digit code"], "123456")
+        // What the frame's QR code says fills the address, the port and the code.
+        let host = app.textFields["frame.local or 10.0.0.42"]
+        type(host, "10.0.0.42:8787 123 456")
+        waitForValue(host, "10.0.0.42")
+        waitForValue(app.textFields["Port (8787, or 80 for an ESP32)"], "8787")
+        waitForValue(app.textFields["Six-digit code"], "123456")
         snapshot(app, "a21 adopt a frame")
         press(app, "Adopt frame")
         waitForText(app, "That code is not the one on the frame's screen")
