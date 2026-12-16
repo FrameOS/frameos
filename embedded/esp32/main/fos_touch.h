@@ -180,8 +180,8 @@ typedef enum {
 } fos_touch_beep_t;
 fos_touch_beep_t fos_touch_beep_step(uint8_t kind, uint8_t id, bool captured, uint8_t *held, uint8_t *beeped);
 
-/* The dispatcher's edge swipe (frameos/input_state.nim edgeAt / edgeTravel,
- * the contract's `gestures`), for its chirp: the touch task sounds it the
+/* The dispatcher's edge swipe (fos_input_state.c edge_at / pointer_moved, the
+ * contract's `gestures`), for its chirp: the touch task sounds it the
  * moment a press becomes one, not when the render task delivers it. In the
  * scene's pixels (fos_touch_scene_point). */
 typedef enum {
@@ -201,7 +201,7 @@ void fos_touch_scene_point(int x, int y, int width, int height, int rotate, int 
  * edge widths across. Pure. */
 fos_touch_edge_t fos_touch_edge_at(int x, int y, int width, int height);
 /* The same on a round panel (fos_display_round), as the dispatcher reads it
- * (input_state.nim edgeAt): the rim, within FOS_GESTURE_EDGE_PX of the circle
+ * (fos_input_state.c edge_at): the rim, within FOS_GESTURE_EDGE_PX of the circle
  * inside the square, named for the quarter it is in. Pure. */
 fos_touch_edge_t fos_touch_edge_at_round(int x, int y, int width, int height);
 /* A press that began at that edge of a `width` x `height` screen (the
@@ -210,7 +210,7 @@ fos_touch_edge_t fos_touch_edge_at_round(int x, int y, int width, int height);
  * inward, at least FOS_GESTURE_SWIPE_MIN_PX, more inward than along, within
  * FOS_GESTURE_EDGE_SWIPE_MS), -1 no longer one (it went along the edge, or
  * took too long: a drag the scene gets), 0 not yet one or the other. The
- * dispatcher's rule (input_state.nim pointerMoved, edgeSwipePx). Pure. */
+ * dispatcher's rule (fos_input_state.c pointer_moved). Pure. */
 int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy, int width, int height, int elapsed_ms);
 
 #ifdef ESP_PLATFORM
