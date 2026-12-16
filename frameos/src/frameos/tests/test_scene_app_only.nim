@@ -1,9 +1,10 @@
-## The apps-only build: `-d:frameosNoGraph` (this test's .nims), a FrameOS
-## with no node graph in it (docs/greenfield.md step 1.7). A scene is an app
-## (docs/scene-apps.md) or it does not start. The build has no compiler, no
-## program, no planner and none of the built-in Nim apps, because nothing in
-## it calls them: this test is what keeps that build compiling and running,
-## and renders every offline sample that is one app in it.
+## The build without the graph's old runtime: `-d:frameosNoGraph` (this test's
+## .nims; docs/greenfield.md step 1.7). Every scene is an app: one that is one
+## app (docs/scene-apps.md), or one of nodes on the graph interpreter
+## (docs/graph-interpreter.md). The build has no compiler, no program, no
+## planner and none of the built-in Nim apps, because nothing in it calls
+## them: this test is what keeps that build compiling and running, and renders
+## every offline sample that is one app in it.
 ##
 ## That it draws what the full build draws is test_scene_app.nim's: the
 ## render of a scene that is one app is the same code in both builds, and
@@ -53,7 +54,7 @@ proc appSources(source: string, entry = "app.tsx"): JsonNode =
 
 const BlueBox = "export function get() { return <div class=\"bg-blue-600 w-full h-full\" /> }"
 
-suite "the apps-only build":
+suite "the build without the old runtime":
   test "it is one":
     check not GraphRuntime
 
@@ -78,17 +79,24 @@ suite "the apps-only build":
     discard renderOnce(scene)
     check "feed returned HTTP 403" in $store.entries
 
-  test "a scene of nodes does not start, and says why":
+  test "a scene of nodes runs on the graph interpreter, the one there is":
     var graphScene = %*{"id": "tests/app-only/graph", "name": "Graph", "apps": {"box": appSources(BlueBox)}}
     graphScene["nodes"] = sceneAppNodes("box")
     graphScene["edges"] = sceneAppEdges()
     upload(parseInterpretedSceneInputs($(%[graphScene]), SceneFiles(kind: sfResident)))
-    var message = ""
-    try:
-      discard init("tests/app-only/graph".SceneId, testConfig(32, 24), storeLogger(LogStore()), %*{})
-    except CatchableError as e:
-      message = e.msg
-    check "node graph" in message
+    check graphInterpreter
+    let store = LogStore()
+    let scene = init("tests/app-only/graph".SceneId, testConfig(32, 24), storeLogger(store), %*{})
+    let image = renderOnce(scene)
+    check image[5, 5].b > 200
+    check errors(store.entries).len == 0
+    check InterpretedFrameScene(scene).graphApp.int != 0
+
+  test "a scene without a node draws its background":
+    upload(parseInterpretedSceneInputs($(%*[{"id": "tests/app-only/empty", "name": "Empty", "nodes": [], "edges": [],
+      "settings": {"backgroundColor": "#00ff00"}}]), SceneFiles(kind: sfResident)))
+    let image = renderOnce(init("tests/app-only/empty".SceneId, testConfig(32, 24), storeLogger(LogStore()), %*{}))
+    check image[5, 5].g > 200
 
 # ---------------------------------------------------------------- the samples
 
@@ -113,7 +121,7 @@ putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
-suite "the samples in the apps-only build":
+suite "the samples in the build without the old runtime":
   test "every offline sample that is one app starts and draws":
     var drew, failed: seq[string]
     for kind, templateDir in walkDir(SamplesDir):

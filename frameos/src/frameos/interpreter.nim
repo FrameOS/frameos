@@ -2123,59 +2123,57 @@ proc startChildScene(scene: InterpretedFrameScene, node: DiagramNode) =
     "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "native"
   })
 
-proc graphSources(scene: InterpretedFrameScene, own: seq[tuple[node: DiagramNode, folder: string]]): JsonNode =
+proc graphSources(scene: InterpretedFrameScene, graph: GraphApp): JsonNode =
   ## The files of a graph's own apps, each node's under its folder: read from
-  ## where the scene's JSON lives, an app several nodes run read once.
+  ## where the scene's JSON lives, an app several nodes run once.
   result = newJObject()
-  var read = initTable[string, JsonNode]()
-  for (node, folder) in own:
-    let keyword = node.data{"keyword"}.getStr()
-    let inline = hasJsAppSource(node.data{"sources"})
-    var files = if inline: nil else: read.getOrDefault(keyword)
-    if files.isNil:
-      files = appSourcesFor(scene, node, keyword)
-      if not hasJsAppSource(files): files = retiredAppSources(keyword)
-      if files.isNil: continue
-      if not inline: read[keyword] = files
+  var read: seq[JsonNode]
+  for own in graph.own:
+    let keyword = own.node.data{"keyword"}.getStr()
+    var files: JsonNode
+    if own.node.data{"sources"}.isNil:
+      for i, other in read:
+        if files.isNil and graph.own[i].node.data{"keyword"}.getStr() == keyword: files = other
+    if files.isNil: files = appSourcesFor(scene, own.node, keyword)
+    if not hasJsAppSource(files): files = retiredAppSources(keyword)
+    read.add(if own.node.data{"sources"}.isNil: files else: nil)
+    if files.isNil: continue
     for name, text in files:
-      result[folder & "/" & name] = text
+      result[own.folder & "/" & name] = text
 
 proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene) =
   ## A scene of nodes on the graph interpreter (docs/graph-interpreter.md): it
   ## is one app, the interpreter, whose files are the scene's own apps.
-  var own: seq[tuple[node: DiagramNode, folder: string]]
-  var taken = initTable[string, int]()
+  let graph = GraphApp(nodes: exported.nodes, edges: exported.edges,
+    fields: if exported.stateFields.len > 0: exported.stateFields else: exported.publicStateFields)
   var first: DiagramNode
   for node in exported.nodes:
     scene.nodes[node.id] = node
+    let keyword = node.data{"keyword"}.getStr()
     case node.nodeType
     of "app":
-      let keyword = node.data{"keyword"}.getStr()
-      let named = not scene.apps.isNil and scene.apps.kind == JObject and scene.apps.hasKey(keyword)
-      if named or hasJsAppSource(node.data{"sources"}) or hasJsAppSource(retiredAppSources(keyword)):
+      if (not scene.apps.isNil and scene.apps.kind == JObject and scene.apps.hasKey(keyword)) or
+          hasJsAppSource(node.data{"sources"}) or hasJsAppSource(retiredAppSources(keyword)):
         # Its own folder, named for the app: an error reads `clock/app.ts:12:3`.
-        let n = taken.mgetOrPut(keyword, 0) + 1
-        taken[keyword] = n
-        own.add((node, keyword.replace('/', '.') & (if n > 1: "~" & $n else: "")))
+        var n = 1
+        for other in graph.own:
+          if other.node.data{"keyword"}.getStr() == keyword: inc n
+        graph.own.add GraphOwnApp(node: node, draws: isRetiredRenderApp(keyword),
+          folder: keyword.replace('/', '.') & (if n > 1: "~" & $n else: ""))
     of "event":
-      if first.isNil or (node.data{"keyword"}.getStr() == "render" and first.data{"keyword"}.getStr() != "render"):
+      if first.isNil or (keyword == "render" and first.data{"keyword"}.getStr() != "render"):
         first = node
     of "scene": scene.startChildScene(node)
     else: discard
   if exported.nodes.len == 0: return
-  let sources = scene.graphSources(own)
-  let graph = GraphApp(nodes: exported.nodes, edges: exported.edges,
-    fields: if exported.stateFields.len > 0: exported.stateFields else: exported.publicStateFields)
-  for (node, folder) in own:
-    let config = sources{folder & "/config.json"}.getStr()
-    graph.own.add((node.id.int, folder, configFromSources(%*{"config.json": config}),
-      isRetiredRenderApp(node.data{"keyword"}.getStr())))
+  let sources = scene.graphSources(graph)
+  for own in graph.own.mitems:
+    own.config = configFromSources(%*{"config.json": sources{own.folder & "/config.json"}.getStr()})
   # Whose id its log lines carry: the one app there is, else the event that
   # draws the scene.
-  let node = if own.len == 1: own[0].node elif first.isNil: exported.nodes[0] else: first
-  let reload = proc (): JsonNode = scene.graphSources(own)
+  let node = if graph.own.len == 1: graph.own[0].node elif first.isNil: exported.nodes[0] else: first
   let app = initGraphApp(scene, graph, node, node.data{"name"}.getStr(node.data{"keyword"}.getStr("graph")),
-    sources, reload)
+    sources, proc (): JsonNode = scene.graphSources(graph))
   scene.graphApp = node.id
   scene.appsByNodeId[node.id] = app
   if app.dynamicJsAppSubscribes():

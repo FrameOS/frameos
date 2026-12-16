@@ -101,7 +101,7 @@ proc graphModuleText(runtime: JsAppRuntime, name, text: string): string =
     let slash = name.find('/')
     for own in runtime.graph.own:
       if own.folder.len == slash and name.startsWith(own.folder):
-        return "const frameos=__frameosFor(" & $own.id & ");" & text
+        return "const frameos=__frameosFor(" & $own.node.id.int & ");" & text
   text
 
 proc graphNamespace(runtime: JsAppRuntime): JSValue =
@@ -137,7 +137,7 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
     ctx.setOwned(o, "config", jsonToJS(ctx, own.config))
     ctx.setOwned(o, "scaled", nimBoolToJS(ctx, main.endsWith('x')))
     ctx.setOwned(o, "draws", nimBoolToJS(ctx, own.draws))
-    discard JS_SetPropertyUint32(ctx, mods, own.id.uint32, o)
+    discard JS_SetPropertyUint32(ctx, mods, own.node.id.uint32, o)
   let app = JS_GetPropertyStr(ctx, kit, "app")
   JS_FreeValue(ctx, kit)
   result = called(app, [graphToJs(ctx, graph), mods, nimStringToJS(ctx, graph.saved)])
@@ -274,51 +274,34 @@ proc graphScene(e: JsAppEvalEnv, ctx: ptr JSContext, id: NodeId, target, box, st
   ## ran it in a cell; an event's flow hands it the event.
   let context = e.context
   let owner = InterpretedFrameScene(e.owner.scene)
-  let given = appValueToJson(ctx, state)
-  if context.event != "render" or not context.hasImage or context.image.isNil:
-    graphSceneRunner(owner, id, given, context)
-    return
-  let r = jsRoom(ctx, box)
+  var cell = context
   var image: Image
-  if jsIsObject(target):
-    image = e.drawTarget(refId(ctx, target), r).image
-  else:
-    let scale = e.runtime.jsxScale(e.owner)
-    if r[2] > 0 and r[3] > 0:
-      let (_, x, y) = viewAt(context.image, r, scale)
-      let view = viewAt(context.image, r, scale).image
-      payAround(context, context.image, @[[x, y, view.width, view.height]])
+  if context.event == "render" and context.hasImage and not context.image.isNil:
+    let r = jsRoom(ctx, box)
+    if jsIsObject(target):
+      image = e.drawTarget(refId(ctx, target), r).image
     else:
-      payAround(context, context.image, @[[0, 0, context.image.width, context.image.height]])
-    let canvas = e.appCanvas()
-    if not canvas.isNil:
       context.fitByApp = true
-      image = if r[2] > 0 and r[3] > 0: e.boxView(canvas, r) else: canvas
-  if image.isNil:
-    raise newException(ValueError, "This render has no canvas to draw into")
-  let cell = ExecutionContext(scene: context.scene, image: image, hasImage: true, event: context.event,
-    payload: context.payload, parent: context, loopIndex: index, loopKey: key, nextSleep: context.nextSleep)
-  graphSceneRunner(owner, id, given, cell)
+      image = e.appCanvas()
+      if not image.isNil and r[2] > 0: image = e.boxView(image, r)
+    if image.isNil:
+      raise newException(ValueError, "This render has no canvas to draw into")
+    cell = ExecutionContext(scene: context.scene, image: image, hasImage: true, event: context.event,
+      payload: context.payload, parent: context, loopIndex: index, loopKey: key, nextSleep: context.nextSleep)
+  graphSceneRunner(owner, id, appValueToJson(ctx, state), cell)
   context.nextSleep = cell.nextSleep
-  if cell.image != image:
+  if not image.isNil and cell.image != image:
     image.draw(cell.image)
 
 proc graphLog(e: JsAppEvalEnv, ctx: ptr JSContext, payload: JSValueConst) =
-  ## A log line about a node: whose scene it is, the id the scene JSON gave
-  ## the node (the editor puts the error on it, frameRuntimeErrors.ts), the
-  ## app's own file names in its stack.
+  ## A log line about a node: whose scene it is, the app's own file names in
+  ## its error and stack.
   let line = appValueToJson(ctx, payload)
-  if line.kind != JObject: return
-  let owner = InterpretedFrameScene(e.owner.scene)
-  line["sceneId"] = %owner.id.string
+  line["sceneId"] = %e.owner.scene.id.string
   for name in ["error", "stacktrace"]:
     let text = line{name}.getStr()
     if text.len > 0: line[name] = %describeJsError(e.runtime.appText(text))
-  let node = owner.nodes.getOrDefault(line{"nodeId"}.getInt().NodeId, nil)
-  if not node.isNil and not node.data.isNil:
-    let source = node.data{"__frameosSourceNodeId"}
-    if not source.isNil: line["sourceNodeId"] = source
-  owner.logger.log(line)
+  e.owner.scene.logger.log(line)
 
 proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   ## What the graph interpreter asks of the runtime and no app may: the call's
@@ -327,39 +310,37 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   let e = env(ctx)
   if e.isNil or e.runtime.graph.isNil or args.len < 2:
     return
-  template a(i: int): JSValue = (if i < args.len: args[i] else: jsUndefined(ctx))
-  case jsNumber(ctx, args[0], -1).int
-  of 0: e.graphLog(ctx, a(1)) # (line)
-  of 13: return graphFunction(ctx, jsNumber(ctx, a(1), 1).int) # (part)
+  var a: array[7, JSValue]
+  var n: array[4, int]
+  for i, value in a.mpairs:
+    value = if i < args.len: args[i] else: result
+    if i < n.len: n[i] = jsNumber(ctx, value, 0).int
+  case n[0]
+  of 0: e.graphLog(ctx, a[1]) # (line)
+  of 13: return graphFunction(ctx, n[1]) # (part)
   of 1: # (node, target or null, room or null, state, loopIndex, loopKey)
-    try:
-      e.graphScene(ctx, jsNumber(ctx, a(1), 0).int.NodeId, a(2), a(3), a(4), jsNumber(ctx, a(5), 0).int, valueText(ctx, a(6)))
-    except CatchableError as err:
-      return JS_ThrowInternalError(ctx, "%s", err.msg.cstring)
+    e.graphScene(ctx, n[1].NodeId, a[2], a[3], a[4], jsNumber(ctx, a[5], 0).int, valueText(ctx, a[6]))
   of 2: # (the boxes, four numbers each)
-    if e.context.backgroundPending: payAround(e.context, e.context.image, graphBoxes(e, ctx, a(1)))
+    if e.context.backgroundPending: payAround(e.context, e.context.image, graphBoxes(e, ctx, a[1]))
   of 3: # (what an app made, width, height): as a picture
     let context = ExecutionContext(scene: e.context.scene, hasImage: true, event: e.context.event,
       payload: e.context.payload, loopIndex: 0, loopKey: ".", nextSleep: e.context.nextSleep,
-      image: newImage(max(1, jsNumber(ctx, a(2), 1).int), max(1, jsNumber(ctx, a(3), 1).int)))
-    try:
-      let image = e.runtime.toValue(e.owner, context, a(1), "image").asImage()
-      if image.isNil: return jsNull(ctx)
-      return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
-    except CatchableError as err:
-      return JS_ThrowInternalError(ctx, "%s", err.msg.cstring)
+      image: newImage(max(1, n[2]), max(1, n[3])))
+    let image = e.runtime.toValue(e.owner, context, a[1], "image").asImage()
+    if image.isNil: return jsNull(ctx)
+    return jsonToJS(ctx, e.runtime.storeTransientImageJson(image))
   of 4: # (picture, message, room or null, fitted): an error in words
-    let image = e.drawTarget(refId(ctx, a(1)), jsRoom(ctx, a(3))).image
+    let image = e.drawTarget(refId(ctx, a[1]), jsRoom(ctx, a[3])).image
     if not image.isNil:
-      renderErrorInto(image, image.width, image.height, valueText(ctx, a(2)))
-      if toNimBool(ctx, a(4)): e.fitPlaced(image)
+      renderErrorInto(image, image.width, image.height, valueText(ctx, a[2]))
+      if toNimBool(ctx, a[4]): e.fitPlaced(image)
   of 6: # (the rooms, four numbers each): UIs that wait, fitted once they are drawn (fitGraphUis)
     e.runtime.graph.fits.setLen(0)
-    for box in graphBoxes(e, ctx, a(1)):
+    for box in graphBoxes(e, ctx, a[1]):
       if box notin e.runtime.graph.fits: e.runtime.graph.fits.add box
   of 5: # (name, text): text of the scene's as a function, compiled alone
-    let text = valueText(ctx, a(2))
-    let name = "<frameos:" & valueText(ctx, a(1)) & ">"
+    let text = valueText(ctx, a[2])
+    let name = "<frameos:" & valueText(ctx, a[1]) & ">"
     result = compileStack(ctx, JS_Eval(ctx, text.cstring, text.len.csize_t, name.cstring,
       (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_STRICT or snippetEvalFlags).cint))
     if JS_IsException(result) == 0 and JS_IsFunction(ctx, result) == 0:
@@ -367,29 +348,29 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
       JS_FreeValue(ctx, result)
       return JS_ThrowSyntaxError(ctx, "%s", "the code closes a bracket it did not open".cstring)
   of 7: # (width, height, as many again): the size a picture of that size may have now
-    let (width, height) = (max(1, jsNumber(ctx, a(1), 1).int), max(1, jsNumber(ctx, a(2), 1).int))
+    let (width, height) = (max(1, n[1]), max(1, n[2]))
     let bytes = width * height * 4
     # All of it where it fits with room for what is drawn next; else what a
     # decoded picture may have, and what it is placed in stretches it.
     var size = (width: width, height: height)
     if runsAsEmbedded() and (bytes > availableRenderBytes() or
-        bytes * (1 + jsNumber(ctx, a(3), 0).int) + PictureSpareBytes > decodeHeadroomBytes()):
+        bytes * (1 + n[3]) + PictureSpareBytes > decodeHeadroomBytes()):
       size = boundedRequestedDimensions(width, height)
     return jsonToJS(ctx, %*[size.width, size.height])
   of 12: # (node, event, payload): a dispatch node
-    dispatchFromScene(e.owner.scene, valueText(ctx, a(2)), appValueToJson(ctx, a(3)), jsNumber(ctx, a(1), 0).int, e.context.event)
+    dispatchFromScene(e.owner.scene, valueText(ctx, a[2]), appValueToJson(ctx, a[3]), n[1], e.context.event)
   of 11: e.context.fitByApp = true # the render's picture is left as it is drawn
   of 10: # (picture): one of this render's, drawn from for the last time
-    let id = refId(ctx, a(1))
+    let id = refId(ctx, a[1])
     let at = e.runtime.transientImageIds.find(id)
     if at >= 0:
       e.runtime.transientImageIds.delete(at)
       e.runtime.images.del(id)
   of 8: # (picture, box): a photo decoded into a picture, fitted as its image node did
-    let image = e.drawTarget(refId(ctx, a(1)), jsRoom(ctx, a(2))).image
+    let image = e.drawTarget(refId(ctx, a[1]), jsRoom(ctx, a[2])).image
     if not image.isNil and not isImageGraded(image): applyAutoFitToDrawn(image, 0, 0, image.width, image.height)
   of 9: # (picture): turned half way round, where it is
-    let image = e.runtime.images.getOrDefault(refId(ctx, a(1)), nil)
+    let image = e.runtime.images.getOrDefault(refId(ctx, a[1]), nil)
     if image.isNil: return nimBoolToJS(ctx, false)
     image.flipHorizontal()
     image.flipVertical()

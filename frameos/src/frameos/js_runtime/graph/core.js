@@ -26,11 +26,12 @@ const S = {
 }
 const K = {}
 const said = (e) => (e && e.message) || String(e)
+// A node's name, and the id the scene's JSON gave it (the editor puts an error on it).
+const names = {}, sources = {}
 const tell = (event, id, e, more) =>
-  jsGraph(0, { event, nodeId: id, error: said(e), stacktrace: (e && e.stack) || "", ...more })
+  jsGraph(0, { event, nodeId: id, sourceNodeId: sources[id], error: said(e), stacktrace: (e && e.stack) || "", ...more })
 // A node's own lines in the log, under its number and name as an app's are.
-const names = {}
-const line = (kind, id, more, tail) => jsGraph(0, { event: kind + ":" + id + (names[id] ? ":" + names[id] : "") + (tail ? ":" + tail : ""), nodeId: id, ...more })
+const line = (kind, id, more, tail) => jsGraph(0, { event: kind + ":" + id + (names[id] ? ":" + names[id] : "") + (tail ? ":" + tail : ""), nodeId: id, sourceNodeId: sources[id], ...more })
 const words = (a) => a.map((x) => (typeof x == "string" ? x : x instanceof Error ? said(x) : JSON.stringify(x))).join(" ")
 const note = (message) => line("error", S.at, { error: message })
 const logged = (message) => line("log", S.at, { message })
@@ -496,6 +497,7 @@ const link = (graph, mods) => {
     const id = nodes[i], type = nodes[i + 1], data = nodes[i + 2], mod = mods[id]
     if (mod) for (const f of obj(mod.config).fields || []) if (obj(obj(f).capabilities).byteIter) mod.bytes = { ...mod.bytes, [f.name]: 1 }
     names[id] = data.name || (mod ? data.keyword : "")
+    sources[id] = data.__frameosSourceNodeId
     by[id] = { id, type, key: String(data.keyword || ""), data, config: { ...obj(data.config) }, mod }
   }
   for (let i = 0; i < edges.length; i += 4) {
@@ -820,6 +822,8 @@ const link = (graph, mods) => {
       // Its scene runs where it stands in the flow, in the room (interpreter.nim runChildScene).
       return () => {
         if (S.ui.some(([r]) => meets(r, S.room))) onto()
+        // (The background it leaves around its room is painted first.)
+        if (!S.apart) jsGraph(2, here())
         jsGraph(1, id, S.apart ? S.canvas : null, S.room, given(), S.context.loopIndex || 0, S.context.loopKey || ".")
       }
     }

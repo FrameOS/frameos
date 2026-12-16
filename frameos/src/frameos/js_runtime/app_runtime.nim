@@ -133,10 +133,14 @@ type
     fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
     fvWentBack, fvTone, fvListing
 
-  GraphOwnApp* = tuple[id: int, folder: string, config: JsonNode, draws: bool]
+  GraphOwnApp* = object
     ## One of a scene's own apps in its graph: its node, the folder its files
     ## are modules under, its config.json, and whether it is a built-in app
     ## that was retired for one that returns the picture it drew.
+    node*: DiagramNode
+    folder*: string
+    config*: JsonNode
+    draws*: bool
 
   GraphApp* = ref object
     ## What the graph interpreter runs (js_graph.nim): a scene's nodes, its
