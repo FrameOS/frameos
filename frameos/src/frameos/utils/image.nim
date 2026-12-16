@@ -707,6 +707,14 @@ proc boundedDecodeDims*(srcWidth, srcHeight, boundWidth, boundHeight: int):
       (srcHeight.int64 * boundWidth.int64 + srcWidth.int64 - 1) div
       srcWidth.int64).int)
 
+proc budgetedBoundedDims(srcWidth, srcHeight, boundWidth, boundHeight: int):
+    tuple[width, height: int] =
+  ## boundedDecodeDims within what a decoded picture may have now: covering a
+  ## 1200x1600 panel with a 3:2 photo is a picture of 15 MB, which an 8 MB
+  ## board asked for and ran out of memory (2026-12-16).
+  let bounded = boundedDecodeDims(srcWidth, srcHeight, boundWidth, boundHeight)
+  displayDecodeDimensions(bounded.width, bounded.height, maxEdge = 0, maxPixels = 0)
+
 proc readImageWithDisplayBounds*(path: string,
     maxEdge = DisplayDecodeMaxEdge,
     maxPixels = DisplayDecodeMaxPixels,
@@ -1192,7 +1200,7 @@ proc decodeImageBounded*(content: string, boundWidth, boundHeight: int): Image =
   if looksLikeSvg(content):
     return decodeImageWithFallback(content)
   let dims = decodeImageDimensions(content)
-  let target = boundedDecodeDims(dims.width, dims.height, boundWidth, boundHeight)
+  let target = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
   if target.width >= dims.width and target.height >= dims.height:
     var native = content
     return decodeImageWithDisplayBounds(native, maxEdge = 0, maxPixels = 0)
@@ -1272,7 +1280,7 @@ when defined(frameosEmbedded):
     except CatchableError:
       probed = false
     if probed:
-      let bounded = boundedDecodeDims(dims.width, dims.height, boundWidth, boundHeight)
+      let bounded = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
       if bounded.width < dims.width or bounded.height < dims.height:
         let target = newImage(bounded.width, bounded.height)
         return decodeImageWithFallback(data, len, target, fitStretch)
@@ -1483,7 +1491,22 @@ when defined(frameosEmbedded):
       boundWidth = 0, boundHeight = 0, targetFor: DecodeTargetProc = nil):
       tuple[image: Image, data: string] =
     var target = target
-    if boundWidth <= 0 and boundHeight <= 0:
+    if boundWidth > 0 and boundHeight > 0:
+      # Off the socket into a picture of the size asked, as large as the
+      # budget has it, once the body's start has said the photo's own. Held
+      # whole first, a 2 MB photo went to the card beside a 13.3" canvas,
+      # and nothing decoded it from there at a size of its own.
+      let sized: DecodeTargetProc = proc(width, height: int): Image =
+        if width <= 0 or height <= 0: # the buffered path's to say
+          raise newException(PixieError, "the start of the body does not say the picture's size")
+        let size = budgetedBoundedDims(width, height, boundWidth, boundHeight)
+        newImage(size.width, size.height)
+      for attempt in 0 .. 1:
+        var made: Image
+        if downloadImageStreamingInto(url, maxBytes, made, headers, fitStretch, sized):
+          return (made, "")
+        if not lastStreamCut: break
+    else:
       if downloadImageStreamingInto(url, maxBytes, target, headers, fit, targetFor):
         return (target, "")
       # The socket stays open for the whole decode (30 s for a gallery JPEG
