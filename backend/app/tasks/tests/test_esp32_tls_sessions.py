@@ -205,9 +205,14 @@ def test_tls_13_holds_its_lock_around_psa():
         ("static int tls_handshake(mbedtls_ssl_context *ssl)", "mbedtls_ssl_handshake_step(ssl)"),
     ):
         body = _function(glue, signature)
-        assert body.index("_lock_acquire_recursive(&s_tls13_lock)") < body.index(call)
-        assert body.index(call) < body.index("_lock_release_recursive(&s_tls13_lock)")
+        assert body.index("tls13_lock();") < body.index(call)
+        assert body.index(call) < body.index("tls13_unlock();")
+    assert "#define tls13_lock() _lock_acquire_recursive(&s_tls13_lock)" in glue
+    assert "#define tls13_unlock() _lock_release_recursive(&s_tls13_lock)" in glue
     assert "CONFIG_MBEDTLS_THREADING_C=y" not in (ESP32_DIR / "sdkconfig.defaults").read_text()
+    # ESP-IDF 6 (the ESP32-S31) turns mbedTLS's own locks on, and the glue
+    # takes none there: a build without them must not pass.
+    assert "#if !CONFIG_MBEDTLS_THREADING_C\n#error" in glue
 
 
 def test_a_tls_13_connection_reads_into_a_whole_record_buffer():
@@ -223,8 +228,21 @@ def test_a_tls_13_connection_reads_into_a_whole_record_buffer():
     # more in that record, which the new buffer would not hold.
     assert "before == MBEDTLS_SSL_SERVER_HELLO &&" in steps
     assert "mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3 &&\n" in steps
-    # And no ticket is handed to ESP-TLS, whose read loop never ended on one
-    # mbedTLS could not take (api.github.com).
+
+
+def test_a_session_ticket_is_read_past():
+    # A ticket is read by a step of the handshake in a state of its own, which
+    # comes after HANDSHAKE_OVER in mbedTLS's enum: a loop that ends at
+    # mbedtls_ssl_is_handshake_over() never takes that step, and every read
+    # meets the same ticket again. It hung a reTerminal E1002 on
+    # api.github.com (2026-12-15), and on ESP-IDF 6.1 failed every host that
+    # sends one, Garmin's included.
+    glue = GLUE.read_text()
+    steps = _function(glue, "static int tls_handshake(mbedtls_ssl_context *ssl)")
+    assert "while (ret == 0 && ssl->MBEDTLS_PRIVATE(state) != MBEDTLS_SSL_HANDSHAKE_OVER) {" in steps
+    assert "mbedtls_ssl_is_handshake_over(ssl)" not in steps
+    # On ESP-IDF 5.5 none is signalled at all: ESP-TLS there reads on without
+    # end while one is pending, which one mbedTLS refuses stays.
     signal = _function(
         glue, "void __wrap_mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets(mbedtls_ssl_config *conf, int signal)"
     )
@@ -250,6 +268,36 @@ def test_the_image_has_tls_13_for_a_client_and_no_more():
     assert "fos_mbedtls_config.h" in (ESP32_DIR / "CMakeLists.txt").read_text()
     config = (ESP32_DIR / "fos_mbedtls_config.h").read_text()
     assert "RSA" not in re.sub(r"/\*.*?\*/", "", config, flags=re.S)
-    # Boards that run no scene, and the chip nobody tried it on.
-    for chip in ("esp32", "esp32c3", "esp32s31"):
+    # Boards that run no scene.
+    for chip in ("esp32", "esp32c3"):
         assert "# CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set" in (ESP32_DIR / f"sdkconfig.defaults.{chip}").read_text()
+
+
+def test_the_esp32_s31_has_it_too_on_esp_idf_6():
+    # mbedTLS 4 has no signal to switch off, and ESP-IDF 6.1 wraps the server's
+    # half itself: a second wrap of either fails the link.
+    assert "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3 is not set" not in (ESP32_DIR / "sdkconfig.defaults.esp32s31").read_text()
+    cmake = (COMPONENT / "CMakeLists.txt").read_text()
+    tls13 = cmake[cmake.index("if(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)") :]
+    idf5 = tls13[tls13.index("if(IDF_VERSION_MAJOR LESS 6)") : tls13.index("endif()")]
+    assert "mbedtls_ssl_config_defaults" not in idf5
+    for wrapped in (
+        "mbedtls_ssl_tls13_handshake_server_step",
+        "mbedtls_ssl_conf_tls13_enable_signal_new_session_tickets",
+        "psa_crypto_init",
+    ):
+        assert f'"-Wl,--wrap={wrapped}"' in idf5
+
+
+def test_the_esp32_s31_trusts_the_roots_esp_idf_6_dropped():
+    # ESP-IDF 6.1's common roots are without Comodo's AAA, which Garmin's
+    # Chinese hosts' chain ended at on 5.5: the S31 gets SSL.com's own.
+    sdkconfig = (ESP32_DIR / "sdkconfig.defaults.esp32s31").read_text()
+    assert "CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y" in sdkconfig
+    path = re.search(r'^CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="(.+)"$', sdkconfig, re.M)
+    roots = (ESP32_DIR / path.group(1)).read_text()
+    assert re.findall(r"^SSL\.com TLS (?:ECC|RSA) Root CA 2022$", roots, re.M) == [
+        "SSL.com TLS ECC Root CA 2022",
+        "SSL.com TLS RSA Root CA 2022",
+    ]
+    assert roots.count("-----BEGIN CERTIFICATE-----") == 2
