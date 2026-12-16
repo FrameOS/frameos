@@ -177,6 +177,13 @@
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
   first node that needs it (`PART`).
+- **The time helpers of a scene's own code are JavaScript**: `now()` in the
+  core, `format` and `parseTs` in `graph/time.js`, a part read for a scene
+  whose code names one. They give what the chrono package gave when they
+  were natives over it, its oddities included, and
+  `test_js_runtime_helpers.nim` holds them to chrono itself: a token added or
+  changed is changed there and in the docs' token tables. They are no app's:
+  a JS app has `Date` in the frame's zone.
 - `test_graph_interpreter.nim` holds every graph of `docs/graph-fixtures.json`
   and `e2e/scenes` to what it drew, its state and its sleeps
   (`tests/fixtures/graph-held.json`), as a host, a device and a board. A new

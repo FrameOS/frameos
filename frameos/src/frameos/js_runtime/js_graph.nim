@@ -15,13 +15,18 @@ const GraphFiles = [
   compactJs(staticRead("graph/draw.js")),
   compactJs(staticRead("graph/make.js")),
   compactJs(staticRead("graph/photo.js")),
-  compactJs(staticRead("graph/motion.js"))]
+  compactJs(staticRead("graph/motion.js")),
+  compactJs(staticRead("graph/time.js"))]
+
+const GraphFileCount* = GraphFiles.len
 
 proc graphFile*(i: int): string = GraphFiles[i]
   ## For tools/prelude_bytecode.nim.
 
 when defined(frameosPreludeBytecode):
   static:
+    doAssert graphSourceChecksums.len == GraphFiles.len,
+      "src/assets/prelude_bytecode.nim is stale (js_runtime/graph has another number of files): rerun tools/prelude_bytecode.nim"
     for i, file in GraphFiles:
       doAssert graphSourceChecksums[i] == preludeChecksum(file),
         "src/assets/prelude_bytecode.nim is stale (js_runtime/graph changed): rerun tools/prelude_bytecode.nim"
@@ -298,6 +303,29 @@ proc graphLog(e: JsAppEvalEnv, ctx: ptr JSContext, payload: JSValueConst) =
     if text.len > 0: line[name] = %describeJsError(e.runtime.appText(text))
   e.owner.scene.logger.log(line)
 
+proc zoneAt(ctx: ptr JSContext, at: float, what: int): JSValue =
+  ## Where the frame's zone stands at a time, for `format` (graph/time.js):
+  ## seconds east of UTC, or for the two tokens that ask, the zone's name (1)
+  ## or what it is called at that time of the year (2). Found as chrono's
+  ## applyTimezone finds them (the last change at or before the time, the
+  ## first one for a time before them all); a zone there is no data for is
+  ## UTC and has no name, and so has "UTC" itself.
+  var offset = 0
+  var name = ""
+  let zone = jsTimeZone(ctx)
+  if zone != "UTC":
+    let tz = findTimeZone(zone)
+    if tz.valid:
+      if what == 1: name = tz.name
+      var first = true
+      for change in findDstChanges(tz):
+        if first or change.start <= at:
+          offset = change.offset.int
+          if what == 2: name = change.name
+        if change.start > at: break
+        first = false
+  if what == 0: JS_NewInt32(ctx, offset.int32) else: nimStringToJS(ctx, name)
+
 proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   ## What the graph interpreter asks of the runtime and no app may: the call's
   ## number, then its arguments (graph/core.js).
@@ -314,6 +342,7 @@ proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.} =
   of 0: e.graphLog(ctx, a[1]) # (line)
   of 13: return graphFunction(ctx, n[1]) # (part)
   of 14: runGraphScenes(e.owner, e.context)
+  of 15: return zoneAt(ctx, toNimFloat(ctx, a[1]), n[2]) # (seconds, what): the frame's zone then
   of 1: # (node, target or null, room or null, state, loopIndex, loopKey)
     e.graphScene(ctx, n[1].NodeId, a[2], a[3], a[4], jsNumber(ctx, a[5], 0).int, valueText(ctx, a[6]))
   of 2: # (the boxes, four numbers each)

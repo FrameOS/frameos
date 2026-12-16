@@ -11,7 +11,6 @@ import frameos/utils/json_depth
 from frameos/utils/memory import deviceMemoryBytes
 import lib/tz
 import tables, json, strutils, locks
-import chrono, times
 import pixie
 
 # -------------------------
@@ -249,17 +248,8 @@ proc valueToJS*(ctx: ptr JSContext, v: Value): JSValue =
     return jsNull(ctx)
 
 # -------------------------
-# Chrono proxies exposed to JS
+# The zone scene code's time helpers answer in
 # -------------------------
-
-proc jsChronoParseTs(ctx: ptr JSContext, fmt: JSValue, text: JSValue): JSValue {.nimcall.} =
-  let fmtStr = toNimString(ctx, fmt)
-  let txtStr = toNimString(ctx, text)
-  try:
-    let ts = chrono.parseTs(fmtStr, txtStr) # chrono timestamp
-    return nimFloatToJS(ctx, ts.float64)
-  except CatchableError as e:
-    raise newException(ValueError, "parseTs failed: " & e.msg)
 
 var jsCallTimeZone*: proc(ctx: ptr JSContext): string {.nimcall, raises: [].}
   ## Set by app_runtime.nim: the configured zone of the frame whose app is
@@ -271,8 +261,9 @@ proc setJsTimeZone*(name: string) =
   ## frameConfig.timeZone wins — see jsTimeZone.
   tzName = name.strip()
 
-proc jsTimeZone(ctx: ptr JSContext): string =
-  ## The zone `format(ts, fmt)` renders in: the frame's configured zone.
+proc jsTimeZone*(ctx: ptr JSContext): string =
+  ## The zone `format(ts, fmt)` renders in (graph/time.js, through
+  ## js_graph.nim `zoneAt`): the frame's configured zone.
   ##
   ## frameConfig.timeZone is the one value every platform keeps current —
   ## frame.json (or /etc/localtime) on a Pi, the cloud/console zone pushed
@@ -281,8 +272,8 @@ proc jsTimeZone(ctx: ptr JSContext): string =
   ## exist on an ESP32: every `format()` there rendered UTC no matter what
   ## zone the frame had, so a word clock in Brussels ran two hours behind
   ## while the Nim-side clock apps (which read frameConfig) were right.
-  ## Chrono treats a zone it has no data for as UTC, so a name whose slice
-  ## has not arrived yet degrades to what the old code did, never an error.
+  ## A zone there is no data for is UTC, so a name whose slice has not
+  ## arrived yet degrades to what the old code did, never an error.
   if not jsCallTimeZone.isNil:
     let configured = jsCallTimeZone(ctx).strip()
     if configured.len > 0:
@@ -290,23 +281,6 @@ proc jsTimeZone(ctx: ptr JSContext): string =
   if tzName.len == 0:
     tzName = detectSystemTimeZone()
   tzName
-
-proc jsChronoFormat(ctx: ptr JSContext, tsVal: JSValue, fmt: JSValue): JSValue {.nimcall.} =
-  let ts = toNimFloat(ctx, tsVal).Timestamp
-  let fmtStr = toNimString(ctx, fmt)
-  let zone = jsTimeZone(ctx)
-  try:
-    let output = format(ts, fmtStr, tzName = zone)
-    return nimStringToJS(ctx, output)
-  except CatchableError as e:
-    raise newException(ValueError, "format failed: " & e.msg)
-
-proc jsChronoNow(ctx: ptr JSContext): JSValue {.nimcall.} =
-  try:
-    let ts = epochTime()
-    return nimFloatToJS(ctx, ts)
-  except CatchableError as e:
-    raise newException(ValueError, "now failed: " & e.msg)
 
 proc stringifyJsValue*(ctx: ptr JSContext, val: JSValueConst,
     stringify: cstring = "__frameosStringify"): string =
@@ -656,11 +630,9 @@ when not defined(frameosPreludeBytecode):
 
 
 proc setUpSceneContext*(js: var QuickJS) =
-  ## What every scene's context has: the time helpers scene code calls by
-  ## name, the prelude, the JSX factory in C (jsx_native.nim).
-  js.registerFunction("parseTs", jsChronoParseTs)
-  js.registerFunction("format", jsChronoFormat)
-  js.registerFunction("now", jsChronoNow)
+  ## What every scene's context has: the prelude, the JSX factory in C
+  ## (jsx_native.nim). (The time helpers a scene's own code calls by name,
+  ## `format`, `parseTs` and `now`, are the graph interpreter's: graph/time.js.)
   evalScenePrelude(js)
   discard js.installNativeJsx()
 
