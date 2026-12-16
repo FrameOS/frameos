@@ -56,14 +56,21 @@ Two keys, neither of them the Android frame's:
 Without the app signing key a release ships no app APK (rather than one no
 later release could update); without the upload key the bundle is built and
 not kept. A key is made once, kept offline, and stored as a repository
-secret as base64 of a PKCS12 file:
+secret as base64 of a PKCS12 file. Both were made on 2026-12-16, so (the
+upload key the same way, as `frameos-app-upload`):
 
 ```sh
 keytool -genkeypair -storetype PKCS12 -keystore frameos-app.p12 -alias frameos-app \
-  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Raaven BV, O=Raaven BV, C=NL"
-base64 -w0 frameos-app.p12   # ANDROID_APP_KEYSTORE_BASE64
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Raaven BV, O=Raaven BV, C=BE"
+base64 < frameos-app.p12 | gh secret set ANDROID_APP_KEYSTORE_BASE64
+gh secret set ANDROID_APP_KEYSTORE_PASS   # asks for it
 keytool -list -v -keystore frameos-app.p12 -alias frameos-app | grep SHA256   # the certificate
 ```
+
+The certificate is written two ways: `android/release-cert.sha256` as the
+release compares it (64 hex digits, lower case, no colons), and the cloud's
+`FRAMEOS_ANDROID_APP_CERT_SHA256` as `keytool` and Play Console print it
+(upper case, with colons; anything else the cloud leaves out).
 
 ## Before the first upload (yours)
 
@@ -75,11 +82,11 @@ keytool -list -v -keystore frameos-app.p12 -alias frameos-app | grep SHA256   # 
    for personal accounts, not this one.
 2. In Play Console → Create app: name **FrameOS**, app, free; the package
    comes with the first bundle: `net.frameos.app`.
-3. The two keys above, as repository secrets; the app signing key handed to
-   Play App Signing at the first upload (Play makes one of its own unless told
-   otherwise, and it can be changed only before the first rollout to open
-   testing or production); its SHA-256 in
-   `android/release-cert.sha256` and in the cloud's
+3. The two keys above, as repository secrets (done, 2026-12-16); the app
+   signing key handed to Play App Signing at the first upload (Play makes one
+   of its own unless told otherwise, and it can be changed only before the
+   first rollout to open testing or production); its SHA-256 in
+   `android/release-cert.sha256` (done) and in the cloud's
    `FRAMEOS_ANDROID_APP_CERT_SHA256`.
 
 ## A release
