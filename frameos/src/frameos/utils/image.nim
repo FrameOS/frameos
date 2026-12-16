@@ -306,7 +306,7 @@ proc renderSvgIntoTarget*(svg: string, target: Image): bool =
 proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHeight: int): bool =
   ## The SVG rung of the degrade ladder (decodeIntoTargetWithDegrade is the
   ## decoders'): rasterize at a size the budget allows, then stretch that onto
-  ## the full-size target the planner already owns. The target costs nothing
+  ## the full-size target the canvas already is. The target costs nothing
   ## extra — it is the cell of the live canvas or the chain's scratch — so the
   ## only allocation is the small raster.
   ##
@@ -1562,7 +1562,7 @@ when defined(frameosWasm):
   proc downloadDecodingIntoTarget(url: string, maxBytes: int, target: Image,
       headers: seq[SimpleHttpHeader], fit: ScaledDecodeFit): Image =
     ## The preview running as an ESP32 (runsAsEmbedded) decodes a download the
-    ## way the device does: straight into the canvas region the planner
+    ## way the device does: straight into the canvas region the scene
     ## offered, with the plan clamped to the memory budget and degraded rather
     ## than refused. The device streams the body off the socket and holds
     ## none of it; here it is the HTTP hook's buffer, which the simulated
@@ -2039,85 +2039,6 @@ proc writeError*(image: Image, width, height: int, message: string, round = fals
     let at = translate(vec2(ox.float + padding, oy.float + padding))
     image.strokeText(borderTypes, at, strokeWidth = 2)
     image.fillText(types, at)
-
-proc spillImageToSpool*(image: Image, name: string, preferredDir = ""): ImageSpool =
-  ## The disk tier of the image side: write the image's pixels to a spill file
-  ## as raw premultiplied RGBX rows, so a cache can hold them without holding
-  ## memory. Returns nil when there is nowhere to write or the write fails —
-  ## the caller keeps yesterday's behavior instead of raising (principle 3,
-  ## docs/value-pipeline.md).
-  ##
-  ## Stride-aware: a view spills exactly its own rectangle, one row per span,
-  ## so what lands in the file is always width*height*4 bytes of this image
-  ## and nothing of the buffer around it.
-  if image.isNil or image.width <= 0 or image.height <= 0:
-    return nil
-  let path = newSpillFilePath(name, preferredDir)
-  if path.len == 0:
-    return nil
-  # The file is width*height*4 whatever the image's own format; a spill that
-  # will not fit is refused here rather than filling the filesystem first.
-  if spoolHeadroomShortfall(path.parentDir, image.width * image.height * 4).len > 0:
-    return nil
-  var file: File
-  if not file.open(path, fmWrite):
-    return nil
-  var ok = true
-  try:
-    if image.format == pfRgbx:
-      image.forEachSpan:
-        if ok:
-          let bytes = spanLen * 4
-          if file.writeBuffer(addr image.data[spanStart], bytes) != bytes:
-            ok = false
-    else:
-      # The file format is RGBX rows whatever the image is; a 565 image is
-      # expanded a row at a time on the way out.
-      var row = newSeq[ColorRGBX](image.width)
-      let bytes = image.width * 4
-      for y in 0 ..< image.height:
-        if not ok:
-          break
-        for x in 0 ..< image.width:
-          row[x] = image.unsafe[x, y]
-        if file.writeBuffer(addr row[0], bytes) != bytes:
-          ok = false
-  except CatchableError:
-    ok = false
-  file.close()
-  if not ok:
-    # A partial file is a wrong answer waiting to be read back; degrade to
-    # "no disk tier" rather than storing it.
-    try:
-      removeFile(path)
-    except CatchableError:
-      discard
-    return nil
-  newImageSpool(path, image.width, image.height)
-
-proc materializeImageSpool*(spool: ImageSpool): Image =
-  ## The floor read of the disk tier: the whole image back in memory, byte for
-  ## byte what was spilled. Returns nil when the file is gone or truncated —
-  ## the storage got pulled or swept — or when the allocation itself would not
-  ## fit in live memory; the caller treats any nil as a cache miss and
-  ## recomputes, which is exactly what a cache with no entry would have done.
-  if spool.isNil or spool.width <= 0 or spool.height <= 0:
-    return nil
-  let bytes = spool.byteSize()
-  if not roomForImage(bytes):
-    return nil
-  var file: File
-  if not file.open(spool.path):
-    return nil
-  defer: file.close()
-  var image: Image
-  try:
-    image = newImage(spool.width, spool.height)
-  except CatchableError:
-    return nil
-  if file.readBuffer(addr image.data[0], bytes) != bytes:
-    return nil
-  image
 
 proc renderErrorInto*(image: Image, width, height: int, message: string, round = false) =
   image.fill(parseHtmlColor("#ffffff"))

@@ -9,7 +9,7 @@
 ## cannot be a hole, a split's panel) hears the frame's panel too: its pixels
 ## end on the same glass.
 
-import std/[json, monotimes, options, os, tables, times, unittest]
+import std/[json, monotimes, options, os, strutils, tables, times, unittest]
 import pixie
 import ../events_gen
 import ../interpreter
@@ -87,7 +87,8 @@ proc heard(scene: FrameScene): Table[string, (bool, bool, bool)] =
     if app of DynamicJsApp:
       for phase, text in DynamicJsApp(app).runtime.memory:
         let seen = parseJson(text)
-        result[phase] = (seen{"fast"}.getBool(), seen{"paper"}.getBool(), seen{"color"}.getBool())
+        # (Under its node: a scene of nodes is one app, and each of its own keeps its own.)
+        result[phase.rsplit(':', 1)[^1]] = (seen{"fast"}.getBool(), seen{"paper"}.getBool(), seen{"color"}.getBool())
 
 proc settle(scene: FrameScene) =
   ## The await in init() goes on, as the runner's loop and the ESP32's idle

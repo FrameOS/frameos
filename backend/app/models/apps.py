@@ -82,9 +82,9 @@ def get_offered_app_configs_for_scene(scene: dict) -> dict[str, dict]:
 def get_local_frame_apps() -> list[str]:
     clean_apps: list[str] = []
     for keyword, app_dir in _iter_local_app_dirs():
-        config_path = app_dir / "config.json"
-        has_source = (app_dir / "app.nim").exists() or find_js_app_source_filename(str(app_dir))
-        if has_source and config_path.exists():
+        # Most built-in apps are their config.json alone: the frame's graph
+        # interpreter does what they do (docs/graph-interpreter.md).
+        if (app_dir / "config.json").exists():
             clean_apps.append(keyword)
     return clean_apps
 

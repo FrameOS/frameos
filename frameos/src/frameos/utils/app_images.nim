@@ -46,22 +46,6 @@ proc contextImageHeight*(self: AppRoot, context: ExecutionContext): int {.inline
     return image.height
   self.frameConfig.renderHeight()
 
-proc contextImageTarget*(self: AppRoot, context: ExecutionContext,
-    fallbackWidth = 0, fallbackHeight = 0): Image =
-  let image = context.contextImage()
-  if not image.isNil:
-    # The caller draws into the live canvas: the background still owed goes
-    # down first.
-    paintPendingBackground(context)
-    return image
-  let width =
-    if fallbackWidth > 0: fallbackWidth
-    else: self.frameConfig.renderWidth()
-  let height =
-    if fallbackHeight > 0: fallbackHeight
-    else: self.frameConfig.renderHeight()
-  newImage(width, height)
-
 const ErrorFrameMaxBytes = 512 * 1024
   ## What a device's standalone error frame may hold (renderErrorForContext).
 
@@ -87,59 +71,36 @@ proc renderErrorForContext*(self: AppRoot, context: ExecutionContext, message: s
     return renderError(max(1, width div k), max(1, height div k), message, round)
   renderError(width, height, message, round)
 
-proc decodeTargetIsOwned*(context: ExecutionContext): bool =
-  ## Whether the pending target is one the chain allocated (and so is
-  ## transparent), rather than the live render canvas.
-  not context.isNil and context.decodeTargetOwned
-
 proc offeredDecodeTargetSize*(self: AppRoot, context: ExecutionContext):
     tuple[width, height: int] =
   ## The size of the target currently addressed to this node, without taking
   ## it — (0, 0) when there is none. For producers that can only claim a
   ## target of one specific size (the JS runtime's natural-size branches):
-  ## taking first and checking after would consume the offer — and, on the
-  ## owned tier, allocate a canvas-sized image — only to throw both away on a
-  ## mismatch.
+  ## taking first and checking after would consume the offer.
   if context.isNil:
     return (0, 0)
   if context.decodeTargetNodeId != 0.NodeId and
       (self.isNil or self.nodeId != context.decodeTargetNodeId):
     return (0, 0)
-  if not context.decodeTargetImage.isNil:
-    (context.decodeTargetImage.width, context.decodeTargetImage.height)
-  elif context.decodeTargetWidth > 0 and context.decodeTargetHeight > 0:
-    (context.decodeTargetWidth, context.decodeTargetHeight)
-  else:
-    (0, 0)
+  if context.decodeTargetImage.isNil: (0, 0)
+  else: (context.decodeTargetImage.width, context.decodeTargetImage.height)
 
 proc addressedTarget*(self: AppRoot, context: ExecutionContext):
     tuple[width, height: int, fit: string] =
   ## What a JavaScript app reads as `context.targetWidth` / `targetHeight` /
   ## `targetFit`: the size the image it returns will be drawn at and the
-  ## consumer's placement, from the decode target addressed to this node; else
-  ## the consumer's bounds with no placement (an edge that cannot fuse still
-  ## says how many pixels are useful, and bounds have cover semantics by
-  ## definition). (0, 0, "") when neither is addressed here. Nothing is taken:
+  ## consumer's placement, from the decode target addressed to this node. (0, 0, "") when there
+  ## is none. Nothing is taken:
   ## the app only asks its source for that size, and `fetchImage` claims the
   ## offer itself afterwards.
   let offered = self.offeredDecodeTargetSize(context)
-  if offered.width > 0:
-    return (offered.width, offered.height, context.decodeTargetScalingMode)
-  if context.isNil or context.decodeBoundsWidth <= 0 or context.decodeBoundsHeight <= 0:
-    return (0, 0, "")
-  if context.decodeBoundsNodeId != 0.NodeId and
-      (self.isNil or self.nodeId != context.decodeBoundsNodeId):
-    return (0, 0, "")
-  return (context.decodeBoundsWidth, context.decodeBoundsHeight, "")
+  if offered.width > 0: (offered.width, offered.height, context.decodeTargetScalingMode)
+  else: (0, 0, "")
 
 proc takeDecodeTarget*(self: AppRoot, context: ExecutionContext, deferBackground = false):
     tuple[image: Image, scalingMode: string] =
-  ## The producer's half of the `intoTarget` handshake: consumes the target the
-  ## planner addressed to this node, in either form — the live canvas
-  ## (`decodeTargetImage`), or a size the producer allocates for itself
-  ## (`decodeTargetWidth`/`Height`, used when the producer's own node cache
-  ## would otherwise end up owning the canvas). Returns (nil, "") when there is
-  ## no target for this node.
+  ## Consumes the target addressed to this node: the live canvas, or a box of
+  ## it or of a picture of the app's own. Returns (nil, "") when there is none.
   ##
   ## Two things keep it from being a free-for-all. It is addressed: a target
   ## planned for one edge is not handed to whichever producer happens to run
@@ -151,63 +112,17 @@ proc takeDecodeTarget*(self: AppRoot, context: ExecutionContext, deferBackground
       (self.isNil or self.nodeId != context.decodeTargetNodeId):
     return (nil, "")
   let scalingMode = context.decodeTargetScalingMode
-  if not context.decodeTargetImage.isNil:
-    result = (context.decodeTargetImage, scalingMode)
-  elif context.decodeTargetWidth > 0 and context.decodeTargetHeight > 0:
-    result = (newImage(context.decodeTargetWidth, context.decodeTargetHeight), scalingMode)
-  else:
+  if context.decodeTargetImage.isNil:
     return (nil, "")
-  if not self.isNil:
-    context.decodeTargetClaimedBy = self.nodeId
+  result = (context.decodeTargetImage, scalingMode)
   # The live canvas still owes the scene's background: painted before the
   # producer draws into it, unless the producer settles it itself
   # (`deferBackground` + takeOwedBackground).
-  if not deferBackground and not context.decodeTargetImage.isNil:
+  if not deferBackground:
     paintPendingBackground(context)
   context.decodeTargetImage = nil
   context.decodeTargetScalingMode = ""
-  context.decodeTargetWidth = 0
-  context.decodeTargetHeight = 0
   context.decodeTargetNodeId = 0.NodeId
-  context.decodeTargetOwned = false
-
-proc takeDecodeBounds*(self: AppRoot, context: ExecutionContext):
-    tuple[width, height: int] =
-  ## The producer's half of the requestedBounds protocol: the consumer's
-  ## useful resolution for a chain that could not fuse. Addressed and
-  ## one-shot like `takeDecodeTarget`; (0, 0) when there are none. Bounds are
-  ## an upper limit with cover semantics — decode with enough pixels for any
-  ## placement into the box, aspect preserved, never upscaled.
-  if context.isNil:
-    return (0, 0)
-  if context.decodeBoundsNodeId != 0.NodeId and
-      (self.isNil or self.nodeId != context.decodeBoundsNodeId):
-    return (0, 0)
-  if context.decodeBoundsWidth <= 0 or context.decodeBoundsHeight <= 0:
-    return (0, 0)
-  result = (context.decodeBoundsWidth, context.decodeBoundsHeight)
-  if not self.isNil:
-    context.decodeBoundsClaimedBy = self.nodeId
-  context.decodeBoundsClaimedWidth = result.width
-  context.decodeBoundsClaimedHeight = result.height
-  context.decodeBoundsWidth = 0
-  context.decodeBoundsHeight = 0
-  context.decodeBoundsNodeId = 0.NodeId
-
-proc mayMutateImageInPlace*(self: AppRoot, context: ExecutionContext): bool =
-  ## The `forwardsTarget` half of the handshake: may this app mutate the image
-  ## it was handed and return that very image, instead of copying it?
-  ##
-  ## True only when the planner put this node on a forwarding chain AND the
-  ## target has actually been taken by the producer upstream. A hint still in
-  ## flight means the chain did not fuse after all — the producer bailed, or it
-  ## served a cached value — and the image we hold may be shared with a node
-  ## cache or with the canvas. Mutating that would corrupt a later render.
-  if self.isNil or context.isNil or context.inPlaceImageNodes.len == 0:
-    return false
-  if not context.decodeTargetImage.isNil or context.decodeTargetWidth > 0:
-    return false
-  self.nodeId in context.inPlaceImageNodes
 
 proc scaledDecodeFit*(scalingMode: string): ScaledDecodeFit =
   ## Decode-time fit for a placement string, for decoding straight into a
@@ -288,14 +203,11 @@ proc downloadImageWithDataForContext*(self: AppRoot, context: ExecutionContext, 
     else: self.maxImageResponseBytes()
 
   let (decodeTarget, decodeScalingMode) = self.takeDecodeTarget(context)
-  let (boundWidth, boundHeight) =
-    if decodeTarget.isNil: self.takeDecodeBounds(context)
-    else: (0, 0)
 
   when defined(testing):
     if contextDownloadHook != nil:
       return contextDownloadHook(url, byteLimit, decodeTarget,
-        scaledDecodeFit(decodeScalingMode), boundWidth, boundHeight)
+        scaledDecodeFit(decodeScalingMode), 0, 0)
 
   if not decodeTarget.isNil:
     return downloadImageWithDataInto(
@@ -305,9 +217,5 @@ proc downloadImageWithDataForContext*(self: AppRoot, context: ExecutionContext, 
       headers = headers,
       fit = scaledDecodeFit(decodeScalingMode)
     )
-
-  if boundWidth > 0 and boundHeight > 0:
-    return downloadImageWithDataBounded(
-      url, boundWidth, boundHeight, maxBytes = byteLimit, headers = headers)
 
   downloadImageWithData(url, maxBytes = byteLimit, headers = headers)

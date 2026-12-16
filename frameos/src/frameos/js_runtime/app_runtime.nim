@@ -535,9 +535,8 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
   ## reports it. Empty for a release nobody loses by (a frame about to sleep).
   ## `keepAnswering`: not the ones holding a UI's handlers. Whether any went.
   ##
-  ## Apps in their scene's context go with the whole of it, the scene's
-  ## program included (evaluated again on its next run), and only when none
-  ## of them is held and the program is not running.
+  ## Apps in their scene's context go with the whole of it, and only when
+  ## none of them is held.
   ##
   ## `spare`: scenes whose interpreters stay whatever the reason
   ## (settleIdleJsAppRuntimes: the scene showing and the layout it wears).
@@ -547,7 +546,6 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
     let scene = runtime.host
     var held = jsRuntimeStack.contains(runtime) or (keepAnswering and runtime.jsxMemo.handlers > 0)
     if not scene.isNil and not held:
-      held = sceneJsRunning(scene)
       for other in liveJsRuntimes:
         if other.host == scene and (jsRuntimeStack.contains(other) or
             (keepAnswering and other.jsxMemo.handlers > 0)):
@@ -688,6 +686,15 @@ proc env(ctx: ptr JSContext): JsAppEvalEnv =
   ## The call in progress, when it is in `ctx` (a promise job of another
   ## scene's realm, run at this call's checkpoint, gets nothing).
   if not currentEnv.isNil and currentEnv.ctx == ctx: currentEnv else: nil
+
+proc callTimeZone(ctx: ptr JSContext): string {.nimcall, raises: [].} =
+  ## The zone `format()` and the other time helpers answer in while an app
+  ## runs: its frame's (runtime.jsTimeZone).
+  let e = env(ctx)
+  if e != nil and e.owner != nil and e.owner.frameConfig != nil:
+    result = e.owner.frameConfig.timeZone
+
+jsCallTimeZone = callTimeZone
 
 proc appValueToJson(ctx: ptr JSContext, v: JSValueConst): JsonNode =
   ## A value an app hands over, as the runtime keeps it: read off its
@@ -1432,7 +1439,7 @@ proc jsHttpRequest(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVa
 
 const DecoderFits = ["cover", "contain", "stretch"]
   ## The placements a decode can honour while it streams into a target. The
-  ## planner offers a JS node the consumer's target under EVERY placement
+  ## scene offers its app the consumer's target under EVERY placement
   ## (`NaturalFit`: a generator's output is target-sized whatever the
   ## placement says), and that promise does not hold for a photo.
 
@@ -1591,7 +1598,7 @@ proc jsFetchImage(ctx: ptr JSContext, url: JSValue, optionsJson: JSValue): JSVal
   ## same way, which is how an app shows an image an API returned as base64.
   ##
   ## This is the producer's half of the `intoTarget` handshake for a JS app
-  ## (docs/value-pipeline.md). The planner offers a JS node the consumer's
+  ## (docs/value-pipeline.md). The scene offers a JS node the consumer's
   ## target with a natural fit — every placement, since a natural-size
   ## producer draws 1:1 — but a decode fits, so the target is claimed only
   ## under a fit a decoder honours (cover/contain/stretch). Under any other
@@ -1654,7 +1661,7 @@ when defined(frameosEmbedded):
   template unofferedCanvas(e: JsAppEvalEnv): Image = Image(nil)
 else:
   proc unofferedCanvas(e: JsAppEvalEnv): Image =
-    ## What an app's picture is placed in when the planner offered no canvas
+    ## What an app's picture is placed in when the scene offered no canvas
     ## (it is off, or the edge cannot fuse): on a host a picture of the size
     ## the app's is drawn at, clear, which the consumer draws over the
     ## canvas. The materialized floor of docs/value-pipeline.md (principles 3
@@ -2488,9 +2495,7 @@ proc assetFileImage(e: JsAppEvalEnv, full: string, options: AssetOptions): Image
         readImageIntoTarget(full, target, mode):
       result = target
     else:
-      let (boundWidth, boundHeight) =
-        if target.isNil and not context.isNil: e.owner.takeDecodeBounds(context) else: (0, 0)
-      result = readImageWithDisplayBounds(full, boundWidth = boundWidth, boundHeight = boundHeight)
+      result = readImageWithDisplayBounds(full)
       # Its own fit, and the decode did not go into the target: placed there
       # below, once the profile has had the photo alone. With no target
       # offered at all, in a picture of the canvas's size (unofferedCanvas).
@@ -4663,7 +4668,7 @@ proc jsAppValueToJson(runtime: JsAppRuntime, value: Value): JsonNode =
     return %* value.nId.int
   of fkScene:
     return %* value.sId.string
-  of fkImageSpool, fkNone:
+  of fkNone:
     # A spooled image is a cache-internal tier; the interpreter materializes
     # it to fkImage before any app — JS included — can see the value.
     return newJNull()
@@ -4824,10 +4829,6 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     events: config{"events"},
     byteIterFields: byteIterFields
   )
-  if scene of InterpretedFrameScene:
-    # Its scene's context is where it runs: one of the scene's own, whether
-    # or not the scene has code (runtime.ensureSceneJs).
-    InterpretedFrameScene(scene).hasJsApps = true
   when not defined(frameosEmbedded):
     app.trackDynamicJsApp()
   return app
@@ -4900,7 +4901,7 @@ const appJsPrelude* = compactJs("""
   const __appReplacer = (k, v) =>
     (typeof v === 'bigint') ? { __bigint: v.toString() } : v;
   globalThis.__frameosAppStringify = (v) => JSON.stringify(v, __appReplacer);
-  globalThis.__frameosSpecRest = (s) => { const r = { ...s }; delete r.svg; return r; };
+  globalThis.__frameosSpecRest = (s) => { var r = { ...s }; delete r.svg; return r; };
   const __frameosUnwrap = (v) => (v && v.__frameosUndef === true) ? undefined : v;
   // app.config, app.state and app.frame are plain frozen objects the
   // runtime makes when they are first read and again when what they show
@@ -4918,10 +4919,10 @@ const appJsPrelude* = compactJs("""
   // "name: value" header lines as an object: names in lower case, a repeated
   // one joined with ", " as the web's Headers does.
   const __frameosAnswer = (a) => {
-    const h = {};
+    var h = {};
     if (typeof a.headers !== "string") return a;
-    for (const line of a.headers.split("\n")) {
-      const i = line.indexOf(":"), k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
+    for (var line of a.headers.split("\n")) {
+      var i = line.indexOf(":"), k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
       if (i > 0) h[k] = k in h ? h[k] + ", " + v : v;
     }
     a.headers = h;
@@ -4935,7 +4936,7 @@ const appJsPrelude* = compactJs("""
   // frameos.frame and frameos.code: arg as JSON text when json is true, else the
   // plain string; JSON text back, "" is null and "!" a reason to throw.
   const __frameosOp = (fn, name, op, arg, json) => {
-    const r = fn(String(op), json ? JSON.stringify(arg || {}, __appReplacer) : String(arg ?? ""));
+    var r = fn(String(op), json ? JSON.stringify(arg || {}, __appReplacer) : String(arg ?? ""));
     if (r[0] === "!") throw new Error("frameos." + name + ": " + r.slice(1));
     return JSON.parse(r || "null");
   };
@@ -4951,9 +4952,9 @@ const appJsPrelude* = compactJs("""
     dispatch: (event, payload) => jsDispatch(String(event || ""), payload || {}),
     store: () => JSON.parse(jsStore() || "null"),
     accelerometer: () => {
-      const r = jsAccelerometer();
+      var r = jsAccelerometer();
       if (!r) return null;
-      const v = r.split(" ");
+      var v = r.split(" ");
       return { x: v[0] / 1000, y: v[1] / 1000, z: v[2] / 1000 };
     },
     tone: (notes, ms) => jsTone(notes == null ? "" : Array.isArray(notes)
@@ -5034,7 +5035,7 @@ const appJsPrelude* = compactJs("""
       JSON.stringify(value === undefined ? null : value, __appReplacer)
     ) === true,
     recall: (key) => {
-      const kept = jsRecall(String(key || ""));
+      var kept = jsRecall(String(key || ""));
       return kept ? JSON.parse(kept) : undefined;
     },
   };
@@ -5060,7 +5061,7 @@ const appJsPrelude* = compactJs("""
   // preview, a board that sleeps) fetch blocks and settles at once.
   const __waits = new Map();
   const __wait = (kind, arg, options, resolve, reject) => {
-    const id = jsAsyncStart(kind, arg, options);
+    var id = jsAsyncStart(kind, arg, options);
     if (id > 0) __waits.set(id, [resolve, reject]);
     else reject(new Error(kind + " could not start"));
     return id;
@@ -5069,7 +5070,7 @@ const appJsPrelude* = compactJs("""
   // An answer comes as JSON text or as an object (a fetch's, its body a string
   // of its own); one that cannot be read rejects rather than waits for ever.
   globalThis.__frameosSettle = (id, text, failed) => {
-    const w = __waits.get(id);
+    var w = __waits.get(id);
     if (!w) return;
     __waits.delete(id);
     if (failed) return w[1](new Error(text));
@@ -5080,7 +5081,7 @@ const appJsPrelude* = compactJs("""
     body: init.body == null || typeof init.body === "string" ? init.body : JSON.stringify(init.body) });
   const __response = (url, a) => {
     if (!a.status) throw new TypeError("fetch failed: " + (a.error || url));
-    const body = a.body ?? "", h = a.headers || {};
+    var body = a.body ?? "", h = a.headers || {};
     return { ok: a.status > 199 && a.status < 300, status: a.status, statusText: "", url: a.url || url, redirected: false,
       headers: { get: (n) => h[String(n).toLowerCase()] ?? null, has: (n) => String(n).toLowerCase() in h,
         forEach: (f) => Object.keys(h).forEach((k) => f(h[k], k)) },
@@ -5093,22 +5094,22 @@ const appJsPrelude* = compactJs("""
   const __chunks = new Map();
   let __chunkSeq = 0;
   globalThis.__frameosChunk = (id, text, status, head, bytes, done, error) => {
-    const c = __chunks.get(id);
+    var c = __chunks.get(id);
     if (!c) return false;
-    const info = c[1], h = info.headers;
+    var info = c[1], h = info.headers;
     info.status = status;
     if (head) {
-      const lines = head.split("\n");
+      var lines = head.split("\n");
       if (lines[0]) info.url = lines[0];
-      for (const line of lines.slice(1)) {
-        const at = line.indexOf(":"), k = line.slice(0, at).trim().toLowerCase(), v = line.slice(at + 1).trim();
+      for (var line of lines.slice(1)) {
+        var at = line.indexOf(":"), k = line.slice(0, at).trim().toLowerCase(), v = line.slice(at + 1).trim();
         if (at > 0) h[k] = k in h ? h[k] + (k === "set-cookie" ? "\n" : ", ") + v : v;
       }
       // HTML the runtime slims on the way (docs/html-slim.md): "html" when the pieces are.
       info.slim = h["frameos-slim"] || "";
       delete h["frameos-slim"];
     }
-    let go = false;
+    var go = false;
     try {
       if (!status) throw new TypeError("fetch failed: " + (error || info.url));
       info.bytes = bytes; info.done = done;
@@ -5120,11 +5121,11 @@ const appJsPrelude* = compactJs("""
     return go;
   };
   globalThis.fetch = (input, init = {}) => {
-    const url = String((input && input.url) || input || ""), o = __fetchInit(init), s = init.signal;
+    var url = String((input && input.url) || input || ""), o = __fetchInit(init), s = init.signal;
     return new Promise((ok, no) => {
       if (s && s.aborted) return no(s.reason);
       if (typeof init.onChunk === "function") {
-        const c = [init.onChunk, { status: 0, url, headers: {}, done: false, bytes: 0 }, ok, no];
+        var c = [init.onChunk, { status: 0, url, headers: {}, done: false, bytes: 0 }, ok, no];
         if (!jsAsyncMode()) {
           // Nothing pumps promises: every piece is handed over in this call
           // (an ESP32's I/O task is asked as ever, and answers in it).
@@ -5158,14 +5159,14 @@ const appJsPrelude* = compactJs("""
     addEventListener(type, fn) { if (type === "abort") this.__on.push(fn); }
     removeEventListener(type, fn) { this.__on = this.__on.filter((f) => f !== fn); }
     throwIfAborted() { if (this.aborted) throw this.reason; }
-    static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
+    static abort(reason) { var c = new AbortController(); c.abort(reason); return c.signal; }
     static timeout(ms) {
-      const c = new AbortController();
+      var c = new AbortController();
       setTimeout(() => c.abort(__abortError("TimeoutError", "The operation timed out.")), ms);
       return c.signal;
     }
     static any(signals) {
-      const c = new AbortController();
+      var c = new AbortController();
       for (const s of signals) {
         if (s.aborted) { c.abort(s.reason); break; }
         s.addEventListener("abort", () => c.abort(s.reason));
@@ -5176,11 +5177,11 @@ const appJsPrelude* = compactJs("""
   class AbortController {
     constructor() { this.signal = new AbortSignal(); }
     abort(reason) {
-      const s = this.signal;
+      var s = this.signal;
       if (s.aborted) return;
       s.aborted = true;
       s.reason = reason === undefined ? __abortError("AbortError", "This operation was aborted") : reason;
-      for (const fn of [...s.__on, s.onabort]) if (typeof fn === "function") fn({ type: "abort", target: s });
+      for (var fn of [...s.__on, s.onabort]) if (typeof fn === "function") fn({ type: "abort", target: s });
     }
   }
   globalThis.queueMicrotask = (fn) => { Promise.resolve().then(fn); };
@@ -5189,9 +5190,9 @@ const appJsPrelude* = compactJs("""
   const __timers = new Map();
   let __timerSeq = 0;
   const __timer = (fn, ms, args, every) => {
-    const t = ++__timerSeq, s = String(Math.max(every ? 10 : 0, Number(ms) || 0) / 1000);
-    const arm = () => {
-      const id = __wait("sleep", s, "", () => {
+    var t = ++__timerSeq, s = String(Math.max(every ? 10 : 0, Number(ms) || 0) / 1000);
+    var arm = () => {
+      var id = __wait("sleep", s, "", () => {
         if (!__timers.has(t)) return;
         if (every) arm(); else __timers.delete(t);
         fn(...args);
@@ -5204,7 +5205,7 @@ const appJsPrelude* = compactJs("""
   globalThis.setTimeout = (fn, ms, ...args) => __timer(fn, ms, args, false);
   globalThis.setInterval = (fn, ms, ...args) => __timer(fn, ms, args, true);
   globalThis.clearTimeout = globalThis.clearInterval = (t) => {
-    const id = __timers.get(t);
+    var id = __timers.get(t);
     __timers.delete(t);
     if (id) { __waits.delete(id); jsAsyncCancel(id); }
   };
@@ -5212,23 +5213,23 @@ const appJsPrelude* = compactJs("""
   const __fetched = new Map();
   frameos.useFetch = (url, init = {}) => {
     url = String(url || "");
-    const key = url + " " + JSON.stringify(init, __appReplacer);
-    let s = __fetched.get(key);
+    var key = url + " " + JSON.stringify(init, __appReplacer);
+    var s = __fetched.get(key);
     if (s && (s.loading || !(init.maxAge > 0) || Date.now() - s.at < init.maxAge * 1000)) return s;
     if (!s) {
       if (__fetched.size >= 32) __fetched.delete(__fetched.keys().next().value);
       __fetched.set(key, s = { data: undefined, error: undefined, status: 0, ok: false });
     }
     s.loading = true;
-    const take = (r, body) => {
+    var take = (r, body) => {
       s.status = r.status; s.ok = r.ok; s.error = undefined;
       s.data = init.as === "text" ? body : JSON.parse(body);
     };
-    const fail = (e) => { s.error = (e && e.message) || String(e); };
-    const end = () => { s.loading = false; s.at = Date.now(); };
+    var fail = (e) => { s.error = (e && e.message) || String(e); };
+    var end = () => { s.loading = false; s.at = Date.now(); };
     if (!jsAsyncMode()) {
       try {
-        const a = __frameosAnswer(jsHttpRequest(url, __fetchInit(init)));
+        var a = __frameosAnswer(jsHttpRequest(url, __fetchInit(init)));
         take(__response(url, a), a.body ?? "");
       } catch (e) { fail(e); }
       end();
@@ -5260,26 +5261,26 @@ const appJsPrelude* = compactJs("""
       loopIndex: undefined, loopKey: undefined,
       get nextSleep() { return __frameosUnwrap(jsGetAppContext("nextSleep")); },
     }, shown: [] };
-    const hidden = { writable: true, value: undefined };
+    var hidden = { writable: true, value: undefined };
     Object.defineProperties(__frameosApps[key].app, { __c: hidden, __s: hidden, __f: hidden });
   };
   globalThis.__frameosDropApp = (key) => { delete __frameosApps[key]; };
   // A node in a flow calls run(), a node feeding a field calls get(). An app
   // without the one its node needs does nothing, so say so, once.
   globalThis.__frameosInvoke = (key, name, ...v) => {
-    const a = __frameosApps[key];
+    var a = __frameosApps[key];
     if (!a) return undefined;
-    const o = a.context, was = a.shown;
+    var o = a.context, was = a.shown;
     v.forEach((x, i) => {
       if (i == 2 || i == 5 || x === was[i]) return;
       was[i] = x;
-      const k = __frameosContextKeys[i];
+      var k = __frameosContextKeys[i];
       // What the canvas and the target say is there when they are; repainting (13) always is.
       if (i > 6 && i < 13 && !x) delete o[k];
       else Object.defineProperty(o, k, i == 7 ? __frameosImage : { enumerable: true, configurable: true, writable: false, value: x });
     });
-    const mod = (a.module && a.module.default) || a.module || {};
-    const fn = mod[name];
+    var mod = (a.module && a.module.default) || a.module || {};
+    var fn = mod[name];
     if (name === "get") {
       globalThis.__frameosRender = (globalThis.__frameosRender | 0) + 1;
       if (typeof __frameosNextRender === "function") __frameosNextRender();
@@ -5287,7 +5288,7 @@ const appJsPrelude* = compactJs("""
       globalThis.__frameosDirty = [];
     }
     if (typeof fn === "function") {
-      const r = fn(a.app, a.context);
+      var r = fn(a.app, a.context);
       // An async init() goes on between renders (docs/async-js.md): a throw
       // in it, or a rejection nobody caught, is the app's log line.
       if (name === "init" && r && typeof r.then === "function")
@@ -5383,17 +5384,12 @@ const
     ## with this much render memory free and a JS heap under this size.
 
 proc sceneContextFor(scene: FrameScene): InterpretedFrameScene =
-  ## The scene whose context an app of `scene` runs in, set up: the scene's
-  ## own, beside its program (runtime.ensureSceneJs). nil when there is none
-  ## to share: no interpreted scene, or one whose JavaScript started in the
-  ## context of the scenes without code before it knew of its apps.
+  ## The scene whose context an app of `scene` runs in, set up
+  ## (runtime.ensureSceneJs). nil when there is none: no interpreted scene.
   if scene.isNil or not (scene of InterpretedFrameScene):
     return nil
   let host = InterpretedFrameScene(scene)
-  host.hasJsApps = true
   ensureSceneJs(host)
-  if host.jsKind == sjShared:
-    return nil
   let ctx = host.js.context
   for known in appContexts:
     if known.context == ctx:
@@ -5465,7 +5461,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   # What a module's compile allocates stays, so a collection in the middle
   # of it walks the heap and frees nothing: two of them in the first scene
   # start after a boot, where the heap passes QuickJS's first 256 KB (39 ms
-  # of a SenseCAP's 1.73 s, docs/scene-compiler.md). Held on an ESP32 with
+  # of a SenseCAP's 1.73 s, docs/scene-apps.md "Where the app runs"). Held on an ESP32 with
   # memory to spare and a small heap: short of memory, or with a megabyte
   # that may be garbage, a pass is worth what it frees.
   var held: csize_t
@@ -5543,7 +5539,7 @@ proc svgStretchesOnto*(fit: string, requestedWidth, requestedHeight, offeredWidt
 
 proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNode,
     requestedWidth, requestedHeight: int, reuse = false): Image =
-  ## Rasterizes an SVG into the target the planner offered this node, when
+  ## Rasterizes an SVG into the target the scene offered this node, when
   ## there is one of the size the scene asked for; nil when the caller should
   ## rasterize standalone.
   ##
@@ -5588,7 +5584,7 @@ proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNod
       payBackground(target, owed.get())
     return if rendered: target else: nil
   if offeredWidth != requestedWidth or offeredHeight != requestedHeight:
-    # An offer of some other size (a planner that scaled the cell): only a
+    # An offer of some other size (a cell that was scaled): only a
     # raster of exactly that size can claim it.
     # The bound walks the PSRAM heap on an ESP32, so it is worked out only
     # here and where the SVG is rasterized standalone, never per frame for
@@ -5668,7 +5664,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
       let requestedHeight = defaultImageHeight(owner, context, spec)
       # The same `intoTarget` handshake as the plain-canvas branch below: an
       # SVG panel is the common shape for a JS render app, and rasterizing it
-      # into the target the planner offered is what keeps a full-size second
+      # into the target the scene offered is what keeps a full-size second
       # image off the heap.
       # Rasterize into whatever target was offered, including the live canvas.
       #
@@ -5710,7 +5706,7 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     let (width, height) = boundedRequestedDimensions(
       defaultImageWidth(owner, context, spec), defaultImageHeight(owner, context, spec))
     # The consumer's half of `intoTarget`, for a JS app that asked for a plain
-    # canvas: when the planner offered this node a target of exactly the size
+    # canvas: when the scene offered this node a target of exactly the size
     # we were about to allocate, draw into that instead. The JS drawing calls
     # composite onto it exactly as they would onto a fresh canvas that was
     # afterwards drawn over the same pixels — which is why this is sound, and
@@ -5722,12 +5718,11 @@ proc imageFromSpec(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     var fillColor: Color
     if hasFill:
       fillColor = colorWithOpacity(spec)
-    # A fill is a SET, not a composite. On a target the chain owns it lands on
-    # fresh transparency, exactly like on the canvas we were about to allocate;
-    # on the live render canvas it is only equivalent when the color is opaque
+    # A fill is a SET, not a composite: on the live render canvas it is only
+    # what a canvas of its own would have given when the color is opaque
     # — a semi-transparent fill would replace the scene's pixels where the
     # materialized path composites over them.
-    let fillSafe = not hasFill or fillColor.a >= 1.0 or context.decodeTargetIsOwned()
+    let fillSafe = not hasFill or fillColor.a >= 1.0
     let (offeredWidth, offeredHeight) = owner.offeredDecodeTargetSize(context)
     if fillSafe and offeredWidth == width and offeredHeight == height:
       let (target, _) = owner.takeDecodeTarget(context)
@@ -5917,7 +5912,7 @@ proc placed(v, scale: float32, limit: int): int =
 
 proc holesOf(owner: AppRoot, context: ExecutionContext, target: UiTarget,
     requestedWidth, requestedHeight: int, regionScale: float32): UiHoles =
-  ## Where this UI's embedded scenes can be holes in the canvas the planner
+  ## Where this UI's embedded scenes can be holes in the canvas the scene
   ## offered: its whole render this one node, drawn at the canvas's own size.
   if owner.scene.isNil or not context.wholeFrame or not context.hasImage or context.image.isNil or
       context.decodeTargetImage != context.image or
@@ -5956,7 +5951,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
   ## A JSX tree an app returned: an `<svg>` drawn as it is, anything else a
   ## UI laid out at the size of the image asked for (ui/layout.nim) and drawn
   ## as the SVG that makes. The same road as `frameos.svg` from there: into
-  ## the target the planner offered when there is one, repainting only what
+  ## the target the scene offered when there is one, repainting only what
   ## changed on an LCD, else rasterized on its own.
   ##
   ## A UI's handlers, hover: and active: classes leave regions behind for the
@@ -6223,7 +6218,7 @@ proc imageFromPixels(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCo
   ## 8-bit palette mode: a frame of cells, each one byte, an index into a
   ## palette of up to 256 0xRRGGBB colors, every cell a `pixelSize` square
   ## (`width` x `height` cells, the frame over `pixelSize` by default). It is
-  ## written straight into the target the planner offered (the panel's own
+  ## written straight into the target the scene offered (the panel's own
   ## buffer on an LCD), with no canvas to copy from and no JSX to lay out, and
   ## an app never sees how the panel stores a pixel. A grid that covers the
   ## target waives the background it owes; one that stops short pays it. Each

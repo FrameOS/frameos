@@ -180,9 +180,6 @@ suite "spool ownership":
         var s = newMemorySpool(newString(1_000_000))
         check s.len == 1_000_000
         s = nil
-        var img = newImageSpool(newString(100_000), 1, 1, owned = false)
-        check img.width == 1
-        img = nil
       check getOccupiedMem() - before < 4_000_000
 
 suite "spool scratch sweep":

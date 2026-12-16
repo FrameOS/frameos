@@ -1,11 +1,8 @@
-import std/[json, options, strutils, tables, unittest]
+import std/[json, strutils, tables, unittest]
 import pixie
 
-import apps/data/newImage/app as new_image_app
 import apps/data/qr/app as qr_app
-import apps/data/rotateImage/app as rotate_app
 import apps/render/image/app as image_app
-import apps/render/opacity/app as opacity_app
 import apps/render/text/app as text_app
 import frameos/js_runtime/app_runtime
 import frameos/types
@@ -22,7 +19,9 @@ import frameos/utils/split_cells
 # What a get() that paints its own picture draws with (docs/jsx-ui.md "The
 # canvas of the render"): `frameos.canvas()`, and `frameos.text`,
 # `frameos.splitBox`, `frameos.draw` and `frameos.clear` with a box. Each is the
-# built-in app it stands for, called: the pixels are held to that app's.
+# built-in app it stands for, called: the pixels are held to that app's
+# where the runtime still has it (Render Text, Render Image, the QR code),
+# and to the helper it shares with `frameos.picture` otherwise.
 
 var logged: seq[string]
 var fitPhotoPng: string
@@ -403,9 +402,7 @@ suite "the canvas of the render":
     let big = ui.scene.state["big"]
     check big[0].getInt() < 4000 and big[0].getInt() * big[1].getInt() <= wide * high * 2
     check big[0].getInt() * big[1].getInt() > wide * high
-    let made = new_image_app.get(new_image_app.App(nodeId: 2.NodeId, scene: ui.scene,
-      frameConfig: ui.owner.frameConfig, appConfig: new_image_app.AppConfig(width: 4000, height: 3000,
-      color: parseHtmlColor("#ffffff"), opacity: 1.0)), ExecutionContext(scene: ui.scene))
+    let made = filledImage(4000, 3000, parseHtmlColor("#ffffff"), 1.0)
     check big == %*[made.width, made.height]
 
   test "a photo fetched into a box under center is fitted where it landed, as the image node fitted it":
@@ -467,9 +464,7 @@ suite "the canvas of the render":
       let answer = ui.runtime.get(ui.owner, %*{"placement": placement, "blend": blend, "dx": dx, "dy": dy},
         ui.context).asImage()
       check answer == canvas
-      let made = new_image_app.get(new_image_app.App(nodeId: 2.NodeId, scene: ui.scene,
-        frameConfig: ui.owner.frameConfig, appConfig: new_image_app.AppConfig(width: 60, height: 40,
-        color: parseHtmlColor("#c08040"), opacity: 0.75)), ExecutionContext(scene: ui.scene))
+      let made = filledImage(60, 40, parseHtmlColor("#c08040"), 0.75)
       made.view(10, 10, 20, 20).fill(parseHtmlColor("#3060ff").rgbx)
       let expected = ground()
       image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
@@ -569,18 +564,15 @@ suite "the canvas of the render":
     let p = newImage(50, 20)
     p.fill(rgbx(255, 0, 0, 255))
     p.view(0, 0, 10, 20).fill(rgbx(0, 255, 0, 255))
-    let turned = rotate_app.get(rotate_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
-      appConfig: rotate_app.AppConfig(image: p, rotationDegree: 90)), ExecutionContext(scene: ui.scene))
-    let faint = opacity_app.get(opacity_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
-      appConfig: opacity_app.AppConfig(image: some(p), opacity: 0.5)), ExecutionContext(scene: ui.scene))
+    let turned = rotatedImage(p, 90)
+    let faint = p.copy()
+    faint.applyOpacity(0.5)
     let expected = ground()
     for (picture, placement) in [(turned, "top-left"), (faint, "top-right")]:
       image_app.run(image_app.App(nodeId: 3.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
         appConfig: image_app.AppConfig(image: picture, placement: placement, blendMode: "normal")),
         ExecutionContext(scene: ui.scene, image: expected, hasImage: true))
-    opacity_app.run(opacity_app.App(nodeId: 2.NodeId, scene: ui.scene, frameConfig: ui.owner.frameConfig,
-      appConfig: opacity_app.AppConfig(opacity: 0.25)),
-      ExecutionContext(scene: ui.scene, image: expected.view(0, 60, 240, 60), hasImage: true))
+    expected.view(0, 60, 240, 60).applyOpacity(0.25)
     check same(canvas, expected)
     # The picture copied is as it was.
     check p[25, 10] == rgbx(255, 0, 0, 255)

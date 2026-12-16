@@ -64,45 +64,6 @@ proc `=destroy`(spool: SpoolObj) =
         discard
     `=destroy`(spool.path)
 
-type
-  ImageSpoolObj = object
-    ## An image whose pixels live in a file as raw premultiplied RGBX rows —
-    ## the disk tier of the image side (docs/value-pipeline.md). This object is
-    ## only the claim ticket: dimensions and the file. The pixel IO lives in
-    ## utils/image.nim, next to everything else that touches an Image's buffer.
-    path: string
-    width, height: int
-    owned: bool
-
-  ImageSpool* = ref ImageSpoolObj
-
-proc `=destroy`(spool: ImageSpoolObj) =
-  ## Same lifetime rule as a byte spool: the file belongs to the value. A cache
-  ## entry that gets replaced or a scene that unloads drops the last reference,
-  ## and the pixels leave the disk with it.
-  if spool.owned and spool.path.len > 0:
-    try:
-      removeFile(spool.path)
-    except CatchableError:
-      discard
-  `=destroy`(spool.path)
-
-proc newImageSpool*(path: string, width, height: int, owned = true): ImageSpool =
-  ImageSpool(path: path, width: width, height: height, owned: owned)
-
-proc path*(spool: ImageSpool): string =
-  if spool.isNil: "" else: spool.path
-
-proc width*(spool: ImageSpool): int =
-  if spool.isNil: 0 else: spool.width
-
-proc height*(spool: ImageSpool): int =
-  if spool.isNil: 0 else: spool.height
-
-proc byteSize*(spool: ImageSpool): int =
-  ## What materializing it would cost, which is also exactly the file's size.
-  if spool.isNil: 0 else: spool.width * spool.height * 4
-
 proc newMemorySpool*(data: sink string): Spool =
   Spool(kind: skMemory, data: data)
 
@@ -201,22 +162,6 @@ proc newStream*(spool: Spool): Stream =
     stream.getPositionImpl = memoryGetPosition
     stream.readDataImpl = memoryReadData
     result = stream
-
-proc startsWithBytes*(spool: Spool, prefix: string): bool =
-  ## Prefix test that reads only as far as it has to. "Is this a URL rather
-  ## than a document" is a question about the first few bytes, and answering it
-  ## must not be the thing that pulls a 4MB body into memory.
-  if spool.isNil or prefix.len == 0:
-    return prefix.len == 0
-  if spool.len < prefix.len:
-    return false
-  case spool.kind
-  of skMemory:
-    spool.data.startsWith(prefix)
-  of skFile:
-    for window in spool.windows(max(prefix.len, 64)):
-      return window.len >= prefix.len and window[0 ..< prefix.len] == prefix
-    false
 
 proc materialize*(spool: Spool, maxBytes = 0): string =
   ## The tier floor: hand back the whole thing as a plain string.

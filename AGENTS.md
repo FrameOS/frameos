@@ -39,13 +39,9 @@
   `frameApiKeyMap`).
 - **A scene is an app** (step 1): the rule is "A scene that is one app"
   below. Fields declared once (1.2) is not decided: a one-app scene's fields
-  are the scene's, read as `app.state`. A new node kind is a cost the
-  decision of step 1.7 (the graph's runtime off the device) has to carry:
-  the apps-only build (`-d:frameosNoGraph`, `interpreter.GraphRuntime`) is
-  the image without it, 175 KB smaller, and `test_scene_app_only.nim` is
-  compiled so. What a scene that is one app runs through must compile
-  there: it never calls into the compiler, the program, the planner or a
-  Nim app.
+  are the scene's, read as `app.state`. Step 1.7 is done: a scene of nodes
+  runs on an interpreter in JavaScript ("A scene of nodes" below), so no node
+  kind is code in Nim any more.
 
 ## The phone apps: `docs/mobile-apps.md`
 
@@ -152,75 +148,57 @@
   flight together, so the next failure explains itself instead of printing
   `expected 2 to be 1`.
 
-## A scene runs as a compiled program: `docs/scene-compiler.md`
+## A scene of nodes runs on the graph interpreter: `docs/graph-interpreter.md`
 
-- `frameos/src/frameos/scene_compiler.nim` turns a scene's nodes and edges
-  into one JavaScript program when the scene first starts (on the device,
-  every host; scenes.json is unchanged). `interpreter.nim` keeps the hosting
-  (layouts, holes, rhythm, pointer routing, press maps) and gives the program
-  its natives (`programOp`): node ids and handles to the scene's `Value`s in,
-  so a value reaches an app exactly as an app made it. A new node type or edge
-  kind is a case in the compiler and, if it needs Nim, a native; never a walk
-  of the graph at run time. A scene with code of its own runs in a QuickJS
-  runtime of its own where there is room (a Pi, an ESP32 with more than 8 MB
-  of PSRAM: one scene running out of memory takes no other with it), and in a
-  realm of its own in one shared runtime on an 8 MB board
-  (`js_runtime/runtime.nim` `ensureSceneJs`); scenes without code share that
-  runtime's first context. A scene's JS apps run in that same context,
-  beside its program and each other (one QuickJS a scene, never one an app
-  node: 155 KB of PSRAM each on an ESP32), so a scene with JS apps counts as
-  one with code; each app is a module under its own prefix and an entry in
-  the app prelude's `__frameosApps` (`app_runtime.ensureReady`), and its
-  interpreter going is its scene's context going. What every
-  program has in common is not in the program: it is the kit
-  (`ProgramKit`), evaluated once per context (`programKit`; bytecode in the
-  ESP32 image via `tools/prelude_bytecode.nim`) and handed to each program.
-  A helper the glue needs goes there, not into each program's text, which
-  the device parses at every scene start.
-  Seven small built-in apps (`ProgramApps`: ifElse, setAsState, log,
-  parseJson, …) are no Nim app on a frame: the program runs them as
-  JavaScript (`"program": true` in their config.json keeps them out of the
-  registry; doc section "Program apps"). They have no Nim module: compiled
-  scenes, their only importers, were removed in 2026.12.0.
-
-## The graph interpreter: `docs/graph-interpreter.md`
-
-- What is to take the place of the section above: a scene of nodes is a scene
-  that is one app, and the app is an interpreter written in JavaScript
-  (`frameos/src/frameos/js_runtime/graph/*.js`, bytecode in the firmware),
-  which draws what the nodes say over the calls any app has. Its Nim side is
-  `js_runtime/js_graph.nim` and one native, `jsGraph`. Both are in the runtime
-  while the one is held to the other: the program is what runs, and
-  `FRAMEOS_GRAPH_JS=1`, `set fusion 0` on an ESP32's console or a build with
-  `-d:frameosNoGraph` (no compiler, no planner, no Nim apps: 79 KB less
-  firmware) run the interpreter. **A change to what a node does lands on
-  both**, and `test_graph_interpreter.nim` (`docs/graph-fixtures.json` and
-  `e2e/scenes`, as a host, a device and a board) says whether it did.
+- A scene's nodes and edges are run where the scene is, as they were sent: no
+  graph is compiled, written as code or changed, on the frame or on a plane.
+  A scene of nodes is a scene that is one app, and the app is an interpreter
+  in JavaScript (`frameos/src/frameos/js_runtime/graph/*.js`, bytecode in the
+  firmware), which draws what the nodes say over the calls any app has. Its
+  Nim side is `js_runtime/js_graph.nim` and one native, `jsGraph`. There is
+  no Nim app, planner or node cache behind it: what a built-in node does is a
+  function of `graph/`, and a new node type or edge kind is a case in
+  `core.js` (`valueOf`, `flowOf`, `drawOf`) on calls every app has.
+  `frameos/src/apps/<category>/<app>/config.json` is the editor's catalog.
 - **A picture the size of the canvas is never made beside the canvas.** A
   photo is decoded where it is shown, words and colors are painted there, a
-  picture one node wanted is changed in place and let go once drawn from
-  (the doc's "On a board with no room for a second picture"). A new node
-  that makes a picture asks for its size through `bounded`.
+  picture one node wanted is changed in place and let go once drawn from (the
+  doc's "On a board with no room for a second picture"). A new node that
+  makes a picture asks for its size through `bounded`.
+- **What stands between a render and an app's own code is kept short**: a
+  board's render task has 27 KB of stack for a layout, a split in it, the
+  scene in its cell and that scene's app. A scene node is drawn once the
+  render's own JavaScript is done (`runGraphScenes`), and the test "the stack
+  under a render" counts the functions.
 - What a node keeps between renders is data in `M`: a board short of memory
   lets the interpreter go before a render and hands `M` to the next one as
   text. A module variable there is lost.
 - The files are global scripts whose value is a function, with whole-line
-  comments and no template literal (`compactJs`); a part is read by the first
-  node that needs it (`PART`).
+  comments, no template literal (`compactJs`) and `var` where nothing tells
+  it from `const` (4.8 KB of checks in the bytecode); a part is read by the
+  first node that needs it (`PART`).
+- `test_graph_interpreter.nim` holds every graph of `docs/graph-fixtures.json`
+  and `e2e/scenes` to what it drew, its state and its sleeps
+  (`tests/fixtures/graph-held.json`), as a host, a device and a board. A new
+  node gets a graph there.
+- **Where a scene's JavaScript runs** (`js_runtime/runtime.nim`
+  `ensureSceneJs`, docs/scene-apps.md "Where the app runs"): a QuickJS runtime
+  of the scene's own where there is room, a realm of its own in one shared
+  runtime on an 8 MB board. One QuickJS a scene, never one an app node: the
+  scene's own apps are modules in it, each under its node's folder, and its
+  interpreter going is its scene's context going.
 
 ## A scene that is one app: `docs/scene-apps.md`
 
 - A scene written `"app": "<key>"` with no nodes (the key an entry of its own
-  `apps`) IS that app: the runtime gives it no program and sets up none of
-  its graph, and renders it with `interpreter.runSceneApp` (the app's
-  `get()` placed over the canvas by `utils/place_image.nim`, the call
-  render/image draws with too), and `test_scene_app.nim` holds that render
-  to the program of the graph it stands for, pixels and log lines. The app is the unit; the
+  `apps`) IS that app: the runtime sets up none of the graph it stands for
+  and renders it with `interpreter.runSceneApp` (the app's `get()` placed
+  over the canvas by `utils/place_image.nim`), and `test_scene_app.nim` holds
+  that render to the same scene written as its graph. The app is the unit; the
   graph is for the scenes that need one. So: the scene says it is one app,
   and nothing ever takes a graph for one by its shape; a one-app scene is
   never turned back into a graph to be held, edited or run, only for a
-  runtime too old to read it; a change to what the program's render
-  listener does is a change to `runSceneApp` too. Its fields are the
+  runtime too old to read it. Its fields are the
   scene's, read as `app.state`. A reader of a scene's raw JSON on the frame
   asks `sceneNodes` / `sceneEdges` (`scene_app.nim`), and so does the SPA
   (`utils/sceneApp.ts`, the same corpus). In the editor its `scene.json` is a
@@ -261,9 +239,10 @@
 
 ## An app paints what the built-in apps painted: `docs/jsx-ui.md` "The canvas of the render"
 
-- An app can do on the public `frameos` API what a graph of built-in apps
-  does: paint the canvas of the render (`frameos.canvas()`), a room at a
-  time, with calls that ARE the built-in apps' code, never a second copy:
+- An app can do on the public `frameos` API what a graph of built-in nodes
+  does (the graph interpreter is written on it): paint the canvas of the
+  render (`frameos.canvas()`), a room at a time, with calls that ARE the
+  nodes' code, never a second copy:
   `frameos.text` is the Text app's `run` (`utils/text.nim` `drawTextIn`),
   `frameos.splitBox` the Split app's cells (`utils/split_cells.nim`),
   `frameos.picture` New image's `filledImage`, `frameos.placeImage` Render
@@ -272,7 +251,7 @@
   (`utils/image.nim` `qrPicture`) and a camera's still `frameos.videoFrame`.
   A rule of text, of a grid or of a
   placement changes in that one place, and `test_canvas_natives.nim` holds
-  each call to its app. They are one native (`jsPaint`): what is drawn
+  the calls to the apps the runtime still has in Nim. They are one native (`jsPaint`): what is drawn
   into comes first, then one options object read where it lies, with one
   word for one thing (`box`, `fit` the placement, `autoFit` the color fit,
   `color`, `opacity`); a new call is a case there, never a wrapper in the
@@ -2107,9 +2086,9 @@
 - `frameos/src` houses the on-device runtime written in Nim with asyncdispatch (`frameos/frameos` and `frameos/build` are untracked build outputs, not sources).
 - **pixie is in the tree** (`frameos/pixie`, a squashed subtree of the FrameOS fork since 2026-11-07; `config.nims` puts its `src/` on the path, `FRAMEOS_PIXIE_PATH` points at another checkout). A change to the rasterizer, the SVG reader or the codecs is an ordinary change here: run `make test-pixie` (its own image tests) next to the FrameOS tests. A change to a decoder, a font reader or the inflater also gets `make fuzz-pixie` (every fuzzer in `pixie/tests` with the checks a release turns off left on, under AddressSanitizer; the **pixie fuzzers** workflow runs it on such a change and nightly): a fuzzer's open finding is fenced off in the open (`tools/run_pixie_fuzzers.sh`), and the fix takes the fence away. Interactive render performance is `docs/perf-todo.md`; the device's `set debug 1` puts a per-phase split on every render line (`frameos/render_probe.nim`).
 - Entry point `src/frameos.nim` is the runtime's CLI, not a bare `waitFor startFrameOS()`: `start` (the default, also for any unrecognised `--flag`) runs `startFrameOS()` in a retry loop with the boot guard; `version` / `--version` / `-v` prints the compiled version and exits — it used to fall through to `start` and boot a second runtime next to the service, which is how release 9.2 shipped a 9.1 runtime, so keep that branch first; `check` verifies the binary starts; `setup` (`--with-setup=/boot/frameos-setup.json[.gz]`, `--reboot-if-required`) runs first-boot device setup; `driver-setup` and `set-display` (`--device`, `--width`, `--height`, `--rotate`, `--vcom`, `--upload-url`) patch and apply the display; `upgrade` (`--dry-run`, `--no-reboot`) pulls the latest GitHub release; `privileged-worker` is the root side of the privileged door on Buildroot frames; `help` lists them. Drivers, system integrations, and Nim app implementations live in nested directories (`src/apps`, `src/drivers`, `src/system`, `src/frameos`); JavaScript example app sources/configs live under `repo/apps/<folder>/<app>`.
-- JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`; compiled scenes that use them copy their sources into generated `src/apps/sceneapp_*` folders during build/deploy.
+- JavaScript repo apps under `repo/apps/<image|text|json|logic>/<app>` are catalog templates for custom code apps; a scene copies one into its own `apps` map, with `origin` naming the template (until 2026.10.13 they all sat under `repo/apps/code`, and readers match an old origin by the app's name). Do not generate or commit Nim wrappers inside `repo/apps`.
 - **A repo scene's apps are files: `repo/README.md`.** Under `repo/scenes` (and the playground's `playground-scenes`) a template's `scenes.json` names each file of an app by its path (`"app.ts": "./iCal to Events JSON/app.ts"`, a folder per app named as the editor shows it), never its text: edit the file, and add a line for a new one. A frame, both planes and the store only ever see the packed scene, so whatever reads a repo `scenes.json` goes through the packer of its language (`frameos/tools/repo_scenes.py`, `frontend/scripts/repoScenes.mjs`, the tests' `repo_scenes.nim`), never its own parse. A scene from an editor or a zip goes in with `repo_scenes.py unpack`, one to upload by hand comes out with `pack`. Packing is exact to the byte because a bundled scene's version is a hash of it: a packer that writes it another way offers everybody an update of nothing.
-- `frameos/Makefile` is the build entry: `make build` (app loaders → driver sources → shared driver libraries → assets → `nim c src/frameos.nim` into `build/frameos`), `make run`, `make test` (`nimble test`), `make test-shard SHARD=n` (what CI's "FrameOS Nim Tests" shards run, via `tools/run_test_shard.sh`), `make release-<target>` / `make release-all` (`backend/bin/cross release`, the Docker cross-toolchain builds of the release; there is no per-frame build any more). `frameos.nimble` holds the dependencies and the `build_quickjs` task; `nimble build` itself can crash the compiler on macOS, so prefer `make build` / `nim c` directly. `nimble.lock` is the truth for package versions (bump a pin in `frameos.nimble` with it); the gitignored `nimble.paths` is `nimble setup`'s copy of it, `config.nims` refuses one older than the lock, and `python3 tools/nimble_paths.py` refreshes it (the Makefile, `build_wasm.sh` and the ESP32's `build_nim.sh` run it first).
+- `frameos/Makefile` is the build entry: `make build` (driver sources → shared driver libraries → assets → `nim c src/frameos.nim` into `build/frameos`), `make run`, `make test` (`nimble test`), `make test-shard SHARD=n` (what CI's "FrameOS Nim Tests" shards run, via `tools/run_test_shard.sh`), `make release-<target>` / `make release-all` (`backend/bin/cross release`, the Docker cross-toolchain builds of the release; there is no per-frame build any more). `frameos.nimble` holds the dependencies and the `build_quickjs` task; `nimble build` itself can crash the compiler on macOS, so prefer `make build` / `nim c` directly. `nimble.lock` is the truth for package versions (bump a pin in `frameos.nimble` with it); the gitignored `nimble.paths` is `nimble setup`'s copy of it, `config.nims` refuses one older than the lock, and `python3 tools/nimble_paths.py` refreshes it (the Makefile, `build_wasm.sh` and the ESP32's `build_nim.sh` run it first).
 - **Nim test cost is compile cost.** Every test file is its own binary and compiles most of the tree (a server or interpreter test is ~6 s of Nim frontend plus 300 C files; the 45 MB `src/assets/repo_scenes.nim` string-literal module is NOT the problem, it compiles in under 2 s). `config.nims` builds `-d:testing` binaries with `--opt:none`, which halves a cold C compile; CI's warm nimcache skips gcc entirely, so what you can still make slower is the frontend (imports) and the run. A test must never wait out a real runtime interval: stub the hook instead (`setMetricsHooksForTest(sleepHook = …)`, the chromium app's `chromiumSettleHook` is already a no-op under `-d:testing`, `RunnerThread.stopMessageLoop` ends `startMessageLoop` instead of letting `maxIterations` run out at 200 ms a pass). Before that, three tests were 140 s of the suite's 240 s of run time (2026-10-11).
 
 ## The hardware bench: `.claude/skills/frame-bench/SKILL.md`
