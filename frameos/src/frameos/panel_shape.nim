@@ -3,7 +3,7 @@
 ## square: nothing drawn in the corners shows and no finger reaches them. What
 ## the frame draws over a scene by itself (the scene switcher, the loading
 ## mark) stays `insideRound`, and an edge swipe there starts at the rim
-## (input_state.nim `edgeAt`). The Waveshare ESP32-S3-Touch-AMOLED-1.75's
+## (input/fos_input_state.c `edge_at`). The Waveshare ESP32-S3-Touch-AMOLED-1.75's
 ## 466x466 AMOLED is round the same way (`boardPanelRound`). And two things a
 ## panel is that scenes and the built-in scenes ask: whether it is fast (a
 ## change shows as it is drawn) and whether it is paper (it draws in inks).

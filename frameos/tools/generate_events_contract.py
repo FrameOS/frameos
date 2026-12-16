@@ -9,6 +9,7 @@ corpus: docs/event-fixtures.json). Outputs (all committed):
   embedded/esp32/main/fos_events_gen.h                  the ESP32's C paths
   embedded/esp32/main/fos_events_gen.c                  ... and their one table
   frameos/src/frameos/motion/fos_motion_gen.h           fos_motion.c's numbers (the ESP32 and the Android driver)
+  frameos/src/frameos/input/fos_input_gen.h             fos_input_state.c's numbers and event ids (every host)
   frontend/src/utils/eventsContract.gen.ts              the shared SPA (editor, Monaco typings)
   frontend/schema/events.json                           the editor catalog (also read by the AI context)
   frameos/wasm/src/events.gen.ts                        the frameos-wasm npm package
@@ -39,6 +40,7 @@ OUTPUTS = {
     "c": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.h",
     "c_table": REPO / "embedded" / "esp32" / "main" / "fos_events_gen.c",
     "c_motion": REPO / "frameos" / "src" / "frameos" / "motion" / "fos_motion_gen.h",
+    "c_input": REPO / "frameos" / "src" / "frameos" / "input" / "fos_input_gen.h",
     "ts_frontend": REPO / "frontend" / "src" / "utils" / "eventsContract.gen.ts",
     "catalog": REPO / "frontend" / "schema" / "events.json",
     "ts_wasm": REPO / "frameos" / "wasm" / "src" / "events.gen.ts",
@@ -748,6 +750,45 @@ def gen_c_motion(doc):
     return "\n".join(out)
 
 
+# The events fos_input_state.c hears and makes.
+INPUT_STATE_EVENTS = [
+    "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel",
+    "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch",
+    "edgeSwipe", "wheel", "gpio", "button",
+]
+
+
+def gen_c_input(doc):
+    """The numbers fos_input_state.c reads, beside it under frameos/src: every
+    host compiles it from there (frameos/input_state.nim is its Nim side)."""
+    gestures, buttons = doc["gestures"], doc["buttons"]
+    order = [event["name"] for event in doc["events"]]
+    out = [
+        f"/* {BANNER}",
+        " *",
+        " * The gestures' and the button layer's numbers, and the events the input",
+        " * state (fos_input_state.c) hears and makes by their place in the contract",
+        " * (events_gen.nim's `EventId`). */",
+        "#pragma once",
+        "",
+    ]
+    for prefix, numbers in (("GESTURE", gestures), ("BUTTON", buttons)):
+        for name, value in numbers.items():
+            if isinstance(value, int) and not isinstance(value, bool):
+                out.append(f"#define FOS_INPUT_{prefix}_{upper_snake(name)} {value}")
+    out.append("")
+    for name in INPUT_STATE_EVENTS:
+        if name not in order:
+            fail(f"the contract has no `{name}` event, and fos_input_state.c reads or makes one")
+        out.append(f"#define FOS_INPUT_EVENT_{upper_snake(name)} {order.index(name)}")
+    # By their place in the contract; the ones left out are no event of its.
+    out += ["", "#define FOS_INPUT_EVENT_NAMES \\"]
+    rows = [f"    [FOS_INPUT_EVENT_{upper_snake(name)}] = {c_str(name)}" for name in INPUT_STATE_EVENTS]
+    out.append(", \\\n".join(rows))
+    out.append("")
+    return "\n".join(out)
+
+
 def gen_c(doc):
     origins = origin_names(doc)
     out = [
@@ -1234,6 +1275,7 @@ GENERATORS = {
     "ts_cloud": gen_ts_cloud,
     "py": gen_py,
     "c_motion": gen_c_motion,
+    "c_input": gen_c_input,
 }
 
 
