@@ -39,6 +39,8 @@ import ./keyboard_tables
 const inputDir = currentSourcePath().parentDir / "input"
 {.passC: "-I" & inputDir.}
 {.compile: "input/fos_input_state.c".} # the firmware's CMake has it of its own (components/frameos_nim)
+# `nim c -r` looks for changes in Nim files alone: after one in the C, compile
+# without `-r` (testament does) or it runs the binary it had.
 
 const
   ## A relative pointer's cursor is drawn (by the Linux runner) for this long

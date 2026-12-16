@@ -33,11 +33,11 @@ static const char *const k_edge_name[] = {"", "left", "right", "top", "bottom"};
 /* Away from the edge. */
 static const char *const k_edge_direction[] = {"", "right", "left", "down", "up"};
 
+/* Towards zero: a press and its release with one stamp (`atMs`) can come out a
+ * part of a millisecond the wrong way round, and that is a hold of 0. */
 static int ms_since(int64_t now, int64_t then)
 {
-    int64_t ns = now - then;
-    int64_t ms = ns / 1000000;
-    return (int)(ns < 0 && ms * 1000000 != ns ? ms - 1 : ms);
+    return (int)((now - then) / 1000000);
 }
 
 /* When the device saw it: its stamp on the host's clock, or `now` for one
