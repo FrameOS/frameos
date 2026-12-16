@@ -199,8 +199,14 @@ and the layout gives it:
   `role: "fullScreen"` whose value then decides, over the setting. The field is
   how people choose on the frame: it is one of the scene's settings there (the
   swipe down, the gear), in the SPA's and the iOS app's scene settings, and a
-  `setSceneState` like any field. The Books and PDF viewer samples carry one,
+  `setSceneState` like any field. The PDF viewer sample carries one,
   "Full screen", on by default.
+- **A scene may say it as it goes**: its app sets the field with
+  `frameos.setState`. The Books sample wants the glass for an open book and the
+  bar around its library, so its field is private (`reading`) and a plain
+  setting says whether it does that at all. It is read before the scene draws:
+  set it where the change begins (a tap, a key, the `open` event), or the
+  render that `get()` sets it in still has the bar and the next one has not.
 - **The runtime** reads it on every render pass of the frame's scene
   (`full_screen.nim` `sceneWantsFullScreen`, from the interpreter where it reads
   `typing`: the same code on a Pi, an ESP32 and in the browser), and when the
