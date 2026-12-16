@@ -44,6 +44,12 @@ proc testConfig(width = 800, height = 480, assetsPath = ""): FrameConfig =
 # The files a case reads (Local Image): written under the frame's assets
 # folder ($ASSETS) or a folder beside it ($FILES), and the case then names
 # those folders wherever it said the two.
+# One zone on every machine: a scene that reads a time with none in it draws
+# another picture in another.
+proc tzset() {.importc, header: "<time.h>".}
+putEnv("TZ", "UTC")
+tzset()
+
 let filesRoot = getTempDir() / ("frameos-graph-to-app-" & $getCurrentProcessId())
 
 proc putFiles(files: JsonNode) =
