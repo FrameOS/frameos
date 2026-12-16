@@ -113,8 +113,8 @@ Done 2026-09-02 with `2026-06-04-quickts.1`; on `2026-06-04-quickts.2` since
   inline expressions use `runtime.snippetEvalFlags`.
 - **Deleted:** `transpiler.nim`, `tokens.nim`, `parser.nim`,
   `token_processor.nim`, their tests, `tools/native_js_transpile.nim` and
-  the Sucrase parity harness -- ~4,900 lines. `source_map.nim` keeps only
-  what the snippet envelope needs. No line maps exist for apps any more;
+  the Sucrase parity harness -- ~4,900 lines. `source_map.nim`
+  went last (2026-12, nothing registered a map any more). No line maps exist for apps any more;
   QuickJS reports the app's own file and line.
 - **Editor validation** (`backend/app/utils/js_apps.py`) runs
   `frameos/tools/js_check.nim`, which links the same QuickJS and compiles the

@@ -158,7 +158,6 @@ libframeos_nim.a nim/lib/std/private/osdirs.nim
 libframeos_nim.a frameos/utils/app_images.nim
 libframeos_nim.a frameos/ui/tree.nim
 libframeos_nim.a nim/lib/pure/collections/deques.nim
-libframeos_nim.a frameos/js_runtime/source_map.nim
 libframeos_nim.a nim/lib/std/private/ospaths2.nim
 libframeos_nim.a nim/lib/std/private/osfiles.nim
 libframeos_nim.a frameos/values.nim

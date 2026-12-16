@@ -5,7 +5,6 @@
 
 import frameos/types
 import frameos/values
-import frameos/js_runtime/source_map
 import frameos/js_runtime/burrito
 import frameos/js_runtime/jsx_native
 import frameos/utils/json_depth
@@ -20,18 +19,6 @@ import pixie
 # Internal evaluation scope
 # -------------------------
 
-type
-  LazySourceMap = object
-    ## A line map that may not have been built yet.
-    ##
-    ## It exists only to rewrite line numbers in error messages, and most
-    ## runs never throw, so the map is built on the first error that needs it
-    ## and cached from then on.
-    built: bool
-    map: SourceLineMap
-    provider: proc(): SourceLineMap {.closure, gcsafe, raises: [].}
-
-var jsSourceMapsByCtx = initTable[ptr JSContext, Table[string, LazySourceMap]]()
 var tzName = ""
 var sceneJsLock: Lock
 # Scenes whose program is running right now (the last is the innermost: a
@@ -226,45 +213,6 @@ globalThis.memo = (component) => {
 # scene calls them; the bundled QuickJS (quickts) parses both directly, and
 # the scene's program around them with them.
 const snippetEvalFlags* = JS_EVAL_FLAG_TYPESCRIPT or JS_EVAL_FLAG_JSX
-
-proc registerJsSourceMap*(ctx: ptr JSContext, sourceMap: SourceLineMap) =
-  if ctx == nil or sourceMap.generatedName.len == 0:
-    return
-  if not jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx[ctx] = initTable[string, LazySourceMap]()
-  jsSourceMapsByCtx[ctx][sourceMap.generatedName] =
-    LazySourceMap(built: true, map: sourceMap)
-
-proc registerJsSourceMapProvider*(ctx: ptr JSContext, generatedName: string,
-    provider: proc(): SourceLineMap {.closure, gcsafe, raises: [].}) =
-  ## Register a map that is only built if an error needs it. `provider` must
-  ## stay valid for as long as the context does — in practice it closes over
-  ## the runtime that holds the source and the generated code.
-  if ctx == nil or generatedName.len == 0 or provider == nil:
-    return
-  if not jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx[ctx] = initTable[string, LazySourceMap]()
-  jsSourceMapsByCtx[ctx][generatedName] =
-    LazySourceMap(built: false, provider: provider)
-
-proc clearJsSourceMaps*(ctx: ptr JSContext) =
-  if ctx != nil and jsSourceMapsByCtx.hasKey(ctx):
-    jsSourceMapsByCtx.del(ctx)
-
-proc mapJsErrorText*(ctx: ptr JSContext, text: string): string =
-  result = text
-  if ctx == nil or not jsSourceMapsByCtx.hasKey(ctx):
-    return
-  for _, entry in jsSourceMapsByCtx[ctx].mpairs:
-    if not entry.built:
-      # First error for this source: build the map now, once.
-      if entry.provider != nil:
-        entry.map = entry.provider()
-      entry.built = true
-    result = result.rewriteQuickJsLocations(entry.map)
-
-proc mapJsErrorText*(text: string, sourceMap: SourceLineMap): string =
-  text.rewriteQuickJsLocations(sourceMap)
 
 # Convert Nim JsonNode -> JSValue (objects/arrays included).
 proc jsonToJS*(ctx: ptr JSContext, j: JsonNode): JSValue =
@@ -599,11 +547,6 @@ proc jsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: stri
     # `out of memory` is the scene's shared ceiling, not the device's; say so.
     result.message = describeJsError(result.message)
 
-proc mappedJsExceptionDetails*(ctx: ptr JSContext): tuple[message: string, stack: string] =
-  result = jsExceptionDetails(ctx)
-  result.message = mapJsErrorText(ctx, result.message)
-  result.stack = mapJsErrorText(ctx, result.stack)
-
 proc callGlobalFunction*(ctx: ptr JSContext, fnName: string, args: openArray[JSValueConst] = []): JSValue =
   ## Every scene-authored function — code nodes, inline expressions and JS app
   ## init/get/run — enters the interpreter here, so this is where the
@@ -771,7 +714,6 @@ proc closeSceneJsLocked(scene: InterpretedFrameScene) =
   dropProgram(scene)
   if live and scene.jsKind != sjShared:
     closingSceneJs(scene.js.runtime, scene.js.context)
-    clearJsSourceMaps(scene.js.context)
     freeProgramKit(scene.js.context)
     if scene.jsKind == sjRuntime:
       scene.js.runPendingJobs()
@@ -987,14 +929,11 @@ proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
       continue
     if scene.jsKind == sjRuntime:
       closingSceneJs(scene.js.runtime, scene.js.context)
-      clearJsSourceMaps(scene.js.context)
       forgetProgramKits(scene.js.runtime)
       result.bytes += scene.js.abandon()
       inc result.count
     else:
       shared = true
-      if scene.jsKind == sjRealm:
-        clearJsSourceMaps(scene.js.context)
     scene.programReady = false # its values went with the runtime
     reset(scene.programEntries)
     scene.js = QuickJS()
@@ -1002,9 +941,6 @@ proc abandonMidCallSceneJs*(): tuple[count, bytes: int] =
     scene.jsKind = sjShared
   if shared and programJsReady:
     closingSceneJs(programJs.runtime, nil)
-    clearJsSourceMaps(programJs.context)
-    if glueReady:
-      clearJsSourceMaps(glueJs.context)
     forgetProgramKits(programJs.runtime)
     result.bytes += programJs.abandon()
     inc result.count

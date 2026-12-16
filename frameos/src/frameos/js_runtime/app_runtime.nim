@@ -435,7 +435,6 @@ proc teardownJsRuntime(runtime: JsAppRuntime) =
   if runtime.isNil or not runtime.ready:
     return
   if runtime.host.isNil:
-    clearJsSourceMaps(runtime.js.context)
     runtime.js.close()
     forgetJsApp(runtime)
   else:
@@ -668,9 +667,6 @@ proc abandonMidCallJsAppRuntimes*(): tuple[count, bytes: int] =
       # (runtime.abandonMidCallSceneJs, right after), and the app with it.
       noteSceneJsMidCall(runtime.host)
       continue
-    let ctx = runtime.js.context
-    if not ctx.isNil:
-      clearJsSourceMaps(ctx)
     result.bytes += runtime.js.abandon()
     inc result.count
     runtime.ready = false
@@ -5481,9 +5477,8 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
       finally:
         runtime.js.releaseCollections(held)
   except CatchableError as error:
-    let message = runtime.appText(mapJsErrorText(ctx, error.msg))
+    let message = runtime.appText(error.msg)
     if runtime.host.isNil:
-      clearJsSourceMaps(ctx)
       runtime.js.close()
     forgetJsApp(runtime)
     raise newException(JSException, message)
@@ -5810,7 +5805,7 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
           name == "scroll" and signalMarks() == marks)
     if JS_IsException(returned) != 0:
       frameos_apps.logError(owner, "JS app handler failed: " &
-        runtime.appText(mappedJsExceptionDetails(ctx).message))
+        runtime.appText(jsExceptionDetails(ctx).message))
     JS_FreeValue(ctx, returned)
 
 proc keepUiRegions(runtime: JsAppRuntime, owner: AppRoot, sceneId: string,
@@ -6502,7 +6497,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
           # Read now: the checkpoint below runs under a deadline of its own,
           # and arming that forgets which clock stopped this call (a runaway
           # app said a bare "interrupted").
-          details = mappedJsExceptionDetails(ctx)
+          details = jsExceptionDetails(ctx)
         # The microtask checkpoint at the end of a call, as a browser has at
         # the end of a task: the callbacks of promises the call settled run
         # now, while the bridge still knows whose call it is (a `fetch` that
@@ -6538,7 +6533,7 @@ proc callAppGlobalForText*(runtime: JsAppRuntime, owner: AppRoot, configJson: Js
       payload = callGlobalFunction(ctx, fnName, [])
     defer: JS_FreeValue(ctx, payload)
     if JS_IsException(payload) != 0:
-      let details = mappedJsExceptionDetails(ctx)
+      let details = jsExceptionDetails(ctx)
       raise newException(JsAppError, runtime.appText(details.message))
     return toNimString(ctx, payload)
 

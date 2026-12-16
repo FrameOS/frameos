@@ -24,14 +24,11 @@ from Burrito under MIT and modified locally. The file-level lineage is below.
 - `runtime.nim` is FrameOS code extracted from the older interpreter runtime.
   It owns the scene-snippet bridge to QuickJS: context setup, global helpers,
   state/args/context proxies, console logging, JSX runtime helpers, runtime
-  value conversion, source-location registration, and cleanup.
+  value conversion, and cleanup.
 - `app_runtime.nim` is FrameOS code for repo-provided JavaScript apps. It wraps
   an app module, exposes the `frameos` app API to QuickJS, manages app lifecycle
   calls, handles image references, and converts JS return values back to
   FrameOS values.
-- `source_map.nim` is FrameOS code. It is not a standard source-map generator.
-  It stores a compact generated line/column table for the snippet envelope,
-  enough to rewrite a QuickJS error location back to the snippet's own line.
 
 ### The transpiler that used to be here
 
@@ -246,7 +243,6 @@ Focused tests for this directory live in:
 - `src/frameos/js_runtime/tests/test_js_runtime_helpers.nim`
 - `src/frameos/js_runtime/tests/test_js_app_runtime.nim`
 - `src/frameos/js_runtime/tests/test_scene_runtime_cleanup.nim`
-- `src/frameos/js_runtime/tests/test_source_map_lines.nim`
 - `src/frameos/js_runtime/tests/test_js_app_tests.nim` (the test harness, and every repo app's own tests)
 - `src/frameos/js_runtime/tests/test_jsx_ui.nim` (JSX returned as an image: `<svg>` and UIs)
 
