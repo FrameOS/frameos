@@ -135,6 +135,26 @@ uploaded[lazySplitId] = splitOf("Lazy split", clockId.string, lazyPanelId.string
   interval = 0.04)
 let refusedSplitId = "tests/rhythm/refused-split".SceneId
 uploaded[refusedSplitId] = splitOf("Refused split", clockId.string, "tests/rhythm/nowhere", followsChildren = true)
+# A panel that says whether it is drawn again before it is due
+# (`context.repainting`), beside the clock.
+const MarkedApp = """
+export function get(app, context) {
+  frameos.setState('seen', (app.state.seen || []).concat([context.repainting === true]))
+  const w = context.imageWidth, h = context.imageHeight
+  return frameos.svg('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
+    '<rect width="' + w + '" height="' + h + '" fill="#0000ff"/></svg>', { width: w, height: h })
+}
+"""
+let markedId = "tests/rhythm/marked".SceneId
+let markedSplitId = "tests/rhythm/marked-split".SceneId
+for id, exported in parseInterpretedScenes($(%*[{"id": markedId.string, "name": "Marked",
+    "settings": {"refreshInterval": 600, "backgroundColor": "#000000"}, "fields": [], "app": "marked",
+    "apps": {"marked": {"name": "marked", "category": "data", "version": "1.0.0", "sources": {"app.ts": MarkedApp,
+      "config.json": $(%*{"name": "marked", "category": "data", "output": [{"name": "image", "type": "image"}],
+        "fields": []})}}}}])):
+  uploaded[id] = exported
+uploaded[markedSplitId] = splitOf("Marked split", clockId.string, markedId.string, followsChildren = true,
+  interval = 0.04)
 setUploadedInterpretedScenes(uploaded)
 resetInterpretedScenes()
 
@@ -335,20 +355,15 @@ suite "scene rhythm":
     check countEvent("render:rhythm:copyRefused") == 1
 
   test "a repaint is marked on the scene while it runs":
-    var seen: seq[bool] = @[]
-    let scene = newScene(splitId)
+    let scene = newScene(markedSplitId)
     availableRenderBytesOverride = 1024
-    let photoExport = InterpretedFrameScene(scene).sceneExportByNodeId[4.NodeId]
-    InterpretedFrameScene(scene).sceneExportByNodeId[4.NodeId] = ExportedScene(
-      init: photoExport.init, render: photoExport.render,
-      runEvent: proc (self: FrameScene, context: ExecutionContext) =
-        seen.add(self.repainting)
-        photoExport.runEvent(self, context))
     discard scene.pass()
+    # Not due, and no copy of it: painted again, and told so.
     rhythmClockOverride = 1001.0
     discard scene.pass()
-    check seen == @[false, true]
-    check not scene.child(4).repainting
+    let marked = scene.child(4)
+    check marked.state{"seen"} == %*[false, true]
+    check not marked.repainting
 
   test "copies stay within a quarter of free render memory":
     let scene = newScene(splitId)

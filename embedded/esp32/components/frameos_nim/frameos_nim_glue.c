@@ -94,7 +94,6 @@ extern void fos_nim_canvas_forget_impl(void);
 extern int fos_nim_chrome_owed_impl(void);
 extern void fos_nim_apply_service_settings_impl(const char *json);
 extern void fos_nim_set_debug_impl(int enabled);
-extern void fos_nim_set_fusion_impl(int enabled);
 extern void fos_nim_set_scaling_mode_impl(const char *mode);
 extern void fos_nim_set_render_scale_impl(double scale);
 extern bool fos_nim_set_rotation_impl(int rotate);
@@ -1284,14 +1283,6 @@ void frameos_nim_request_fresh_pass(void)
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
     fos_nim_request_fresh_pass_impl();
-    nim_lock_give();
-}
-
-void frameos_nim_set_fusion(int enabled)
-{
-    if (!s_nim_ready) return;
-    if (!nim_lock_take()) return;
-    fos_nim_set_fusion_impl(enabled);
     nim_lock_give();
 }
 

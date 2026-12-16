@@ -123,7 +123,7 @@ static void test_defaults(void)
     fos_config_t *c = fresh();
     CHECK(c->brightness == 100 && c->dim_brightness == 10 && c->frontlight == 0 && c->frontlight_warmth == 50,
           "light defaults");
-    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->image_fusion && c->sleep_mark,
+    CHECK(c->voice_chat && c->touch_beep && c->frame_settings_on_screen && c->sleep_mark,
           "on by default");
     CHECK(!c->auto_rotate && !c->bluetooth && !c->settings_unlock && !c->debug_logging, "off by default");
     CHECK(c->click_sounds == FOS_CLICK_SOUNDS_NORMAL && c->cpu_mode == FOS_CPU_AUTO && c->led_type == FOS_LED_GPIO,

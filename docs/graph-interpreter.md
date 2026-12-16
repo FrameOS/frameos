@@ -8,12 +8,11 @@ the nodes say, over the `frameos` calls any app has. Nothing is compiled or
 written of the graph, the frame holds it as it was sent, and neither plane
 does anything for it.
 
-**Where it stands (2026-12):** it is in the runtime beside what it replaces
-(the scene compiler and its program, [scene-compiler.md](scene-compiler.md),
-the planner, the node cache, the Nim apps), so that one is held to the other.
-A build has the old one on; `FRAMEOS_GRAPH_JS=1` (a host), `set fusion 0` on
-an ESP32's console, or a build with `-d:frameosNoGraph`, in which there is no
-other, runs scenes of nodes on this.
+It replaced a runtime of its own (December 2026): a compiler that made a
+JavaScript program of a scene's graph, the planner that fused photos into the
+canvas, the node cache, and the built-in nodes as Nim apps. That was 101 KB of
+the ESP32-S3 image ([esp32-image-size.md](esp32-image-size.md), "The graph's
+old runtime"), and a second way to do everything an app does.
 
 ## The files
 
@@ -65,8 +64,10 @@ nothing else), and `tools/prelude_bytecode.nim` writes them into the image.
   render returns, laid over the canvas, so its handlers live. It is fitted to
   the panel's colors in its room once it is drawn (`fitGraphUis`).
 - **A scene node** runs its scene where it stands in the flow, in the node's
-  room, through the same `runChildScene` as before: one scene a node, made
-  when the scene starts, on its own rhythm ([scene-rhythm.md](scene-rhythm.md)).
+  room: one scene a node, made when the scene starts, on its own rhythm
+  ([scene-rhythm.md](scene-rhythm.md)). `get()` names it and goes on; it is
+  drawn when the render's JavaScript is done (`runGraphScenes`), or before a
+  node that draws over its room and before a UI is handed on (`settle`).
   The background owed is painted around such cells, never under them
   (`payAround`): a panel that is not due keeps its pixels.
 
@@ -96,6 +97,18 @@ here (`tests`: "Held to the boards", below):
   With no room it is decoded into its room at every render, the same photo
   while the cache holds (Local Image does not step on).
 
+## Little stack under an app
+
+A board's render task has about 27 KB of stack between where a render starts
+and where JavaScript stops ([esp32-memory.md](esp32-memory.md), "Where
+JavaScript stops"), and a layout, a split in it, the scene in its cell and
+that scene's app share it. Drawn where it stood in the flow, a scene node had
+two interpreters above its scene's app, and the Agenda and Word guess in a
+split in a layout ended in `stack overflow` on a SenseCAP. So a scene waits
+until the interpreter that named it is off the stack, few functions stand
+between `get` and an app's own code (`runOwn`, `call`, `cached`), and the test
+"the stack under a render" counts them.
+
 ## What outlives the interpreter
 
 A board short of memory lets an idle interpreter go, an E1004 before every
@@ -105,7 +118,7 @@ is, a stream read again) and kept by the runtime with the pictures it names
 hour is not fetched again for it. A frame about to sleep saves nothing, as
 before.
 
-## What differs from the program
+## What differs from the runtime before it
 
 - A node's cache no longer spills a picture to the SD card: a photo that does
   not fit is decoded again.
@@ -113,6 +126,8 @@ before.
   first room's was enlarged or cropped for the others.
 - A photo in a cell beside a scene node is fitted to the panel's colors like
   every other.
+- A Download URL that fails on a Pi says "HTTP 404" where its text was
+  "HTTP 404 Not Found": what an ESP32 always said.
 - The per-node lines of the debug profile are not made.
 - `data/chromiumScreenshot` does not run: no app has a browser.
 
@@ -121,12 +136,17 @@ before.
 - `frameos/src/frameos/tests/test_graph_interpreter.nim`: every graph of
   `docs/graph-fixtures.json` (139: every built-in node, placement and blend
   mode, photos, caches, splits, scenes in scenes, taps) and of `e2e/scenes`
-  (83) on both, held to the same pixels, state and sleeps; as a host, with
-  photos decoded as a device does, and as a board (the fit on, render memory
-  for two pictures of the canvas). A fixture that says `board` or `device` is
-  another picture there on purpose, and says why.
-- **Held to the boards**: the browser runtime under a board's own memory
-  ceiling, old beside new, over those graphs, the sample diagrams and 47
-  scenes of 12-megapixel photos (chains of turns, resizes, fades, blends,
-  splits), on an E1004 both ways up, an E1002 and a SenseCAP.
-- Any suite with diagrams in it runs on this with `FRAMEOS_GRAPH_JS=1`.
+  (83), held to the state after each step, the sleep asked for and each
+  picture as the mean colors of its 8x6 tiles
+  (`tests/fixtures/graph-held.json`); as a host, with photos decoded as a
+  device does, and as a board (the fit on, render memory for two pictures of
+  the canvas). The record was written on 2026-12-16 from a run in which every
+  graph drew the same pixels on this and on the runtime before it.
+  `FRAMEOS_GRAPH_RECORD=1` writes it again: after a change meant to change a
+  picture, and after reading what changed in it.
+- **Held to the boards**, once, before the old runtime went: the browser
+  runtime under a board's own memory ceiling, old beside new, over those
+  graphs, the sample diagrams and 47 scenes of 12-megapixel photos (chains of
+  turns, resizes, fades, blends, splits), on an E1004 both ways up, an E1002
+  and a SenseCAP: 2,948 renders. None failed on this alone, 128 on the old one
+  alone.

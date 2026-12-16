@@ -73,10 +73,6 @@
           },
           "type": "array"
         },
-        "program": {
-          "description": "A built-in app the scene's program runs itself, as JavaScript (frameos/scene_compiler.nim `ProgramApps`): no Nim app on a frame",
-          "type": "boolean"
-        },
         "settings": {
           "description": "List of top level settings exported for this app",
           "items": {
@@ -464,7 +460,7 @@
     },
     "ProvidesTargetCapability": {
       "additionalProperties": false,
-      "description": "Execution protocols a port declares, read by the frame's planner (frameos/planner.nim) and never by the editor — see docs/value-pipeline.md. Absent means \"materialized\", the floor every edge supports.",
+      "description": "Execution protocols a port declares (docs/value-pipeline.md). They were the frame's image planner's, which went with the graph's old runtime: only `byteIter` on an input is still read, for a JavaScript app's field. The rest stay as what the built-in apps' config.json files say.",
       "properties": {
         "compositingRequireStatic": {
           "additionalProperties": {

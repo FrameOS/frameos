@@ -1,16 +1,17 @@
-## The graph interpreter (docs/graph-interpreter.md) beside the runtime it
-## replaces: every graph of docs/graph-fixtures.json and of e2e/scenes runs on
-## both, through the same steps, and is held to the same pixels, the same
-## state after every step and the same sleep asked for. As a host, with a photo
-## decoded as a device does, and as a board (`asBoard`).
+## The graph interpreter (docs/graph-interpreter.md): every graph of
+## docs/graph-fixtures.json and of e2e/scenes runs through its steps and is
+## held to what it drew, the state it left after every step and the sleep it
+## asked for (fixtures/graph-held.json). That record was taken on 2026-12-16,
+## when every graph ran on the interpreter and on the runtime before it (a
+## compiled program over Nim apps) and drew the same pixels on both. As a
+## host, with a photo decoded as a device does, and as a board (`asBoard`).
 ##
-## `FRAMEOS_GRAPH_SCENES=<dir>` adds a folder of scenes.json files to the second
-## half, as a report; `FRAMEOS_GRAPH_SHOTS=<dir>` writes both pictures of every
-## render that differs.
+## `FRAMEOS_GRAPH_RECORD=1` writes the record again: after a change that is
+## meant to change a picture, read what changed in it before committing it.
+## `FRAMEOS_GRAPH_SHOTS=<dir>` writes every picture that is not the one held.
 
 import std/[algorithm, base64, json, math, os, posix, sequtils, strutils, tables, unittest]
 import pixie
-import apps/data/rstpSnapshot/app as camera_app
 import ../interpreter
 import ../types
 import ../values
@@ -82,75 +83,14 @@ proc samePixels(a, b: Image): bool =
       if a.data[a.dataIndex(x, y)] != b.data[b.dataIndex(x, y)]: return false
   true
 
-proc differing(a, b: Image): tuple[pixels, levels: int] =
-  ## How many pixels differ, and by how many levels of a channel at most.
-  if a.width != b.width or a.height != b.height: return (-1, 255)
-  for y in 0 ..< a.height:
-    for x in 0 ..< a.width:
-      let p = a.data[a.dataIndex(x, y)]
-      let q = b.data[b.dataIndex(x, y)]
-      if p != q:
-        inc result.pixels
-        for (u, v) in [(p.r, q.r), (p.g, q.g), (p.b, q.b), (p.a, q.a)]:
-          result.levels = max(result.levels, abs(u.int - v.int))
-
-const TextApart = 20
-const ViewApart = 2
-  ## Levels a channel may be apart under a view that moves over a picture
-  ## (Zoom & Pan): the fixtures' `near`, which says why.
-  ## An error a built-in app drew as words (a download that failed) is the
-  ## UI layer's text in the app, set anew: no pixel of it is held, the
-  ## picture is. Every 32-pixel tile's mean color within this many levels of
-  ## the graph's; a line that is missing was 28.
-
-proc apart(a, b: Image, tile = 32): int =
-  ## How far apart two pictures are where their pixels are not the same: the
-  ## most a tile's mean color differs, in levels. Text set again by another
-  ## typesetter moves a pixel or two and is antialiased anew, which a tile's
-  ## mean hardly sees; a line that is gone, or half the size, it does.
-  if a.width != b.width or a.height != b.height: return 255
-  for ty in countup(0, a.height - 1, tile):
-    for tx in countup(0, a.width - 1, tile):
-      var sum: array[3, int]
-      var count = 0
-      for y in ty ..< min(ty + tile, a.height):
-        for x in tx ..< min(tx + tile, a.width):
-          let p = a.data[a.dataIndex(x, y)]
-          let q = b.data[b.dataIndex(x, y)]
-          sum[0] += p.r.int - q.r.int
-          sum[1] += p.g.int - q.g.int
-          sum[2] += p.b.int - q.b.int
-          inc count
-      for channel in sum: result = max(result, abs(channel) div max(count, 1))
-
-proc within(a, b: Image, levels: int): bool =
-  ## No channel of any pixel further apart than `levels`.
-  if a.width != b.width or a.height != b.height: return false
-  for y in 0 ..< a.height:
-    for x in 0 ..< a.width:
-      let p = a.data[a.dataIndex(x, y)]
-      let q = b.data[b.dataIndex(x, y)]
-      if abs(p.r.int - q.r.int) > levels or abs(p.g.int - q.g.int) > levels or
-          abs(p.b.int - q.b.int) > levels or abs(p.a.int - q.a.int) > levels:
-        return false
-  true
-
-proc alike(before, now: Image, words: bool, near = 0): bool =
-  ## The same pixels; with an error drawn in words, the same picture; with
-  ## `near`, no channel further apart than that many levels.
-  if words: apart(before, now) <= TextApart
-  elif near > 0: within(before, now, near)
-  else: samePixels(before, now)
-
-proc shots(label: string, index: int, before, now: Image) =
-  ## `FRAMEOS_GRAPH_SHOTS=<dir>`: both pictures of a render that differ, for the eye.
+proc shots(label: string, index: int, now: Image) =
+  ## `FRAMEOS_GRAPH_SHOTS=<dir>`: a picture that is not the one held, for the eye.
   let dir = getEnv("FRAMEOS_GRAPH_SHOTS")
   if dir.len == 0: return
   createDir(dir)
   var name = ""
   for ch in label: name.add(if ch in {'a' .. 'z', 'A' .. 'Z', '0' .. '9'}: ch else: '_')
-  before.writeFile(dir / name & "-" & $index & "-graph.png")
-  now.writeFile(dir / name & "-" & $index & "-app.png")
+  now.writeFile(dir / name & "-" & $index & ".png")
 
 proc upload(scene: JsonNode, others: seq[JsonNode]) =
   ## The scene, and the scenes its scene nodes name.
@@ -175,12 +115,9 @@ proc letGo(scene: FrameScene) =
   for _, child in interpreted.sceneNodes: letGo(child)
   forgetSceneGraph(interpreted)
 
-proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[JsonNode], interpreted: bool): Run =
+proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[JsonNode]): Run =
   ## A scene from its start through the steps: each an event, a render's
-  ## picture kept. `others`: the scenes it draws inside itself. `interpreted`:
-  ## on the graph interpreter, else as a program.
-  graphInterpreter = interpreted
-  defer: graphInterpreter = false
+  ## picture kept. `others`: the scenes it draws inside itself.
   upload(scene, others)
   # As a host does at a scene change (runner.nim): a photo's own palette and
   # the marks of the pictures a color profile graded are the scene before's.
@@ -220,7 +157,6 @@ proc run(scene: JsonNode, config: FrameConfig, steps: JsonNode, others: seq[Json
 proc errors(log: seq[JsonNode]): seq[string] =
   for entry in log:
     let event = entry{"event"}.getStr()
-    # An event every listener filtered out is said so by the program; an app has no such line.
     if event == "runEvent:noListenerMatched": continue
     if "error" in event.toLowerAscii() or entry.hasKey("error"):
       result.add $entry
@@ -308,25 +244,12 @@ proc camera() =
     "  *) cat \"$dir/frame-0.bmp\" ;;\nesac\n")
   setFilePermissions(script, {fpUserRead, fpUserWrite, fpUserExec})
   putEnv("FRAMEOS_FFMPEG", script)
-  rtspSnapshotFfmpegRunHook = proc(command: string, timeoutMs: int): tuple[data: string, exitCode: int] =
-    if "gone.camera.test" in command: return ("", 1)
-    var nth = if timeoutMs == 7000: 5 else: 0
-    if "another.camera.test" in command:
-      inc filmed
-      nth = filmed
-    (readFile(cameraDir / ("frame-" & $nth & ".bmp")), 0)
-
 camera()
 
 putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 photoPng = encodeImage(photo(), PngFormat)
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
-
-type Tally = object
-  ## What a pass over the graphs found, by graph.
-  compared, asText, asView, unsettled, differs, failing: seq[string]
-  furthest: int
 
 proc asBoard(on: bool, config: FrameConfig = nil, memory = 0) =
   ## The frame the graphs run on: a host with all the memory it asks for, or
@@ -361,9 +284,9 @@ proc asBoard(on: bool, config: FrameConfig = nil, memory = 0) =
 # ---------------------------------------------------------------- what is held
 
 const HeldPath = "src/frameos/tests/fixtures/graph-held.json"
-  ## What every graph draws and leaves behind, on the interpreter, taken while
-  ## it was held to the runtime before it: `FRAMEOS_GRAPH_RECORD=1` writes it.
-  ## By graph, then by how it ran (`host`, `device`, `board`).
+  ## What every graph draws and leaves behind, by graph, then by how it ran
+  ## (`host`, `device`, `board`).
+let held = parseJson(readFile(HeldPath))
 var recorded = newJObject()
 
 proc seen(image: Image): string =
@@ -391,6 +314,34 @@ proc holds(run: Run, pictures = true): JsonNode =
     for image in run.images: result["pictures"].add %seen(image)
   result = parseJson(($result).replace(filesRoot, "$ROOT"))
 
+proc apart(a, b: string): int =
+  ## The most a channel of a tile differs between two pictures as `seen` has them.
+  if a.len != b.len: return 255
+  for i in countup(0, a.len - 2, 2):
+    result = max(result, abs(parseHexInt(a[i .. i + 1]) - parseHexInt(b[i .. i + 1])))
+
+const TilesApart = 3
+  ## Levels a tile's mean color may move and the picture is the one held: what
+  ## another rounding of a blend or of a letter's edge costs, where a line of
+  ## text that is gone was 28 over a tile of 32 pixels.
+
+proc checkHeld(label, mode: string, now: JsonNode, images: seq[Image]) =
+  if not recorded.hasKey(label): recorded[label] = newJObject()
+  recorded[label][mode] = now
+  let was = held{label, mode}
+  checkpoint label & ", " & mode
+  check not was.isNil
+  if was.isNil: return
+  check now["states"] == was["states"]
+  check now["sleeps"] == was["sleeps"]
+  let (pictures, before) = (now{"pictures"}.getElems(), was{"pictures"}.getElems())
+  check pictures.len == before.len
+  for i in 0 ..< min(pictures.len, before.len):
+    let d = apart(pictures[i].getStr(), before[i].getStr())
+    if d > TilesApart: shots(label & " " & mode, i + 1, images[i])
+    checkpoint "render " & $(i + 1) & ": a tile is " & $d & " levels from the one held"
+    check d <= TilesApart
+
 let fixtures = parseJson(readFile("../docs/graph-fixtures.json"))
 
 suite "docs/graph-fixtures.json":
@@ -413,49 +364,22 @@ suite "docs/graph-fixtures.json":
           contextDownloadIntoKept = mode == 1
           if item{"photo"}.getBool(): contextDownloadHook = stubDownload
         httpRequestSeam = web
-        let before = run(graph, config, item["steps"], others, interpreted = false)
-        # (A `write` step changed them.)
-        if item.hasKey("files"): putFiles(item["files"])
-        let now = run(graph, config, item["steps"], others, interpreted = true)
+        let now = run(graph, config, item["steps"], others)
         if item.hasKey("files"): putFiles(item["files"])
         asBoard(false)
         httpRequestSeam = nil
-        if not recorded.hasKey(name): recorded[name] = newJObject()
-        recorded[name][["host", "device", "board"][mode]] = holds(now,
-          item{"round"}.getInt() == 0 and not (item.hasKey("files") and errors(now.log).len > 0))
         checkpoint ["as a host decodes", "as a device decodes", "as a board"][mode]
-        if item{"fails"}.getBool():
-          check errors(before.log).len > 0
-          check errors(now.log).len > 0
-        else:
-          check errors(before.log) == newSeq[string]()
-          check errors(now.log) == newSeq[string]()
-        check before.images.len == now.images.len
+        if item{"fails"}.getBool(): check errors(now.log).len > 0
+        else: check errors(now.log) == newSeq[string]()
         let round = item{"round"}.getInt()
-        # `unlike`: renders (from 1) that are an error in words, and not the same
-        # words. `device`, `board`: why a board's picture is another, on purpose.
-        var unlike: seq[int]
-        for n in item{"unlike"}.getElems(): unlike.add n.getInt()
-        for i in 0 ..< min(before.images.len, now.images.len):
-          let d = differing(before.images[i], now.images[i])
-          checkpoint "render " & $(i + 1) & ": " & $d.pixels & " pixels differ by " & $d.levels &
-            " levels at most, tiles " & $apart(before.images[i], now.images[i]) & " levels apart"
-          if d.pixels != 0 and round == 0:
-            shots(name & ["", " as a device", " as a board"][mode], i + 1, before.images[i], now.images[i])
-          if i + 1 in unlike:
-            for j in 0 ..< now.images.len:
-              if j + 1 notin unlike: check not samePixels(now.images[i], now.images[j])
-          elif round == 0 and not (mode >= 1 and item.hasKey("device")) and not (mode == 2 and item.hasKey("board")):
-            check alike(before.images[i], now.images[i], false, item{"near"}.getInt())
+        checkHeld(name, ["host", "device", "board"][mode],
+          holds(now, round == 0 and not (item.hasKey("files") and errors(now.log).len > 0)), now.images)
+        # Pictures dealt at random: every one once a round.
         if round > 0:
-          for run in [before, now]:
-            check run.images.len mod round == 0
-            for i in 0 ..< run.images.len:
-              for j in i + 1 ..< run.images.len:
-                if i div round == j div round:
-                  check not samePixels(run.images[i], run.images[j])
-        check before.states == now.states
-        check before.sleeps == now.sleeps
+          check now.images.len mod round == 0
+          for i in 0 ..< now.images.len:
+            for j in i + 1 ..< now.images.len:
+              if i div round == j div round: check not samePixels(now.images[i], now.images[j])
 
 suite "a code node's log":
   test "a code node set to log its output says what it gave, and one that is not says nothing":
@@ -470,7 +394,7 @@ suite "a code node's log":
       "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "t", "targetHandle": "prev"},
         {"id": "2", "source": "loud", "sourceHandle": "fieldOutput", "target": "t", "targetHandle": "fieldInput/text"},
         {"id": "3", "source": "quiet", "sourceHandle": "fieldOutput", "target": "loud", "targetHandle": "codeField/quiet"}]}
-    let now = run(graph, testConfig(64, 48), %*[{"event": "render"}], @[], interpreted = true)
+    let now = run(graph, testConfig(64, 48), %*[{"event": "render"}], @[])
     let said = now.log.filterIt(it{"event"}.getStr() == "codeNode:output")
     check said.len == 1
     check said[0]{"value"} == %*{"twice": 8}
@@ -504,8 +428,6 @@ suite "the stack under a render":
     proc depth(scene: FrameScene): int =
       for _, child in InterpretedFrameScene(scene).sceneNodes: return child.state{"depth"}.getInt()
       scene.state{"depth"}.getInt()
-    graphInterpreter = true
-    defer: graphInterpreter = false
     for (scene, others) in [(inner, newSeq[JsonNode]()), (outer, @[inner])]:
       upload(scene, others)
       let config = testConfig(64, 48)
@@ -562,104 +484,34 @@ proc withWholePaths(graph: JsonNode, folder: string): JsonNode =
     result["nodes"][index]["data"]["config"]["path"] = %absolutePath(folder / path.getStr()).normalizedPath
 
 suite "the graphs of e2e/scenes":
-  test "every graph draws on the interpreter what it drew as a program, on a host and as a board":
-    var dirs = @["../e2e/scenes"]
-    let more = getEnv("FRAMEOS_GRAPH_SCENES")
-    if more.len > 0: dirs.add more
-    var tallies: array[2, Tally]
-    var graphs = 0
-    # The scenes of the tree twice: as a host runs them, then as a board
-    # (asBoard). A folder handed in is a report of the first alone.
-    for pass in 0 .. 1:
-      let board = pass == 1
-      template tally: untyped = tallies[pass]
-      for dir in (if board: dirs[0 .. 0] else: dirs):
-        let scenes = scenesOf(dir)
-        for path in sceneFiles(dir):
-          let parsed = parseJson(readFile(path))
-          for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
-            if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
-            if not board: inc graphs
-            # The tree's own name their local pictures from e2e/.
-            let graph = if dir == dirs[0]: withWholePaths(given, dir.parentDir) else: given
-            var label = path.splitFile().name & (if parsed.kind == JArray: " / " & graph{"name"}.getStr() else: "")
-            if board: label &= ", as a board"
-            let frame = graph{"e2eFrame"}
-            let config = if frame.isNil: testConfig(320, 480)
-              else: testConfig(frame["width"].getInt(), frame["height"].getInt())
-            var steps = %*[{"event": "render"}]
-            for event in graph{"e2eEvents"}.getElems():
-              if event.kind == JObject and event.hasKey("event"):
-                steps.add %*{"event": event["event"], "payload": event{"payload"}}
-                steps.add %*{"event": "render"}
-            # The scenes of the tree run with no network: a picture one fetches
-            # is the test's photo. A folder handed in runs as it is.
-            let ours = dir == dirs[0]
-            asBoard(board, config)
-            httpRequestSeam = if ours: web else: nil
-            var others: seq[JsonNode]
-            family(scenes, graph, others)
-            # The graph twice around the app: one that draws differently from
-            # itself (the network, a clock no test pins) settles nothing.
-            let first = run(graph, config, steps, others, interpreted = false)
-            let now = run(graph, config, steps, others, interpreted = true)
-            let second = run(graph, config, steps, others, interpreted = false)
-            var settled = first.images.len == second.images.len
-            for i in 0 ..< min(first.images.len, second.images.len):
-              if not samePixels(first.images[i], second.images[i]): settled = false
-            if not settled:
-              tally.unsettled.add label
-              # One of the tree's that no longer settles has left the comparison: say so.
-              if ours: check settled
-              continue
-            checkpoint label
-            # One of the tree's that fails does so for its picture (a download
-            # of nothing, drawn as its error): its app fails as it does.
-            if ours: check (errors(now.log).len > 0) == (errors(first.log).len > 0)
-            # An error drawn in words is the one picture not held by its pixels.
-            let text = errors(first.log).len > 0
-            var near = 0
-            for node in graph{"nodes"}.getElems():
-              if node{"data", "keyword"}.getStr() == "render/zoomPan": near = ViewApart
-            var same = now.images.len == first.images.len and now.states == first.states
-            var exact = true
-            for i in 0 ..< min(now.images.len, first.images.len):
-              if samePixels(now.images[i], first.images[i]): continue
-              exact = false
-              shots(label, i + 1, first.images[i], now.images[i])
-              if text: tally.furthest = max(tally.furthest, apart(now.images[i], first.images[i]))
-              if alike(now.images[i], first.images[i], text, near): continue
-              same = false
-              let d = differing(now.images[i], first.images[i])
-              echo "  differs: ", label, ", render ", i + 1, ": ", d.pixels, " pixels, by ", d.levels,
-                " levels at most, tiles ", apart(now.images[i], first.images[i]), " levels apart"
-              for line in errors(now.log): echo "    ", line[0 ..< min(line.len, 300)]
-            # In a folder handed in, a graph that fails (a key it has not got, a
-            # server that is away) and its app that fails alike are no comparison.
-            if not same: tally.differs.add label
-            elif errors(first.log).len > 0 and not ours: tally.failing.add label
-            elif exact: tally.compared.add label
-            elif text: tally.asText.add label
-            else: tally.asView.add label
-            if ours:
-              let key = "e2e: " & label.replace(", as a board")
-              if not recorded.hasKey(key): recorded[key] = newJObject()
-              recorded[key][if board: "board" else: "host"] = holds(now)
-            # The scenes of the tree are held exactly; a folder handed in is a report.
-            if ours: check same
-    asBoard(false)
-    httpRequestSeam = nil
-    let host = tallies[0]
-    let board = tallies[1]
-    for (what, tally) in [("as a host", host), ("as a board", board)]:
-      echo "test_graph_interpreter: ", graphs, " graphs ", what, ": ", tally.compared.len, " the same pixels, ",
-        tally.asText.len, " an error in words and the same picture (", tally.asText.join(", "), "; tiles ", tally.furthest,
-        " levels apart at most), ", tally.asView.len, " a view no channel more than ", ViewApart, " levels apart (",
-        tally.asView.join(", "), "), ", tally.unsettled.len, " drew differently from themselves (",
-        tally.unsettled.join(", "), "), ", tally.differs.len, " different (", tally.differs.join(", "), "), ",
-        tally.failing.len, " failing in both (", tally.failing.join(", "), ")"
-    check host.compared.len >= 30
-    check board.differs.len == 0
+  const dir = "../e2e/scenes"
+  let scenes = scenesOf(dir)
+  for path in sceneFiles(dir):
+    let parsed = parseJson(readFile(path))
+    for given in (if parsed.kind == JArray: parsed.elems else: @[parsed]):
+      if given.kind != JObject or given{"nodes"}.isNil or given["nodes"].len == 0: continue
+      let label = path.splitFile().name & (if parsed.kind == JArray: " / " & given{"name"}.getStr() else: "")
+      test label:
+        # The tree's own name their local pictures from e2e/.
+        let graph = withWholePaths(given, dir.parentDir)
+        let frame = graph{"e2eFrame"}
+        let config = if frame.isNil: testConfig(320, 480)
+          else: testConfig(frame["width"].getInt(), frame["height"].getInt())
+        var steps = %*[{"event": "render"}]
+        for event in graph{"e2eEvents"}.getElems():
+          if event.kind == JObject and event.hasKey("event"):
+            steps.add %*{"event": event["event"], "payload": event{"payload"}}
+            steps.add %*{"event": "render"}
+        var others: seq[JsonNode]
+        family(scenes, graph, others)
+        for board in [false, true]:
+          # They run with no network: a picture one fetches is the test's photo.
+          asBoard(board, config)
+          httpRequestSeam = web
+          let now = run(graph, config, steps, others)
+          asBoard(false)
+          httpRequestSeam = nil
+          checkHeld("e2e: " & label, if board: "board" else: "host", holds(now), now.images)
 
 if getEnv("FRAMEOS_GRAPH_RECORD") == "1":
   # One line a graph: a change to one is one line of a diff.

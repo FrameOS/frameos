@@ -40,7 +40,6 @@ const fos_setting_t k_fos_settings[] = {
     {"\000render_mode\000render_mode\000renderMode\000render_mode", offsetof(fos_config_t, render_mode), sizeof(((fos_config_t *)0)->render_mode), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_APPLY | FOS_SF_DESCRIBE, 0, 1, {.i = FRAMEOS_DEFAULT_RENDER_MODE}, k_fos_setting_names_render_mode},
     {"server_send_logs\000send_logs\000\000\000server_send_logs", offsetof(fos_config_t, server_send_logs), sizeof(((fos_config_t *)0)->server_send_logs), FOS_ST_BOOL, FOS_SH_NONE, 0, 0, 1, {.i = FRAMEOS_DEFAULT_SERVER_SEND_LOGS}, NULL},
     {"debug\000debug\000debug\000\000debug", offsetof(fos_config_t, debug_logging), sizeof(((fos_config_t *)0)->debug_logging), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE, 0, 1, {.i = 0}, NULL},
-    {"fusion\000fusion\000\000\000fusion", offsetof(fos_config_t, image_fusion), sizeof(((fos_config_t *)0)->image_fusion), FOS_ST_BOOL, FOS_SH_NONE, 0, 0, 1, {.i = 1}, NULL},
     {"allow_local_network\000allow_lan\000\000\000allow_local_network", offsetof(fos_config_t, allow_local_network), sizeof(((fos_config_t *)0)->allow_local_network), FOS_ST_BOOL, FOS_SH_NONE, 0, 0, 1, {.i = FRAMEOS_DEFAULT_ALLOW_LOCAL_NETWORK}, NULL},
     {"frame_settings_on_screen\000fs_on_screen\000frame_settings_on_screen\000frameSettingsOnScreen\000frame_settings_on_screen", offsetof(fos_config_t, frame_settings_on_screen), sizeof(((fos_config_t *)0)->frame_settings_on_screen), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE, 0, 1, {.i = 1}, NULL},
     {"settings_unlock\000settings_unlock\000\000\000settings_unlock", offsetof(fos_config_t, settings_unlock), sizeof(((fos_config_t *)0)->settings_unlock), FOS_ST_BOOL, FOS_SH_NONE, 0, 0, 1, {.i = 0}, NULL},
@@ -92,4 +91,4 @@ const fos_setting_t k_fos_settings[] = {
     {"led_pin\000led\000led_pin\000ledPin\000led_pin", offsetof(fos_config_t, led_pin), sizeof(((fos_config_t *)0)->led_pin), FOS_ST_I8, FOS_SH_NONE, FOS_SF_PIN | FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, -1, FOS_GPIO_PIN_MAX, {.i = -1}, NULL},
     {"led_type\000led_type\000led_type\000ledType\000led_type", offsetof(fos_config_t, led_type), sizeof(((fos_config_t *)0)->led_type), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_LED_GPIO}, k_fos_setting_names_led_type},
 };
-#define FOS_SETTINGS_COUNT 76
+#define FOS_SETTINGS_COUNT 75

@@ -50,7 +50,7 @@ suite "decode target handshake":
 
   proc app(nodeId: int): AppRoot = AppRoot(nodeId: nodeId.NodeId)
 
-  test "only the node the planner named may take the target":
+  test "only the node the scene named may take the target":
     let canvas = newImage(8, 4)
     let context = ExecutionContext(
       image: canvas, hasImage: true,
@@ -78,19 +78,3 @@ suite "decode target handshake":
     )
     let (target, _) = app(9).takeDecodeTarget(context)
     check target == canvas
-
-  test "in-place mutation needs the target to have been taken first":
-    let canvas = newImage(8, 4)
-    let context = ExecutionContext(
-      image: canvas, hasImage: true,
-      decodeTargetWidth: 8, decodeTargetHeight: 4,
-      decodeTargetScalingMode: "cover", decodeTargetNodeId: 3.NodeId,
-      inPlaceImageNodes: @[4.NodeId]
-    )
-    # Hint still in flight: the producer has not run, so the image a
-    # transformer holds is not one the chain owns.
-    check not app(4).mayMutateImageInPlace(context)
-
-    discard app(3).takeDecodeTarget(context)
-    check app(4).mayMutateImageInPlace(context)
-    check not app(5).mayMutateImageInPlace(context)

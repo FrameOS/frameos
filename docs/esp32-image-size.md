@@ -775,7 +775,7 @@ behaviour change.
 *Same recipe, same paths. Main at 17bc7fbc6 builds at 3,223,680 bytes.*
 
 **3,223,680 → 3,216,560 bytes (−7,120).** A scene's graph runs as one
-JavaScript program written by `scene_compiler.nim` (docs/scene-compiler.md)
+JavaScript program written by `scene_compiler.nim` (gone since, "The graph's old runtime" below)
 instead of being walked by `runNode`.
 
 | | Bytes |
@@ -844,8 +844,7 @@ are each a few KB. One function was not: `jsAssets` grew 9.3 KB to 14.8 KB.*
 **3,285,312 → 3,280,448 bytes (−4,864).** Seven small built-in apps
 (`logic/ifElse`, `breakIfRendering`, `nextSleepDuration`, `setAsState`,
 `data/log`, `parseJson`, `prettyJson`) are run by the scene's program as
-JavaScript and left out of the registry (docs/scene-compiler.md "Program
-apps").
+JavaScript and left out of the registry.
 
 | | Bytes |
 |---|---:|
@@ -878,7 +877,7 @@ formatter, so most of that module goes with it: `formatPattern` (−3,841),
 the locale table and their literals.
 
 - What it costs instead is memory, not flash: a JS app node runs in a QuickJS
-  runtime of its own on an ESP32 (docs/scene-compiler.md "Next"), so a scene
+  runtime of its own on an ESP32 (one QuickJS a scene since), so a scene
   whose only JS app is its clock now starts one.
 - A first take kept the clock in the program (a kit case) and had both
   planes add each clock's pattern translated to chrono's on delivery
@@ -2280,3 +2279,41 @@ The ESP32-S31 (2026-12-16): +19,072, to 3,935,376 bytes, 95.3 % of its
 part was in its image already; the server half is there too (ESP-IDF 6.1 has
 its own wrap of that entry), and 0.8 KB is two SSL.com roots (in
 `extra_ca_roots.pem` since, every chip's).
+
+---
+
+# The graph's old runtime: −99,488 (2026-12-16)
+
+A scene of nodes runs on an interpreter in JavaScript, shipped as bytecode
+([graph-interpreter.md](graph-interpreter.md)); the compiler, its program's
+natives, the planner, the node cache and the Nim apps only a graph ran are out
+of the tree. The S3 generic image, against main 9ae1f585b (2026.12.5):
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,513,952 | |
+| main with no way to run a graph (`-d:frameosNoGraph`), the floor | 3,367,504 | −146,448 |
+| the interpreter instead, the old runtime still in the tree | 3,434,960 | −78,992 |
+| `const` and `let` inside its functions written `var`; its Nim side leaner; the JavaScript source maps gone | 3,424,240 | −89,712 |
+| the old runtime deleted: what the build with no graph still linked | 3,416,704 | −97,248 |
+| fields the planner handed values over in; `var` in the preludes | 3,415,360 | −98,592 |
+| the link order made again | 3,412,752 | −101,200 |
+| a scene node drawn after the render's JavaScript (the stack), a code node's log, the node cache's disk tier gone | 3,414,464 | −99,488 |
+
+By module: the interpreter's bytecode with its parts +27 KB (the preludes' own
+15 KB were in the image before, in another module), `app_runtime` +11.7 (its
+one native and the scene made an app); `interpreter.nim` −25.2,
+`scene_compiler` −24.3, the Nim apps with their loaders and registry −38,
+`tables` −9.7, `runtime.nim` −8.3 (snippets in an envelope), the planner −7.9,
+`app_config` / `cache_key` / `node_config` / `app_capabilities` −10.2.
+
+- **`const` and `let` cost bytecode.** QuickJS checks at each use of one that
+  it has been given a value (`get_loc_check`, `get_var_ref_check`, three bytes
+  and an atom), and a `var` has no such check: 4.8 KB of 34 here. It stays
+  `const` where a loop's closures each need their own, and at the top level of
+  the preludes, where a `var` would be a property of the global object.
+- **Not done: the bytecode stored deflated**, inflated when an interpreter
+  starts. It deflates from 60,417 to 32,965 B and the image was 28.7 KB
+  smaller, for 65 to 110 ms more at a scene's start on a SenseCAP (a Counter
+  158 → 230 ms, the typographic clock 2.16 → 2.27 s; medians of two, the same
+  session), and up to 28 KB of PSRAM held while it is read.

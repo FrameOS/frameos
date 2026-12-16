@@ -1,7 +1,7 @@
 ## `return frameos.pixels(cells, palette, {width, height, pixelSize})`, the
 ## 8-bit palette mode (docs/scene-guide.md, app_runtime.nim imageFromPixels):
 ## a byte a cell, an index into up to 256 colors, written straight into the
-## panel buffer the planner offers. Rendered for real through the JS app
+## panel buffer the scene offers. Rendered for real through the JS app
 ## runtime, the way the ESP32's render hands it an RGB565 buffer.
 
 import std/[json, unittest]

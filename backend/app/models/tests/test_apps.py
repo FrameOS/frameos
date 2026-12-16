@@ -38,6 +38,9 @@ def test_a_scene_being_edited_keeps_the_deprecated_app_it_has():
 @pytest.mark.asyncio
 async def test_get_local_frame_apps():
     apps = get_local_frame_apps()
+    # An app that is its config.json alone is one too.
+    assert "data/downloadImage" in apps
+    assert "config.json" in get_one_app_sources("data/downloadImage")
     assert len(apps) > 0
 
 @pytest.mark.asyncio

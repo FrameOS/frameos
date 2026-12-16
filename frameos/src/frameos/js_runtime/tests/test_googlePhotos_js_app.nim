@@ -186,20 +186,14 @@ proc teardown(h: Harness) =
 
 proc render(h: Harness, config: JsonNode, width = 200, height = 120, hasImage = true,
     target: tuple[width, height: int, fit: string] = (0, 0, "")): Value =
-  ## `target` is what the interpreter addresses to this node when a
-  ## render/image node draws its output: a decode target with that node's
-  ## placement, or with no fit, only the bounds (an edge that cannot fuse).
+  ## `target`: a decode target addressed to the app, with the placement it is
+  ## drawn under.
   let context = ExecutionContext(scene: h.scene, event: "render", payload: %*{}, hasImage: hasImage,
     image: (if hasImage: newImage(width, height) else: nil), loopIndex: 0, loopKey: ".", nextSleep: -1)
-  if target.width > 0 and target.fit.len > 0:
-    context.decodeTargetWidth = target.width
-    context.decodeTargetHeight = target.height
+  if target.width > 0:
+    context.decodeTargetImage = newImage(target.width, target.height)
     context.decodeTargetScalingMode = target.fit
     context.decodeTargetNodeId = h.owner.nodeId
-  elif target.width > 0:
-    context.decodeBoundsWidth = target.width
-    context.decodeBoundsHeight = target.height
-    context.decodeBoundsNodeId = h.owner.nodeId
   h.runtime.get(h.owner, withDefaults(config), context)
 
 proc failure(h: Harness, config: JsonNode, width = 200, height = 120, hasImage = true): string =
@@ -382,10 +376,6 @@ suite "Google Photos code app":
     check h.render(%*{"shareUrl": shareUrl, "mode": "sequential", "fitMode": "contain"},
       target = (390, 230, "cover")).isPhoto()
     check imageRequests[^1] == sized(baseB, 390, 230)
-    # Bounds without a placement (an edge that cannot fuse): fitMode decides.
-    check h.render(%*{"shareUrl": shareUrl, "mode": "sequential", "fitMode": "contain"},
-      target = (390, 230, "")).isPhoto()
-    check imageRequests[^1] == sized(baseC, 390, 230, "-no")
 
   test "missing share url fails the node without fetching":
     let h = newHarness(nodeId = 4)

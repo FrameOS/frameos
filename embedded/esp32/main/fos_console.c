@@ -307,7 +307,6 @@ static int cmd_status(int argc, char **argv)
                                   : (getenv("TZ") ? getenv("TZ") : "?"));
     printf("send_logs:   %d\n", (int)config->server_send_logs);
     printf("debug:       %d\n", (int)config->debug_logging);
-    printf("fusion:      %d\n", (int)config->image_fusion);
     printf("assets:      path=%s sd=%d mounted=%d pins=%s freq=%lu kHz autoformat=%d\n",
            config->assets_path, (int)config->assets_sd.enabled,
            (int)fos_assets_sd_mounted(), sd_pins,

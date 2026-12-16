@@ -18,7 +18,6 @@ proc VColor*(c: Color): Value = Value(kind: fkColor, col: c)
 proc VJson*(n: JsonNode): Value {.inline.} = Value(kind: fkJson, j: n)
 proc VImage*(im: Image): Value {.inline.} = Value(kind: fkImage, img: im)
 proc VSpool*(sp: Spool): Value {.inline.} = Value(kind: fkSpool, sp: sp)
-proc VImageSpool*(sp: ImageSpool): Value {.inline.} = Value(kind: fkImageSpool, imgSp: sp)
 proc VNode*(nodeId: NodeId): Value {.inline.} = Value(kind: fkNode, nId: nodeId)
 proc VScene*(sceneId: SceneId): Value {.inline.} = Value(kind: fkScene, sId: sceneId)
 proc VNone*(): Value {.inline.} = Value(kind: fkNone)
@@ -88,7 +87,6 @@ proc `$`*(v: Value): string =
   of fkColor: "color(rgb:" & $v.col.r & "," & $v.col.g & "," & $v.col.b & ")"
   of fkJson: "json(" & $v.j.kind & ")"
   of fkImage: "image(" & $v.img.width & "x" & $v.img.height & ")"
-  of fkImageSpool: "imageSpool(" & $v.imgSp.width & "x" & $v.imgSp.height & ", file)"
   of fkNode: "node(" & $v.nId & ")"
   of fkScene: "scene(" & $v.sId & ")"
   of fkNone: "none"
@@ -124,9 +122,6 @@ proc approxByteSize*(v: Value): int =
   of fkJson: approxByteSize(v.j)
   of fkImage:
     if v.img.isNil: 0 else: v.img.byteSize
-  of fkImageSpool:
-    # Pixels on disk cost nothing to hold; that is the tier's whole point.
-    0
   else: 0
 
 proc valueToJson*(v: Value): JsonNode =
@@ -142,8 +137,6 @@ proc valueToJson*(v: Value): JsonNode =
   of fkNode: %* v.nId.int # store node ids as ints
   of fkScene: %* v.sId.string # store scene ids as strings
   of fkImage: # images cannot be serialized to json; log and drop
-    newJNull()
-  of fkImageSpool:
     newJNull()
   of fkNone:
     newJNull()
@@ -223,69 +216,6 @@ proc valueFromJsonByType*(j: JsonNode; fieldType: string): Value =
   else:
     let s = if j.kind == JString: j.getStr() else: $j
     return VString(s)
-
-type DefaultedArg* = tuple[name: string, error: string]
-  ## A code-node argument whose producer raised, plus that producer's error
-  ## message, so the failure stays attributable further down the pipeline.
-
-proc zeroValueForCodeArgType*(fieldType: string): Value =
-  ## Zero value substituted for a code-node argument whose producer failed.
-  ##
-  ## The goal is "no data", not "undefined": one flaky data source must not take
-  ## down an entire scene. So these values are picked to be maximally
-  ## spread-safe and iterate-safe in JS:
-  ##
-  ## * string-ish types get `""` — `[...""]` yields nothing, `for (const x of "")`
-  ##   runs zero times, and `"" + x` still concatenates.
-  ## * `json` **and undeclared/unknown types** get an empty JSON *array*, never
-  ##   `null`: `[...null]` and `for (const x of null)` both throw, while
-  ##   `[...[]]` is a no-op and `Object.keys([])`/`[].map(...)` are all fine.
-  ##   Declared types are unreliable in the wild (real scenes declare
-  ##   `type: "string"` on args that carry JSON arrays), so when we are not sure
-  ##   we pick the value that survives the most downstream shapes.
-  ## * numbers/booleans/colors fall through to the existing
-  ##   `valueFromJsonByType(null, …)` zero values (0, 0.0, false, #000000).
-  ## * images have no spreadable zero; `fkNone` (JS `null`) is the honest answer.
-  case fieldType
-  of "integer", "float", "boolean", "color", "node", "scene":
-    valueFromJsonByType(newJNull(), fieldType)
-  of "text":
-    VText("")
-  of "string", "select", "path":
-    VString("")
-  of "image":
-    VNone()
-  else:
-    # "json", "" (no declaration) and anything we do not recognise
-    VJson(newJArray())
-
-proc logCodeNodeOutput*(scene: FrameScene; nodeId: NodeId; value: Value) =
-  ## Log the output of a code node if it's not an image.
-  let value = if value.kind == fkImage:
-                %*("<image " & $value.img.width & "x" & $value.img.height & ">")
-              else:
-                valueToJson(value)
-
-  let payload = %*{
-    "event": "codeNode:output",
-    "sceneId": scene.id.string,
-    "nodeId": nodeId.int,
-    "valueKind": $value.kind,
-    "value": valueToJson(value)
-  }
-
-  scene.logger.log(payload)
-
-proc logCodeNodeOutput*[T](scene: FrameScene; nodeId: NodeId; rawValue: T) =
-  ## Generic overload to convert common Nim types to Value before logging.
-  when compiles(rawValue.isSome()):
-    if rawValue.isSome():
-      logCodeNodeOutput(scene, nodeId, rawValue.get())
-    else:
-      logCodeNodeOutput(scene, nodeId, VNone())
-  else:
-    let value: Value = rawValue
-    logCodeNodeOutput(scene, nodeId, value)
 
 proc eventFilterValue*(value: JsonNode): string =
   ## A listener filter's (or an event map rule's) value as the string the

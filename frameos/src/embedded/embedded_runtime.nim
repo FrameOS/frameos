@@ -37,7 +37,6 @@ from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
 import frameos/values
-import frameos/planner
 import frameos/js_runtime/runtime as jsRuntime
 import frameos/js_runtime/app_runtime
 import frameos/utils/svg_frames
@@ -646,12 +645,11 @@ proc debugEnabled*(): bool =
   frameConfig.debug
 
 proc fos_nim_set_debug_impl(enabled: cint) {.exportc, cdecl.} =
-  ## Turns the interpreter's per-node memory profile on and off at runtime
-  ## (`set debug 1` on the console). It logs a line per node per render — the
-  ## byte size of the value on that edge, the heap delta across the node, and
-  ## which fusion tier the planner picked — which is how you find out where a
-  ## render's peak memory actually goes. Off by default: on a memory-tight
-  ## device the answer matters, but so does not paying for it every render.
+  ## Turns the per-render memory profile on and off at runtime (`set debug 1`
+  ## on the console): the byte size of the scene's picture and the heap delta
+  ## across its app, which is how you find out where a render's peak memory
+  ## actually goes. Off by default: on a memory-tight device the answer
+  ## matters, but so does not paying for it every render.
   if not frameConfig.isNil:
     frameConfig.debug = enabled != 0
 
@@ -1220,32 +1218,6 @@ proc sceneRunning*(sceneIdText: string): bool =
   ## Whether the scene runs in a window of a desktop already: fos_scenes.c
   ## brings it to the front (selectScene) without reading it off flash.
   host.windowed and host.windows.hasKey(SceneId(sceneIdText))
-
-proc fos_nim_set_fusion_impl(enabled: cint) {.exportc, cdecl.} =
-  ## Test hook for the value-pipeline differential (docs/value-pipeline.md,
-  ## principle 4): with fusion off, every image edge falls back to a fully
-  ## materialized `Value` — and the panel must come out identical. Rendering the
-  ## same scene both ways and comparing the two previews is the on-hardware
-  ## version of the host harness, and the only way to check the claim against
-  ## the real decoders rather than a test seam.
-  ##
-  ## Plans are built when a scene loads, so the flag alone would not take
-  ## effect: drop the live scene and let the next render re-plan it.
-  when GraphRuntime:
-    # (While there are two: `set fusion 0` puts scenes of nodes on the graph
-    # interpreter, 1 on the program and the Nim apps.)
-    graphInterpreter = enabled == 0
-    host.dropScene()
-    host.renderRequested = true
-    log("scenes of nodes run " & (if graphInterpreter: "on the graph interpreter" else: "as programs"))
-    return
-  let wanted = enabled != 0
-  if imageFusionEnabled == wanted:
-    return
-  imageFusionEnabled = wanted
-  host.dropScene()
-  host.renderRequested = true
-  log("image fusion " & (if wanted: "enabled" else: "disabled") & "; scene will re-plan")
 
 # ------------------------------------------------------------- the canvas
 #
