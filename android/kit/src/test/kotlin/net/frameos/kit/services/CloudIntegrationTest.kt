@@ -8,16 +8,21 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import net.frameos.kit.contracts.EnrolledFrame
+import net.frameos.kit.contracts.LinkCode
 import net.frameos.kit.core.Account
 import net.frameos.kit.core.AccountCredentials
 import net.frameos.kit.core.ApiClient
 import net.frameos.kit.core.ApiError
+import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.KitHost
 import net.frameos.kit.core.MemoryStore
 import net.frameos.kit.core.PlaneKind
@@ -27,8 +32,10 @@ import net.frameos.kit.core.string
 import net.frameos.kit.models.ActionOutcome
 import net.frameos.kit.models.CatalogItem
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 
 /**
@@ -97,6 +104,70 @@ class CloudIntegrationTest {
     fun layouts() = runBlocking {
         val service = signedIn()
         layoutRoundTrip(service, service.firstFrame().id)
+    }
+
+    /**
+     * Add frame's "Link a frame that already runs", both sides: this test is the
+     * frame that asks (the runtime's cloud/device_flow.nim) and enrolls.
+     */
+    @Test
+    fun `linking by code`() = runBlocking {
+        val service = signedIn()
+        fun asFrame(path: String, body: JsonValue, bearer: String? = null): JsonValue {
+            val request = Request.Builder().url(address.newBuilder().addPathSegments(path).build())
+                .post(body.encode().toRequestBody("application/json".toMediaType()))
+            bearer?.let { request.header("Authorization", "Bearer $it") }
+            return OkHttpClient().newCall(request.build()).execute().use { JsonValue.parse(it.body.string()) }
+        }
+        fun ask(): Pair<String, String> {
+            val started = asFrame(
+                "api/device/start",
+                jsonObject(
+                    "client_kind" to "frame", "public_display_name" to "Android linked frame", "local_origin" to "http://10.0.0.42:8787",
+                    "scopes" to listOf("frame:link", "frame:managed"),
+                ),
+            )
+            return assertNotNull(started["device_code"].string) to assertNotNull(started["user_code"].string)
+        }
+
+        // Not mine: the code is spent.
+        val (_, other) = ask()
+        service.denyDeviceLink(service.deviceLinkRequest(other))
+        assertFalse(service.deviceLinkRequest(other).canLink)
+
+        val (device, code) = ask()
+        // As typed: the dash left out, lower case.
+        val waiting = service.deviceLinkRequest(LinkCode.input(code.lowercase().replace("-", "")))
+        assertTrue(waiting.canLink)
+        assertEquals("Android linked frame" to "http://10.0.0.42:8787", waiting.name to waiting.localOrigin)
+        val known = service.frames().map { it.id }.toSet()
+        service.approveDeviceLink(waiting)
+        assertNull(EnrolledFrame.find(service.frames(), known), "it has not enrolled yet")
+
+        val token = assertNotNull(asFrame("api/device/poll", jsonObject("device_code" to device))["access_token"].string)
+        val key = Base64.getEncoder().encodeToString(Random.nextBytes(32))
+        val enrollment = jsonObject("name" to "Android linked frame", "public_key" to key, "hardware" to mapOf("platform" to "pi-zero2w"))
+        asFrame("api/frames/enroll", enrollment, bearer = token)
+        val frame = assertNotNull(EnrolledFrame.find(service.frames(), known))
+        assertEquals("Android linked frame", frame.displayName)
+        assertNotEquals("pending", frame.status)
+        service.delete(frame)
+    }
+
+    /** Add frame's virtual frame, on a plan that has them (else the refusal says why). */
+    @Test
+    fun `a virtual frame`() = runBlocking {
+        val service = signedIn()
+        try {
+            val made = service.createVirtualFrame("Android virtual frame", 800, 480)
+            assertEquals("Android virtual frame", made.frame.displayName)
+            val url = assertNotNull(made.viewUrl)
+            OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { assertEquals(200, it.code, "$url with no sign-in") }
+            service.delete(made.frame)
+        } catch (refused: ApiError) {
+            if (refused.code != "cloud_rendered_frame_quota_exceeded") throw refused
+            assertFalse("_" in refused.message, refused.message)
+        }
     }
 
     @Test

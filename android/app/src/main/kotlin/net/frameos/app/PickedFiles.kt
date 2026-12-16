@@ -1,5 +1,7 @@
 package net.frameos.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -67,6 +69,17 @@ fun shareFile(context: Context, name: String, bytes: ByteArray) {
     val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
     val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, name))
+}
+
+/** Hands [text] (a link) to another app. */
+fun shareText(context: Context, text: String) {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+}
+
+/** [text] (a link) on the clipboard, and said so: Android 13 and later do themselves. */
+fun copyText(app: AppModel, context: Context, text: String) {
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("link", text))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) app.show("Copied.")
 }
 
 /** A size as a file browser says it: 512 bytes, 34 KB, 1.5 MB (the iOS app's byteWords). */

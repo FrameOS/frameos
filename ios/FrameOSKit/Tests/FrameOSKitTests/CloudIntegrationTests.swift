@@ -35,6 +35,64 @@ struct CloudIntegrationTests {
         try await LayoutRoundTrip.run(service, frameId: frame.id)
     }
 
+    /// Add frame's "Link a frame that already runs", both sides: this test is
+    /// the frame that asks (the runtime's cloud/device_flow.nim) and enrolls.
+    @Test func linkingByCode() async throws {
+        let service = try await signedIn()
+        func asFrame(_ path: String, _ body: JSONValue, bearer: String? = nil) async throws -> JSONValue {
+            var request = URLRequest(url: Self.baseURL.appendingPathComponent(path))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
+            request.httpBody = try JSONEncoder().encode(body)
+            return try JSONDecoder().decode(JSONValue.self, from: try await URLSession(configuration: .ephemeral).data(for: request).0)
+        }
+        func ask() async throws -> (device: String, user: String) {
+            let started = try await asFrame("api/device/start", [
+                "client_kind": "frame", "public_display_name": "iOS linked frame", "local_origin": "http://10.0.0.42:8787",
+                "scopes": ["frame:link", "frame:managed"],
+            ])
+            return (try #require(started["device_code"]?.stringValue), try #require(started["user_code"]?.stringValue))
+        }
+
+        // Not mine: the code is spent.
+        let other = try await ask()
+        try await service.denyDeviceLink(try await service.deviceLinkRequest(code: other.user))
+        #expect(try await service.deviceLinkRequest(code: other.user).canLink == false)
+
+        let code = try await ask()
+        // As typed: the dash left out, lower case.
+        let typed = LinkCode.input(code.user.lowercased().replacingOccurrences(of: "-", with: ""))
+        let waiting = try await service.deviceLinkRequest(code: typed)
+        #expect(waiting.canLink && waiting.name == "iOS linked frame" && waiting.localOrigin == "http://10.0.0.42:8787")
+        let known = Set(try await service.frames().map(\.id))
+        try await service.approveDeviceLink(waiting)
+        #expect(EnrolledFrame.find(try await service.frames(), known: known) == nil, "it has not enrolled yet")
+
+        let token = try #require(try await asFrame("api/device/poll", ["device_code": .string(code.device)])["access_token"]?.stringValue)
+        let key = Data((0..<32).map { _ in UInt8.random(in: 0...255) }).base64EncodedString()
+        _ = try await asFrame("api/frames/enroll", ["name": "iOS linked frame", "public_key": .string(key), "hardware": ["platform": "pi-zero2w"]],
+                              bearer: token)
+        let frame = try #require(EnrolledFrame.find(try await service.frames(), known: known))
+        #expect(frame.displayName == "iOS linked frame" && frame.status != "pending")
+        try await service.delete(frame)
+    }
+
+    /// Add frame's virtual frame, on a plan that has them (else the refusal says why).
+    @Test func virtualFrame() async throws {
+        let service = try await signedIn()
+        do {
+            let made = try await service.createVirtualFrame(name: "iOS virtual frame", width: 800, height: 480)
+            #expect(made.frame.displayName == "iOS virtual frame")
+            let url = try #require(made.viewURL)
+            let (_, answer) = try await URLSession(configuration: .ephemeral).data(from: url)
+            #expect((answer as? HTTPURLResponse)?.statusCode == 200, "\(url) with no sign-in")
+            try await service.delete(made.frame)
+        } catch let error as APIError where error.code == "cloud_rendered_frame_quota_exceeded" {
+            #expect(!error.message.contains("_"), "\(error.message)")
+        }
+    }
+
     @Test func endToEnd() async throws {
         let service = try await signedIn()
         let client = service.client

@@ -1,19 +1,7 @@
 package net.frameos.app
 
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mockwebserver3.Dispatcher
@@ -22,7 +10,6 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -35,10 +22,7 @@ import org.junit.runner.RunWith
  * backend is (network_security_config.xml).
  */
 @RunWith(AndroidJUnit4::class)
-class SignInTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
-
+class SignInTest : ScreenTest() {
     private val backend = MockWebServer()
 
     @Before
@@ -72,33 +56,6 @@ class SignInTest {
     fun stop() {
         signOutEverywhere()
         backend.close()
-    }
-
-    /** The form scrolls on a phone: each control is brought into view before it is used. */
-    private fun control(text: String) = compose.onNodeWithText(text).performScrollTo()
-
-    /**
-     * A button pressed by its click action, not by a tap where it was drawn: on
-     * a fresh Android 8 emulator the first field takes the focus at launch and
-     * the keyboard slides in under the tap, moving the form.
-     */
-    private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
-
-    /** A row of a long page, scrolled to: a list makes only the rows in view. */
-    private fun row(text: String): SemanticsNodeInteraction {
-        // The page before has slid away: one list, and the row of that name in it (the tab bar may say it too).
-        compose.waitForIdle()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
-        return compose.onNode(hasText(text) and hasAnyAncestor(hasScrollToNodeAction()))
-    }
-
-    /** A tab of the bar under the pages. */
-    private fun tab(title: String) = compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag(TAB_BAR))).press()
-
-    private fun back() = compose.onNodeWithContentDescription("Back").press()
-
-    private fun shows(text: String, seconds: Long = 15, substring: Boolean = false) = compose.waitUntil(seconds * 1_000) {
-        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test

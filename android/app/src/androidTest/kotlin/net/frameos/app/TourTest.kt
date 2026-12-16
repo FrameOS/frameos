@@ -1,14 +1,9 @@
 package net.frameos.app
 
-import android.graphics.Bitmap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,7 +12,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,7 +19,6 @@ import java.io.File
 import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -38,24 +31,17 @@ import org.junit.runner.RunWith
  * android/shots/tour. Skipped when no backend is named.
  */
 @RunWith(AndroidJUnit4::class)
-class TourTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
-
+class TourTest : ScreenTest() {
     private val arguments = InstrumentationRegistry.getArguments()
     private fun argument(name: String, fallback: String = "") = arguments.getString(name)?.ifEmpty { null } ?: fallback
 
     private val backend = argument("tourBackend")
-    private val shots by lazy {
-        File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "tour").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-    }
+    private val shots = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "tour")
 
     @Before
     fun start() {
         assumeTrue("no backend named (tourBackend)", backend.isNotEmpty())
+        shots.deleteRecursively()
         signOutEverywhere()
     }
 
@@ -64,45 +50,9 @@ class TourTest {
         if (backend.isNotEmpty()) signOutEverywhere()
     }
 
-    /** The whole screen, the system's bars and all, as the store shows it. */
-    private fun shot(name: String) {
-        compose.waitForIdle()
-        // A page that just came is drawn a frame or two after Compose is idle.
-        Thread.sleep(700)
-        val screen: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-        // No spaces: bin/ui-test lists the pictures through the shell.
-        File(shots, name.replace(' ', '-') + ".png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    private fun SemanticsNodeInteraction.press() = performSemanticsAction(SemanticsActions.OnClick)
-
-    private fun shows(text: String, seconds: Long = 20, substring: Boolean = false) = compose.waitUntil(seconds * 1_000) {
-        compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
-    }
-
     private fun showsAny(vararg texts: String, seconds: Long = 20) = compose.waitUntil(seconds * 1_000) {
         texts.any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
     }
-
-    /**
-     * A row of the page's list, scrolled to (a list makes only the rows in
-     * view; the tab bar may say the same). Never a field: the store's search
-     * holds the very name of the scene it finds.
-     */
-    private fun listed(text: String, substring: Boolean = false) =
-        hasText(text, substring = substring) and !hasSetTextAction() and hasAnyAncestor(hasScrollToNodeAction())
-
-    private fun row(text: String, substring: Boolean = false): SemanticsNodeInteraction {
-        compose.waitForIdle()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = substring) and !hasSetTextAction())
-        return compose.onNode(listed(text, substring))
-    }
-
-    private fun tab(title: String) = compose.onNode(hasText(title) and hasAnyAncestor(hasTestTag(TAB_BAR))).press()
-
-    private fun back() = compose.onNodeWithContentDescription("Back").press()
-
-    private fun field(label: String): SemanticsNodeInteraction = compose.onNode(hasText(label) and hasSetTextAction())
 
     @Test
     fun tourOfABackend() {
@@ -138,6 +88,31 @@ class TourTest {
         Thread.sleep(1_000)
         shot("b11b frames list")
         compose.onNodeWithContentDescription("Show as cards").press()
+
+        // Add frame: what there is to add here, an adoption (of a frame that
+        // is not there), and a virtual frame, made.
+        compose.onNodeWithContentDescription("Add frame").press()
+        shows("Adopt a frame that already runs")
+        shot("b11c add frame")
+        row("Adopt a frame that already runs").press()
+        shows("This backend, as seen from the frame")
+        field("Frame address").performTextInput("127.0.0.1:9 123 456")
+        shot("b11d adopt a frame")
+        fill("Backend address", "10.0.0.5:8989")
+        row("Adopt frame").press()
+        shows("127.0.0.1:9", seconds = 40, substring = true)
+        shot("b11e nothing answers there")
+        back()
+        row("Virtual frame").press()
+        shows("Create frame")
+        shot("b11f virtual frame")
+        row("Create frame").press()
+        shows("Virtual frame is ready", seconds = 40)
+        shot("b11g virtual frame, its link")
+        row("Open frame").press()
+        shows("Add scene")
+        back()
+        showsAny("Active", "Inactive")
 
         // One frame.
         row(frame).press()

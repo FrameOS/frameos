@@ -32,7 +32,8 @@ Skipped unless an address is given (`ios/README.md`):
   shapes, the public store).
 - The UI tests' tour (`TourUITests`, `ios/bin/ui-test`) taps through the
   whole app on a simulator against either plane and keeps a screenshot of
-  every screen.
+  every screen. `AddFrameUITests` need no plane: theirs is a stand-in in the
+  test (the kit tests' `StandInCloud`), so every CI run has them.
 
 ## On an iPad
 

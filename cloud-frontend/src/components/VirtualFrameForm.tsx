@@ -13,8 +13,9 @@ import { cloudFrameUrl } from '../routes'
 // Plain React like the rest of the panel: it is mounted only while its path
 // is open, and what it makes is a frame the workspace then loads itself.
 
-// Sizes people actually have a screen for. "Custom" opens the two fields.
-const sizeChoices: { height: number; label: string; width: number }[] = [
+// Sizes people actually have a screen for. "Custom" opens the two fields. The
+// phone apps offer the same (docs/add-frame-fixtures.json).
+export const sizeChoices: { height: number; label: string; width: number }[] = [
   { height: 480, label: '800 × 480', width: 800 },
   { height: 720, label: '1280 × 720 (HD)', width: 1280 },
   { height: 1080, label: '1920 × 1080 (Full HD)', width: 1920 },

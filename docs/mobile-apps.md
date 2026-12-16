@@ -39,6 +39,7 @@ it says otherwise.
 | Layout starters | `frontend/src/generated/layoutStarters.ts` | `ios/…/Generated/LayoutStarters.json`, the same script writes both (`frontend/scripts/generateLayoutStarters.mjs`); the Android build packs the iOS app's file | `LayoutTests`, `SceneLayoutsTest` check it against `repo/scenes/samples` |
 | What scenes wear (`layout: {sceneId, state?}`), one for every scene | `frontend/src/utils/sceneLayouts.ts` | `SceneLayouts` (`Contracts/LayoutStarters.swift`, `contracts/SceneLayouts.kt`) | the same two; `LayoutRoundTrip` on both planes |
 | A typed backend address | `docs/server-address-fixtures.json` | `Contracts/ServerAddress` | the same corpus |
+| What Add frame sends and takes: an adoption's address, port and code (pasted from the frame's QR code too), the address a new frame reaches its backend at, which frame of the list is the one just linked, a virtual frame's sizes and colors | `scenes/frames/adoptFrame.ts`, `defaultNewFrameServerHost` (`utils/backendAddress.ts`), `virtualColorModes` (`devices.ts`), the cloud's `findEnrolledFrame` (`enrollmentWatch.ts`) and `sizeChoices` (`VirtualFrameForm.tsx`) | `Contracts/AddFrame`, `ServerAddress` | `docs/add-frame-fixtures.json` |
 | Where "Render scenes" is offered, and what it shows | `frontend/src/utils/renderOnServer.ts` | `Contracts/RenderOnServer` | `docs/render-on-server-fixtures.json` |
 | What an update installs first: a required upgrade stop (docs/upgrade-stops.md), and the sentence before Update | `frontend/src/utils/upgradeStops.ts` | `Contracts/UpgradeStops` (the table is the listing's `upgrade_stops`) | `docs/upgrade-stops-fixtures.json` (its `notice` cases are the sentence) |
 | Which request updates a frame, whether one is waiting or on its way, what "Update all" asks | `fleetUpdateVerbForFrame`, `fleetUpdateInFlight`, `updateAllTitle` (`scenes/workspace/fleetUpdateLogic.ts`), `pendingFrameosUpgrade` (`scenes/frame/frameLogic.ts`) | `Contracts/FrameUpdate` | `docs/frame-update-fixtures.json` |
@@ -74,6 +75,9 @@ there names the SPA file.
 | Sign in with Apple, on iOS | (none: cloud only, like Google) | the system's Apple sheet, then `POST /api/auth/apple/native {identity_token, authorization_code, nonce}`; `409 link_required {methods, other_ways}` proves the matched account once: its password (`POST /api/auth/link {password}`), or a sign-in to it in the system sign-in sheet (`/api/auth/app/authorize?reauth=1`, the code traded on the client holding the pending cookie) and then `POST /api/auth/link {}` (`cloud/docs/auth.md` "Account Merging") |
 | Sign out | `DELETE /api/user/api_tokens/{id}`, `POST /api/logout` | `POST /api/auth/logout` |
 | Frames | `GET /api/frames`, `GET /api/frames/{id}` | the same |
+| Link a frame that runs, by its code | (none: adopted, below) | `GET /api/device/request?user_code=`, then `POST /api/device/authorize {user_code}` (asks for a recent sign-in) or `POST /api/device/deny`; the frame enrolls by itself |
+| Adopt a frame that runs | `POST /api/frames/adopt` (its address, and the six-digit code it shows or a Pi's admin login) | (none: linked, above) |
+| Make a virtual frame | `POST /api/frames/new` (`platform: "virtual"`), then its colors by `POST /api/frames/{id}` | `POST /api/frames/virtual` |
 | Live updates | `/ws` (the `frameos_session` cookie from the login) | `/api/frames/updates` on the hub (the session cookie) |
 | Picture | `GET /api/frames/{id}/image?t=-1` (cached) or `?t=<now>` (from the frame) | the same; PNG or, from an ESP32, BMP |
 | Scene list | `frame.scenes` | `GET /api/frames/{id}/scenes`, then each row's `GET /api/store/scenes/{id}/scenes.json?version=` |
@@ -118,6 +122,30 @@ an `http://` provider, plus the names a home network gives its hosts), the
 sign-in screen says so under the field; how the address is read stays the
 shared rule (`docs/server-address-fixtures.json`).
 
+## Add frame
+
+The plus on the frames list (and the button in the middle of an empty one)
+opens what a phone can add, and no more:
+
+- **Link a frame that already runs**, on the cloud: the eight characters the
+  frame shows (its frame page → Managed by → Link to cloud,
+  `docs/scene-settings.md` "Connecting the frame"), typed as they are read or
+  pasted as the link of its QR code. The app shows what is waiting with that
+  code before anything is approved, approves it, and opens the frame's page
+  when it has joined (it looks at the list every few seconds while the page is
+  open, like the web's Add frame).
+- **Adopt a frame that already runs**, on a backend: the frame's address with
+  the six-digit code it shows (Link to backend), or a Pi's admin login; and
+  this backend's address as the frame sees it, which starts as the one new
+  frames get. The form warns of one no frame can reach (`localhost`), as the
+  web's does; the backend refuses it.
+- **A virtual frame**, on both: its name and size (and on a backend its
+  colors), then its link, to share or copy. The cloud's plan decides how many;
+  its refusal is shown as it is, with no way to buy anything.
+
+Each is a form that says its own refusal above its button. Anything that needs
+a cable, a card or a shell is the web's.
+
 ## Updates
 
 A frame that is behind has an **update** tag beside its name on the list and
@@ -133,7 +161,7 @@ offered nothing. The releases are looked up once an hour.
 Deliberately, so a phone does not grow a second editor:
 
 - the diagram editor, code nodes, app sources, scene publishing;
-- adding a frame (flashing, the SD card builder, SSH setup, adoption) and
+- setting up a new frame (flashing, the SD card builder, SSH setup) and
   hardware wiring (drivers, pins, GPIO buttons, the network);
 - per-photo color profiles (an app shows that one is set; the editor's
   preview is the web's `utils/assetColors/`);

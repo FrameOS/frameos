@@ -66,11 +66,37 @@ struct BackendIntegrationTests {
         try await service.delete(virtual)
     }
 
+    /// Add frame: a virtual one, whose link anyone can open, and what an
+    /// adoption of a frame that is not there says.
+    @Test func addingFrames() async throws {
+        let service = try await signedIn()
+        #expect(await service.newFrameServerHost() == "\(Self.baseURL.host() ?? ""):\(Self.baseURL.port ?? 80)")
+        let made = try await service.createVirtualFrame(name: "iOS virtual frame", width: 1280, height: 720, colorMode: "bw")
+        #expect(made.frame.name == "iOS virtual frame")
+        #expect(made.frame["width"]?.intValue == 1280 && made.frame["height"]?.intValue == 720)
+        #expect(made.frame.deviceConfig["colorMode"]?.stringValue == "bw")
+        let url = try #require(made.viewURL)
+        let (_, answer) = try await URLSession(configuration: .ephemeral).data(from: url)
+        #expect((answer as? HTTPURLResponse)?.statusCode == 200, "\(url) with no sign-in")
+        try await service.delete(made.frame)
+
+        let known = Set(try await service.frames().map(\.id))
+        let nowhere = AdoptFrame(host: "127.0.0.1", port: "9", code: "123456", serverHost: "10.0.0.5:8989")
+        await #expect { try await service.adoptFrame(nowhere) } throws: { error in
+            (error as? APIError)?.message.contains("127.0.0.1:9") == true
+        }
+        let loopback = AdoptFrame(host: "127.0.0.1", port: "9", code: "123456", serverHost: "localhost:8989")
+        await #expect { try await service.adoptFrame(loopback) } throws: { error in
+            (error as? APIError)?.message.contains("cannot reach this backend at localhost") == true
+        }
+        #expect(Set(try await service.frames().map(\.id)) == known, "a refused adoption leaves nothing behind")
+    }
+
     @Test func endToEnd() async throws {
         let service = try await signedIn()
         let client = service.client
 
-        // A frame (the app does not add frames; the web does).
+        // A Pi as the web's SSH setup makes one (the app does not).
         let created = try await client.call("POST", "/api/frames/new", body: .json([
             "name": "iOS test frame", "frame_host": "127.0.0.1", "server_host": "127.0.0.1:8997", "mode": "rpios",
         ]))

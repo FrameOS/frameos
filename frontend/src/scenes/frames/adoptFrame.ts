@@ -1,7 +1,8 @@
 // What the Adopt frame pane sends to POST /api/frames/adopt (docs/api-triality.md).
 // Two ways in: the six-digit code the frame shows on its own screen (Settings →
 // the gear → Link to backend), which works for a Pi and an ESP32
-// alike, or a Pi's admin login.
+// alike, or a Pi's admin login. The phone apps' ports (Contracts/AddFrame.swift,
+// contracts/AddFrame.kt) replay docs/add-frame-fixtures.json with it.
 
 export type AdoptMethod = 'code' | 'login'
 
@@ -33,6 +34,11 @@ export function adoptPaste(value: string): { host: string; port: string; code: s
     return null
   }
   return { host: match[1] ?? '', port: match[2] ?? '', code: adoptCodeInput(match[3] ?? '') }
+}
+
+/** A backend address no frame can reach: this very machine, as it names itself. */
+export function isLoopbackServerHost(value: string): boolean {
+  return /^(https?:\/\/)?(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)(:\d+)?\/?$/i.test(value.trim())
 }
 
 export function adoptCanSubmit(fields: AdoptFields): boolean {

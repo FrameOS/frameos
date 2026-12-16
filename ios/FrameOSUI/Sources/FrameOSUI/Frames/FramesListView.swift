@@ -6,6 +6,10 @@ struct FramesListView: View {
     @State private var search = ""
     /// Large cards or a compact list, as the person left it.
     @AppStorage("frames.layout") private var layout = "cards"
+    /// A frame's page (its id), or the pages of Add frame.
+    @State private var path = NavigationPath()
+    /// The pages open are Add frame's.
+    @State private var adding = false
 
     /// The website's order: Active, Inactive, Archived, each by name
     /// (FrameGroups, pinned to the SPA by docs/frame-status-fixtures.json).
@@ -25,7 +29,7 @@ struct FramesListView: View {
     var showsUpdates: Bool { search.isEmpty && (app.updatingAll || !app.framesNeedingUpdate.isEmpty) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if app.frames.isEmpty && app.framesLoading {
                     ProgressView("Loading frames")
@@ -35,6 +39,10 @@ struct FramesListView: View {
                     } description: {
                         Text(app.framesError ?? emptyHint)
                     } actions: {
+                        if app.framesError == nil {
+                            Button("Add frame", action: addFrame)
+                                .buttonStyle(.borderedProminent)
+                        }
                         AsyncButton { await app.refreshFrames() } label: { Text("Try again") }
                     }
                 } else if layout == "list" {
@@ -87,8 +95,13 @@ struct FramesListView: View {
             .navigationDestination(for: String.self) { id in
                 FrameDetailView(frameId: id)
             }
+            .navigationDestination(for: AddFramePage.self) { page in
+                AddFrameView(page: page, added: added)
+            }
+            .onChange(of: path.isEmpty) { _, empty in if empty { adding = false } }
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Add frame", systemImage: "plus", action: addFrame)
                     Button {
                         withAnimation { layout = layout == "list" ? "cards" : "list" }
                     } label: {
@@ -101,10 +114,24 @@ struct FramesListView: View {
         }
     }
 
+    func addFrame() {
+        adding = true
+        path.append(AddFramePage.choose)
+    }
+
+    /// Add frame is done: the new frame's page in place of its pages. Nothing
+    /// opens when they were left meanwhile (an adoption takes up to a minute).
+    func added(_ frame: Frame) {
+        app.replace(frame)
+        guard adding else { return }
+        adding = false
+        path = NavigationPath([frame.id])
+    }
+
     var emptyHint: String {
         app.current?.kind == .cloud
-            ? "Add a frame from the web at cloud.frameos.net: flash or link it there, and it shows up here."
-            : "Add a frame in the backend's web workspace, and it shows up here."
+            ? "Link one that already runs FrameOS, or make a virtual frame. A new board is set up on the web at cloud.frameos.net, and shows up here."
+            : "Adopt one that already runs FrameOS, or make a virtual frame. A new board is set up in the backend's web workspace, and shows up here."
     }
 }
 

@@ -3,7 +3,8 @@ import Network
 
 /// A plane that answers each path with one fixed JSON body, on a port of its
 /// own on this machine: for what a client does with an answer (the cookies it
-/// keeps) that no real plane is needed for.
+/// keeps) that no real plane is needed for. The UI tests have it too
+/// (AddFrameUITests; project.yml), and change its answers as they go on.
 final class StandInCloud: @unchecked Sendable {
     struct Answer {
         var body: String
@@ -12,7 +13,7 @@ final class StandInCloud: @unchecked Sendable {
         var status = 200
     }
 
-    private let answers: [String: Answer]
+    private var answers: [String: Answer]
     private let listener: NWListener
     private let queue = DispatchQueue(label: "net.frameos.stand-in-cloud")
 
@@ -50,6 +51,11 @@ final class StandInCloud: @unchecked Sendable {
     }
 
     func stop() { listener.cancel() }
+
+    /// What `path` answers from now on.
+    func answer(_ path: String, _ body: String, status: Int = 200) {
+        queue.sync { answers[path] = Answer(body: body, status: status) }
+    }
 
     private func read(_ connection: NWConnection, _ soFar: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] data, _, isComplete, error in

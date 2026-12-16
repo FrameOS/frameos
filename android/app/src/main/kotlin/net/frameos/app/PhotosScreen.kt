@@ -1,11 +1,8 @@
 package net.frameos.app
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -604,9 +601,7 @@ private fun ShareLinksSheet(app: AppModel, path: String, dismiss: () -> Unit) {
                         )
                     }
                     IconButton(onClick = {
-                        copy(context, url)
-                        // Android 13 and later say so themselves.
-                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) app.show("Copied.")
+                        copyText(app, context, url)
                     }) { Icon(painterResource(R.drawable.ic_copy), "Copy") }
                     IconButton(onClick = {
                         scope.launch {
@@ -632,10 +627,6 @@ private fun ShareLinksSheet(app: AppModel, path: String, dismiss: () -> Unit) {
             load()
         }
     }
-}
-
-private fun copy(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("link", text))
 }
 
 /** One photo, large, with what the file says about itself. The iOS app's PhotoViewer. */

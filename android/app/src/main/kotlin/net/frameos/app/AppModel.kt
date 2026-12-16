@@ -377,7 +377,14 @@ class AppModel(
      * model's scope so leaving the page does not stop it: only a failure is
      * said, and the cloud's "Confirm it is you" asked as for any action.
      */
-    fun quietly(failure: String, action: suspend () -> Unit): Job = viewModelScope.launch {
+    fun quietly(failure: String, action: suspend () -> Unit): Job =
+        submit({ notice = Notice("$failure: $it", Notice.Tone.FAILURE) }, action)
+
+    /**
+     * [quietly] for a form that says its own refusal, beside its fields:
+     * [refused] gets the words.
+     */
+    fun submit(refused: (String) -> Unit, action: suspend () -> Unit): Job = viewModelScope.launch {
         try {
             action()
         } catch (cancelled: CancellationException) {
@@ -385,12 +392,12 @@ class AppModel(
         } catch (error: ApiError) {
             if (error.needsReauth) {
                 reauthError = null
-                reauth = ReauthRequest(error) { quietly(failure, action).join() }
+                reauth = ReauthRequest(error) { submit(refused, action).join() }
             } else {
-                notice = Notice("$failure: ${error.message}", Notice.Tone.FAILURE)
+                refused(error.message)
             }
         } catch (error: Exception) {
-            notice = Notice("$failure: ${error.message ?: error.javaClass.simpleName}", Notice.Tone.FAILURE)
+            refused(error.message ?: error.javaClass.simpleName)
         }
     }
 

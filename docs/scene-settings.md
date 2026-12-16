@@ -446,7 +446,9 @@ which has no page, keeps its marker and its start budget.)
   was never on the cloud starts at its first Link to cloud). `where` is the
   page the code is typed in without its scheme, `qr` is
   `verification_uri_complete`, the same page with the code in it
-  (`/device?user_code=…`, which the cloud's device page fills in). Approved,
+  (`/device?user_code=…`, which the cloud's device page fills in). The phone
+  apps take the code too, or that link pasted (`docs/mobile-apps.md` "Add
+  frame"). Approved,
   the frame enrolls with the flow's token and is cloud-managed, with what a
   claim-token frame is granted: the account's service keys, its logs and
   metrics (`/api/device/start` adds them to a `frame:managed` link). A Pi also
@@ -457,8 +459,9 @@ which has no page, keeps its marker and its start budget.)
   (`ip:8787` on a Pi, the IP alone on an ESP32's port 80) and `qr` is that
   address and the code, `192.168.1.20:8787 123456`: the frame does not know
   its backend's address, so its QR code cannot open it; a phone shows the
-  text, and pasted into the **Adopt frame** form's address it fills the
-  address, the port and the code (`adoptPaste`, `adoptFrame.ts`). In the
+  text, and pasted into the **Adopt frame** form's address (the web's or the
+  phone apps') it fills the address, the port and the code (`adoptPaste`,
+  `adoptFrame.ts`). In the
   form the code stands in for the admin login: the backend reads
   `GET /api/adopt` on the frame (8787, then 80) and sends the code to
   `POST /api/adopt`:

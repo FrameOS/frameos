@@ -64,7 +64,7 @@ class ApiError(
             }
 
         /** Plain words for the cloud's codes a person meets in the app. */
-        private fun words(code: String): String = when (code) {
+        internal fun words(code: String): String = when (code) {
             "login_required" -> "You are signed out. Sign in again."
             "invalid_credentials" -> "That email and password do not match."
             "invalid_code" -> "That code is not right. Try the newest one."
@@ -101,6 +101,16 @@ class ApiError(
             "too_many_turns" -> "The AI is busy with other messages. Try again in a moment."
             "no_preview" -> "The frame shows no preview."
             "chunk_too_large", "too_large" -> "That file is too large."
+            // Linking a frame and making a virtual one (the web's LinkRunningFrameForm, VirtualFrameForm).
+            "invalid_user_code" -> "No frame is waiting with that code. Check the code on the frame: it is 8 letters and digits."
+            "device_request_approved" -> "That code was already approved."
+            "device_request_denied" -> "That request was cancelled. Ask the frame for a new code."
+            "device_request_expired", "expired_token" -> "That code ran out. Ask the frame for a new one."
+            "device_request_conflict" -> "That request changed meanwhile. Type the code again."
+            "encryption_not_configured" -> "FrameOS Cloud cannot link frames right now. Try again later."
+            "invalid_size" -> "Width and height are whole numbers from 16 to 4096."
+            "size_too_large" -> "That is more pixels than one frame can have. Make it smaller."
+            "invalid_name" -> "That name will not work. Try a shorter one."
             else -> ""
         }
     }

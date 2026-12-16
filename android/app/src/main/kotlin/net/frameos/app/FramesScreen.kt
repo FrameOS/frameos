@@ -73,6 +73,7 @@ fun FramesScreen(
     accounts: Accounts,
     state: Accounts.State,
     openFrame: (String) -> Unit,
+    addFrame: () -> Unit,
     addAccount: (PlaneKind) -> Unit,
 ) {
     val context = LocalContext.current
@@ -95,6 +96,7 @@ fun FramesScreen(
             TopAppBar(
                 title = { Text("Frames") },
                 actions = {
+                    IconButton(onClick = addFrame) { Icon(painterResource(R.drawable.ic_add), "Add frame") }
                     IconButton(onClick = {
                         searching = !searching
                         if (!searching) search = ""
@@ -139,6 +141,7 @@ fun FramesScreen(
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (app.framesError == null) Button(onClick = addFrame) { Text("Add frame") }
                     OutlinedButton(onClick = app::refresh) { Text("Try again") }
                 }
                 else -> LazyVerticalGrid(
@@ -188,9 +191,9 @@ fun FramesScreen(
 }
 
 private fun emptyHint(plane: PlaneKind) = if (plane == PlaneKind.CLOUD) {
-    "Add a frame from the web at cloud.frameos.net: flash or link it there, and it shows up here."
+    "Link one that already runs FrameOS, or make a virtual frame. A new board is set up on the web at cloud.frameos.net, and shows up here."
 } else {
-    "Add a frame in the backend's web workspace, and it shows up here."
+    "Adopt one that already runs FrameOS, or make a virtual frame. A new board is set up in the backend's web workspace, and shows up here."
 }
 
 @Composable

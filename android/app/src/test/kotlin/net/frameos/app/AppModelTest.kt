@@ -32,7 +32,9 @@ import net.frameos.kit.models.LogLine
 import net.frameos.kit.services.Accounts
 import net.frameos.kit.services.AuthService
 import net.frameos.kit.services.CloudStep
+import net.frameos.kit.services.DeviceLinkRequest
 import net.frameos.kit.services.LiveEvent
+import net.frameos.kit.services.approveDeviceLink
 import net.frameos.kit.services.createAlbum
 import net.frameos.kit.services.delete
 
@@ -180,6 +182,33 @@ class AppModelTest {
         eventually("the sheet closes") { model.reauth == null }
         eventually("the notice says it") { model.notice?.text == "Deleted." }
         assertEquals(2, asked.count { it == "DELETE /api/frames/f1" })
+    }
+
+    /** Linking a frame by its code: a form keeps its refusal to itself, and the approval is sudo mode's. */
+    @Test
+    fun `a form says its own refusal`() {
+        answer("GET /api/frames", """{"frames":[$kitchen]}""")
+        answer("POST /api/device/authorize", """{"error":"reauth_required","reauth":{"methods":{"password":true}}}""", 403)
+        answer("POST /api/device/authorize", """{"error":"device_request_expired"}""", 409)
+        answer("POST /api/device/authorize", "{}")
+        answer("POST /api/auth/reauth", "{}")
+        val model = signedIn()
+        val waiting = DeviceLinkRequest("H7LU-JLWN", "uus2w", isFrame = true, isScopeChange = false, localOrigin = null, status = "pending")
+        var refusal: String? = null
+        var linked = 0
+        fun link() = model.submit({ refusal = it }) {
+            model.service!!.approveDeviceLink(waiting)
+            linked += 1
+        }
+        link()
+        eventually("it is asked who this is") { model.reauth != null }
+        assertNull(refusal, "nothing is refused yet")
+        model.confirmReauth("right")
+        eventually("the form says what the second try was told") { refusal == "That code ran out. Ask the frame for a new one." }
+        assertNull(model.notice, "said once, beside the field")
+        link()
+        eventually("linked") { linked == 1 }
+        assertNull(model.reauth)
     }
 
     @Test
