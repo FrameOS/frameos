@@ -24,8 +24,8 @@ other, runs scenes of nodes on this.
 | `js_runtime/js_graph.nim` | the app made of a scene (`initGraphApp`), its interpreter started (`graphNamespace`), and its one native, `jsGraph` |
 | `interpreter.nim` `initGraph` | a scene of nodes as that app: its own apps' files, its child scenes, what it listens for |
 
-A part is read only for a scene that has a node of its (`graphPartsFor`): of
-the 60 sample diagrams about half need the core alone. They are global
+A part is read by the first node that needs it (`PART` in core.js): of the 60
+sample diagrams about half need the core alone. They are global
 scripts whose value is a function (the firmware's `JS_ReadObject` reads
 nothing else), and `tools/prelude_bytecode.nim` writes them into the image.
 

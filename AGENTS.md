@@ -179,6 +179,31 @@
   registry; doc section "Program apps"). They have no Nim module: compiled
   scenes, their only importers, were removed in 2026.12.0.
 
+## The graph interpreter: `docs/graph-interpreter.md`
+
+- What is to take the place of the section above: a scene of nodes is a scene
+  that is one app, and the app is an interpreter written in JavaScript
+  (`frameos/src/frameos/js_runtime/graph/*.js`, bytecode in the firmware),
+  which draws what the nodes say over the calls any app has. Its Nim side is
+  `js_runtime/js_graph.nim` and one native, `jsGraph`. Both are in the runtime
+  while the one is held to the other: the program is what runs, and
+  `FRAMEOS_GRAPH_JS=1`, `set fusion 0` on an ESP32's console or a build with
+  `-d:frameosNoGraph` (no compiler, no planner, no Nim apps: 79 KB less
+  firmware) run the interpreter. **A change to what a node does lands on
+  both**, and `test_graph_interpreter.nim` (`docs/graph-fixtures.json` and
+  `e2e/scenes`, as a host, a device and a board) says whether it did.
+- **A picture the size of the canvas is never made beside the canvas.** A
+  photo is decoded where it is shown, words and colors are painted there, a
+  picture one node wanted is changed in place and let go once drawn from
+  (the doc's "On a board with no room for a second picture"). A new node
+  that makes a picture asks for its size through `bounded`.
+- What a node keeps between renders is data in `M`: a board short of memory
+  lets the interpreter go before a render and hands `M` to the next one as
+  text. A module variable there is lost.
+- The files are global scripts whose value is a function, with whole-line
+  comments and no template literal (`compactJs`); a part is read by the first
+  node that needs it (`PART`).
+
 ## A scene that is one app: `docs/scene-apps.md`
 
 - A scene written `"app": "<key>"` with no nodes (the key an entry of its own
