@@ -139,6 +139,7 @@ type
     ## that was retired for one that returns the picture it drew.
     node*: DiagramNode
     folder*: string
+    same*: int ## the first of the apps whose files are this one's
     config*: JsonNode
     draws*: bool
 
@@ -3793,7 +3794,7 @@ proc loadAppJsonModule(ctx: ptr JSContext, name: string, text: string): ptr JSMo
   discard JS_AddModuleExport(ctx, result, "default")
   discard JS_SetModulePrivateValue(ctx, result, parsed)
 
-proc graphModuleText(runtime: JsAppRuntime, name, text: string): string
+proc ownFrameos(runtime: JsAppRuntime, name: string): string
 proc graphNamespace(runtime: JsAppRuntime): JSValue
 proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.}
   ## js_graph.nim, below.
@@ -3803,7 +3804,11 @@ proc loadAppScriptModule(ctx: ptr JSContext, runtime: JsAppRuntime, name: string
   # locations are already in this file's own lines. QuickJS keeps the compiled
   # module in its loaded-modules list, so nothing is tracked here either.
   let moduleName = runtime.modulePrefix & name
-  let text = if runtime.graph.isNil: runtime.appFile(name) else: runtime.graphModuleText(name, runtime.appFile(name))
+  let text = runtime.appFile(name)
+  if not runtime.graph.isNil:
+    result = compileModule(ctx, runtime.ownFrameos(name) & text, moduleName, quicktsFlagsFor(name))
+    if result != nil: return
+    JS_FreeValue(ctx, JS_GetException(ctx))
   result = compileModule(ctx, text, moduleName, quicktsFlagsFor(name))
   if result == nil:
     rethrowNamingModule(ctx, moduleName)
@@ -4780,13 +4785,14 @@ template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config)
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
-    reload: proc (): JsonNode = nil): AppRoot =
+    reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =
   ## `reload`: the app's files read again, so that its interpreter keeps none
-  ## of them once compiled (JsAppRuntime.reload).
+  ## of them once compiled (JsAppRuntime.reload). `config`: its config.json,
+  ## where that is none of its files (the graph interpreter's).
   let source = jsAppSourceFromSources(sources)
   if source.len == 0:
     raise newException(ValueError, "Missing JavaScript app source for keyword: " & keyword)
-  let config = configFromSources(sources)
+  let config = if config.isNil: configFromSources(sources) else: config
   let category = config{"category"}.getStr().toLowerAscii()
   let outputType = outputTypeFromConfig(config)
   let grants = grantsFromConfig(config)
@@ -5411,7 +5417,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
     # Started again (a teardown after a render, memory running short): its
     # files read again, from where its scene's JSON lives.
     runtime.sources = runtime.reload()
-    runtime.source = if runtime.graph.isNil: jsAppSourceFromSources(runtime.sources) else: "graph"
+    runtime.source = jsAppSourceFromSources(runtime.sources)
     if runtime.source.len == 0:
       raise newException(JSException, "The app's files could not be read again: " & runtime.sourceName)
   defer:

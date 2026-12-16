@@ -51,17 +51,9 @@ proc graphToJs(ctx: ptr JSContext, graph: GraphApp): JSValue =
     discard JS_SetPropertyUint32(ctx, lists[list], n[list], value)
     inc n[list]
   for node in graph.nodes:
-    var data = node.data
-    if data.isNil or data.kind != JObject:
-      data = newJObject()
-    elif data.hasKey("sources"):
-      # (An app written in its node: its files are modules, not data.)
-      data = newJObject()
-      for key, value in node.data:
-        if key != "sources": data[key] = value
     add(0, JS_NewInt32(ctx, node.id.int32))
     add(0, nimStringToJS(ctx, node.nodeType))
-    add(0, jsonToJS(ctx, data))
+    add(0, jsonToJS(ctx, node.data))
   for edge in graph.edges:
     add(1, JS_NewInt32(ctx, edge.source.int32))
     add(1, JS_NewInt32(ctx, edge.target.int32))
@@ -73,36 +65,15 @@ proc graphToJs(ctx: ptr JSContext, graph: GraphApp): JSValue =
   result = JS_NewArray(ctx)
   for i, list in lists: discard JS_SetPropertyUint32(ctx, result, i.uint32, list)
 
-proc inComment(text: string, at: int): bool =
-  ## Whether `at` is in a comment: after a `//` on its line, or between a `/*`
-  ## and its end.
-  let line = text.rfind('\n', last = at) + 1
-  let slashes = text.find("//", line)
-  if slashes >= 0 and slashes < at: return true
-  let open = text.rfind("/*", last = at)
-  open >= 0 and text.rfind("*/", last = at) < open
-
-proc ownFrameos(text: string): bool =
-  ## Whether a file can be given its node's `frameos` (graphModuleText): not
-  ## one that names something so itself (but for TypeScript's `declare`).
-  for declaring in ["const frameos", "let frameos", "var frameos", "function frameos", " as frameos"]:
-    var at = text.find(declaring)
-    while at >= 0:
-      if (at < 8 or text[at - 8 ..< at] != "declare ") and not text.inComment(at): return false
-      at = text.find(declaring, at + 1)
-  true
-
-proc graphModuleText(runtime: JsAppRuntime, name, text: string): string =
-  ## A file of one of the scene's own apps. Where it speaks of `frameos` it is
-  ## given its node's (graph/core.js `__frameosFor`): what it fetches is placed
-  ## as the image node it feeds says, what it remembers is its own. On its first
-  ## line, so an error's line is the file's.
-  if "frameos" in text and not name.endsWith(".json") and ownFrameos(text):
-    let slash = name.find('/')
-    for own in runtime.graph.own:
-      if own.folder.len == slash and name.startsWith(own.folder):
-        return "const frameos=__frameosFor(" & $own.node.id.int & ");" & text
-  text
+proc ownFrameos(runtime: JsAppRuntime, name: string): string =
+  ## What goes before a file of one of the scene's own apps, on its first line
+  ## (an error's line is the file's): its node's `frameos` (graph/core.js
+  ## `__frameosFor`), so that what it fetches is placed as the image node it
+  ## feeds says and what it remembers is its own. A file that names something
+  ## so itself does not compile with it, and is compiled without.
+  for own in runtime.graph.own:
+    if name.startsWith(own.folder & "/"):
+      return "const frameos=__frameosFor(" & $own.node.id.int & ");"
 
 proc graphNamespace(runtime: JsAppRuntime): JSValue =
   ## The interpreter in the scene's context, linked at its first call: the
@@ -127,13 +98,17 @@ proc graphNamespace(runtime: JsAppRuntime): JSValue =
       if runtime.sources.hasAppFile(own.folder & "/" & name):
         main = own.folder & "/" & name
         break
-    try:
-      if main.len == 0:
-        raise newException(JSException, "The app \"" & own.folder & "\" has no file that could be read")
-      ctx.setOwned(o, "module", runtime.js.evalModuleNamespace(
-        runtime.graphModuleText(main, runtime.sources[main].getStr()), runtime.modulePrefix & main, quicktsFlagsFor(main)))
-    except CatchableError as error:
-      ctx.setOwned(o, "error", nimStringToJS(ctx, runtime.appText(error.msg)))
+    var before = runtime.ownFrameos(main)
+    while true:
+      try:
+        ctx.setOwned(o, "module", runtime.js.evalModuleNamespace(before & runtime.appFile(main),
+          runtime.modulePrefix & main, quicktsFlagsFor(main)))
+      except CatchableError as error:
+        if before.len > 0:
+          before = ""
+          continue
+        ctx.setOwned(o, "error", nimStringToJS(ctx, runtime.appText(error.msg)))
+      break
     ctx.setOwned(o, "config", jsonToJS(ctx, own.config))
     ctx.setOwned(o, "scaled", nimBoolToJS(ctx, main.endsWith('x')))
     ctx.setOwned(o, "draws", nimBoolToJS(ctx, own.draws))
@@ -171,38 +146,35 @@ proc saveGraph(runtime: JsAppRuntime) {.raises: [].} =
   except Exception:
     graph.saved = "" # nothing is kept: it is made again
 
-proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramNode, name: string,
-    sources: JsonNode, reload: proc (): JsonNode): AppRoot =
+proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramNode,
+    reload: proc (): JsonNode): AppRoot =
   ## The one app a scene of nodes is. `node`: whose id and name its log lines
-  ## carry. `sources`: the files of the scene's own apps, each under its
-  ## folder; `reload` reads them again for an interpreter that starts again.
-  ## It asks for what its apps ask for, and hears what they hear: one scene,
-  ## one answer of its owner's.
-  var lists = [newJArray(), newJArray(), newJArray()]
-  const Names = ["permissions", "settings", "events"]
-  var tree, scaled = false
-  for own in graph.own:
-    for i, name in Names:
+  ## carry. `reload` reads the files of the scene's own apps, each under its
+  ## folder, now and for an interpreter that starts again. It asks for what
+  ## its apps ask for, and hears what they hear: one scene, one answer of its
+  ## owner's.
+  let sources = reload()
+  let config = newJObject()
+  for name in ["permissions", "settings", "events"]:
+    let all = newJArray()
+    for own in graph.own.mitems:
+      if own.config.isNil:
+        own.config = strictJsonObject(sources{own.folder & "/config.json"}.getStr())
+        if own.config.isNil: own.config = newJObject()
       let given = own.config{name}
-      if given.isNil or given.kind != JArray: continue
-      for item in given:
-        if item notin lists[i].elems: lists[i].add item
-    if own.config{"jsx"}.getStr() == "tree": tree = true
-    if sources.hasAppFile(own.folder & "/app.tsx") or sources.hasAppFile(own.folder & "/app.jsx"): scaled = true
-  for node in graph.nodes:
-    # Local Image's reach: a folder anywhere on the frame.
-    if not node.data.isNil and node.data{"keyword"}.getStr() == "data/localImage": lists[0].add %"files"
-  var config = """{"category":"data","output":[{"name":"image","type":"image"}]"""
-  for i, name in Names:
-    if lists[i].len > 0: config.add ",\"" & name & "\":" & $lists[i]
-  result = initDynamicJsApp("graph", DiagramNode(id: node.id, nodeType: "app", data: %*{"name": name}), scene,
-    %*{"app.js": "graph", "config.json": config & "}"})
+      if not given.isNil and given.kind == JArray: all.elems.add given.elems
+    if name == "permissions":
+      # Local Image's reach: a folder anywhere on the frame.
+      for node in graph.nodes:
+        if node.data{"keyword"}.getStr() == "data/localImage": all.add %"files"
+    if all.len > 0: config[name] = all
+  for own in graph.own:
+    if own.config{"jsx"}.getStr() == "tree": config["jsx"] = own.config["jsx"]
+  result = initDynamicJsApp(node.data{"keyword"}.getStr("graph"), node, scene, sources, reload, config)
   let runtime = DynamicJsApp(result).runtime
+  runtime.category = "data"
+  runtime.outputType = "image"
   runtime.graph = graph
-  runtime.sourceName = if scaled: "graph.jsx" else: "graph.js"
-  runtime.sources = sources
-  runtime.reload = reload
-  if tree: runtime.tree = true
 
 var graphSceneRunner*: proc(scene: InterpretedFrameScene, nodeId: NodeId, state: JsonNode,
     context: ExecutionContext) {.nimcall.}

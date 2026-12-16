@@ -2125,59 +2125,65 @@ proc startChildScene(scene: InterpretedFrameScene, node: DiagramNode) =
 
 proc graphSources(scene: InterpretedFrameScene, graph: GraphApp): JsonNode =
   ## The files of a graph's own apps, each node's under its folder: read from
-  ## where the scene's JSON lives, an app several nodes run once.
+  ## where the scene's JSON lives, an app several nodes run once. The main
+  ## file is the interpreter itself (js_graph.nim), in the panel's pixels or
+  ## in the app's as its apps' are.
   result = newJObject()
-  var read: seq[JsonNode]
-  for own in graph.own:
-    let keyword = own.node.data{"keyword"}.getStr()
-    var files: JsonNode
-    if own.node.data{"sources"}.isNil:
-      for i, other in read:
-        if files.isNil and graph.own[i].node.data{"keyword"}.getStr() == keyword: files = other
-    if files.isNil: files = appSourcesFor(scene, own.node, keyword)
-    if not hasJsAppSource(files): files = retiredAppSources(keyword)
-    read.add(if own.node.data{"sources"}.isNil: files else: nil)
-    if files.isNil: continue
-    for name, text in files:
+  var read = newSeq[JsonNode](graph.own.len)
+  var main = "app.js"
+  for i, own in graph.own:
+    if own.same < i: read[i] = read[own.same]
+    else:
+      let keyword = own.node.data{"keyword"}.getStr()
+      read[i] = appSourcesFor(scene, own.node, keyword)
+      if not hasJsAppSource(read[i]): read[i] = retiredAppSources(keyword)
+      if read[i].isNil: read[i] = newJObject()
+    for name, text in read[i]:
+      if name in ["app.tsx", "app.jsx"]: main = "app.jsx"
       result[own.folder & "/" & name] = text
+  result[main] = %"graph"
 
 proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene) =
   ## A scene of nodes on the graph interpreter (docs/graph-interpreter.md): it
   ## is one app, the interpreter, whose files are the scene's own apps.
+  if exported.nodes.len == 0: return
   let graph = GraphApp(nodes: exported.nodes, edges: exported.edges,
     fields: if exported.stateFields.len > 0: exported.stateFields else: exported.publicStateFields)
-  var first: DiagramNode
+  # Whose id its log lines carry: the event that draws the scene, else the
+  # first event, else the first node.
+  var named = exported.nodes[0]
+  var rank = 0
   for node in exported.nodes:
     scene.nodes[node.id] = node
     let keyword = node.data{"keyword"}.getStr()
     case node.nodeType
     of "app":
-      if (not scene.apps.isNil and scene.apps.kind == JObject and scene.apps.hasKey(keyword)) or
-          hasJsAppSource(node.data{"sources"}) or hasJsAppSource(retiredAppSources(keyword)):
+      let inline = hasJsAppSource(node.data{"sources"})
+      if inline or (not scene.apps.isNil and scene.apps.kind == JObject and scene.apps.hasKey(keyword)) or
+          hasJsAppSource(retiredAppSources(keyword)):
         # Its own folder, named for the app: an error reads `clock/app.ts:12:3`.
         var n = 1
-        for other in graph.own:
-          if other.node.data{"keyword"}.getStr() == keyword: inc n
-        graph.own.add GraphOwnApp(node: node, draws: isRetiredRenderApp(keyword),
+        var same = graph.own.len
+        for i in countdown(graph.own.high, 0):
+          if graph.own[i].node.data{"keyword"}.getStr() == keyword:
+            inc n
+            if not inline and not hasJsAppSource(graph.own[i].node.data{"sources"}): same = i
+        graph.own.add GraphOwnApp(node: node, draws: isRetiredRenderApp(keyword), same: same,
           folder: keyword.replace('/', '.') & (if n > 1: "~" & $n else: ""))
     of "event":
-      if first.isNil or (keyword == "render" and first.data{"keyword"}.getStr() != "render"):
-        first = node
+      let wanted = if keyword == "render": 2 else: 1
+      if wanted > rank:
+        named = node
+        rank = wanted
     of "scene": scene.startChildScene(node)
     else: discard
-  if exported.nodes.len == 0: return
-  let sources = scene.graphSources(graph)
-  for own in graph.own.mitems:
-    own.config = configFromSources(%*{"config.json": sources{own.folder & "/config.json"}.getStr()})
-  # Whose id its log lines carry: the one app there is, else the event that
-  # draws the scene.
-  let node = if graph.own.len == 1: graph.own[0].node elif first.isNil: exported.nodes[0] else: first
-  let app = initGraphApp(scene, graph, node, node.data{"name"}.getStr(node.data{"keyword"}.getStr("graph")),
-    sources, proc (): JsonNode = scene.graphSources(graph))
-  scene.graphApp = node.id
-  scene.appsByNodeId[node.id] = app
+  # The one app there is says more.
+  if graph.own.len == 1: named = graph.own[0].node
+  let app = initGraphApp(scene, graph, named, proc (): JsonNode = scene.graphSources(graph))
+  scene.graphApp = named.id
+  scene.appsByNodeId[named.id] = app
   if app.dynamicJsAppSubscribes():
-    scene.eventApps.add(node.id)
+    scene.eventApps.add(named.id)
 
 proc runGraphScene(scene: InterpretedFrameScene, nodeId: NodeId, state: JsonNode,
     context: ExecutionContext) {.nimcall.} =

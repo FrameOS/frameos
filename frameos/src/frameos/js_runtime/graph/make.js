@@ -2,14 +2,14 @@
 // fetch a text, and a dispatch node's setSceneState.
 "use strict";
 (K, S) => {
-const { api, read, scale, sized, into, pictureOf, errorPicture, note, said, drop, bounded, changed } = K
-const { streams } = K.M
+var { api, read, scale, sized, into, pictureOf, errorPicture, note, said, drop, bounded, changed } = K
+var { streams } = K.M
 // Under a node's cache the runtime keeps the picture for the app (cached).
-const hold = () => S.keeping && !S.kept
+var hold = () => S.keeping && !S.kept
 return {
   newImage(c, flow) {
-    const [w, h] = sized()
-    const p = api.picture({
+    var [w, h] = sized()
+    var p = api.picture({
       width: read(c.width, "i", 0) || w, height: read(c.height, "i", 0) || h,
       color: read(c.color, "s", "#ffffff"), opacity: read(c.opacity, "f", 1),
     })
@@ -17,11 +17,11 @@ return {
   },
   // One that fits is centered, not grown, when contained; left as drawn.
   resize(c, f, id, again, own) {
-    const v = pictureOf(c.image), width = read(c.width, "i", 0), height = read(c.height, "i", 0)
-    let fit = read(c.scalingMode, "s", "contain")
+    var v = pictureOf(c.image), width = read(c.width, "i", 0), height = read(c.height, "i", 0)
+    var fit = read(c.scalingMode, "s", "contain")
     if (fit == "contain" && v.width <= width && v.height <= height) fit = "center"
-    const [w, h] = bounded(width, height)
-    const made = api.placeImage(api.picture({ width: w, height: h }), v, { fit, blend: "overwrite", autoFit: false })
+    var [w, h] = bounded(width, height)
+    var made = api.placeImage(api.picture({ width: w, height: h }), v, { fit, blend: "overwrite", autoFit: false })
     drop(v, own && made)
     return made
   },
@@ -29,9 +29,9 @@ return {
   // The QR Code app's own picture (frameos.qrImage). The frame's own address is
   // the runtime's to write: `link` says which.
   qr(c) {
-    const kind = read(c.codeType, "s", "Frame Control URL"), unit = read(c.sizeUnit, "s", "pixels per dot")
-    const size = read(c.size, "f", 2), text = read(c.code, "s", ""), keep = hold()
-    const v = api.qrImage(text, {
+    var kind = read(c.codeType, "s", "Frame Control URL"), unit = read(c.sizeUnit, "s", "pixels per dot")
+    var size = read(c.size, "f", 2), text = read(c.code, "s", ""), keep = hold()
+    var v = api.qrImage(text, {
       [unit == "pixels per dot" ? "module" : "size"]: unit == "percent" ? (size / 100) * Math.min(...sized()) : size * (S.app.frame.scale || 1),
       padding: read(c.padding, "i", 1), color: read(c.qrCodeColor, "s", "#000000"), background: read(c.backgroundColor, "s", "#ffffff"),
       finderRadius: read(c.alRad, "f", 30), moduleRadius: read(c.moRad, "f", 0), moduleGap: read(c.moSep, "f", 0),
@@ -42,9 +42,9 @@ return {
   },
   // One frame of a camera's stream, at the stream's own size.
   snapshot(c) {
-    const url = read(c.url, "s", ""), keep = hold()
+    var url = read(c.url, "s", ""), keep = hold()
     if (!url) return errorPicture("no URL configured")
-    const v = api.videoFrame(url, { whole: true, timeout: read(c.timeoutSeconds, "i", 15), keep })
+    var v = api.videoFrame(url, { whole: true, timeout: read(c.timeoutSeconds, "i", 15), keep })
     if (!v.image) {
       note("No picture from the camera: " + v.error)
       return errorPicture("No picture from the camera.\n" + v.error)
@@ -54,9 +54,9 @@ return {
   },
   // Download URL: what could not be had is its error's words as the text.
   webText(c) {
-    let error
+    var error
     try {
-      const r = api.httpRequest(read(c.url, "s", ""))
+      var r = api.httpRequest(read(c.url, "s", ""))
       if (r && r.status > 0 && r.status < 400) return r.body || ""
       error = (r && r.error) || "HTTP " + ((r && r.status) || 0) + (r && r.body ? ": " + r.body : "")
     } catch (e) {
@@ -77,11 +77,11 @@ return {
   // Each key in its field's kind, under "state" as the event takes it;
   // "render" is the one key that is not state.
   sceneState(p, kinds) {
-    const state = {}, root = {}
-    const yes = (v) => (typeof v == "string" ? /^(true|1|yes|y)$/i.test(v) : v === true)
-    const num = (v) => (typeof v == "number" || typeof v == "string" ? +v || 0 : 0)
-    for (const k in p) {
-      const v = p[k], t = kinds[k]
+    var state = {}, root = {}
+    var yes = (v) => (typeof v == "string" ? /^(true|1|yes|y)$/i.test(v) : v === true)
+    var num = (v) => (typeof v == "number" || typeof v == "string" ? +v || 0 : 0)
+    for (var k in p) {
+      var v = p[k], t = kinds[k]
       if (!t && k == "render") root.render = yes(v)
       else state[k] = t == "i" ? Math.trunc(num(v)) : t == "f" ? num(v) : t == "b" ? yes(v) : t == "s" && typeof v != "string" ? JSON.stringify(v) : v
     }
