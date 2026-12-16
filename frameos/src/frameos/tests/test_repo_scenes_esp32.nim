@@ -40,6 +40,9 @@ let networkApps = toHashSet([
   # history, geocoding and forecast for their default places, each a throw
   # when the call fails (CI got "No history for Brussels", 2026-11-30)
   "weatherYear", "placeLookup", "worldTimes",
+  # Mega weather's own JS app: the same, for its default place (CI got "No
+  # forecast for Brussels", 2026-12-16)
+  "megaWeather",
   # the Archive films sample's own JS app: archive.org's search
   "archiveFilms"
 ])
