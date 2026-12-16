@@ -126,6 +126,8 @@ before.
   first room's was enlarged or cropped for the others.
 - A photo in a cell beside a scene node is fitted to the panel's colors like
   every other.
+- A Download URL that fails on a Pi says "HTTP 404" where its text was
+  "HTTP 404 Not Found": what an ESP32 always said.
 - The per-node lines of the debug profile are not made.
 - `data/chromiumScreenshot` does not run: no app has a browser.
 

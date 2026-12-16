@@ -2282,7 +2282,7 @@ its own wrap of that entry), and 0.8 KB is two SSL.com roots (in
 
 ---
 
-# The graph's old runtime: −SAVED (2026-12-16)
+# The graph's old runtime: −99,488 (2026-12-16)
 
 A scene of nodes runs on an interpreter in JavaScript, shipped as bytecode
 ([graph-interpreter.md](graph-interpreter.md)); the compiler, its program's
@@ -2298,7 +2298,7 @@ of the tree. The S3 generic image, against main 9ae1f585b (2026.12.5):
 | the old runtime deleted: what the build with no graph still linked | 3,416,704 | −97,248 |
 | fields the planner handed values over in; `var` in the preludes | 3,415,360 | −98,592 |
 | the link order made again | 3,412,752 | −101,200 |
-| a scene node drawn after the render's JavaScript (the stack) | IMAGE | −TOTAL |
+| a scene node drawn after the render's JavaScript (the stack), a code node's log, the node cache's disk tier gone | 3,414,464 | −99,488 |
 
 By module: the interpreter's bytecode with its parts +27 KB (the preludes' own
 15 KB were in the image before, in another module), `app_runtime` +11.7 (its
