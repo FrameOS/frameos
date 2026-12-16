@@ -5,10 +5,11 @@ the release, and where it stands against Google Play's policies. The iOS
 app's is `docs/ios-app-store.md`; the Android **frame** (`android-frame/`)
 is another app with its own listing and keys (`docs/android-frame.md`).
 
-Where it stands (2026-12-16): every setup task in Play Console is filled in
-as written here and waits in **Publishing overview**; nothing was sent for
-review. No App Bundle is uploaded yet. An answer changed there is changed
-here too.
+Where it stands (2026-12-16): 2026.12.5 is on the internal testing track, and
+the first production release, the same build, is in Google's review with the
+listing and every form as written here: every country Play offers, everyone at
+once. Managed publishing is off, so an approval puts it on Play by itself. An
+answer changed in Play Console is changed here too.
 
 ## Against the policies
 
@@ -77,7 +78,7 @@ release compares it (64 hex digits, lower case, no colons), and the cloud's
 `FRAMEOS_ANDROID_APP_CERT_SHA256` as `keytool` and Play Console print it
 (upper case, with colons; anything else the cloud leaves out).
 
-## Before the first upload (yours)
+## Before the first upload (done)
 
 1. Done: the Play developer account the app is published under, **Raaven**, an
    organization account, its identity verified on 2026-12-04 and its two phone
@@ -90,9 +91,9 @@ release compares it (64 hex digits, lower case, no colons), and the cloud's
    SHA-256 in `android/release-cert.sha256` and in the cloud's
    `FRAMEOS_ANDROID_APP_CERT_SHA256`
    (`https://cloud.frameos.net/.well-known/assetlinks.json` shows it).
-4. To do, before the first bundle is uploaded: hand the app signing key to Play
-   App Signing (Play makes one of its own unless told otherwise, and it can be
-   changed only before the first rollout to open testing or production).
+4. Done: the app signing key handed to Play App Signing, before the first
+   bundle was uploaded (Play makes one of its own unless told otherwise, and it
+   is fixed from the first rollout to open testing or production).
 
 ## A release
 
@@ -106,6 +107,11 @@ without it, the run says so, and the job "Build the Android app's App Bundle"
 can be run again by itself. Upload the bundle to the internal testing track in
 Play Console, then promote it. Internal testing is up to 100 people and needs
 no review, so it is where the sign-in with Google is tried on a real phone.
+
+Play stops the first bundle of a track with "This release's version code is
+significantly higher than your previous version code": **Proceed anyway**. The
+version code is the year, the month and the release's number (`202612005`), so
+it grows by about 100,000 a year, far from Play's limit of 2,100,000,000.
 
 What is saved in Play Console goes nowhere by itself: it waits in Publishing
 overview until the owner sends it for review.
