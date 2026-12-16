@@ -528,19 +528,19 @@ describe("cloud settings push", () => {
     expect([...esp32EpaperWaveformFrameSettingKeys]).toEqual(["epaper_waveform"]);
     expect(epaperWaveformCloudFrameSettingsMinVersion).toBe(epaperWaveformFrameSettingsMinVersion);
     expect(cloudFrameSupportsEpaperWaveform("2026.12.0")).toBe(false);
-    expect(cloudFrameSupportsEpaperWaveform("2026.12.4")).toBe(true);
+    expect(cloudFrameSupportsEpaperWaveform("2026.12.6")).toBe(true);
     expect(cloudFrameSettingKeysForVersion("2026.12.0")).not.toContain("epaper_waveform");
-    expect(cloudFrameSettingKeysForVersion("2026.12.4")).toContain("epaper_waveform");
+    expect(cloudFrameSettingKeysForVersion("2026.12.6")).toContain("epaper_waveform");
     expect(esp32CloudFrameSettingKeysForVersion("2026.12.0")).not.toContain("epaper_waveform");
-    expect(esp32CloudFrameSettingKeysForVersion("2026.12.4")).toContain("epaper_waveform");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.6")).toContain("epaper_waveform");
     expect((allCloudFrameSettingKeys as readonly string[]).includes("epaper_waveform")).toBe(true);
     const pi = { frameosVersion: "2026.12.0", hardware: { platform: "buildroot" } };
     expect(frameSettingsRefusal(pi, { epaper_waveform: "fastwave" })).toEqual({
       error: "settings_need_newer_firmware",
-      minFrameosVersion: "2026.12.4",
+      minFrameosVersion: "2026.12.6",
     });
-    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.4" }, { epaper_waveform: "fastwave" })).toBeNull();
-    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.4" }, { epaper_waveform: "turbo" })).toEqual({
+    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.6" }, { epaper_waveform: "fastwave" })).toBeNull();
+    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.6" }, { epaper_waveform: "turbo" })).toEqual({
       error: "invalid_settings",
     });
   });

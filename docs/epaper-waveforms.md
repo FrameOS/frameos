@@ -35,7 +35,9 @@ writes the copies:
 - `frontend/src/generated/epaperWaveforms.gen.ts` (the SPA on both planes,
   read by `frontend/src/utils/epaperWaveform.ts`);
 - `ios/FrameOSKit/Sources/FrameOSKit/Generated/EpaperWaveforms.gen.swift`
-  (the iOS app, read by `Contracts/EpaperWaveforms.swift`).
+  (the iOS app, read by `Contracts/EpaperWaveforms.swift`);
+- `android/kit/src/main/resources/net/frameos/kit/epaper-waveforms.json`
+  (the Android app, read by `contracts/EpaperWaveforms.kt`).
 
 It also holds the cloud contract (`docs/cloud-frames-contract.json`
 `settings.epaper_waveform`) to the same ids. The backend suite runs its
@@ -45,7 +47,7 @@ It also holds the cloud contract (`docs/cloud-frames-contract.json`
 
 | where | how |
 |---|---|
-| FrameOS Cloud | the contract's `epaper_waveform` (`set_settings`, a restart; since 2026.12.4 on Linux and the ESP32); the frame reports `hardware.epaperWaveform` and the mirror follows it |
+| FrameOS Cloud | the contract's `epaper_waveform` (`set_settings`, a restart; since 2026.12.6 on Linux and the ESP32); the frame reports `hardware.epaperWaveform` and the mirror follows it |
 | a backend | `device_config.epaperWaveform` (a USB provisioning writes `epaper_waveform`); a Pi gets it in frame.json `deviceConfig.epaperWaveform` with its next deploy, an ESP32 on its settings pull (`epaperWaveform`) |
 | the frame's page | Display, "Waveform", only on a panel that offers more than stock (the host hands over `epaperWaveforms`, the ids its panel has, and `epaperWaveform`); the page has the words; a new one restarts the frame and the plane adopts it from the `settings:frame` line |
 | an ESP32's console | `set epaper_waveform fastwave` (or `stock`, `spectra6-fast`; NVS `epd_waveform`, the code; next boot) |
@@ -53,8 +55,9 @@ It also holds the cloud contract (`docs/cloud-frames-contract.json`
 A panel that does not offer the waveform picked runs its own, and says so
 once in the log. The SPA (`EpaperWaveformField`, beside Auto-rotate in the
 frame's display settings, on both planes and on a Pi's own admin page) and the
-iOS app (`epaperWaveformChoice`) draw the field only for a panel in the table,
-and show the summary, the warning and the credit of the one picked under it.
+phone apps (`epaperWaveformChoice` in both kits) draw the field only for a
+panel in the table, and show the summary, the warning and the credit of the
+one picked under it.
 
 ## What the driver does
 
@@ -130,7 +133,7 @@ every refresh is stock.
 ## Credits
 
 Whenever a waveform is picked its credit shows: in both planes' settings, the
-iOS app and on the frame's page. Where the credit can be a link, the work
+phone apps and on the frame's page. Where the credit can be a link, the work
 links to its repository and the author's name to their GitHub (`authorUrl`).
 
 - **Fastwave**: the [Fastwave e-ink driver](https://github.com/bootdsc/Fastwave-Eink-Driver)

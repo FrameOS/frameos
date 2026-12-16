@@ -55,7 +55,7 @@
       },
       "epaper_waveform": {
         "restart": true,
-        "since": "2026.12.1"
+        "since": "2026.12.6"
       },
       "event_map": {
         "rule": {
@@ -238,7 +238,7 @@
       },
       "epaper_waveform": {
         "restart": true,
-        "since": "2026.12.1"
+        "since": "2026.12.6"
       },
       "error_behavior": {
         "since": "2026.8.30"

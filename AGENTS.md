@@ -1345,15 +1345,15 @@
 - `docs/epaper-waveforms.json` is the table (ids, codes, the panels each
   waveform is written for, its warning and its credit);
   `frameos/tools/generate_epaper_waveforms.py` writes the C, Nim, Python,
-  TypeScript and Swift copies and checks the cloud contract's
-  `epaper_waveform` enum (the backend suite runs `--check`). Never list a
+  TypeScript and Swift copies and the Android kit's JSON, and checks the
+  cloud contract's `epaper_waveform` enum (the backend suite runs `--check`). Never list a
   waveform or a panel by hand.
 - A panel driver asks `EPD_Waveform_Take` before each refresh and tells
   `EPD_Waveform_Note` after: the first refresh after boot and every
   `stockEvery`th are the panel's own, and anything that fails falls back to
   it. Never send a custom waveform to a panel that is not in the table.
 - **Wherever a waveform is picked, its credit shows** (the SPA's
-  `EpaperWaveformField`, the iOS app, the frame page): the work, its author,
+  `EpaperWaveformField`, the phone apps, the frame page): the work, its author,
   its licence and a link. The ported code keeps its licence in
   `docs/licenses/` and its attribution in the file's header.
 

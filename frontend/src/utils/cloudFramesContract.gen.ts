@@ -80,7 +80,7 @@ export const cloudFramesContractSettings = {
       "since": "2026.11.15"
     },
     "epaper_waveform": {
-      "since": "2026.12.4",
+      "since": "2026.12.6",
       "restart": true
     }
   },
@@ -207,7 +207,7 @@ export const cloudFramesContractSettings = {
       "restart": true
     },
     "epaper_waveform": {
-      "since": "2026.12.4",
+      "since": "2026.12.6",
       "restart": true
     },
     "render_mode": {

@@ -488,7 +488,7 @@ export const FRAME_KEYS: (keyof FrameType)[] = [
   // (a Pi's CPU governor), so no longer one of the ESP32-only keys above.
   'cpu_mode',
   // The experimental e-paper waveform (docs/epaper-waveforms.md): a cloud
-  // setting of both profiles since 2026.12.4; a backend keeps it in
+  // setting of both profiles since 2026.12.6; a backend keeps it in
   // device_config.
   'epaper_waveform',
   'network',
@@ -527,7 +527,7 @@ const FRAME_KEY_INTRODUCED_FRAMEOS_VERSION: Partial<Record<keyof FrameType, stri
   usb_width: '2026.12.2',
   usb_height: '2026.12.2',
   cpu_mode: '2026.11.7',
-  epaper_waveform: '2026.12.4',
+  epaper_waveform: '2026.12.6',
   render_mode: '2026.11.7',
   awake_after_input_seconds: '2026.11.6',
   sleep_mark: '2026.12.3',

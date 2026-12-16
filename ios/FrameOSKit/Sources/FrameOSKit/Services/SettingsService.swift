@@ -400,8 +400,8 @@ extension FrameOSService {
                 options: options,
                 disabledReason: nil,
                 appliedNote: frame.isEmbedded
-                    ? "The frame takes it at its next settings check (FrameOS 2026.12.4 or newer) and restarts."
-                    : "The frame takes it with the next deploy (FrameOS 2026.12.4 or newer)."
+                    ? "The frame takes it at its next settings check (FrameOS 2026.12.6 or newer) and restarts."
+                    : "The frame takes it with the next deploy (FrameOS 2026.12.6 or newer)."
             )
         }
     }
