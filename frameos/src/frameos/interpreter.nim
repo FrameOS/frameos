@@ -62,6 +62,14 @@ const GraphRuntime* = not defined(frameosNoGraph)
   ## calls into the graph below are the only places that say so; no
   ## definition is fenced, so the two builds cannot drift apart in a proc.
 
+when GraphRuntime:
+  var graphInterpreter* = not defined(frameosEmbedded) and getEnv("FRAMEOS_GRAPH_JS") == "1"
+    ## Scenes of nodes run on the graph interpreter (docs/graph-interpreter.md),
+    ## not as a compiled program on the Nim apps. Both are in the runtime while
+    ## one is held to the other: read when a scene starts.
+else:
+  const graphInterpreter* = true
+
 const NoGraphError = "this FrameOS runs only scenes that are one app (no node graph)"
 
 var eventListenersRun* {.threadvar.}: int
@@ -1814,6 +1822,15 @@ proc programFor(scene: InterpretedFrameScene): CompiledScene =
   let profile = scene.programProfile
   if not scene.program.isNil and scene.program.profile == profile:
     return scene.program
+  if scene.graphApp.int != 0:
+    # A scene of nodes on the graph interpreter: one app, which listens for
+    # what its event nodes name.
+    result = CompiledScene(profile: profile, wholeFrame: true, sceneApp: scene.graphApp, sceneImage: scene.graphApp)
+    for node in scene.source.nodes:
+      if node.nodeType == "event":
+        let event = node.data{"keyword"}.getStr()
+        if event notin result.listens: result.listens.add event
+    return
   let source = scene.source
   if source.isNil:
     return scene.program
@@ -1827,7 +1844,7 @@ proc programFor(scene: InterpretedFrameScene): CompiledScene =
           sceneApp: source.nodes[1].id, sceneImage: source.nodes[2].id)
       else:
         when GraphRuntime: compileScene(graphOf(source), profile)
-        else: raise newException(ValueError, NoGraphError)
+        else: CompiledScene(profile: profile) # no nodes: its background
   source.compiled
 
 proc programFailure(scene: InterpretedFrameScene, message: string): ref Exception =
@@ -2025,7 +2042,10 @@ const SceneAppFit = "stretch"
 proc programEvent(scene: InterpretedFrameScene, context: ExecutionContext): int =
   ## The event's listeners; how many ran.
   if scene.program.sceneApp.int != 0:
-    # A scene that is one app: it listens for `render` alone.
+    # A scene that is one app: it listens for `render` alone, or for what a
+    # graph's event nodes name.
+    if context.event != "render":
+      return flowDynamicJsApp(scene.appOf(scene.program.sceneApp), context)
     scene.runSceneApp(context)
     return 1
   when GraphRuntime:
@@ -2073,6 +2093,96 @@ proc anInterval(scene: FrameScene, key: string, value: JsonNode): JsonNode {.noi
     %scene.refreshIntervalDefault
   else:
     value
+
+proc startChildScene(scene: InterpretedFrameScene, node: DiagramNode) =
+  ## A scene node's scene, made when the scene that holds it starts.
+  let childSceneId = node.data{"keyword"}.getStr().SceneId
+  let exportedChild = resolveSceneExport(childSceneId)
+  if exportedChild.isNil:
+    raise newException(Exception,
+      "Scene node references unknown scene id: " & childSceneId.string)
+  # Its config is the child's initial state; the child's own init fires
+  # its "init" event.
+  let config = node.data{"config"}
+  let child = exportedChild.init(childSceneId, scene.frameConfig, scene.logger,
+    if not config.isNil and config.kind == JObject: config else: %*{})
+  scene.sceneNodes[node.id] = child
+  scene.sceneExportByNodeId[node.id] = exportedChild
+  scene.logger.log(%*{
+    "event": "initChildScene",
+    "parentSceneId": scene.id.string,
+    "nodeId": node.id.int,
+    "childSceneId": childSceneId.string,
+    "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "native"
+  })
+
+proc graphSources(scene: InterpretedFrameScene, own: seq[tuple[node: DiagramNode, folder: string]]): JsonNode =
+  ## The files of a graph's own apps, each node's under its folder: read from
+  ## where the scene's JSON lives, an app several nodes run read once.
+  result = newJObject()
+  var read = initTable[string, JsonNode]()
+  for (node, folder) in own:
+    let keyword = node.data{"keyword"}.getStr()
+    let inline = hasJsAppSource(node.data{"sources"})
+    var files = if inline: nil else: read.getOrDefault(keyword)
+    if files.isNil:
+      files = appSourcesFor(scene, node, keyword)
+      if not hasJsAppSource(files): files = retiredAppSources(keyword)
+      if files.isNil: continue
+      if not inline: read[keyword] = files
+    for name, text in files:
+      result[folder & "/" & name] = text
+
+proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene) =
+  ## A scene of nodes on the graph interpreter (docs/graph-interpreter.md): it
+  ## is one app, the interpreter, whose files are the scene's own apps.
+  var own: seq[tuple[node: DiagramNode, folder: string]]
+  var taken = initTable[string, int]()
+  var first: DiagramNode
+  for node in exported.nodes:
+    scene.nodes[node.id] = node
+    case node.nodeType
+    of "app":
+      let keyword = node.data{"keyword"}.getStr()
+      let named = not scene.apps.isNil and scene.apps.kind == JObject and scene.apps.hasKey(keyword)
+      if named or hasJsAppSource(node.data{"sources"}) or hasJsAppSource(retiredAppSources(keyword)):
+        # Its own folder, named for the app: an error reads `clock/app.ts:12:3`.
+        let n = taken.mgetOrPut(keyword, 0) + 1
+        taken[keyword] = n
+        own.add((node, keyword.replace('/', '.') & (if n > 1: "~" & $n else: "")))
+    of "event":
+      if first.isNil or (node.data{"keyword"}.getStr() == "render" and first.data{"keyword"}.getStr() != "render"):
+        first = node
+    of "scene": scene.startChildScene(node)
+    else: discard
+  if exported.nodes.len == 0: return
+  let sources = scene.graphSources(own)
+  let graph = GraphApp(nodes: exported.nodes, edges: exported.edges,
+    fields: if exported.stateFields.len > 0: exported.stateFields else: exported.publicStateFields)
+  for (node, folder) in own:
+    let config = sources{folder & "/config.json"}.getStr()
+    graph.own.add((node.id.int, folder, configFromSources(%*{"config.json": config}),
+      isRetiredRenderApp(node.data{"keyword"}.getStr())))
+  # Whose id its log lines carry: the one app there is, else the event that
+  # draws the scene.
+  let node = if own.len == 1: own[0].node elif first.isNil: exported.nodes[0] else: first
+  let reload = proc (): JsonNode = scene.graphSources(own)
+  let app = initGraphApp(scene, graph, node, node.data{"name"}.getStr(node.data{"keyword"}.getStr("graph")),
+    sources, reload)
+  scene.graphApp = node.id
+  scene.appsByNodeId[node.id] = app
+  if app.dynamicJsAppSubscribes():
+    scene.eventApps.add(node.id)
+
+proc runGraphScene(scene: InterpretedFrameScene, nodeId: NodeId, state: JsonNode,
+    context: ExecutionContext) {.nimcall.} =
+  ## A scene node's turn in a flow of the graph interpreter's.
+  if not state.isNil and state.kind == JObject:
+    for key, value in state:
+      scene.ensureChildScene(nodeId).child.state[key] = value
+  scene.runChildScene(nodeId, context)
+
+graphSceneRunner = runGraphScene
 
 proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     persistedState: JsonNode): FrameScene =
@@ -2149,6 +2259,8 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     # app is offered the canvas to draw into.
     scene.imageFusionPlans[exportedScene.nodes[2].id] = ImageFusionPlan(inputName: "image",
       tier: iftLiveCanvas, fit: SceneAppFit, producerNodeId: node.id)
+  elif graphInterpreter:
+    scene.initGraph(exportedScene)
   else:
     when GraphRuntime:
       # A scene of nodes: its edges read, its apps and child scenes made, its
@@ -2181,25 +2293,7 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
           if app.dynamicJsAppSubscribes():
             scene.eventApps.add(node.id)
         elif node.nodeType == "scene":
-          let childSceneId = node.data{"keyword"}.getStr().SceneId
-          let exportedChild = resolveSceneExport(childSceneId)
-          if exportedChild.isNil:
-            raise newException(Exception,
-              "Scene node references unknown scene id: " & childSceneId.string)
-          # Its config is the child's initial state; the child's own init fires
-          # its "init" event.
-          let config = node.data{"config"}
-          let child = exportedChild.init(childSceneId, frameConfig, logger,
-            if not config.isNil and config.kind == JObject: config else: %*{})
-          scene.sceneNodes[node.id] = child
-          scene.sceneExportByNodeId[node.id] = exportedChild
-          scene.logger.log(%*{
-            "event": "initChildScene",
-            "parentSceneId": scene.id.string,
-            "nodeId": node.id.int,
-            "childSceneId": childSceneId.string,
-            "execution": if exportedChild of ExportedInterpretedScene: "interpreted" else: "native"
-          })
+          scene.startChildScene(node)
 
       # What each image edge may skip materializing, after the apps exist: a
       # node whose behaviour comes from scene JSON (a dynamic JS app) is opaque
@@ -2319,6 +2413,7 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       let value = scene.appOf(appId).getDynamicJsApp(context)
       if profile: scene.profileEnd(appId, true, value, context)
       picture = value.asImage()
+      if scene.graphApp.int != 0: fitGraphUis(scene.appOf(appId), context)
     except Exception as e:
       # An app that threw, or returned no picture: its error is the picture,
       # painted over the canvas (never a second full-frame image beside it).

@@ -1765,12 +1765,12 @@ proc compactJs*(source: string): string {.compileTime.} =
   ## was a KB of flash). Lines are never joined, so semicolon insertion reads
   ## the code as written. That holds only where no string runs across lines,
   ## which is checked: no template literal, no backslash at a line's end.
-  doAssert '`' notin source, "compactJs: a template literal can run across lines"
   for line in source.splitLines():
     let code = line.strip()
     if code.len == 0 or code.startsWith("//"):
       continue
     doAssert not code.endsWith("\\"), "compactJs: a string continues past " & code
+    doAssert '`' notin code, "compactJs: a template literal can run across lines"
     result.add(code)
     result.add('\n')
 

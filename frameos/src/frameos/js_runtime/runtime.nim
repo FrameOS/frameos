@@ -837,38 +837,43 @@ const ProgramKitFile = "<frameos:kit>"
 
 proc js_free(ctx: ptr JSContext, p: pointer) {.importc: "js_free", header: "quickjs/quickjs.h".}
 
-proc readProgramKit(ctx: ptr JSContext, bytecode: string): JSValue =
-  ## The kit's bytecode run in `ctx`: the function every program there is
-  ## called with.
+proc evalScriptBytecode*(ctx: ptr JSContext, bytecode: string): JSValue =
+  ## A script's bytecode run in `ctx`: its value. The scene programs' kit, and
+  ## the graph interpreter's files (js_graph.nim).
   let compiled = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t,
     JS_READ_OBJ_BYTECODE.cint)
   if JS_IsException(compiled) == 0:
     result = JS_EvalFunction(ctx, compiled) # takes `compiled`
     if JS_IsException(result) == 0:
       return
-  raise newException(JSException, "The scene programs' kit did not load: " & jsExceptionDetails(ctx).message)
+  raise newException(JSException, "A script of the runtime's did not load: " & jsExceptionDetails(ctx).message)
+
+when not defined(frameosPreludeBytecode):
+  proc scriptBytecode*(ctx: ptr JSContext, source, name: string): string =
+    ## A script compiled, for `evalScriptBytecode` in this and every later
+    ## context. The firmware has its scripts as bytecode already.
+    let compiled = JS_Eval(ctx, source.cstring, source.len.csize_t, name.cstring,
+      (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
+    if JS_IsException(compiled) != 0:
+      raise newException(JSException, name & " did not compile: " & jsExceptionDetails(ctx).message)
+    var size: csize_t
+    let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
+    JS_FreeValue(ctx, compiled)
+    if buf.isNil:
+      raise newException(JSException, name & " did not serialize")
+    result = newString(size.int)
+    copyMem(addr result[0], buf, size.int)
+    js_free(ctx, buf)
 
 proc loadProgramKit(ctx: ptr JSContext): JSValue =
   ## The bytecode built into the image when there is one, else the source,
   ## compiled once in this process.
   when defined(frameosPreludeBytecode):
-    readProgramKit(ctx, programKitBytecode)
+    evalScriptBytecode(ctx, programKitBytecode)
   else:
     if programKitCompiled.len == 0:
-      let compiled = JS_Eval(ctx, ProgramKit.cstring, ProgramKit.len.csize_t, ProgramKitFile,
-        (JS_EVAL_TYPE_GLOBAL or JS_EVAL_FLAG_COMPILE_ONLY).cint)
-      if JS_IsException(compiled) != 0:
-        raise newException(JSException, "The scene programs' kit did not compile: " & jsExceptionDetails(ctx).message)
-      var size: csize_t
-      let buf = JS_WriteObject(ctx, addr size, compiled, JS_WRITE_OBJ_BYTECODE.cint)
-      JS_FreeValue(ctx, compiled)
-      if buf.isNil:
-        raise newException(JSException, "The scene programs' kit did not serialize")
-      var bytes = newString(size.int)
-      copyMem(addr bytes[0], buf, size.int)
-      js_free(ctx, buf)
-      programKitCompiled = move bytes
-    readProgramKit(ctx, programKitCompiled)
+      programKitCompiled = scriptBytecode(ctx, ProgramKit, ProgramKitFile)
+    evalScriptBytecode(ctx, programKitCompiled)
 
 proc programKit*(js: QuickJS): JSValue =
   ## The kit (scene_compiler.ProgramKit) in the context a scene's program

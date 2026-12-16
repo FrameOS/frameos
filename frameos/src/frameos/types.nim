@@ -817,6 +817,7 @@ type
     jsReady*: bool
     jsKind*: SceneJsKind ## the shared context, a realm of its own, or a runtime of its own
     jsGeneration*: int ## which programs' runtime `js` and the program's entries are in
+    graphApp*: NodeId ## the graph interpreter's app, for a scene of nodes that runs on it; 0 for none
     hasJsApps*: bool ## JS app nodes, which run in `js` too: never the context code-less scenes share
     ## The scene's program (scene_compiler.nim), evaluated into `js` when
     ## `programReady`: its three ways in, `ev`, `flow` and `data`.

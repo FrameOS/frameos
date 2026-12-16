@@ -133,7 +133,25 @@ type
     fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
     fvWentBack, fvTone, fvListing
 
+  GraphOwnApp* = tuple[id: int, folder: string, config: JsonNode, draws: bool]
+    ## One of a scene's own apps in its graph: its node, the folder its files
+    ## are modules under, its config.json, and whether it is a built-in app
+    ## that was retired for one that returns the picture it drew.
+
+  GraphApp* = ref object
+    ## What the graph interpreter runs (js_graph.nim): a scene's nodes, its
+    ## edges, its fields with their types, its own apps.
+    nodes*: seq[DiagramNode]
+    edges*: seq[DiagramEdge]
+    fields*: seq[StateField]
+    own*: seq[GraphOwnApp]
+    fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
+    parts: set[1 .. 4] ## the parts of the interpreter its nodes need
+
   JsAppRuntime* = ref object
+    graph*: GraphApp
+      ## The app is the graph interpreter, for a scene of nodes: its files are
+      ## those of the scene's own apps (docs/graph-interpreter.md).
     category*: string
     outputType*: string
     source*: string
@@ -3750,12 +3768,18 @@ proc loadAppJsonModule(ctx: ptr JSContext, name: string, text: string): ptr JSMo
   discard JS_AddModuleExport(ctx, result, "default")
   discard JS_SetModulePrivateValue(ctx, result, parsed)
 
+proc graphModuleText(runtime: JsAppRuntime, name, text: string): string
+proc graphNamespace(runtime: JsAppRuntime): JSValue
+proc jsGraph(ctx: ptr JSContext, args: seq[JSValue]): JSValue {.nimcall.}
+  ## js_graph.nim, below.
+
 proc loadAppScriptModule(ctx: ptr JSContext, runtime: JsAppRuntime, name: string): ptr JSModuleDef =
   # Straight from the scene JSON: no transpile, no copy, no source map. Error
   # locations are already in this file's own lines. QuickJS keeps the compiled
   # module in its loaded-modules list, so nothing is tracked here either.
   let moduleName = runtime.modulePrefix & name
-  result = compileModule(ctx, runtime.appFile(name), moduleName, quicktsFlagsFor(name))
+  let text = if runtime.graph.isNil: runtime.appFile(name) else: runtime.graphModuleText(name, runtime.appFile(name))
+  result = compileModule(ctx, text, moduleName, quicktsFlagsFor(name))
   if result == nil:
     rethrowNamingModule(ctx, moduleName)
 
@@ -5310,6 +5334,7 @@ proc registerAppNatives(js: var QuickJS) =
   js.registerFunction("jsTypedOps", jsTypedOps)
   js.registerFunction("jsMeasureText", jsMeasureText)
   js.registerFunction("jsPaint", jsPaint)
+  js.registerFunction("jsGraph", jsGraph)
   when not defined(frameosEmbedded):
     js.registerFunction("jsTransfer", jsTransfer)
   probe(phPrelude):
@@ -5356,7 +5381,7 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
     # Started again (a teardown after a render, memory running short): its
     # files read again, from where its scene's JSON lives.
     runtime.sources = runtime.reload()
-    runtime.source = jsAppSourceFromSources(runtime.sources)
+    runtime.source = if runtime.graph.isNil: jsAppSourceFromSources(runtime.sources) else: "graph"
     if runtime.source.len == 0:
       raise newException(JSException, "The app's files could not be read again: " & runtime.sourceName)
   defer:
@@ -5414,7 +5439,9 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
   try:
     probe(phCompile):
       try:
-        namespace = runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+        namespace =
+          if runtime.graph.isNil: runtime.js.evalModuleNamespace(runtime.source, filename, quicktsFlagsFor(runtime.sourceName))
+          else: runtime.graphNamespace()
       finally:
         runtime.js.releaseCollections(held)
   except CatchableError as error:
@@ -6637,6 +6664,8 @@ proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
             min(drawn.height, context.image.height), drawn)
   finally:
     runtime.clearTransientImages()
+
+include frameos/js_runtime/js_graph
 
 proc dynamicJsAppSubscribes*(app: AppRoot): bool =
   app.isDynamicJsApp() and not DynamicJsApp(app).events.isNil and DynamicJsApp(app).events.kind == JArray
