@@ -1,0 +1,49 @@
+name: iOS app, again
+
+# GitHub has no Mac for some of the iOS app's jobs now and then: after 15
+# minutes it marks them cancelled and the run failed, with nothing tested.
+# This asks for them again, three times at most, with a pause that grows.
+# .github/ci/rerun_unstarted_jobs.py has the rules: a job that did run and
+# failed is never run again. By hand: `gh workflow run ios-rerun.yml -f run=<id>`.
+#
+# `workflows:` is the name in ios.yml (backend/app/utils/tests/
+# test_rerun_unstarted_jobs.py holds the two together). This runs main's code
+# whatever the run it is told of was made from, and checks nothing else out.
+on:
+  workflow_run:
+    workflows: ["iOS app"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "The id of the iOS app run"
+        required: true
+        type: string
+
+permissions: {}
+
+# The job follows its run to the end, so the end of an attempt it asked for
+# starts a second one: that one waits here and then finds nothing to do.
+concurrency:
+  group: ios-rerun-${{ github.event.workflow_run.id || inputs.run }}
+
+jobs:
+  rerun:
+    name: "iOS app: again, for a Mac"
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the jobs that got no Mac again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id || inputs.run }}
+        run: python3 .github/ci/rerun_unstarted_jobs.py

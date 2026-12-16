@@ -37,6 +37,7 @@ COMMON_IRRELEVANT = [
     "tools/gha-runners/**",
     "mprocs.yaml",
     ".github/workflows/ios.yml",
+    ".github/workflows/ios-rerun.yml",
     ".github/workflows/android.yml",
     ".github/workflows/cloud-ci.yml",
     ".github/workflows/npm-publish.yml",

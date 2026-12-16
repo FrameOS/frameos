@@ -85,6 +85,11 @@ The boot gets a VM of its own because on the three-core macOS VM a first boot
 is minutes of CPU, and overlapping it with the build on one VM made both
 slower by more than it saved. A local `bin/ui-test` does overlap them.
 
+GitHub has no Mac for a job now and then: after 15 minutes it is marked
+cancelled and the run failed, with nothing tested. **iOS app, again**
+(`ios-rerun.yml`, the rules in `.github/ci/rerun_unstarted_jobs.py`) runs those
+jobs again after 5, 15 and 30 minutes, and never one that did run and failed.
+
 ## Signing in
 
 - **FrameOS Cloud**: email and password, then the code from your
