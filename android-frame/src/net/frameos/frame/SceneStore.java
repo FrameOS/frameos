@@ -57,12 +57,15 @@ final class SceneStore {
     private static final String STARTER_SHELF = "A few to start with";
 
     // The store's shelves of layouts, which go around the scenes and show
-    // nothing of their own, and the one made for the reTerminals' cases. A new
-    // frame wears DEFAULT_LAYOUT until somebody says otherwise: with none its
-    // scenes fill the glass one at a time, and nothing on it leads to the next.
-    private static final List<String> LAYOUTS = Arrays.asList("desktops", "layouts");
-    private static final String OTHER_LAYOUTS = "devices";
-    private static final String DEFAULT_LAYOUT = "Windows 98";
+    // nothing of their own. A new frame wears DEFAULT_LAYOUT until somebody
+    // says otherwise: a bar with the time over every scene, and a tap on it is
+    // the list of them. With none its scenes fill the glass one at a time, and
+    // nothing on it leads to the next. It stands among the layouts made for
+    // one device each, by its old name where the store has not got the new one
+    // yet; the others there are about keys a tablet has not.
+    private static final List<String> LAYOUTS = Arrays.asList("desktops", "layouts", "devices");
+    private static final String DEVICE_LAYOUTS = "devices";
+    private static final String DEFAULT_LAYOUT = "Pocket reader", DEFAULT_LAYOUT_WAS = "reTerminal Sticky";
     /** The runtime's word for no layout at all (frameos/layout_choice.nim). */
     static final String NO_LAYOUT = "none";
     // This frame has no ffmpeg, no Chromium and no shell.
@@ -269,7 +272,11 @@ final class SceneStore {
             scene.trusted = !entry.isNull("authorBadge") && !entry.optString("authorBadge", "").isEmpty();
             scene.installed = frame.fromStore.contains(scene.id);
             if (!scene.id.matches("[0-9a-f-]{36}") || scene.name.isEmpty()
-                    || scene.category.equals(OTHER_LAYOUTS) || cannotRun(entry)) continue;
+                    || cannotRun(entry)) continue;
+            if (scene.category.equals(DEVICE_LAYOUTS)) {
+                if (scene.name.equals(DEFAULT_LAYOUT_WAS)) scene.name = DEFAULT_LAYOUT;
+                if (!scene.name.equals(DEFAULT_LAYOUT)) continue;
+            }
             scenes.add(scene);
         }
         Map<String, Shelf> shelves = new LinkedHashMap<>();
@@ -294,6 +301,12 @@ final class SceneStore {
         if (!starters.scenes.isEmpty()) result.scenes.add(starters);
         for (Map.Entry<String, Shelf> shelf : shelves.entrySet()) {
             if (shelf.getValue().scenes.isEmpty()) continue;
+            if (shelf.getKey().equals(DEVICE_LAYOUTS)) {
+                Shelf first = new Shelf("What a new frame starts with");
+                first.scenes.addAll(shelf.getValue().scenes);
+                result.layouts.add(0, first);
+                continue;
+            }
             (LAYOUTS.contains(shelf.getKey()) ? result.layouts : result.scenes).add(shelf.getValue());
         }
         return result;
@@ -348,7 +361,7 @@ final class SceneStore {
             List<Future<JSONObject>> answers = new ArrayList<>();
             for (int page = 1; page <= pages; page++) {
                 String url = frame.provider + "/api/store/device/scenes?limit=" + PAGE + "&page=" + page
-                        + "&without=linux,video&exclude=" + OTHER_LAYOUTS
+                        + "&without=linux,video"
                         + (frame.version.isEmpty() ? "" : "&version=" + frame.version)
                         + (page == 1 ? "&categories=1" : "");
                 answers.add(requests.submit(() -> new JSONObject(text(open(url, 15000)))));

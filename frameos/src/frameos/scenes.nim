@@ -682,6 +682,20 @@ proc updateLastPublicState*(self: FrameScene) =
     lastPublicStateUpdates[self.id] = epochTime()
   self.lastPublicStateUpdate = epochTime()
 
+# State persistence runs from the render loop; a full SD card must degrade to
+# in-memory state, not crash the runner thread. Log failures at most once a
+# minute to avoid flooding the log pipeline at one failed write per render.
+var lastPersistFailureLoggedAt: float = 0.0
+
+proc persistStateFile(path: string, contents: string) =
+  try:
+    writeTextFile(path, contents)
+  except IOError, OSError:
+    let now = epochTime()
+    if now - lastPersistFailureLoggedAt > 60.0:
+      lastPersistFailureLoggedAt = now
+      log(%*{"event": "scene:persist:error", "path": path, "error": getCurrentExceptionMsg()})
+
 proc setPersistedStateFromPayload*(sceneId: SceneId, payload: JsonNode) =
   if payload.isNil or payload.kind != JObject:
     return
@@ -690,7 +704,7 @@ proc setPersistedStateFromPayload*(sceneId: SceneId, payload: JsonNode) =
   let persistedState = lastPersistedStates[sceneId.string]
   for key in payload.keys:
     persistedState[key] = copy(payload[key])
-  writeTextFile(&"{SCENE_STATE_JSON_FOLDER}/scene-{sanitizePathString(sceneId.string)}.json", $persistedState)
+  persistStateFile(&"{SCENE_STATE_JSON_FOLDER}/scene-{sanitizePathString(sceneId.string)}.json", $persistedState)
 
 proc loadPersistedState*(sceneId: SceneId): JsonNode
 
@@ -838,20 +852,6 @@ when defined(testing):
       exportedScenesGeneration = 1
       retiredExportedScenes = @[]
 
-
-# State persistence runs from the render loop; a full SD card must degrade to
-# in-memory state, not crash the runner thread. Log failures at most once a
-# minute to avoid flooding the log pipeline at one failed write per render.
-var lastPersistFailureLoggedAt: float = 0.0
-
-proc persistStateFile(path: string, contents: string) =
-  try:
-    writeTextFile(path, contents)
-  except IOError, OSError:
-    let now = epochTime()
-    if now - lastPersistFailureLoggedAt > 60.0:
-      lastPersistFailureLoggedAt = now
-      log(%*{"event": "scene:persist:error", "path": path, "error": getCurrentExceptionMsg()})
 
 proc updateLastPersistedState*(self: FrameScene) =
   let sceneExport = findExportedScene(self.id)

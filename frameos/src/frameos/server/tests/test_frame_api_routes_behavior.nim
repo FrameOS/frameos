@@ -446,6 +446,9 @@ suite "frame api route behavior":
     drainEventChannel()
     let tempRoot = getTempDir() / "frameos-frame-api-layout"
     createDir(tempRoot)
+    # The choice is kept in ./state, which a checkout has not.
+    let hadStateDir = dirExists("state")
+    createDir("state")
     let configPath = tempRoot / "frame.json"
     writeFile(configPath, "{}")
     let hadConfigEnv = existsEnv("FRAMEOS_CONFIG")
@@ -478,9 +481,11 @@ suite "frame api route behavior":
       check chosenLayout() == "none"
       check layoutChoiceTold() == "none"
     finally:
-      chooseLayout("")
       if hadConfigEnv: putEnv("FRAMEOS_CONFIG", oldConfigEnv) else: delEnv("FRAMEOS_CONFIG")
       removeDir(tempRoot)
+      chooseLayout("")
+      removeFile("state/scene-frame-layout.json")
+      if not hadStateDir: removeDir("state")
 
   test "settings endpoint exposes and updates editable service settings only":
     let tempRoot = getTempDir() / "frameos-frame-api-settings"

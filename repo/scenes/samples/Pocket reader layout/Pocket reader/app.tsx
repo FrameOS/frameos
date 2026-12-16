@@ -2,7 +2,8 @@
 // below): a thin bar along the top of every scene
 // (the time, the date, the signal, the battery), and around the scene list a
 // home screen with the same, big, and how to get around: what each key does
-// and the swipes, read off the frame's event map. One header that shrinks:
+// and the swipes, read off the frame's event map (a tablet's, with no keys, has
+// the swipes alone). One header that shrinks:
 // big over the list, a line over a scene, none over a scene that asks for the
 // whole glass (a reader's "Full screen"). Swipe up from the bottom for the
 // scene list, down from the top for the settings, in from a side for the
@@ -253,11 +254,8 @@ function actionSaid(rule, set) {
   return said(rule).toLowerCase()
 }
 
-// How to get around, read off the frame's event map, a line each: the Action key,
-// the arrows, two keys together, the swipes. The home screen is where this is
-// told: nothing on a scene says it (a rail of tabs beside the keys did, and
-// was never used).
-function helpLines(map, set, rotate) {
+// What the keys do, of a board that has them.
+function keyLines(map, set, rotate) {
   const board = boardOf(map)
   const lines = []
   // The Action key: pressed, the scene's (what is picked opens, and the
@@ -318,6 +316,15 @@ function helpLines(map, set, rotate) {
     else both.push(`${pair.join('+')}: lock`)
   }
   if (both.length) lines.push({ key: 'Two keys', text: both.join(' · ') })
+  return lines
+}
+
+// How to get around, read off the frame's event map, a line each: the Action key,
+// the arrows, two keys together, the swipes. The home screen is where this is
+// told: nothing on a scene says it (a rail of tabs beside the keys did, and
+// was never used).
+function helpLines(map, set, rotate) {
+  const lines = map.some((rule) => rule.event === 'button') ? keyLines(map, set, rotate) : []
   const swipes = []
   if (swipeRule(map, 'bottom')) swipes.push('up: this list')
   if (swipeRule(map, 'top')) swipes.push('down: settings')

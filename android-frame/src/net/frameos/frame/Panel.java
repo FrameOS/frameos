@@ -297,7 +297,7 @@ final class Panel extends ScrollView {
         String name = frame.layoutName();
         scenes.addView(text("Layout", 18, TEXT));
         scenes.addView(text(name.isEmpty()
-                ? "Each scene fills the whole screen. A layout opens them in windows, like a desktop, or puts a bar around them."
+                ? "Each scene fills the whole screen. A layout puts a bar with the time over them, or opens them in windows like a desktop."
                 : "Scenes are shown in " + name + ".", 13, MUTED));
         LinearLayout buttons = row();
         buttons.addView(button("Choose a layout", v -> host.openLayoutPicker()));

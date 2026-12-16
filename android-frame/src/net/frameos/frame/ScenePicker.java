@@ -141,7 +141,7 @@ final class ScenePicker extends LinearLayout {
         for (int i = 0; i < shown.size(); i++) {
             show(shown.get(i), layouts, fresh && i == 0);
             if (i > 0 || start == null) continue;
-            SceneStore.Shelf around = new SceneStore.Shelf("Shown in windows");
+            SceneStore.Shelf around = new SceneStore.Shelf("Layout");
             around.scenes.add(start);
             show(around, true, true);
         }

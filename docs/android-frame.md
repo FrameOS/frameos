@@ -127,6 +127,15 @@ tools (`android-frame/build.sh`; no Gradle, no signing key in the repository).
 - immersive flags include the `LAYOUT_*` ones so the picture's area never
   shrinks while a system bar shows.
 
+### Swipes
+
+An Android frame is a touch screen with no keys, so it runs the HyperPixels'
+event map until it is given one (`device_event_map.nim`, the SPA's
+`deviceEventMap`): up from the bottom is the list of scenes, down from the top
+the frame's page (with App settings), in from a side the scene's own back and
+forward. In the immersive mode the app runs in, Android shows its bars for a
+moment at a swipe from an edge and hands the app the touch all the same.
+
 ### A fixed panel, the turn in the picture
 
 The activity is locked to the display's natural orientation
@@ -306,10 +315,11 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   (the flasher's starters of a touch board, `cloud-frontend`
   `starterScenes.ts`). Left out: what needs `linux` or `video`, shell scenes,
   and scenes that wait for a service key.
-- **A layout comes with them** ("Shown in windows", one tile, ticked): Windows
-  98 (`SceneStore.DEFAULT_LAYOUT`). Without one a scene has the whole glass and
-  nothing on it leads to the next. Only on a frame with no scenes and no
-  layout: one that has either is left as it is.
+- **A layout comes with them** (one tile, ticked): `Pocket reader`
+  (`SceneStore.DEFAULT_LAYOUT`), a thin bar with the time over every scene; a
+  tap on it is the list of them, as a home screen. Without one a scene has the
+  whole glass and nothing on it leads to the next. Only on a frame with no
+  scenes and no layout: one that has either is left as it is.
 - **Just the Scene store** installs that one scene, in the same layout, and
   shows it: the rest is installed from there (docs/scene-store.md).
 - `SceneStore.java` does the work, all in the app: the listing is
@@ -333,8 +343,8 @@ three stay on the sheet later (Scenes: Show all scenes, Install more).
   the frame"), the one its settings page and the Scene store's Use make, saved
   as `layout_choice` in `POST /api/frames/<id>`, beside the scenes when the
   layout is new. Not offered where a plane keeps the scenes, which keeps their
-  layout too. The store's "Device layouts" (the reTerminals' cases) are left
-  out.
+  layout too. Of the store's "Device layouts" only Pocket reader is there: the
+  rest are about keys a tablet has not.
 - **Link to cloud** (`CloudLink.java`) is the runtime's own device flow
   (`cloud/device_flow.nim`) through the routes its admin page uses: `POST
   /api/cloud/connect` with that page's scopes, then `/poll` until it is
