@@ -578,11 +578,11 @@ translation is flattened once.
 - The 565 and grey coverage stores write a fully covered pixel of an opaque
   fill packed, without unpacking, blending and packing it.
 
-### Per-frame code does not walk the heap
+### Nothing walks the PSRAM heap
 
 `availableRenderBytes()` asks for the largest free PSRAM block, and ESP-IDF
 answers that by walking every block of the heap: 0.5–2 ms with the ~800 a
-running frame holds. The render path asked it several times a frame: the
+running frame held then. The render path asked it several times a frame: the
 decode budget before every render and every SVG, the kept interpreters'
 check, the SVG's raster bound. The decode budget's largest-block half is now
 measured only when a decode first reads it (pixie's
@@ -594,16 +594,18 @@ about one big allocation.
 A walk is not only slow for the core that asks. The heap's lock is held
 for all of it, and a task on core 1 that allocates meanwhile waits with its
 interrupts masked, the LCD refill's among them. `fos_heap_largest_free_block`
-walks on core 0, which was enough while a walk took a quarter of a
+walked on core 0, which was enough while a walk took a quarter of a
 millisecond there, but a heap that the Form showcase's interpreters and
 trees have fragmented takes 5–7 ms, and every one cost a frame from stale
-lines. The metrics sample walked after every scene render, so every tap
-flickered: 20–35 lost frames in 40 renders on the SenseCAP Indicator
-(2026-11-14). A number that is only logged takes the newest reading on an
-LCD (`fos_heap_psram_largest_cached`, at most ten minutes old, not renewed
-while someone taps): no lost frames in 1,700 after it. The internal heap's
-walks that run every pass (the metrics sample's, the log upload's check)
-go to core 0 too: 0.8 ms on core 1 was most of the refill's 0.9 ms slack.
+lines: 20–35 lost frames in 40 renders on the SenseCAP Indicator
+(2026-11-14, a number that was only logged), and the Scene store flickered
+while its covers came in, each of which asks a few times whether there is
+room for it (2026-12-17: 17,000 blocks, 5–10 ms a walk, some 14 lost frames
+for a store opened and scrolled once). So the largest PSRAM block is found by
+asking for one and giving it straight back, some ten tries of a few
+microseconds each: none lost in 6,400 of the same. The internal heap's walks
+that run every pass (the metrics sample's, the log upload's check) are short
+and go to core 0: 0.8 ms on core 1 was most of the refill's 0.9 ms slack.
 
 ### Three frame buffers
 

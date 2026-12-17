@@ -1425,15 +1425,14 @@
   (`deferBackground` + `takeOwedBackground`, as the SVG path does with pixie's
   `coversOpaque`). `test_background_deferral.nim` starts from a canvas holding
   an old frame, so a debt nobody paid shows.
-- **Per-frame code does not ask `availableRenderBytes()`.** The largest free
-  PSRAM block is a walk of the whole heap on an ESP32 (0.5–2 ms); ask the
-  free total (`availableRenderHeadroomBytes()`, microseconds) and leave the
-  largest block to the one big allocation that needs it — pixie's decode
-  budget measures it only when a decode asks
-  (`setDecodeContiguousBudgetProvider`). On an RGB LCD a walk of a
-  fragmented heap (5–7 ms, even on core 0) costs a frame from stale lines,
-  because core 1 waits for the heap lock with interrupts masked: a number
-  that is only logged takes `fos_heap_psram_largest_cached`.
+- **Nothing walks the PSRAM heap.** `heap_caps_get_largest_free_block` holds
+  the heap's lock for the whole walk (5–10 ms in a fragmented heap, even on
+  core 0), and core 1 waits for it with interrupts masked, the RGB LCD's
+  refill among them: a lost frame, which people see as a flicker. Ask
+  `fos_heap_largest_free_block` (`availableRenderBytes()`), which tries a few
+  blocks instead, for the one big allocation that needs it, and the free
+  total (`availableRenderHeadroomBytes()`) per frame. A path that has already
+  failed may walk for its log line.
 - A frame that stays awake keeps its scene's JS interpreters between renders
   (`settleIdleJsAppRuntimes`; one holding a UI's handlers goes only when an
   allocation failed, and any discard is logged and, if it cost taps, shown on

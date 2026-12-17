@@ -143,8 +143,12 @@ else()
     idf_component_register(
         SRCS "frameos_nim_stub.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
         INCLUDE_DIRS "include"
-        # esp_timer: fos_heap_walk.c stamps its cached PSRAM reading.
         PRIV_REQUIRES lwip esp_timer esp_http_client esp-tls mbedtls
     )
     message(STATUS "frameos_nim: no nimcache/, building stub (run build_nim.sh)")
 endif()
+
+# fos_heap_walk.c asks one heap for a block (heap_private.h, its list of them).
+idf_component_get_property(heap_dir heap COMPONENT_DIR)
+set_source_files_properties("fos_heap_walk.c" PROPERTIES INCLUDE_DIRECTORIES "${heap_dir}"
+    COMPILE_DEFINITIONS MULTI_HEAP_FREERTOS)
