@@ -626,9 +626,37 @@ proc evalScenePrelude(js: QuickJS) =
 
 proc js_free(ctx: ptr JSContext, p: pointer) {.importc: "js_free", header: "quickjs/quickjs.h".}
 
+when defined(frameosPreludeBytecode):
+  when defined(frameosEmbedded):
+    proc fos_inflate_image(input: cstring, inLen: csize_t, output: cstring, outLen: csize_t): bool {.importc, cdecl.}
+  else:
+    import zippy
+
+  proc imageInflated*(deflated: string, length: int): string =
+    ## Bytecode the image holds deflated (tools/prelude_bytecode.nim: the
+    ## graph interpreter's files, the system apps), whole, the `length` bytes
+    ## it inflates to: the ROM's tinfl on an ESP32 (fos_inflate_image), zippy
+    ## where a host runs a test as one. Flash holds the deflated bytes and
+    ## nothing holds these once an interpreter has read them (QuickJS copies
+    ## what it reads into its own heap). "" for what does not inflate.
+    when defined(frameosEmbedded):
+      result = newString(length)
+      if length > 0 and not fos_inflate_image(deflated.cstring, deflated.len.csize_t, result.cstring,
+          length.csize_t):
+        result = ""
+    else:
+      try:
+        result = uncompress(deflated, dfDeflate)
+      except ZippyError:
+        result = ""
+      if result.len != length:
+        result = ""
+
 proc evalScriptBytecode*(ctx: ptr JSContext, bytecode: string): JSValue =
   ## A script's bytecode run in `ctx`: its value. The graph interpreter's files
   ## (js_graph.nim).
+  if bytecode.len == 0: # one that did not inflate (imageInflated)
+    raise newException(JSException, "A script of the runtime's did not inflate")
   let compiled = JS_ReadObject(ctx, cast[ptr uint8](unsafeAddr bytecode[0]), bytecode.len.csize_t,
     JS_READ_OBJ_BYTECODE.cint)
   if JS_IsException(compiled) == 0:

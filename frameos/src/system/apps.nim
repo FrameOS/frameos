@@ -27,18 +27,10 @@ const
 when SystemAppsBytecode:
   import assets/prelude_bytecode
   import frameos/js_runtime/prelude_checksum
+  from frameos/js_runtime/runtime import imageInflated
   static:
     doAssert sceneSwitcherSourceChecksum == preludeChecksum(SceneSwitcherSource),
       "src/assets/prelude_bytecode.nim is stale (a system app changed): rerun tools/prelude_bytecode.nim"
-  proc fos_inflate_image(input: cstring, inLen: csize_t, output: cstring, outLen: csize_t): bool {.importc, cdecl.}
-
-  proc inflated(deflated: string, length: int): string =
-    ## The image's deflated bytecode, whole (fos_inflate_image, the ROM's
-    ## tinfl). Held only until the app's interpreter has read it.
-    result = newString(length)
-    if length > 0 and not fos_inflate_image(deflated.cstring, deflated.len.csize_t, result.cstring,
-        length.csize_t):
-      result = ""
 
 proc sources(sceneId, keyword: string): JsonNode {.nimcall.} =
   ## A system app's files: its config.json, and its main file as its source
@@ -47,7 +39,7 @@ proc sources(sceneId, keyword: string): JsonNode {.nimcall.} =
     result = newJObject()
     result["config.json"] = newJString(SceneSwitcherConfig)
     when SystemAppsBytecode:
-      result["app.tsx"] = newJString(inflated(sceneSwitcherBytecode, sceneSwitcherBytecodeLength))
+      result["app.tsx"] = newJString(imageInflated(sceneSwitcherBytecode, sceneSwitcherBytecodeLength))
     else:
       result["app.tsx"] = newJString(SceneSwitcherSource)
 

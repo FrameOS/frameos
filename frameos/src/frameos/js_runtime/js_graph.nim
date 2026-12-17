@@ -1,10 +1,11 @@
 ## A scene of nodes as an app: the graph interpreter's side in Nim
 ## (docs/graph-interpreter.md). Part of app_runtime.nim, which includes it.
 ##
-## The interpreter is JavaScript (graph/*.js), bytecode in the firmware. A
-## scene of nodes has one JS app, this one: its `get()` runs the render
-## events' flows, its `flow()` another event's, its `onEvent()` the scene's
-## own apps that hear it. What is here: the app made of a scene
+## The interpreter is JavaScript (graph/*.js), bytecode in the firmware,
+## deflated there and inflated a file at a time as it is read. A scene of
+## nodes has one JS app, this one: its `get()` runs the render events' flows,
+## its `flow()` another event's, its `onEvent()` the scene's own apps that
+## hear it. What is here: the app made of a scene
 ## (`initGraphApp`), its interpreter started (`graphNamespace`: the core and
 ## the scene's own apps as modules), and `jsGraph`, the
 ## one native of its own, for what only the runtime can do.
@@ -25,7 +26,7 @@ proc graphFile*(i: int): string = GraphFiles[i]
 
 when defined(frameosPreludeBytecode):
   static:
-    doAssert graphSourceChecksums.len == GraphFiles.len,
+    doAssert graphSourceChecksums.len == GraphFiles.len and graphBytecodeLengths.len == GraphFiles.len,
       "src/assets/prelude_bytecode.nim is stale (js_runtime/graph has another number of files): rerun tools/prelude_bytecode.nim"
     for i, file in GraphFiles:
       doAssert graphSourceChecksums[i] == preludeChecksum(file),
@@ -37,7 +38,8 @@ else:
 proc graphFunction(ctx: ptr JSContext, i: int): JSValue =
   ## A file of the interpreter evaluated: the function it is.
   when defined(frameosPreludeBytecode):
-    evalScriptBytecode(ctx, graphBytecode[i])
+    # The image holds each file deflated: inflated for this read, then let go.
+    evalScriptBytecode(ctx, imageInflated(graphBytecode[i], graphBytecodeLengths[i]))
   else:
     if graphCompiled[i].len == 0:
       graphCompiled[i] = scriptBytecode(ctx, GraphFiles[i], "<frameos:graph>")
