@@ -259,7 +259,10 @@ describe("esp32DeviceLimits", () => {
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 1200, 1600, PSRAM_8MB)).toBe(true);
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 800, 480, PSRAM_8MB)).toBe(false);
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 1200, 1600, PSRAM_16MB)).toBe(false);
-    expect(esp32CanvasIsPanelBuffer(7, 90, 2, 1200, 1600, PSRAM_8MB)).toBe(false);
+    // Turned too, inside the canvas; a sixteen-grey one keeps a buffer apart.
+    expect(esp32CanvasIsPanelBuffer(7, 90, 2, 1200, 1600, PSRAM_8MB)).toBe(true);
+    expect(esp32CanvasIsPanelBuffer(8, 90, 0.5, 1872, 1404, PSRAM_8MB)).toBe(false);
+    expect(esp32CanvasIsPanelBuffer(7, null, 2, 1200, 1600, PSRAM_8MB)).toBe(false);
     // Sixteen greys: the canvas is the panel buffer whatever the size.
     expect(esp32CanvasIsPanelBuffer(8, 0, 0.5, 800, 480, PSRAM_16MB)).toBe(true);
     // The E1002 is charged its 192 KB buffer beside the 565 canvas.
