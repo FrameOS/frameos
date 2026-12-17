@@ -315,7 +315,7 @@ glass reported them, on the clock of a button's `atMs` (below), and the
 gestures are timed from those, never from the delivery; a scene's
 `pointerDown`, `pointerMove` and `pointerUp` pass it on (one that came with
 none says when the frame took it), so a box let go glides by how fast the
-finger went, not by how fast its reports came (`ui/glide.nim`: a flick
+finger went, not by how fast its reports came (`ui/fos_ui_glide.h`: a flick
 delivered in one go after a render read as no speed, cloud-w and the
 SenseCAP, 2026-12-02); the render task
 hands the glass's reports over before it ticks the dispatcher. Before
