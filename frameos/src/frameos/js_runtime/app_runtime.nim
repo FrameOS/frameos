@@ -219,6 +219,10 @@ type
     lastJsx: SvgNode
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
+    lastJsxTyping: bool
+      ## Whether a field of the UI had the keyboard up at the render before: a
+      ## system app lays its page out around the keys (a round panel's
+      ## settings), so their coming or going asks its get() again.
     ownSleep: float
       ## The `frameos.setNextSleep` the last whole get() asked for (-1: none),
       ## and when: a render that only runs the components a handler's signals
@@ -6721,6 +6725,9 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
     # A handler ran since the last render and changed what get() reads: no
     # pointer's render after it may lay the old tree out again.
     let handled = not target.isNil and target.full
+    let typing = not target.isNil and target.input.keyboard and target.input.focus > 0
+    let keysMoved = owner.scene.systemApp and typing != runtime.lastJsxTyping
+    runtime.lastJsxTyping = typing
     if not target.isNil and (target.partial or target.full):
       # Handlers ran since the last render: when every one set signals and
       # nothing else asks for a new tree (the same config, a render sooner
@@ -6728,7 +6735,8 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       let partial = target.partial and not target.full
       target.partial = false
       target.full = false
-      if partial and not target.inputOnly and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
+          runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
@@ -6740,7 +6748,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # Only the pointer asked for this render: the last tree with the new
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
-      if not handled and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))

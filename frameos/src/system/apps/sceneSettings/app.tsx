@@ -799,7 +799,7 @@ const beside = (box, extra) => (
 // the frame page, whose values are the host's until edited. `typing`: its
 // select box's `other` option is picked, and its own value is typed under it.
 // `shown`: a secret field's text in the clear (its eye, beside it, is lit).
-function row(f, value, frame, typing) {
+function row(f, value, frame, typing, under) {
   const name = str(f.name)
   const kind = str(f.type)
   const label = str(f.label) || name
@@ -871,6 +871,8 @@ function row(f, value, frame, typing) {
     const eye = handler(() => set('shown', S().shown === name ? '' : name))
     children.push(secret && !lines ? beside(box, iconButton(shown, EYE, eye)) : box)
   }
+  // `under`: a line of the field's own (what the host would not take of it).
+  if (under) children.push(under)
   return <div className={`flex flex-col${px('gap', div(L.gap, 3))}`}>{children}</div>
 }
 
@@ -935,6 +937,11 @@ function linkPage(link, width, height, address) {
   const side = Math.min(div(height * 45, 100), div(width * 2, 5))
   const failed = str(link.failed)
   const qr = code && side >= 96 && str(link.qr) ? frameos.qr(link.qr) : null
+  // A module a whole number of the panel's pixels, so its edges are sharp (a
+  // dither on e-paper would grey them): the code in the middle of its box,
+  // a whole pixel in from its corner.
+  const scale = A.frame.scale || 1
+  const sharp = qr ? div(Math.max(div(side * scale, qr.size + 4), 1) * (qr.size + 4), scale) : 0
   const words = [<div className="font-bold">{backend ? 'Your FrameOS backend' : 'FrameOS Cloud'}</div>]
   if (failed) {
     words.push(<div>{LINK_FAILED_WORDS[Math.max(LINK_FAILED.indexOf(failed), 0)]}</div>, note(str(link.detail)))
@@ -964,10 +971,11 @@ function linkPage(link, width, height, address) {
   return (
     <div className={`flex items-center${px('p', L.pad)}${px('gap', L.gap)}`}>
       {qr ? (
-        <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', side)}${px('h', side)}`}>
-          <rect x="-2" y="-2" width={qr.size + 4} height={qr.size + 4} fill="#fff" />
-          <path d={qr.path} fill="#000" />
-        </svg>
+        <div className={`shrink-0 bg-white${px('w', side)}${px('h', side)}${px('pl', div(side - sharp, 2))}${px('pt', div(side - sharp, 2))}`}>
+          <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} className={`shrink-0${px('w', sharp)}${px('h', sharp)}`}>
+            <path d={qr.path} fill="#000" />
+          </svg>
+        </div>
       ) : null}
       <div className={`flex-1 min-w-0 flex flex-col${px('gap', div(L.gap, 2))}`}>{words}</div>
     </div>
@@ -1206,7 +1214,7 @@ function frameList(read, fields, width, height) {
     // is a moment, too short to type in.
     const address =
       fields.length > 0 && (str(read.link.failed) || S().address === true)
-        ? [row(fields[0], current(edits, read, 'cloudUrl'), true, false), note(str(read.note))]
+        ? row(fields[0], current(edits, read, 'cloudUrl'), true, false, note(str(read.note)))
         : null
     return linkPage(read.link, width, height, address)
   }
