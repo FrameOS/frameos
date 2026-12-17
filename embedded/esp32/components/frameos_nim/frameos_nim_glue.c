@@ -2060,9 +2060,10 @@ typedef struct {
 enum { HEAD_PLAIN, HEAD_GZIP, HEAD_ZLIB, HEAD_OTHER };
 
 /* A raw deflate stream from the image inflated whole into `out` (`out_len`
- * bytes, what it inflates to): the system apps' bytecode (system/apps.nim,
- * docs/system-apps.md), with the ROM's tinfl. The decompressor's state is
- * in PSRAM for the call. True when exactly `out_len` bytes came out. */
+ * bytes, what it inflates to): the bytecode the image holds deflated
+ * (runtime.nim `imageInflated`: the graph interpreter's files and the system
+ * apps, docs/system-apps.md), with the ROM's tinfl. The decompressor's state
+ * is in PSRAM for the call. True when exactly `out_len` bytes came out. */
 bool fos_inflate_image(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_len)
 {
     tinfl_decompressor *state = heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

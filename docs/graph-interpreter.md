@@ -28,7 +28,14 @@ A part is read by the first node that needs it (`PART` in core.js): of the 60
 sample diagrams about half need the core alone, and six the time helpers. They are global
 scripts whose value is a function (the firmware's `JS_ReadObject` reads
 that and a system app's module, docs/system-apps.md, and nothing else), and
-`tools/prelude_bytecode.nim` writes them into the image.
+`tools/prelude_bytecode.nim` writes them into the image, each deflated by
+itself (46.3 KB of bytecode as 26.5). An interpreter's start inflates the
+files it reads with the ROM's tinfl (`runtime.nim` `imageInflated`, the door
+the system apps' bytecode comes through too): 13 ms for the core and about
+2.5 ms a part on an ESP32-S3, the inflated bytes let go once QuickJS has read
+them ([esp32-image-size.md](esp32-image-size.md), "The graph interpreter's
+bytecode, deflated"). A host has the files as source, or under
+`-d:frameosPreludeBytecode` reads the same deflated bytes with zippy.
 
 ## How a graph runs
 

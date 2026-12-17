@@ -2343,7 +2343,9 @@ one native and the scene made an app); `interpreter.nim` −25.2,
   starts. It deflates from 60,417 to 32,965 B and the image was 28.7 KB
   smaller, for 65 to 110 ms more at a scene's start on a SenseCAP (a Counter
   158 → 230 ms, the typographic clock 2.16 → 2.27 s; medians of two, the same
-  session), and up to 28 KB of PSRAM held while it is read.
+  session), and up to 28 KB of PSRAM held while it is read. (Done since for
+  the interpreter's own files, and measured by itself at 13 ms: "The graph
+  interpreter's bytecode, deflated" below.)
 
 ---
 
@@ -2551,4 +2553,75 @@ By module: `interpreter.nim` −6,369 (jsony's `parseHook` 4,303,
   duration, 28 KB for the core, and the deflated bytes are read from flash
   where they lie. In the prototype the inflate itself (pixie's, a SenseCAP)
   was 10.2 ms for the app prelude, 17.8 ms for the core and 1.7 ms for the
-  scene prelude (medians of 33 starts or more); the ROM's tinfl was not timed.
+  scene prelude (medians of 33 starts or more); the ROM's tinfl was not timed
+  (it is in the next section).
+
+---
+
+# The graph interpreter's bytecode, deflated: −20,208 (2026-12-17)
+
+The graph interpreter is six files of QuickJS bytecode, the core and five
+parts: 46,348 B, the largest thing in the image that is neither code nor a
+font. `tools/prelude_bytecode.nim` writes each deflated by itself now, as it
+wrote the system apps' ("The scene switcher as a system app"), and an
+interpreter's start inflates the files it reads with the ROM's tinfl
+(`runtime.nim` `imageInflated` over `fos_inflate_image`: one door for both).
+The S3 generic image, against main cb606cfcc:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,396,592 | |
+| the interpreter's files deflated | 3,376,384 | −20,208 |
+
+| By module (the linker maps) | Bytes |
+|---|---:|
+| `assets/prelude_bytecode.nim`: the core 28,513 → 15,343, the parts 3,735 → 2,237, 3,336 → 2,053, 4,082 → 2,585, 2,727 → 1,800 and 3,955 → 2,446 | −19,856 |
+| `system/apps.nim`: the switcher's bytecode 9,979 → 9,480 by the encoder below, and its own inflate proc gone | −607 |
+| `js_runtime/runtime.nim`: `imageInflated`, and the refusal of a file that did not inflate | +216 |
+
+- **The encoder is the host's zlib where there is one.** zippy's best is
+  27,922 B for the six files and zlib's level 9 is 26,464, the same format
+  5 % smaller. The tool loads libz when it runs (`std/dynlib`: no header and
+  no package, it is in the build image and on a developer's machine), takes
+  the smaller of the two and has zippy read the result back before it goes
+  into the image. zlib's other memory levels and strategies are worth 146 B
+  more and were left. zopfli would be about 5 % under zlib again (31,318
+  against 33,182 on the seven blobs of the section above: some 1.5 KB here)
+  for a package in the build image, which is not added.
+- **What a start pays, measured by itself.** An Elecrow CrowPanel Advance
+  7.0" (S3 at 240 MHz, 8 MB of PSRAM, an 800x480 LCD), two images that log
+  the time around each file as it is read, main's and this one's, four
+  sample diagrams switched to and from; medians of 33 reads of the core and
+  24 of a part:
+
+  | | Inflate | Read and run, main → this |
+  |---|---:|---:|
+  | the core (15,343 → 28,513 B) | 13.3 ms (11.9 to 21.0) | 22.1 → 22.4 ms |
+  | a part (`draw.js`, 2,237 → 3,735 B) | 2.6 ms (1.6 to 3.5) | 4.7 → 5.1 ms |
+
+  So a graph's interpreter starts 13 ms later with the core alone (about
+  half the sample diagrams), 16 with one part, and by the parts' sizes 26
+  with all five. The inflated bytes read and run as the ones in flash did.
+  It is paid where an interpreter starts: a scene switched to on a frame
+  that stays awake, and every render of a graph on a deep sleeper or a board
+  that lets its interpreter go between renders. A scene that is one app
+  reads none of these files.
+- **A whole render does not show it.** The same scenes on the three images
+  without the logging (main, this, this with the link order written again),
+  medians of five or six: the Analog clock face's start 2,644 / 2,630 /
+  2,590 ms and its next render 1,566 / 1,564 / 1,522, the Render Counter's
+  render 1,153 / 1,133 / 1,158. Two builds of the same code stand 1 to 3 %
+  apart by where their functions land (the two logging images were 1.3 %
+  apart on renders that read no file), which is more than the inflate.
+- **RAM**: the file being read, inflated, as one block in PSRAM (28.5 KB for
+  the core, then a part at a time) and tinfl's state (11 KB) for the call.
+  Nothing after: QuickJS copies what it reads into its own heap ("What a
+  deflated blob holds in RAM" above).
+- **Not done: the two preludes** (the app's 16,955 → 8,192 B and the scene
+  context's 1,575 → 1,027: −9.3 KB). Every interpreter of every scene reads
+  them, so every start would be about 9 ms longer by the rate measured here
+  (0.47 ms a KB inflated; the 1.5 to 2 ms of "Measured, needs a decision"
+  was a guess from x86). The same door, and a decision of its own.
+- A host run from the bytecode (`-d:frameosPreludeBytecode`) needs no
+  `fos_inflate_image` of its own any more: off the ESP32 `imageInflated` is
+  zippy's.

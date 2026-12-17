@@ -140,8 +140,8 @@ through `runEvent`, its picture through `render`, its regions through
 `uiTarget(id, mapSourceNodeId("<node id>"))`. `test_scene_switcher.nim` is
 the switcher's whole behaviour (`FRAMEOS_SWITCHER_PREVIEWS=<dir>` writes its
 pictures). To run it as an ESP32 does, from the deflated bytecode, build it
-with `-d:frameosPreludeBytecode` after `tools/prelude_bytecode.nim`, with a
-`fos_inflate_image` of the host's (zippy). A host build with
+with `-d:frameosPreludeBytecode` after `tools/prelude_bytecode.nim`: off the
+ESP32 `imageInflated` (runtime.nim) inflates with zippy. A host build with
 `-d:frameosSystemJsHeapBytes=<bytes>` finds what an app needs of the system
 runtime.
 

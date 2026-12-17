@@ -153,8 +153,9 @@
 - A scene's nodes and edges are run where the scene is, as they were sent: no
   graph is compiled, written as code or changed, on the frame or on a plane.
   A scene of nodes is a scene that is one app, and the app is an interpreter
-  in JavaScript (`frameos/src/frameos/js_runtime/graph/*.js`, bytecode in the
-  firmware), which draws what the nodes say over the calls any app has. Its
+  in JavaScript (`frameos/src/frameos/js_runtime/graph/*.js`, deflated
+  bytecode in the firmware), which draws what the nodes say over the calls
+  any app has. Its
   Nim side is `js_runtime/js_graph.nim` and one native, `jsGraph`. There is
   no Nim app, planner or node cache behind it: what a built-in node does is a
   function of `graph/`, and a new node type or edge kind is a case in
@@ -186,6 +187,13 @@
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
   first node that needs it (`PART`).
+- **Bytecode the image holds deflated comes through one door**,
+  `runtime.nim` `imageInflated` (the ROM's tinfl; zippy on a host run with
+  `-d:frameosPreludeBytecode`): the interpreter's files, each inflated when
+  an interpreter reads it and let go (13 ms for the core on an S3, 2.5 ms a
+  part), and the system apps. `tools/prelude_bytecode.nim` `deflated` writes
+  them. The two preludes, which every scene's start reads, are not deflated:
+  that is 9 KB for 9 ms a start, and a decision.
 - **The time helpers of a scene's own code are JavaScript**: `now()` in the
   core, `format` and `parseTs` in `graph/time.js`, a part read for a scene
   whose code names one. They give what the chrono package gave when they
