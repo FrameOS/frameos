@@ -12,9 +12,9 @@
 // How it draws: the grid is a canvas (frameos.canvas). A painted cell is
 // one small rect drawn into it, and the frame repaints only that; the whole
 // grid is drawn again only when the canvas is new, a picture is opened or
-// the look changes (a path per color, not a rect per cell). Where the frame
-// has no room for the canvas, the grid is those paths, drawn whole at every
-// change.
+// the look changes (a path per color, not a rect per cell). On a colour
+// e-paper, and where the frame has no room for the canvas, the grid is those
+// paths, drawn whole at every change.
 import { Icon, ICONS, Sheet, SheetBar, Action, FileRow, NameForm, setZoom, z } from './ui'
 import { safeName, safeFolder, listFiles, writeText, readText, svgRoot, svgElements, svgTitle, hexColor, xml, baseName, stripExt } from './files'
 
@@ -685,9 +685,9 @@ const Grid = memo(({ S, src }) => {
   return <img className={`w-[${S}px] h-[${S}px] shrink-0`} src={src} />
 })
 
-// The grid with no canvas, where the frame had no room for one
-// (frameos.canvas answered null, as a 13.3" colour e-paper may beside its
-// panel's own): every cell as a path, drawn whole at every change.
+// The grid with no canvas, on a colour e-paper or where the frame had no room
+// for one (frameos.canvas answered null): every cell as a path, drawn whole
+// at every change.
 const GridPicture = memo(({ S, look }) => {
   inked.value
   const n = art.n
@@ -861,6 +861,15 @@ export function get(app, context) {
   // (a 13.3" e-paper at scale 1).
   const short = Math.min(W, H)
   setZoom(short >= 960 ? short / 480 : 1)
+  k = Math.max(1, Math.min(4, app.frame.scale || 1))
+  // A colour e-paper takes seconds to show any change, so a cell painted
+  // quickly is worth nothing there, and its canvas would cost a 13.3" one
+  // 1.2 MB that it does not have beside the panel's own: no canvas, and a grid
+  // as large as there is room for. On an ESP32 with another colour panel (its
+  // canvases RGB565) the canvas is at most 768 pixels across, 1.2 MB.
+  const inColour = app.frame.color !== false
+  const slowInk = app.frame.paper === true && inColour
+  const most = app.frame.embedded && inColour && !slowInk ? 768 / k : Infinity
   palette = PALETTES[app.state.palette] || PALETTES.sweetie16
   folder = safeFolder(app.state.folder, 'Pixel art')
   showGrid = app.state.gridLines !== 'false' && app.state.gridLines !== false
@@ -890,7 +899,7 @@ export function get(app, context) {
   let scrolls = false // the column of tools and colors (wide), or of colors (square)
   if (layout === 'wide') {
     // No larger than the grid's canvas may be (below): the tools take the rest.
-    S = Math.min(H - 2 * pad, app.frame.embedded && app.frame.color !== false ? 768 / Math.max(1, Math.min(4, app.frame.scale || 1)) : H)
+    S = Math.min(H - 2 * pad, most)
     let side = W - S - 2 * pad - gap
     if (side < 2 * 44 + z(6)) {
       side = 2 * 44 + z(6)
@@ -938,18 +947,14 @@ export function get(app, context) {
     sw = Math.max(26, Math.round(R * 0.145))
     S = Math.floor(R * 1.16)
   }
-  // Whole canvas pixels per cell, so every cell is the same size. On an
-  // ESP32 with a colour panel (its canvases RGB565) the grid's canvas is at
-  // most 768 pixels across, 1.2 MB: a 13.3" e-paper has no room for one the
-  // height of its panel beside the panel's own (the grid then sits in the
-  // middle of the room it had).
-  k = Math.max(1, Math.min(4, app.frame.scale || 1))
+  // Whole panel pixels per cell, so every cell is the same size. A grid held
+  // to its canvas's size sits in the middle of the room it had.
   const room = S
-  if (app.frame.embedded && app.frame.color !== false) S = Math.min(S, 768 / k)
+  S = Math.min(S, most)
   cell = Math.max(2, Math.floor((S * k) / art.n))
   S = (cell * art.n) / k
 
-  canvas = frameos.canvas('grid', cell * art.n, cell * art.n, T.well)
+  canvas = slowInk ? null : frameos.canvas('grid', cell * art.n, cell * art.n, T.well)
   const look = [hc, T.empty[0], art.n, cell, palette.join(''), showGrid, art.gen].join('|')
   if (canvas && (canvas.fresh || frameos.recall('look') !== look)) {
     paintAll()
