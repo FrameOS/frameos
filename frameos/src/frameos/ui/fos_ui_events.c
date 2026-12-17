@@ -91,7 +91,7 @@ int fos_ui_key_of(const char *name)
     return word_in(key_names, name);
 }
 
-static const char *key_name(int key)
+const char *fos_ui_key_name(int key)
 {
     const char *name = key_names;
     while (key-- > 0)
@@ -710,7 +710,7 @@ static void open_link(T *t, fos_int key)
 static void enter(T *t, bool heard)
 {
     if (!heard)
-        fos_ui_host_key(t, key_name(FOS_UI_KEY_ENTER));
+        fos_ui_host_key(t, fos_ui_key_name(FOS_UI_KEY_ENTER));
     const fos_int r = fos_ui_region_of(t, t->in.focus - 1);
     if (r >= 0 && rs(t)[r].field == 2) {
         fos_ui_host_do(t, FOS_UI_DO_NEWLINE, 0, NULL);
@@ -776,7 +776,7 @@ static void press_key(T *t, fos_int code)
         in->shift = 2;
         break;
     case K_BACKSPACE:
-        fos_ui_host_key(t, key_name(FOS_UI_KEY_BACKSPACE));
+        fos_ui_host_key(t, fos_ui_key_name(FOS_UI_KEY_BACKSPACE));
         fos_ui_host_do(t, FOS_UI_DO_ERASE, 0, NULL);
         break;
     case K_ENTER:
@@ -956,7 +956,7 @@ static bool space_drag(T *t, float lx, float ly, float slop)
             const bool on = want[a] > *have;
             const int key = (a ? FOS_UI_KEY_UP : FOS_UI_KEY_LEFT) + on;
             *have += on ? 1 : -1;
-            fos_ui_host_key(t, key_name(key));
+            fos_ui_host_key(t, fos_ui_key_name(key));
             move_caret(t, key, false);
             moved = true;
             if (a)
@@ -1352,7 +1352,7 @@ static bool tab_step(T *const *list, fos_int n, bool back, bool typed, bool dry)
     const R r = rs(t)[to.region]; /* as it is now: the field's onKeyDown is the app's own code */
     const fos_int key = r.key;
     if (typed && in->focus > 0)
-        fos_ui_host_key(t, key_name(FOS_UI_KEY_TAB)); /* the field's onKeyDown hears it go */
+        fos_ui_host_key(t, fos_ui_key_name(FOS_UI_KEY_TAB)); /* the field's onKeyDown hears it go */
     if (in->focus > 0 && in->focus != key + 1)
         blur_field(t);
     in->ring = key + 1;
@@ -1485,7 +1485,7 @@ int fos_ui_button_key(const char *role, const char *action, bool *back, int *tim
     const int presses = *action ? word_in("press\0doublePress\0triplePress\0", action) + 1 : 1;
     *times = place < 8 && presses <= 3 ? presses : 0;
     *back = place == 2 || place == 3;
-    return place < 4 ? FOS_UI_KEY_TAB : place < 6 ? FOS_UI_KEY_ENTER : FOS_UI_KEY_ESCAPE;
+    return place < 4 ? FOS_UI_KEY_TAB : place < 6 ? FOS_UI_KEY_ENTER : place < 8 ? FOS_UI_KEY_ESCAPE : FOS_UI_KEY_NONE;
 }
 
 /* ---------------------------------------------------------------- dispatch */

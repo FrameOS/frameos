@@ -211,6 +211,7 @@ extern bool fos_ui_wheel_scrolled; /* a wheel scrolled a box (set, never cleared
 
 int fos_ui_event_of(const char *name);
 int fos_ui_key_of(const char *name);
+const char *fos_ui_key_name(int key); /* "" for FOS_UI_KEY_NONE */
 
 /* One event for one UI of the scene it went to: fos_ui_before for every UI
  * there is (`mine`: of that scene) and then fos_ui_event for the scene's.
@@ -252,6 +253,6 @@ bool fos_ui_close_for_back(fos_ui_target_t *t);
  * `list` as one. `typed`: on a keyboard. `dry`: whether it would, nothing
  * done. */
 bool fos_ui_keys(fos_ui_target_t *const *list, fos_int n, int key, bool back, bool typed, bool dry);
-/* A frame's button as the keys: its key for fos_ui_keys, `back` and how many
- * times; 0 times for one that is none. */
+/* A frame's button as the keys: its key for fos_ui_keys (FOS_UI_KEY_NONE for a
+ * role that is none), `back` and how many times; 0 times for one that is none. */
 int fos_ui_button_key(const char *role, const char *action, bool *back, int *times);

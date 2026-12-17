@@ -168,6 +168,7 @@ const
   keyEnter = 8
   keyEscape = 9
   keyTab = 10
+  keyNone = 11
 
 macro sameInC(T: typed, inC: static string, upTo: static string = ""): untyped =
   ## C's own word that `T` is the struct `inC`, every field where it is there
@@ -208,7 +209,8 @@ inC("FOS_UI_KEY_BASE == " & $KeyBase & " && FOS_UI_ACCENT_BASE == " & $AccentBas
   " && FOS_UI_LINK_CLOSE == " & $LinkClose)
 inC("FOS_UI_WHEEL == " & $evWheel & " && FOS_UI_KEY_DOWN == " & $evKeyDown & " && FOS_UI_TEXT_INPUT == " & $evTextInput & " && FOS_UI_TIMER == " &
   $evTimer & " && FOS_UI_BUTTON == " & $evButton & " && FOS_UI_KEY_ENTER == " & $keyEnter &
-  " && FOS_UI_KEY_ESCAPE == " & $keyEscape & " && FOS_UI_KEY_TAB == " & $keyTab)
+  " && FOS_UI_KEY_ESCAPE == " & $keyEscape & " && FOS_UI_KEY_TAB == " & $keyTab &
+  " && FOS_UI_KEY_NONE == " & $keyNone)
 inC("sizeof(((fos_ui_target_t *)0)->captures) / sizeof(((fos_ui_target_t *)0)->captures[0]) == FOS_UI_CAPTURES")
 static:
   # What the C writes as numbers (ui/keyboard.nim's keys, pages and menu; a
@@ -222,6 +224,7 @@ static:
 {.push header: "fos_ui_events.h", importc.}
 proc fos_ui_event_of(name: cstring): cint
 proc fos_ui_key_of(name: cstring): cint
+proc fos_ui_key_name(key: cint): cstring
 proc fos_ui_before(t: pointer, e: pointer, mine: bool): bool
 proc fos_ui_event(t: pointer, e: pointer): bool
 proc fos_ui_timer_pending(t: pointer): bool
@@ -812,30 +815,45 @@ proc uiKeys*(sceneIds: openArray[string], key: string, back = false, typed = fal
   ## `typed`: on a keyboard, whose Tab gives a field the keys at once.
   keys(sceneIds, fos_ui_key_of(key), back, typed, dry)
 
-proc uiKeysFor*(sceneIds: openArray[string], event: string, payload: JsonNode, dry = false): bool =
-  ## A frame's button, or a key typed on a keyboard, as the keys, as many
-  ## times as it says. True when any of them did something (with `dry`,
-  ## would). A frame's button goes by its role and its action
-  ## (`fos_ui_button_key`: a press is one, a double press two and a triple
-  ## press three, and a long press is the frame's event map's, never a key).
-  ## A keyboard's Tab, Shift+Tab, Enter and Escape, once; with Ctrl, Alt or
-  ## Cmd held, the scene's own.
-  if payload.isNil or payload.kind != JObject:
-    return
+proc keyOf(event: string, payload: JsonNode, back: var bool, times: var cint): cint =
+  ## `uiKeyOf`, the key by its number.
+  result = keyNone
   let kind = fos_ui_event_of(event).int
-  var
-    key, times: cint
-    back: bool
   if kind == evButton:
-    key = fos_ui_button_key(payload.word("role"), payload.word("action"), addr back, addr times)
+    result = fos_ui_button_key(payload.word("role"), payload.word("action"), addr back, addr times)
   elif kind == evKeyDown:
-    key = fos_ui_key_of(payload.word("key"))
-    if key.int in [keyTab, keyEnter, keyEscape] and not payload.flag("ctrl") and
+    result = fos_ui_key_of(payload.word("key"))
+    if result.int in [keyTab, keyEnter, keyEscape] and not payload.flag("ctrl") and
         not payload.flag("alt") and not payload.flag("meta"):
       back = payload.flag("shift")
       times = 1
+
+proc uiKeyOf*(event: string, payload: JsonNode): tuple[key: string, back: bool, times: int] =
+  ## The key an event is to a UI, and how many times; none (0) for any other.
+  ## A frame's button goes by its role and its action (`fos_ui_button_key`:
+  ## a press is one, a double press two and a triple press three, and a long
+  ## press is the frame's event map's, never a key). A keyboard's Tab,
+  ## Shift+Tab, Enter and Escape, once; with Ctrl, Alt or Cmd held, the
+  ## scene's own.
+  if payload.isNil or payload.kind != JObject:
+    return
+  var times: cint
+  let key = keyOf(event, payload, result.back, times)
+  result.times = times
+  result.key = if event == "button": $fos_ui_key_name(key) else: payload{"key"}.getStr()
+
+proc uiKeysFor*(sceneIds: openArray[string], event: string, payload: JsonNode, dry = false): bool =
+  ## A frame's button, or a key typed on a keyboard, as the keys
+  ## (`uiKeyOf`), as many times as it says. True when any of them did
+  ## something (with `dry`, would).
+  if payload.isNil or payload.kind != JObject:
+    return
+  var
+    times: cint
+    back: bool
+  let key = keyOf(event, payload, back, times)
   for _ in 1 .. times:
-    if keys(sceneIds, key, back, typed = kind == evKeyDown, dry = dry):
+    if keys(sceneIds, key, back, typed = event == "keyDown", dry = dry):
       result = true
       if dry:
         return
