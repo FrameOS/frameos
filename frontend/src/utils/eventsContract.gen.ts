@@ -1141,7 +1141,7 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "esp32": true,
       "wasm": true
     },
-    "since": "2026.11.14"
+    "since": "2026.12.6"
   },
   "voiceChat": {
     "class": "device-command",

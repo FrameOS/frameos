@@ -31,6 +31,8 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 
+from app.utils.scene_app import scene_nodes
+
 JsonObject = dict[str, Any]
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
@@ -229,7 +231,7 @@ def scene_listens_for(scene: JsonObject | None, event: str) -> bool:
     hears it (config.json `events`)."""
     if not isinstance(scene, dict):
         return False
-    for node in scene.get("nodes") or []:
+    for node in scene_nodes(scene):
         if isinstance(node, dict) and node.get("type") == "event" and (node.get("data") or {}).get("keyword") == event:
             return True
     for app in (scene.get("apps") or {}).values():

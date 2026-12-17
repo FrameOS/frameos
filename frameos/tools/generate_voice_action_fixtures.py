@@ -39,9 +39,13 @@ MEMOS = load_scenes(REPO / "repo/scenes/samples/Voice memos/scenes.json")[0]
 
 def lean(scene: dict) -> dict:
     """What a plane reads of a scene for a voice action: its id, name,
-    custom events, event nodes and apps' config.json (not their sources)."""
+    custom events, event nodes (or the app it is) and apps' config.json (not
+    their sources)."""
     out = {"id": scene["id"], "name": scene["name"], "customEvents": scene.get("customEvents") or []}
-    out["nodes"] = [{"type": n["type"], "data": {"keyword": n["data"].get("keyword")}} for n in scene["nodes"] if n["type"] == "event"]
+    if scene.get("app"):
+        out["app"] = scene["app"]
+    else:
+        out["nodes"] = [{"type": n["type"], "data": {"keyword": n["data"].get("keyword")}} for n in scene["nodes"] if n["type"] == "event"]
     out["apps"] = {k: {"sources": {"config.json": a["sources"]["config.json"]}} for k, a in (scene.get("apps") or {}).items()}
     return out
 

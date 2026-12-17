@@ -19,6 +19,7 @@
 // The backend's copy is backend/app/utils/voice_actions.py; both replay
 // docs/voice-action-fixtures.json, which pins the request each builds and the
 // plan each makes of Jev's answers.
+import { sceneNodes } from "../../../../../../frontend/src/utils/sceneApp";
 import type { ResponsesToolDefinition } from "./openai";
 import type { JsonObject } from "./scene-utils";
 
@@ -243,7 +244,7 @@ export function sceneListensFor(scene: JsonObject | null | undefined, event: str
   if (!scene || typeof scene !== "object") {
     return false;
   }
-  for (const node of Array.isArray(scene.nodes) ? scene.nodes : []) {
+  for (const node of sceneNodes(scene)) {
     const record = node as Record<string, unknown> | null;
     if (record && record.type === "event" && (record.data as JsonObject | undefined)?.keyword === event) {
       return true;
