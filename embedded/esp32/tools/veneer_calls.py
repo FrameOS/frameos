@@ -11,7 +11,7 @@ components/frameos_nim/fos_veneer_island.h has three islands of veneers,
 `fos_vb_<target>` and `fos_vc_<target>`.
 
 This runs before the link (a PRE_LINK step of the project's CMakeLists.txt)
-and does two things:
+and does two things for FrameOS's own archives, and the same for ESP-IDF's:
 
 - It places the islands in the link order: it estimates where each object of
   FrameOS's own archives will stand from the linker script link_order.py
@@ -33,9 +33,21 @@ correctness: a call out of reach of its island stays the L32R + CALLX8 it
 was, to the veneer. Running it again renames nothing (the calls are renamed
 already) and puts the islands where they belong in a freshly written order.
 
+ESP-IDF's archives (`--idf`) and the toolchain's libm (`--idf-copy`, renamed
+in a copy the link finds before the toolchain's own) call ROM and IRAM about
+5,700 times more (2026-12-17). They get island d, with targets of its own
+(FOS_VENEER_IDF_TARGETS), and the link order gets their objects after
+FrameOS's own, the island in the middle of them, so that one island reaches
+all of it. An object is left where the linker puts it and its calls as they
+are when it has IRAM code (`.iram1`) or when sections.ld (`--sections-ld`)
+sends any code of it anywhere but flash, wholly or one function of it: that
+is how ESP-IDF moves code into IRAM, and it is the linker script ESP-IDF
+generated for this very build.
+
     veneer_calls.py --objcopy OBJCOPY --ar AR --order-ld link_order.ld
                     --targets fos_veneer_island.h --island-archive libframeos_nim.a
-                    [--keep SUBSTR ...] [--rename ARCHIVE ...] ARCHIVE...
+                    [--keep SUBSTR ...] [--rename ARCHIVE ...]
+                    [--sections-ld sections.ld --idf ARCHIVE ... --idf-copy SRC=DST ...] ARCHIVE...
 """
 
 from __future__ import annotations
@@ -44,6 +56,7 @@ import argparse
 import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,7 +78,12 @@ SPACING = 640 * 1024
 # (2026-12-02). Only the islands' places and which island an object calls
 # depend on it.
 KEPT = 0.78
+# The same of ESP-IDF's objects that have no IRAM code: 0.57 (2026-12-17),
+# --gc-sections drops more of a library written for every board.
+IDF_KEPT = 0.57
 ISLANDS = ("a", "b", "c")
+IDF_ISLAND = "d"
+IDF_TARGETS = "#define FOS_VENEER_IDF_TARGETS(X)"
 ISLAND_MEMBER = "fos_veneer_island_{}.c.obj"
 SECTION_PATTERNS = "(.literal .literal.* .text .text.*)"
 LINE = re.compile(r"^\s*\*(lib[^:]+\.a):(\S+?)\(")
@@ -84,9 +102,9 @@ class Stub:
         self.name = name
 
 
-def read_targets(header: Path) -> list[str]:
+def read_targets(header: Path, macro: str = "#define FOS_VENEER_ISLAND_TARGETS(X)") -> list[str]:
     text = header.read_text()
-    start = text.index("#define FOS_VENEER_ISLAND_TARGETS(X)")
+    start = text.index(macro)
     end = text.index("\n\n", start)
     return re.findall(r"\bX\((\w+)\)", text[start:end])
 
@@ -97,6 +115,61 @@ def code_bytes(obj: fold.Object) -> int:
 
 def has_iram(obj: fold.Object) -> bool:
     return any(s.name.startswith((".iram", ".iram0", ".iram1")) and s.size for s in obj.sections)
+
+
+# Input sections that hold no code: a pattern of only these in an output
+# section that is not flash moves no code of the object out of flash.
+DATA_SECTIONS = (".rodata", ".srodata", ".data", ".sdata", ".bss", ".sbss", "COMMON", ".dram", ".ext_ram", ".noinit")
+SCRIPT_SECTION = re.compile(r"^  (\.[\w.]+)\s*(?:\([A-Z]+\))?\s*:")
+SCRIPT_PATTERN = re.compile(r"\*(lib[^:\s()]+\.a):([^\s()]*)\(([^)]*)\)")
+
+
+def not_in_flash(sections_ld: Path) -> list[tuple[str, str]]:
+    """(archive, member pattern) of every object sections.ld puts any code of
+    anywhere but flash; `*` for a whole archive."""
+    found: list[tuple[str, str]] = []
+    section = None
+    for line in sections_ld.read_text().splitlines():
+        head = SCRIPT_SECTION.match(line)
+        if head:
+            section = head.group(1)
+            continue
+        if section is None or section.startswith((".flash", ".debug", ".xt", ".comment", ".note")):
+            continue
+        for archive, member, wanted in SCRIPT_PATTERN.findall(line):
+            names = [n for n in re.sub(r"EXCLUDE_FILE\([^)]*\)", " ", wanted).split() if n]
+            if names and all(n.startswith(DATA_SECTIONS) for n in names):
+                continue
+            found.append((archive, member or "*"))
+    return found
+
+
+def elsewhere(archive: str, member: str, patterns: list[tuple[str, str]]) -> bool:
+    return any(a == archive and fnmatch.fnmatchcase(member, m) for a, m in patterns)
+
+
+def place_idf(order_lines: list[str], sizes: dict[tuple[str, str], int], own_end: int) -> tuple[list[str], dict, int]:
+    """The order with ESP-IDF's objects after FrameOS's, island d in the
+    middle of them; where each is estimated to stand, and where d is."""
+    lines = [line for line in order_lines if ISLAND_MEMBER.format(IDF_ISLAND) not in line and not line.startswith("  /*idf*/")]
+    end = max(i for i, line in enumerate(lines) if line.strip() == "}")
+    total = sum(int(size * IDF_KEPT) for size in sizes.values())
+    middle: dict[tuple[str, str], int] = {}
+    new: list[str] = []
+    at = own_end
+    island = None
+    for (archive, member), size in sizes.items():
+        if island is None and at - own_end >= total // 2:
+            island = at
+            new.append(f"  *libframeos_nim.a:{ISLAND_MEMBER.format(IDF_ISLAND)}{SECTION_PATTERNS}\n")
+        kept = int(size * IDF_KEPT)
+        middle[(archive, member)] = at + kept // 2
+        at += kept
+        new.append(f"  /*idf*/ *{archive}:{member.replace('@', '?')}{SECTION_PATTERNS}\n")
+    if island is None:
+        island = at
+        new.append(f"  *libframeos_nim.a:{ISLAND_MEMBER.format(IDF_ISLAND)}{SECTION_PATTERNS}\n")
+    return lines[:end] + new + lines[end:], middle, island
 
 
 def place(order_lines: list[str], sizes: dict[tuple[str, str], int]) -> tuple[list[str], dict, dict]:
@@ -167,13 +240,20 @@ def run(args: argparse.Namespace) -> int:
     if not any(LINE.match(line) for line in order_lines):
         print("veneer_calls: no link order, nothing done")
         return 0
-    new_order, middle, islands = place(order_lines, sizes)
+    new_order, middle, islands = place([line for line in order_lines if not idf_line(line)], sizes)
     island_archive = Path(args.island_archive).name
     if island_archive not in archives or any(
         ISLAND_MEMBER.format(n) not in dict(members[island_archive]) for n in ISLANDS
     ):
         print("veneer_calls: no islands in the archive, nothing done")
         return 0
+    idf = None
+    if (args.idf or args.idf_copy) and ISLAND_MEMBER.format(IDF_ISLAND) in dict(members[island_archive]):
+        idf = idf_objects(args)
+    if idf:
+        own_end = sum(int(size * KEPT) for key, size in sizes.items() if key in middle)
+        new_order, idf_middle, idf_island = place_idf(new_order, {(Path(p).name, m): code_bytes(o) for (p, m), o in idf[0].items()}, own_end)
+    # Written once, and only when it changed: the link depends on the file.
     if new_order != order_lines:
         args.order_ld.write_text("".join(new_order))
 
@@ -240,7 +320,91 @@ def run(args: argparse.Namespace) -> int:
         renamed_objects += len(changes)
     where = ", ".join(f"{n} at ~{at // 1024} KB" for n, at in sorted(islands.items()))
     print(f"veneer_calls: {renamed_calls} calls in {renamed_objects} objects through the islands ({where})")
+    if idf:
+        idf_rename(args, idf, idf_middle, idf_island)
     return 0
+
+
+def idf_line(line: str) -> bool:
+    return line.startswith("  /*idf*/") or ISLAND_MEMBER.format(IDF_ISLAND) in line
+
+
+def idf_objects(args: argparse.Namespace):
+    """ESP-IDF's objects that may call through island d, by (archive path,
+    member), and every archive's members; None without a sections.ld."""
+    if not args.sections_ld or not args.sections_ld.exists():
+        print("veneer_calls: no sections.ld, ESP-IDF's calls left as they are")
+        return None
+    patterns = not_in_flash(args.sections_ld)
+    paths: list[Path] = []
+    # What sections.ld names a copy by: the library it is a copy of.
+    script_name: dict[str, str] = {}
+    for pair in args.idf_copy:
+        source, _, target = pair.partition("=")
+        source_path, target_path = Path(source), Path(target)
+        if not target_path.exists() or source_path.stat().st_mtime_ns > target_path.stat().st_mtime_ns:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source_path, target_path)
+        paths.append(target_path)
+        script_name[str(target_path)] = source_path.name
+    paths = [Path(a) for a in args.idf] + paths
+    clean: dict[tuple[str, str], fold.Object] = {}
+    data: dict[str, dict[str, bytes]] = {}
+    for path in paths:
+        name = script_name.get(str(path), path.name)
+        members = fold.read_archive(path.read_bytes())
+        if len({m for m, _ in members}) != len(members):
+            continue  # two members of one name: neither the order nor ar can tell them apart
+        data[str(path)] = dict(members)
+        for member, blob in members:
+            if not member.endswith((".obj", ".o")) or elsewhere(name, member, patterns):
+                continue
+            try:
+                obj = fold.Object(member, blob)
+            except Exception:  # not an ELF object of ours (an LTO plugin's, a stray file)
+                continue
+            if has_iram(obj) or not code_bytes(obj):
+                continue
+            clean[(str(path), member)] = obj
+    return clean, data
+
+
+def idf_rename(args: argparse.Namespace, idf, middle: dict, island: int) -> None:
+    """ESP-IDF's calls to ROM and IRAM renamed to island d's veneers."""
+    clean, data = idf
+    targets = set(read_targets(args.targets, IDF_TARGETS))
+    renamed_calls = 0
+    by_archive: dict[str, dict[str, dict[str, str]]] = {}
+    for (path, member), obj in clean.items():
+        if abs(middle[(Path(path).name, member)] - island) > REACH:
+            continue
+        wanted = {s.name for s in obj.symbols if s.shndx == fold.SHN_UNDEF and s.bind != fold.STB_LOCAL and s.name in targets}
+        renames = calls_only(obj, wanted) if wanted else set()
+        if not renames:
+            continue
+        by_archive.setdefault(path, {})[member] = {old: f"fos_v{IDF_ISLAND}_{old}" for old in sorted(renames)}
+        renamed_calls += sum(
+            1
+            for entries in obj.relocs.values()
+            for _off, typ, symidx, _add in entries
+            if typ == fold.R_XTENSA_ASM_EXPAND and obj.symbols[symidx].name in renames
+        )
+    for path, changes in by_archive.items():
+        archive = Path(path)
+        built = archive.stat()
+        with tempfile.TemporaryDirectory(prefix="veneer_calls_") as tmp:
+            work = Path(tmp)
+            for index, (member, renames) in enumerate(changes.items()):
+                (work / member).write_bytes(data[path][member])
+                syms = work / f"syms{index}.txt"
+                syms.write_text("".join(f"{old} {new}\n" for old, new in renames.items()))
+                subprocess.run([args.objcopy, f"--redefine-syms={syms}", str(work / member)], check=True)
+            changed = list(changes)
+            for start in range(0, len(changed), 200):
+                subprocess.run([args.ar, "r", str(archive.resolve()), *changed[start : start + 200]], check=True, cwd=work)
+        os.utime(archive, ns=(built.st_atime_ns, built.st_mtime_ns))
+    objects = sum(len(c) for c in by_archive.values())
+    print(f"veneer_calls: {renamed_calls} of ESP-IDF's calls in {objects} objects through island d (at ~{island // 1024} KB)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -252,6 +416,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--island-archive", required=True)
     parser.add_argument("--keep", action="append", default=[])
     parser.add_argument("--rename", action="append", default=[], help="an archive whose calls to rename")
+    parser.add_argument("--sections-ld", type=Path, help="ESP-IDF's linker script of this build")
+    parser.add_argument("--idf", action="append", default=[], help="an ESP-IDF archive whose calls to rename (island d)")
+    parser.add_argument("--idf-copy", action="append", default=[], help="SRC=DST: a toolchain library renamed in a copy")
     parser.add_argument("archives", nargs="+", help="FrameOS's own archives, in any order")
     return run(parser.parse_args(argv))
 

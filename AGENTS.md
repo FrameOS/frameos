@@ -794,7 +794,9 @@
   oracle, doc "Tools for the next pass"). A new conversion goes in them and
   their tests. The shell's C calls ROM and IRAM through flash veneers
   (`main/fos_veneers.h`): a file with `IRAM_ATTR` code stays out of it
-  (`test_esp32_veneers.py`).
+  (`test_esp32_veneers.py`). ESP-IDF's archives and libm call ROM and IRAM through
+  veneer island d (`tools/veneer_calls.py --idf`), but for every object the
+  build's own `sections.ld` puts any code of outside flash.
 
 ## What a waiting ESP32 draws: `docs/idle-power.md`
 
