@@ -971,6 +971,24 @@ ESP-IDF expects them.
   padding before each hot object does not (the relaxation inside moves
   them anyway). A second pass from the ordered build came out worse
   (7,341, +512 bytes) and was not kept.
+- **Written again after the graph interpreter** (2026-12-17): since the
+  last writing the Nim behind a graph went (#1373, #1379), jsony left the
+  scene reader (#1377) and the e-paper waveforms and the system apps came.
+  The build said so: one entry matched no object (`frameos/scene_app.nim`,
+  which has no code of its own any more) and seven objects were not named
+  (`EPD_Waveform.c`, `frameos/epaper_waveforms.nim` and its generated
+  table, `frameos/scene_listing.nim`, `frameos/utils/json_text.nim`,
+  `system/apps.nim`, `system/builtInUi.nim`). The order was written from a
+  build of #1382 (the graph interpreter's bytecode deflated) and built
+  both ways: on main (cb606cfcc) 7,167 → 6,372 long calls, 3,396,592 →
+  3,393,536 bytes (−3,056); on #1382 7,168 → 6,370, 3,376,384 →
+  3,373,328, the same −3,056. Speed, on a CrowPanel
+  Advance 7.0" (240 MHz), the old order and the new flashed one after the
+  other, the median first render of a scene of nodes (`render:done`, six
+  to twelve starts each): Analog clock face 2,636 → 2,597 ms, Render
+  counter 1,142 → 1,166, a scene of one node 915 → 938. One faster and two
+  slower, all inside the 1 to 3 % two builds of one source stand apart.
+  The benchmark suite was not run on it and no second pass was tried.
 - A Nim object is named by its source path (`frameos/interpreter.nim`,
   `nim/lib/system.nim`, `pkgs/flatty/flatty/binny.nim`), not by the file Nim
   writes, so the Docker image's Nim, a choosenim one and nixpkgs' ROT13 names
