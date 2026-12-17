@@ -52,7 +52,8 @@ return {
     if (keep) S.kept = v.image.id
     return v.image
   },
-  // Download URL: what could not be had is its error's words as the text.
+  // Download URL: what could not be had is its error's words as the text, and
+  // counts as an input that failed (S.short) to the caches it feeds.
   webText(c) {
     var error
     try {
@@ -63,12 +64,15 @@ return {
       error = said(e)
     }
     note(error)
+    S.short++
     return error
   },
   // The same as a stream, for fields that read its bytes as they come.
   webStream(id, c) {
     if (streams[id]) api.streamClose(streams[id])
-    return (streams[id] = api.fetchStream(read(c.url, "s", "")) || api.createStream(""))
+    var got = api.fetchStream(read(c.url, "s", ""))
+    if (!got) S.short++
+    return (streams[id] = got || api.createStream(""))
   },
   again(ref) {
     api.streamRewind(ref)

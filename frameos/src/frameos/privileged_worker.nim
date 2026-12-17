@@ -270,6 +270,16 @@ proc execNmWifiConnect(args: JsonNode): PrivilegedResult =
       return privilegedOk(last.output)
   PrivilegedResult(ok: false, exitCode: last.rc, output: last.output, error: "nmcli device wifi connect failed")
 
+proc execNmReconnect(args: JsonNode): PrivilegedResult =
+  ## The connection that is up on the interface, activated again: a fresh
+  ## association and a fresh lease (portal.nim's link watchdog).
+  let device = argStr(args, "device")
+  let shown = nmcli(@["-t", "-f", "GENERAL.CON-UUID", "device", "show", device])
+  let uuid = parseNmConnectionUuid(shown.output)
+  if uuid.len == 0:
+    return PrivilegedResult(ok: false, exitCode: max(shown.rc, 1), error: "no connection is up on " & device)
+  resultOf(nmcli(@["--wait", "15", "connection", "up", "uuid", uuid, "ifname", device]))
+
 proc executePrivilegedRequest*(request: PrivilegedRequest): PrivilegedResult =
   ## Dispatch. The request was validated when it was parsed; this only maps
   ## verbs to work.
@@ -295,6 +305,7 @@ proc executePrivilegedRequest*(request: PrivilegedRequest): PrivilegedResult =
     of pvNmHotspotStart: execNmHotspotStart(request.args)
     of pvNmHotspotStop: execNmHotspotStop()
     of pvNmWifiConnect: execNmWifiConnect(request.args)
+    of pvNmReconnect: execNmReconnect(request.args)
   except CatchableError as e:
     PrivilegedResult(ok: false, exitCode: 1, error: $request.verb & ": " & e.msg)
 

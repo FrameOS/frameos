@@ -1151,6 +1151,33 @@ suite "link watchdog":
       check linkWatchdogStep(state, silent("192.168.1.1"), float(minute * 60)) == lwaNone
     check linkWatchdogStep(state, answering("192.168.1.1"), 600) == lwaArmed
 
+  test "under NetworkManager a station that is down is its own to bring back":
+    var state = LinkWatchdog()
+    let gone = LinkObservation(rejoins: true)
+    for minute in 0 ..< 30:
+      check linkWatchdogStep(state, gone, float(minute * 60)) == lwaNone
+    check linkWatchdogStep(state, LinkObservation(rejoins: true, stationUp: true, router: "10.8.0.1",
+      routerAnswered: true), 1800) == lwaArmed
+
+  test "and one that is up with a silent router is repaired like any other":
+    var state = LinkWatchdog()
+    var seen = LinkObservation(rejoins: true, stationUp: true, router: "10.8.0.1", routerAnswered: true)
+    check linkWatchdogStep(state, seen, 0) == lwaArmed
+    seen.routerAnswered = false
+    check linkWatchdogStep(state, seen, 60) == lwaLost
+    check linkWatchdogStep(state, seen, 120) == lwaNone
+    check linkWatchdogStep(state, seen, 180) == lwaRepair
+
+  test "the route in use is watched only when it leaves by Wi-Fi":
+    proc wireless(device: string): bool {.gcsafe.} = device.startsWith("wlan")
+    const wifi = "default via 10.8.0.1 dev wlan0 proto dhcp src 10.8.0.151 metric 600 \n"
+    const cable = "default via 10.8.0.1 dev eth0 proto dhcp src 10.8.0.20 metric 100 \n"
+    check wirelessDefaultRoute(wifi, wireless) == ("wlan0", "10.8.0.1")
+    check wirelessDefaultRoute(cable & wifi, wireless) == ("", "")
+    check wirelessDefaultRoute(cable, wireless) == ("", "")
+    check wirelessDefaultRoute("", wireless) == ("", "")
+    check wirelessDefaultRoute("default via 10.8.0.1\n", wireless) == ("", "")
+
 suite "the station outlives a runtime restart":
   test "systemd-run is probed":
     check parseToolProbe("wpa_supplicant\nsystemd-run\n").hasSystemdRun

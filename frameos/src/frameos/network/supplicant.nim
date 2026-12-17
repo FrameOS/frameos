@@ -1507,12 +1507,30 @@ proc stationRouter*(ctx: NetworkContext, device: string): string =
   let (output, _) = ctx.run("ip -4 route show default dev " & shq(device) & " 2>/dev/null || true", "")
   parseDefaultGateway(output)
 
+proc wirelessDefaultRoute*(output: string, wireless: proc(device: string): bool {.gcsafe.}):
+    tuple[device, router: string] =
+  ## `ip -4 route show default` -> the route in use (the kernel lists the
+  ## lowest metric first), when it leaves by a wireless interface. On a cable
+  ## there is none to watch, whatever its Wi-Fi does.
+  for line in output.splitLines():
+    let router = parseDefaultGateway(line)
+    if router.len == 0:
+      continue
+    let fields = line.splitWhitespace()
+    let at = fields.find("dev")
+    if at >= 0 and at + 1 < fields.len and wireless(fields[at + 1]):
+      return (fields[at + 1], router)
+    return
+
 # Link watchdog
 #
-# The boot join and the network check's repairs end once the frame is up;
-# NetworkManager images have NetworkManager for everything after that, this
-# backend had nothing. So a station that dropped later, or stayed associated
-# while no packet got through, was offline until somebody rebooted the frame.
+# The boot join and the network check's repairs end once the frame is up. A
+# station that dropped later, or stayed associated while no packet got
+# through, was offline until somebody rebooted the frame. NetworkManager
+# rejoins the first kind by itself and does not see the second: a Pi Zero 2 W
+# whose firmware roamed on a mesh network sat connected and cut off until its
+# DHCP lease ran out, 24 hours to the second (2026-12-12). So both backends
+# have the watchdog, and `rejoins` says which kind is its own to repair.
 # portal.nim runs linkWatchdogStep once a minute on its own thread and does
 # what it decides.
 # ---------------------------------------------------------------------------
@@ -1533,6 +1551,7 @@ type
     hotspot*: bool         ## the setup hotspot owns the radio
     noWifiConfig*: bool    ## no saved network, so nothing to rejoin
     stationUp*: bool       ## associated and holding an address
+    rejoins*: bool         ## the backend brings a station that is down back by itself
     router*: string        ## the default gateway, "" when there is none
     routerAnswered*: bool  ## it answered a ping just now
 
@@ -1556,7 +1575,7 @@ type
 
 proc linkWatchdogStep*(state: var LinkWatchdog, seen: LinkObservation,
                        nowSeconds: float): LinkWatchdogAction =
-  if seen.hotspot or seen.noWifiConfig:
+  if seen.hotspot or seen.noWifiConfig or (seen.rejoins and not seen.stationUp):
     state.failures = 0
     return lwaNone
   if seen.stationUp and seen.routerAnswered and seen.router.len > 0:

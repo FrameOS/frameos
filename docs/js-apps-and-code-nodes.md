@@ -239,9 +239,11 @@ Throw. An error thrown out of `get()` fails the node the way a raising
 built-in app does: the message is logged with its source line, an image
 field gets the message painted (natively, into the canvas on an ESP32, so an
 app needs no error panel of its own), a code node that reads the value gets
-the zero value of its arg's type, and the node cache keeps nothing, so the
+the zero value of its arg's type, and the node cache does not count it, so the
 next render tries again. That is what the photo apps do for a missing key or
-a failed download. (Before 2026.10.13 the consumer got `null` instead, and a
+a failed download. A cached node that gave data (no picture) before goes on
+giving that until it works again, so throw when a download fails rather than
+returning an empty list, which is a new value like any other. (Before 2026.10.13 the consumer got `null` instead, and a
 cached node kept it.)
 
 Keep apps small: a scene carries a copy of every app it uses (its

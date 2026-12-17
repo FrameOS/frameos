@@ -63,6 +63,7 @@ type
     pvNmHotspotStart = "nm-hotspot-start"
     pvNmHotspotStop = "nm-hotspot-stop"
     pvNmWifiConnect = "nm-wifi-connect"
+    pvNmReconnect = "nm-reconnect"
 
   PrivilegedRequest* = object
     id*: string
@@ -137,6 +138,17 @@ proc validInterfaceName*(value: string): bool =
     if c notin {'a'..'z', 'A'..'Z', '0'..'9', '_', '.', ':', '-'}:
       return false
   true
+
+proc parseNmConnectionUuid*(output: string): string =
+  ## `nmcli -t -f GENERAL.CON-UUID device show <device>` -> the connection
+  ## that is up there, "" when none is. It ends up in a command line, so
+  ## nothing but a UUID gets through.
+  for line in output.splitLines():
+    if not line.startsWith("GENERAL.CON-UUID:"):
+      continue
+    let value = line["GENERAL.CON-UUID:".len .. ^1].strip()
+    if value.len == 36 and value.allCharsInSet(HexDigits + {'-'}) and value[0] != '-':
+      return value
 
 proc validSsid*(value: string): bool =
   ## 1..32 bytes (the 802.11 limit), no control characters. Anything else
@@ -234,6 +246,7 @@ proc validatePrivilegedArgs*(verb: PrivilegedVerb, args: JsonNode): string =
     of pvNmConnections: @["active"]
     of pvNmHotspotStart: @["device", "ssid", "psk"]
     of pvNmWifiConnect: @["ssid", "psk", "device"]
+    of pvNmReconnect: @["device"]
   if args != nil and args.kind != JObject:
     return "arguments must be an object"
   if args != nil:
@@ -292,6 +305,9 @@ proc validatePrivilegedArgs*(verb: PrivilegedVerb, args: JsonNode): string =
     if not validPsk(argStr(args, "psk")):
       return "psk must be empty, a WPA passphrase (8..63 characters) or 64 hex digits"
     if hasArg(args, "device") and not validInterfaceName(argStr(args, "device")):
+      return "device is not a valid interface name"
+  of pvNmReconnect:
+    if not validInterfaceName(argStr(args, "device")):
       return "device is not a valid interface name"
   of pvSyncClock, pvNmDeviceStatus, pvNmWifiList, pvNmRadioOn, pvNmHotspotStop:
     discard

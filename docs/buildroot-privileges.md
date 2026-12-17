@@ -307,6 +307,7 @@ path outside `/srv/frameos/staging`:
 | `nm-radio-on` | — | `rfkill unblock wifi`, `nmcli radio wifi on` |
 | `nm-hotspot-start` (`device`, `ssid`, `psk`), `nm-hotspot-stop` | SSID 1–32 bytes no control chars; PSK 8–63 printable or 64 hex | the add / modify / up sequence for `frameos-hotspot`, as argv, never through a shell |
 | `nm-wifi-connect` (`ssid`, `psk`, `device`) | as above; `psk` may be empty (open network) | `nmcli device wifi connect …` for `frameos-wifi` |
+| `nm-reconnect` (`device`) | interface name | `nmcli connection up` of the connection that is up on that interface, by its UUID: the link watchdog's fresh join when the link is up and nothing gets through |
 
 Unknown keys are refused, oversized or unparsable request files are deleted
 and answered with an error, and a request the worker never picks up is
