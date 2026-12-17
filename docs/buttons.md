@@ -176,14 +176,102 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   sent over the API acts as ever. On an ESP32 a press shows nothing either
   (the press map is empty) and the voice key held is declined with the dull
   pair (`fos_screen_locked`, `fos_buttons.c`).
-- Every render while locked is faded half way to white, with a black tab at
-  the edge beside each key in `keys`, turned with the frame as a touch is,
-  and a black padlock beside the tabs (`screen_lock.nim`: one SVG through the
-  one rasterizer, no words, drawn by `single_scene_host.nim` and the Pi's
-  `runner.nim`). What the canvas holds is then no scene's: the next pass
-  draws everything, so a kept canvas is never faded twice.
-- The lock lives in RAM: a restart unlocks. A board rendered on its plane
-  (`render_mode: remote`) does not keep it between pulls.
+- **A locked frame sleeps.** The scene under the lock asks for no picture:
+  what its own code dispatches (origin `scene`: a `render`, a state it sets
+  from a timer or an answer that came) draws nothing, whatever its interval,
+  so a bouncing logo stops where it was. A render from outside (the API, a
+  plane, the schedule) draws as ever, the lock's picture again. The host
+  draws that picture once (`screen_lock.nim`: `lockPictureDue`,
+  `finishLockPass`, called by `single_scene_host.nim` and the Pi's
+  `runner.nim`) and says its next pass is a day away, and the unlock draws
+  the scene's own again.
+- The picture is the scene it was locked on, faded half way to white, or the
+  **lock screen scene**'s own, unfaded (`scene` in the `screenLock` payload:
+  a scene of the frame, by id). That scene is started beside the one
+  showing, drawn once and let go; what it fetches it waits for in that
+  render, and what it keeps on disk (an album's place) is written. It is
+  drawn again at its own pace, what its render asks for (`nextSleep`), else
+  its refresh interval, a minute apart at least. A scene that is not on the
+  frame, a layout or a built-in one is no lock screen: the scene underneath
+  shows, faded. On an ESP32 with room for one scene at a time (the 13.3"
+  E1004) the scene underneath is let go for it, and starts again at the
+  unlock. The scene showing may be its own lock screen (a clock that stays a
+  clock): it is drawn as it draws itself, unfaded, at that same pace, and
+  nothing it asks for in between is drawn.
+- Over the picture, the **marks**: a black tab at the edge beside each key in
+  `keys`, turned with the frame as a touch is, and a black padlock beside the
+  tabs (one SVG through the one rasterizer, no words). `icons` in the payload
+  says when: `always` (what a payload without it means), `touch`, for four
+  seconds after a key or a touch at the frame that did not unlock it
+  (`LockHintMs`, counted from when the marks are drawn: the pass that brings
+  them may have a whole picture to draw first), or `never`. A lock without
+  `keys` has no marks to show, so its `icons` is read as `never` and nothing
+  at the frame wakes it for them: only a preset's rule says where its keys
+  are, and Button actions offers "Lock marks" on such a row alone. Where the
+  canvas is kept between renders (an ESP32's e-paper) the marks are put on
+  the picture and taken off it again with the pixels under them kept: no
+  scene draws for either, and the panel updates those rectangles alone.
+  Elsewhere the picture is drawn again, and so it is for the key or touch
+  that wakes a frame from a deep sleep, which keeps no canvas: the scene
+  underneath is started for it, or the lock screen scene run again (an
+  album's next photo), whatever its pace.
+  The marks come with the panel's next refresh and go with the one after:
+  at once on a fast e-paper, and on one whose every refresh is a whole one
+  (a Spectra 6's twenty-five seconds) `touch` shows them that much late.
+  What the canvas holds is no scene's: the pass after an unlock draws
+  everything, so a kept canvas is never faded twice.
+- **An ESP32 that deep-sleeps does so the moment the lock's picture is
+  drawn** (`fos_client.c`): no key or touch at a locked frame keeps it up
+  (`awake_after_input_seconds` is for a frame somebody uses), its animation
+  and fast loop stop, and only the frame's power settings decide the rest (a
+  frame on USB with deep sleep off stays up, idle; a wake check still asks
+  the plane what waited). The lock outlives that sleep: the firmware keeps,
+  in RTC memory, which rule of the frame's map locked it and the labels of
+  that rule's keys (`fos_screen_lock`, the dispatcher's `lockRule`, noted as
+  the map emits the lock, and `lockWakes`), arms those keys alone for the
+  wake (no touch, no other key: a frame in a pocket is not booted by what
+  brushes it), and locks the next runtime by that rule before a key reaches
+  it (`frameos_nim_restore_lock`). A map with a second rule that locks has
+  the keys of the one it was locked by wake it, and no other's. A frame none
+  of whose unlock keys can be armed, both held down as it goes to sleep (a
+  frame squeezed in a bag) or on no pin that wakes the chip, is armed as an
+  unlocked one is, glass and all (`fos_wake_locked_keys`): its timer alone
+  would end that sleep, a day away.
+  Nothing is drawn for such a wake, a wake check's included: the scene the
+  boot loads asks for no picture (`wokeLocked`), a key that does not unlock
+  starts no scene (`lockedFor` in `single_scene_host.nim`: a scene's `open`
+  asks for a picture), and the frame is asleep again as soon as its plane
+  has answered, three seconds on a reTerminal E1002. The second key of the pair,
+  already down when the chip looks, counts from the reset like the first, so
+  the two held through the boot unlock. A key pressed while the woken frame
+  asks its plane holds the sleep for one more pass, which delivers it and
+  draws nothing unless it unlocked; so does an event sent to it then (the
+  API, its plane), which draws only if the dispatcher asks. A woken frame
+  that something keeps up (a write over its HTTP API, its console) draws the
+  lock's picture once: its runtime has none. With `icons: "touch"`, or when what
+  locked it is no key the frame's map names by its label (a role, a swipe, a
+  motion, the API, a scene's map), anything at the frame wakes it as before.
+  The touch that wakes the chip is over before anything can read it, so a
+  frame woken locked by its glass stays up ten seconds for the swipe to be
+  made again. A frame with a light of its own keeps it out from the boot
+  (`main.c` leaves the light to the lock).
+  Every other reset unlocks, as it
+  always did, and so does a wake that finds the rule it was locked by gone
+  from the map (the map changed in the sleep, or did not fit the board's
+  NVS): nothing at the frame would unlock it. That wake draws the scene: the
+  glass has the lock's picture, and the render the sleep counted to is a day
+  away (a reTerminal E1002 woke unlocked and showed its lock until then).
+  **Only a rule of the frame's map keeps its look through a deep sleep**: a
+  lock sent from elsewhere (the API, a schedule, a scene) is kept as a lock
+  alone, and wakes with the scene underneath, faded, and no marks, whatever
+  `scene` and `icons` it was sent with.
+- A Pi keeps the lock in RAM: a restart unlocks. A board rendered on its
+  plane (`render_mode: remote`) does not keep it between pulls.
+- Settings > Button actions offers the lock screen scene with "Screen lock"
+  on any key, and when the marks show on a row that has them (a preset's).
+  The phone apps' add sheets offer the scene alone: a row added there has no
+  marks. A preset's own map says neither: the scene underneath, faded, the
+  marks always.
 - The Pocket reader layout says it on its home screen ("Two keys · Up+Down:
   lock", on the X4 Pro "Left+Right · press: light · hold: lock"), read off the
   frame's map.

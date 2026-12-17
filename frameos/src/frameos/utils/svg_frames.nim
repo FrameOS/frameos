@@ -412,7 +412,11 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
   true
 
 proc forgetPanelFrames*() =
-  ## Nothing a buffer held is known any more (a panel or size change).
+  ## Nothing a buffer held is known any more (a panel or size change), nor
+  ## where this render wrote (something drew over its picture: the screen
+  ## lock's fade, a notice).
+  inc panelPaint.paints
+  panelPaint.known = false
   heldFrames.setLen(0)
   heldPixelFrames.setLen(0)
   endPanelFrame()

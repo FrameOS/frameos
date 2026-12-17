@@ -121,6 +121,14 @@ bool fos_dispatch_watched(fos_dispatch_t *d, int dropped_before)
     return d->watched_ok && d->dropped == dropped_before;
 }
 
+bool fos_dispatch_take_render(fos_dispatch_t *d)
+{
+    bool due = d->render_wanted || d->hint_wanted;
+    if (d->render_wanted) d->lock_stale = true;
+    d->render_wanted = d->hint_wanted = false;
+    return due;
+}
+
 /* ------------------------------------------------------------------ input */
 
 enum { NOTE_KEY = 1, NOTE_TOUCH };
@@ -225,8 +233,15 @@ fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame
      * dispatcher hears of that touch, and the rest of it never comes. */
     if (!d->display_on && id == FOS_INPUT_EVENT_EDGE_SWIPE) return FOS_GATE_WAKE;
     /* Locked: a key, a touch, a swipe or a shake at the frame goes nowhere
-     * (sent over the API it acts as ever). */
-    if (d->locked && at_frame && !fos_dispatch_unlocks(ctx)) return FOS_GATE_SKIP;
+     * (sent over the API it acts as ever), but for the marks it brings up
+     * where they wait for one: a finger down, or a key's press (a `button`,
+     * which the keys let go of after the hold that locked it make none of). */
+    if (d->locked && at_frame && !fos_dispatch_unlocks(ctx))
+        return d->lock_icons == FOS_LOCK_ICONS_TOUCH &&
+                       (id == FOS_INPUT_EVENT_POINTER_DOWN || id == FOS_INPUT_EVENT_KEY_DOWN ||
+                        id == FOS_INPUT_EVENT_BUTTON)
+                   ? FOS_GATE_HINT
+                   : FOS_GATE_SKIP;
     ptrdiff_t pointer = fos_dispatch_number(ctx, FOS_DISPATCH_POINTER_ID);
     if (pointer >= 0) {
         /* A touch on a dark screen turns it on, and nothing of that touch
@@ -267,6 +282,44 @@ void fos_dispatch_woke(fos_dispatch_t *d)
         }
     }
     d->noting = 0;
+}
+
+/* ------------------------------------------------------------ the lock */
+
+#define HINT_NS ((int64_t)FOS_DISPATCH_LOCK_HINT_MS * 1000000)
+
+void fos_dispatch_lock(fos_dispatch_t *d, bool locked, int icons)
+{
+    d->locked = locked;
+    d->lock_icons = (uint8_t)icons;
+    d->hint_until = 0;
+    d->hint_owed = false;
+    d->lock_stale = true;
+}
+
+int64_t fos_dispatch_hint_left(const fos_dispatch_t *d, int64_t now)
+{
+    return d->locked && d->lock_icons == FOS_LOCK_ICONS_TOUCH ? d->hint_until - now : 0;
+}
+
+bool fos_dispatch_marks_shown(const fos_dispatch_t *d, int64_t now)
+{
+    return d->locked && (d->lock_icons == FOS_LOCK_ICONS_ALWAYS || fos_dispatch_hint_left(d, now) > 0);
+}
+
+void fos_dispatch_hint(fos_dispatch_t *d, int64_t now)
+{
+    if (!fos_dispatch_marks_shown(d, now)) d->hint_wanted = d->hint_owed = true;
+    d->hint_until = now + HINT_NS;
+}
+
+bool fos_dispatch_take_marks(fos_dispatch_t *d, int64_t now)
+{
+    if (d->hint_owed) {
+        d->hint_owed = false;
+        d->hint_until = now + HINT_NS;
+    }
+    return fos_dispatch_marks_shown(d, now);
 }
 
 bool fos_dispatch_pull(fos_dispatch_t *d, bool top, int64_t now)

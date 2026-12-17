@@ -492,7 +492,8 @@ struct ButtonMapView: View {
                 voice: app.frame(frameId).map { Microphone.present($0, plane: app.current?.kind ?? .cloud) } ?? false,
                 triple: app.frame(frameId).map { ButtonBindings.supportsTriplePress($0, cloud: app.current?.kind != .backend) } ?? false,
                 motion: app.frame(frameId).map { Accelerometer.present($0) } ?? false,
-                light: app.frame(frameId).map { Frontlight.present($0) } ?? false
+                light: app.frame(frameId).map { Frontlight.present($0) } ?? false,
+                lockLook: app.frame(frameId).map { ButtonBindings.supportsLockScreenLook($0, cloud: app.current?.kind != .backend) } ?? false
             ) { binding in
                 bindings.append(binding)
                 changed = true
@@ -511,6 +512,9 @@ struct AddBindingSheet: View {
     let motion: Bool
     /// The frame has a light of its own (Frontlight.present): a press may turn it off and on.
     let light: Bool
+    /// The frame's FrameOS shows a lock screen scene
+    /// (ButtonBindings.supportsLockScreenLook).
+    let lockLook: Bool
     let add: (ButtonBinding) -> Void
     /// What the row binds: 0 a button, 1 a swipe, 2 a motion of the frame.
     @State private var input = 0
@@ -521,6 +525,11 @@ struct AddBindingSheet: View {
     @State private var edge = "left"
     @State private var kind = "nextScene"
     @State private var sceneId = ""
+    /// A Screen lock's look (docs/buttons.md "The screen lock"): the scene a
+    /// locked frame shows ("": the one it was locked on, faded). When the
+    /// lock's marks show is not asked: they are drawn where a rule says its
+    /// keys are, which only a preset's rule does, never one added here.
+    @State private var lockScene = ""
     /// The Show scene's settings set here, by field name (the SPA's row of
     /// the scene's public fields): a field left alone keeps the scene's own.
     @State private var settings: [String: JSONValue] = [:]
@@ -576,6 +585,12 @@ struct AddBindingSheet: View {
                             ForEach(scenes) { Text($0.name).tag($0.id) }
                         }
                     }
+                    if kind == "screenLock" && lockLook {
+                        Picker("Lock screen", selection: $lockScene) {
+                            Text("The scene it was locked on, faded").tag("")
+                            ForEach(scenes.filter { !$0.isLayout }) { Text($0.name).tag($0.id) }
+                        }
+                    }
                 }
                 if !sceneFields.isEmpty {
                     Section {
@@ -603,7 +618,9 @@ struct AddBindingSheet: View {
                             ? ButtonBindings.motionGestures()[motionIndex]
                             : isSwipe ? .edge(edge) : .button(label: label.trimmingCharacters(in: .whitespaces), action: press)
                         let state = kind == "showScene" ? SceneForm.applyState(sceneFields, values: settings) : [:]
-                        add(ButtonBinding(gesture: gesture, kind: kind, sceneId: kind == "showScene" ? sceneId : nil, state: state))
+                        let locks = kind == "screenLock" && lockLook
+                        add(ButtonBinding(gesture: gesture, kind: kind, sceneId: kind == "showScene" ? sceneId : nil, state: state,
+                                          lockScene: locks && !lockScene.isEmpty ? lockScene : nil))
                         dismiss()
                     }
                     .disabled((input == 0 && label.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == "showScene" && sceneId.isEmpty))

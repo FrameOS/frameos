@@ -58,9 +58,13 @@ proc requestSceneSelect(sceneId: cstring): bool {.importc: "frameos_nim_request_
 proc requestDisplayPower(on: bool) {.importc: "frameos_nim_display_power", cdecl.}
   ## Queues a scene switch with the firmware (fos_scenes_select), which owns
   ## it: the scene may have to come off flash, and the choice is persisted.
-proc screenLock(locked: bool) {.importc: "fos_screen_lock", cdecl.}
+proc screenLock(locked: bool, wakes: cstring, rule: cint) {.importc: "fos_screen_lock", cdecl.}
   ## The firmware's share of a locked screen (fos_buttons.c): no voice chat
-  ## starts, and an e-paper's own light goes out.
+  ## starts, an e-paper's own light goes out and the frame sleeps, a deep
+  ## sleep included. For that one it keeps the keys it was locked with
+  ## (`wakes`, the dispatcher's `lockWakes`: they alone wake it) and the rule
+  ## it was locked by (`lockRule`), which comes back at the wake
+  ## (fos_nim_restore_lock_impl).
 proc requestRuntimeCommand(command: cstring, payloadJson: cstring): bool {.importc: "frameos_nim_request_runtime_command", cdecl.}
   ## A device command a scene-side producer reached the dispatcher with
   ## (`metrics` is the only one a scene may say). The firmware owns them all:
@@ -223,24 +227,27 @@ proc saveSceneState(sceneId: string, state: JsonNode) =
     lastSavedStateId = sceneId
     lastSavedStateJson = text
 
-proc residentSceneState(persistable: bool): JsonNode =
-  ## The resident scene's public fields and its persist:"disk" ones. For the
-  ## file (`persistable`), only those off their declared default: a default
-  ## in the file would outlive a redeploy that changes it (values.nim,
+proc sceneState(scene: FrameScene, exported: ExportedInterpretedScene, persistable: bool): JsonNode =
+  ## A scene's public fields and its persist:"disk" ones. For the file
+  ## (`persistable`), only those off their declared default: a default in the
+  ## file would outlive a redeploy that changes it (values.nim,
   ## `stateAtDeclaredDefault`), while a missing key is seeded afresh.
   result = newJObject()
-  let scene = host.scene
-  if scene.isNil or host.exported.isNil or scene.state.isNil or scene.state.kind != JObject:
+  if scene.isNil or exported.isNil or scene.state.isNil or scene.state.kind != JObject:
     return
-  let declaredFields = if persistable: declaredStateFields(host.exported) else: @[]
-  for field in host.exported.publicStateFields:
+  let declaredFields = if persistable: declaredStateFields(exported) else: @[]
+  for field in exported.publicStateFields:
     if scene.state.hasKey(field.name) and
         (not persistable or worthPersistingState(declaredFields, field.name, scene.state[field.name])):
       result[field.name] = scene.state[field.name]
-  for key in host.exported.persistedStateKeys:
+  for key in exported.persistedStateKeys:
     if not result.hasKey(key) and scene.state.hasKey(key) and
         (not persistable or worthPersistingState(declaredFields, key, scene.state[key])):
       result[key] = scene.state[key]
+
+proc residentSceneState(persistable: bool): JsonNode =
+  ## The resident scene's.
+  sceneState(host.scene, host.exported, persistable)
 
 proc readLayoutState(id: string): JsonNode {.nimcall, gcsafe.} =
   {.cast(gcsafe).}:
@@ -499,6 +506,20 @@ proc fos_nim_set_colors_impl(json: cstring) {.exportc, cdecl.} =
   except CatchableError as e:
     log("colors: ignored, does not parse: " & e.msg)
 
+var wokeLocked = false
+  ## The frame woke from a deep sleep locked and the glass has its lock's
+  ## picture still: the scene this boot loads asks for none (`loadScene`).
+
+proc fos_nim_restore_lock_impl(rule: cint, touched: bool) {.exportc, cdecl.} =
+  ## The chip woke from a deep sleep it went into with the screen locked
+  ## (fos_screen_lock_kept): locked still, as the rule of the frame's event
+  ## map it was locked by says (`lockRule`; the map is set first). Nothing is
+  ## asked to be drawn, the glass kept the lock's picture, unless a touch
+  ## woke it (`touched`) and the lock's marks come at one.
+  if not host.events.isNil:
+    host.events.restoreLock(rule.int, touched)
+    wokeLocked = host.events.locked
+
 var lastEventMapJson: string
 
 proc fos_nim_set_event_map_impl(json: cstring) {.exportc, cdecl.} =
@@ -738,7 +759,13 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   # The backlight is the firmware's (fos_client.c): a panel without one
   # switches nothing there.
   host.displayPower = proc (on: bool) = requestDisplayPower(on)
-  host.screenLocked = proc (locked: bool) = screenLock(locked)
+  host.screenLocked = proc (locked: bool) =
+    # Unlocked, the dispatcher has neither: "" and -1.
+    let wakes = host.events.lockWakes()
+    screenLock(locked, wakes.cstring, host.events.lockRule.cint)
+  # The lock screen scene's place (a photo album's next photo) outlives it.
+  host.keepState = proc (scene: FrameScene, exported: ExportedInterpretedScene) =
+    saveSceneState(scene.id.string, sceneState(scene, exported, persistable = true))
   # The scene list in scenes.json order, for `setCurrentScene {direction}`:
   # the catalog's on the lazy path, the parsed payload's on the legacy one.
   host.tapNoScene = statusScreenTapped
@@ -1022,7 +1049,12 @@ proc loadScene*(payload: string, alongside = false): bool =
   host.sceneId = some(sceneId)
   if defaultSceneId.isNone:
     defaultSceneId = some(sceneId)
-  host.renderRequested = true
+  # Not the scene a frame that woke locked loads at its boot: the lock's
+  # picture is on the glass, and a picture for every wake is no sleep. The
+  # unlock asks for one, and so do the lock's marks.
+  if not (wokeLocked and host.events.locked):
+    host.renderRequested = true
+  wokeLocked = false
   log(&"loadScene: \"{sceneId.string}\" resident (1 of {max(sceneCatalog.len, 1)})")
   true
 
@@ -1479,7 +1511,7 @@ proc renderCurrentScene*(): Option[Image] =
   ## Render the active interpreted scene; none() when no scenes are loaded
   ## (the caller falls back to the baked demo scene).
   lastNextSleep = -1
-  if not host.ensureScene():
+  if not host.lockedOnOwnScene() and not host.ensureScene():
     return none(Image)
   # The persistent canvas goes in with the event; the interpreter's "render"
   # handler fills it with the scene background and draws into it.

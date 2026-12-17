@@ -36,22 +36,32 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
     /// unrotated (the payload's `keys`, docs/buttons.md "The screen lock"),
     /// kept as a preset's rule has them; nil, no marks.
     public var keys: [JSONValue]?
+    /// For `screenLock` alone: the scene a locked screen shows in place of
+    /// the one it was locked on, faded (the payload's `scene`: a scene of
+    /// the frame, by id); nil, the scene underneath.
+    public var lockScene: String?
+    /// For `screenLock` alone: when the marks beside the keys that unlock
+    /// show (the payload's `icons`, one of `ButtonBindings.lockIcons`); nil,
+    /// always.
+    public var icons: String?
 
     public let id = UUID()
 
     public init(gesture: Gesture, kind: String, sceneId: String? = nil, state: [String: JSONValue] = [:],
-                keys: [JSONValue]? = nil)
+                keys: [JSONValue]? = nil, lockScene: String? = nil, icons: String? = nil)
     {
         self.gesture = gesture
         self.kind = kind
         self.sceneId = sceneId
         self.state = state
         self.keys = keys
+        self.lockScene = lockScene
+        self.icons = icons
     }
 
     public static func == (lhs: ButtonBinding, rhs: ButtonBinding) -> Bool {
         lhs.gesture == rhs.gesture && lhs.kind == rhs.kind && lhs.sceneId == rhs.sceneId && lhs.state == rhs.state
-            && lhs.keys == rhs.keys
+            && lhs.keys == rhs.keys && lhs.lockScene == rhs.lockScene && lhs.icons == rhs.icons
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -60,6 +70,8 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
         hasher.combine(sceneId)
         hasher.combine(state)
         hasher.combine(keys)
+        hasher.combine(lockScene)
+        hasher.combine(icons)
     }
 }
 
@@ -90,6 +102,23 @@ public enum ButtonBindings {
     public static func supportsTriplePress(_ frame: Frame, cloud: Bool) -> Bool {
         if !cloud && (frame.frameosVersion ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return true }
         return CloudSettingsContract.supports(from: triplePressMinVersion, frameosVersion: frame.frameosVersion)
+    }
+
+    /// The contract's `scenes.lockIcons` (the SPA's lockIconsChoices): when a
+    /// locked screen shows its marks. The first is what a rule without one
+    /// means.
+    public static let lockIcons = ["always", "touch", "never"]
+
+    /// The first FrameOS whose locked screen sleeps, shows a lock screen
+    /// scene and reads when its marks show (the events contract's
+    /// `scenes.lockSleepsSince`; the SPA's lockScreenLookMinVersion). An
+    /// older one takes the rule and ignores both.
+    public static let lockScreenLookMinVersion = "2026.12.6"
+
+    /// The SPA's frameSupportsLockScreenLook.
+    public static func supportsLockScreenLook(_ frame: Frame, cloud: Bool) -> Bool {
+        if !cloud && (frame.frameosVersion ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        return CloudSettingsContract.supports(from: lockScreenLookMinVersion, frameosVersion: frame.frameosVersion)
     }
 
     /// The contract's `screenEdges` (docs/events-contract.json).
@@ -168,6 +197,10 @@ public enum ButtonBindings {
     }
 
     public static func actionTitle(_ binding: ButtonBinding, sceneName: (String) -> String? = { _ in nil }) -> String {
+        // A Screen lock with its lock screen scene, as a Show scene names its scene.
+        if binding.kind == "screenLock", let scene = binding.lockScene, !scene.isEmpty {
+            return "Screen lock: \(sceneName(scene) ?? scene)"
+        }
         guard binding.kind == "showScene" else { return actionTitles[binding.kind] ?? binding.kind }
         let id = binding.sceneId ?? ""
         let settings = binding.state.count
@@ -210,12 +243,12 @@ public enum ButtonBindings {
             rule["emit"] = "setCurrentScene"
             rule["as"] = .object(values)
         case "screenLock":
+            var values: [String: JSONValue] = [:]
+            if let keys = binding.keys { values["keys"] = .array(keys) }
+            if let scene = binding.lockScene, !scene.isEmpty { values["scene"] = .string(scene) }
+            if let icons = binding.icons, !icons.isEmpty { values["icons"] = .string(icons) }
             rule["emit"] = "screenLock"
-            if let keys = binding.keys {
-                rule["as"] = .object(["keys": .array(keys)])
-            } else {
-                rule["as"] = [:]
-            }
+            rule["as"] = .object(values)
         case "frameSettings":
             // The frame page, its first row the current scene's settings.
             rule["emit"] = "sceneSettings"
@@ -282,10 +315,23 @@ public enum ButtonBindings {
         if sceneLessEmits.contains(emit) && asValues.isEmpty {
             return ButtonBinding(gesture: gesture, kind: emit)
         }
-        // The screen lock, with where its keys sit when the rule says (a preset's).
-        if emit == "screenLock" && asValues.keys.allSatisfy({ $0 == "keys" }) {
-            guard let keys = asValues["keys"] else { return ButtonBinding(gesture: gesture, kind: emit) }
-            if case .array(let places) = keys { return ButtonBinding(gesture: gesture, kind: emit, keys: places) }
+        // The screen lock, with where its keys sit when the rule says (a
+        // preset's), its lock screen scene and when its marks show.
+        if emit == "screenLock" && asValues.keys.allSatisfy({ $0 == "keys" || $0 == "scene" || $0 == "icons" }) {
+            var row = ButtonBinding(gesture: gesture, kind: emit)
+            if let keys = asValues["keys"] {
+                guard case .array(let places) = keys else { return nil }
+                row.keys = places
+            }
+            if let scene = asValues["scene"] {
+                guard let id = scene.stringValueIfString, !id.isEmpty else { return nil }
+                row.lockScene = id
+            }
+            if let icons = asValues["icons"] {
+                guard let when = icons.stringValueIfString, lockIcons.contains(when) else { return nil }
+                row.icons = when
+            }
+            return row
         }
         return nil
     }

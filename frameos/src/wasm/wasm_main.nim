@@ -1029,7 +1029,7 @@ proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
     applyStorePreviewChange()
     refreshDecodeBudget()
     restoreAsLeft()
-    if not host.ensureScene():
+    if not host.lockedOnOwnScene() and not host.ensureScene():
       setLastError("no scene selected")
       return 2
     # Log like the device's runner does, so the preview's runtime log shows

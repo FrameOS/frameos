@@ -26,7 +26,13 @@
 import type { EventMapRule, FrameScene, StateField } from '../types'
 import { HYPERPIXEL_EVENT_MAP, INKY_IMPRESSION_DEVICES, INKY_IMPRESSION_EVENT_MAP } from '../generated/boardKeys.gen'
 import { cloudFrameSupportsSettingsFrom, isEventMapRule } from './cloudFrameSettings'
-import { buttonTriplePressSince, contractEventSpecs, screenEdges } from './eventsContract.gen'
+import {
+  buttonTriplePressSince,
+  contractEventSpecs,
+  lockIcons,
+  lockSleepsSince,
+  screenEdges,
+} from './eventsContract.gen'
 import { actionTitle, type ButtonGesture, gestureTitle, gestureValue, parseGestureValue } from './sceneEventMap'
 import { coerceStateFieldValue } from './showIf'
 
@@ -66,6 +72,17 @@ export interface FrameAction {
    * screen lock"), kept as a preset's rule has them; absent, no marks.
    */
   keys?: unknown[]
+  /**
+   * For `screenLock` alone: the scene a locked screen shows in place of the
+   * one it was locked on, faded (the payload's `scene`: a scene of the frame,
+   * by id); absent, the scene underneath.
+   */
+  lockScene?: string
+  /**
+   * For `screenLock` alone: when the marks beside the keys that unlock show
+   * (the payload's `icons`, one of the contract's `lockIcons`); absent, always.
+   */
+  icons?: string
 }
 
 /** A swipe in from one edge of a touch screen (the dispatcher's `edgeSwipe`). */
@@ -231,6 +248,54 @@ export function frameSupportsScreenLock(frameosVersion: string | null | undefine
     return true
   }
   return cloudFrameSupportsSettingsFrom(screenLockMinVersion, frameosVersion)
+}
+
+/**
+ * The first FrameOS whose locked screen sleeps, shows a lock screen scene and
+ * reads when its marks show (the contract's `scenes.lockSleepsSince`). An
+ * older one takes the rule and ignores both: the scene underneath, faded, the
+ * marks always.
+ */
+export const lockScreenLookMinVersion: string = lockSleepsSince
+
+/** Whether a frame on this FrameOS reads a lock's scene and marks, as `frameSupportsScreenLock`. */
+export function frameSupportsLockScreenLook(frameosVersion: string | null | undefined, cloud: boolean): boolean {
+  if (!cloud && (typeof frameosVersion !== 'string' || frameosVersion.trim().length === 0)) {
+    return true
+  }
+  return cloudFrameSupportsSettingsFrom(lockScreenLookMinVersion, frameosVersion)
+}
+
+/** When a locked screen shows its marks: the contract's `lockIcons`, the first what a rule without one means. */
+export const lockIconsChoices: readonly string[] = lockIcons
+
+/** What a Screen lock rule that says nothing of its marks means: always. */
+export const defaultLockIcons: string = lockIcons[0] ?? 'always'
+
+const LOCK_ICONS_TITLES: Record<string, string> = {
+  always: 'Always',
+  touch: 'After a key or a touch',
+  never: 'Never',
+}
+
+export function lockIconsTitle(icons: string): string {
+  return LOCK_ICONS_TITLES[icons] ?? icons
+}
+
+/**
+ * A Screen lock action with its lock screen scene set (`''`: the scene it was
+ * locked on, faded) or its marks (`defaultLockIcons`: always, which a rule
+ * says by saying nothing). Where the keys sit is kept.
+ */
+export function withLockScreenLook(action: FrameAction, look: { lockScene?: string; icons?: string }): FrameAction {
+  const { lockScene: _lockScene, icons: _icons, ...plain } = action
+  const lockScene = look.lockScene ?? action.lockScene
+  const icons = look.icons ?? action.icons
+  return {
+    ...plain,
+    ...(lockScene ? { lockScene } : {}),
+    ...(icons && icons !== defaultLockIcons ? { icons } : {}),
+  }
 }
 
 /** The first FrameOS that turns its light off and on (the contract's `toggleLight.since`). */
@@ -522,6 +587,11 @@ export function parseFrameActionValue(value: string): FrameAction | null {
 }
 
 export function frameActionTitle(action: FrameAction, scenes: readonly Pick<FrameScene, 'id' | 'name'>[] = []): string {
+  if (action.kind === 'screenLock' && action.lockScene) {
+    // With its lock screen scene, as a Show scene names its scene.
+    const shown = scenes.find((candidate) => candidate.id === action.lockScene)
+    return `${ACTION_TITLES.screenLock}: ${shown?.name || action.lockScene}`
+  }
   if (action.kind !== 'showScene') {
     return ACTION_TITLES[action.kind]
   }
@@ -607,7 +677,15 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
     case 'voiceChat':
       return { ...on, emit: binding.action.kind, as: {} }
     case 'screenLock':
-      return { ...on, emit: 'screenLock', as: binding.action.keys ? { keys: binding.action.keys } : {} }
+      return {
+        ...on,
+        emit: 'screenLock',
+        as: {
+          ...(binding.action.keys ? { keys: binding.action.keys } : {}),
+          ...(binding.action.lockScene ? { scene: binding.action.lockScene } : {}),
+          ...(binding.action.icons ? { icons: binding.action.icons } : {}),
+        },
+      }
   }
 }
 
@@ -703,13 +781,23 @@ export function bindingOfRule(rule: EventMapRule): ButtonBinding | null {
   if (SCENE_LESS_EMITS.includes(rule.emit) && keys.length === 0) {
     return { gesture, action: { kind: rule.emit as FrameActionKind } }
   }
-  // The screen lock, with where its keys sit when the rule says (a preset's).
-  if (rule.emit === 'screenLock' && keys.every((key) => key === 'keys')) {
-    if (as.keys === undefined) {
-      return { gesture, action: { kind: 'screenLock' } }
-    }
-    if (Array.isArray(as.keys)) {
-      return { gesture, action: { kind: 'screenLock', keys: [...as.keys] } }
+  // The screen lock, with where its keys sit when the rule says (a preset's),
+  // its lock screen scene and when its marks show.
+  if (
+    rule.emit === 'screenLock' &&
+    keys.every((key) => key === 'keys' || key === 'scene' || key === 'icons') &&
+    (as.keys === undefined || Array.isArray(as.keys)) &&
+    (as.scene === undefined || (typeof as.scene === 'string' && as.scene.length > 0)) &&
+    (as.icons === undefined || (typeof as.icons === 'string' && lockIconsChoices.includes(as.icons)))
+  ) {
+    return {
+      gesture,
+      action: {
+        kind: 'screenLock',
+        ...(Array.isArray(as.keys) ? { keys: [...as.keys] } : {}),
+        ...(typeof as.scene === 'string' ? { lockScene: as.scene } : {}),
+        ...(typeof as.icons === 'string' ? { icons: as.icons } : {}),
+      },
     }
   }
   return null

@@ -472,8 +472,11 @@ keyboard is (`EventHost.keyboardAt`, from `ui/events.nim`).
 **The screen lock.** `screenLock` locks the frame, and unlocks it: while
 locked, a key, a touch, a swipe or a motion at the frame (origin `driver` or
 `system`) reaches nothing but the frame-map rule that makes `screenLock`
-again, and the host fades every picture toward white with the unlocking
-keys marked
+again. The scene sleeps under the lock's picture: what its own code asks for
+(origin `scene`) draws nothing, and the host draws one picture, the scene it
+was locked on faded toward white or the payload's `scene`, with the unlocking
+keys marked as `icons` says, and sleeps until the unlock, a deep sleep
+included on an ESP32 that takes one
 (docs/buttons.md "The screen lock").
 
 **The light.** `toggleLight` is a device command only an event map (or the

@@ -249,6 +249,14 @@ void frameos_nim_set_palette(const char *json);
  * "Event map"): what the frame's buttons do whatever scene shows. Live, one
  * string per pass like colors; the dispatcher applies it to the next press. */
 void frameos_nim_set_event_map(const char *json);
+/* The chip woke from a deep sleep it went into with the screen locked
+ * (fos_screen_lock_kept): the dispatcher is locked again, as rule `rule` of
+ * the frame's event map says (-1: as a `screenLock` without a payload locks).
+ * After frameos_nim_set_event_map, before the boot's first key is delivered.
+ * Nothing is asked to be drawn, unless a touch at the glass was the wake
+ * (`touched`) and the lock shows its marks at one: a render is asked for
+ * (frameos_nim_render_requested), as for a key the wake replays. */
+void frameos_nim_restore_lock(int rule, bool touched);
 /* The frame's own keyboard layout as JSON (keyboard.json, main/fos_bt.c;
  * frameos/keyboard_tables.nim has the shape), "" for none: the firmware
  * knows `us` alone. False when it did not read (the log says why). */
