@@ -1529,7 +1529,7 @@ parse on the board. The arena is 256 KB of PSRAM reserved at boot
 four scenes leaves 35 KB of it free with the list open, and 256 scenes spill
 141 KB past it while the list shows.
 
-## The settings and the status screen as system apps, the event rules in C: −70,256 (2026-12-17)
+## The settings and the status screen as system apps, the event rules in C: −70,096 (2026-12-17)
 
 Four changes in one pull request: the scene settings with the frame page,
 and an ESP32's status screen with its setup hotspot's screen, left Nim for
@@ -1551,8 +1551,9 @@ at a8dcb27de (3,375,216 B), then together:
 
 Main then gained the lock that sleeps (#1385, +5,936: 3,381,152), whose new
 dispatcher rules went into the C at the merge. Against that main the pull
-request is **3,381,152 → 3,310,896, −70,256**, 91.9 % of the slot. By
-object:
+request was 3,310,896, and is **3,381,152 → 3,311,056, −70,096**, 91.9 % of
+the slot, with a button's own box in the press map of a scene that hears
+every press (+160, below). By object:
 
 | | bytes |
 |---|---:|
@@ -1569,8 +1570,8 @@ object:
 | `system/builtInUi.nim`: what the Nim settings used of it | −1,984 |
 | std `tables`, `deques`, `algorithm`, `system`: instances nothing else used | −2,933 |
 | `ui/layout.nim`, `utils/asset_colors.nim`, `utils/image.nim`, pixie's PNG and inflate: the same | −2,527 |
-| `interpreter.nim`, `app_runtime.nim`, `single_scene_host.nim`, `embedded_main.nim` | +1,525 |
-| every other object | −340 |
+| `interpreter.nim`, `app_runtime.nim`, `single_scene_host.nim`, `embedded_main.nim` | +1,676 |
+| every other object | −331 |
 
 The link order's own −2,544 (5,809 calls left long → 5,400, written from
 the build of the four together) is in those rows: a call that got short is
@@ -1581,6 +1582,16 @@ estimate for all three screens (greenfield step 3, "−15 to −45 KB") was the
 low end of what they gave, −58 KB with the switcher. The C is smaller than
 its Nim by a fifth to a third where the Nim was rules, and not at all where
 it read JSON, as the two pilots before it said.
+
+The 160 bytes are what the port had lost and a board showed
+(docs/realtime-rendering.md "A press shows at once"): the settings hear
+every press, to know somebody is there, so a board's press map said one
+rectangle for the whole of them and the touch task had no button to shade
+under the finger, where the Nim form's map had each. On the CrowPanel
+Advance 7.0" the console's `touch tap` says when a press was lit: at the
+touch on main for a select, Save, Render again, a row of the frame page and
+Back; never, seven taps of seven, on this pull request's first image; at the
+touch again with the elements in the map.
 
 What it costs in PSRAM and time is in docs/system-apps.md "What it costs":
 the settings fill the 256 KB arena and reach 47 to 57 KB past it while they

@@ -153,6 +153,12 @@ And from the interpreter, what a built-in scene had:
   would only have replayed the app's last tree runs `get()` again when the
   keyboard came or went (`keysMoved`, app_runtime.nim): the settings lay
   their form out in the room the keyboard leaves.
+- **Its buttons lit at a press**: an app that hears every press (the
+  switcher and the settings do, `pointerDown` in their config.json, to know
+  somebody is there) takes the whole canvas, and a board's press map still
+  says each element's own box before that (`interpreter.pressMap`
+  `elements`), which is what the touch task shades under a finger before
+  any render (docs/realtime-rendering.md "A press shows at once").
 - **The Back key**: a frame's Back key with nothing of the keys' to let go
   of (no list open, no keyboard up, no ring) is the frame's `back`, which
   such an app hears as any scene does (`interpreter.runEvent`): the
@@ -254,3 +260,15 @@ screens against the apps, 2026-12-17:
   keys' ring 135 ms. The status screen's first render is 705 ms and 91 to
   109 ms after it. On the LCD a tap's render of the form is 54 to 117 ms,
   in place.
+- **The 13.3" E1004 was not on the bench**, and it is the board with the
+  least memory for its panel. Its model in the wasm UX bench
+  (`tools/ux-bench`, the runtime held to the board's memory) runs out of
+  memory in the settings over the Clock when the panel is turned landscape,
+  on main and with the apps alike, and with the apps in two more places (the
+  settings over the Weather demo, the frame page). That model charges the
+  system runtime's heap to the scenes' memory and knows nothing of the
+  256 KB arena a board sets aside at boot (`esp32DeviceHeapBytes`, which
+  the planes' render checks use too): with the arena taken off the model's
+  ceiling, main runs out in the same three places. So the model says a
+  landscape E1004 is short of memory for its settings either way, by about
+  the arena, and that the apps do not add to it; a board has not been asked.
