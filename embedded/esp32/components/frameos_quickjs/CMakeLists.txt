@@ -104,21 +104,6 @@ endif()
 string(REPLACE "${FOS_QJS_GC_SETTER}"
     "size_t fos_js_gc_threshold(JSRuntime *rt)\n{\n    return rt->malloc_gc_threshold;\n}\n\n${FOS_QJS_GC_SETTER}"
     FOS_QJS_SOURCE "${FOS_QJS_SOURCE}")
-
-# A context whose second allocation is refused was freed while the collector
-# still had it in its list (JS_NewContextRaw adds it there first), and the
-# next collection walked freed memory: on a board with no room left for a
-# scene's JavaScript, where it should have said so. Out of the list first,
-# as JS_FreeContext does. (To go once the quickts pinned here has it.)
-set(FOS_QJS_RAW_CONTEXT "    if (!ctx->class_proto) {\n        js_free_rt(rt, ctx);")
-string(FIND "${FOS_QJS_SOURCE}" "${FOS_QJS_RAW_CONTEXT}" found)
-string(FIND "${FOS_QJS_SOURCE}" "${FOS_QJS_RAW_CONTEXT}" found_last REVERSE)
-if(found EQUAL -1 OR NOT found EQUAL found_last)
-    message(FATAL_ERROR "frameos_quickjs: JS_NewContextRaw's refused class_proto is not once in ${QUICKJS_DIR}/quickjs.c: update FOS_QJS_RAW_CONTEXT")
-endif()
-string(REPLACE "${FOS_QJS_RAW_CONTEXT}"
-    "    if (!ctx->class_proto) {\n        remove_gc_object(&ctx->header);\n        js_free_rt(rt, ctx);"
-    FOS_QJS_SOURCE "${FOS_QJS_SOURCE}")
 set(FOS_QJS_HOT_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/quickjs_hot.c")
 file(WRITE "${FOS_QJS_HOT_SOURCE}.new" "${FOS_QJS_SOURCE}")
 execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FOS_QJS_HOT_SOURCE}.new" "${FOS_QJS_HOT_SOURCE}")

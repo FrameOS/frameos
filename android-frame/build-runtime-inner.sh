@@ -27,9 +27,9 @@ if [ "$ABI" = armv7 ]; then
 fi
 if [ ! -f "$QJS/libquickjs.a" ]; then
   rm -rf "$QJS" && mkdir -p "$QJS" && cd "$QJS"
-  curl -sL -o q.tar.xz https://archive.frameos.net/source/vendor/quickjs-2026-06-04-quickts.2.tar.xz
-  echo "9d6435424992bd710b28b67e6de10fac57813da8b37ce26913c78343c83d463e  q.tar.xz" | sha256sum -c -
-  tar xf q.tar.xz && rm q.tar.xz && mv quickjs-2026-06-04-quickts.2 src
+  curl -sL -o q.tar.xz https://archive.frameos.net/source/vendor/quickjs-2026-06-04-quickts.4.tar.xz
+  echo "729ab895d009aa42306ce35f88e0e947e3d243c7e8d272a11afd928b3ad97578  q.tar.xz" | sha256sum -c -
+  tar xf q.tar.xz && rm q.tar.xz && mv quickjs-2026-06-04-quickts.4 src
   cd src
   # Only the library: qjsc is not used by this build, and bionic has no
   # libpthread (its symbols are in libc), so LIBS is overridden by hand.
