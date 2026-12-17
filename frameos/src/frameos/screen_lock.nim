@@ -30,9 +30,17 @@ const LockPath = "M7 10V7a5 5 0 0110 0v3h1v11H6V10zm2 0h6V7a3 3 0 00-6 0z"
 proc box(x, y, w, h: int, fill: string): SvgNode =
   SvgNode(tag: "rect", attrs: @[("x", $x), ("y", $y), ("width", $w), ("height", $h), ("fill", fill)])
 
+proc keep(boxes: var seq[array[4, int]], x, y, w, h, width, height: int) =
+  ## One more mark's place, the part of it on the picture.
+  let
+    left = max(x, 0)
+    top = max(y, 0)
+  boxes.add [left, top, min(x + w, width) - left, min(y + h, height) - top]
+
 proc lockSvg(width, height, panelW, panelH, rotate: int, flip: string, keys: JsonNode,
     faded, marks: bool, boxes: var seq[array[4, int]]): SvgNode =
-  ## `screenLockSvg`, and where each mark is (x, y, width, height) in `boxes`.
+  ## `screenLockSvg`, and where each mark is on the picture (x, y, width,
+  ## height) in `boxes`.
   let
     t = max(min(width, height) div 20, 8) # a tab's depth
     half = t * 3 div 2                      # half its length: three deep, a gap between neighbouring keys' tabs
@@ -56,11 +64,12 @@ proc lockSvg(width, height, panelW, panelH, rotate: int, flip: string, keys: Jso
     # On its edge, the nearest: black, its depth in from the edge.
     if min(x, width - 1 - x) <= min(y, height - 1 - y):
       edge = if x < width div 2: 0 else: 1
-      boxes.add [if edge == 0: 0 else: width - t, y - half, t, 2 * half]
+      boxes.keep(if edge == 0: 0 else: width - t, y - half, t, 2 * half, width, height)
     else:
       edge = if y < height div 2: 2 else: 3
-      boxes.add [x - half, if edge == 2: 0 else: height - t, 2 * half, t]
-    result.children.add box(boxes[^1][0], boxes[^1][1], boxes[^1][2], boxes[^1][3], "#000")
+      boxes.keep(x - half, if edge == 2: 0 else: height - t, 2 * half, t, width, height)
+    let tab = boxes[^1]
+    result.children.add box(tab[0], tab[1], tab[2], tab[3], "#000")
   if n == 0:
     return
   # The padlock, a whole multiple of its 24 box (no fractions to write), past
@@ -84,7 +93,7 @@ proc lockSvg(width, height, panelW, panelH, rotate: int, flip: string, keys: Jso
   move.add ") scale("
   move.addInt k
   move.add ')'
-  boxes.add [ix, iy, size, size]
+  boxes.keep(ix, iy, size, size, width, height)
   result.children.add SvgNode(tag: "path", attrs: @[("d", LockPath), ("fill", "#000"), ("transform", move)])
 
 proc screenLockSvg*(width, height, panelW, panelH, rotate: int, flip: string, keys: JsonNode,
@@ -137,22 +146,15 @@ proc mark(lock: var LockScreen, image: Image, frameConfig: FrameConfig, keys: Js
   lock.marked = on
   if not on:
     for kept in lock.under:
-      let into = image.view(kept.x, kept.y, kept.pixels.width, kept.pixels.height)
-      for y in 0 ..< kept.pixels.height:
-        into.copyPixelRow(into.dataIndex(0, y), kept.pixels, kept.pixels.dataIndex(0, y), kept.pixels.width)
+      copyPixels(image.view(kept.x, kept.y, kept.pixels.width, kept.pixels.height), kept.pixels)
     lock.under.setLen(0)
     return
   var boxes: seq[array[4, int]]
   let svg = lockSvg(image.width, image.height, frameConfig.width, frameConfig.height,
     frameConfig.rotate, frameConfig.flip, keys, false, true, boxes)
   for box in boxes:
-    let
-      x = clamp(box[0], 0, image.width - 1)
-      y = clamp(box[1], 0, image.height - 1)
-      w = min(box[0] + box[2], image.width) - x
-      h = min(box[1] + box[3], image.height) - y
-    if w > 0 and h > 0:
-      lock.under.add((x, y, image.view(x, y, w, h).copy()))
+    if box[2] > 0 and box[3] > 0:
+      lock.under.add((box[0], box[1], image.view(box[0], box[1], box[2], box[3]).copy()))
   discard renderSvgIntoTarget(svg, image)
 
 proc canvasGeneration(image: Image): int64 =
@@ -197,7 +199,9 @@ proc finishLockPass*(lock: var LockScreen, loop: EventLoop, context: ExecutionCo
   let frameConfig = loop.frameConfig
   if drawn:
     if next < 0:
-      drawScreenLock(result, frameConfig, nil, marks = false)
+      # Faded: the overlay with no marks, which come below.
+      var none: seq[array[4, int]]
+      discard renderSvgIntoTarget(lockSvg(result.width, result.height, 0, 0, 0, "", nil, true, false, none), result)
     lock.canvas = result
     let seconds = if next < 0: LockedSleepSeconds else: clamp(next, LockSceneFloorSeconds, LockedSleepSeconds)
     lock.dueAt = now + int64(seconds * 1e9)
@@ -209,7 +213,8 @@ proc finishLockPass*(lock: var LockScreen, loop: EventLoop, context: ExecutionCo
   forgetPanelFrames()
   lock.forgotten = canvasesForgotten
   lock.generation = canvasGeneration(result)
-  let
-    hint = loop.lockHintSeconds(at)
-    left = max(float(lock.dueAt - now) / 1e9, 1.0)
-  context.nextSleep = if hint >= 0: min(hint, left) else: left
+  var left = max(lock.dueAt - now, 1_000_000_000)
+  let hint = loop.lockHintLeft(at)
+  if hint > 0:
+    left = min(left, hint)
+  context.nextSleep = float(left) / 1e9

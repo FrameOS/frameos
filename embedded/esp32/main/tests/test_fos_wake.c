@@ -332,11 +332,43 @@ static void test_the_radio_rests_on_the_cell(void)
     CHECK(!fos_wake_radio_rests(false, false), "on USB it listens all the time");
 }
 
+static void test_a_locked_frame_wakes_for_its_unlock_keys_alone(void)
+{
+    /* The reTerminal Sticky: AI on GPIO 4, UP and DOWN, its lock, on 5 and 6. */
+    const int sticky[] = {4, 5, 6};
+    const uint64_t lock_keys = BIT_(5) | BIT_(6);
+    uint64_t armed = fos_wake_button_mask(sticky, 3, S3_RTC_MASK, 0, NULL);
+    CHECK(fos_wake_locked_keys(&armed, lock_keys), "the keys that unlock can wake it");
+    CHECK(armed == lock_keys, "and no other key does: got 0x%llx", (unsigned long long)armed);
+
+    /* One of the two held down as it goes to sleep: the other wakes it. */
+    armed = fos_wake_button_mask(sticky, 3, S3_RTC_MASK, BIT_(5), NULL);
+    CHECK(fos_wake_locked_keys(&armed, lock_keys) && armed == BIT_(6), "one unlock key is enough to wake it");
+
+    /* Both held (squeezed in a bag): no unlock key can be armed, and a frame
+     * armed for them alone would sleep until its timer, a day away. It is
+     * armed as an unlocked frame is. */
+    armed = fos_wake_button_mask(sticky, 3, S3_RTC_MASK, lock_keys, NULL);
+    CHECK(!fos_wake_locked_keys(&armed, lock_keys), "no unlock key to arm: armed as any frame");
+    CHECK(armed == BIT_(4), "what else can wake it stays armed: got 0x%llx", (unsigned long long)armed);
+
+    /* The keys that unlock are on no wake pin (GPIO 38 and 39 on an S3). */
+    const int digital[] = {4, 38, 39};
+    armed = fos_wake_button_mask(digital, 3, S3_RTC_MASK, 0, NULL);
+    CHECK(!fos_wake_locked_keys(&armed, BIT_(38) | BIT_(39)) && armed == BIT_(4),
+          "unlock keys the chip cannot wake from: armed as any frame");
+
+    /* A lock that names no key (its marks come at a touch, a rule by role). */
+    armed = BIT_(4) | BIT_(5) | BIT_(6);
+    CHECK(!fos_wake_locked_keys(&armed, 0) && armed == (BIT_(4) | BIT_(5) | BIT_(6)), "no list: anything wakes it");
+}
+
 int main(void)
 {
     test_arms_every_rtc_capable_button();
     test_skips_pins_the_chip_cannot_wake_from();
     test_held_button_sits_the_sleep_out();
+    test_a_locked_frame_wakes_for_its_unlock_keys_alone();
     test_touch_wakes_only_a_controller_the_sleep_keeps_up();
     test_wake_status_maps_back_to_a_button();
     test_an_edge_stamp_widens_against_the_render_tasks_clock();

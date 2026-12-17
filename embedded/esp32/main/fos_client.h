@@ -78,7 +78,7 @@ void fos_client_screen_locked(bool locked);
 /* How long a render's ask for its next one keeps a locked frame awake rather
  * than asleep until then: the marks a key or a touch brought up, a few
  * seconds (the dispatcher's LockHintMs). */
-#define FOS_LOCK_MARKS_AWAKE_SEC 10.0
+#define FOS_LOCK_MARKS_AWAKE_SEC 10
 /* A scene payload the link task downloaded, taken into the runtime now (the
  * render task only). False when none was waiting. */
 bool fos_client_take_link_payload(void);

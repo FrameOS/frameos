@@ -61,9 +61,10 @@ proc requestDisplayPower(on: bool) {.importc: "frameos_nim_display_power", cdecl
 proc screenLock(locked: bool, wakes: cstring, rule: cint) {.importc: "fos_screen_lock", cdecl.}
   ## The firmware's share of a locked screen (fos_buttons.c): no voice chat
   ## starts, an e-paper's own light goes out and the frame sleeps, a deep
-  ## sleep included. For that one it keeps the keys that unlock (`wakes`, the
-  ## dispatcher's `lockWakes`: they alone wake it) and the rule it was locked
-  ## as (`lockRule`), which comes back at the wake (fos_nim_restore_lock_impl).
+  ## sleep included. For that one it keeps the keys it was locked with
+  ## (`wakes`, the dispatcher's `lockWakes`: they alone wake it) and the rule
+  ## it was locked by (`lockRule`), which comes back at the wake
+  ## (fos_nim_restore_lock_impl).
 proc requestRuntimeCommand(command: cstring, payloadJson: cstring): bool {.importc: "frameos_nim_request_runtime_command", cdecl.}
   ## A device command a scene-side producer reached the dispatcher with
   ## (`metrics` is the only one a scene may say). The firmware owns them all:
@@ -759,8 +760,9 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   # switches nothing there.
   host.displayPower = proc (on: bool) = requestDisplayPower(on)
   host.screenLocked = proc (locked: bool) =
-    let wakes = if locked: host.events.lockWakes() else: ""
-    screenLock(locked, wakes.cstring, (if locked: host.events.lockRule() else: -1).cint)
+    # Unlocked, the dispatcher has neither: "" and -1.
+    let wakes = host.events.lockWakes()
+    screenLock(locked, wakes.cstring, host.events.lockRule.cint)
   # The lock screen scene's place (a photo album's next photo) outlives it.
   host.keepState = proc (scene: FrameScene, exported: ExportedInterpretedScene) =
     saveSceneState(scene.id.string, sceneState(scene, exported, persistable = true))

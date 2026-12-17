@@ -5297,8 +5297,10 @@ static void client_task(void *arg)
                  * or a touch (the lock's `icons: "touch"`): the frame stays
                  * awake for the pass that takes them off again, rather than
                  * sleep and boot for it. */
-                if (fos_screen_locked && next_sleep <= FOS_LOCK_MARKS_AWAKE_SEC) {
-                    interval = (uint32_t)(next_sleep + 0.999);
+                if (fos_screen_locked && interval < FOS_LOCK_MARKS_AWAKE_SEC) {
+                    /* A whole second more: the pass comes once they are due
+                     * to go, not a moment before. */
+                    interval++;
                     fos_client_keep_awake_ms(interval * 1000 + 500);
                 }
             }

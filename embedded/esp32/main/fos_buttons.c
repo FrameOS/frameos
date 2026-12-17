@@ -120,9 +120,10 @@ bool fos_screen_locked;
 
 /* A locked frame sleeps, and a deep sleep ends the runtime that knew it was
  * locked: kept here through the sleep (RTC memory), as values. `rule` is the
- * rule of the frame's event map it was locked as (the dispatcher's
- * `lockRule`, -1 for none), `wakes` the labels of the keys that unlock it,
- * joined by `+` ("DOWN+UP"), or "" when anything at the frame may wake it. */
+ * rule of the frame's event map it was locked by (the dispatcher's
+ * `lockRule`, -1 for none), `wakes` the label that rule names its keys by
+ * ("DOWN+UP": two held together), or "" when anything at the frame may wake
+ * it. */
 #define LOCK_KEPT_MAGIC 0x4c6f636bu
 typedef struct {
     uint32_t magic;
@@ -924,36 +925,24 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     /* A sleep it does not go into locked keeps no lock: one a wake did not
      * take up again (its rule gone from the map) ends here. */
     if (!fos_screen_locked) s_lock_kept.magic = 0;
-    /* Locked by keys the frame's map names (docs/buttons.md "The screen
-     * lock"): they alone wake it. A touch or another key would be a boot,
-     * a join and a sleep for nothing, in a pocket over and over. */
-    bool lock_keys_only = fos_screen_locked && s_lock_kept.magic == LOCK_KEPT_MAGIC && s_lock_kept.wakes[0];
-    /* The touch panel first (its own ext0 line; ESP_OK without one), so a
-     * frame with a glass and no keys still wakes to a finger. */
-    if (!lock_keys_only && fos_touch_arm_wake() == ESP_OK && fos_touch_wake_pin() >= 0 && armed_mask) {
-        *armed_mask |= 1ULL << fos_touch_wake_pin();
-    }
     fos_config_t *config = fos_config();
     int pins[FOS_GPIO_BUTTONS_MAX];
     size_t count = 0;
     button_pins(config, pins, &count);
-    if (lock_keys_only) {
-        for (size_t i = 0; i < count; i++) {
-            if (!lock_wake_key(config->gpio_buttons[i].label)) pins[i] = -1;
-        }
-    }
-    if (count == 0) return ESP_OK;
     const bool keys_high = board_keys_high();
 
     /* A key held down right now would wake the chip the instant it sleeps
      * (any-low, any-high on a board whose keys read high), and keep doing so
      * for as long as the finger stays: a render-sleep-render loop on a
-     * battery. Held keys sit this sleep out. */
+     * battery. Held keys sit this sleep out. And of a locked frame's keys,
+     * which are the ones that unlock it (lock_wake_key: none when it is not
+     * locked, or locked by no key). */
     uint64_t held = 0;
+    uint64_t lock_keys = 0;
     for (size_t i = 0; i < count; i++) {
-        if (pins[i] >= 0 && pins[i] < 64 && gpio_get_level(pins[i]) == (keys_high ? 1 : 0)) {
-            held |= 1ULL << pins[i];
-        }
+        if (pins[i] < 0 || pins[i] >= 64) continue;
+        if (gpio_get_level(pins[i]) == (keys_high ? 1 : 0)) held |= 1ULL << pins[i];
+        if (lock_wake_key(config->gpio_buttons[i].label)) lock_keys |= 1ULL << pins[i];
     }
     /* Pins fos_buttons_start refused are not wake sources either. */
     uint64_t valid = wake_valid_mask();
@@ -964,6 +953,17 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     }
     uint64_t skipped = 0;
     uint64_t mask = fos_wake_button_mask(pins, count, valid, held, &skipped);
+    /* Locked by keys the frame's map names (docs/buttons.md "The screen
+     * lock"): they alone wake it. A touch or another key would be a boot,
+     * a join and a sleep for nothing, in a pocket over and over. Any other
+     * frame, and a locked one none of whose keys can be armed (both held as
+     * it goes to sleep: only its timer would end that sleep), wakes to its
+     * glass too (the panel's own ext0 line; ESP_OK without one), so a frame
+     * with a glass and no keys still wakes to a finger. */
+    if (!fos_wake_locked_keys(&mask, lock_keys) && fos_touch_arm_wake() == ESP_OK && fos_touch_wake_pin() >= 0 &&
+        armed_mask) {
+        *armed_mask |= 1ULL << fos_touch_wake_pin();
+    }
     if (skipped != 0) {
         ESP_LOGW(TAG, "buttons not armed for wake (not wake-capable or held): GPIO mask 0x%llx",
                  (unsigned long long)skipped);

@@ -209,7 +209,7 @@ proc followedInterval(scene: FrameScene): float =
 
 # ------------------------------------------------------------------- copies
 
-proc copyPixels(dst, src: Image) =
+proc copyPixels*(dst, src: Image) =
   ## Row by row, in either pixel format: either side may be a view onto a
   ## bigger canvas.
   for y in 0 ..< src.height:

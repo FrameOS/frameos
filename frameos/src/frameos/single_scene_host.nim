@@ -959,16 +959,14 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
   let id = SceneId(sceneId)
   if isBuiltInScene(sceneId) or host.sceneId == some(id):
     return nil
-  var scenes = getInterpretedScenes()
-  let held = scenes.hasKey(id)
-  if not held:
-    # On an ESP32 a scene is on flash until it runs (embedded_runtime.nim).
-    if sceneLoader.isNil or not sceneLoader(id):
-      return nil
-    scenes = getInterpretedScenes()
+  let held = getInterpretedScenes().hasKey(id)
+  # On an ESP32 a scene is on flash until it runs (embedded_runtime.nim).
+  if not held and (sceneLoader.isNil or not sceneLoader(id)):
+    return nil
   var scene: FrameScene
   let pumped = asyncPumped
   try:
+    let scenes = getInterpretedScenes()
     if not scenes.hasKey(id) or scenes[id].isLayout:
       return nil
     let exported = scenes[id]
@@ -982,21 +980,22 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
         host.dropScene()
       discard settleIdleJsAppRuntimes(false, host.residentScenes())
     scene = host.startScene(id, exported, persisted = true)
-    let own = ExecutionContext(scene: scene, event: "render", payload: %*{}, image: context.image,
-      hasImage: context.hasImage, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    # The pass's own context, lent: its canvas is where the picture goes.
+    context.scene = scene
     asyncPumped = false
     host.events.hostRun:
-      result = exported.render(scene, own)
-    next = if own.nextSleep >= 0: own.nextSleep
+      result = exported.render(scene, context)
+    next = if context.nextSleep >= 0: context.nextSleep
       elif scene.refreshInterval > 0: scene.refreshInterval
       else: LockedSleepSeconds
     if not host.keepState.isNil:
       host.keepState(scene, exported)
   except Exception as e:
-    host.say("lock screen scene " & sceneId & " could not be drawn: " & e.msg)
+    host.say("lock screen scene could not be drawn: " & e.msg)
     result = nil
   finally:
     asyncPumped = pumped
+    context.scene = host.scene
     if not scene.isNil:
       cleanupScene(scene)
     if not held:

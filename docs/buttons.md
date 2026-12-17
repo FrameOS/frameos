@@ -217,10 +217,16 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   frame on USB with deep sleep off stays up, idle; a wake check still asks
   the plane what waited). The lock outlives that sleep: the firmware keeps,
   in RTC memory, which rule of the frame's map locked it and the labels of
-  the keys that unlock (`fos_screen_lock`, the dispatcher's `lockRule` and
-  `lockWakes`), arms those keys alone for the wake (no touch, no other key:
-  a frame in a pocket is not booted by what brushes it), and locks the next
-  runtime by that rule before a key reaches it (`frameos_nim_restore_lock`).
+  that rule's keys (`fos_screen_lock`, the dispatcher's `lockRule`, noted as
+  the map emits the lock, and `lockWakes`), arms those keys alone for the
+  wake (no touch, no other key: a frame in a pocket is not booted by what
+  brushes it), and locks the next runtime by that rule before a key reaches
+  it (`frameos_nim_restore_lock`). A map with a second rule that locks has
+  the keys of the one it was locked by wake it, and no other's. A frame none
+  of whose unlock keys can be armed, both held down as it goes to sleep (a
+  frame squeezed in a bag) or on no pin that wakes the chip, is armed as an
+  unlocked one is, glass and all (`fos_wake_locked_keys`): its timer alone
+  would end that sleep, a day away.
   Nothing is drawn for such a wake, a wake check's included: the scene the
   boot loads asks for no picture (`wokeLocked`), a key that does not unlock
   starts no scene (`lockedFor` in `single_scene_host.nim`: a scene's `open`
@@ -228,8 +234,9 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   has answered, three seconds on a reTerminal E1002. The second key of the pair,
   already down when the chip looks, counts from the reset like the first, so
   the two held through the boot unlock. With `icons: "touch"`, or when what
-  unlocks is no key the map names by its label (a role, a swipe, a motion),
-  anything at the frame wakes it as before. Every other reset unlocks, as it
+  locked it is no key the frame's map names by its label (a role, a swipe, a
+  motion, the API, a scene's map), anything at the frame wakes it as before.
+  Every other reset unlocks, as it
   always did, and so does a wake that finds the rule it was locked by gone
   from the map (the map changed in the sleep, or did not fit the board's
   NVS): nothing at the frame would unlock it.

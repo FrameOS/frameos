@@ -21,6 +21,13 @@ uint64_t fos_wake_button_mask(const int *pins, size_t count, uint64_t valid_mask
     return armed;
 }
 
+bool fos_wake_locked_keys(uint64_t *armed, uint64_t lock_keys)
+{
+    if ((*armed & lock_keys) == 0) return false;
+    *armed &= lock_keys;
+    return true;
+}
+
 fos_wake_touch_t fos_wake_touch_plan(int rst, int en, uint64_t vdd_spi_mask)
 {
     const int lines[] = {rst, en};

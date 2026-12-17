@@ -52,9 +52,10 @@ bool fos_buttons_present(void);
  * and the frame sleeps whatever is pressed (fos_client.c). The runtime's
  * dispatcher says so the moment it locks or unlocks (embedded_runtime.nim),
  * with what a deep sleep keeps of the lock: `wakes`, the labels of the keys
- * that unlock it joined by `+` ("" when anything at the frame may wake it:
- * fos_buttons_arm_wake arms those keys alone), and `rule`, the rule of the
- * frame's event map it was locked as (-1 for none). */
+ * it was locked with, joined by `+` as its rule names them ("" when anything
+ * at the frame may wake it: fos_buttons_arm_wake arms those keys alone, while
+ * one of them can be armed), and `rule`, the rule of the frame's event map it
+ * was locked by (-1 for none). */
 extern bool fos_screen_locked;
 void fos_screen_lock(bool locked, const char *wakes, int rule);
 /* The chip woke from a deep sleep it went into locked: with `rule` as it was
