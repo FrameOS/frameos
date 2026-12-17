@@ -526,6 +526,9 @@ def suite_scenes(ctx, frame, scene_filter=None):
                     issues.append(issue('fail', 'render_timeout', where, 'a `render` produced no render within the timeout'))
                     break
         entry['warm'] = warm
+        # Whether the firmware says which render answers the bench's `render`
+        # (wait_requested_render): without it a tick may have been timed instead.
+        entry['asked'] = getattr(con, 'says_asked', None) is True
         entry['warm_stats'] = stats([x['done_ms'] for x in warm])
         drawing = stats([drawing_ms(frame, x) for x in warm])
         if drawing and drawing['median'] > WARM_SLOW_MS:

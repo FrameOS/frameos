@@ -5181,6 +5181,14 @@ static void client_task(void *arg)
         bool scene_switched = fos_scenes_take_switched();
         if (scene_switched) {
             force_render = true;
+            /* Its first picture is never a burst's quiet frame, however soon
+             * after the last one: the log says it was drawn (a bench and a
+             * deploy wait for its render:done), and the press map is made
+             * again. A quiet frame keeps an empty one, and the settings
+             * opened a moment after a clock's render had the clock's: no
+             * press on them lit or clicked until the next render (the
+             * Advance 7.0", 2026-12-17). */
+            s_loud_next = true;
         }
         /* A local network access code to show, or one to take off the panel. */
         if (lan_access_panel_changed()) {

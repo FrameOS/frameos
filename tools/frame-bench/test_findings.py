@@ -271,3 +271,31 @@ def test_a_switch_the_board_waited_for_stays_slow():
         con = HeardConsole([(10.0, METRICS % 4), (393.2, METRICS % 387)], lines)
         assert suites.slow_wait(con, 397.3, entry, slow, suites.issue('note', 'console_late', 'x', '')) is slow
         assert entry == {'wall_ms': 13021, 'done_ms': 372}
+
+
+# ------------------------------------- an earlier run that measured otherwise
+def warm_row(name, ms, asked):
+    row = {'name': name, 'warm': [{'render_ms': ms, 'ms': ms, 'done_ms': ms, 'in_place': True} for _ in range(3)]}
+    return {**row, 'asked': True} if asked else row
+
+
+def test_a_render_the_earlier_run_could_not_tell_is_no_regression():
+    old, new = warm_row('Analog clock face', 71, False), warm_row('Analog clock face', 1683, True)
+    issues = report.compare(run([new]), run([old]))
+    assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
+    # Both say which render it was: what it reads is what it is.
+    issues = report.compare(run([new]), run([{**old, 'asked': True}]))
+    assert [(i['severity'], i['kind']) for i in issues] == [('fail', 'regression')]
+
+
+def bench_run(flick_ms, layout):
+    suite = {'benchmark': {'scroll': {'gestures': {'flick': {'avg_ms': flick_ms, 'fps': 3}}}},
+             'issues': [suites.issue('note', 'frame_layout', 'benchmark', 'taken off')] if layout else []}
+    return {'frames': [{'name': 'Advance 7', 'suites': {'benchmark': suite}}]}
+
+
+def test_a_benchmark_drawn_in_a_window_is_not_compared_with_a_whole_panels():
+    issues = report.compare(bench_run(335, True), bench_run(82, False))
+    assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
+    assert [i['kind'] for i in report.compare(bench_run(335, True), bench_run(82, True))] == ['scroll_regression']
+    assert [i['kind'] for i in report.compare(bench_run(335, False), bench_run(82, False))] == ['scroll_regression']
