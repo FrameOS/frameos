@@ -12,7 +12,8 @@ the same swipe, one up from the bottom or one in from the left (the frame's
 | Piece | Where |
 |---|---|
 | The event that opens it, `sceneSettings` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
-| The scene, `system/sceneSettings` (the contract's `scenes.settings`) | `frameos/src/system/sceneSettings/scene.nim`, one module for every host |
+| The scene, `system/sceneSettings` (the contract's `scenes.settings`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSettings/` (`app.tsx`, the page and its words; `scene.json`; `config.json`), one app for every host, deflated bytecode in an ESP32's image |
+| What the page asks of the runtime besides the host's facts (the layouts, a layout's own settings, the service keys typed on the frame, a scene's live state on a desktop) | `frameos/src/frameos/frame_page.nim`: operations of `frameos.frame` that a system app alone is given (`jsFrame` in `js_runtime/app_runtime.nim`) |
 | The fields, the keyboard on the screen, the list that scrolls | the JSX layer's (`docs/jsx-ui.md` "Fields and the keyboard", "Scrolling and clipping") |
 | The default bindings | every touch board's swipe down from the top (`{page: "frame"}`: the frame page), a Home key held, the scene list's gear (docs/buttons.md): `TOUCH_EDGE_SWIPES` in `backend/app/utils/button_standard.py`, generated into the firmware's `fos_board_keys_gen.h`, the SPA's `boardKeys.gen.ts` and the Linux devices' `device_event_map_gen.nim` |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the actions "Scene settings" and "Frame settings", `{page: "frame"}`); the cloud contract's `event_map` rule allows the emit |
@@ -146,7 +147,7 @@ scale shows where it was asked for. It was one page holding everything until
 what it is for. The host hears `open` when the frame page comes up and `close`
 when it goes, whichever section shows: a section changes nothing for it.
 
-The page is built in the scene (`frameos/src/system/sceneSettings/scene.nim`)
+The page is built in the scene (`frameos/src/system/apps/sceneSettings/app.tsx`)
 from facts the host hands over, so every host shows the same words. Three
 hooks (`frameos/src/frameos/frame_settings_hooks.nim`), set by the host's
 runtime; a JS app the owner lets have them reads and uses the same three
@@ -188,7 +189,7 @@ What the list holds, top to bottom:
   (`docs/android-frame.md` "The panel's own settings"): an app cannot reboot
   its device.
 - **The rows**, each only where the host hands over what its section holds
-  (`frameList` in the scene; `test_scene.nim` "the_frame_page_lists_its_sections"):
+  (`frameList` in the scene; `test_scene_settings.nim` "the_frame_page_lists_its_sections"):
 
 | Row | What it says | Its page |
 |---|---|---|
@@ -394,7 +395,7 @@ The browser preview says `chip: "wasm"` ("WebAssembly") alone. The version is
 the card's first row (and Updates' too). Each value sits beside its name where the two fit, and
 under it where they do not (`flex-wrap`), wrapped rather than cut: on the
 2.01" watch (240x296) and inside a round panel's circle every word stays on
-the glass (`test_scene.nim` "the_about_card"). A JS app with `frame` reads
+the glass (`test_scene_settings.nim` "the_about_card"). A JS app with `frame` reads
 the same facts (`frameos.frame("read")`, `docs/terminal.md`).
 
 ### Connecting the frame
@@ -557,7 +558,7 @@ refused: no scene takes a frame out of its owner's hands.
 goes to the list, Save keeps what was edited and goes back there): the frame's
 service keys, the API keys and addresses the apps read with
 `frameos.getSetting`, one field each for every key a control plane may send
-(`CloudServiceSettingsFields` in `apps.nim`; `test_scene.nim` holds the page
+(`CloudServiceSettingsFields` in `apps.nim`; `test_scene_settings.nim` holds the page
 to it): OpenAI, Unsplash, Home Assistant's URL and access token, Immich's
 server URL and API key, GitHub, the FrameOS Gallery. A stopgap for today's
 frame-wide keys, kept small (2026-11-25): the rework of service keys
@@ -732,7 +733,7 @@ scene's name in the top arc, Cancel and Save centred under it (the gear
 between them on a form that has one), and the list as wide as the circle is where the list
 ends (as far below the centre as it starts above it). With the keyboard up
 it sits on the circle's lower half (`docs/jsx-ui.md`), the name makes way
-for the buttons, and the list ends above the keys. `test_scene.nim` checks
+for the buttons, and the list ends above the keys. `test_scene_settings.nim` checks
 every hit region and every pixel drawn, the keyboard down and up. The frame
 page there is laid out the same way: "Frame settings" (or the section's name)
 in the top arc, Back under it and Save beside it on a section with something

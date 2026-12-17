@@ -18,7 +18,7 @@ in Nim and the status screen drawn twice, and about 80 KB of flash.
 | System app | Since | What it replaced |
 |---|---|---|
 | The scene switcher, `system/sceneSwitcher` ([scene-switcher.md](scene-switcher.md)) | 2026-12-04 | `system/sceneSwitcher/scene.nim` |
-| The scene settings and the frame page | planned | `system/sceneSettings/scene.nim` |
+| The scene settings and the frame page, `system/sceneSettings` ([scene-settings.md](scene-settings.md)) | 2026-12-17 | `system/sceneSettings/scene.nim` |
 | The status screen | planned | `embedded_runtime.nim`'s and the firmware's drawings |
 | The Scene store and the Terminal | planned | the repo samples, installed like any scene |
 
