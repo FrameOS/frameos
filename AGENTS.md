@@ -321,7 +321,8 @@
   (`frameos/src/frameos/dispatch/fos_dispatch.c`: the two lanes and their
   order, what a full lane drops, which queued event a newer one replaces, a
   render's own dispatches, the render owed, a key or touch on a dark or a
-  locked screen, the pulls that make safe mode). A new rule of that kind is a
+  locked screen, when a locked screen shows its marks, the pulls that make
+  safe mode). A new rule of that kind is a
   case there: no JSON, no allocation, an event's name as its `EventId`, and
   what it needs of a payload asked by field number (`GateFields`). What reads
   a payload, a map or a scene, or asks the host, is `event_loop.nim`: the
@@ -455,12 +456,22 @@
   by `system/apps.nim` and started by id (`systemSceneExport`); its scene has
   `systemApp`, and the ESP32 holds it as deflated QuickJS bytecode that
   `tools/prelude_bytecode.nim` writes (rerun it after changing an app: the
-  build refuses a stale one). The scene switcher is the first; the scene
-  settings, the frame page, the status screen, the store and the terminal
-  follow. What such an app needs from the host is an `app.frame` key any
-  app could read, never a native of its own, and its state is the scene's
-  (an interpreter may go between renders). Tests:
-  `frameos/src/system/apps/tests/`.
+  build refuses a stale one). There are three: the scene switcher, the scene
+  settings with the frame page, and an ESP32's status screen (the setup
+  hotspot's too). What such an app needs from the host is an `app.frame` key
+  any app could read (the status screen's facts are `app.frame.status`) or
+  an operation of `frameos.frame` that only a system app gets
+  (`frameos/frame_page.nim`: the settings' own), never a native of its own,
+  and its state is the scene's (an interpreter may go between renders).
+  Tests: `frameos/src/system/apps/tests/`, which also run from the bytecode
+  (`-d:frameosPreludeBytecode`).
+- **The status screen is the one a frame cannot do without**, so the
+  firmware keeps its lines of 5x7 text (`main/fos_status_screen.c`) for when
+  the app did not draw: `renderStatusInto` (`embedded_scene.nim`) raises
+  `StatusScreenError` and the render FAILS with no error frame
+  (`statusScreenFailed`, `embedded_main.nim`), because a frame of error words
+  reported as drawn hid the setup hotspot's passphrase (found on a board,
+  2026-12-17). A new way for that render to end keeps it failing.
 
 ## The scene switcher: `docs/scene-switcher.md`
 
@@ -528,7 +539,8 @@
 ## Scene settings on the frame: `docs/scene-settings.md`
 
 - `system/sceneSettings` (the contract's `scenes.settings`) is the other
-  scene built into every runtime, `frameos/src/system/sceneSettings/scene.nim`:
+  scene built into every runtime, a system app (above),
+  `frameos/src/system/apps/sceneSettings/`:
   the public fields of the scene showing as a form (the JSX layer's fields,
   keyboard on the screen and scrolling list, `docs/jsx-ui.md`). The
   `sceneSettings` command opens it and the dispatcher resolves it like the
@@ -568,9 +580,10 @@
   `main/fos_frame_settings.c` (via `embedded_runtime.nim`) and the Pi's
   `frameos/frame_settings_linux.nim` (portal Wi-Fi code on its own thread).
   The screens a frame shows with no scene of its own lead there by a button
-  where something can tap it (`utils/status_screen.nim` draws them,
-  `frameos/status_buttons.nim` is what they do): the status screen's Settings
-  beside Scenes, and the Pi's setup hotspot's "Set up Wi-Fi here".
+  where something can tap it (an ESP32's are the status screen's app,
+  `system/apps/statusScreen/`, a Pi's `utils/status_screen.nim` draws, and
+  `frameos/status_buttons.nim` is what a Pi's do): the status screen's
+  Settings beside Scenes, and the Pi's setup hotspot's "Set up Wi-Fi here".
   Words go in the scene, never in a host. Its buttons send the contract's
   device commands from the origin `panel`. A touch frame boots without
   waiting for its network and never opens a hotspot in its scene's place: the

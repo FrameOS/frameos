@@ -704,8 +704,8 @@ rest (a `json` field's text the scene parses).
 
 ## The form
 
-Drawn from a tree built in Nim with the JSX layout (no QuickJS), like the
-switcher: a header with Cancel, the scene's name (the host's scene list,
+Drawn by the app's JSX in the system runtime, like the switcher: a header
+with Cancel, the scene's name (the host's scene list,
 `sceneSwitcherListing`) and Save; under it the fields in a list that scrolls
 (`overflow-y-auto`), one row each:
 

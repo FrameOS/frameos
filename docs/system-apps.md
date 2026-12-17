@@ -190,8 +190,14 @@ like any other and ends the same way.
 
 A bench image made to fail (the app's bytecode replaced by text, 2026-12-17,
 a reTerminal E1002 with no scenes) logs `SyntaxError: invalid version`
-once, then `render failed: the status screen's app does not draw it` at
-each try, and shows the lines.
+once, then `render failed: the status screen's app does not draw it` and a
+failed render at each try, ten seconds apart. The panel refreshed once
+after the first of them (28 s on that Spectra) and not again, which is the
+lines drawn once: nobody was at the board to read them, and a board with
+no render keeps no picture to fetch. The hotspot's screen was not made to
+fail on a board. The first such image, from before the render failed,
+showed what that rule is for: the render's error frame was drawn and
+reported as a picture, and the lines never came.
 
 ## Testing one
 
@@ -226,3 +232,25 @@ e-paper), main's Nim switcher against the app, 2026-12-04:
   (`forgetUiTarget`'s `keepLayout`). With 256 scenes a page is 444 to 1306 ms
   (main 193 to 997): `get()` about 200 ms of it, reading the host's list once
   an opening (`listedScenes`), not once a render.
+
+The scene settings with the frame page, and the status screen, main's Nim
+screens against the apps, 2026-12-17:
+
+- **Flash**: −40,144 bytes for the settings and −15,056 for the status
+  screen, each by itself against main (docs/esp32-image-size.md "The
+  settings and the status screen as system apps, the event rules in C").
+  The settings' Nim was 62.2 KB and its bytecode is 42.0 KB, 21.3 KB
+  deflated; the status screen's two Nim drawings were 20.5 KB and its
+  bytecode is 10.7 KB, 5.7 KB deflated.
+- **PSRAM**: the settings fill the arena. On the E1002 the form of a scene
+  with sixteen fields leaves 3.5 KB of the 256 KB free and has 39 KB past it
+  (47 KB at most, the frame page 30 KB); on an 800x480 LCD (an Elecrow
+  CrowPanel Advance 7.0") 57 KB at most. All of it comes back when the page
+  closes (237 KB of the arena free again, nothing spilled). The status
+  screen alone leaves 87 KB of the arena free and spills nothing.
+- **Time** on the E1002: the form's first opening after a boot 2969 ms
+  (main 1396: the bytecode read, and the glyph cache cold for the page's
+  type), an opening after that 1464 ms (main 1358 to 1396), a step of the
+  keys' ring 135 ms. The status screen's first render is 705 ms and 91 to
+  109 ms after it. On the LCD a tap's render of the form is 54 to 117 ms,
+  in place.

@@ -1194,15 +1194,29 @@ In Nim where the code is Nim today, written to carry over to C.
   written, and its bytecode then takes none of the heap 3.1 sizes. The kit
   and the preludes of every scene context are the same experiment, worth
   up to 14.6 KB a context.
-- [ ] **3.3 The scene switcher as a JSX app** in it, shipped as bytecode:
+- [x] **3.3 The scene switcher as a JSX app** in it, shipped as bytecode:
   the same pictures (ux-bench, every board), the same keys and taps
   (`device_ux.py`). Delete `system/sceneSwitcher/scene.nim` and the Nim
-  `grouped`.
-- [ ] **3.4 The scene settings and the frame page** the same way; the frame
+  `grouped`. Done 2026-12-17 (#1240): −3,120 B, docs/system-apps.md.
+- [x] **3.4 The scene settings and the frame page** the same way; the frame
   page's hooks (`frameSettingsRead` / `Apply` / `Action`) become natives of
   the system runtime alone. Delete `system/sceneSettings/scene.nim` and
-  `ui/theme.nim`'s Nim half.
-- [ ] **3.5 The status screen** the same way, its fallback native.
+  `ui/theme.nim`'s Nim half. Done 2026-12-17: **−40,144 B** on the S3 image
+  by itself (the app's bytecode is 42.0 KB, 21.3 KB deflated).
+  `ui/theme.nim` stays: its `role` is what `look=` dresses any app's
+  element with, the settings' among them. The hooks
+  stay what the Terminal's `frameos.frame` reads too; what only the page
+  asks (the layouts, a layout's own settings, the service keys typed on the
+  frame, a scene's live state) is `frameos/frame_page.nim`, operations of
+  `frameos.frame` a system app alone is given. What it costs to run is in
+  docs/system-apps.md "What it costs": the arena full and up to 57 KB past
+  it while the page shows.
+- [x] **3.5 The status screen** the same way, its fallback native. Done
+  2026-12-17: **−15,056 B** by itself (bytecode 10.7 KB, 5.7 KB deflated),
+  an ESP32's status screen and its setup hotspot's screen one app. The
+  fallback is the firmware's lines of 5x7 text, which were there for the
+  boards with no runtime: a status screen that did not draw fails its
+  render, and they show (docs/system-apps.md "The plain status screen").
   Expected for 3.3–3.5: −15 to −45 KB of flash, from the bytecode measured
   for the samples (decision 2, "How big that bytecode is"). The program
   apps' ratio gave −35 to −60 KB, and the size doc −35 to −42 KB when the
@@ -1531,6 +1545,19 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     queued and delivered 0.48 µs (0.47), a move by name 2.0 (2.05), a
     device's move as values 1.25 (1.3), a move that replaces a queued one
     0.13 (0.14).
+    The lock that sleeps (#1385) landed on main while this was open and
+    brought the dispatcher new rules, in Nim. They went where its rules are
+    at the merge: when a locked screen's marks show and for how long
+    (`fos_dispatch_hint`, `_hint_left`, `_marks_shown`, `_take_marks`), which
+    key or touch brings them (the gate's `FOS_GATE_HINT`) and what a drain
+    asks to be drawn (`fos_dispatch_take_render`), the clock handed in. What
+    reads the `screenLock` payload and the frame's map stayed
+    (`setLock`, `restoreLock`, `lockWakes`). The fuzzer was pointed at
+    main's new module with the lock's payloads, calls and state added to
+    what it compares: twelve million sequences (778 million steps) the same.
+    On the E1002 the merged image locks, brings the marks at a key and at a
+    touch in an 11 ms render that keeps the lock's picture, takes them away
+    again and unlocks.
   - **The fourth: what an event does to a UI (`ui/events.nim`)**, on the S3
     image: 3,375,216 → 3,369,072 B, **−6,144** (2026-12-17). The rules of
     the pointer and the keys over JSX UIs are `ui/fos_ui_events.c`, one file
