@@ -921,6 +921,9 @@ bool fos_buttons_woke_by_button(int *pin, char *label, size_t label_len)
 esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
 {
     if (armed_mask) *armed_mask = 0;
+    /* A sleep it does not go into locked keeps no lock: one a wake did not
+     * take up again (its rule gone from the map) ends here. */
+    if (!fos_screen_locked) s_lock_kept.magic = 0;
     /* Locked by keys the frame's map names (docs/buttons.md "The screen
      * lock"): they alone wake it. A touch or another key would be a boot,
      * a join and a sleep for nothing, in a pocket over and over. */

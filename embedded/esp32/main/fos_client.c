@@ -4731,6 +4731,9 @@ static void client_task(void *arg)
         if (woke_locked) {
             frameos_nim_set_event_map(config->event_map);
             frameos_nim_restore_lock(lock_rule, fos_touch_woke_chip());
+            /* Not when the rule it was locked by is in the map no more:
+             * nothing at the frame would unlock it, and it wakes unlocked. */
+            woke_locked = fos_screen_locked;
             s_lock_changed = false;
         }
         force_render = button_wake && !woke_locked;
@@ -5131,6 +5134,10 @@ static void client_task(void *arg)
         if (s_lock_changed) {
             s_lock_changed = false;
             force_render = true;
+            /* What asked for a render with it (the event that locked or
+             * unlocked) has this pass for its answer: left standing, it was
+             * one pass more of the same picture before a deep sleep. */
+            if (s_events) xEventGroupClearBits(s_events, SCENE_RENDER_BIT | RENDER_NOW_BIT);
         }
         /* The sleep mark switched off with the moon still on the glass: a
          * check-in wake draws the scene over it, not the render hours on. */

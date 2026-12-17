@@ -165,6 +165,14 @@ suite "a locked pass":
     # Its time: drawn again.
     check not lock.lockPictureDue(loop, context)
     check lock.lockPictureDue(loop, context, now = getMonoTime() + initDuration(seconds = 61))
+    # A pass that took three seconds, on a host that counts the minute from
+    # where it began: the pass a minute after that beginning draws, one ten
+    # seconds before it does not.
+    let began = getMonoTime()
+    check lock.lockPictureDue(loop, context, now = began)
+    discard lock.finishLockPass(loop, context, image, drawn = true, next = 60.0, at = began + initDuration(seconds = 3))
+    check not lock.lockPictureDue(loop, context, now = began + initDuration(seconds = 50))
+    check lock.lockPictureDue(loop, context, now = began + initDuration(seconds = 60))
 
   test "drawn again when something asks for a picture, draws over it, or the host drew from another scene":
     let renders = new(int)

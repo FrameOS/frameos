@@ -825,6 +825,13 @@ proc buildForInput(host: SingleSceneHost) =
     host.unbuilt = host.exported
     host.say("scene " & sceneId.string & " failed to start, its keys and swipes go to the frame: " & error.msg)
 
+proc lockedFor(host: SingleSceneHost, origin: EventOrigin): bool =
+  ## Somebody at a locked frame (docs/buttons.md "The screen lock"): the
+  ## dispatcher lets that unlock or drops it, and the scene, asleep, is not
+  ## built to hear it. A key that woke a locked ESP32 built its scene, whose
+  ## `open` asked for a picture: the lock's, drawn again at every stray key.
+  host.events.locked and origin in {eoDriver, eoSystem}
+
 proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: JsonNode): bool =
   ## One event from the platform: queued, and the queue drained before this
   ## returns (one task: nobody else will). False when it came to nothing.
@@ -838,7 +845,7 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
   # a switch queued for the wake (the backend's set_current_scene) would
   # otherwise build the scene it is leaving first — seconds of JavaScript
   # transpiling for a scene nobody sees.
-  if event != "setCurrentScene":
+  if event != "setCurrentScene" and not (host.lockedFor(origin) and eventPolicy(event).class == ecInput):
     host.buildForInput()
   # No tick on the way in. A button edge the platform queued during a render
   # carries when it was seen (`atMs`), and the input state advances the holds
@@ -857,7 +864,8 @@ proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEve
   if host.events.isNil:
     host.say("input dropped: runtime not ready")
     return false
-  host.buildForInput()
+  if not host.lockedFor(origin):
+    host.buildForInput()
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchInputNow(origin, event)
   if probeOn:

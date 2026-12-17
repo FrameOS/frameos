@@ -498,13 +498,18 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   doAssert woke.lockKeys == %*[[0.26, 0], [0.38, 0]]
   doAssert renders == 0 and not woke.takeLockStale(), "the glass kept the lock's picture"
   doAssert told == @[true, true]
-  # A rule that is none (the map changed while it slept): locked as plainly as
-  # a `screenLock` without a payload locks.
+  # A rule that locks no more (the map changed while it slept, or was not
+  # kept): nothing at the frame would unlock it, so it wakes unlocked.
   let plain = newEventLoop(lockHost, config)
   plain.restoreLock(0)
-  doAssert plain.locked and plain.lockScene == "" and plain.lockIcons == liAlways and plain.lockMarksShown()
+  doAssert not plain.locked and told == @[true, true]
+  plain.restoreLock(7)
+  doAssert not plain.locked
+  # Locked by no rule (the API, a scene): locked as plainly as a `screenLock`
+  # without a payload locks.
   plain.restoreLock(-1)
   doAssert plain.locked and plain.lockRule == -1
+  doAssert plain.lockScene == "" and plain.lockIcons == liAlways and plain.lockMarksShown()
 
   # Marks that come at a touch: anything at the frame wakes it, and they show
   # for a while after a key that does not unlock, then no longer.

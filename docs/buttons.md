@@ -205,6 +205,9 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   ESP32's e-paper) the marks are put on the picture and taken off it again
   with the pixels under them kept: no scene draws for either, and the panel
   updates those rectangles alone. Elsewhere the picture is drawn again.
+  The marks come with the panel's next refresh and go with the one after:
+  at once on a fast e-paper, and on one whose every refresh is a whole one
+  (a Spectra 6's twenty-five seconds) `touch` shows them that much late.
   What the canvas holds is no scene's: the pass after an unlock draws
   everything, so a kept canvas is never faded twice.
 - **An ESP32 that deep-sleeps does so the moment the lock's picture is
@@ -218,11 +221,18 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   `lockWakes`), arms those keys alone for the wake (no touch, no other key:
   a frame in a pocket is not booted by what brushes it), and locks the next
   runtime by that rule before a key reaches it (`frameos_nim_restore_lock`).
-  Nothing is drawn for such a wake; the second key of the pair, already down
-  when the chip looks, counts from the reset like the first, so the two held
-  through the boot unlock. With `icons: "touch"`, or when what unlocks is no
-  key the map names by its label (a role, a swipe, a motion), anything at
-  the frame wakes it as before. Every other reset unlocks, as it always did.
+  Nothing is drawn for such a wake, a wake check's included: the scene the
+  boot loads asks for no picture (`wokeLocked`), a key that does not unlock
+  starts no scene (`lockedFor` in `single_scene_host.nim`: a scene's `open`
+  asks for a picture), and the frame is asleep again as soon as its plane
+  has answered, three seconds on a reTerminal E1002. The second key of the pair,
+  already down when the chip looks, counts from the reset like the first, so
+  the two held through the boot unlock. With `icons: "touch"`, or when what
+  unlocks is no key the map names by its label (a role, a swipe, a motion),
+  anything at the frame wakes it as before. Every other reset unlocks, as it
+  always did, and so does a wake that finds the rule it was locked by gone
+  from the map (the map changed in the sleep, or did not fit the board's
+  NVS): nothing at the frame would unlock it.
 - A Pi keeps the lock in RAM: a restart unlocks. A board rendered on its
   plane (`render_mode: remote`) does not keep it between pulls.
 - Settings > Button actions offers both with "Screen lock" on any key: the

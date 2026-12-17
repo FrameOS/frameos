@@ -1002,11 +1002,15 @@ proc restoreLock*(loop: EventLoop, rule: int, touched = false) =
   ## as input (the finger is gone before the runtime is up); where the marks
   ## come at a touch, they come for it, as for the key a wake replays.
   var payload: JsonNode
-  if not loop.frameConfig.isNil:
-    let rules = loop.frameConfig.eventMap
-    if not rules.isNil and rules.kind == JArray and rule >= 0 and rule < rules.len and
-        rules.elems[rule].eventMapRuleEmits() == evScreenLock:
-      payload = rules.elems[rule].eventMapRuleWrites()
+  if rule >= 0:
+    # The rule it was locked by is not in the map this runtime was given (the
+    # map changed, or was not kept): nothing at the frame would unlock it, so
+    # it wakes unlocked.
+    let rules = if loop.frameConfig.isNil: nil else: loop.frameConfig.eventMap
+    if rules.isNil or rules.kind != JArray or rule >= rules.len or
+        rules.elems[rule].eventMapRuleEmits() != evScreenLock:
+      return
+    payload = rules.elems[rule].eventMapRuleWrites()
   loop.setLock(true, payload)
   loop.lockStale = false
   if touched and loop.lockIcons == liTouch:

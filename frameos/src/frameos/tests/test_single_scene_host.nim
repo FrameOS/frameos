@@ -1209,6 +1209,22 @@ block a_locked_frame_sleeps_under_its_locks_picture:
   doAssert pass().g in 120'u8 .. 135'u8
   holdL()
   doAssert told == @[false, true, false, true, false, true, false], $told
+
+  # A frame that woke locked (an ESP32 after its deep sleep): a key that does
+  # not unlock builds no scene and asks for no picture, the keys that unlock
+  # do both.
+  lockRule["as"].delete("scene")
+  let wokeHost = SingleSceneHost(frameConfig: lockConfig, logger: logger)
+  wokeHost.start()
+  wokeHost.makeCurrent(underId)
+  discard wokeHost.takeRenderRequested()
+  wokeHost.events.restoreLock(0)
+  doAssert wokeHost.events.locked and wokeHost.scene.isNil
+  discard wokeHost.send(eoDriver, "button", %*{"label": "R", "action": "press"})
+  discard wokeHost.send(eoDriver, "gpio", %*{"label": "R", "pin": 5, "action": "down", "level": 0})
+  doAssert wokeHost.scene.isNil and not wokeHost.takeRenderRequested(), "a stray key at a locked frame wakes no scene"
+  discard wokeHost.send(eoDriver, "button", %*{"label": "L", "action": "longPress"})
+  doAssert not wokeHost.events.locked and wokeHost.takeRenderRequested()
   localEventSink = nil
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
   echo "a locked frame sleeps under its lock's picture ok"

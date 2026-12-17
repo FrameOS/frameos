@@ -505,6 +505,10 @@ proc fos_nim_set_colors_impl(json: cstring) {.exportc, cdecl.} =
   except CatchableError as e:
     log("colors: ignored, does not parse: " & e.msg)
 
+var wokeLocked = false
+  ## The frame woke from a deep sleep locked and the glass has its lock's
+  ## picture still: the scene this boot loads asks for none (`loadScene`).
+
 proc fos_nim_restore_lock_impl(rule: cint, touched: bool) {.exportc, cdecl.} =
   ## The chip woke from a deep sleep it went into with the screen locked
   ## (fos_screen_lock_kept): locked still, as the rule of the frame's event
@@ -513,6 +517,7 @@ proc fos_nim_restore_lock_impl(rule: cint, touched: bool) {.exportc, cdecl.} =
   ## woke it (`touched`) and the lock's marks come at one.
   if not host.events.isNil:
     host.events.restoreLock(rule.int, touched)
+    wokeLocked = host.events.locked
 
 var lastEventMapJson: string
 
@@ -1041,7 +1046,12 @@ proc loadScene*(payload: string, alongside = false): bool =
   host.sceneId = some(sceneId)
   if defaultSceneId.isNone:
     defaultSceneId = some(sceneId)
-  host.renderRequested = true
+  # Not the scene a frame that woke locked loads at its boot: the lock's
+  # picture is on the glass, and a picture for every wake is no sleep. The
+  # unlock asks for one, and so do the lock's marks.
+  if not (wokeLocked and host.events.locked):
+    host.renderRequested = true
+  wokeLocked = false
   log(&"loadScene: \"{sceneId.string}\" resident (1 of {max(sceneCatalog.len, 1)})")
   true
 

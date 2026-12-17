@@ -124,6 +124,8 @@ type
     forgotten: int    ## scene_rhythm's count of forgotten canvases when it was drawn
     generation: int64 ## and the host's count of what else wrote the canvas (`rhythmCanvasGeneration`)
     dueAt: int64      ## when it is to be drawn again (monotonic ticks)
+    begun: int64      ## when the pass that drew it began
+    took: int64       ## and how long that pass was, a second over (`lockPictureDue`)
     marked: bool      ## the marks are on it
     under: seq[tuple[x, y: int, pixels: Image]] ## what they cover
 
@@ -166,15 +168,19 @@ proc lockPictureDue*(lock: var LockScreen, loop: EventLoop, context: ExecutionCo
   ## canvas of the pass still holds the picture the last one left, nothing
   ## asked for another (`takeLockStale`), its time has not come and what the
   ## host drew it from (`stamp`: its own count) is what it was: the pass
-  ## draws no scene, only the marks on or off.
+  ## draws no scene, only the marks on or off. Its time has come when a pass
+  ## as long as the one that drew it would end after it: an ESP32 counts a
+  ## scene's seconds from where a pass began, so the pass for a lock screen
+  ## scene's next picture came the length of a render early, drew nothing and
+  ## was followed by another (the reTerminal E1002, 2026-12-17).
   let generation = canvasGeneration(context.image)
   # Taken whatever the rest says: it is this pass that answers it.
   let stale = loop.takeLockStale()
   result = stale or lock.serial != loop.lockSerial or lock.stamp != stamp or lock.canvas.isNil or
     lock.canvas != context.image or lock.forgotten != canvasesForgotten or generation < 0 or
-    generation != lock.generation or now.ticks >= lock.dueAt
+    generation != lock.generation or now.ticks + lock.took >= lock.dueAt
   if result:
-    lock = LockScreen(serial: loop.lockSerial, stamp: stamp)
+    lock = LockScreen(serial: loop.lockSerial, stamp: stamp, begun: now.ticks)
 
 proc finishLockPass*(lock: var LockScreen, loop: EventLoop, context: ExecutionContext, image: Image,
     drawn: bool, next = -1.0, at = getMonoTime()): Image =
@@ -195,6 +201,7 @@ proc finishLockPass*(lock: var LockScreen, loop: EventLoop, context: ExecutionCo
     lock.canvas = result
     let seconds = if next < 0: LockedSleepSeconds else: clamp(next, LockSceneFloorSeconds, LockedSleepSeconds)
     lock.dueAt = now + int64(seconds * 1e9)
+    lock.took = if lock.begun == 0: 0'i64 else: max(now - lock.begun, 0) + 1_000_000_000
   if not frameConfig.isNil:
     lock.mark(result, frameConfig, loop.lockKeys, loop.lockMarksShown(at))
   # What the canvas holds is no scene's, and no buffer's record of a frame.
