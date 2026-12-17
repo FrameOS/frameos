@@ -464,16 +464,10 @@ static bool input_hold_on(void);
  * that measures it (usb_left_while_waiting). */
 static int s_idle_draw_ma = 0;
 
-/* The PSRAM's largest free block, for the metrics sample and the animation
- * line. Every scene render samples, and its walk cost an RGB LCD one frame
- * from stale lines each time: a flicker at every tap (fos_heap_walk.h). On an
- * LCD the newest reading stands for ten minutes, and while someone taps for
- * as long as they tap; e-paper has no refill to starve and walks each time. */
+/* The PSRAM's largest free block, for the metrics sample and the animation line. */
 static unsigned psram_largest_kb_for_log(void)
 {
-    size_t largest = !fos_display_is_lcd() ? fos_heap_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-                                           : fos_heap_psram_largest_cached(input_hold_on() ? UINT32_MAX : 600000u);
-    return (unsigned)(largest / 1024);
+    return (unsigned)(fos_heap_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024);
 }
 
 static void log_metrics_sample(void)

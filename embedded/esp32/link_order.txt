@@ -222,7 +222,6 @@ libframeos_nim.a nim/lib/std/monotimes.nim
 libframeos_nim.a frameos/utils/image.nim
 libframeos_nim.a frameos/event_loop.nim
 libframeos_nim.a fos_veneer_island_b.c.obj
-libframeos_nim.a system/sceneSwitcher/scene.nim
 libframeos_nim.a frameos/js_runtime/jsx.nim
 libframeos_nim.a embedded_scene.nim
 libframeos_nim.a frameos/ui/keyboard.nim

@@ -86,7 +86,7 @@ select, and is a category like any other.
 Every host reads `settings.icon` and `settings.category` with the scene and
 lists them (the icon checked, the category as it is) beside the scene's name
 and window size in `app.frame.scenes` (`{id, name, windowSize?, icon?,
-category?}`, one builder: `listingItem` in `system/sceneSwitcher/scene.nim`):
+category?}`, one builder: `listingItem` in `frameos/scene_listing.nim`):
 
 | Host | Where the icon and category come from |
 |---|---|

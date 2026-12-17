@@ -117,7 +117,10 @@ own (a layout's `<yield />`, a `<Scene>`: the holding scene's `slots`) is
 fitted around them (`applyAutoFitAround`): each scene's own consumer fitted
 its rectangle already, and a second fit squeezed the palette's range twice
 (a Spectra's white came out #949294 under the reTerminal layout, every scene
-in it dithered to confetti). It takes the rectangle's luminance percentiles 0.5 and 99.5 and
+in it dithered to confetti). A system app's picture (the scene switcher,
+docs/system-apps.md) is never fitted: it is the frame's own UI in the
+panel's colours, as the Nim screens it replaced were, and the fit was 75 ms
+of every render of the switcher on a reTerminal E1002. It takes the rectangle's luminance percentiles 0.5 and 99.5 and
 solves for the Whites and Blacks that map that range onto the palette's
 (`autoEndPoints`, the same arithmetic as the editor's Auto preset):
 

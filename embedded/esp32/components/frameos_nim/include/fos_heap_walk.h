@@ -7,25 +7,22 @@
 extern "C" {
 #endif
 
-/* heap_caps_get_largest_free_block, off the core an RGB LCD refills from.
- * The walk holds the heap's lock with the calling core's interrupts masked
- * for as long as it takes: ~1-2 ms for the PSRAM heap of a frame that has
- * run a while, longer than the refill can wait (lcd_st7701s_rgb.c: its
- * interrupt is on core 1, with the render task), so the panel scans one
- * frame from stale lines. On core 1 this runs it on core 0 (esp_ipc), where
- * the same walk takes a quarter of the time and the refill never notices
- * (SenseCAP Indicator: 274 us there, 937 us on core 1 with a late frame).
- * For every walk that recurs: the metrics sample, the animation line, the
- * log upload's check, a decode's contiguous budget. */
+/* The largest block a task may get now.
+ *
+ * Of the PSRAM it is found by asking for blocks and giving them straight
+ * back, some ten tries of a few microseconds, 4 KB short of it at most.
+ * heap_caps_get_largest_free_block walks the heap with its lock held and
+ * interrupts masked, and a task on the other core that allocates meanwhile
+ * waits for the lock with its own masked: an RGB LCD's refill is on core 1
+ * and can wait 0.9 ms (lcd_st7701s_rgb.c). With 17,000 blocks in the heap of
+ * a SenseCAP Indicator a walk was 5 to 10 ms on core 0, every picture asks a
+ * few times, and the Scene store's covers flickered the panel as they came
+ * (2026-12-17). Another task that asks for nearly all there is in that moment
+ * is refused, as it would be a moment later by the block that was asked about.
+ *
+ * Of the internal heap it is the walk (a few hundred blocks), on core 0: there
+ * the largest block is what a TLS session or the Wi-Fi driver needs next. */
 size_t fos_heap_largest_free_block(uint32_t caps);
-
-/* The PSRAM's largest free block as the newest walk found it, if that walk is
- * no older than `max_age_ms`; otherwise a walk now. A PSRAM heap a scene has
- * fragmented takes 5-7 ms to walk even on core 0, and a task on core 1 that
- * allocates meanwhile waits for the heap's lock with its interrupts masked:
- * the refill misses its frame all the same (SenseCAP Indicator, Form
- * showcase, 2026-11-14). A number only logged takes this. */
-size_t fos_heap_psram_largest_cached(uint32_t max_age_ms);
 
 #ifdef __cplusplus
 }

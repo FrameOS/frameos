@@ -413,11 +413,29 @@
   that unlocks, and a host fades each render with `screen_lock.nim`. A new
   host draws it the same way; a new input path goes through `processInput`.
 
+## System apps: `docs/system-apps.md`
+
+- The frame's own screens are JSX apps shipped in the image and run in the
+  **system runtime**, a QuickJS runtime of their own whose heap no scene can
+  take (an ESP32's is an arena of PSRAM reserved at boot,
+  `fos_system_heap_reserve`, `FOS_SYSTEM_HEAP_BYTES`): a scene that used up
+  its JS heap leaves them working. One is a folder under
+  `frameos/src/system/apps/` (scene.json, config.json, app.tsx), registered
+  by `system/apps.nim` and started by id (`systemSceneExport`); its scene has
+  `systemApp`, and the ESP32 holds it as deflated QuickJS bytecode that
+  `tools/prelude_bytecode.nim` writes (rerun it after changing an app: the
+  build refuses a stale one). The scene switcher is the first; the scene
+  settings, the frame page, the status screen, the store and the terminal
+  follow. What such an app needs from the host is an `app.frame` key any
+  app could read, never a native of its own, and its state is the scene's
+  (an interpreter may go between renders). Tests:
+  `frameos/src/system/apps/tests/`.
+
 ## The scene switcher: `docs/scene-switcher.md`
 
 - `system/sceneSwitcher` (the contract's `scenes.switcher`) is a scene built
-  into every runtime, `frameos/src/system/sceneSwitcher/scene.nim`: every
-  scene on the frame as a tile. The `sceneSwitcher` scene command opens it
+  into every runtime, a system app (above): `frameos/src/system/apps/sceneSwitcher/`,
+  every scene on the frame as a tile. The `sceneSwitcher` scene command opens it
   and the dispatcher resolves it (`event_loop.nim` hands it `state.from`;
   while it or the scene settings show, either command goes back there, but
   its header's gear, `sceneSettings {page: "frame"}`, opens the frame page,
@@ -426,8 +444,8 @@
   a host. An ESP32 that takes taps and on which nothing was ever picked (no
   remembered scene, none marked `default`) starts on it as the frame's home
   (`state.home`: no Close, no timeout, back stays; `fos_boot_scene_home`,
-  `openHome`; doc section "The frame's home"). It is drawn
-  with the JSX layout from a tree built in Nim (no QuickJS), lists the
+  `openHome`; doc section "The frame's home"). It is a JSX app in the
+  system runtime, lists the
   host's scene order through `sceneSwitcherListing`, grouped by category as
   the desktops group theirs, in one list that scrolls (no pages); the Linux
   host still keeps each scene's last snapshot (`sceneSwitcherThumbnail`,
@@ -435,7 +453,7 @@
   the PNGs in `scene_image_store.nim`, in RAM, never on its eMMC, every other
   host writes the files); it is a folder's icon
   view (Explorer's, Finder's: an icon over its name, one size, more of them
-  in a bigger room, compact category groups: `switcherGrid`), and every
+  in a bigger room, compact category groups: `grid` in its app.tsx), and every
   desktop of windows opens it as its window of every scene, in its theme;
   fast panels get a dark grid, e-paper
   black on white with the keys walking an inverted highlight that the list
@@ -1219,8 +1237,8 @@
   `app.frame.scenes` entry, the groups by name, Other last) and draws a scene's own icon through
   `ownIcon`, each the same text in all eight with a list: change any of them in
   every copy
-  (`test_windowed_desktops.nim` checks they match), and `grouped` in the scene
-  switcher (`sceneSwitcher/scene.nim`, the same rule in Nim) with them.
+  (`test_windowed_desktops.nim` checks they match, the scene switcher's
+  app.tsx among them).
   The four with icons on the desktop (Windows 98, BeOS, Classic Mac, OS/2
   Warp) pick them with a rectangle and drag them about their grid with one
   set of functions, the same text in the four (`arranged` to `Band`; each
@@ -1428,15 +1446,14 @@
   (`deferBackground` + `takeOwedBackground`, as the SVG path does with pixie's
   `coversOpaque`). `test_background_deferral.nim` starts from a canvas holding
   an old frame, so a debt nobody paid shows.
-- **Per-frame code does not ask `availableRenderBytes()`.** The largest free
-  PSRAM block is a walk of the whole heap on an ESP32 (0.5–2 ms); ask the
-  free total (`availableRenderHeadroomBytes()`, microseconds) and leave the
-  largest block to the one big allocation that needs it — pixie's decode
-  budget measures it only when a decode asks
-  (`setDecodeContiguousBudgetProvider`). On an RGB LCD a walk of a
-  fragmented heap (5–7 ms, even on core 0) costs a frame from stale lines,
-  because core 1 waits for the heap lock with interrupts masked: a number
-  that is only logged takes `fos_heap_psram_largest_cached`.
+- **Nothing walks the PSRAM heap.** `heap_caps_get_largest_free_block` holds
+  the heap's lock for the whole walk (5–10 ms in a fragmented heap, even on
+  core 0), and core 1 waits for it with interrupts masked, the RGB LCD's
+  refill among them: a lost frame, which people see as a flicker. Ask
+  `fos_heap_largest_free_block` (`availableRenderBytes()`), which tries a few
+  blocks instead, for the one big allocation that needs it, and the free
+  total (`availableRenderHeadroomBytes()`) per frame. A path that has already
+  failed may walk for its log line.
 - A frame that stays awake keeps its scene's JS interpreters between renders
   (`settleIdleJsAppRuntimes`; one holding a UI's handlers goes only when an
   allocation failed, and any discard is logged and, if it cost taps, shown on
