@@ -6,6 +6,8 @@ import java.time.ZoneId
 import java.util.UUID
 import net.frameos.kit.contracts.ButtonBindings
 import net.frameos.kit.contracts.CloudSettingsContract
+import net.frameos.kit.contracts.EpaperWaveform
+import net.frameos.kit.contracts.EpaperWaveforms
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
 import net.frameos.kit.core.JsonValue
@@ -134,6 +136,32 @@ data class CpuModeChoice(
 }
 
 /**
+ * "Waveform" for a frame whose panel offers an experimental one
+ * (docs/epaper-waveforms.md; the SPA's EpaperWaveformField). Stock is the
+ * panel's own; a picked one says what it does, its warning and whose work it
+ * is.
+ */
+data class EpaperWaveformChoice(
+    val options: List<EpaperWaveform>,
+    val disabledReason: String? = null,
+    /** When the frame takes a change. */
+    val appliedNote: String,
+) {
+    /** The words under the picker for the waveform [id]. */
+    fun text(id: String): String {
+        if (disabledReason != null) return disabledReason
+        val wave = EpaperWaveforms.waveform(id)
+        if (wave.isStock) return "$EXPLANATION ${wave.summary}"
+        return listOf(wave.summary, wave.warning, wave.creditLine, appliedNote).joinToString(" ")
+    }
+
+    companion object {
+        const val EXPLANATION = "How the panel moves its ink. Stock is what its maker wrote; the others are " +
+            "experimental. Also set on the frame itself, on its settings page."
+    }
+}
+
+/**
  * The settings the app edits for this frame, by wire name. On the cloud it is
  * what the contract lets this frame's profile and firmware take; on a backend
  * every one of them (the backend validates the rest).
@@ -150,10 +178,13 @@ fun FrameOsService.editableSettings(frame: Frame): Set<String> {
 
 /**
  * Settings the app edits by their cloud name that a backend keeps in an
- * ESP32's device_config, under the camelCase name (`cpu_mode` a Pi's too:
- * app/utils/cpu_mode.py).
+ * ESP32's device_config, under the camelCase name (`cpu_mode` and the
+ * waveform a Pi's too: app/utils/cpu_mode.py, docs/epaper-waveforms.md).
  */
-private val deviceConfigSettings = mapOf("render_mode" to "renderMode", "cpu_mode" to "cpuMode")
+private val deviceConfigSettings = mapOf(
+    "render_mode" to "renderMode", "cpu_mode" to "cpuMode", "epaper_waveform" to "epaperWaveform",
+    "epaper_waveform_options" to "epaperWaveformOptions",
+)
 
 /**
  * Save settings and send them to the frame. Cloud: `POST …/settings` (queued
@@ -161,18 +192,46 @@ private val deviceConfigSettings = mapOf("render_mode" to "renderMode", "cpu_mod
  * settings").
  */
 suspend fun FrameOsService.saveSettings(frame: Frame, changes: Map<String, JsonValue>): ActionOutcome {
+    val body = settingsBody(frame, changes) ?: return ActionOutcome.done("Nothing changed.")
     if (kind == PlaneKind.CLOUD) {
-        // The contract wants a zone (minLen 1): no zone is not a setting.
-        val settings = if (changes["timezone"] == JsonValue.Str("")) changes - "timezone" else changes
-        if (settings.isEmpty()) return ActionOutcome.done("Nothing changed.")
-        val answer = client.post(framePath(frame, "/settings"), jsonObject("settings" to settings))
+        val answer = client.post(framePath(frame, "/settings"), jsonObject(body))
         return ActionOutcome.from(answer, "Saved. The frame takes the settings when it next checks in.")
     }
-    if (changes.isEmpty()) return ActionOutcome.done("Nothing changed.")
+    client.post(framePath(frame), jsonObject(body))
     // Where the scenes run and the processor speed live in an ESP32's
     // device_config, which the board reads on its next settings poll (the
-    // SPA's setEmbeddedPowerSettings): no deploy for those alone.
-    val (device, columns) = changes.entries.partition { it.key in deviceConfigSettings }
+    // SPA's setEmbeddedPowerSettings): no deploy for those alone. A Pi takes
+    // its processor speed (device_config.cpuMode) in frame.json, with a deploy.
+    if (frame.isEmbedded && body.keys.all { it == "device_config" }) {
+        return ActionOutcome.done("Saved. The frame takes it on its next settings poll.")
+    }
+    return deploy(frame)
+}
+
+/**
+ * What a save posts for [changes], or null when nothing is left to save.
+ * Cloud: `{settings}`. Backend: the frame's own columns, with its
+ * device_config when a setting kept there changed.
+ */
+internal fun FrameOsService.settingsBody(frame: Frame, changes: Map<String, JsonValue>): Map<String, JsonValue>? {
+    var settings = changes
+    // The contract wants a zone (minLen 1): no zone is not a setting.
+    if (kind == PlaneKind.CLOUD && settings["timezone"] == JsonValue.Str("")) settings = settings - "timezone"
+    val text = settings["epaper_waveform_options"]
+    if (text != null) {
+        // The frame alone reads the options: here they are text, trimmed and
+        // held to their length. They are the picked waveform's, so a save
+        // that leaves the panel's own keeps what is stored.
+        val picked = settings["epaper_waveform"].strictString ?: epaperWaveform(frame)
+        settings = if (EpaperWaveforms.waveform(picked).isStock) {
+            settings - "epaper_waveform_options"
+        } else {
+            settings + ("epaper_waveform_options" to JsonValue.Str(EpaperWaveforms.optionsText(text.strictString)))
+        }
+    }
+    if (settings.isEmpty()) return null
+    if (kind == PlaneKind.CLOUD) return mapOf("settings" to JsonValue.Obj(settings))
+    val (device, columns) = settings.entries.partition { it.key in deviceConfigSettings }
     val body = columns.associate { it.toPair() }.toMutableMap()
     if (device.isNotEmpty()) {
         // The snake_case twin is what a USB provisioning writes; the device
@@ -181,13 +240,7 @@ suspend fun FrameOsService.saveSettings(frame: Frame, changes: Map<String, JsonV
             frame.deviceConfig - device.map { it.key }.toSet() + device.map { deviceConfigSettings.getValue(it.key) to it.value },
         )
     }
-    client.post(framePath(frame), jsonObject(body))
-    // A Pi takes its processor speed (device_config.cpuMode) in frame.json,
-    // with a deploy; an ESP32 on its settings poll.
-    if (columns.isEmpty() && frame.isEmbedded) {
-        return ActionOutcome.done("Saved. The frame takes it on its next settings poll.")
-    }
-    return deploy(frame)
+    return body
 }
 
 // region where the scenes run, and the processor speed (Settings, Power)
@@ -264,6 +317,60 @@ fun FrameOsService.cpuMode(frame: Frame): String {
         PlaneKind.BACKEND -> frame.deviceConfig["cpuMode"].nonNull ?: frame.deviceConfig["cpu_mode"]
     }
     return value.strictString?.takeIf { mode -> CpuModeChoice.options.any { it.value == mode } } ?: "auto"
+}
+
+/**
+ * "Waveform" for this frame (the SPA's EpaperWaveformField), or null: only a
+ * panel the table lists (a Pi's `device`, an ESP32's reported `panel`) offers
+ * more than its own. Cloud: gated on the firmware that takes
+ * `epaper_waveform`.
+ */
+fun FrameOsService.epaperWaveformChoice(frame: Frame): EpaperWaveformChoice? {
+    val hardwareDevice = if (kind == PlaneKind.CLOUD) frame.hardware["device"].strictString else null
+    val options = EpaperWaveforms.offeredBy(listOf(frame.device, frame.hardware["panel"].strictString, hardwareDevice))
+    if (options.size <= 1 || frame.hardware["platform"].string == "virtual") return null
+    if (kind == PlaneKind.BACKEND) {
+        return EpaperWaveformChoice(
+            options = options,
+            appliedNote = if (frame.isEmbedded) {
+                "The frame takes it at its next settings check (FrameOS 2026.12.6 or newer) and restarts."
+            } else {
+                "The frame takes it with the next deploy (FrameOS 2026.12.6 or newer)."
+            },
+        )
+    }
+    val contract = CloudSettingsContract.shared
+    val since = contract.since("epaper_waveform", CloudSettingsContract.profile(frame)).orEmpty()
+    return EpaperWaveformChoice(
+        options = options,
+        disabledReason = if ("epaper_waveform" in contract.keys(frame)) {
+            null
+        } else {
+            "Experimental waveforms need FrameOS $since or newer on the frame."
+        },
+        appliedNote = "Saving restarts the frame.",
+    )
+}
+
+/** The waveform the frame is set to (cloud: else what it reports), `stock` by default. */
+fun FrameOsService.epaperWaveform(frame: Frame): String {
+    val value = when (kind) {
+        PlaneKind.CLOUD -> frame["epaper_waveform"].nonNull ?: frame.hardware["epaperWaveform"]
+        PlaneKind.BACKEND -> frame.deviceConfig["epaperWaveform"].nonNull ?: frame.deviceConfig["epaper_waveform"]
+    }
+    return EpaperWaveforms.waveform(value.strictString).id
+}
+
+/**
+ * The waveform's options the frame is set to (cloud: else what it reports),
+ * as text: "" for the waveform's own values.
+ */
+fun FrameOsService.epaperWaveformOptions(frame: Frame): String {
+    val value = when (kind) {
+        PlaneKind.CLOUD -> frame["epaper_waveform_options"].nonNull ?: frame.hardware["epaperWaveformOptions"]
+        PlaneKind.BACKEND -> frame.deviceConfig["epaperWaveformOptions"].nonNull ?: frame.deviceConfig["epaper_waveform_options"]
+    }
+    return EpaperWaveforms.optionsText(value.strictString)
 }
 
 private fun embeddedPlatform(frame: Frame): String? = frame["embedded"]["platform"].strictString

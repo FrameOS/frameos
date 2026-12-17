@@ -28,7 +28,11 @@
 #
 ******************************************************************************/
 #include "EPD_1in54_V2.h"
+#include "EPD_Waveform.h"
 #include "Debug.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 // waveform full refresh
 unsigned char WF_Full_1IN54[159] =
@@ -212,6 +216,72 @@ static void EPD_1IN54_V2_SetCursor(UWORD Xstart, UWORD Ystart)
 }
 
 static const DEV_SequenceOps EPD_1IN54_V2_Ops = { EPD_1IN54_V2_SendCommand, EPD_1IN54_V2_SendData, EPD_1IN54_V2_ReadBusy };
+/* FrameOS divergence: Fastwave, the experimental black and white waveform
+ * (docs/epaper-waveforms.md; EPD_Waveform.c builds the table, after the
+ * Fastwave e-ink driver by Bootdsc, https://github.com/bootdsc/Fastwave-Eink-Driver,
+ * Apache-2.0, ports/ssd1681-154). Only the pixels that change are driven, so
+ * the controller's old plane (0x26) holds what the glass shows: the driver
+ * keeps that picture while the frame runs Fastwave, and the first refresh,
+ * every `stock_every`-th after (EPD_Waveform.h: in a quiet moment, where the
+ * host finds one) and any after a refresh it did not see are stock. */
+static UBYTE *s_glass = NULL;
+static int s_glass_known = 0;
+
+static void EPD_1IN54_V2_WritePlane(UBYTE Reg, const UBYTE *Image, UWORD Width, UWORD Height)
+{
+    EPD_1IN54_V2_SetCursor(0, EPD_1IN54_V2_HEIGHT-1);
+    EPD_1IN54_V2_SendCommand(Reg);
+    for (UDOUBLE i = 0; i < (UDOUBLE)Width * Height; i++) {
+        EPD_1IN54_V2_SendData(Image[i]);
+    }
+}
+
+static void EPD_1IN54_V2_Remember(const UBYTE *Image, UDOUBLE Bytes)
+{
+    s_glass_known = 0;
+    if (EPD_Waveform() != EPD_WAVEFORM_FASTWAVE) return;
+    if (s_glass == NULL) s_glass = (UBYTE *)malloc(Bytes);
+    if (s_glass == NULL) return;
+    memcpy(s_glass, Image, Bytes);
+    s_glass_known = 1;
+}
+
+/* Rails up, the table and the rails it runs at, one update on the resident
+ * table (0x0C: no OTP load, which would put the stock one back), rails down. */
+static void EPD_1IN54_V2_Fastwave(void)
+{
+    UBYTE lut[EPD_FASTWAVE_SSD1681_BYTES];
+    EPD_Fastwave_SSD1681(lut);
+    static const UBYTE seq[] = {
+        SEQ_COMMAND(0x22, 0xC0),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x32),
+        SEQ_END
+    };
+    DEV_Sequence(seq, &EPD_1IN54_V2_Ops);
+    for (UBYTE i = 0; i < EPD_FASTWAVE_SSD1681_BYTES; i++)
+        EPD_1IN54_V2_SendData(lut[i]);
+    EPD_1IN54_V2_SendCommand(0x3F);
+    EPD_1IN54_V2_SendData(EPD_FASTWAVE_EOPT_SSD1681);
+    EPD_1IN54_V2_SendCommand(0x04);
+    EPD_1IN54_V2_SendData(EPD_FASTWAVE_VSH1);
+    EPD_1IN54_V2_SendData(EPD_FASTWAVE_VSH2);
+    EPD_1IN54_V2_SendData(EPD_FASTWAVE_VSL);
+    EPD_1IN54_V2_SendCommand(0x2C);
+    EPD_1IN54_V2_SendData(EPD_FASTWAVE_VCOM_SSD1681);
+    static const UBYTE seq2[] = {
+        SEQ_COMMAND(0x21, 0x00, 0x00),
+        SEQ_COMMAND(0x22, 0x0C),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_COMMAND(0x22, 0x03),
+        SEQ_COMMAND(0x20),
+        SEQ_BUSY,
+        SEQ_END
+    };
+    DEV_Sequence(seq2, &EPD_1IN54_V2_Ops);
+}
 
 /******************************************************************************
 function :	Initialize the e-Paper register
@@ -285,6 +355,7 @@ void EPD_1IN54_V2_Clear(void)
     Width = (EPD_1IN54_V2_WIDTH % 8 == 0)? (EPD_1IN54_V2_WIDTH / 8 ): (EPD_1IN54_V2_WIDTH / 8 + 1);
     Height = EPD_1IN54_V2_HEIGHT;
 
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     EPD_1IN54_V2_SendCommand(0x24);
     for (UWORD j = 0; j < Height; j++) {
         for (UWORD i = 0; i < Width; i++) {
@@ -310,6 +381,13 @@ void EPD_1IN54_V2_Display(UBYTE *Image)
     Width = (EPD_1IN54_V2_WIDTH % 8 == 0)? (EPD_1IN54_V2_WIDTH / 8 ): (EPD_1IN54_V2_WIDTH / 8 + 1);
     Height = EPD_1IN54_V2_HEIGHT;
 
+    /* FrameOS divergence: Fastwave when the frame picked it (see above). */
+    int fast = s_glass_known && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+    if (fast) {
+        EPD_1IN54_V2_WritePlane(0x26, s_glass, Width, Height);
+        EPD_1IN54_V2_WritePlane(0x24, Image, Width, Height);
+        EPD_1IN54_V2_Fastwave();
+    } else {
     UDOUBLE Addr = 0;
     EPD_1IN54_V2_SendCommand(0x24);
     for (UWORD j = 0; j < Height; j++) {
@@ -319,6 +397,9 @@ void EPD_1IN54_V2_Display(UBYTE *Image)
         }
     }
     EPD_1IN54_V2_TurnOnDisplay();
+    }
+    EPD_Waveform_Note(fast);
+    EPD_1IN54_V2_Remember(Image, (UDOUBLE)Width * Height);
 }
 
 /******************************************************************************
@@ -369,6 +450,7 @@ void EPD_1IN54_V2_DisplayPart(UBYTE *Image)
         }
     }
     EPD_1IN54_V2_TurnOnDisplayPart();
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
 }
 
 /******************************************************************************

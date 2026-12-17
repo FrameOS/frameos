@@ -82,7 +82,21 @@ import {
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingKeys,
   cpuModeCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEpaperWaveform,
+  epaperWaveformCloudFrameSettingKeys,
+  epaperWaveformCloudFrameSettingsMinVersion,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
+import {
+  EPAPER_WAVEFORM_OPTIONS_MAX,
+  EPAPER_WAVEFORM_RISK,
+  epaperWaveform,
+  epaperWaveformOptionsOf,
+  epaperWaveformOptionsText,
+} from "../../../../../../frontend/src/utils/epaperWaveform";
+import {
+  EPAPER_WAVEFORMS,
+  EPAPER_WAVEFORM_OPTIONS,
+} from "../../../../../../frontend/src/generated/epaperWaveforms.gen";
 import {
   allowedFrameCommandTypes,
   allowedFrameSettings,
@@ -108,6 +122,9 @@ import {
   esp32CpuModeFrameSettingsMinVersion,
   cpuModeFrameSettingKeys,
   cpuModeFrameSettingsMinVersion,
+  epaperWaveformFrameSettingKeys,
+  epaperWaveformFrameSettingsMinVersion,
+  esp32EpaperWaveformFrameSettingKeys,
   esp32VoiceChatFrameSettingsMinVersion,
   esp32ExtendedFrameSettingKeys,
   esp32ExtendedFrameSettingsMinVersion,
@@ -220,7 +237,8 @@ describe("cloud settings push", () => {
         !esp32BrightnessFrameSettingKeys.has(key) &&
         !esp32AutoRotateFrameSettingKeys.has(key) &&
         !esp32UsbDiskFrameSettingKeys.has(key) &&
-        !esp32SleepMarkFrameSettingKeys.has(key),
+        !esp32SleepMarkFrameSettingKeys.has(key) &&
+        !esp32EpaperWaveformFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
     expect(new Set(esp32ExtendedCloudFrameSettingKeys)).toEqual(esp32ExtendedFrameSettingKeys);
@@ -513,6 +531,114 @@ describe("cloud settings push", () => {
     expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.11.15" }, { cpu_mode: "ondemand" })).toEqual({
       error: "invalid_settings",
     });
+  });
+
+  it("gates the experimental e-paper waveform on one floor for both profiles", () => {
+    expect([...epaperWaveformCloudFrameSettingKeys]).toEqual(["epaper_waveform", "epaper_waveform_options"]);
+    expect([...epaperWaveformFrameSettingKeys]).toEqual(["epaper_waveform", "epaper_waveform_options"]);
+    expect([...esp32EpaperWaveformFrameSettingKeys]).toEqual(["epaper_waveform", "epaper_waveform_options"]);
+    expect(epaperWaveformCloudFrameSettingsMinVersion).toBe(epaperWaveformFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEpaperWaveform("2026.12.0")).toBe(false);
+    expect(cloudFrameSupportsEpaperWaveform("2026.12.6")).toBe(true);
+    expect(cloudFrameSettingKeysForVersion("2026.12.0")).not.toContain("epaper_waveform");
+    expect(cloudFrameSettingKeysForVersion("2026.12.6")).toContain("epaper_waveform");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.0")).not.toContain("epaper_waveform");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.6")).toContain("epaper_waveform");
+    expect((allCloudFrameSettingKeys as readonly string[]).includes("epaper_waveform")).toBe(true);
+    const pi = { frameosVersion: "2026.12.0", hardware: { platform: "buildroot" } };
+    expect(frameSettingsRefusal(pi, { epaper_waveform: "fastwave" })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.6",
+    });
+    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.6" }, { epaper_waveform: "fastwave" })).toBeNull();
+    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.6" }, { epaper_waveform: "turbo" })).toEqual({
+      error: "invalid_settings",
+    });
+  });
+
+  it("sends the waveform's options beside it as text, and never reads the pairs", () => {
+    for (const keys of [cloudFrameSettingKeysForVersion, esp32CloudFrameSettingKeysForVersion]) {
+      expect(keys("2026.12.0")).not.toContain("epaper_waveform_options");
+      expect(keys("2026.12.6")).toContain("epaper_waveform_options");
+    }
+    expect((allCloudFrameSettingKeys as readonly string[]).includes("epaper_waveform_options")).toBe(true);
+    expect(cloudFrameFormDiffKeys()).toContain("epaper_waveform_options");
+    expect(EPAPER_WAVEFORM_OPTIONS_MAX).toBe(128);
+
+    // The payload: the text trimmed and nothing else done to it. A name no
+    // table knows and a value out of range are the frame's to deal with.
+    const payload = (text: unknown) =>
+      cloudFrameSettingsPayload(
+        { epaper_waveform: "fastwave", epaper_waveform_options: text },
+        epaperWaveformCloudFrameSettingKeys,
+      );
+    expect(payload("  stock_every=100 stock_quiet_ms=1000 ")).toEqual({
+      epaper_waveform: "fastwave",
+      epaper_waveform_options: "stock_every=100 stock_quiet_ms=1000",
+    });
+    expect(payload("made_up=1 stock_every=99999 not a pair")).toEqual({
+      epaper_waveform: "fastwave",
+      epaper_waveform_options: "made_up=1 stock_every=99999 not a pair",
+    });
+    // "" is a value: the waveform's own, in place of what was typed before.
+    expect(payload("")).toEqual({ epaper_waveform: "fastwave", epaper_waveform_options: "" });
+    expect(payload("   ")).toEqual({ epaper_waveform: "fastwave", epaper_waveform_options: "" });
+    // Never set: not sent. Too long: left out, or the whole push is refused.
+    expect(payload(undefined)).toEqual({ epaper_waveform: "fastwave" });
+    expect(payload("x".repeat(EPAPER_WAVEFORM_OPTIONS_MAX))).toEqual({
+      epaper_waveform: "fastwave",
+      epaper_waveform_options: "x".repeat(EPAPER_WAVEFORM_OPTIONS_MAX),
+    });
+    expect(payload("x".repeat(EPAPER_WAVEFORM_OPTIONS_MAX + 1))).toEqual({ epaper_waveform: "fastwave" });
+    // Kept while the waveform is the panel's own.
+    expect(
+      cloudFrameSettingsPayload(
+        { epaper_waveform: "stock", epaper_waveform_options: "stock_every=100" },
+        epaperWaveformCloudFrameSettingKeys,
+      ),
+    ).toEqual({ epaper_waveform: "stock", epaper_waveform_options: "stock_every=100" });
+
+    // The control plane: a string of at most 128 characters, on the waveform's floor.
+    for (const platform of ["buildroot", "esp32-s3"]) {
+      const old = { frameosVersion: "2026.12.0", hardware: { platform } };
+      const current = { ...old, frameosVersion: "2026.12.6" };
+      expect(frameSettingsRefusal(old, { epaper_waveform_options: "stock_every=100" })).toEqual({
+        error: "settings_need_newer_firmware",
+        minFrameosVersion: "2026.12.6",
+      });
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: "stock_every=100 stock_quiet_ms=1000" })).toBeNull();
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: "" })).toBeNull();
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: "made_up=1 and words" })).toBeNull();
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: "x".repeat(128) })).toBeNull();
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: "x".repeat(129) })).toEqual({
+        error: "invalid_settings",
+      });
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: 100 })).toEqual({ error: "invalid_settings" });
+      expect(frameSettingsRefusal(current, { epaper_waveform_options: { stock_every: 100 } })).toEqual({
+        error: "invalid_settings",
+      });
+    }
+  });
+
+  it("reads a waveform's options and their help off the generated table", () => {
+    expect(epaperWaveformOptionsOf(epaperWaveform("stock"))).toEqual([]);
+    for (const wave of EPAPER_WAVEFORMS) {
+      const options = epaperWaveformOptionsOf(wave);
+      // The keys of its `options`, in the table's order, each with its words.
+      expect(options.map((option) => option.name).sort()).toEqual(Object.keys(wave.options).sort());
+      expect(options).toEqual(EPAPER_WAVEFORM_OPTIONS.filter((option) => options.includes(option)));
+      for (const option of options) {
+        expect(option.title && option.unit && option.summary).toBeTruthy();
+        expect(wave.options[option.name]).toBeGreaterThanOrEqual(option.min);
+        expect(wave.options[option.name]).toBeLessThanOrEqual(option.max);
+      }
+      expect(wave.optionsText.length).toBeLessThanOrEqual(EPAPER_WAVEFORM_OPTIONS_MAX);
+    }
+    expect(EPAPER_WAVEFORM_RISK).toMatch(/risk/i);
+    expect(epaperWaveformOptionsText(" pulse_white=8 ")).toBe("pulse_white=8");
+    expect(epaperWaveformOptionsText("")).toBe("");
+    expect(epaperWaveformOptionsText(8)).toBeUndefined();
+    expect(epaperWaveformOptionsText("x".repeat(EPAPER_WAVEFORM_OPTIONS_MAX + 1))).toBeUndefined();
   });
 
   it("gates where the scenes run on the same floor, an ESP32-only key", () => {

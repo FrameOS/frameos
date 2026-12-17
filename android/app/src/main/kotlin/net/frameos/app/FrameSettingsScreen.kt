@@ -12,10 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
+import net.frameos.kit.contracts.EpaperWaveforms
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
 import net.frameos.kit.core.ApiError
@@ -34,6 +38,9 @@ import net.frameos.kit.services.VoicePermissions
 import net.frameos.kit.services.cpuMode
 import net.frameos.kit.services.cpuModeChoice
 import net.frameos.kit.services.editableSettings
+import net.frameos.kit.services.epaperWaveform
+import net.frameos.kit.services.epaperWaveformChoice
+import net.frameos.kit.services.epaperWaveformOptions
 import net.frameos.kit.services.lanAccess
 import net.frameos.kit.services.renderMode
 import net.frameos.kit.services.renderOnServerChoice
@@ -169,6 +176,38 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                     edits["cpu_mode"].string ?: service.cpuMode(frame), enabled = cpu.disabledReason == null,
                 ) { edit("cpu_mode", JsonValue.Str(it)) }
                 cpu.reported?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+
+        val wave = service.epaperWaveformChoice(frame)
+        if (wave != null) {
+            val picked = edits["epaper_waveform"].string ?: service.epaperWaveform(frame)
+            section("waveform", "E-paper", wave.text(picked)) {
+                ChoiceRow(
+                    "Waveform",
+                    wave.options.map { Choice(it.id, if (it.isStock) "${it.title} (the panel's own)" else "${it.title} (experimental)") },
+                    picked, enabled = wave.disabledReason == null,
+                ) { edit("epaper_waveform", JsonValue.Str(it)) }
+                val chosen = EpaperWaveforms.waveform(picked)
+                if (!chosen.isStock) {
+                    Text(EpaperWaveforms.risk, color = StatusColors.bad, fontWeight = FontWeight.Bold)
+                    // The frame alone reads the options: one text field, nothing checked here
+                    // (saveSettings trims them, and leaves the stored ones when the panel's own is saved).
+                    OutlinedTextField(
+                        edits["epaper_waveform_options"].string ?: service.epaperWaveformOptions(frame),
+                        { edit("epaper_waveform_options", JsonValue.Str(EpaperWaveforms.optionsInput(it))) },
+                        Modifier.fillMaxWidth(), enabled = wave.disabledReason == null,
+                        label = { Text("Options") }, placeholder = { Text(chosen.optionsText) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
+                    )
+                    Text(
+                        EpaperWaveforms.optionsHelp(chosen),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val uri = LocalUriHandler.current
+                    LinkRow(chosen.credit.work) { uri.openUri(chosen.credit.url) }
+                    LinkRow("by ${chosen.credit.author}") { uri.openUri(chosen.credit.authorUrl) }
+                }
             }
         }
 

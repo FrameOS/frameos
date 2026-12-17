@@ -143,6 +143,46 @@ struct FrameSettingsView: View {
                     }
                 }
 
+                if let wave = service.epaperWaveformChoice(frame) {
+                    let picked = epaperWaveformBinding(frame, service)
+                    Section {
+                        Picker("Waveform", selection: picked) {
+                            ForEach(wave.options) { option in
+                                Text(option.isStock ? "\(option.title) (the panel's own)" : "\(option.title) (experimental)")
+                                    .tag(option.id)
+                            }
+                        }
+                        .disabled(wave.disabledReason != nil)
+                        let chosen = EpaperWaveforms.waveform(picked.wrappedValue)
+                        if !chosen.isStock {
+                            Text(EpaperWaveforms.risk).font(.callout).bold().foregroundStyle(.red)
+                            // The frame alone reads the options: one text field, nothing checked here.
+                            let options = epaperWaveformOptionsBinding(frame, service)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Options").font(.subheadline)
+                                TextField("Options", text: options, prompt: Text(chosen.optionsText))
+                                    .plainInput()
+                                    .disabled(wave.disabledReason != nil)
+                                    .onChange(of: options.wrappedValue) { _, typed in
+                                        let kept = EpaperWaveforms.optionsInput(typed)
+                                        if kept != typed { options.wrappedValue = kept }
+                                    }
+                                Text(EpaperWaveforms.optionsHelp(of: chosen)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let url = URL(string: chosen.credit.url) {
+                                Link(chosen.credit.work, destination: url)
+                            }
+                            if let author = URL(string: chosen.credit.authorUrl) {
+                                Link("by \(chosen.credit.author)", destination: author)
+                            }
+                        }
+                    } header: {
+                        Text("E-paper")
+                    } footer: {
+                        Text(wave.text(for: picked.wrappedValue))
+                    }
+                }
+
                 if app.current?.kind == .cloud {
                     Section {
                         NavigationLink {
@@ -222,6 +262,20 @@ struct FrameSettingsView: View {
     func renderModeBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<RenderMode> {
         Binding { RenderOnServer.normalize(edits["render_mode"]) ?? service.renderMode(frame) } set: {
             edits["render_mode"] = .string($0.rawValue)
+        }
+    }
+
+    func epaperWaveformBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<String> {
+        Binding { edits["epaper_waveform"]?.stringValue ?? service.epaperWaveform(frame) } set: {
+            edits["epaper_waveform"] = .string($0)
+        }
+    }
+
+    /// The picked waveform's options, as text (SettingsService.saveSettings
+    /// trims them, and leaves the stored ones when the panel's own is saved).
+    func epaperWaveformOptionsBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<String> {
+        Binding { edits["epaper_waveform_options"]?.stringValue ?? service.epaperWaveformOptions(frame) } set: {
+            edits["epaper_waveform_options"] = .string($0)
         }
     }
 

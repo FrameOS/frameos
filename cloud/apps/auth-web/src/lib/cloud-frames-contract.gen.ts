@@ -1075,6 +1075,43 @@ export const cloudFramesContract = {
         }
       }
     },
+    "epaper_waveform": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "stock",
+          "fastwave",
+          "spectra6-fast",
+          "pulse"
+        ]
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.6",
+          "restart": true
+        },
+        "esp32": {
+          "since": "2026.12.6",
+          "restart": true
+        }
+      }
+    },
+    "epaper_waveform_options": {
+      "rule": {
+        "type": "string",
+        "maxLen": 128
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.6",
+          "restart": true
+        },
+        "esp32": {
+          "since": "2026.12.6",
+          "restart": true
+        }
+      }
+    },
     "render_mode": {
       "rule": {
         "type": "string",

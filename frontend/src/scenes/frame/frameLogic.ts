@@ -487,6 +487,11 @@ export const FRAME_KEYS: (keyof FrameType)[] = [
   // The processor speed: a cloud setting of both profiles since 2026.11.15
   // (a Pi's CPU governor), so no longer one of the ESP32-only keys above.
   'cpu_mode',
+  // The experimental e-paper waveform and its options as text
+  // (docs/epaper-waveforms.md): cloud settings of both profiles since
+  // 2026.12.6; a backend keeps them in device_config.
+  'epaper_waveform',
+  'epaper_waveform_options',
   'network',
   'agent',
   'mountpoints',
@@ -523,6 +528,8 @@ const FRAME_KEY_INTRODUCED_FRAMEOS_VERSION: Partial<Record<keyof FrameType, stri
   usb_width: '2026.12.2',
   usb_height: '2026.12.2',
   cpu_mode: '2026.11.7',
+  epaper_waveform: '2026.12.6',
+  epaper_waveform_options: '2026.12.6',
   render_mode: '2026.11.7',
   awake_after_input_seconds: '2026.11.6',
   sleep_mark: '2026.12.3',
@@ -644,6 +651,8 @@ const FRAME_KEY_LABELS: Partial<Record<keyof FrameType, string>> = {
   usb_width: 'Picture width',
   usb_height: 'Picture height',
   cpu_mode: 'Processor speed',
+  epaper_waveform: 'Waveform',
+  epaper_waveform_options: 'Waveform options',
   render_mode: 'Render scenes',
   mic_clk_pin: 'Microphone clock GPIO',
   mic_data_pin: 'Microphone data GPIO',
@@ -1312,6 +1321,13 @@ function normalizeFrameKeyValueForComparison(key: keyof FrameType, value: unknow
 
   if (key === 'flip') {
     return value || ''
+  }
+
+  // The waveform's options are sent trimmed (cloudFrameSettingsPayload), and
+  // "" is what a frame that never had the key holds: a space typed after the
+  // text, or an empty field on such a frame, is no unsaved edit.
+  if (key === 'epaper_waveform_options') {
+    return typeof value === 'string' ? value.trim() : ''
   }
 
   // A save types a scene's values, so what was saved compares equal to the

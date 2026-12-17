@@ -10,6 +10,7 @@
 // keyboard layouts (docs/events-contract.json) so no list of them lives here.
 import type { EventMapRule } from '../types'
 import { cloudFramesContractSettings } from './cloudFramesContract.gen'
+import { epaperWaveformOptionsText } from './epaperWaveform'
 import { buttonRoles, contractEventSpecs, defaultKeyboardLayout, keyboardLayouts } from './eventsContract.gen'
 
 // The keys a client may SEND: companion keys (the ESP32's tzdata slice) are
@@ -203,6 +204,27 @@ export const cpuModeCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(
 
 export function cloudFrameSupportsCpuMode(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(cpuModeCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/** Firmware from here on takes the experimental e-paper waveform. */
+export const epaperWaveformCloudFrameSettingsMinVersion = '2026.12.6'
+
+/**
+ * `epaper_waveform` (docs/epaper-waveforms.md; frame.json
+ * `deviceConfig.epaperWaveform`, an ESP32's NVS `epd_waveform`): the panel
+ * driver takes it at init, so the frame restarts. Beside it
+ * `epaper_waveform_options`, that waveform's options as text the frame alone
+ * reads (`deviceConfig.epaperWaveformOptions`, NVS `epd_wave_opt`), taken at
+ * the same init. Both profiles learned both in the same release. Callers gate
+ * on cloudFrameSupportsEpaperWaveform; below the floor the fields render
+ * disabled with the reason.
+ */
+export const epaperWaveformCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(
+  epaperWaveformCloudFrameSettingsMinVersion
+).filter((key) => key === 'epaper_waveform' || key === 'epaper_waveform_options')
+
+export function cloudFrameSupportsEpaperWaveform(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(epaperWaveformCloudFrameSettingsMinVersion, frameosVersion)
 }
 
 /**
@@ -502,6 +524,8 @@ export const allCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = Array.f
     ...esp32FrameSettingsOnScreenCloudFrameSettingKeys,
     // Both profiles' since 2026.11.15, so no longer among the ESP32-only keys.
     ...cpuModeCloudFrameSettingKeys,
+    // Both profiles' since 2026.12.6.
+    ...epaperWaveformCloudFrameSettingKeys,
     ...esp32PowerSettingKeys,
   ])
 )
@@ -625,8 +649,11 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
 ]
 const numericSettingKeys = numericCloudFrameSettingKeys
 
-/** Keys where the empty string is itself a value ("no flip", the USB stick's root), not "unset". */
-const emptyStringIsValue: readonly CloudFrameSettingKey[] = ['flip', 'usb_folder']
+/**
+ * Keys where the empty string is itself a value ("no flip", the USB stick's
+ * root, the waveform's own values in place of options typed before), not "unset".
+ */
+const emptyStringIsValue: readonly CloudFrameSettingKey[] = ['flip', 'usb_folder', 'epaper_waveform_options']
 
 const controlCodePositions = ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']
 const htmlHexColor = /^#[0-9a-fA-F]{6}$/
@@ -921,6 +948,11 @@ export function cloudFrameSettingsPayload(
         break
       case 'event_map':
         converted = cloudEventMapPayload(value)
+        break
+      case 'epaper_waveform_options':
+        // Text the frame reads: trimmed, and left out when it is too long
+        // (the contract refuses the whole push on it).
+        converted = epaperWaveformOptionsText(value)
         break
       default:
         // The form keeps numbers as strings; the control plane type-checks them.

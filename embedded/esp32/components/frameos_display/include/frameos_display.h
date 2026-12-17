@@ -37,6 +37,13 @@ typedef struct {
     /* A panel whose size is the frame's (USB_DISK): its picture's, upright;
      * 0 the panel table's. */
     int16_t picture_width, picture_height;
+    /* The experimental waveform picked (an EPD_WAVEFORM_* code,
+     * docs/epaper-waveforms.md): the driver runs it when the panel offers it,
+     * its own otherwise. 0 = stock. */
+    uint8_t epaper_waveform;
+    /* Its options as the frame keeps them (`name=value` pairs, docs
+     * "Options"); NULL or "" the waveform's own. Read at the init alone. */
+    const char *epaper_waveform_options;
 } fos_display_config_t;
 
 /* Select panel + pins. Does not touch hardware yet. A panel whose controller
@@ -57,6 +64,9 @@ bool fos_display_present(void);  /* false for panel "none" */
  * whole panel table compiled in, fos_display_panel_name(0) is just the first
  * table entry — never use it to mean "the selected panel". */
 const char *fos_display_selected_panel(void);
+/* The experimental waveforms that panel offers, a bit per code, the panel's
+ * own always (docs/epaper-waveforms.md; EPD_WaveformsForPanel, once). */
+unsigned fos_display_waveforms(void);
 int fos_display_width(void);
 int fos_display_height(void);
 fos_pixel_format_t fos_display_format(void);
@@ -357,6 +367,14 @@ uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
  * for a while: pack the canvas and hand it to fos_display_update, not as input. */
 bool fos_display_settle_due(int64_t now_us);
+/* The pulse waveform (docs/epaper-waveforms.md "Pulse"): the glass has not
+ * reached the last picture, and the next pulse towards it, started and not
+ * waited for (nothing while the last one runs). The waits between renders
+ * call it while it is due, a tick apart. */
+bool fos_display_pulses_due(void);
+/* The pulse waveform is picked (its profile: epd_3in97_ssd2677.h). */
+bool fos_display_pulsing(void);
+void fos_display_pulse_step(void);
 void fos_display_park(void);
 
 /* Before a restart (fos_client_before_restart): a refresh in flight waited
@@ -368,6 +386,18 @@ bool fos_display_before_restart(void);
 /* Whether it ran: a picture handed over now never gets to the glass. */
 bool fos_display_restarting(void);
 void fos_display_park_if_idle(int64_t now_us);
+
+/* The stock refresh an experimental waveform owes (docs/epaper-waveforms.md
+ * "The stock refresh"): due once nothing was drawn, and nobody touched the
+ * frame (`last_input_us`, 0 for never), for the options' `stock_quiet_ms`.
+ * The milliseconds until then: 0 is now, and the caller runs
+ * fos_display_stock_refresh, which draws the picture on the glass again (the
+ * display's own copy of it: a board a plane renders for has one too) with
+ * the panel's own waveform. UINT32_MAX: none is owed (`stock_quiet_ms` 0,
+ * the panel's own waveform, a count not there yet), the glass is in no copy,
+ * or a refresh runs. */
+uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us);
+esp_err_t fos_display_stock_refresh(void);
 /* A block of PSRAM kept for good, NULL when there is none to give. */
 void *fos_display_alloc_psram(size_t len);
 /* Clear to white and sleep the panel. */

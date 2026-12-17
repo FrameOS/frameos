@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 
 #include "DEV_Config.h"
+#include "EPD_Waveform.h"
 #include "epd_3in97_ssd2677.h"
 #include "fos_partial_refresh.h"
 #include "fos_refresh_queue.h"
@@ -47,6 +48,13 @@ static int8_t s_panel_pins[7] = {-1, -1, -1, -1, -1, -1, -1};
  * that reaches the glass goes through fos_display_blit or fos_display_update
  * and is copied here, whoever drew it (a status screen, an overlay). */
 static const fos_panel_partial_t *s_partial = NULL;
+/* The frame picked the pulse waveform (the SSD2677's, docs/epaper-waveforms.md
+ * "Pulse"): a partial update is a pulse of about 60 ms, the panel is fast
+ * (a scene below a second animates), and the pulses that settle a picture
+ * run between renders (fos_display_pulse_step). */
+static bool s_pulses = false;
+/* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
+static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
 static uint8_t *s_glass = NULL;
 static bool s_glass_known = false;
@@ -65,6 +73,9 @@ static int64_t s_first_partial_us = 0;
 static bool s_panel_awake = false;
 static bool s_panel_rested = false;
 static int64_t s_last_partial_us = 0;
+/* When the last picture, whole or in part, was on its way to the glass: the
+ * quiet a waveform's stock refresh waits for is counted from it. */
+static int64_t s_last_drawn_us = 0;
 #define FOS_PANEL_ANALOG_US (10 * 1000000LL)
 #define FOS_PANEL_AWAKE_US (300 * 1000000LL)
 /* The IT8951's standby is not rested: its first waveform after one costs 600
@@ -85,7 +96,7 @@ static int64_t s_last_partial_us = 0;
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
 /* A partial update sends two whole frames: the SSD1677's rated write clock.
  * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's
- * own code runs the bus at 2): nobody runs it faster. */
+ * own code runs the bus at 2, SolarOS at 20: not tried on this wiring). */
 #define FOS_PARTIAL_SPI_HZ (20 * 1000 * 1000)
 #define FOS_SSD2677_SPI_HZ (10 * 1000 * 1000)
 
@@ -228,6 +239,24 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     }
     fos_it8951_set_variant(has_seeed_it8951_panel(config) ? FOS_IT8951_VARIANT_SEEED_E1003
                                                           : FOS_IT8951_VARIANT_WAVESHARE);
+    /* The experimental waveform (docs/epaper-waveforms.md), before the
+     * panel's first init: the Spectra 6 one is made there. Only on a panel
+     * that offers it; any other runs its own. */
+    s_waveforms = EPD_WaveformsForPanel(entry->name);
+    int waveform = config->epaper_waveform;
+    if (waveform != EPD_WAVEFORM_STOCK && !(s_waveforms & (1u << waveform))) {
+        ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
+                 EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
+        waveform = EPD_WAVEFORM_STOCK;
+    }
+    EPD_SetWaveform(waveform);
+    EPD_SetWaveformOptions(config->epaper_waveform_options);
+    s_pulses = waveform == EPD_WAVEFORM_PULSE;
+    if (s_pulses) fos_ssd2677_pulse_profile_from_options();
+    if (waveform != EPD_WAVEFORM_STOCK) {
+        ESP_LOGI(TAG, "waveform %s (experimental), options \"%s\"", EPD_WaveformId(waveform),
+                 config->epaper_waveform_options ? config->epaper_waveform_options : "");
+    }
 
     /* The RGB LCD's control wiring (its IO expander, its 3-wire SPI, its
      * backlight) is the board's, not the panel's: the preset picks the
@@ -326,6 +355,7 @@ void fos_display_set_i2c_lender(void *(*lend_bus)(int sda, int scl))
 
 bool fos_display_present(void) { return s_panel != NULL; }
 const char *fos_display_selected_panel(void) { return s_panel ? s_panel->name : "none"; }
+unsigned fos_display_waveforms(void) { return s_waveforms; }
 int fos_display_width(void) { return s_panel ? (s_picture_width ? s_picture_width : s_panel->width) : 0; }
 int fos_display_height(void) { return s_panel ? (s_picture_height ? s_picture_height : s_panel->height) : 0; }
 fos_pixel_format_t fos_display_format(void)
@@ -355,7 +385,7 @@ bool fos_display_is_rgb(void)
 
 bool fos_display_fast(void)
 {
-    return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0);
+    return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0) || s_pulses;
 }
 
 /* The QSPI AMOLED's driver (lcd_qspi_amoled.c) rather than the RGB LCD's:
@@ -605,6 +635,9 @@ static esp_err_t refresh_in_place(const uint8_t *buf)
         return ESP_FAIL;
     }
     s_panel->display((uint8_t *)buf);
+    /* The pulse waveform goes on from the full refresh's picture as it is,
+     * no sleep and no neutral mask between (epd_3in97_ssd2677.c). */
+    if (s_pulses && fos_ssd2677_pulsing()) keep_awake = true;
     if (!keep_awake) s_panel->sleep();
     DEV_SPI_Release();
     if (keep_awake) {
@@ -612,16 +645,37 @@ static esp_err_t refresh_in_place(const uint8_t *buf)
         s_panel_rested = false;
     }
     s_panel_awake = keep_awake;
-    s_refresh_ms = (uint32_t)((esp_timer_get_time() - start) / 1000);
+    s_last_drawn_us = esp_timer_get_time();
+    s_refresh_ms = (uint32_t)((s_last_drawn_us - start) / 1000);
     ESP_LOGI(TAG, "blit + refresh took %lu ms (bus lent %lu times)", (unsigned long)s_refresh_ms,
              (unsigned long)(DEV_SPI_Bus_Yields() - lent));
     return ESP_OK;
 }
 
+/* The picture on a glass with no partial updates, kept only while its
+ * experimental waveform owes its stock refresh in a quiet moment: that
+ * refresh draws it again (fos_display_stock_refresh). A panel with partial
+ * updates has s_glass for it. */
+static uint8_t *s_shown = NULL;
+static bool s_shown_known = false;
+
+/* What the glass shows, where a copy of it is kept; NULL where none is. */
+static const uint8_t *glass_copy(void)
+{
+    if (!fos_display_supports_partial()) return s_shown_known ? s_shown : NULL;
+    return s_glass_known && !s_partial->changed ? s_glass : NULL;
+}
+
 /* What the glass shows after a full refresh, for the partial updates after it. */
 static void note_full_refresh(const uint8_t *buf, size_t len)
 {
-    if (!fos_display_supports_partial()) return;
+    if (!fos_display_supports_partial()) {
+        if (!EPD_WaveformOption(EPD_WAVEFORM_OPT_STOCK_QUIET_MS)) return;
+        if (!s_shown) s_shown = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_shown && s_shown != buf) memcpy(s_shown, buf, len);
+        s_shown_known = s_shown != NULL;
+        return;
+    }
     if (!s_partial->changed) {
         if (!s_glass) s_glass = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_glass && s_glass != buf) memcpy(s_glass, buf, len);
@@ -1207,6 +1261,8 @@ bool fos_display_keeps_picture(void)
 
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
 {
+    /* A pulse a frame: a line each would cost frames on the 115200 console. */
+    if (s_pulses && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
     printf("display: %s, %u bytes changed, ghosts %lu.%lu deep, %lu of %lu tiles worn\n", kind, (unsigned)changed,
            (unsigned long)wear->deepest / 10, (unsigned long)wear->deepest % 10, (unsigned long)wear->worn,
            (unsigned long)wear->tiles);
@@ -1226,6 +1282,9 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     warm_wait();
     if (!s_panel) return ESP_ERR_INVALID_STATE;
     if (!buf || len != fos_display_buffer_size()) return ESP_ERR_INVALID_SIZE;
+    /* A pulse failed since the last picture (fos_display_pulse_step): this
+     * one is a full refresh. */
+    if (s_pulses && fos_ssd2677_pulse_failed()) s_glass_known = false;
     /* A controller that keeps the picture says what changed itself. */
     bool controller_keeps = s_partial && s_partial->changed;
     if (controller_keeps) {
@@ -1273,7 +1332,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     if (!s_panel_awake) s_partial->init();
     s_partial->show((uint8_t *)buf, s_glass);
     DEV_SPI_Release();
-    s_last_partial_us = esp_timer_get_time();
+    s_last_partial_us = s_last_drawn_us = esp_timer_get_time();
     s_panel_awake = true;
     s_panel_rested = false;
     if (!controller_keeps) {
@@ -1365,6 +1424,56 @@ bool fos_display_settle_due(int64_t now_us)
     return true;
 }
 
+bool fos_display_pulsing(void)
+{
+    return s_pulses;
+}
+
+uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us)
+{
+    int quiet_ms = EPD_Waveform_StockOwed();
+    /* A glass in no copy (a notice drawn over it) has nothing to draw again:
+     * its stock refresh comes with the next picture, or at `stock_late`. */
+    if (!quiet_ms || !glass_copy() || fos_display_refreshing()) return UINT32_MAX;
+    int64_t since_us = s_last_drawn_us > last_input_us ? s_last_drawn_us : last_input_us;
+    int64_t left_us = since_us + (int64_t)quiet_ms * 1000 - now_us;
+    return left_us > 0 ? (uint32_t)(left_us / 1000) + 1 : 0;
+}
+
+esp_err_t fos_display_stock_refresh(void)
+{
+    const uint8_t *glass = glass_copy();
+    if (!glass) return ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG, "stock refresh in a quiet moment (%d on the waveform since the last)", EPD_Waveform_SinceStock());
+    EPD_Waveform_StockNow();
+    /* One that fails is tried again a quiet later, not at once. */
+    s_last_drawn_us = esp_timer_get_time();
+    return fos_display_blit(glass, fos_display_buffer_size());
+}
+
+bool fos_display_pulses_due(void)
+{
+    return s_pulses && s_panel_awake && fos_ssd2677_pulses_due();
+}
+
+void fos_display_pulse_step(void)
+{
+    if (!s_pulses || fos_display_refreshing()) return;
+    /* A pulse the controller did not take or end left the glass between two
+     * pictures: the last one again, with the panel's own full refresh. */
+    if (fos_ssd2677_pulse_failed()) {
+        if (s_glass_known && fos_display_blit(s_glass, fos_display_buffer_size()) != ESP_OK) s_glass_known = false;
+        return;
+    }
+    if (!fos_display_pulses_due()) return;
+    refresh_wait();
+    DEV_SPI_Acquire();
+    fos_ssd2677_pulse_step();
+    DEV_SPI_Release();
+    s_last_partial_us = esp_timer_get_time();
+    s_panel_rested = false;
+}
+
 void fos_display_park(void)
 {
     /* Before a deep sleep too: a refresh still running finishes first. */
@@ -1372,9 +1481,16 @@ void fos_display_park(void)
     refresh_wait();
     if (!s_panel || !s_panel_awake) return;
     DEV_SPI_Acquire();
+    /* The pulses a picture is still owed, or it sleeps half drawn. */
+    if (s_pulses) fos_ssd2677_pulse_drain();
     s_panel->sleep();
     DEV_SPI_Release();
     s_panel_awake = false;
+    /* One of them failed: the picture whole, and the panel put away again. */
+    if (s_pulses && s_glass_known && fos_ssd2677_pulse_failed()) {
+        fos_display_blit(s_glass, fos_display_buffer_size());
+        fos_display_park();
+    }
 }
 
 esp_err_t fos_display_prepare_deep_sleep(void)
@@ -1464,5 +1580,6 @@ esp_err_t fos_display_clear(void)
     DEV_SPI_Release();
     s_panel_awake = false;
     s_glass_known = false;
+    s_shown_known = false;
     return ESP_OK;
 }

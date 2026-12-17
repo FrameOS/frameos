@@ -26,6 +26,7 @@ import json, jsony, pixie, os, strutils, parseutils, locks
 import std/atomics
 import zippy
 from frameos/cpu_governor import normalizeCpuMode
+from frameos/epaper_waveforms import normalizeEpaperWaveform
 import frameos/device_event_map
 import frameos/hal/files
 import frameos/hotspot_credentials
@@ -373,6 +374,8 @@ proc setConfigDefaults*(config: var FrameConfig) =
   when not defined(frameosEmbedded) and not defined(frameosWasm):
     # A mode the contract names, else `auto` (a frame.json from before it).
     config.deviceConfig.cpuMode = normalizeCpuMode(config.deviceConfig.cpuMode)
+    # A waveform the contract names, else the panel's own.
+    config.deviceConfig.epaperWaveform = normalizeEpaperWaveform(config.deviceConfig.epaperWaveform)
   if config.network == nil: newHook(config.network)
   if config.agent == nil: newHook(config.agent)
   if config.mountpoints == nil: newHook(config.mountpoints)

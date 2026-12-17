@@ -395,6 +395,26 @@ suite "a settings change is classified by what it takes to apply":
     check classifyFrameConfigChange(stored, frontendFramePayloadToRuntimeConfig(
       %*{"cpu_mode": "battery", "device_config": {"partial": false}}, stored)).restart
 
+  test "an experimental waveform and its options are deviceConfig's, and a restart":
+    # docs/epaper-waveforms.md: the panel's driver reads both at its init. A
+    # cloud push says `epaper_waveform` and `epaper_waveform_options`.
+    let stored = %*{"name": "Kitchen", "deviceConfig": {"partial": true}}
+    let pushed = frontendFramePayloadToRuntimeConfig(
+      %*{"epaper_waveform": "fastwave", "epaper_waveform_options": "stock_every=100"}, stored)
+    check pushed{"deviceConfig"} == %*{"partial": true, "epaperWaveform": "fastwave",
+                                        "epaperWaveformOptions": "stock_every=100"}
+    check classifyFrameConfigChange(stored, pushed).restart
+    let tuned = frontendFramePayloadToRuntimeConfig(%*{"epaper_waveform_options": "stock_every=50"}, pushed)
+    check tuned{"deviceConfig", "epaperWaveform"}.getStr() == "fastwave"
+    check classifyFrameConfigChange(pushed, tuned).restart
+    # The panel's own waveform and no options say what their absence says: a
+    # plane that starts sending them restarts nothing.
+    let plain = frontendFramePayloadToRuntimeConfig(
+      %*{"epaper_waveform": "stock", "epaper_waveform_options": ""}, stored)
+    check not classifyFrameConfigChange(stored, plain).restart
+    check classifyFrameConfigChange(pushed, frontendFramePayloadToRuntimeConfig(
+      %*{"epaper_waveform": "stock", "epaper_waveform_options": ""}, pushed)).restart
+
   test "port, bind address and every HTTPS field are listener changes":
     check classifyFrameConfigChange(%*{"framePort": 8787}, %*{"framePort": 8080}).listeners
     check classifyFrameConfigChange(%*{}, %*{"bindHost": "127.0.0.1"}).listeners
