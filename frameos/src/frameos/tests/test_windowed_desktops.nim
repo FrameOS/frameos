@@ -1858,22 +1858,24 @@ suite "the Classic Mac desktop":
     deviceMemoryBytesOverride = 0
 
   test "the window limit counts what the panel leaves the scenes, not all of the PSRAM":
-    # fos_display_render_psram_bytes less its 1.5 MiB headroom, plus the
-    # 1 MiB emergency reserve, as embedded_runtime.nim hands it over.
+    # fos_display_render_psram_bytes less its 1.5 MiB headroom, plus what is
+    # taken at boot: the 1 MiB emergency reserve and the system apps' 256 KB
+    # arena, as embedded_runtime.nim hands it over.
     const MiB = 1024 * 1024
+    const AtBoot = MiB + 256 * 1024
     deviceMemoryBytesOverride = 8 * MiB
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      1200 * 1600 * 2 + 1200 * 1600 div 2 + MiB # the E1004: a 565 canvas, its packed buffer
+      1200 * 1600 * 2 + 1200 * 1600 div 2 + AtBoot # the E1004: a 565 canvas, its packed buffer
     check windowLimit() == 1
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      2 * ((1872 + 1) div 2) * 1404 + MiB # the E1003: a 4-bit canvas, its panel buffer
+      2 * ((1872 + 1) div 2) * 1404 + AtBoot # the E1003: a 4-bit canvas, its panel buffer
     check windowLimit() == 2
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      480 * 480 * 2 * 5 + MiB # the SenseCAP Indicator: canvas, packed buffer, three frame buffers
+      480 * 480 * 2 * 5 + AtBoot # the SenseCAP Indicator: canvas, packed buffer, three frame buffers
     check windowLimit() == 2
     deviceMemoryBytesOverride = 16 * MiB
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      800 * 480 * 4 + 800 * 480 div 2 + MiB
+      800 * 480 * 4 + 800 * 480 div 2 + AtBoot
     check windowLimit() == 4
     panelMemoryBytes = nil
     deviceMemoryBytesOverride = 0

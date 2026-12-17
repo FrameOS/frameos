@@ -73,9 +73,9 @@ describe("frameRenderDevice", () => {
         rotate,
         width: 1872,
       }) as Partial<FrameType>;
-    expect(frameRenderDevice(backend(0, "2026.11.6"))?.limits.memoryBytes).toBe(16_539_040);
-    expect(frameRenderDevice(backend(90, "2026.11.6"))?.limits.memoryBytes).toBe(15_224_896);
-    expect(frameRenderDevice(backend(0, "2026.11.5"))?.limits.memoryBytes).toBe(15_224_896);
+    expect(frameRenderDevice(backend(0, "2026.11.6"))?.limits.memoryBytes).toBe(16_276_896);
+    expect(frameRenderDevice(backend(90, "2026.11.6"))?.limits.memoryBytes).toBe(14_962_752);
+    expect(frameRenderDevice(backend(0, "2026.11.5"))?.limits.memoryBytes).toBe(14_962_752);
 
     // A cloud frame reports both: the rotation it has now, the firmware it runs.
     testWindow.window = { FRAMEOS_APP_CONFIG: { cloudMode: true } };
@@ -87,8 +87,8 @@ describe("frameRenderDevice", () => {
         width: 1872,
       }) as Partial<FrameType>;
     expect(frameRenderDevice(cloud(0, "v2026.11.6"))?.limits).toEqual(esp32DeviceLimits(1872, 1404, 8 * MB, 8, 0));
-    expect(frameRenderDevice(cloud(180, "v2026.11.6"))?.limits.memoryBytes).toBe(15_224_896);
-    expect(frameRenderDevice(cloud(0, null))?.limits.memoryBytes).toBe(15_224_896);
+    expect(frameRenderDevice(cloud(180, "v2026.11.6"))?.limits.memoryBytes).toBe(14_962_752);
+    expect(frameRenderDevice(cloud(0, null))?.limits.memoryBytes).toBe(14_962_752);
   });
 
   it("leaves Pis and thin clients to the browser's memory", () => {

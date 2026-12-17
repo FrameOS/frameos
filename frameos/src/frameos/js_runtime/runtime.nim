@@ -718,6 +718,25 @@ proc systemJsBytesForTest*(): int =
     JS_ComputeMemoryUsage(systemJs.runtime, addr usage)
     result = usage.malloc_size.int
 
+when defined(testing):
+  var systemJsSpilledForTest* = false ## the arena ran over into the scenes' memory
+
+proc systemJsSpilled*(): bool =
+  ## Whether the system runtime holds memory a scene could use: what ran over
+  ## its arena (fos_qjs_glue.c), or all it has on a board that reserved none.
+  ## Without it, letting a system app's interpreter go frees nothing a
+  ## picture can be made in.
+  when defined(frameosEmbedded):
+    type SystemHeapInfo {.importc: "fos_system_heap_info_t", header: "fos_qjs_glue.h".} = object
+      spilled: csize_t
+    proc fos_system_heap_info(info: ptr SystemHeapInfo): bool {.importc, header: "fos_qjs_glue.h".}
+    var info: SystemHeapInfo
+    not fos_system_heap_info(addr info) or info.spilled > 0
+  elif defined(testing):
+    systemJsSpilledForTest
+  else:
+    false
+
 proc takeSystemContext(scene: InterpretedFrameScene): QuickJS =
   ## A context of its own in the system runtime, which is made with the first
   ## one asked for and stays for the life of the process.

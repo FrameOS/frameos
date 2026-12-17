@@ -578,9 +578,19 @@ when not defined(frameosEmbedded):
   # JsHeapBudget. Sizes are kept in a 16-byte header so usable-size needs no
   # platform call (macOS malloc_size vs glibc malloc_usable_size vs emscripten).
   const BudgetHeaderBytes = 16
-  proc c_malloc(size: csize_t): pointer {.importc: "malloc", header: "<stdlib.h>".}
-  proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
-  proc c_realloc(p: pointer, size: csize_t): pointer {.importc: "realloc", header: "<stdlib.h>".}
+  when defined(frameosWasm):
+    # Counted against the simulated board's memory, as Nim's own allocations
+    # are (tools/wasm/fos_wasm_mem.c): on a board a scene's interpreter comes
+    # out of the same PSRAM as its pictures. Until 2026-12-17 it was not, and
+    # an app holding 6 MB of JavaScript fitted a board with 3. A refusal is
+    # what QuickJS gets there too: NULL, an "out of memory" the app throws.
+    proc c_malloc(size: csize_t): pointer {.importc: "fos_wasm_malloc", header: "<fos_wasm_mem.h>".}
+    proc c_free(p: pointer) {.importc: "fos_wasm_free", header: "<fos_wasm_mem.h>".}
+    proc c_realloc(p: pointer, size: csize_t): pointer {.importc: "fos_wasm_realloc", header: "<fos_wasm_mem.h>".}
+  else:
+    proc c_malloc(size: csize_t): pointer {.importc: "malloc", header: "<stdlib.h>".}
+    proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
+    proc c_realloc(p: pointer, size: csize_t): pointer {.importc: "realloc", header: "<stdlib.h>".}
 
   proc budgetRaw(p: pointer): pointer {.inline.} =
     cast[pointer](cast[uint](p) - BudgetHeaderBytes.uint)
@@ -1543,8 +1553,11 @@ proc newQuickJS*(config: QuickJSConfig = defaultConfig()): QuickJS =
       else: fos_js_new_runtime_accounted(account)
   else:
     let account: ptr JsRuntimeAccount = nil
+    # (The preview counts every scene's heap, one with no ceiling of its own
+    # included; the system runtime's is an arena of its own on a board, set
+    # aside in devices.ts esp32DeviceHeapBytes, so it is not counted here.)
     let rt =
-      if config.heapBudget != nil:
+      if config.heapBudget != nil or (defined(frameosWasm) and not config.systemHeap):
         JS_NewRuntime2(addr budgetedMallocFuncs, cast[pointer](config.heapBudget))
       else:
         JS_NewRuntime()

@@ -715,9 +715,11 @@ change.
 its JS apps' interpreters and its UI, beside the panel's buffers and the scene
 in front, so where memory is short the host lets only so many run at once, the
 one in front included: `app_runtime.windowLimit`, by what the device leaves its
-scenes once the panel has its canvas and buffers (`memory.sceneMemoryBytes`):
-2 from 4 MB (an 8 MB board with a panel up to 10.3"), 4 from 9 MB, 1 below
-(the 13.3" colour E1004 on 8 MB, whose 3.84 MB canvas leaves about 2.5 MB),
+scenes once the panel has its canvas and buffers, and boot has taken the
+emergency reserve and the arena of the frame's own screens
+(`memory.sceneMemoryBytes`): 2 from 3.75 MB (an 8 MB board with a panel up to
+10.3"), 4 from 8.75 MB, 1 below (the 13.3" colour E1004 on 8 MB, whose 3.84 MB
+canvas leaves about 2.3 MB),
 the browser simulating a device counting the same, and no limit on a Pi or in
 an ordinary preview. A layout reads it as `app.frame.windows` and opening
 one more closes the one that had the focus longest ago (the samples: the

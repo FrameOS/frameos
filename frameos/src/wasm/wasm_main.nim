@@ -43,6 +43,7 @@ import lib/tz
 import frameos/version
 import frameos/scene_store_preview
 import frameos/scene_code_preview
+import frameos/preview_scenes
 import frameos/file_transfer_preview
 import frameos/tones
 from frameos/utils/http_client import boundedRequestWithHeaders
@@ -292,7 +293,7 @@ proc frameos_wasm_set_store_preview(storeUrl: cstring): bool {.exportc, cdecl.} 
   try:
     enableStorePreview($storeUrl, publishedFrameOSVersion(compiledFrameOSVersion()), storeFetch)
     # The code editor reads the page's scenes there too (docs/code-editor.md).
-    enableCodePreview()
+    enableCodePreview(previewSceneText)
     result = true
   except Exception as e:
     setLastError("store preview failed: " & e.msg)
@@ -503,20 +504,20 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
 
 # ------------------------------------------------------------------ loading
 
-var previewScenesText = ""
-
+# The page's scenes as it sent them are this runtime's flash
+# (frameos/preview_scenes.nim): an app that starts reads its own scene's text
+# from there, as a board reads one slot file, and none of it is counted
+# against a simulated board's memory.
 sceneFileReader = proc (sceneId: SceneId): string {.nimcall, gcsafe.} =
-  {.cast(gcsafe).}: previewScenesText
+  {.cast(gcsafe).}: previewSceneText(sceneId.string)
 
 proc frameos_wasm_load_scenes(payload: cstring): cint {.exportc, cdecl.} =
   ## Parse and install interpreted scenes from the backend's JSON format
   ## (array of scenes). Returns the number of scenes loaded.
   try:
-    codePreviewLoaded($payload)
     # The page's scenes as it sent them: what an interpreter reads its app's
     # files from when it starts (sfHost), the parsed scenes keeping none.
-    previewScenesText = $payload
-    let inputs = parseInterpretedSceneInputs(previewScenesText, SceneFiles(kind: sfHost))
+    let inputs = previewScenesKeep(payload)
     if inputs.len == 0:
       setLastError("loadScenes: no scenes in payload")
       return 0

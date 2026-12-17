@@ -4,8 +4,11 @@ import ../interpreter
 import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
+import ../js_runtime/runtime
 import ../utils/memory
 import ./repo_scenes
+import ../scene_listing
+import system/apps
 
 # An awake ESP32 whose headroom never reaches the floors between renders (a
 # reTerminal E1004: a 3.84 MB canvas on 8 MB) keeps the interpreters of the
@@ -72,3 +75,64 @@ suite "the scene showing keeps its interpreters":
     check settleIdleJsAppRuntimes(keep = true, resident = [scene])
     check renderMemoryReleaseHook(false)
     check takeInterpreterDiscards().reason == "picture"
+
+proc running(scene: FrameScene): bool = InterpretedFrameScene(scene).jsReady
+
+proc settingsOver(id: string): FrameScene =
+  ## The settings of a scene, as the dispatcher opens them.
+  systemSceneExport("system/sceneSettings").init("system/sceneSettings".SceneId, config, logger,
+    %*{"from": id, "layout": "", "values": {}, "fields": []})
+
+suite "a system app's interpreter is in memory of its own":
+  # docs/system-apps.md: its heap is an arena reserved at boot. Letting it go
+  # makes room for no picture, and its next key or tap waits for it to start
+  # again (the Advance 7.0" under a desktop, 2026-12-17: at every open).
+  setup:
+    rhythmClockOverride = 1000.0
+    setSimulatedEmbedded(true)
+    systemJsSpilledForTest = false
+    discard takeInterpreterDiscards()
+
+  teardown:
+    setSimulatedEmbedded(false)
+    availableRenderBytesOverride = 0
+    systemJsSpilledForTest = false
+    releaseIdleJsAppRuntimes()
+
+  test "memory running short leaves it, and takes a scene's":
+    let scene = start()
+    let settings = settingsOver(clock["id"].getStr())
+    let canvas = newImage(400, 240)
+    scene.render(canvas)
+    settings.render(canvas)
+    check scene.running and settings.running
+    availableRenderBytesOverride = 600 * 1024
+    # A picture being decoded, an allocation that failed, the end of a render
+    # with neither scene the one that stays.
+    check renderMemoryReleaseHook(false)
+    let discarded = takeInterpreterDiscards()
+    check discarded.count == 1 and discarded.sceneId == clock["id"].getStr()
+    check settings.running and not scene.running
+    check not renderMemoryReleaseHook(false) # nothing more to give
+    check not renderMemoryReleaseHook(true)
+    discard settleIdleJsAppRuntimes(keep = true)
+    check takeInterpreterDiscards().count == 0
+    check settings.running
+
+  test "one that ran over its arena goes, as a scene's does":
+    let settings = settingsOver("clock")
+    let canvas = newImage(400, 240)
+    settings.render(canvas)
+    availableRenderBytesOverride = 600 * 1024
+    systemJsSpilledForTest = true
+    check renderMemoryReleaseHook(true)
+    check takeInterpreterDiscards().reason == "alloc failed"
+    check not settings.running
+
+  test "a frame about to sleep lets it go like the others":
+    let settings = settingsOver("clock")
+    let canvas = newImage(400, 240)
+    settings.render(canvas)
+    check not settleIdleJsAppRuntimes(keep = false)
+    check not settings.running
+    check takeInterpreterDiscards().count == 0

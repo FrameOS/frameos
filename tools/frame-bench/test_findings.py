@@ -5,6 +5,8 @@ Run: python3 -m pytest tools/frame-bench/test_findings.py"""
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from framebench import report, suites  # noqa: E402
@@ -216,3 +218,56 @@ def test_a_layout_chosen_on_the_frame_is_seen():
     assert frame_layout(LayoutConsole([worn, ''], {'id': 'clock'}), 'clock') is None
     assert frame_layout(LayoutConsole(['', '', worn], None), 'clock') is None
     assert frame_layout(LayoutConsole(['', 'loadScene: "clock" resident (1 of 11)'], {'id': 'clock'}), 'clock') is None
+
+
+# ------------------------------------------------ a console that ran late
+# (The full bench of 2026-12-17, nine boards on one host.) The AMOLED 1.75"
+# switched to Pixel toys in 372 ms and its lines came 13 s after it.
+METRICS = '{"event":"metrics","source":"esp32","uptimeSeconds":%d,"renders":1}'
+
+
+class HeardConsole(ScriptConsole):
+    def __init__(self, history, script=()):
+        super().__init__(script)
+        self.history = list(history)
+
+    def history_since(self, t):
+        return [x for when, x in self.history if when >= t]
+
+    def wait_for(self, pred, timeout):
+        while self.script:
+            when, text = self.script.pop(0)
+            self.history.append((when, text))
+            if pred(text):
+                return when, text, []
+        return None, None, []
+
+
+def test_lateness_is_what_a_line_has_over_the_boots_best():
+    points = [(10.0, 4), (20.1, 14), (393.2, 387), (411.8, 392), (430.0, 424)]
+    assert suites.lateness_s(points, 397.0) == pytest.approx(13.8, abs=0.1)
+    assert suites.lateness_s(points, 425.0) == pytest.approx(0.0, abs=0.1)
+    # Another boot has another difference of the clocks.
+    assert suites.lateness_s([(10.0, 4), (500.0, 494), (510.0, 2), (520.0, 12)], 505.0) == 0
+    assert suites.lateness_s([], 0.0) == 0
+
+
+def test_a_switch_the_console_was_late_for_is_not_the_boards():
+    slow = suites.issue('slow', 'switch_wait', 'scene Pixel toys', 'slow')
+    entry = {'wall_ms': 13021, 'done_ms': 372}
+    con = HeardConsole([(10.0, METRICS % 4), (393.2, METRICS % 387)],
+                       [(410.5, 'render #954 done in 372 ms'), (411.8, METRICS % 392)])
+    got = suites.slow_wait(con, 397.3, entry, slow, suites.issue('note', 'console_late', 'scene Pixel toys', ''))
+    assert got['severity'] == 'note' and got['kind'] == 'console_late' and '14 s behind' in got['detail']
+    assert entry['wall_ms'] is None and entry['done_ms'] is None and entry['console_late_s'] == 13.8
+
+
+def test_a_switch_the_board_waited_for_stays_slow():
+    slow = suites.issue('slow', 'switch_wait', 'scene Weather', 'slow')
+    for lines in ([(411.8, METRICS % 405)],  # on time
+                  [(414.4, METRICS % 405)],  # 2.6 s late of a 13 s wait
+                  []):                       # nothing that says
+        entry = {'wall_ms': 13021, 'done_ms': 372}
+        con = HeardConsole([(10.0, METRICS % 4), (393.2, METRICS % 387)], lines)
+        assert suites.slow_wait(con, 397.3, entry, slow, suites.issue('note', 'console_late', 'x', '')) is slow
+        assert entry == {'wall_ms': 13021, 'done_ms': 372}

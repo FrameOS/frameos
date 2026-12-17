@@ -59,6 +59,9 @@ export interface DevicePreset {
 
 /** FOS_NIM_EMERGENCY_RESERVE_BYTES: armed at boot, outside the render budget. */
 const ESP32_EMERGENCY_RESERVE_BYTES = 1024 * 1024
+/** FOS_SYSTEM_HEAP_BYTES: the arena the frame's own screens run in, reserved
+ * at boot (docs/system-apps.md). No scene gets any of it. */
+const ESP32_SYSTEM_HEAP_BYTES = 256 * 1024
 /** What the boards report as `hardware.memory.psramBytes`. Both are the whole
  * chip: a 16 MB module registers all of it with the heap. */
 const ESP32_PSRAM_BYTES = 8 * 1024 * 1024
@@ -243,9 +246,10 @@ export function esp32CanvasRotation(
 /** The heap an ESP32-S3 frame really has for rendering: PSRAM, less the panel
  * buffers the display driver owns — an e-paper panel's packed 4 bpp buffer
  * (none of its own where the canvas is that buffer, esp32CanvasIsPanelBuffer),
- * or an RGB565 LCD's packed buffer and the three frame buffers it scans — and
- * the emergency reserve armed at boot. The canvas is allocated out of what is
- * left. */
+ * or an RGB565 LCD's packed buffer and the three frame buffers it scans — the
+ * emergency reserve and the arena of the frame's own screens, both taken at
+ * boot. The canvas, the scenes' JavaScript and everything they draw come out
+ * of what is left, and the wasm runtime counts all three against it. */
 export function esp32DeviceHeapBytes(
   width: number,
   height: number,
@@ -266,7 +270,7 @@ export function esp32DeviceHeapBytes(
     : pixelFormat === ESP32_PIXEL_RGB565
       ? pixels * 2 * 4
       : Math.ceil(pixels / 2)
-  return Math.max(512 * 1024, psramBytes - packedBytes - ESP32_EMERGENCY_RESERVE_BYTES)
+  return Math.max(512 * 1024, psramBytes - packedBytes - ESP32_EMERGENCY_RESERVE_BYTES - ESP32_SYSTEM_HEAP_BYTES)
 }
 
 /** What the preview spends on the canvas that the device does not: a frame
