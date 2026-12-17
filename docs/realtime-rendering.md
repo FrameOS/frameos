@@ -429,6 +429,12 @@ A turned frame writes down the panel's columns and keeps the two apart; a
 panel with a partial waveform (which needs the canvas of the picture shown)
 does too.
 
+Kept apart on such a board, the panel buffer is lent to the display's task all
+the same (since 2026-12-17, `panel_takes_most_memory`): the refresh used to
+copy it, 960 KB for as long as the glass takes and as much again for a picture
+waiting, on an E1004 held sideways that has 2.3 MB for its scenes. The next
+render waits for the glass there too.
+
 What it frees: the 960 KB panel buffer reserved beside the 3.84 MB canvas
 (the E1004 idled at about 676 KB of free PSRAM, 2026-11-15), and the refresh
 copy: the display's task refreshes from the canvas as it is
