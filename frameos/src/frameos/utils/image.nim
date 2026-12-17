@@ -1506,6 +1506,11 @@ when defined(frameosEmbedded):
       boundWidth = 0, boundHeight = 0, targetFor: DecodeTargetProc = nil):
       tuple[image: Image, data: string] =
     var target = target
+    streamedFrom = ""
+    proc same(): string =
+      ## Asked for once more, the picture is the one the stream began: where a
+      ## redirect led it, for an address that gives another each time.
+      if streamedFrom.len > 0 and headers.len == 0: streamedFrom else: url
     if boundWidth > 0 and boundHeight > 0:
       # Off the socket into a picture of the size asked, as large as the
       # budget has it, once the body's start has said the photo's own. Held
@@ -1518,7 +1523,7 @@ when defined(frameosEmbedded):
         newImage(size.width, size.height)
       for attempt in 0 .. 1:
         var made: Image
-        if downloadImageStreamingInto(url, maxBytes, made, headers, fitStretch, sized):
+        if downloadImageStreamingInto(same(), maxBytes, made, headers, fitStretch, sized):
           return (made, "")
         if not lastStreamCut: break
     else:
@@ -1530,9 +1535,9 @@ when defined(frameosEmbedded):
       # was back (frame 70, 2026-10-17..21). Stream it once more instead; the
       # open waits for the station (frameos_nim_glue.c, http_wait_for_wifi)
       # within what is left of the render deadline.
-      if lastStreamCut and downloadImageStreamingInto(url, maxBytes, target, headers, fit, targetFor):
+      if lastStreamCut and downloadImageStreamingInto(same(), maxBytes, target, headers, fit, targetFor):
         return (target, "")
-    var response = boundedRequestBuffer(url, maxBytes = maxBytes, headers = headers)
+    var response = boundedRequestBuffer(same(), maxBytes = maxBytes, headers = headers)
     (decodeBufferedImage(response, target, fit, boundWidth, boundHeight, targetFor), "")
 
   proc downloadImageFromBufferBounded(url: string, boundWidth, boundHeight,

@@ -25,7 +25,7 @@ var api = frameos
 // throws leaves it there, so the log names the node that failed.
 var S = {
   app: null, context: null, top: null, room: null, canvas: null, ui: [], scenes: [], apart: false,
-  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0, gone: null,
+  lone: true, placed: 0, fit: "", keeping: false, kept: 0, bounds: null, pass: 0, rendering: 0, at: 0, short: 0, deep: 0, gone: null, turn: 0, asked: null,
 }
 var K = {}
 var said = (e) => (e && e.message) || String(e)
@@ -274,6 +274,24 @@ var keptAs = (call, what, o, w, h) => {
   if (p) S.kept = api.keepImage(p) ? p.id : -1
   return r
 }
+// A photo fetched for a node's cache, so that it is the same one at every
+// render the cache holds, memory for it or not: asked for again where a
+// redirect led the first time, an address that gives another photo every time
+// gave this one there. (Not with headers of the app's: they were for the
+// address it asked.) And where it was first when that has gone.
+// `S.turn`: 1 while a cache's value is made, 2 while it is made again.
+// `after`: the options for that one, when the first fetch had the canvas it was
+// offered once.
+var bring = (call, what, o, id, after) => {
+  if (!S.turn || call !== api.fetchImage || (o && o.headers)) return call(what, o)
+  if (S.turn == 1) delete M.from[id]
+  var from = M.from[id], at = from && from[0] === what ? from[1] : what
+  o = { ...o, redirect: true }
+  var r = call(at, o)
+  if (at !== what && !refOf(r)) r = call(what, { ...o, ...after })
+  if (r && r.url) M.from[id] = [what, r.url]
+  return r
+}
 // A fetch an app of the graph makes, placed as the image node it feeds says:
 // alone in a render under that fit, beside others in the box of the canvas
 // (or of the picture drawn into) that is its node's room. One no image node
@@ -285,22 +303,23 @@ var fetching = (call, what, o, id) => {
     api.canvas()
     var [width, height] = S.bounds, asked = { ...o, whole: true, width, height }
     const r = keeps(o) ? keepFor(call, what, asked, width, height) : undefined
-    return r !== undefined ? r : call(what, asked)
+    return r !== undefined ? r : bring(call, what, asked, id)
   }
   if (!S.fit || (o && o.keep)) {
-    if (!(o && o.keep)) api.canvas()
-    return call(what, o)
+    if (o && o.keep) return call(what, o)
+    api.canvas()
+    return bring(call, what, o, id)
   }
   if (keeps(o)) {
     const r = keptAs(call, what, o, ...sized())
     if (r !== undefined) return r
   }
-  if (S.lone && !S.apart) return call(what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit })
+  if (S.lone && !S.apart) return bring(call, what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit }, id, { fit: (o && o.fit) || S.fit, box: here() })
   onto()
   var [x, y, w, h] = here(), b = o && o.box
   var placed = { ...o, fit: (o && o.fit) || S.fit, box: b ? [x + b[0], y + b[1], b[2], b[3]] : [x, y, w, h] }
   if (S.apart) placed.into = S.canvas
-  const r = call(what, placed), p = refOf(r)
+  const r = bring(call, what, placed, id), p = refOf(r)
   // (What is not decoded into a picture of the app's own comes back as it is, for its image node to place.)
   if (p && (!S.apart || p.id === S.canvas.id)) {
     S.placed = p.id
@@ -308,12 +327,27 @@ var fetching = (call, what, o, id) => {
   }
   return r
 }
+// The pictures an app asked for in this call of its get() (`S.asked`), for
+// `replay`: none to go by once it painted over one.
+var fetched = (name, what, o, id) => {
+  var r = fetching(api[name], what, o, id), p = refOf(r)
+  if (p && S.asked) S.asked.push([p.id, name, what, o])
+  return r
+}
+var painting = {}
+;["draw", "text", "clear", "fade", "placeImage"].forEach((k) => {
+  painting[k] = (...a) => {
+    S.asked = null
+    return api[k](...a)
+  }
+})
 // `frameos` as one node's app sees it: what it fetches is its node's, what it
 // remembers its own. (js_graph.nim puts the call before the app's files.)
 globalThis.__frameosFor = (id) => ({
   __proto__: api,
-  fetchImage: (url, o) => fetching(api.fetchImage, url, o, id),
-  loadAssetImage: (path, o) => fetching(api.loadAssetImage, path, o, id),
+  ...painting,
+  fetchImage: (url, o) => fetched("fetchImage", url, o, id),
+  loadAssetImage: (path, o) => fetched("loadAssetImage", path, o, id),
   remember: (key, value) => api.remember(id + ":" + key, value),
   recall: (key) => api.recall(id + ":" + key),
   log: (...a) => line("log", id, { message: words(a) }),
@@ -326,7 +360,7 @@ globalThis.__frameosFor = (id) => ({
 // read again. An interpreter let go for its memory hands it over as text
 // (`save`) and the next one takes it back, so it is data and nothing else:
 // a picture in it is its ref, which the runtime goes on holding.
-var M = { kept: {}, turns: {}, streams: {} }
+var M = { kept: {}, turns: {}, streams: {}, from: {}, photos: {} }
 // The key of a node's inputs: a picture among them by its size alone.
 var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width, v.height] : v))
 // A node's value while its seconds, its expression and its inputs say it is
@@ -359,7 +393,8 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
   }
   var again = !!good
   if (!again) k = M.kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
-  var was = [S.keeping, S.kept], short = S.short
+  var was = [S.keeping, S.kept, S.turn], short = S.short
+  S.turn = again ? 2 : 1
   S.keeping = !k.plain
   S.kept = 0
   var value, mine, made = false
@@ -368,7 +403,7 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
     made = !whole || S.short == short
   } finally {
     mine = S.kept
-    ;[S.keeping, S.kept] = was
+    ;[S.keeping, S.kept, S.turn] = was
     // A node that threw is asked again at the next render, and what it kept before goes.
     if (!made) {
       release()
@@ -438,6 +473,19 @@ var start = (node, a) => {
     if (r && typeof r.then == "function") r.then(undefined, fail)
   } catch (e) {
     fail(e)
+  }
+}
+// The value of a node's app for a cache that still holds and has no picture:
+// the photo it answered with is fetched again and the app does not run, or an
+// app that picks at random shows another photo under the words of the last.
+// Only when that photo, as it was fetched, was all it answered (M.photos).
+var replay = (id, fit) => {
+  var [name, what, o] = M.photos[id], was = S.fit
+  S.fit = fit || ""
+  try {
+    return refOf(fetching(api[name], what, o, id))
+  } finally {
+    S.fit = was
   }
 }
 // A node's own app run. (What stands between a render and the app's own code is
@@ -800,7 +848,23 @@ var link = (graph, mods) => {
     }
     if (type == "dispatch") return flowOf(node)
     if (type == "app") {
-      if (node.mod) return behind(node, baseOf(node), list, (c, fit) => runOwn(node, "get", c, fit))
+      if (node.mod) return behind(node, baseOf(node), list, (c, fit) => {
+        var turn = S.turn, v = turn == 2 && M.photos[id] && replay(id, fit)
+        if (v) return v
+        if (!turn) return runOwn(node, "get", c, fit)
+        delete M.photos[id]
+        S.turn = 1
+        S.asked = []
+        v = runOwn(node, "get", c, fit)
+        var all = isRef(v) && S.asked ? S.asked.filter((a) => a[0] === v.id) : []
+        S.turn = turn
+        S.asked = null
+        if (all.length == 1) {
+          var [, name, what, o] = all[0]
+          M.photos[id] = [name, what, o && { ...o, saveAsset: undefined, exif: undefined }]
+        }
+        return v
+      })
       if (key == "data/newImage") {
         var { renderNext, ...base } = config
         var flow = F(renderNext)
@@ -941,7 +1005,7 @@ var link = (graph, mods) => {
     S.app = a
     S.context = c
     S.pass++
-    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0, deep: 0, gone: null })
+    Object.assign(S, { fit: "", keeping: false, kept: 0, bounds: null, rendering: 0, deep: 0, gone: null, turn: 0, asked: null })
   }
   return {
     get(a, c) {

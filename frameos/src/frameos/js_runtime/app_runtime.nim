@@ -1780,6 +1780,11 @@ proc offerBox(e: JsAppEvalEnv, box: PictureBox, into = 0): Image {.noinline.} =
   context.decodeTargetImage = e.boxView(result, box)
   context.decodeTargetNodeId = e.owner.nodeId
 
+when defined(testing):
+  var fetchRedirectHook*: proc(url: string): string
+    ## Where a fetch was redirected to, "" for nowhere: what only the
+    ## device's client says.
+
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode =
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
   ## in the render (js_async.nim urlImage): `keep` as the
@@ -1787,6 +1792,13 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   var response = %*{"image": newJNull()}
   # The canvas, when the picture goes in a box of it (`offerBox`).
   var boxed: Image
+  # `redirect` (a graph's, core.js `bring`): the answer says where the
+  # address led, as `url`, when it was redirected.
+  when defined(frameosEmbedded): streamedFrom = ""
+  when defined(testing):
+    if fetchRedirectHook != nil and options.hasKey("redirect"):
+      let url = fetchRedirectHook(urlStr)
+      if url.len > 0: response["url"] = %url
   try:
     let headers = requestHeaders(options)
 
@@ -1971,6 +1983,8 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     if err.msg != NoRoomForPicture:
       frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
     if not boxed.isNil: e.context.decodeTargetImage = nil
+  when defined(frameosEmbedded):
+    if streamedFrom.len > 0 and options.hasKey("redirect"): response["url"] = %streamedFrom
   response
 
 proc attrFloat(node: SvgNode, name: string): float32 =

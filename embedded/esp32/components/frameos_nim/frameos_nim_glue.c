@@ -2106,27 +2106,47 @@ static esp_http_client_handle_t http_open_request(
     int timeout_ms, int *out_status, int64_t *out_content_length,
     char *err_buf, size_t err_buf_len, http_head_t *head);
 
+/* Where the answer came from is asked for with the caller's buffer: whether
+ * it is (no buffer, or no memory for the Location beside it, and it is not). */
+static bool stream_final_url(http_head_t *head, char *out_url, size_t out_url_len)
+{
+    if (out_url_len > 0) head->location = calloc(1, out_url_len);
+    if (head->location == NULL) return false;
+    head->url = out_url;
+    head->url_cap = out_url_len;
+    return true;
+}
+
+/* The caller's buffers are the caller's again. */
+static void stream_final_url_done(http_head_t *head)
+{
+    free(head->location);
+    head->out = head->url = head->location = NULL;
+}
+
 fos_nim_http_stream *fos_nim_http_stream_open(
     const char *url, const char *headers, size_t headers_len,
     int timeout_ms, int *out_status, int64_t *out_content_length,
-    char *err_buf, size_t err_buf_len)
+    char *out_url, size_t out_url_len, char *err_buf, size_t err_buf_len)
 {
-    int64_t content_length = -1;
+    *out_content_length = -1;
     char log_url[FOS_NETGUARD_LOG_URL_LEN];
     fos_netguard_url_origin(url, log_url, sizeof(log_url));
-    esp_http_client_handle_t client = http_open_request(
-        "GET", url, log_url, NULL, 0, headers, headers_len, timeout_ms,
-        out_status, &content_length, err_buf, err_buf_len, NULL);
-    *out_content_length = content_length;
-    if (client == NULL) return NULL;
     fos_nim_http_stream *stream = calloc(1, sizeof(*stream));
     if (stream == NULL) {
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
+        *out_status = 0;
         if (err_buf != NULL && err_buf_len > 0) snprintf(err_buf, err_buf_len, "out of memory");
         return NULL;
     }
-    stream->client = client;
+    stream->client = http_open_request(
+        "GET", url, log_url, NULL, 0, headers, headers_len, timeout_ms,
+        out_status, out_content_length, err_buf, err_buf_len,
+        stream_final_url(&stream->head, out_url, out_url_len) ? &stream->head : NULL);
+    stream_final_url_done(&stream->head);
+    if (stream->client == NULL) {
+        free(stream);
+        return NULL;
+    }
     return stream;
 }
 
@@ -2148,16 +2168,12 @@ fos_nim_http_stream *fos_nim_http_stream_open_text(
     /* The events' data outlives this call (a chunked body's trailers come
      * while it is read): it is the stream's own. */
     stream->head = (http_head_t){.out = out_headers, .cap = FOS_NIM_HTTP_HEADERS_BYTES,
-                                 .line_max = FOS_NIM_STREAM_HEADER_MAX, .url = out_url,
-                                 .location = out_url != NULL ? calloc(1, out_url_len) : NULL,
-                                 .url_cap = out_url_len};
-    if (stream->head.location == NULL) stream->head.url = NULL;
+                                 .line_max = FOS_NIM_STREAM_HEADER_MAX};
+    stream_final_url(&stream->head, out_url, out_url != NULL ? out_url_len : 0);
     stream->client = http_open_request(method, url, log_url, body, body_len, headers, headers_len,
                                        timeout_ms, out_status, &content_length, err_buf, err_buf_len,
                                        &stream->head);
-    /* The caller's buffers are the caller's again. */
-    free(stream->head.location);
-    stream->head.out = stream->head.url = stream->head.location = NULL;
+    stream_final_url_done(&stream->head);
     if (stream->client == NULL) {
         free(stream);
         return NULL;

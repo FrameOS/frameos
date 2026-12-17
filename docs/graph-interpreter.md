@@ -114,8 +114,20 @@ here (`tests`: "Held to the boards", below):
   room beside it, else what a decoded picture may have (`jsGraph(7, …)`).
 - **A cache keeps a photo only into memory to spare** (`spare`,
   `keptSpareBytes`), and never in the place of one kept for another node.
-  With no room it is decoded into its room at every render, the same photo
-  while the cache holds (Local Image does not step on).
+- **With no room it is decoded into its room at every render, and it is the
+  same photo while the cache holds.** One of the scene's own apps is not run
+  for it: the photo it answered with is fetched again (`replay`), or an app
+  that picks at random showed another under the words of the last. An app that
+  painted over its photo, or put more than one together, is run. An address
+  that redirects is asked where it led (`bring`, `M.from`; not with headers of
+  the app's, which were for the address it named), and where it was first when
+  that has gone. Local Image does not step on.
+- **Such a photo is not kept on the SD card.** Both ways were built and
+  measured on an E1002 set up as an E1004 (#1376, 2026-12-17). The download
+  kept there is decoded again at each render, and the decode is the half
+  minute a 2 MB photo takes. The decoded pixels are read back in 5 s, but
+  writing them made the first render 7 s longer, and only a board that stays
+  awake, has a card and draws the same large photo again gains by it.
 
 ## Little stack under an app
 

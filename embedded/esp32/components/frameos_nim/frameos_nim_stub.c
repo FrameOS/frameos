@@ -325,9 +325,10 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(const char *method, const
 void fos_nim_http_free_chunks(fos_nim_http_chunk *chunks, size_t count) { (void)chunks; (void)count; }
 fos_nim_http_stream *fos_nim_http_stream_open(const char *url, const char *headers, size_t headers_len,
                                               int timeout_ms, int *out_status, int64_t *out_content_length,
+                                              char *out_url, size_t out_url_len,
                                               char *err_buf, size_t err_buf_len)
 {
-    (void)url; (void)headers; (void)headers_len; (void)timeout_ms;
+    (void)url; (void)headers; (void)headers_len; (void)timeout_ms; (void)out_url; (void)out_url_len;
     if (out_status) *out_status = 0;
     if (out_content_length) *out_content_length = -1;
     if (err_buf && err_buf_len > 0) snprintf(err_buf, err_buf_len, "nim runtime not compiled in");
