@@ -119,6 +119,8 @@ build_nim.sh              nim c --compileOnly --os:freertos --cpu:esp → nimcac
                           instead of one per C file (~30 KB; docs/esp32-image-size.md),
                           and tools/fold_nim_strings.py: one copy of each string literal
                           several modules hold (~28 KB)
+                          and ends Nim's nimbase.h with components/frameos_nim/fos_nimbase.h:
+                          the error flag read as a word, constant zeroing GCC can see (~48 KB)
 link_order.txt            the order FrameOS's objects stand in inside the S3 image's code,
                           callers near what they call (a CALL8 is 3 bytes and reaches
                           512 KB, a longer call is 6): ~54 KB. CMakeLists.txt hands it to

@@ -2715,3 +2715,68 @@ The S3 generic image, against main cb606cfcc:
 - A host run from the bytecode (`-d:frameosPreludeBytecode`) needs no
   `fos_inflate_image` of its own any more: off the ESP32 `imageInflated` is
   zippy's.
+
+---
+
+# The error flag a word, and zeroes the compiler can see: −48,336 (2026-12-17)
+
+Two things Nim writes thousands of times in its C, each a few bytes longer
+on the S3 than it has to be, and neither visible in any one module's size.
+Both are taken care of in `components/frameos_nim/fos_nimbase.h`, which
+`build_nim.sh` puts at the end of Nim's own `nimbase.h`: the generated C is
+as Nim wrote it, and the image reads it through two macros.
+
+- **The check after every call that can raise**, `if
+  (NIM_UNLIKELY(*nimErr_)) goto`, loads a `bool`: `l8ui`, three bytes, where
+  a word is `l32i.n`, two (on RISC-V, the S31, four and two). 22,057 checks
+  in the C, 17,199 of them left after `drop_nim_dead_checks.py`. The
+  flag is a `uint32` now (`src/embedded/patched_excpt.nim`, Nim 2.2's
+  `system/excpt` with that one change, `patchFile`d like the others) and
+  `NIM_UNLIKELY`, which the generated C uses for this check and nothing else
+  (`build_nim.sh` stops the build if that changes, or if the flag is not a
+  word), reads all four bytes. The compiler still writes `NIM_BOOL*
+  nimErr_` and `*nimErr_ = NIM_FALSE`: that clears the low byte, the only
+  one a raise ever sets (`nimInErrorMode = 1` where Nim had `inc`).
+- **A zeroing of a size known when compiling**, `nimZeroMem((void*)(&T1_),
+  sizeof(T))`: Nim writes one before a variable it cannot prove is written
+  first (2,291 calls in the image, 431 of them for a 4-byte `ColorRGBX`, 281
+  for a `JSValue`). `nimZeroMem` is an inline proc over memset, but GCC at -Os
+  left the calls, ten bytes or so each, and could not see that what was
+  zeroed was overwritten on the next line. The macro gives a constant size
+  to memset itself, four bytes at a time up to 16 (GCC turns a memset of
+  more than a few words into a call at -Os), so a dead zeroing is gone and a
+  live one is stores. A size known only at run time still calls Nim's.
+
+The S3 generic image, against main 9c6fe741e:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,314,208 | |
+| the two macros | 3,265,872 | −48,336 |
+
+Each by itself, measured on main 5b62e1dd2 by editing the generated C (the
+same code the macros give): the flag a word −12,192; then the zeroing, up to
+16 bytes as stores −29,888 and every larger constant size to memset −4,800
+more. By module (the linker maps): pixie's `images` −8,742 and `paths`
+−6,583 (both -O2: a raster loop that zeroed a colour each pixel), the bridge
+`app_runtime.nim` −5,537, pixie's `blends` −2,668, `utils/text` −1,997,
+`utils/image` −1,818, pixie's `svg` −1,762, `ui/layout` −1,690,
+`interpreter.nim` −1,581, every other Nim module a little.
+
+- **Stack**: the frames of the image's functions add up to 5.4 KB less (243
+  of 14,000 changed, 55 of them grew, by 16 bytes mostly; `jpeg.buildImage`
+  656 → 128, `images.drawSmooth` 496 → 240). Of the render's path,
+  `runEvent`, `imageFromJsx`, `fillPath`, `strokePath`, `renderSvgFrame`
+  shrank and `renderSvg` and `ui/layout`'s `emit` grew by 16.
+- **Checked on the host**: 117 Nim suites (`utils`, `ui`, `js_runtime`,
+  `system/apps`, the interpreter's, the graph interpreter's corpus) built
+  with the patched `excpt`, `--exceptions:goto` and the header appended to
+  `nimbase.h` pass. Two of them (the TLS client and the local network
+  policy) import std/deques, whose `unlikely` is a `NIM_UNLIKELY` of a
+  comparison: they pass with the zeroing alone, and would stop a firmware
+  build (`build_nim.sh` checks that the flag is the macro's only use).
+  `test_esp32_nimbase.py` holds the two macros to C shaped like Nim's at
+  -O0, -Os and -O2, every size of zeroing with guard bytes around it.
+- Not done: the `=wasMoved` hooks of simple types (a nil store, called out of
+  line 321 times) inlined the same way were −2,848, but only by rewriting
+  the calls in the generated C.

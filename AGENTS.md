@@ -763,6 +763,13 @@
   A function whose address is compared, or that something outside the
   archive names, must stay out of the fold: the tool refuses any use that is
   not a call or a Nim type descriptor's.
+- Nim's C is read through `components/frameos_nim/fos_nimbase.h`, which
+  `build_nim.sh` appends to Nim's own `nimbase.h`; the C stays as Nim wrote
+  it. The error flag the check after every call reads is a word, not a bool
+  (`src/embedded/patched_excpt.nim`: a 2-byte load, not 3), and a zeroing of
+  a size known when compiling goes to memset, where GCC drops the dead ones.
+  A change to what Nim's output means on the ESP32 is a macro there, never a
+  rewrite of the generated files, and `build_nim.sh` checks what it relies on.
 - A vendored e-paper driver's runs of constant sends, waits and busy waits
   are tables in its own source, read by `DEV_Sequence` on the Pi and the
   ESP32 alike (`frameos/src/drivers/waveshare/README.md` "Sequences";
