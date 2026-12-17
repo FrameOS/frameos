@@ -75,6 +75,16 @@ bytecode, deflated"). A host has the files as source, or under
 - **A failed input** is a log line, and the node runs without it: the field as
   the node set it, an image's the error in words, a code node's argument the
   zero of its type. A code node's value made so is not cached.
+- **A cached node that cannot be made anew keeps the data it had** (`cached`,
+  `last`): its app threw, or something that feeds it could not be had (an
+  input that failed, or a Download URL that answered with its error). The log
+  says so with the time of the value kept, the cache stays run out, and every
+  render asks again. A calendar whose network is gone shows the events it
+  knows: it drew an empty month over them for days (2026-12-12). Not so for a
+  picture, which has rules of its own (below); for an input that was made and
+  is another one now, since the old value answers another question; nor for a
+  value there was no memory for beside the old one, which then goes. A node
+  with no cache has nothing to keep.
 
 ## Drawing
 

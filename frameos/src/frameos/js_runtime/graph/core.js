@@ -371,8 +371,14 @@ var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width
 // (`pass`); one a fetch put in its node's room (`placed`) is no picture to
 // keep. A cache still good while its picture is gone has the node make the
 // same value again (`again`). `whole`: a value made of inputs that failed is
-// this render's alone.
-var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
+// this render's alone. Data (no picture) that cannot be made anew, for its node
+// threw or what feeds it could not be had, stays what it was (`last`), and is
+// asked for again at the next render: a calendar without a network shows the
+// events it knows, not an empty month. Not where its inputs were made and are
+// others now: the old value answers another question. `short`: S.short before
+// its inputs. What was kept of a failure all the same (`k.short`) goes on
+// counting as one.
+var cached = (id, seconds, expr, key, make, c, all, fit, whole, short = S.short) => {
   var k = M.kept[id]
   var now = Date.now()
   var good = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key) &&
@@ -389,18 +395,38 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
     }
     if (!good) release()
     else if (k.own[taker] && api.hasImage(k.own[taker])) return k.own[taker]
-    if (good && (k.pass ? k.pass == S.pass : !k.held)) return k.value
+    if (good && (k.pass ? k.pass == S.pass : !k.held)) {
+      if (k.short) S.short++
+      return k.value
+    }
   }
+  // (A picture has its own rules, and a stream is closed before the next is fetched.)
+  var last = k && !good && !k.short && (expr === undefined || k.expr === expr) && k.value != null && !k.value.__frameosType ? k : null
+  var stays = () => {
+    S.short = short
+    S.gone = null
+    M.kept[id] = last
+    line("log", id, { message: "No new value: keeping the one from " + new Date(last.at).toISOString() })
+    return last.value
+  }
+  if (last && S.short != short) return stays()
+  if (last && last.key !== key) last = null
   var again = !!good
   if (!again) k = M.kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
-  var was = [S.keeping, S.kept, S.turn], short = S.short
+  var was = [S.keeping, S.kept, S.turn]
   S.turn = again ? 2 : 1
   S.keeping = !k.plain
   S.kept = 0
   var value, mine, made = false
   try {
-    value = make(all ? all() : c, fit, again)
-    made = !whole || S.short == short
+    if (all) c = all()
+    if (!last || S.short == short) value = make(c, fit, again)
+    made = S.short == short || !(whole || last)
+  } catch (e) {
+    // (No room for the new one beside the old: the old one goes, or it would be so for good.)
+    if (!last || /memory/i.test(said(e))) throw e
+    tell("interpreter:nodeError", S.at, e)
+    S.at = id
   } finally {
     mine = S.kept
     ;[S.keeping, S.kept, S.turn] = was
@@ -411,7 +437,7 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
       delete M.kept[id]
     }
   }
-  if (!made) return value
+  if (!made) return last ? stays() : value
   var ref = isRef(value)
   k.held = ref && value.id === mine
   if (!k.held && mine) {
@@ -421,6 +447,7 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
   if (!k.held && mine != -1 && ref && value.id !== S.placed && api.keepImage(value)) k.held = true
   if (k.held) k.own[taker] = value
   k.value = value
+  k.short = S.short != short
   k.pass = ref && !k.held ? (value.id === S.placed ? -1 : S.pass) : 0
   return value
 }
@@ -703,8 +730,8 @@ var link = (graph, mods) => {
     if (c.inputEnabled !== true || !list.length)
       return (fit) => cached(id, seconds, expr(), undefined, make, null, all, fit, whole)
     return (fit) => {
-      var c = all()
-      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), make, c, null, fit, whole)
+      var short = S.short, c = all()
+      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), make, c, null, fit, whole, short)
     }
   }
   // A module's config: its config.json's defaults under what the node set, each in its field's type.

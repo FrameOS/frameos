@@ -1082,3 +1082,33 @@ suite "threadpool hand-off":
     let handle = runtimeHandle(frameOS)
     check cast[pointer](frameOS) == pointer(handle)
     check sizeof(RuntimeHandle) == sizeof(pointer)
+
+suite "reconnecting under NetworkManager":
+  const uuid = "6b0e0f6c-8f3a-4a52-9c83-0d9f3f1f2a11"
+  var ran {.global.}: seq[string]
+  proc nmRun(cmd: string): (string, int) {.gcsafe, nimcall.} =
+    {.cast(gcsafe).}: ran.add(cmd)
+    if "GENERAL.CON-UUID" in cmd: ("GENERAL.CON-UUID:" & uuid & "\n", 0) else: ("", 0)
+
+  test "the connection that is up is raised again, never taken down first":
+    ran = @[]
+    setPortalHooksForTest(runHook = nmRun)
+    defer: resetPortalHooksForTest()
+    check nmReconnect("wlan0").ok
+    check ran[^1] == "sudo -n nmcli --wait 15 connection up uuid " & uuid & " ifname 'wlan0'"
+    check ran.len == 2
+    check not nmReconnect("wlan0; reboot").ok
+    check ran.len == 2
+
+  test "through the privileged door where there is one":
+    ran = @[]
+    setPortalHooksForTest(runHook = nmRun)
+    defer: resetPortalHooksForTest()
+    var asked: seq[string] = @[]
+    setPrivilegedRequestHookForTest(proc(request: PrivilegedRequest): PrivilegedResult {.gcsafe.} =
+      {.cast(gcsafe).}: asked.add($request.verb & " " & request.args{"device"}.getStr())
+      PrivilegedResult(ok: true))
+    defer: resetPrivilegedRequestHookForTest()
+    check nmReconnect("wlan0").ok
+    check asked == @["nm-reconnect wlan0"]
+    check ran.len == 0

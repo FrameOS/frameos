@@ -394,7 +394,7 @@ proc start*(self: FrameOS) {.async.} =
       self.logger.log(%*{"event": "networkCheck", "status": "skipped"})
     # The supplicant backend's join ends here (behind the scene: on the check's
     # own thread); from now on the watchdog rejoins a link that drops or stops
-    # passing traffic. NetworkManager needs none.
+    # passing traffic (under NetworkManager the second alone: the first is its own).
     if not networkPlan.behind:
       netportal.startLinkWatchdog(self)
 
