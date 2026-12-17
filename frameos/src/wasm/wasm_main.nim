@@ -17,7 +17,7 @@ from frameos/render_scale import panelInches
 import frameos/channels
 import frameos/single_scene_host
 import frameos/scene_listing
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
 import frameos/relayed_input
 from frameos/input_state import initInputState, CursorHideMs
 import frameos/cursor_sprite
@@ -644,9 +644,9 @@ proc frameos_wasm_set_frame_page(enabled: bool) {.exportc, cdecl.} =
   ## every frameos_wasm_init turns it off.
   framePage = enabled
   framePageNote = ""
-  sceneSettings.frameSettingsRead = wasmFrameSettingsRead
-  sceneSettings.frameSettingsApply = wasmFrameSettingsApply
-  sceneSettings.frameSettingsAction = wasmFrameSettingsAction
+  frameSettingsRead = wasmFrameSettingsRead
+  frameSettingsApply = wasmFrameSettingsApply
+  frameSettingsAction = wasmFrameSettingsAction
 
 proc frameos_wasm_resize(width, height: cint): bool {.exportc, cdecl.} =
   ## A new size for the frame, kept running: what every scene and window holds

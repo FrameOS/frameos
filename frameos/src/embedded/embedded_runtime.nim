@@ -29,7 +29,7 @@ import frameos/layout_choice
 import frameos/frame_service_keys
 import frameos/scene_listing
 from system/builtInUi import takesNoTaps, panelLook
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/scene_icon
@@ -1117,9 +1117,9 @@ proc frameSettingsSet(values: JsonNode) {.nimcall, gcsafe, raises: [].} =
 proc frameSettingsDo(action: string) {.nimcall, gcsafe, raises: [].} =
   fos_frame_settings_action(action.cstring)
 
-sceneSettings.frameSettingsRead = frameSettingsJson
-sceneSettings.frameSettingsApply = frameSettingsSet
-sceneSettings.frameSettingsAction = frameSettingsDo
+frameSettingsRead = frameSettingsJson
+frameSettingsApply = frameSettingsSet
+frameSettingsAction = frameSettingsDo
 
 # The service keys typed on the frame page (frame_service_keys.nim), in NVS
 # (main/fos_frame_settings.c): read when an app first asks for a key.

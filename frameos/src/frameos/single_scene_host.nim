@@ -34,8 +34,6 @@ import pixie/fileformats/svg
 import ./js_runtime/runtime as jsRuntime
 import frameos/scene_listing
 from system/apps import systemSceneExport
-import system/sceneSettings/scene as sceneSettings
-from ./events import isSceneSettings
 from ./screen_lock import drawScreenLock
 when defined(memProbe): import ./utils/memory
 
@@ -91,9 +89,8 @@ type
     scene*: FrameScene                    ## the resident instance, nil until its first render
     exported*: ExportedInterpretedScene
       ## How the resident scene runs: an interpreted scene's, or a built-in
-      ## one's (the scene switcher, a system app: system/apps.nim; the scene
-      ## settings, system/sceneSettings/scene.nim), which runs through the
-      ## same three procs.
+      ## one's (the scene switcher and the scene settings, system apps:
+      ## system/apps.nim), which runs through the same three procs.
     sceneId*: Option[SceneId]             ## the current scene, resident or not
     covered*: FrameScene
       ## The scene the scene switcher or the scene settings opened over, kept
@@ -353,8 +350,7 @@ proc takeWindow(host: SingleSceneHost, sceneId: SceneId): bool =
   host.forgetWindow(sceneId)
   host.scene = kept
   host.exported =
-    if isSceneSettings(sceneId.string): sceneSettings.exportedScene
-    elif sceneId.string == SceneSwitcherId: systemSceneExport(SceneSwitcherId)
+    if isBuiltInScene(sceneId.string): systemSceneExport(sceneId.string)
     else: getInterpretedScenes().getOrDefault(sceneId, nil)
   if not kept.wornLayout.isNil and not parkedLayout.isNil and kept.wornLayout != parkedLayout and
       kept.wornLayout.id == parkedLayout.id:
@@ -661,8 +657,7 @@ proc ensureScene*(host: SingleSceneHost): bool =
     # The scene switcher or the scene settings: drawn by the runtime,
     # nothing to parse, no state of its own to start from.
     # A scene's own settings on a desktop too (event_loop.settingsWindows).
-    host.exported = if isSceneSettings(sceneId.string): sceneSettings.exportedScene
-      else: systemSceneExport(SceneSwitcherId)
+    host.exported = systemSceneExport(sceneId.string)
   else:
     let scenes = getInterpretedScenes()
     if not scenes.hasKey(sceneId):

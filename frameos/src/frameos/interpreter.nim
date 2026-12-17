@@ -38,6 +38,7 @@ from frameos/ui/theme import themeSource
 import frameos/utils/canvas_log
 from frameos/utils/svg_frames import takePanelRegion, restorePanelRegion, forgetPanelRegions
 import frameos/events_gen
+from frameos/frame_settings_hooks import framePageWithheld
 import std/hashes
 from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
@@ -366,10 +367,18 @@ proc renderContext(scene: FrameScene, image: Image, parent: ExecutionContext): E
   ExecutionContext(scene: scene, image: image, hasImage: true, event: "render",
     payload: %*{}, parent: parent, loopIndex: 0, loopKey: ".", nextSleep: -1)
 
+proc systemSceneOf(sceneId: SceneId): ExportedInterpretedScene =
+  ## A system app's scene by the id it runs under: a scene's own settings on a
+  ## desktop (`system/sceneSettings#<scene>`, event_loop.settingsWindows) are
+  ## instances of the settings' one scene.
+  result = systemScenes.getOrDefault(sceneId, nil)
+  if result.isNil and isSceneSettings(sceneId.string):
+    result = systemScenes.getOrDefault(SceneSettingsId.SceneId, nil)
+
 proc resolveSceneExport(sceneId: SceneId): ExportedScene =
   ## The scene with this id, resident or read in, nil when there is none. An
   ## uploaded one comes before a deployed one, as in scenes.nim.
-  result = systemScenes.getOrDefault(sceneId, nil)
+  result = systemSceneOf(sceneId)
   if result.isNil:
     result = uploadedScenes.getOrDefault(sceneId, nil)
   if result.isNil:
@@ -384,7 +393,7 @@ proc heldDefinition*(sceneId: SceneId, exported: ExportedInterpretedScene): bool
   ## Whether the scene table (an ESP32's, the preview's) still holds
   ## `exported` for `sceneId`: one replaced since is not. No copy of the table.
   ## A system app's scene is never replaced.
-  loadedScenes.getOrDefault(sceneId, nil) == exported or systemScenes.getOrDefault(sceneId, nil) == exported
+  loadedScenes.getOrDefault(sceneId, nil) == exported or systemSceneOf(sceneId) == exported
 
 proc dropLayout(layout: FrameScene) =
   ## A layout the frame stopped wearing: its interpreters go with it, its
@@ -1087,9 +1096,9 @@ proc listensFor(scene: InterpretedFrameScene, event: string): bool {.inline.} =
 
 proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     persistedState: JsonNode): FrameScene =
-  var exportedScene: ExportedInterpretedScene
-  if systemScenes.hasKey(sceneId):
-    exportedScene = systemScenes[sceneId]
+  var exportedScene = systemSceneOf(sceneId)
+  if not exportedScene.isNil:
+    discard
   elif uploadedScenes.hasKey(sceneId):
     exportedScene = uploadedScenes[sceneId]
   elif loadedScenes.hasKey(sceneId):
@@ -1286,6 +1295,10 @@ proc listensThrough(scene: FrameScene, event: string, wearer: FrameScene): bool 
     return true
   let interpreted = InterpretedFrameScene(scene)
   if interpreted.listensFor(event) or uiListens(scene.id.string, event) or interpreted.appsHear(event):
+    return true
+  # The frame's own screen is run for every key, as it was while it was no
+  # app: its Back key closes it before its UI was ever laid out.
+  if interpreted.systemApp and event in ["keyDown", "button"]:
     return true
   # A pointer event is built for a scene that listens, and what it embeds
   # hears it through that scene: its layout, the panels, its `<Scene>`s.
@@ -1508,7 +1521,17 @@ proc ensureCanvas(self: FrameScene, context: ExecutionContext) =
       else: newImage(self.frameConfig.width, self.frameConfig.height)
     context.hasImage = true
 
+proc pageWithheld(self: FrameScene): bool =
+  ## Input that came through the HTTP write door (the frame access key,
+  ## frame_settings_hooks.nim) on the scene settings: that page is the
+  ## frame's own, and a key handed out to pick scenes presses nothing on it.
+  ## The host's own events (the switch, open, close, the render) are never
+  ## sent under that flag.
+  framePageWithheld and self.systemApp and isSceneSettings(self.id.string)
+
 proc runEventInner(self: FrameScene, context: ExecutionContext) =
+  if pageWithheld(self):
+    return
   if not self.ownRun.isNil:
     # A built-in scene. What happens to it is what it draws next.
     if context.event != "render":
@@ -1814,6 +1837,10 @@ proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
   ## The keys' walk, applied: a new picture when it moved anything.
   if uiKeysFor(keyIds(self, layout), context.event, context.payload):
+    if self.systemApp:
+      # Somebody is there: a system app that goes back by itself reads this
+      # (its `touchedAt`, in milliseconds), as it stamps a tap itself.
+      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
     rhythmMarkDue(self)
     if not layout.isNil:
       rhythmMarkDue(layout)
@@ -1863,11 +1890,16 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     # The frame's scene, before any UI hears a key or a button: is it the
     # keys'? A built-in scene walks its own (its highlight, its form).
     let keys = yieldScene.isNil and context.event in ["keyDown", "button"]
+    # A system app that hears the keys walks its own (the switcher's
+    # highlight): its onEvent hears every key, and its UI the rest. One that
+    # does not (the scene settings) has the keys' ring, its own alone: no key
+    # at the frame's page walks into the layout around it.
+    let paged = keys and self.systemApp and not pageWithheld(self) and
+      not InterpretedFrameScene(self).appsHear(context.event)
+    let ring = if self.systemApp: nil else: layout
     if keys:
-      # A system app walks its own too (the switcher's highlight): its
-      # onEvent hears every key, and its UI the rest.
-      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and not self.systemApp and
-        keysPlanned(self, layout, context)
+      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and (paged or not self.systemApp) and
+        keysPlanned(self, ring, context)
       keysClaimed = false
     if layout.isNil:
       if rendering:
@@ -1925,7 +1957,13 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         if context.event != "setCurrentScene" and context.event != "setSceneState" and context.event != "uiTimer":
           runEvent(layout, context)
     if keys and uiKeyTaken and not keysClaimed:
-      keysTo(self, layout, context)
+      keysTo(self, ring, context)
+    elif paged and context.event == "button" and uiKeyOf(context.event, context.payload) == ("Escape", false, 1):
+      # A frame's Back key with nothing of the keys' to let go of (no list
+      # open, no keyboard up, no ring): the frame's back, which such an app
+      # hears as any scene does.
+      runEventInner(self, ExecutionContext(scene: self, event: evBack, payload: context.payload, parent: context,
+        loopIndex: 0, loopKey: ".", nextSleep: -1))
   finally:
     yieldScene = outerYield
     if rendering:
@@ -2433,7 +2471,7 @@ proc addSystemScene*(data: string): ExportedInterpretedScene =
 
 proc systemScene*(sceneId: string): ExportedInterpretedScene =
   ## A registered system app's scene, nil for none.
-  systemScenes.getOrDefault(sceneId.SceneId, nil)
+  systemSceneOf(sceneId.SceneId)
 
 proc parseInterpretedScenes*(data: string, files = SceneFiles()): Table[SceneId, ExportedInterpretedScene] =
   ## The deployed scenes (scenes.json), and their order (sceneOrderSnapshot).

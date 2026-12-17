@@ -38,7 +38,7 @@ from frameos/utils/system import readFileNoFollow, writePrivateFile
 from frameos/upgrade import installedFrameOSVersion
 import frameos/about_linux
 import frameos/epaper_waveforms
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
 
 const
   MaxNetworks = 64 ## as many as the ESP32 lists
@@ -625,8 +625,8 @@ proc installFrameSettingsHooks*(frameOS: FrameOS) =
     discard setBacklightPercent(parseInt(readFile(brightnessPath).strip()))
   except CatchableError:
     discard
-  sceneSettings.frameSettingsRead = linuxFrameSettingsRead
-  sceneSettings.frameSettingsApply = linuxFrameSettingsApply
-  sceneSettings.frameSettingsAction = linuxFrameSettingsAction
+  frameSettingsRead = linuxFrameSettingsRead
+  frameSettingsApply = linuxFrameSettingsApply
+  frameSettingsAction = linuxFrameSettingsAction
   serviceKeysLoad = linuxServiceKeysLoad
   serviceKeysSave = linuxServiceKeysSave
