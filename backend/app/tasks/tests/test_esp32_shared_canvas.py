@@ -110,11 +110,18 @@ def test_only_an_unturned_colour_panel_with_a_565_canvas_packs_in_it():
     # Only where memory needs it: the canvas is the display's for the whole
     # refresh, so the next render waits for the glass (37.9 s from a render's
     # start to its picture on an E1002 that packed in place, 2026-11-21).
-    assert re.search(
+    assert "panel_takes_most_memory()" in rule and re.search(
         r"fos_display_canvas_bytes\(\) \+ fos_display_buffer_size\(\) >\s*"
         r"heap_caps_get_total_size\(MALLOC_CAP_SPIRAM\) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR",
-        rule,
+        _body(main, "panel_takes_most_memory"),
     ), "main.c: canvas_holds_panel_picture packs in the canvas where a panel buffer of its own fits"
+    # Such a panel that keeps a buffer of its own (turned) lends it too: the
+    # refresh's copy, 960 KB, was what a sideways E1004 ran out by (2026-12-17).
+    assert re.search(
+        r"if \(panel_takes_most_memory\(\) && !fos_display_is_lcd\(\)\) \{\s*"
+        r"fos_display_lend\(fos_framebuffer_reserved_buffer\(\)\);",
+        main,
+    ), "main.c: a refresh copies the panel buffer of a board with no room for the copy"
     # Nor a USB disk its plane draws (docs/usb-disk.md): it holds the plane's
     # PNG and no panel buffer at all.
     assert re.search(
