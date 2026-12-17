@@ -202,11 +202,6 @@ type
 
 var jpegStripMcuRows {.threadvar.}: int
 
-var decodedJpeg* {.threadvar.}: tuple[width, height: int]
-  ## The size of the last JPEG decoded, the right way up. For a caller that
-  ## has to know whether what it decoded was one, and what of its target it
-  ## covers: set it to 0 x 0 before.
-
 proc setJpegStripMcuRows*(rows: int) {.raises: [].} =
   ## Decodes progressive JPEGs in strips of at most `rows` MCU rows,
   ## whatever the memory budget would allow. 0, the default, lets the budget
@@ -2832,7 +2827,6 @@ proc runJpegDecode(state: var DecoderState) {.raises: [PixieError].} =
       state.sinkDrain()
       if state.sinkLinesLeft != 0:
         failInvalid("the sink left " & $state.sinkLinesLeft & " lines undrawn")
-  decodedJpeg = state.orientedDimensions()
 
 proc decodeJpeg*(data: string): Image {.raises: [PixieError].} =
   ## Decodes the JPEG into an Image.

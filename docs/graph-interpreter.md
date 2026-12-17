@@ -106,22 +106,20 @@ here (`tests`: "Held to the boards", below):
   room beside it, else what a decoded picture may have (`jsGraph(7, …)`).
 - **A cache keeps a photo only into memory to spare** (`spare`,
   `keptSpareBytes`), and never in the place of one kept for another node.
-- **With no room in memory a downloaded photo is kept on the SD card**
-  (`bring` in core.js, `utils/photo_card.nim`): the pixels the decode wrote,
-  one file for each room a node's photo is shown in, read back into that room
-  at every render the cache holds. Only a JPEG, which is nowhere clear: through
-  another picture one sees what the room held before. The files go with the
-  cache's time and with the scene, and the boot sweeps what a power cut left.
-  Not on a frame that sleeps between renders, whose caches start empty at
-  every wake, and never on the flash of the state partition.
-- **Without a card it is the same photo all the same**, downloaded and
-  decoded again. One of the scene's own apps is not run for it: the photo it
-  answered with is fetched again (`replay`), or an app that picks at random
-  showed another under the words of the last. An app that painted over its
-  photo, or put more than one together, is run. And an address that redirects
-  is asked where it led (`M.from`; not with headers of the app's, which were
-  for the address it named), and where it was first when that has gone. Local
-  Image does not step on.
+- **With no room it is decoded into its room at every render, and it is the
+  same photo while the cache holds.** One of the scene's own apps is not run
+  for it: the photo it answered with is fetched again (`replay`), or an app
+  that picks at random showed another under the words of the last. An app that
+  painted over its photo, or put more than one together, is run. An address
+  that redirects is asked where it led (`bring`, `M.from`; not with headers of
+  the app's, which were for the address it named), and where it was first when
+  that has gone. Local Image does not step on.
+- **Such a photo is not kept on the SD card.** Both ways were built and
+  measured on an E1002 set up as an E1004 (#1376, 2026-12-17). The download
+  kept there is decoded again at each render, and the decode is the half
+  minute a 2 MB photo takes. The decoded pixels are read back in 5 s, but
+  writing them made the first render 7 s longer, and only a board that stays
+  awake, has a card and draws the same large photo again gains by it.
 
 ## Little stack under an app
 
@@ -146,10 +144,8 @@ before.
 
 ## What differs from the runtime before it
 
-- A node's cache with no room in memory writes its photo to the SD card from
-  wherever it was decoded. Before, that took memory for the photo twice over
-  beside the canvas, which a reTerminal E1004 has not for one that fills its
-  panel: every render downloaded it again.
+- A node's cache no longer spills a picture to the SD card: a photo that does
+  not fit is decoded again.
 - One cached photo covering rooms of two sizes is decoded for each, where the
   first room's was enlarged or cropped for the others.
 - A photo in a cell beside a scene node is fitted to the panel's colors like

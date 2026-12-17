@@ -33,11 +33,6 @@ block:
       ii = decodeJpeg(readFile("tests/fileformats/jpeg/masters/f" & $n & "-exif-ii.jpg"))
     doAssert ii.width == mm.width and ii.height == mm.height
     doAssert ii.pixelsEqual(mm)
-    # What the last decode was of, the right way up; into a target too.
-    decodedJpeg = (0, 0)
-    let target = newImage(20, 30)
-    decodeJpegScaledInto(readFile("tests/fileformats/jpeg/masters/f" & $n & "-exif.jpg"), target, fitContain)
-    doAssert decodedJpeg == (mm.width, mm.height)
 
 block:
   # The decode plan must count what the decode actually allocates. Two things

@@ -26,7 +26,6 @@ import frameos/utils/asset_colors
 import frameos/utils/dither
 import frameos/utils/exif
 import frameos/utils/image
-import frameos/utils/photo_card
 import frameos/utils/place_image
 import frameos/utils/resample
 import frameos/utils/svg_frames
@@ -156,7 +155,6 @@ type
     scenes: seq[tuple[id: NodeId, state: JsonNode, cell: ExecutionContext, room: Image]]
       ## scene nodes of this render, drawn once the interpreter is done (runGraphScenes)
     fits: seq[array[4, int]] ## rooms whose UI waits for the app's picture (fitGraphUis)
-    photos: PhotoCards ## those on the SD card (utils/photo_card.nim)
 
   JsAppRuntime* = ref object
     graph*: GraphApp
@@ -1781,26 +1779,9 @@ proc offerBox(e: JsAppEvalEnv, box: PictureBox, into = 0): Image {.noinline.} =
   context.decodeTargetNodeId = e.owner.nodeId
 
 when defined(testing):
-  var fetchCardHook*: proc(url: string, node: int, again: bool): string
-    ## A fetch for a graph's cache that memory has no room for (`card`): the
-    ## address it was redirected to, "" for none.
-
-var asyncPumped* = not defined(frameosEmbedded) and not defined(frameosWasm)
-  ## Whether something calls `pumpJsAsync` (js_async.nim) between renders and
-  ## keeps the interpreters: a Pi's runner always; an ESP32 that stays awake
-  ## (embedded_runtime.nim sets it with keepJsRuntimes).
-
-proc useCard(e: JsAppEvalEnv, options: JsonNode) =
-  ## `card` (a node of a scene of nodes), `again`: what is fetched is kept on
-  ## the SD card for that node's next renders, and taken from there for them.
-  ## (Not where the next render is another boot: the card is swept.)
-  photoCards = nil
-  let graph = e.runtime.graph
-  if graph.isNil or not options.hasKey("card") or not asyncPumped: return
-  if graph.photos.isNil: graph.photos = PhotoCards()
-  photoCards = graph.photos
-  photoCardNode = options["card"].getInt()
-  if not options{"again"}.getBool(): photoCards.forgetCardPhotos(photoCardNode)
+  var fetchRedirectHook*: proc(url: string): string
+    ## Where a fetch was redirected to, "" for nowhere: what only the
+    ## device's client says.
 
 proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKeep = false): JsonNode =
   ## fetchImage's work (jsFetchImage above), also for an `<img src>` fetched
@@ -1809,11 +1790,12 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
   var response = %*{"image": newJNull()}
   # The canvas, when the picture goes in a box of it (`offerBox`).
   var boxed: Image
-  e.useCard(options)
+  # `redirect` (a graph's, core.js `bring`): the answer says where the
+  # address led, as `url`, when it was redirected.
   when defined(frameosEmbedded): streamedFrom = ""
   when defined(testing):
-    if fetchCardHook != nil and options.hasKey("card"):
-      let url = fetchCardHook(urlStr, options["card"].getInt(), options{"again"}.getBool())
+    if fetchRedirectHook != nil and options.hasKey("redirect"):
+      let url = fetchRedirectHook(urlStr)
       if url.len > 0: response["url"] = %url
   try:
     let headers = requestHeaders(options)
@@ -1906,9 +1888,6 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
       let (boundWidth, boundHeight) =
         if whole: (keepWidth, keepHeight) else: (offeredWidth, offeredHeight)
       block bounded:
-        downloaded.image = cardPicture(boundWidth, boundHeight)
-        if not downloaded.image.isNil: break bounded
-        defer: keepCardPicture(downloaded.image, boundWidth, boundHeight)
         when defined(testing):
           if whole and contextDownloadHook != nil and not urlStr.startsWith("data:"):
             downloaded = contextDownloadHook(urlStr, maxBytes, nil, fitCover, boundWidth, boundHeight)
@@ -2002,9 +1981,8 @@ proc fetchImageJson(e: JsAppEvalEnv, urlStr: string, options: JsonNode, forceKee
     if err.msg != NoRoomForPicture:
       frameos_apps.logError(e.owner, "JS app fetchImage failed: " & message)
     if not boxed.isNil: e.context.decodeTargetImage = nil
-  photoCards = nil
   when defined(frameosEmbedded):
-    if streamedFrom.len > 0 and options.hasKey("card"): response["url"] = %streamedFrom
+    if streamedFrom.len > 0 and options.hasKey("redirect"): response["url"] = %streamedFrom
   response
 
 proc attrFloat(node: SvgNode, name: string): float32 =
@@ -4896,7 +4874,6 @@ proc releaseJsAppRuntime*(app: AppRoot) =
     # The scene goes, and what its nodes keep.
     runtime.graph.saved = ""
     runtime.graph.held.setLen(0)
-    runtime.graph.photos = nil
     if not runtime.ready: runtime.closeFetchedStreams()
   # Never pull the rug from under a runtime that is mid-call; scene teardown
   # runs between renders, so this is belt-and-braces.

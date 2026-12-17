@@ -12,7 +12,6 @@
 
 import std/[algorithm, base64, json, math, os, posix, sequtils, strutils, tables, unittest]
 import pixie
-from pixie/fileformats/jpeg import decodedJpeg
 import ../interpreter
 import ../types
 import ../values
@@ -22,7 +21,6 @@ import ../utils/dither
 import ../utils/http_client
 import ../utils/image
 import ../utils/memory
-import ../utils/photo_card
 import ../js_runtime/app_runtime
 
 type LogStore = ref object
@@ -449,16 +447,14 @@ suite "a photo there is no memory to keep":
   const pick = "export function get(app) {\n  frameos.setState('runs', (app.state.runs || 0) + 1)\n" &
     "  const r = frameos.fetchImage('https://photos.test/pick-' + app.state.runs + '-another.png')\n  PAINT\n  return r.image\n}\n"
   let config = testConfig(64, 48)
-  var asked: seq[tuple[url: string, node: int, again: bool]]
   var downloaded: seq[string]
   var leadsTo = ""
-  var decodedSize: tuple[width, height: int]
 
-  proc graph(photo: JsonNode, apps = newJObject(), seconds = "60", placement = "cover"): JsonNode =
+  proc graph(photo: JsonNode, apps = newJObject(), seconds = "60"): JsonNode =
     photo["cache"] = %*{"enabled": true, "durationEnabled": true, "duration": seconds}
     %*{"id": "tests/graph/photo", "name": "photo", "fields": [{"name": "runs", "type": "integer", "value": "0"}], "apps": apps,
       "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
-        {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {"placement": placement}}},
+        {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
         {"id": "p", "type": "app", "data": photo}],
       "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "i", "targetHandle": "prev"},
         {"id": "2", "source": "p", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"}]}
@@ -466,98 +462,66 @@ suite "a photo there is no memory to keep":
     (%*{"keyword": "pick", "config": {}}, %*{"pick": {"sources": {"app.ts": pick.replace("PAINT", paint),
       "config.json": $(%*{"name": "Pick", "category": "data", "fields": [], "output": [{"name": "image", "type": "image"}]})}}})
   proc thrice(scene: JsonNode, memory = 400 * 1024, between: proc() = nil): Run =
-    asked.setLen(0)
     downloaded.setLen(0)
     asBoard(true, config, memory)
     contextDownloadHook = proc(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
         boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
       downloaded.add url
       if "stale" in url: raise newException(IOError, "HTTP 410")
-      result = stubDownload(url, maxBytes, target, fit, boundWidth, boundHeight)
-      decodedJpeg = decodedSize
-    fetchCardHook = proc(url: string, node: int, again: bool): string =
-      asked.add (url, node, again)
-      leadsTo
+      stubDownload(url, maxBytes, target, fit, boundWidth, boundHeight)
+    fetchRedirectHook = proc(url: string): string = leadsTo
     httpRequestSeam = web
     result = run(scene, config, %*[{"event": "render"}, {"event": "render"}, {"event": "render"}], @[], between)
     httpRequestSeam = nil
-    fetchCardHook = nil
+    fetchRedirectHook = nil
     asBoard(false)
+
+  proc picks(runs: varargs[int]): seq[string] =
+    ## The addresses that run and that run of the app asked for.
+    for run in runs: result.add "https://photos.test/pick-" & $run & "-another.png"
 
   test "an app that picks another photo every time is not run again":
     let (photo, apps) = own("")
     let now = thrice(graph(photo, apps))
     check errors(now.log) == newSeq[string]()
     check now.states[^1]{"runs"}.getInt() == 1
-    check asked.mapIt(it.again) == @[false, true, true]
-    check asked.mapIt(it.url).deduplicate() == @["https://photos.test/pick-1-another.png"]
+    check downloaded == picks(1, 1, 1)
   test "nor by the interpreter that comes after one let go for its memory":
     let (photo, apps) = own("")
     let now = thrice(graph(photo, apps), between = proc() = releaseIdleJsAppRuntimes("low memory"))
     check errors(now.log) == newSeq[string]()
     check now.states[^1]{"runs"}.getInt() == 1
-    check asked.mapIt(it.again) == @[false, true, true]
+    check downloaded == picks(1, 1, 1)
   test "one that painted over its photo is, with a photo of its own":
     let (photo, apps) = own("frameos.draw(r.image, '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>')")
     let now = thrice(graph(photo, apps))
     check errors(now.log) == newSeq[string]()
     check now.states[^1]{"runs"}.getInt() == 3
-    check asked.mapIt(it.again) == @[false, false, false]
+    check downloaded == picks(1, 2, 3)
   test "a cache that has run out takes the next photo":
     let (photo, apps) = own("")
     let now = thrice(graph(photo, apps, "-1")) # (the test's clock stands still)
     check now.states[^1]{"runs"}.getInt() == 3
-    check asked.mapIt(it.again) == @[false, false, false]
-  test "with room for it, it is fetched once and nothing goes to the card":
+    check downloaded == picks(1, 2, 3)
+  test "with room for it, it is fetched once":
     let (photo, apps) = own("")
     let now = thrice(graph(photo, apps), memory = 8 * 1024 * 1024)
     check now.states[^1]{"runs"}.getInt() == 1
-    check downloaded.len == 1
-    check asked.len == 0
-  test "on a frame with an SD card it is downloaded once, and drawn from there":
-    photoCardDir = getTempDir() / ("frameos-photo-card-" & $getCurrentProcessId())
-    createDir(photoCardDir)
-    decodedSize = (100, 100) # (what the stub's photo is, as a JPEG's decode says it)
-    defer:
-      removeDir(photoCardDir)
-      photoCardDir = ""
-      decodedSize = (0, 0)
-    let url = %*{"url": "https://photos.test/random-another.png"}
-    for placement in ["cover", "contain", "stretch", "center", "tiled"]:
-      checkpoint placement
-      let scene = graph(%*{"keyword": "data/downloadImage", "config": url}, placement = placement)
-      let now = thrice(scene)
-      check errors(now.log) == newSeq[string]()
-      check downloaded.len == 1
-      check samePixels(now.images[0], now.images[1]) and samePixels(now.images[0], now.images[2])
-      check toSeq(walkDir(photoCardDir)).len == 0 # (the scene is gone)
-    # Turned, it is asked for at a size, and is a picture of its own.
-    let turned = graph(%*{"keyword": "data/downloadImage", "config": url})
-    turned["nodes"].add %*{"id": "t", "type": "app", "data": {"keyword": "data/rotateImage", "config": {"rotationDegree": "90"}}}
-    turned["edges"][1]["target"] = %"t"
-    turned["edges"].add %*{"id": "3", "source": "t", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"}
-    let now = thrice(turned)
-    check errors(now.log) == newSeq[string]()
-    check downloaded.len == 1
-    check samePixels(now.images[0], now.images[1]) and samePixels(now.images[0], now.images[2])
-    # A cache that has run out, and a card that is gone: downloaded again.
-    discard thrice(graph(%*{"keyword": "data/downloadImage", "config": url}, seconds = "-1"))
-    check downloaded.len == 3
-    discard thrice(graph(%*{"keyword": "data/downloadImage", "config": url}), between = proc() = removeDir(photoCardDir))
-    check downloaded.len == 3
+    check downloaded == picks(1)
   test "an address that led elsewhere is asked for where it led":
     const url = "https://photos.test/random-another.png"
     let photo = %*{"keyword": "data/downloadImage", "config": {"url": url}}
     defer: leadsTo = ""
     leadsTo = "https://cdn.test/photo-7.png"
     discard thrice(graph(photo))
-    check asked.mapIt(it.again) == @[false, true, true]
-    check downloaded[^3 .. ^1] == @[url, leadsTo, leadsTo]
+    check downloaded == @[url, leadsTo, leadsTo]
     # And where it was first when that has gone.
     leadsTo = "https://cdn.test/stale-7.png"
     let now = thrice(graph(photo))
-    check downloaded[^2 .. ^1] == @[leadsTo, url]
-    check now.images.len == 3
+    check downloaded == @[url, leadsTo, url, leadsTo, url]
+    # (The address gives another picture each time: the second and the third, each drawn as it would be first.)
+    let fresh = thrice(graph(photo, seconds = "-1"))
+    for i in 0 .. 2: check samePixels(now.images[i], fresh.images[i])
 
 # ---------------------------------------------------------------- the graphs there are
 

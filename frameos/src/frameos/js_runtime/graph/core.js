@@ -274,21 +274,22 @@ var keptAs = (call, what, o, w, h) => {
   if (p) S.kept = api.keepImage(p) ? p.id : -1
   return r
 }
-// A photo a node's cache wants and memory has no room to keep is fetched so
-// that it is the same one while the cache holds. Its download stays on the
-// frame's SD card (`card`) and is decoded from there. With no card it is asked
-// for again, where a redirect led the first time: an address that gives
-// another photo every time gave this one there. (Not with headers of the
-// app's: they were for the address it asked.)
+// A photo fetched for a node's cache, so that it is the same one at every
+// render the cache holds, memory for it or not: asked for again where a
+// redirect led the first time, an address that gives another photo every time
+// gave this one there. (Not with headers of the app's: they were for the
+// address it asked.) And where it was first when that has gone.
 // `S.turn`: 1 while a cache's value is made, 2 while it is made again.
-var bring = (call, what, o, id) => {
-  if (!S.turn || call !== api.fetchImage || (S.keeping && !S.kept)) return call(what, o)
-  var again = S.turn == 2, from = again && M.from[id]
-  if (!again) delete M.from[id]
-  var at = from && from[0] === what ? from[1] : what
-  var r = call(at, { ...o, card: id, again })
-  if (at !== what && !refOf(r)) r = call(what, { ...o, card: id })
-  if (r && r.url && !(o && o.headers)) M.from[id] = [what, r.url]
+// `after`: the options for that one, when the first fetch had the canvas it was
+// offered once.
+var bring = (call, what, o, id, after) => {
+  if (!S.turn || call !== api.fetchImage || (o && o.headers)) return call(what, o)
+  if (S.turn == 1) delete M.from[id]
+  var from = M.from[id], at = from && from[0] === what ? from[1] : what
+  o = { ...o, redirect: true }
+  var r = call(at, o)
+  if (at !== what && !refOf(r)) r = call(what, { ...o, ...after })
+  if (r && r.url) M.from[id] = [what, r.url]
   return r
 }
 // A fetch an app of the graph makes, placed as the image node it feeds says:
@@ -313,7 +314,7 @@ var fetching = (call, what, o, id) => {
     const r = keptAs(call, what, o, ...sized())
     if (r !== undefined) return r
   }
-  if (S.lone && !S.apart) return bring(call, what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit }, id)
+  if (S.lone && !S.apart) return bring(call, what, S.fit == "stretch" || (o && o.fit) ? o : { ...o, fit: S.fit }, id, { fit: (o && o.fit) || S.fit, box: here() })
   onto()
   var [x, y, w, h] = here(), b = o && o.box
   var placed = { ...o, fit: (o && o.fit) || S.fit, box: b ? [x + b[0], y + b[1], b[2], b[3]] : [x, y, w, h] }

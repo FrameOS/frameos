@@ -2033,12 +2033,6 @@ void fos_nim_http_set_spill_dir(const char *dir, size_t max_spill_bytes)
     s_http_spill_max_bytes = max_spill_bytes;
 }
 
-const char *fos_nim_http_card_dir(void)
-{
-    /* (A cap of its own says the state partition, main.c.) */
-    return s_http_spill_max_bytes == 0 ? s_http_spill_dir : "";
-}
-
 void fos_nim_http_set_spill_force_bytes(size_t threshold)
 {
     s_http_spill_force_bytes = threshold;

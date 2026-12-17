@@ -462,9 +462,6 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
  * before renders start; leftover http-spill-*.tmp files from a crash should
  * be swept at boot. */
 void fos_nim_http_set_spill_dir(const char *dir, size_t max_spill_bytes);
-/* Where a photo's download may be kept for later renders: the spill
- * directory when it is on the SD card, "" when it is not. */
-const char *fos_nim_http_card_dir(void);
 /* Debug knob: force bodies to spill once `threshold` bytes are buffered,
  * even with PSRAM free (0 = off). Lets the spill decode path be validated
  * on frames that would otherwise never hit real memory pressure. */

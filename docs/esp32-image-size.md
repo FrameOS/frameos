@@ -2312,11 +2312,6 @@ one native and the scene made an app); `interpreter.nim` −25.2,
   and an atom), and a `var` has no such check: 4.8 KB of 34 here. It stays
   `const` where a loop's closures each need their own, and at the top level of
   the preludes, where a `var` would be a property of the global object.
-- **Afterwards, +4,832** (2026-12-17): a cached photo with no room in memory
-  stays the same photo, and is drawn from the SD card. 1.2 KB of it is
-  bytecode, 2.0 KB `utils/photo_card.nim`. The first version kept the
-  downloaded file instead of the pixels: 4.7 KB too, and decoding it again
-  was the half minute the photo had cost before.
 - **Not done: the bytecode stored deflated**, inflated when an interpreter
   starts. It deflates from 60,417 to 32,965 B and the image was 28.7 KB
   smaller, for 65 to 110 ms more at a scene's start on a SenseCAP (a Counter
