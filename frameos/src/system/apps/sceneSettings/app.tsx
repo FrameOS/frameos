@@ -997,7 +997,8 @@ const line = (label, words) =>
 function bytes(n) {
   let unit = 0
   let base = 1
-  while (unit < 4 && n >= base * 1024) {
+  // (No `<` before a `>=` on one line: the TypeScript reader takes the pair for type arguments.)
+  while (base * 1024 <= n && unit < 4) {
     base *= 1024
     unit++
   }
@@ -1613,7 +1614,6 @@ export function onEvent(app, context) {
       else {
         // The focus went to a window beside it: it stays open there as it was,
         // and does not go back by itself.
-        if (S().goneBack != null) set('goneBack', null)
         if (onFrame()) hostAction('close')
         set('away', true)
       }
@@ -1627,8 +1627,9 @@ export function onEvent(app, context) {
       // The frame's back (a swipe in from the left, a Back key), as on a phone:
       // the keyboard has gone away first (the runtime's), then the frame page,
       // then the form, unsaved.
-      if (!stepBack()) touch()
-      return false
+      if (stepBack()) return false
+      touch()
+      return true
   }
   return false
 }

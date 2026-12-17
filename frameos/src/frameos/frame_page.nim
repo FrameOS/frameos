@@ -7,7 +7,7 @@
 ## that call, no native of their own. Facts and powers only: every word is
 ## the app's.
 
-import std/[json, options, strutils]
+import std/[json, options, strutils, tables]
 import ./types
 import ./channels
 import ./events_gen
