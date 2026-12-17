@@ -361,7 +361,9 @@ globalThis.__frameosFor = (id) => ({
 // (`save`) and the next one takes it back, so it is data and nothing else:
 // a picture in it is its ref, which the runtime goes on holding.
 var M = { kept: {}, turns: {}, streams: {}, from: {}, photos: {} }
-// The key of a node's inputs: a picture among them by its size alone.
+// The key of a node's inputs: a picture among them by its size alone, a
+// stream by its id. So a feed fetched again is read again, the same bytes or
+// not: what is made of it goes by the clock too (the events from now on).
 var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width, v.height] : v))
 // A node's value while its seconds, its expression and its inputs say it is
 // still good. A picture is kept by the runtime for as long: a photo as it was
