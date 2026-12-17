@@ -557,11 +557,25 @@ export function onEvent(app, context) {
 // ----------------------------------------------------------------- the picture
 
 const measured = new Map()
+const fitted = new Map()
 
 // How large the name of a tile is set: a word wider than the room is set
 // smaller, down to 9 px, never broken inside. Its letters say which words
-// might be; only those are set in type to see whether they wrap.
+// might be; only those are set in type to see whether they wrap. Kept by all
+// it depends on: a round panel's lens asks again at every step of a scroll,
+// for every tile, with a handful of sizes.
 function nameSize(title, room, size, pad, paper) {
+  const key = `${title}\n${room}\n${size}\n${pad}\n${paper}`
+  let fit = fitted.get(key)
+  if (fit === undefined) {
+    fit = fitName(title, room, size, pad, paper)
+    if (fitted.size > 512) fitted.clear()
+    fitted.set(key, fit)
+  }
+  return fit
+}
+
+function fitName(title, room, size, pad, paper) {
   const perMille = paper ? 640 : 600
   for (const word of title.split(/[ -]/)) {
     const letters = [...word].length
