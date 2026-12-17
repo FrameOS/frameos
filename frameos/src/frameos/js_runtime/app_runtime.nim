@@ -4729,14 +4729,14 @@ proc runtimeConfigFromNode(config: JsonNode, nodeConfig: JsonNode): JsonNode =
         fieldTypes[name] = fieldType
       if field.hasKey("value"):
         if fieldType.len > 0:
-          result[name] = valueToJson(valueFromJsonByType(field["value"], fieldType))
+          result[name] = typedJson(field["value"], fieldType)
         else:
           result[name] = field["value"]
 
   if not nodeConfig.isNil and nodeConfig.kind == JObject:
     for key, value in nodeConfig.pairs:
       if fieldTypes.hasKey(key):
-        result[key] = valueToJson(valueFromJsonByType(value, fieldTypes[key]))
+        result[key] = typedJson(value, fieldTypes[key])
       else:
         result[key] = value
 
@@ -5500,14 +5500,14 @@ proc ensureReady(runtime: JsAppRuntime, frameConfig: FrameConfig, scene: FrameSc
 
 proc defaultImageWidth(owner: AppRoot, context: ExecutionContext, spec: JsonNode): int =
   if spec.kind == JObject and spec.hasKey("width"):
-    return valueFromJsonByType(spec["width"], "integer").asInt().int
+    return fieldInt(spec["width"]).int
   if context.hasImage and not context.image.isNil:
     return context.image.width
   return frameos_apps.renderWidth(owner.frameConfig)
 
 proc defaultImageHeight(owner: AppRoot, context: ExecutionContext, spec: JsonNode): int =
   if spec.kind == JObject and spec.hasKey("height"):
-    return valueFromJsonByType(spec["height"], "integer").asInt().int
+    return fieldInt(spec["height"]).int
   if context.hasImage and not context.image.isNil:
     return context.image.height
   return frameos_apps.renderHeight(owner.frameConfig)
@@ -5516,7 +5516,7 @@ proc colorWithOpacity(spec: JsonNode): Color =
   var color = parseHtmlColor(spec{"color"}.getStr("#000000"))
   let rawOpacity =
     if spec.hasKey("opacity") and spec["opacity"].kind != JNull:
-      valueFromJsonByType(spec["opacity"], "float").asFloat()
+      fieldFloat(spec["opacity"])
     else:
       1.0
   let opacity = min(1.0, max(0.0, rawOpacity))
@@ -6092,46 +6092,61 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
 
 {.pop.}
 
-proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JsonNode, expectedType: string): Value =
-  if payload.isNil or payload.kind == JNull:
-    if expectedType.len > 0:
-      return valueFromJsonByType(newJNull(), expectedType)
-    return VNone()
+const NoPicture = "This app's get() returned no picture"
 
-  if payload.kind == JObject and payload.hasKey("__frameosType"):
-    case payload["__frameosType"].getStr()
+# What an app handed back, as `T`. A frame asks a scene's app for its picture
+# and nothing else (`Image`: interpreter.runSceneApp, a render app's run, a
+# picture of a graph's own app), and what is no picture raises there. A test
+# of a data app asks for a `Value` of any kind (`get`, under -d:testing): the
+# kinds are in no frame's build.
+template gotPicture(T: typedesc, image: Image) =
+  return (when T is Image: image else: VImage(image))
+
+template gotOther(T: typedesc, value: untyped) =
+  when T is Image: raise newException(ValueError, NoPicture)
+  else: return value
+
+proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JsonNode,
+    expectedType: string): T =
+  if payload.isNil or payload.kind == JNull:
+    gotOther(T, if expectedType.len > 0: valueFromJsonByType(newJNull(), expectedType) else: VNone())
+
+  if payload.kind == JObject:
+    case payload{"__frameosType"}.getStr()
     of "imageRef", "image":
-      return VImage(imageFromSpec(runtime, owner, context, payload))
+      gotPicture(T, imageFromSpec(runtime, owner, context, payload))
     of "node":
-      return VNode(NodeId(payload{"nodeId"}.getInt()))
+      gotOther(T, VNode(NodeId(payload{"nodeId"}.getInt())))
     of "scene":
-      return VScene(SceneId(payload{"sceneId"}.getStr()))
+      gotOther(T, VScene(SceneId(payload{"sceneId"}.getStr())))
     of "color":
-      return VColor(parseHtmlColor(payload{"color"}.getStr("#000000")))
+      gotOther(T, VColor(parseHtmlColor(payload{"color"}.getStr("#000000"))))
     else:
       discard
-
-  if payload.kind == JObject and payload{"type"}.getStr() == "image":
-    return VImage(imageFromSpec(runtime, owner, context, payload))
+    if payload{"type"}.getStr() == "image":
+      gotPicture(T, imageFromSpec(runtime, owner, context, payload))
 
   if expectedType == "image":
-    return VImage(imageFromSpec(runtime, owner, context, payload))
-  if expectedType.len > 0:
-    return valueFromJsonByType(payload, expectedType)
-
-  case payload.kind
-  of JString:
-    return VString(payload.getStr())
-  of JBool:
-    return VBool(payload.getBool())
-  of JInt:
-    return VInt(payload.getBiggestInt().int64)
-  of JFloat:
-    return VFloat(payload.getFloat())
-  of JObject, JArray:
-    return VJson(payload)
+    gotPicture(T, imageFromSpec(runtime, owner, context, payload))
+  when T is Image:
+    raise newException(ValueError, NoPicture)
   else:
-    return VNone()
+    if expectedType.len > 0:
+      return valueFromJsonByType(payload, expectedType)
+
+    case payload.kind
+    of JString:
+      return VString(payload.getStr())
+    of JBool:
+      return VBool(payload.getBool())
+    of JInt:
+      return VInt(payload.getBiggestInt().int64)
+    of JFloat:
+      return VFloat(payload.getFloat())
+    of JObject, JArray:
+      return VJson(payload)
+    else:
+      return VNone()
 
 proc svgImageSpecFromJs(ctx: ptr JSContext, payload: JSValueConst): JsonNode =
   ## A `frameos.svg(...)` spec read straight off the object: the markup is
@@ -6370,16 +6385,14 @@ proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     context.decodeTargetNodeId = owner.nodeId
     context.wholeFrame = false
 
-proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
-    expectedType: string, spent: ptr bool = nil): Value =
+proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
+    expectedType: string, spent: ptr bool = nil): T =
   ## `spent`: the caller owns `payload` and lets it go here once it has been
   ## read, where that is before the work it asks for; set when it went.
   let ctx = runtime.js.context
 
   if jsIsUndefined(payload) or jsIsNull(payload):
-    if expectedType.len > 0:
-      return valueFromJsonByType(newJNull(), expectedType)
-    return VNone()
+    gotOther(T, if expectedType.len > 0: valueFromJsonByType(newJNull(), expectedType) else: VNone())
 
   if expectedType in ["image", ""] and jsIsObject(payload):
     # JSX (`<svg>`, `<div className="flex">`) read straight off the objects
@@ -6397,7 +6410,7 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
         JS_FreeValue(ctx, payload)
         spent[] = true
       runtime.overOwnCanvas(owner, context)
-      return VImage(runtime.imageFromJsx(owner, context, runtime.lastJsx))
+      gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
       when defined(memProbe): memProbe("    jsx walk BEFORE")
       probe(phWalk):
@@ -6413,44 +6426,47 @@ proc toValue(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, p
         JS_FreeValue(ctx, payload)
         spent[] = true
       runtime.overOwnCanvas(owner, context)
-      result = VImage(runtime.imageFromJsx(owner, context, runtime.lastJsx))
+      let image = runtime.imageFromJsx(owner, context, runtime.lastJsx)
       when defined(memProbe): memProbe("    jsx image AFTER")
-      return
+      gotPicture(T, image)
     let pixels = runtime.imageFromPixels(owner, context, payload)
     if pixels.isPixels:
       if pixels.image.isNil:
-        return valueFromJsonByType(newJNull(), expectedType)
-      return VImage(pixels.image)
+        gotOther(T, valueFromJsonByType(newJNull(), expectedType))
+      gotPicture(T, pixels.image)
 
   if expectedType == "image" or jsIsObject(payload) or JS_IsArray(ctx, payload) != 0:
     let svgSpec = svgImageSpecFromJs(ctx, payload)
     if not svgSpec.isNil:
-      return runtime.toValue(owner, context, svgSpec, expectedType)
-    return runtime.toValue(owner, context, appValueToJson(ctx, payload), expectedType)
+      return gotten[T](runtime, owner, context, svgSpec, expectedType)
+    return gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
-  if expectedType.len > 0:
-    if expectedType in ["string", "text"]:
+  when T is Image:
+    raise newException(ValueError, NoPicture)
+  else:
+    if expectedType.len > 0:
+      if expectedType in ["string", "text"]:
+        return VString(toNimString(ctx, payload))
+      return valueFromJsonByType(appValueToJson(ctx, payload), expectedType)
+
+    if jsIsString(payload):
       return VString(toNimString(ctx, payload))
-    return valueFromJsonByType(appValueToJson(ctx, payload), expectedType)
+    if jsIsBool(payload):
+      return VBool(toNimBool(ctx, payload))
+    if jsIsNumber(payload):
+      let f = toNimFloat(ctx, payload)
+      if f >= low(int64).float64 and f <= high(int64).float64:
+        let i = f.int64
+        if i.float64 == f:
+          return VInt(i)
+      return VFloat(f)
+    if jsIsBigInt(ctx, payload):
+      try:
+        return VInt(toNimInt64Ext(ctx, payload))
+      except CatchableError:
+        return VString(toNimString(ctx, payload))
 
-  if jsIsString(payload):
-    return VString(toNimString(ctx, payload))
-  if jsIsBool(payload):
-    return VBool(toNimBool(ctx, payload))
-  if jsIsNumber(payload):
-    let f = toNimFloat(ctx, payload)
-    if f >= low(int64).float64 and f <= high(int64).float64:
-      let i = f.int64
-      if i.float64 == f:
-        return VInt(i)
-    return VFloat(f)
-  if jsIsBigInt(ctx, payload):
-    try:
-      return VInt(toNimInt64Ext(ctx, payload))
-    except CatchableError:
-      return VString(toNimString(ctx, payload))
-
-  runtime.toValue(owner, context, appValueToJson(ctx, payload), expectedType)
+    gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
 proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
     raiseOnError = false): JSValue =
@@ -6610,7 +6626,8 @@ proc keepOwnSleep(runtime: JsAppRuntime, context: ExecutionContext): bool =
   context.nextSleep = left
   true
 
-proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Value =
+proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): T =
+  ## The app's `get()`, as a picture or as a `Value` (`gotten`).
   probe(phInit):
     runtime.init(owner, configJson)
   if not owner.scene.isNil:
@@ -6631,7 +6648,7 @@ proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
         let image = runtime.partialRender(owner, configJson, context)
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
-          return VImage(image)
+          gotPicture(T, image)
     if not target.isNil and target.inputOnly:
       target.inputOnly = false
       # Only the pointer asked for this render: the last tree with the new
@@ -6640,7 +6657,7 @@ proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
       if not handled and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
-        return VImage(runtime.imageFromJsx(owner, context, runtime.lastJsx))
+        gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
   try:
     runtime.midCall:
       # A throw fails the node, as a raising Nim app does: the interpreter then
@@ -6666,7 +6683,7 @@ proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
       defer:
         if not spent:
           JS_FreeValue(runtime.js.context, payload)
-      result = toValue(runtime, owner, context, payload, runtime.outputType, addr spent)
+      result = gotten[T](runtime, owner, context, payload, runtime.outputType, addr spent)
       if not runtime.lastJsx.isNil:
         runtime.lastJsxConfig = copy(configJson)
         runtime.lastJsxAt = getMonoTime()
@@ -6674,26 +6691,49 @@ proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: 
   finally:
     runtime.clearTransientImages()
 
-proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
-    isEvent = false): bool {.discardable.} =
-  ## `run`, or with `isEvent` the app's `onEvent` (true: it asks to be drawn again).
+proc picture*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
+  ## The picture the app's `get()` returns: what a frame asks of a scene's
+  ## app. One that returns anything else raises.
+  gets[Image](runtime, owner, configJson, context)
+
+proc onEvent*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): bool =
+  ## The app's `onEvent` (true: it asks to be drawn again).
   runtime.init(owner, configJson)
   try:
     runtime.midCall:
-      let payload = runtime.invoke(owner, configJson, context, if isEvent: "onEvent" else: "run")
+      let payload = runtime.invoke(owner, configJson, context, "onEvent")
       defer: JS_FreeValue(runtime.js.context, payload)
-      if isEvent:
-        result = jsIsBool(payload) and toNimBool(runtime.js.context, payload)
-      elif runtime.category == "render":
-        let value = toValue(runtime, owner, context, payload, "image")
-        if value.kind == fkImage and not value.asImage().isNil:
-          let drawn = value.asImage()
-          context.image.draw(drawn)
-          # A render app's image lands at the origin, its own size.
-          applyAutoFitToDrawn(context.image, 0, 0, min(drawn.width, context.image.width),
-            min(drawn.height, context.image.height), drawn)
+      result = jsIsBool(payload) and toNimBool(runtime.js.context, payload)
   finally:
     runtime.clearTransientImages()
+
+when defined(testing):
+  # What a test asks of an app by itself. No frame does: a scene's own apps
+  # are called by the graph interpreter, in JavaScript.
+  proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Value =
+    ## The app's `get()`, whatever kind of value it returns.
+    gets[Value](runtime, owner, configJson, context)
+
+  proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
+      isEvent = false): bool {.discardable.} =
+    ## `run`, or with `isEvent` the app's `onEvent`.
+    if isEvent:
+      return runtime.onEvent(owner, configJson, context)
+    runtime.init(owner, configJson)
+    try:
+      runtime.midCall:
+        let payload = runtime.invoke(owner, configJson, context, "run")
+        defer: JS_FreeValue(runtime.js.context, payload)
+        if runtime.category == "render":
+          let value = gotten[Value](runtime, owner, context, payload, "image")
+          if value.kind == fkImage and not value.asImage().isNil:
+            let drawn = value.asImage()
+            context.image.draw(drawn)
+            # A render app's image lands at the origin, its own size.
+            applyAutoFitToDrawn(context.image, 0, 0, min(drawn.width, context.image.width),
+              min(drawn.height, context.image.height), drawn)
+    finally:
+      runtime.clearTransientImages()
 
 include frameos/js_runtime/js_graph
 
@@ -6712,30 +6752,33 @@ proc dynamicJsAppHears*(app: AppRoot, event: string): bool =
 
 proc onEventDynamicJsApp*(app: AppRoot, context: ExecutionContext): bool =
   let dynamicApp = DynamicJsApp(app)
-  dynamicApp.runtime.run(dynamicApp, dynamicApp.configJson, context, isEvent = true)
+  dynamicApp.runtime.onEvent(dynamicApp, dynamicApp.configJson, context)
 
-proc getDynamicJsApp*(app: AppRoot, context: ExecutionContext): Value =
+proc pictureOfDynamicJsApp*(app: AppRoot, context: ExecutionContext): Image =
+  ## The picture of a scene's app (interpreter.runSceneApp).
   let dynamicApp = DynamicJsApp(app)
   probe(phApp):
-    result = dynamicApp.runtime.get(dynamicApp, dynamicApp.configJson, context)
+    result = dynamicApp.runtime.picture(dynamicApp, dynamicApp.configJson, context)
 
-proc runDynamicJsApp*(app: AppRoot, context: ExecutionContext) =
-  let dynamicApp = DynamicJsApp(app)
-  dynamicApp.runtime.run(dynamicApp, dynamicApp.configJson, context)
+when defined(testing):
+  proc getDynamicJsApp*(app: AppRoot, context: ExecutionContext): Value =
+    let dynamicApp = DynamicJsApp(app)
+    probe(phApp):
+      result = dynamicApp.runtime.get(dynamicApp, dynamicApp.configJson, context)
 
-proc getDynamicJsAppField*(app: AppRoot, field: string, fieldType: string): Value =
-  let dynamicApp = DynamicJsApp(app)
-  if dynamicApp.configJson.isNil or dynamicApp.configJson.kind != JObject:
-    return valueFromJsonByType(newJNull(), fieldType)
-  if not dynamicApp.configJson.hasKey(field):
-    return valueFromJsonByType(newJNull(), fieldType)
-  let context = ExecutionContext(
-    scene: dynamicApp.scene,
-    event: "field",
-    payload: %*{},
-    hasImage: false,
-    loopIndex: 0,
-    loopKey: ".",
-    nextSleep: -1
-  )
-  dynamicApp.runtime.toValue(dynamicApp, context, dynamicApp.configJson[field], fieldType)
+  proc getDynamicJsAppField*(app: AppRoot, field: string, fieldType: string): Value =
+    let dynamicApp = DynamicJsApp(app)
+    if dynamicApp.configJson.isNil or dynamicApp.configJson.kind != JObject:
+      return valueFromJsonByType(newJNull(), fieldType)
+    if not dynamicApp.configJson.hasKey(field):
+      return valueFromJsonByType(newJNull(), fieldType)
+    let context = ExecutionContext(
+      scene: dynamicApp.scene,
+      event: "field",
+      payload: %*{},
+      hasImage: false,
+      loopIndex: 0,
+      loopKey: ".",
+      nextSleep: -1
+    )
+    gotten[Value](dynamicApp.runtime, dynamicApp, context, dynamicApp.configJson[field], fieldType)

@@ -59,6 +59,7 @@ when not defined(frameosEmbedded):
       ## their files from, read and inflated once.
 
 proc appSourcesInJson*(text, sceneId, keyword: string): JsonNode
+proc mapSourceNodeId*(source: string): NodeId
 var sceneFileReader*: proc (sceneId: SceneId): string {.nimcall, gcsafe.}
   ## The host's text of a scene (sfHost); "" for none. An ESP32's slot file
   ## (embedded_runtime.nim, from the slot cache when it has it), the browser
@@ -376,8 +377,7 @@ proc dropLayout(layout: FrameScene) =
   if layout of InterpretedFrameScene:
     for child in InterpretedFrameScene(layout).sceneNodes.values:
       dropLayout(child)
-    for app in InterpretedFrameScene(layout).appsByNodeId.values:
-      releaseJsAppRuntime(app)
+    releaseJsAppRuntime(InterpretedFrameScene(layout).app)
     cleanupSceneJs(InterpretedFrameScene(layout))
 
 var takeParkedLayout*: proc(layoutId: string): FrameScene {.nimcall.}
@@ -885,19 +885,21 @@ layoutWrappedSceneId = wrappedSceneId
 # (`initGraph`, docs/graph-interpreter.md).
 
 
-proc appOf(scene: InterpretedFrameScene, nodeId: NodeId): AppRoot =
-  result = scene.appsByNodeId.getOrDefault(nodeId, nil)
+proc appOf(scene: InterpretedFrameScene): AppRoot =
+  result = scene.app
   if result.isNil:
-    let node = scene.nodes.getOrDefault(nodeId, nil)
-    raise newException(Exception, "App not initialized for node id: " & $nodeId.int &
-      ", keyword: " & (if node.isNil: "" else: diagnosticKeyword(node)))
+    raise newException(Exception, "App not initialized for node id: " & $scene.appNode.int &
+      ", keyword: " & scene.named[0])
 
+proc namesOf(scene: InterpretedFrameScene, nodeId: NodeId): array[2, string] =
+  ## What a profile line calls a node, its keyword and its type: the scene's
+  ## app, or the place the picture of a scene that is one app is put.
+  if nodeId == scene.appNode: scene.named else: ["render/image", "app"]
 
-proc profileStart(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, context: ExecutionContext) =
-  let node = scene.nodes.getOrDefault(nodeId, nil)
-  let keyword = if node.isNil: "" else: diagnosticKeyword(node)
+proc profileStart(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext) =
+  let names = scene.namesOf(nodeId)
   markRuntimeCheckpoint("node:start", currentSceneId = scene.id.string, contextEvent = context.event,
-    nodeId = nodeId.int, nodeType = (if node.isNil: "" else: node.nodeType), keyword = keyword)
+    nodeId = nodeId.int, nodeType = names[1], keyword = names[0])
   # A line nobody will read is not measured: an animation's quiet frames turn
   # the logger off (the ESP32's setQuiet, the Pi's fast-render pause), and
   # the profile line was built and dropped for every node of every one of
@@ -906,29 +908,29 @@ proc profileStart(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, co
   if scene.logger.isNil or not scene.logger.enabled:
     return
   scene.profiles.add NodeProfile(nodeId: nodeId, startedAt: epochTime(),
-    memoryBefore: renderMemoryInUse(), keyword: keyword)
+    memoryBefore: renderMemoryInUse(), keyword: names[0])
 
-proc profileEnd(scene: InterpretedFrameScene, nodeId: NodeId, asData: bool, value: Value,
-    context: ExecutionContext) =
-  ## How long the node took, what it cost in heap and how big the value on
-  ## its edge is: where a render's peak memory goes, per node and per edge
-  ## (docs/value-pipeline.md, phase 0).
+proc profileEnd(scene: InterpretedFrameScene, nodeId: NodeId, context: ExecutionContext, asData = false,
+    picture: Image = nil) =
+  ## How long the node took, what it cost in heap and, of the app (`asData`),
+  ## how big the picture it made is: where a render's peak memory goes
+  ## (docs/value-pipeline.md, phase 0). What a scene's app hands the host is
+  ## a picture, so that is the one kind the line names.
   if scene.profiles.len == 0 or scene.profiles[^1].nodeId != nodeId:
     return
   let entry = scene.profiles.pop()
-  let node = scene.nodes.getOrDefault(nodeId, nil)
-  let nodeType = if node.isNil: "" else: node.nodeType
+  let nodeType = scene.namesOf(nodeId)[1]
   markRuntimeCheckpoint("node:done", currentSceneId = scene.id.string, contextEvent = context.event,
     nodeId = nodeId.int, nodeType = nodeType, keyword = entry.keyword)
   var profile = %*{"event": "interpreter:node:profile", "sceneId": scene.id.string,
     "nodeId": nodeId.int, "nodeType": nodeType, "keyword": entry.keyword, "dataNode": asData,
     "durationMs": (epochTime() - entry.startedAt) * 1000.0}
   if asData:
-    profile["valueKind"] = %($value.kind)
-    profile["valueBytes"] = %value.approxByteSize()
-    if value.kind == fkImage and not value.img.isNil:
-      profile["valueWidth"] = %value.img.width
-      profile["valueHeight"] = %value.img.height
+    profile["valueKind"] = %"fkImage"
+    profile["valueBytes"] = %(if picture.isNil: 0 else: picture.byteSize)
+    if not picture.isNil:
+      profile["valueWidth"] = %picture.width
+      profile["valueHeight"] = %picture.height
   let after = renderMemoryInUse()
   if entry.memoryBefore.known and after.known:
     profile["heapDeltaBytes"] = %(after.bytes - entry.memoryBefore.bytes)
@@ -1009,7 +1011,6 @@ proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene)
   var named = exported.nodes[0]
   var rank = 0
   for node in exported.nodes:
-    scene.nodes[node.id] = node
     let keyword = node.data{"keyword"}.getStr()
     case node.nodeType
     of "app":
@@ -1036,11 +1037,10 @@ proc initGraph(scene: InterpretedFrameScene, exported: ExportedInterpretedScene)
   # The one app there is says more.
   if graph.own.len == 1: named = graph.own[0].node
   let app = initGraphApp(scene, graph, named, proc (): JsonNode = scene.graphSources(graph))
+  scene.app = app
   scene.appNode = named.id
   scene.imageNode = named.id
-  scene.appsByNodeId[named.id] = app
-  if app.dynamicJsAppSubscribes():
-    scene.eventApps.add(named.id)
+  scene.named = [diagnosticKeyword(named), named.nodeType]
   when defined(testing):
     # A test's question: what a node gives, and a flow run from one.
     scene.getDataNode = proc(nodeId: NodeId, context: ExecutionContext): Value =
@@ -1125,27 +1125,22 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
   stateFieldTypesByScene[sceneId] = typeMap
   scene.syncRefreshInterval()
 
-  if exportedScene.oneApp:
+  if exportedScene.app.len > 0:
     # A scene that is one app (docs/scene-apps.md) stands on that app alone.
-    # The three nodes it stands for (scene_app.nim: the `render` event, the
-    # app, the place its picture is put) stay as names, for the log lines and
-    # the editor.
-    for node in exportedScene.nodes:
-      scene.nodes[node.id] = node
-    let node = exportedScene.nodes[1]
-    let app = initInterpretedApp(node.data{"keyword"}.getStr(), node, scene)
-    scene.appsByNodeId[node.id] = app
-    scene.appNode = node.id
-    scene.imageNode = exportedScene.nodes[2].id
+    # Of the three nodes it stands for (scene_app.nim: the `render` event,
+    # the app, the place its picture is put) the host keeps two ids, which
+    # its log lines carry and the editor reads: the app's and the picture's.
+    scene.appNode = mapSourceNodeId(SceneAppNodeIds[1])
+    scene.imageNode = mapSourceNodeId(SceneAppNodeIds[2])
+    scene.named = [exportedScene.app, "app"]
+    scene.app = initInterpretedApp(exportedScene.app, DiagramNode(id: scene.appNode), scene)
     scene.listens = @["render"]
-    if app.dynamicJsAppSubscribes():
-      scene.eventApps.add(node.id)
   else:
     # (With no node it has nothing in it: it draws its background.)
     scene.initGraph(exportedScene)
 
-  logger.log(%*{"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": scene.nodes.len,
-      "apps": scene.appsByNodeId.len})
+  logger.log(%*{"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": exportedScene.nodes.len,
+      "apps": ord(not scene.app.isNil)})
 
   # "init" fires here, once per scene instance and after its apps exist.
   if scene.listensFor("init"):
@@ -1218,7 +1213,7 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
   let profile = scene.profiled
   let canvas = context.image
   try:
-    if profile: scene.profileStart(imageId, false, context)
+    if profile: scene.profileStart(imageId, context)
     let offered = context.decodeTargetImage.isNil
     if offered:
       context.decodeTargetImage = canvas
@@ -1226,13 +1221,13 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
       context.decodeTargetNodeId = appId
     var picture = canvas
     try:
-      if profile: scene.profileStart(appId, true, context)
-      forgetGraphScenes(scene.appOf(appId))
-      let value = scene.appOf(appId).getDynamicJsApp(context)
-      if profile: scene.profileEnd(appId, true, value, context)
-      picture = value.asImage()
-      runGraphScenes(scene.appOf(appId), context)
-      fitGraphUis(scene.appOf(appId), context)
+      if profile: scene.profileStart(appId, context)
+      let app = scene.appOf()
+      forgetGraphScenes(app)
+      picture = app.pictureOfDynamicJsApp(context)
+      if profile: scene.profileEnd(appId, context, true, picture)
+      runGraphScenes(app, context)
+      fitGraphUis(app, context)
     except Exception as e:
       # An app that threw, or returned no picture: its error is the picture,
       # painted over the canvas (never a second full-frame image beside it).
@@ -1255,17 +1250,16 @@ proc runSceneApp(scene: InterpretedFrameScene, context: ExecutionContext) =
     # `fitByApp`: the app took the canvas to paint itself (frameos.canvas())
     # and fitted its pictures where it placed them.
     placeImage(canvas, picture, scene, SceneAppFit, fitted = context.fitByApp)
-    if profile: scene.profileEnd(imageId, false, VNone(), context)
+    if profile: scene.profileEnd(imageId, context)
   except Exception as e:
     if scene.profiles.len > 0 and scene.profiles[^1].nodeId == imageId:
       discard scene.profiles.pop()
     scene.logListenerError(context.event, imageId, e)
 
 proc appsHear(scene: InterpretedFrameScene, event: string): bool =
-  ## A JS app subscribed to `event` by name, or through "*".
-  for nodeId in scene.eventApps:
-    if scene.appsByNodeId[nodeId].dynamicJsAppHears(event):
-      return true
+  ## The scene's app subscribed to `event` (`events` in its config.json) by
+  ## name, or through "*".
+  scene.app.dynamicJsAppSubscribes() and scene.app.dynamicJsAppHears(event)
 
 proc listensThrough(scene: FrameScene, event: string, wearer: FrameScene): bool =
   ## `wearer`: the scene this one is the layout of, asked already. It is also
@@ -1468,23 +1462,19 @@ proc panelPressMap*(scene: FrameScene; canvasW, canvasH, rotate: int; flip: stri
                              element: entry.element)
 
 proc runEventApps(scene: InterpretedFrameScene, context: ExecutionContext) =
-  ## The onEvent of the JS apps that subscribed to this event. One that returns
-  ## true is drawn again, as a run of a JSX handler is.
-  var wantsRender = false
-  for nodeId in scene.eventApps:
-    let app = scene.appsByNodeId[nodeId]
-    if app.dynamicJsAppHears(context.event):
-      try:
-        inc eventListenersRun
-        if onEventDynamicJsApp(app, context):
-          wantsRender = true
-          if context.event in ["keyDown", "button"]:
-            keysClaimed = true # its own: no Tab, Enter or Escape of the UI's (keysPlanned)
-      except Exception as e:
-        scene.logListenerError(context.event, nodeId, e)
-  if wantsRender:
-    rhythmMarkDue(scene)
-    sendEvent("render", %*{}, eoScene)
+  ## The onEvent of the scene's app, if it subscribed to this event. One that
+  ## returns true is drawn again, as a run of a JSX handler is.
+  if not scene.appsHear(context.event):
+    return
+  try:
+    inc eventListenersRun
+    if onEventDynamicJsApp(scene.app, context):
+      if context.event in ["keyDown", "button"]:
+        keysClaimed = true # its own: no Tab, Enter or Escape of the UI's (keysPlanned)
+      rhythmMarkDue(scene)
+      sendEvent("render", %*{}, eoScene)
+  except Exception as e:
+    scene.logListenerError(context.event, scene.appNode, e)
 
 {.pop.}
 
@@ -1571,7 +1561,7 @@ proc runEventInner(self: FrameScene, context: ExecutionContext) =
         scene.runSceneApp(context)
         inc eventListenersRun
       else:
-        eventListenersRun += flowDynamicJsApp(scene.appOf(scene.appNode), context)
+        eventListenersRun += flowDynamicJsApp(scene.appOf(), context)
     except Exception as e:
       self.logListenerError(context.event, 0.NodeId, e)
   scene.runEventApps(context)
@@ -1953,12 +1943,9 @@ proc forgetSceneGraph*(scene: InterpretedFrameScene) =
   ## and single_scene_host.nim, after its child scenes).
   # Before the apps are dropped: each JS app node owns a QuickJS runtime
   # with no destructor, so losing the last reference would leak it outright.
-  for _, app in scene.appsByNodeId:
-    releaseJsAppRuntime(app)
-  scene.appsByNodeId.clear()
+  releaseJsAppRuntime(scene.app)
+  scene.app = nil
   scene.sceneNodes.clear()
-  scene.eventApps = @[]
-  scene.nodes.clear()
   cleanupSceneJs(scene)
 
 proc dumpHook*(s: var string, v: StateFieldOption) =
@@ -2160,9 +2147,7 @@ proc readEdge(s: string, i: var int): DiagramEdge =
     of "target": result.target = mapSourceNodeId(readText(s, i))
     of "sourceHandle", "source_handle": result.sourceHandle = readText(s, i)
     of "targetHandle", "target_handle": result.targetHandle = readText(s, i)
-    of "data": result.data = readJson(s, i)
-    of "type", "edgeType", "edge_type": result.edgeType = readText(s, i)
-    else: skipJson(s, i)
+    else: skipJson(s, i) # its type and its data are the editor's
 
 proc readOption(s: string, i: var int): StateFieldOption =
   ## A select option is stored either as "value" (the value doubles as the
@@ -2262,21 +2247,20 @@ proc readApps(s: string, i: var int, keyword: string): JsonNode =
     else:
       skipJson(s, i)
 
-proc sceneAppGraph(scene: FrameSceneInput) =
-  ## A scene that is one app (`"app": "<key>"`, no nodes; scene_app.nim) as
-  ## its three nodes, in this order: the `render` event, the app, and the
-  ## render/image that draws the app's picture over the canvas. The scene has
-  ## no program (`programFor`): `runSceneApp` renders it. An `app` that names
+proc sceneAppNames(scene: FrameSceneInput) =
+  ## A scene that is one app (`"app": "<key>"`, no nodes; scene_app.nim): no
+  ## node of the three it stands for is made. Their names and their two
+  ## edges' are numbered here, in the order the editor numbers them
+  ## (frameRuntimeErrors.ts: a scene's nodes, then its edges), so that an id
+  ## in a log line is the node the editor takes it for. An `app` that names
   ## no entry of the scene's `apps` is no app: a built-in's keyword never
   ## gets in this way.
   if scene.apps.isNil or scene.apps.kind != JObject or not scene.apps.hasKey(scene.app) or
       scene.apps[scene.app].kind != JObject:
     scene.app = ""
     return
-  var i = 0
-  scene.nodes = readList(sceneAppNodesText(scene.app), i, readNode)
-  i = 0
-  scene.edges = readList(SceneAppEdgesText, i, readEdge)
+  for name in SceneAppNodeIds: discard mapSourceNodeId(name)
+  for name in SceneAppEdgeIds: discard mapSourceNodeId(name)
 
 proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
   ## `withFiles`: the apps' files stay in `apps` (sfResident).
@@ -2298,7 +2282,7 @@ proc readScene(s: string, i: var int, withFiles: bool): FrameSceneInput =
     else: skipJson(s, i)
   if result.app.len > 0:
     # A scene with nodes is its nodes, whatever its `app` says.
-    if result.nodes.len == 0: sceneAppGraph(result)
+    if result.nodes.len == 0: sceneAppNames(result)
     else: result.app = ""
 
 proc appSourcesInObject(s: string, i: var int, sceneId, keyword: string, found: var JsonNode): bool =
@@ -2355,7 +2339,7 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     nodes: scene.nodes,
     edges: scene.edges,
     apps: if scene.apps.isNil: %*{} else: scene.apps,
-    oneApp: scene.app.len > 0,
+    app: scene.app,
     files: scene.files,
     stateFields: refresh.fields,
     customEventOrigins: declaredCustomEventOrigins(scene.customEvents),

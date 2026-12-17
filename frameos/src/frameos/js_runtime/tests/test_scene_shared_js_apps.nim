@@ -56,7 +56,7 @@ proc said(scene: InterpretedFrameScene): string =
   scene.state{"said"}.getStr()
 
 proc runtimeOf(scene: InterpretedFrameScene): JsAppRuntime =
-  DynamicJsApp(scene.appsByNodeId[scene.appNode]).runtime
+  DynamicJsApp(scene.app).runtime
 
 proc counting(sceneId: string, name = "A"): InterpretedFrameScene =
   started(sceneId, jsApp(name, "export const name = '" & name & "'", CountingApp))
@@ -85,7 +85,7 @@ suite "a scene's app runs in the scene's context":
     check scene.said == "A1"
 
     # The app released alone.
-    releaseJsAppRuntime(scene.appsByNodeId[scene.appNode])
+    releaseJsAppRuntime(scene.app)
     check not scene.runtimeOf.ready
     check scene.said == "A1"
     check scene.said == "A2"

@@ -29,7 +29,7 @@ proc node(id: int, nodeType: string, data: JsonNode): DiagramNode =
 
 proc edge(id, source: int, sourceHandle: string, target: int, targetHandle: string): DiagramEdge =
   DiagramEdge(id: id.NodeId, source: source.NodeId, sourceHandle: sourceHandle,
-    target: target.NodeId, targetHandle: targetHandle, edgeType: "")
+    target: target.NodeId, targetHandle: targetHandle)
 
 suite "retired Nim apps":
   test "the generated copy carries the replacement's files":
@@ -69,7 +69,7 @@ suite "retired Nim apps":
 
     let config = testConfig()
     let scene = init(sceneId, config, testLogger(config), %*{})
-    check InterpretedFrameScene(scene).appsByNodeId[1.NodeId].isDynamicJsApp()
+    check InterpretedFrameScene(scene).app.isDynamicJsApp()
 
     # No Immich settings on this frame: the JS app throws its message, which
     # proves it ran with the `immich` settings namespace it declares
@@ -106,7 +106,7 @@ suite "retired Nim apps":
     let config = FrameConfig(width: 80, height: 60, rotate: 0, scalingMode: "cover", debug: false,
       saveAssets: %*false, settings: %*{})
     let scene = init(sceneId, config, testLogger(config), %*{})
-    check InterpretedFrameScene(scene).appsByNodeId[1.NodeId].isDynamicJsApp()
+    check InterpretedFrameScene(scene).app.isDynamicJsApp()
     let canvas = newImage(80, 60)
     let image = render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
       hasImage: true, image: canvas, loopIndex: 0, loopKey: ".", nextSleep: 0.0))

@@ -573,7 +573,7 @@ type
     nodes*: seq[DiagramNode]
     edges*: seq[DiagramEdge]
     apps*: JsonNode ## its apps without their files, unless `files` is sfResident
-    oneApp*: bool ## the scene says it is one app (`"app"`, docs/scene-apps.md): `nodes` is the three names it stands for
+    app*: string ## the scene says it is one app (`"app"`, docs/scene-apps.md): its key in `apps`, and no nodes
     files*: SceneFiles ## where its apps' files are
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
@@ -604,15 +604,15 @@ type
     data*: JsonNode
     nodeType*: string
 
-  # Imported edge from scenes.json (acyclic: see DiagramNode)
+  # Imported edge from scenes.json (acyclic: see DiagramNode): what the graph
+  # interpreter is handed of one, its ends. Its `type` and `data` are the
+  # editor's, and are not kept.
   DiagramEdge* {.acyclic.} = ref object of RootObj
     id*: NodeId
     source*: NodeId
     sourceHandle*: string
     target*: NodeId
     targetHandle*: string
-    data*: JsonNode
-    edgeType*: string
 
   # Imported settings from scenes.json
   FrameSceneSettings* = ref object
@@ -671,9 +671,7 @@ type
     ## The installed copy's layout ({sceneId, state}), docs/scene-layouts.md.
     layout*: JsonNode
     ## A scene that is one app: the key in `apps` of the app it is
-    ## (docs/scene-apps.md). Its `nodes` are the app and what draws it
-    ## (`interpreter.sceneAppGraph`), run with no program; "" for a scene of
-    ## nodes.
+    ## (docs/scene-apps.md), and no nodes; "" for a scene of nodes.
     app*: string
 
   SceneJsKind* = enum
@@ -691,10 +689,11 @@ type
 
   # Runtime state while running the scene (for interpreted frames)
   InterpretedFrameScene* = ref object of FrameScene
-    nodes*: Table[NodeId, DiagramNode]
     apps*: JsonNode
-    eventApps*: seq[NodeId]                                                    # JS app nodes with `events` in their config.json
-    appsByNodeId*: Table[NodeId, AppRoot] # mapping from node id to instantiated app for quick lookup
+    app*: AppRoot
+      ## The one app a scene is run by: its own (a scene that is one app) or
+      ## the graph interpreter (a scene of nodes, whose own apps are modules
+      ## of it). The host keeps no node: nil for a scene with nothing in it.
     sceneNodes*: Table[NodeId, FrameScene]                                     # cache of instantiated child scenes
     layoutSceneId*: SceneId
     layoutState*: JsonNode
@@ -707,11 +706,13 @@ type
     jsKind*: SceneJsKind ## a realm of its own or a runtime of its own, once its app starts
     jsGeneration*: int ## which programs' runtime `js` and the program's entries are in
     source*: ExportedInterpretedScene ## what it was started from
-    ## The scene's one app (docs/scene-apps.md) and the place its picture is
-    ## put, as the node ids its log lines and its debug profile carry
-    ## (scene_app.nim). 0: a scene with nothing in it, which draws its
-    ## background.
+    ## The scene's app and the place its picture is put, as the node ids
+    ## its log lines and its debug profile carry (scene_app.nim; one id for a
+    ## scene of nodes), and what the profile calls the first (`named`: its
+    ## keyword and its node's type). 0: a scene with nothing in it, which
+    ## draws its background.
     appNode*, imageNode*: NodeId
+    named*: array[2, string]
     listens*: seq[string] ## what it runs for: `render`, or what the event nodes of a scene of nodes name
     profiles*: seq[NodeProfile]                   # the nodes being profiled (frameConfig.debug)
 

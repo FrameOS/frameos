@@ -46,7 +46,7 @@ proc node(id: int, nodeType: string, data: JsonNode): DiagramNode =
 proc edge(id, source: int, sourceHandle: string, target: int,
     targetHandle: string): DiagramEdge =
   DiagramEdge(id: id.NodeId, source: source.NodeId, sourceHandle: sourceHandle,
-    target: target.NodeId, targetHandle: targetHandle, data: %*{})
+    target: target.NodeId, targetHandle: targetHandle)
 
 proc splitNode(id: int, rows, columns: int): DiagramNode =
   node(id, "app", %*{

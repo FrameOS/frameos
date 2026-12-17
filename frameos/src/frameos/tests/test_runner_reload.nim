@@ -69,8 +69,7 @@ proc edge(id, source: int, sourceHandle: string, target: int, targetHandle: stri
     source: source.NodeId,
     sourceHandle: sourceHandle,
     target: target.NodeId,
-    targetHandle: targetHandle,
-    edgeType: ""
+    targetHandle: targetHandle
   )
 
 proc renderContext(scene: FrameScene): ExecutionContext =

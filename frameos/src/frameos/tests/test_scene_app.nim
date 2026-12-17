@@ -59,13 +59,22 @@ proc compact(id, source: string, entry = "app.tsx"): string =
 const BlueBox = "export function get() { return <div class=\"bg-blue-500 w-full h-full\" /> }"
 
 suite "the app key":
-  test "a scene that names its app is that app and what draws it":
+  test "a scene that names its app is that app, and no node is made of it":
     let inputs = parseInterpretedSceneInputs(compact("tests/scene-app/compact", BlueBox),
       SceneFiles(kind: sfResident))
     check inputs.len == 1
     check inputs[0].app == "box"
-    check inputs[0].nodes.len == 3
-    check inputs[0].edges.len == 2
+    check inputs[0].nodes.len == 0
+    check inputs[0].edges.len == 0
+    # The names of the graph it stands for are numbered as the editor numbers
+    # them (frameRuntimeErrors.ts: its nodes, then its edges), so the node id
+    # in a log line is the node the editor takes it for.
+    var ids: seq[int]
+    for name in sceneNodes(parseJson(compact("tests/scene-app/compact", BlueBox))[0]):
+      ids.add mapSourceNodeId(name["id"].getStr()).int
+    for edge in sceneEdges(parseJson(compact("tests/scene-app/compact", BlueBox))[0]):
+      ids.add mapSourceNodeId(edge["id"].getStr()).int
+    check ids == @[ids[0], ids[0] + 1, ids[0] + 2, ids[0] + 3, ids[0] + 4]
 
   test "the key before or after apps, it is the same scene":
     let apps = $appSources(BlueBox)
@@ -73,7 +82,7 @@ suite "the app key":
                   """{"id": "x", "apps": {"box": """ & apps & """}, "app": "box"}"""]:
       let inputs = parseInterpretedSceneInputs("[" & scene & "]", SceneFiles(kind: sfResident))
       check inputs[0].app == "box"
-      check inputs[0].nodes.len == 3
+      check inputs[0].nodes.len == 0
 
   test "an app that is not one of the scene's own is no app":
     for scene in ["""{"id": "x", "app": "render/image"}""",
@@ -126,7 +135,7 @@ proc renderApp(sceneId, scenes: string, config: FrameConfig): tuple[image: Image
   let scene = init(sceneId.SceneId, config, storeLogger(store), %*{})
   # A scene that is one app stands on that app alone, however it was written.
   check InterpretedFrameScene(scene).appNode.int != 0
-  check InterpretedFrameScene(scene).appsByNodeId.len == 1
+  check not InterpretedFrameScene(scene).app.isNil
   store.entries.setLen(0)
   result.image = renderOnce(scene)
   result.log = store.entries

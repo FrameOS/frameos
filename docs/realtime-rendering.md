@@ -1468,7 +1468,7 @@ written to flash per picture. Measured on an ESP32-D0WD-V3 (#1217).
   (`render:pause`) and then says what it drew meanwhile (`resumeRenderLog`).
 - A per-phase probe like the ones behind the tables above is a dozen lines of
   `getMonoTime` around the phases (`ensureReady`, the `get()` call and
-  `toValue` in app_runtime.nim, the parse and the raster in svg_frames.nim),
+  `gotten` in app_runtime.nim, the parse and the raster in svg_frames.nim),
   printed every twentieth frame; it is not in the tree, because its own
   console line costs a frame ~20 ms of UART.
 - Sampling core 1's PC from core 0 through the S3's Assist Debug registers

@@ -41,6 +41,28 @@ suite "values helpers":
     check valueFromJsonByType(%*{"k": "v"}, "json").asJson()["k"].getStr() == "v"
     check valueFromJsonByType(%*{"x": 1}, "unknown").asString() == """{"x":1}"""
 
+  test "typedJson is valueToJson(valueFromJsonByType()), with no Value made":
+    # What a frame seeds a scene's state with and gives an app as its config
+    # (no frame's build has a Value in it): the same JSON for every type and
+    # every kind of value a scene's JSON can hold.
+    let values = [newJNull(), %"", %"12", %"-7", %"1.5", %"1e3", %"abc", %"true", %"FALSE", %"yes", %"0",
+      %"#123456", %"red", %"#12", %12, %(-3), %9007199254740993, %1.5, %(-2.75), %0.0, %true, %false,
+      %*[1, "a"], %*{"a": 1}, newJObject(), newJArray()]
+    for fieldType in ["integer", "float", "boolean", "color", "json", "node", "scene", "string", "text",
+        "select", "image", "font", ""]:
+      for value in values:
+        # (An empty color is a Defect of pixie's either way.)
+        template said(made: untyped): string =
+          try:
+            let j = made
+            $j.kind & " " & $j
+          except Exception as e: "raised " & $e.name
+        let (viaValue, direct) = (said(valueToJson(valueFromJsonByType(value, fieldType))),
+          said(typedJson(value, fieldType)))
+        if direct != viaValue: checkpoint fieldType & " of " & $value
+        check direct == viaValue
+      check $typedJson(nil, fieldType) == $valueToJson(valueFromJsonByType(nil, fieldType))
+
   test "debug string avoids large payload dumps":
     let img = newImage(4, 3)
     check $VText("abc") == "text(3 chars)"
