@@ -1030,18 +1030,14 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
         result = true
     return
   if not payload.isNil and payload.kind == JObject:
-    # Only what the rules read of this kind of event: each is a lookup in
-    # the event's table, and a drag is a hundred moves.
     e.pointer = payload{"pointerId"}.getInt(0)
+    e.shift = payload.flag("shift")
     if kind == evKeyDown or kind == evTextInput:
       e.key = payload.word("key")
-      if kind == evKeyDown:
-        e.shift = payload.flag("shift")
-        e.ctrl = payload.flag("ctrl")
-        e.meta = payload.flag("meta")
-        if e.ctrl or e.meta: # a shortcut, by its letter
-          e.alt = payload.flag("alt")
-          e.code = payload.word("code")
+      e.code = payload.word("code")
+      e.ctrl = payload.flag("ctrl")
+      e.alt = payload.flag("alt")
+      e.meta = payload.flag("meta")
     else:
       var
         x = payload{"x"}
@@ -1064,9 +1060,7 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
         e.x = x.getFloat()
         e.y = y.getFloat()
         e.touch = payload.word("pointerType") == cstring"touch"
-        if kind == ord(uePointerDown) or kind == ord(ueClick):
-          e.shift = payload.flag("shift") # extends a field's selection
-          e.primary = payload{"button"}.getInt() == 0
+        e.primary = payload{"button"}.getInt() == 0
         # When it was seen (`atMs`, the host's monotonic ms; every press,
         # move and release input_state.nim delivers says). One without says
         # 0: its drag never glides.
