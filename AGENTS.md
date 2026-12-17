@@ -177,6 +177,13 @@
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
   first node that needs it (`PART`).
+- **The time helpers of a scene's own code are JavaScript**: `now()` in the
+  core, `format` and `parseTs` in `graph/time.js`, a part read for a scene
+  whose code names one. They give what the chrono package gave when they
+  were natives over it, its oddities included, and
+  `test_js_runtime_helpers.nim` holds them to chrono itself: a token added or
+  changed is changed there and in the docs' token tables. They are no app's:
+  a JS app has `Date` in the frame's zone.
 - `test_graph_interpreter.nim` holds every graph of `docs/graph-fixtures.json`
   and `e2e/scenes` to what it drew, its state and its sleeps
   (`tests/fixtures/graph-held.json`), as a host, a device and a board. A new
@@ -305,7 +312,8 @@
   on the 8 KB HTTP task and crashed the frame (2026-10-26). New behaviour
   gets a case in the `dispatcher` section of `docs/event-fixtures.json`
   (`test_event_loop.nim` runs it). **Input** (pointers, keys, buttons) goes
-  through `frameos/src/frameos/input_state.nim` — the cursor, the modifiers,
+  through `frameos/src/frameos/input_state.nim` (its rules are C, one file for
+  every host: `input/fos_input_state.c`; a new rule is a case there) — the cursor, the modifiers,
   the keyboard layout, the gestures, the button holds — and reaches a scene only
   under the names it listens for, old names (`mouseMove`) included as contract
   aliases; the driver side is a struct, never JSON per motion report: an
@@ -1221,10 +1229,10 @@
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
   `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
-  by `ui/tailwind.nim`) and **emits as SVG nodes**. There is one rasterizer:
-  never paint a UI some other way, or it loses the damage repaint and the
-  background waiver (`utils/svg_frames.nim`). pixie's SVG input is the
-  `SvgNode` tree, markup included (`parseSvgNodes`).
+  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as SVG
+  nodes**. There is one rasterizer: never paint a UI some other way, or it
+  loses the damage repaint and the background waiver (`utils/svg_frames.nim`).
+  pixie's SVG input is the `SvgNode` tree, markup included (`parseSvgNodes`).
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
   "The glyph cache", `pixie/paths.nim`): a glyph is kept as its coverage at
   its size and quarter pixel, four bits a pixel, and nothing of its outline
@@ -1334,7 +1342,8 @@
   never a `const`: a global lexical binding hides the C factory that is
   installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
-  class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
+  class goes in `ui/fos_style.c` (a row of its table where it sets one field),
+  an element in `layout.nim`, and either in `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the
   firmware-size comment). Keep the reader allocation-free (classes read in
   place against packed word lists, `boundChecks`/`raises` pushed off): the

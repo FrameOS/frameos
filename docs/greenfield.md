@@ -341,7 +341,7 @@ content.
 
 Motion is the compositor's. A transition or an animation is declared on a
 node (Tailwind's `transition-*`, `duration-*` and `animate-*`, none of
-which `ui/tailwind.nim` reads today) and run natively on a layer's place
+which `ui/fos_style.c` reads today) and run natively on a layer's place
 and opacity at the panel's rate, with no `get()` per frame. A flick's glide
 is the first of them, not a case of its own.
 
@@ -1237,7 +1237,7 @@ The largest step. Each item is new code in C behind the existing JSX entry,
 switched on per scene until it carries every sample, then the old path goes.
 
 - [ ] **4.1 Typed style.** A class string is interned and parsed once into a
-  packed style struct (what `ui/tailwind.nim` reads today, read once); the
+  packed style struct (what `ui/fos_style.c` reads today, read once); the
   layout reads structs; what it emits carries numbers, not attribute
   strings (`docs/ui-todo.md` item 6).
 - [ ] **4.2 Component state** (begun 2026-12-08, see below). Hooks with React's rules (`useState`,
@@ -1434,6 +1434,51 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
   - a module that is -O2 today because its loops are the frame rate
     (`FRAMEOS_NIM_HOT_MODULES`) is benched on a board against its Nim
     version before the Nim one goes, in turn on one board.
+  - **The pilot (2026-12-12): `input_state.nim`**, the first Nim module
+    ported to C (`frameos/src/frameos/input/fos_input_state.c`, one file for
+    every host; the Nim module is its JSON, geometry and keyboard side). On
+    the S3 image: 3,414,464 → 3,405,600 B, **−8,864** (2026-12-16). The
+    module was 23,987 B and is 15,173: 7,846 of C and 7,327 of Nim, 37 %
+    less. The rules alone halved (about 16 KB of Nim, 8 of C); the JSON side
+    is as big as it was, and goes only when a payload is no `JsonNode`.
+    One table of fields reads a JSON event into the struct and writes the
+    struct out as JSON.
+    Held to the Nim module it replaces: ten million random inputs through
+    both doors made the same events, key order included, and ASan found
+    nothing. Two things to look for in the next one. A width: an `int` of
+    Nim's is 64 bits on the host it was tested on and a C `int` is 32, so
+    the fuzzer feeds the ends of both. A rounding: Nim's `inMilliseconds`
+    goes towards zero and the C went down, which showed in 3 of 8 million
+    inputs, and in the first ten thousand once the fuzzer gave two events
+    one stamp. What is different on purpose: at most 12 pointers and 8 keys
+    are kept (the Nim lists had no end: a caller that never sent an `up`
+    grew them), a label is held to 47 bytes, and a pointer that changes its
+    type inside a press held at an edge says the new one. The state is 2.9 KB.
+  - **What it says of the rest.** It is the kind case: values in, values out,
+    no scene. Of `event_loop.nim`'s 26,852 B, 11.4 KB read and build scene
+    JSON and would be calls back into Nim, so about 5 KB is what its port
+    gives before the payloads are values. The modules to take next are the
+    ones that work on values: the layout (59 KB, step 4's anyway).
+  - **The second: the class reader (`ui/tailwind.nim`)**, on the S3 image:
+    3,405,600 → 3,402,432 B, **−3,168** (2026-12-16). The layout is taken from
+    its leaf, and this is 4.1's typed style: `ui/fos_style.c` reads a class
+    string into `fos_box_t` / `fos_text_t`, which the Nim layout uses as its
+    `Box` and `Text` (the module asserts in C that they are, field by field).
+    A class that sets one field is a row of a table, so a new one costs its
+    name and four bytes. What the layout asked of a class string besides
+    (`hover:`, `group`) is one pass over it, and its cache of 128 answers is
+    gone. 2.4 million random class strings read as the Nim reader read them,
+    the samples' own among them; ASan clean. The module with those questions
+    was 11.1 KB and is 7.9, 29 % less.
+    On the rotary CrowPanel reading classes is no faster and no slower: a cold
+    open of the Kitchen sink builds in 9.1 ms (12.0), of the Calculator in 5.5
+    (4.7), a focus moved in 1.5 (1.4).
+  - **Measure and place, drafted and not taken yet** (`layoutFlex`,
+    `layoutAbsolute`, `layout`, `minContentW`): 8.3 KB of Nim, and a draft in C
+    (compiled for its size, never run) is 6.5, a fifth less and not a third:
+    it is float arithmetic with little of Nim's own around it. So the big part of the
+    layout's 58 KB is not to be had by translating it: it is in what builds
+    and emits SVG nodes, which 4.4's display list drops.
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The

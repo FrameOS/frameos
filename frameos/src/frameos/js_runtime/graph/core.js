@@ -453,6 +453,9 @@ var runOwn = (node, name, config, fit) => {
 
 var CELL = /^render_functions\[(\d+)\]\[(\d+)\]$/
 var DRAWS = { "render/image": 1, "render/split": 1, "render/text": 1, "render/color": 1, "render/gradient": 1, "render/svg": 1, "render/opacity": 1, "render/zoomPan": 1 }
+// The clock of the scene's own code, in seconds. (format and parseTs are a
+// part, read for a scene whose code names one: time.js.)
+globalThis.now = () => Date.now() / 1000
 // These would shadow what a code node is handed.
 var HIDDEN = ["state", "args", "context", "console", "getargor", "parsets", "format", "now"]
 var ident = (name) => name.replace(/[^A-Za-z0-9_$]/g, "_").replace(/^[^A-Za-z_$]/, "__") || "_"
@@ -476,7 +479,7 @@ var code = (id, type, f, args) => {
 var PART = {
   "render/text": 1, "render/color": 1, "render/gradient": 1, "render/svg": 1, "render/opacity": 1, "render/split": 1,
   "data/newImage": 2, "data/resizeImage": 2, "data/rotateImage": 2, "data/qr": 2, "data/rstpSnapshot": 2, "data/downloadUrl": 2, setSceneState: 2,
-  "data/downloadImage": 3, "data/localImage": 3, "render/zoomPan": 4,
+  "data/downloadImage": 3, "data/localImage": 3, "render/zoomPan": 4, "format()": 5,
 }
 var need = (key) => {
   var n = PART[key]
@@ -491,6 +494,8 @@ var link = (graph, mods) => {
   // compile is its node's log line, and the rest of the scene runs.
   var compiled = (id, name, head, text) => {
     try {
+      // (format and parseTs are a part of their own: time.js.)
+      if (text.includes("format") || text.includes("parseTs")) need("format()")
       return jsGraph(5, name + ":" + id, "(state,args,context)=>{" + head + "return(" + text + "\n)}")
     } catch (e) {
       tell("interpreter:jsCompileError", id, e, { sourceKind: name })

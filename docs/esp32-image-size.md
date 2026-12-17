@@ -2317,3 +2317,57 @@ one native and the scene made an app); `interpreter.nim` −25.2,
   smaller, for 65 to 110 ms more at a scene's start on a SenseCAP (a Counter
   158 → 230 ms, the typographic clock 2.16 → 2.27 s; medians of two, the same
   session), and up to 28 KB of PSRAM held while it is read.
+
+---
+
+# The code nodes' time helpers in JavaScript: −6,736 (2026-12-17)
+
+`format(ts, pattern)`, `parseTs(pattern, text)` and `now()`, what a scene's
+own code tells the time with, were three natives over the chrono package. They
+are JavaScript in the graph interpreter now
+([graph-interpreter.md](graph-interpreter.md)): `now()` in the core, the other
+two a part of their own (`graph/time.js`), read for a scene whose code names
+one (6 of the 60 sample diagrams). The S3 generic image, against the input
+rules and the class reader in C (#1322, #1324):
+
+| | Image | Δ |
+|---|---:|---:|
+| before | 3,402,432 | |
+| the three natives gone, their part as bytecode | 3,395,696 | −6,736 |
+
+By the linker map: chrono −9,724, of 12,053 (`parseCalendar` 2,801, `format`
+2,348, their token names and messages 1,432, `normalize` 853, `getNumber`,
+`applyTimezone`, `ts`, `add`, `nextMatch`, `putNumber`; what stays is the
+zones' tables with their two finders and the calendar local time is read
+with), `runtime.nim` −1,027 (the natives and their three registrations),
+the bytecode +4,084 (the part 3,955 B, `now()` and the look for the two names
+in the core 114), `zoneAt` +428: the one thing the JavaScript asks of the
+runtime, where the frame's zone stands at a time (`jsGraph(15, …)`), from the
+tables the image keeps for `frameos.timeZone` anyway.
+
+- **Held to chrono itself**, which stays a dependency of the tests:
+  `test_js_runtime_helpers.nim` asks both for every token, the patterns the
+  samples' code holds and random times in nine zones around every change of
+  their clocks (some 45,000 formats), and for 11,000 texts read back, whole and
+  damaged, to the same number to the bit or the same error in the same words.
+  That includes what chrono does that nobody would write again (a parsed
+  fraction scaled by its own size, an offset whose sign turns at every step
+  after a "-"): a scene may lean on it. Where it differs is where chrono had
+  no answer: a time before 1970 is its date (chrono's came out in the year
+  0), a fraction under a ten-millionth is its digits, and a brace never
+  closed is an error in words.
+- **What it costs is time, in the scenes that tell it.** On the host, from
+  bytecode as the firmware loads it: the start of a scene whose code calls
+  `format` 0.64 → 0.67 ms (the part read), of one whose code does not
+  nothing; `parseTs` of a date and time 3.1 → 6.7 µs; `now()` 0.25 → 0.05 µs;
+  `format(ts, "{hour/2}:{minute/2}")` 6.9 → 5.4 µs, because most of either is
+  the walk through the zone's changes, and the JavaScript asks for the offset
+  alone where chrono copied each change it passed, name and all. Not measured
+  on a board: a call's JavaScript is 2.5 µs of that on the host, and
+  JavaScript is 100 to 500 times slower on the S3 where native code is about
+  50, so a `format` there is of the order of a millisecond.
+- **`now()` is the clock to the millisecond** (`Date.now()`), where it was to
+  the microsecond, and follows a pinned clock as an app's `Date` does.
+- **Not done: `format`'s tokens as a table of values made at each call.**
+  222 B less bytecode, and every call works out all 26 values: +1.6 µs on the
+  host, a third of the call.
