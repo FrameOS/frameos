@@ -11,8 +11,10 @@ send them and what a host does with one. Three files, one job each:
 
 The history — what was wrong, and where this is going — is
 [`event-system-analysis.md`](event-system-analysis.md). This file describes the
-tree as it is. Everything under [The model](#the-model) is one piece of Nim,
-`frameos/src/frameos/event_loop.nim`, which the Linux runner, the ESP32 runtime
+tree as it is. Everything under [The model](#the-model) is one dispatcher,
+`frameos/src/frameos/event_loop.nim` and the C its rules are in
+(`frameos/src/frameos/dispatch/fos_dispatch.c`, [where a rule
+lives](#where-a-rule-lives)), which the Linux runner, the ESP32 runtime
 and the wasm preview all compile; what is left that differs per host is in
 [Known host differences](#known-host-differences).
 
@@ -104,6 +106,34 @@ The queue has two lanes: **input** (what a person did, arriving in bursts from
 a driver) waits behind everything else, so a reboot or a scene switch is never
 stuck behind a drag. Within a lane, order of arrival. A full lane drops the
 newest event and counts it (`events:dropped`).
+
+#### Where a rule lives
+
+The dispatcher is two files, and every host compiles both.
+
+`frameos/src/frameos/dispatch/fos_dispatch.c` has the rules that go by an
+event's name (its number in the contract, `EventId`), its origin and plain
+numbers: the two lanes and their order, what a full lane drops and what a
+`pointerUp` may push out, which queued event a newer one replaces
+(`coalesce: latest`), what a caller that waits for an event hears of it,
+which events a render dispatched, the one render a drain owes, a key or a
+touch on a [dark](#input) or a [locked](buttons.md) screen, and the pulls
+from the top that add up to [safe mode](scene-layouts.md). It reads no JSON,
+keeps its state in one struct and allocates nothing: a queued event is a
+small header the Nim envelope begins with, and what a rule needs of a payload
+(a key's label, a pointer's id) it asks for by field number. A new rule of
+that kind is a case there.
+
+`event_loop.nim` has what reads a payload or asks the host: the routing of
+step 3, the allow-list's refusal and the log lines, the [event
+maps](#event-map-what-a-button-does), the built-in scenes, scene selection,
+and delivery to a scene under its names. A rule about what a payload says,
+or about a scene, goes there.
+
+Both are held to the `dispatcher` cases of the fixtures by
+`test_event_loop.nim`; `test_event_loop_threads.nim` sends from four threads
+while the loop's own delivers. The loop belongs to one thread: an event
+waiting in a lane is a reference the lane holds, never a second thread's.
 
 **Filters** are string equality on top-level payload keys: an event node's
 `data.config` maps a payload key to the text it must equal (`{"pin": "6"}`
@@ -461,7 +491,9 @@ back until it was a swipe: it wakes the screen and opens nothing. And a key
 pressed at the frame (origin `driver`): its down wakes the screen, and its up,
 its press, its hold and any pair it makes go nowhere, so the Screen key does
 not turn the screen straight off again and a key held opens no scene list in
-the dark. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
+the dark. The dispatcher keeps eight such keys and twelve such touches until
+they lift, as many as the input state follows; one more takes the place of the
+oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
 answer drawn across the bottom of an ESP32's panel: the touch driver keeps
 that finger from the dispatcher and the answer comes off
 ([voice-chat.md](voice-chat.md) "Taking the notice off").
