@@ -1395,25 +1395,9 @@ proc clipped(box, clip: array[4, float32]): array[4, float32] =
 
 proc nonEmpty(box: array[4, float32]): bool = box[2] > box[0] and box[3] > box[1]
 
-proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wearer: FrameScene;
-                depth: int; into: var seq[PressRect]) =
-  ## pressTakenIn as a list: the layout first, a slot answering alone for its
-  ## part (its child's entries, then the slot itself as untaken), then the
-  ## scene's own UI.
-  if scene.isNil or depth > 8 or not clip.nonEmpty:
-    return
-  if scene != wearer and not scene.wornLayout.isNil:
-    pressMapIn(scene.wornLayout, dx, dy, clip, scene, depth + 1, into)
-    return
-  if scene of InterpretedFrameScene and InterpretedFrameScene(scene).takesPresses():
-    into.add PressRect(box: clip, taken: true)
-    return
-  for i in countdown(scene.slots.high, 0):
-    template s: untyped = scene.slots[i]
-    let zone = clipped([dx + s.visible[0], dy + s.visible[1], dx + s.visible[2], dy + s.visible[3]], clip)
-    if zone.nonEmpty:
-      pressMapIn(s.child, dx + s.x.float32, dy + s.y.float32, zone, wearer, depth + 1, into)
-      into.add PressRect(box: zone, taken: false)
+proc ownPressBoxes(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; into: var seq[PressRect]) =
+  ## The elements of the scene's own UI that do something with a press, each
+  ## its own box.
   var regions: seq[array[4, float32]]
   uiPressRects(scene.id.string, regions)
   for region in regions:
@@ -1421,17 +1405,47 @@ proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wea
     if box.nonEmpty:
       into.add PressRect(box: box, taken: true, element: true)
 
-proc pressMap*(scene: FrameScene; width, height: int): seq[PressRect] =
+proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wearer: FrameScene;
+                depth: int; elements: bool; into: var seq[PressRect]) =
+  ## pressTakenIn as a list: the layout first, a slot answering alone for its
+  ## part (its child's entries, then the slot itself as untaken), then the
+  ## scene's own UI.
+  if scene.isNil or depth > 8 or not clip.nonEmpty:
+    return
+  if scene != wearer and not scene.wornLayout.isNil:
+    pressMapIn(scene.wornLayout, dx, dy, clip, scene, depth + 1, elements, into)
+    return
+  if scene of InterpretedFrameScene and InterpretedFrameScene(scene).takesPresses():
+    # A press anywhere is the scene's to hear (the settings and the scene
+    # list hear every one, to know somebody is there), and one on an element
+    # of its UI is that element's too: its box first, where the map is for a
+    # panel that lights it.
+    if elements:
+      ownPressBoxes(scene, dx, dy, clip, into)
+    into.add PressRect(box: clip, taken: true)
+    return
+  for i in countdown(scene.slots.high, 0):
+    template s: untyped = scene.slots[i]
+    let zone = clipped([dx + s.visible[0], dy + s.visible[1], dx + s.visible[2], dy + s.visible[3]], clip)
+    if zone.nonEmpty:
+      pressMapIn(s.child, dx + s.x.float32, dy + s.y.float32, zone, wearer, depth + 1, elements, into)
+      into.add PressRect(box: zone, taken: false)
+  ownPressBoxes(scene, dx, dy, clip, into)
+
+proc pressMap*(scene: FrameScene; width, height: int; elements = false): seq[PressRect] =
   ## pressTakenAt for the whole canvas at once, of what the last render drew:
   ## where a press does something, as a control plane hands it to a board
   ## with the picture (docs/server-rendering.md "The click"). An entry inside
   ## a taken one before it, or after one that covers the canvas, says nothing
-  ## and is left out.
+  ## and is left out. With `elements`, a scene that hears every press says
+  ## its UI's elements before itself: what a board that runs its own scene
+  ## lights at a press. The map a plane sends has no word for an element, so
+  ## it is asked without.
   var all: seq[PressRect]
   for box in keysShown:
     if box[2] > 0:
       all.add PressRect(box: [box[0], box[1], box[0] + box[2], box[1] + box[3]], taken: true, keys: true)
-  pressMapIn(scene, 0, 0, [0'f32, 0, width.float32, height.float32], nil, 0, all)
+  pressMapIn(scene, 0, 0, [0'f32, 0, width.float32, height.float32], nil, 0, elements, all)
   for entry in all:
     var said = true
     for earlier in result:
@@ -1453,11 +1467,13 @@ type PanelPressRect* = object
   element*: bool ## one element's box (PressRect.element)
 
 proc panelPressMap*(scene: FrameScene; canvasW, canvasH, rotate: int; flip: string;
-                    maxEntries: int): seq[PanelPressRect] =
+                    maxEntries: int; elements = false): seq[PanelPressRect] =
   ## pressMap on the panel's pixels, the canvas turned back by the frame's
   ## rotation and flip (utils/image panelToScenePoint the other way round),
   ## cut at `maxEntries`: a press past the cut is not clicked at, nothing
-  ## worse. What a plane sends a board with its picture
+  ## worse, and the cut leaves out elements' own boxes first, so a scene that
+  ## hears every press (pressMap's `elements`) still answers behind them.
+  ## What a plane sends a board with its picture
   ## (wasm_main frameos_wasm_press_map) and what an ESP32 that runs its scene
   ## keeps after every render for its touch task (embedded_main
   ## fos_nim_press_map_impl): both click at a press without asking anyone.
@@ -1470,9 +1486,18 @@ proc panelPressMap*(scene: FrameScene; canvasW, canvasH, rotate: int; flip: stri
   proc up(v: float32): int =
     result = int(v)
     if result.float32 < v: result += 1
-  for entry in pressMap(scene, canvasW, canvasH):
+  let entries = pressMap(scene, canvasW, canvasH, elements)
+  var boxes = maxEntries # how many elements' own boxes there is room for
+  for entry in entries:
+    if not entry.element:
+      dec boxes
+  for entry in entries:
     if result.len == maxEntries:
       break
+    if entry.element:
+      if boxes <= 0:
+        continue
+      dec boxes
     var
       x0 = clamp(down(entry.box[0]), 0, canvasW)
       y0 = clamp(down(entry.box[1]), 0, canvasH)

@@ -1465,7 +1465,7 @@ proc panelPressMapNow*(maxEntries: int): seq[PanelPressRect] =
   if host.scene.isNil or frameConfig.isNil or (not host.events.isNil and host.events.locked):
     return # locked: a press does nothing, so nothing shows one
   panelPressMap(host.scene, sceneCanvasWidth(), sceneCanvasHeight(), frameConfig.rotate, frameConfig.flip,
-    maxEntries)
+    maxEntries, elements = true)
 
 proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   ## What wrote into this kept canvas since it was drawn (scene_rhythm.nim): a

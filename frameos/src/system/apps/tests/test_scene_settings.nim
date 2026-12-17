@@ -493,6 +493,42 @@ check "the_form":
   doAssert "No scene is showing." in scene.words()
   doAssert not target().input.keyboard and target().input.focus == 0
 
+check "a_press_on_a_button_is_that_buttons_too":
+  # The settings hear every press, to know somebody is there, so the whole of
+  # them takes one. A board that runs its own scene is still told each
+  # button's own box before that, which it lights under the finger before any
+  # render (the Nim form's map said them, 2026-12-17). The map a plane sends
+  # has no word for an element and stays the one entry.
+  let scene = opened(frameConfig, %*{
+    "from": "scenes/weather",
+    "fields": [
+      {"name": "metric", "label": "Metric units", "type": "boolean", "placeholder": "", "secret": false},
+      {"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
+    "values": {"metric": true, "city": "Oslo"}})
+  discard scene.draw()
+  let whole = [0'f32, 0, 480, 480]
+  let sent = pressMap(scene, 480, 480)
+  doAssert sent.len == 1 and sent[0].taken and not sent[0].element and sent[0].box == whole, $sent
+  let map = pressMap(scene, 480, 480, elements = true)
+  doAssert map.len >= 4, $map # the switch, the field, Cancel and Save at least, then the whole
+  doAssert map[^1].taken and not map[^1].element and map[^1].box == whole, $map[^1]
+  for entry in map[0 ..< map.high]:
+    doAssert entry.taken and entry.element, $entry
+  let save = withText("Save")
+  var lit = false
+  for entry in map:
+    if save.x + save.w / 2 >= entry.box[0] and save.y + save.h / 2 >= entry.box[1] and
+        save.x + save.w / 2 < entry.box[2] and save.y + save.h / 2 < entry.box[3]:
+      # The first entry a press lands in answers: Save's own box, not the page.
+      lit = entry.element and entry.box[2] - entry.box[0] < 480
+      break
+  doAssert lit, $map
+  # Cut short, it loses buttons' boxes and never the entry behind them: a
+  # press on one left out is still taken.
+  let cut = panelPressMap(scene, 480, 480, 0, "", 3, elements = true)
+  doAssert cut.len == 3 and cut[0].element and cut[1].element, $cut
+  doAssert cut[2].taken and not cut[2].element and cut[2].x1 - cut[2].x0 == 480 and cut[2].y1 - cut[2].y0 == 480, $cut
+
 check "a_secret_field_has_an_eye":
   # A password typed blind on a frame's keyboard: the eye on its line shows
   # what is typed, and hides it again. The Wi-Fi password on the frame page
