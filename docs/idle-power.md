@@ -89,7 +89,7 @@ In deep sleep the chip is 7 to 8 µA, so whatever else is on decides the battery
 
 | Consumer | Boards | State in deep sleep |
 |---|---|---|
-| Touch controller held up for "wake on touch" | reTerminal Sticky, E1003 (GT911), AMOLED 1.75 (CST9217) | **on: 3.3 mA in green mode** (GT911 datasheet rev. 10, section 10.4), 400 times the chip. On the Sticky's 750 mAh cell that alone is nine and a half days, on the E1003's 3000 mAh thirty-eight |
+| Touch controller held up for "wake on touch" | reTerminal Sticky, E1003 (GT911), AMOLED 1.75 (CST9217) | **on: 3.3 mA in green mode** (GT911 datasheet rev. 10, section 10.4), 400 times the chip. On the Sticky's 750 mAh cell that alone is nine and a half days, on the E1003's 3000 mAh thirty-eight. Not armed while the screen is locked by keys the frame's map names (docs/buttons.md "The screen lock": they alone wake it), so nothing holds the controller's supply and reset through that sleep; what a locked Sticky draws asleep is not measured yet |
 | Flash and PSRAM | E1003 | kept supplied for the touch controller's reset line, tens of µA (README "Wake on touch") |
 | Codec, accelerometer, frontlight | where fitted | powered down by `deep_sleep_power_down` (`fos_client.c`) |
 | Panel supply | PhotoPainter | cut at the power chip |

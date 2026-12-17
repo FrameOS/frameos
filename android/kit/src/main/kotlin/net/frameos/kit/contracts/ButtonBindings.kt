@@ -35,6 +35,18 @@ data class ButtonBinding(
      * kept as a preset's rule has them; null, no marks.
      */
     val keys: List<JsonValue>? = null,
+    /**
+     * For `screenLock` alone: the scene a locked screen shows in place of
+     * the one it was locked on, faded (the payload's `scene`: a scene of the
+     * frame, by id); null, the scene underneath.
+     */
+    val lockScene: String? = null,
+    /**
+     * For `screenLock` alone: when the marks beside the keys that unlock
+     * show (the payload's `icons`, one of `ButtonBindings.lockIcons`); null,
+     * always.
+     */
+    val icons: String? = null,
 ) {
     sealed interface Gesture {
         /** A press of a button: its label and `press` / `doublePress` / `triplePress` / `longPress`. */
@@ -86,6 +98,29 @@ object ButtonBindings {
         "back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn", "turnOff", "toggleScreen",
         "toggleLight", "voiceChat",
     )
+
+    /**
+     * The contract's `scenes.lockIcons` (the SPA's lockIconsChoices): when a
+     * locked screen shows its marks. The first is what a rule without one
+     * means.
+     */
+    val lockIcons = listOf("always", "touch", "never")
+
+    /** The SPA's lockIconsTitle. */
+    val lockIconsTitles = mapOf("always" to "Always", "touch" to "After a key or a touch", "never" to "Never")
+
+    /**
+     * The first FrameOS whose locked screen sleeps, shows a lock screen
+     * scene and reads when its marks show (the events contract's
+     * `scenes.lockSleepsSince`; the SPA's lockScreenLookMinVersion). An
+     * older one takes the rule and ignores both.
+     */
+    const val LOCK_SCREEN_LOOK_MIN_VERSION = "2026.12.6"
+
+    /** The SPA's frameSupportsLockScreenLook. */
+    fun supportsLockScreenLook(frame: Frame, cloud: Boolean): Boolean =
+        (!cloud && frame.frameosVersion.isNullOrBlank()) ||
+            CloudSettingsContract.supports(LOCK_SCREEN_LOOK_MIN_VERSION, frame.frameosVersion)
 
     /**
      * The first FrameOS that makes a `triplePress` (the events contract's
@@ -180,6 +215,9 @@ object ButtonBindings {
     }
 
     fun actionTitle(binding: ButtonBinding, sceneName: (String) -> String? = { null }): String {
+        // A Screen lock with its lock screen scene, as a Show scene names its scene.
+        val lockScene = binding.lockScene.orEmpty()
+        if (binding.kind == "screenLock" && lockScene.isNotEmpty()) return "Screen lock: ${sceneName(lockScene) ?: lockScene}"
         if (binding.kind != "showScene") return actionTitles[binding.kind] ?: binding.kind
         val id = binding.sceneId.orEmpty()
         val settings = when (val count = binding.state.size) {
@@ -219,7 +257,11 @@ object ButtonBindings {
                 put("sceneId", binding.sceneId.orEmpty())
                 if (binding.state.isNotEmpty()) put("state", binding.state)
             }
-            "screenLock" -> "screenLock" to (binding.keys?.let { mapOf("keys" to it) } ?: emptyMap())
+            "screenLock" -> "screenLock" to buildMap {
+                binding.keys?.let { put("keys", it) }
+                binding.lockScene?.takeIf { it.isNotEmpty() }?.let { put("scene", it) }
+                binding.icons?.takeIf { it.isNotEmpty() }?.let { put("icons", it) }
+            }
             // The frame page, its first row the current scene's settings.
             "frameSettings" -> "sceneSettings" to mapOf("page" to "frame")
             // The scene switcher from anywhere, and once it shows nothing more.
@@ -255,10 +297,13 @@ object ButtonBindings {
             return ButtonBinding(gesture, "home")
         }
         if (emit in sceneLessEmits && payload.isEmpty()) return ButtonBinding(gesture, emit)
-        // The screen lock, with where its keys sit when the rule says (a preset's).
-        if (emit == "screenLock" && payload.keys.all { it == "keys" }) {
-            val keys = payload["keys"] ?: return ButtonBinding(gesture, emit)
-            return keys.array?.let { ButtonBinding(gesture, emit, keys = it) }
+        // The screen lock, with where its keys sit when the rule says (a
+        // preset's), its lock screen scene and when its marks show.
+        if (emit == "screenLock" && payload.keys.all { it == "keys" || it == "scene" || it == "icons" }) {
+            val keys = payload["keys"]?.let { it.array ?: return null }
+            val scene = payload["scene"]?.let { it.strictString?.ifEmpty { null } ?: return null }
+            val icons = payload["icons"]?.let { it.strictString?.takeIf { name -> name in lockIcons } ?: return null }
+            return ButtonBinding(gesture, emit, keys = keys, lockScene = scene, icons = icons)
         }
         return null
     }

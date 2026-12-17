@@ -41,6 +41,8 @@ class ButtonBindingsTest {
             assertEquals(action["sceneId"].string, binding.sceneId, "$name: scene")
             assertEquals(action["state"].obj.orEmpty(), binding.state, "$name: settings")
             assertEquals(action["keys"].array, binding.keys, "$name: lock keys")
+            assertEquals(action["lockScene"].string, binding.lockScene, "$name: lock screen scene")
+            assertEquals(action["icons"].string, binding.icons, "$name: lock marks")
             assertEquals(expected["gestureTitle"].string, ButtonBindings.gestureTitle(binding.gesture), "$name: gesture title")
             val title = ButtonBindings.actionTitle(binding) { if (it == "weather") "Weather" else null }
             assertEquals(expected["actionTitle"].string, title, "$name: action title")

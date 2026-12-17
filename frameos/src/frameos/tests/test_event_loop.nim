@@ -455,4 +455,91 @@ block a_pair_a_rule_names_is_one_key_without_a_back_rule:
   doAssert not loop.locked and renders == 2
   doAssert told == @[(true, 0), (false, 1)]
 
+block what_a_host_that_sleeps_locked_reads_off_the_loop:
+  # A locked frame sleeps (docs/buttons.md "The screen lock"), and an ESP32's
+  # deep sleep ends the runtime: the firmware keeps which rule of the frame's
+  # map locked it and the keys that unlock it, which alone wake it, and locks
+  # the next runtime by that rule before a key reaches it.
+  var renders = 0
+  let config = FrameConfig(width: 800, height: 480, rotate: 270, scalingMode: "cover", saveAssets: %*false,
+    eventMap: %*[
+      {"event": "button", "match": {"label": "AI", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
+      {"event": "button", "match": {"label": "DOWN+UP", "action": "longPress"}, "emit": "screenLock",
+        "as": {"keys": [[0.26, 0], [0.38, 0]], "scene": "lock-scene", "icons": "never"}}])
+  var lockHost = EventHost()
+  lockHost.requestRender = proc () = inc renders
+  var told: seq[bool]
+  lockHost.screenLocked = proc (locked: bool) = told.add locked
+  lockHost.sceneFor = proc (target: Option[SceneId]): FrameScene = nil
+  lockHost.log = proc (entry: JsonNode) = discard
+  let loop = newEventLoop(lockHost, config)
+  doAssert loop.lockRule == -1 and loop.lockWakes == "DOWN+UP"
+  doAssert not loop.takeLockStale(), "nothing to draw for a lock there is not"
+  loop.enqueue(eoEventMap, "screenLock", config.eventMap[1]["as"])
+  discard loop.drain()
+  doAssert loop.locked and renders == 1
+  doAssert loop.lockScene == "lock-scene" and loop.lockIcons == liNever and not loop.lockMarksShown()
+  doAssert loop.lockRule == 1, "the rule whose payload locked it"
+  doAssert loop.lockWakes == "DOWN+UP", "its keys, by their labels"
+  doAssert loop.takeLockStale() and not loop.takeLockStale(), "the lock's picture is drawn once for it"
+  # The scene's own asks draw nothing; one from outside draws the lock's again.
+  loop.enqueue(eoScene, "render", %*{})
+  discard loop.drain()
+  doAssert renders == 1 and not loop.takeLockStale()
+  loop.enqueue(eoHttpWrite, "render", %*{})
+  discard loop.drain()
+  doAssert renders == 2 and loop.takeLockStale()
+
+  # The next runtime, after the sleep: locked as that rule says, no render.
+  renders = 0
+  let woke = newEventLoop(lockHost, config)
+  woke.restoreLock(1)
+  doAssert woke.locked and woke.lockScene == "lock-scene" and woke.lockIcons == liNever
+  doAssert woke.lockKeys == %*[[0.26, 0], [0.38, 0]]
+  doAssert renders == 0 and not woke.takeLockStale(), "the glass kept the lock's picture"
+  doAssert told == @[true, true]
+  # A rule that is none (the map changed while it slept): locked as plainly as
+  # a `screenLock` without a payload locks.
+  let plain = newEventLoop(lockHost, config)
+  plain.restoreLock(0)
+  doAssert plain.locked and plain.lockScene == "" and plain.lockIcons == liAlways and plain.lockMarksShown()
+  plain.restoreLock(-1)
+  doAssert plain.locked and plain.lockRule == -1
+
+  # Marks that come at a touch: anything at the frame wakes it, and they show
+  # for a while after a key that does not unlock, then no longer.
+  config.eventMap[1]["as"] = %*{"keys": [[0.26, 0], [0.38, 0]], "icons": "touch"}
+  let touch = newEventLoop(lockHost, config)
+  touch.restoreLock(1)
+  doAssert touch.lockIcons == liTouch and touch.lockWakes == "", "a touch brings the marks: it wakes the frame too"
+  doAssert not touch.lockMarksShown() and touch.lockHintSeconds < 0
+  renders = 0
+  touch.enqueue(eoDriver, "pointerDown", %*{"x": 10, "y": 10})
+  discard touch.drain()
+  doAssert renders == 1 and touch.lockMarksShown()
+  doAssert not touch.takeLockStale(), "the marks alone: the lock's picture stays as it is"
+  let left = touch.lockHintSeconds
+  doAssert left > 0 and left <= LockHintMs / 1000
+  doAssert not touch.lockMarksShown(getMonoTime() + initDuration(milliseconds = LockHintMs + 1))
+  doAssert touch.lockHintSeconds(getMonoTime() + initDuration(milliseconds = LockHintMs + 1)) < 0
+  # The touch that ended the sleep is no input by the time the runtime is up:
+  # the host says so, and the marks come for it. Not where they always show,
+  # or never.
+  renders = 0
+  let touched = newEventLoop(lockHost, config)
+  touched.restoreLock(1, touched = true)
+  doAssert renders == 1 and touched.lockMarksShown() and not touched.takeLockStale()
+  config.eventMap[1]["as"] = %*{"keys": [[0.26, 0], [0.38, 0]], "icons": "never"}
+  let never = newEventLoop(lockHost, config)
+  never.restoreLock(1, touched = true)
+  doAssert renders == 1 and not never.lockMarksShown()
+
+  # What unlocks is no key the map names by its label (a role, a swipe): any
+  # key may be the one, so all of them wake it.
+  config.eventMap = %*[{"event": "button", "match": {"role": "menu", "action": "longPress"},
+    "emit": "screenLock", "as": {}}]
+  doAssert newEventLoop(lockHost, config).lockWakes == ""
+  config.eventMap = %*[]
+  doAssert newEventLoop(lockHost, config).lockWakes == ""
+
 echo "test_event_loop: ok"

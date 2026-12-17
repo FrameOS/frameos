@@ -148,6 +148,8 @@ const
   PointerTypes*: array[3, string] = ["mouse", "touch", "pen"]
   ## `setCurrentScene {direction}`: the ways through the frame's scene list (docs/events.md).
   SceneDirections*: array[2, string] = ["next", "prev"]
+  ## `screenLock {icons}`: when a locked screen shows its marks, in the order of event_loop.nim's `LockIcons`.
+  LockIconNames*: array[3, string] = ["always", "touch", "never"]
   ## The built-in scene `sceneSwitcher` shows (docs/scene-switcher.md).
   SceneSwitcherId* = "system/sceneSwitcher"
   ## The built-in scene `sceneSettings` shows (docs/scene-settings.md).

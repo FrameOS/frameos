@@ -419,8 +419,16 @@
 - **The screen lock** (docs/buttons.md of that name): two keys a board marks
   `lock` (the Sticky's UP and DOWN, the X4 Pro's LEFT and RIGHT) held emit `screenLock`; the dispatcher
   keeps `locked` and lets nothing at the frame through but a frame-map rule
-  that unlocks, and a host fades each render with `screen_lock.nim`. A new
-  host draws it the same way; a new input path goes through `processInput`.
+  that unlocks. **A locked frame sleeps**: the dispatcher drops the scene's
+  own render asks (`asleepTo`), and a host's pass draws the lock's picture
+  once (`screen_lock.nim` `lockPictureDue` / `finishLockPass`: the scene it
+  was locked on, faded, or the payload's `scene`, with the marks as `icons`
+  says: always, after a touch, never) and says its next pass is a day off.
+  An ESP32 deep-sleeps at once and keeps the lock through it as values in
+  RTC memory (`fos_screen_lock`: the map's rule and the keys that unlock,
+  which alone wake it; `frameos_nim_restore_lock` at the wake). A new host
+  makes its locked pass the same way; a new input path goes through
+  `processInput`; a new producer of renders must not wake a locked scene.
 
 ## System apps: `docs/system-apps.md`
 

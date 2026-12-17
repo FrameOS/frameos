@@ -71,6 +71,14 @@ void fos_client_render_for_scene(void);
 bool fos_client_on_render_task(void);
 /* Keep Wi-Fi/HTTP available briefly after a control request on deep-sleep frames. */
 void fos_client_keep_awake_ms(uint32_t ms);
+/* The screen was locked or unlocked (fos_screen_lock; the render task's):
+ * locked, the frame lets go of what held it awake and sleeps as a frame
+ * nobody uses does; unlocked, somebody is at it. The next pass renders. */
+void fos_client_screen_locked(bool locked);
+/* How long a render's ask for its next one keeps a locked frame awake rather
+ * than asleep until then: the marks a key or a touch brought up, a few
+ * seconds (the dispatcher's LockHintMs). */
+#define FOS_LOCK_MARKS_AWAKE_SEC 10.0
 /* A scene payload the link task downloaded, taken into the runtime now (the
  * render task only). False when none was waiting. */
 bool fos_client_take_link_payload(void);

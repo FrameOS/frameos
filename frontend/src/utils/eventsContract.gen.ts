@@ -1236,6 +1236,10 @@ export const buttonTriplePressSince = "2026.11.15"
 export const gpioActions: readonly string[] = ["down", "up"]
 /** The edges of a touch screen an `edgeSwipe` starts from (`gestures.edges`). */
 export const screenEdges: readonly string[] = ["left", "right", "top", "bottom"]
+/** `screenLock`'s `icons`: when a locked screen shows its marks (`scenes.lockIcons`); the first is what a payload without it means. */
+export const lockIcons: readonly string[] = ["always", "touch", "never"]
+/** The first FrameOS whose locked screen sleeps and reads `scene` and `icons` (`scenes.lockSleepsSince`). */
+export const lockSleepsSince = "2026.12.6"
 
 /** Keyboard layouts a frame's `keyboardLayout` setting can name. */
 export const keyboardLayouts: readonly { id: string; label: string }[] = [
@@ -1357,8 +1361,8 @@ interface FrameOSEventPayloads {
   back: Record<string, never>;
   /** Go forward, the other way from \`back\`: the next photo or page (the scene switcher moves its highlight a screenful on). It never switches the scene. The frame's event map binds it to a swipe in from the right edge on a touch screen. */
   forward: Record<string, never>;
-  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is faded half way to white, the keys that unlock it marked black at the edge beside them, and a padlock by them. \`keys\`: where those keys sit on the panel unrotated, each \`[x, y]\` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md "The screen lock"). */
-  screenLock: { keys?: any };
+  /** Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the frame sleeps under one picture: the scene asks for no render (what its own code dispatches draws nothing, whatever its interval), and a frame that deep-sleeps does, woken by the keys that unlock it alone. The picture is the scene it was locked on, faded half way to white, or with \`scene\` that scene's own, drawn at its own pace (a minute apart at least). Over it the keys that unlock are marked black at the edge beside them, with a padlock by them: \`icons\` says when (\`always\`, the default; \`touch\`, for a few seconds after a key or a touch at the frame; \`never\`). \`keys\`: where those keys sit on the panel unrotated, each \`[x, y]\` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md "The screen lock"). */
+  screenLock: { keys?: any; scene?: string; icons?: string };
 }
 `
 

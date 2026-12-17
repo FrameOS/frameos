@@ -31,6 +31,8 @@ import Testing
             #expect(row.sceneId == expected["binding"]?["action"]?["sceneId"]?.stringValue, "rule \(index) scene")
             #expect(row.state == (expected["binding"]?["action"]?["state"]?.objectValue ?? [:]), "rule \(index) settings")
             #expect(row.keys == expected["binding"]?["action"]?["keys"]?.arrayValue, "rule \(index) lock keys")
+            #expect(row.lockScene == expected["binding"]?["action"]?["lockScene"]?.stringValue, "rule \(index) lock screen scene")
+            #expect(row.icons == expected["binding"]?["action"]?["icons"]?.stringValue, "rule \(index) lock marks")
             #expect(ButtonBindings.gestureTitle(row.gesture) == expected["gestureTitle"]?.stringValue, "rule \(index) gesture title")
             #expect(ButtonBindings.actionTitle(row) { $0 == "weather" ? "Weather" : nil } == expected["actionTitle"]?.stringValue,
                     "rule \(index) action title")

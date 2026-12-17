@@ -909,11 +909,13 @@
     {
       "name": "screenLock",
       "class": "scene-command",
-      "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is faded half way to white, the keys that unlock it marked black at the edge beside them, and a padlock by them. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md \"The screen lock\").",
+      "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the frame sleeps under one picture: the scene asks for no render (what its own code dispatches draws nothing, whatever its interval), and a frame that deep-sleeps does, woken by the keys that unlock it alone. The picture is the scene it was locked on, faded half way to white, or with `scene` that scene's own, drawn at its own pace (a minute apart at least). Over it the keys that unlock are marked black at the edge beside them, with a padlock by them: `icons` says when (`always`, the default; `touch`, for a few seconds after a key or a touch at the frame; `never`). `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md \"The screen lock\").",
       "listen": false,
       "dispatch": true,
       "payload": [
-        {"name": "keys", "label": "Keys", "type": "json", "required": false, "catalog": false}
+        {"name": "keys", "label": "Keys", "type": "json", "required": false, "catalog": false},
+        {"name": "scene", "label": "Lock screen scene", "type": "scene", "required": false},
+        {"name": "icons", "label": "Lock marks", "type": "string", "required": false, "unit": "lock-icons"}
       ],
       "origins": ["scene", "schedule", "http:write", "http:admin", "system", "eventMap"],
       "renderAfter": "always",
@@ -940,6 +942,10 @@
   "scenes": {
     "$comment": "`setCurrentScene` with a `direction` instead of a `sceneId`: the frame's scene list is the control plane's order (scenes.json; a pushed set first, then the deployed scenes it does not name), `next` and `prev` wrap around, and a frame with one scene switches nowhere. The dispatcher resolves it on every host from the host's `sceneOrder`.",
     "directions": ["next", "prev"],
+    "$lockIconsComment": "`screenLock`'s `icons`: when a locked screen shows its marks (the tabs beside the keys that unlock it, the padlock). `always`, what a payload without it means; `touch`, for a few seconds after a key or a touch at the frame, which then wakes a sleeping frame too; `never`.",
+    "lockIcons": ["always", "touch", "never"],
+    "$lockSleepsSinceComment": "The first FrameOS whose locked screen sleeps and reads `scene` and `icons`: an older one (from `screenLock`'s own `since`) fades every render of the scene underneath, marks always, and keeps it running.",
+    "lockSleepsSince": "2026.12.6",
     "$switcherComment": "The scene `sceneSwitcher` shows: built into every runtime (docs/scene-switcher.md), never in a scene list, never the scene a reboot comes back to. `sceneSwitcher` hands it `state.from` (the scene it was opened from); opened by name with `setCurrentScene` it has none and goes back to the list's first. While it shows, `direction` walks the list from `state.from`.",
     "switcher": "system/sceneSwitcher",
     "$settingsComment": "The scene `sceneSettings` shows: built into every runtime (docs/scene-settings.md), like the switcher in no scene list and never the scene a reboot comes back to. `sceneSettings` hands it `state.from` (the scene it was opened from), `state.fields` (that scene's public fields) and `state.values` (theirs as it opened); Save is a `setCurrentScene` back to `from` with the values as its state.",
