@@ -44,19 +44,34 @@ def load_backend():
     return firmware, devices, standard
 
 
+# The backend migrations that froze the maps a board came with before: the
+# button standard's own, then the XTEINK X4 Pro's, which had none before it.
+OLD_MAP_MIGRATIONS = ("d1b5e7a9c3f2_button_standard_event_maps", "b4d9f2a6e8c1_x4_pro_home_key_stays")
+
+
 def old_default_maps() -> dict:
-    """Each preset's map before the button standard, as the firmware wrote it
+    """The map each preset came with before today's, as the firmware wrote it
     into a board's settings (byte for byte the compact JSON of the backend
-    migration's frozen copies, d1b5e7a9c3f2 OLD_PRESET_MAPS)."""
+    migrations' frozen copies, their OLD_PRESET_MAPS). One a preset: the hash
+    the firmware holds is of one."""
+    maps: dict = {}
+    for name in OLD_MAP_MIGRATIONS:
+        for key, value in frozen_maps(name).items():
+            maps.setdefault(key, compact(value))
+    return maps
+
+
+def frozen_maps(name: str) -> dict:
+    """OLD_PRESET_MAPS of a migration, loaded without alembic."""
     import importlib.util
     import types
 
-    path = ROOT / "backend/migrations/versions/d1b5e7a9c3f2_button_standard_event_maps.py"
+    path = ROOT / f"backend/migrations/versions/{name}.py"
     stubs = {"alembic": types.SimpleNamespace(op=None), "sqlalchemy": types.SimpleNamespace()}
     saved = {name: sys.modules.get(name) for name in stubs}
     sys.modules.update(stubs)
     try:
-        spec = importlib.util.spec_from_file_location("button_standard_migration", path)
+        spec = importlib.util.spec_from_file_location(name, path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     finally:
@@ -65,7 +80,7 @@ def old_default_maps() -> dict:
                 sys.modules.pop(name, None)
             else:
                 sys.modules[name] = value
-    return {key: compact(value) for key, value in module.OLD_PRESET_MAPS.items()}
+    return module.OLD_PRESET_MAPS
 
 
 def fnv1a(text: str) -> int:
@@ -165,10 +180,10 @@ def write_c(firmware, standard) -> str:
         " * each board the rules it has, by number from 1 (`rules`, joined into a",
         " * map by fos_board_event_map), and its keys' roles (`roles`: LABEL=role,",
         " * for fos_board_key_role).",
-        " * `was` is the FNV-1a of the map the board came with before the button",
-        " * standard, as the firmware wrote it into its settings (the backend",
-        " * migration d1b5e7a9c3f2's OLD_PRESET_MAPS): a board that stored that one",
-        " * runs today's (fos_board_event_map_is_default).",
+        " * `was` is the FNV-1a of a map the board came with before today's, as the",
+        " * firmware wrote it into its settings (the backend migrations'",
+        " * OLD_PRESET_MAPS, OLD_MAP_MIGRATIONS in the generator): a board that",
+        " * stored that one runs today's (fos_board_event_map_is_default).",
         f" * The longest map is {longest} bytes (FOS_EVENT_MAP_LEN holds 1023). */",
         "#pragma once",
         "",
@@ -190,7 +205,7 @@ def write_c(firmware, standard) -> str:
         "    const char *preset;",
         "    const char *rules; /* rule numbers, from 1, as bytes */",
         "    const char *roles; /* LABEL=role, space-separated */",
-        "    uint32_t was; /* FNV-1a of the map it came with before the button standard, 0: none */",
+        "    uint32_t was; /* FNV-1a of the map it came with before, 0: none */",
         "} fos_board_keys_t;",
         "",
         "static const fos_board_keys_t k_board_keys[] = {",

@@ -205,19 +205,32 @@ function Signal({ rssi, u, color }) {
   )
 }
 
-function Battery({ percent, u, color }) {
+// A bolt, over the battery while it takes charge (`app.frame.batteryCharging`,
+// undefined on a frame that cannot tell): taller than the battery, with a rim
+// of the paper's color, so it stands out of a full one and an empty one.
+const BOLT = 'M14 1L4 13.5H10.5L9 23L20 9.5H13Z'
+function Battery({ percent, charging, u, color }) {
   if (typeof percent !== 'number') return null
   const w = Math.round(u * 5)
   const h = Math.round(u * 2.6)
   const line = Math.max(1, Math.round(u * 0.3))
+  const bolt = Math.round(u * 4.4)
   const inner = Math.max(0, Math.round((w - 4 * line) * Math.min(100, Math.max(0, percent)) / 100))
   return (
-    <div className="flex items-center gap-[3px]">
+    <div className="relative flex items-center gap-[3px]">
       <div className={`flex items-center w-[${w}px] h-[${h}px] p-[${line}px] border-[${line}px] border-[${color}] rounded-[${line * 2}px]`}>
         <div className={`h-full w-[${inner}px] bg-[${color}]`} />
       </div>
       <div className={`w-[${line * 2}px] h-[${Math.round(h / 2.5)}px] bg-[${color}]`} />
       <span className={`pl-[${line * 2}px] text-[${Math.round(u * 3)}px] font-semibold`}>{`${percent}%`}</span>
+      {charging === true ? (
+        <div className={`absolute left-0 top-0 bottom-0 w-[${w}px] flex items-center justify-center`}>
+          <svg viewBox="0 0 24 24" width={bolt} height={bolt}>
+            <path d={BOLT} fill="none" stroke={PAPER} strokeWidth={4} strokeLinejoin="round" />
+            <path d={BOLT} fill={color} />
+          </svg>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -366,7 +379,7 @@ function Home({ app, u, set, now, wide }) {
     (set.signal && app.frame.wifiRssi !== undefined)
   const status = shown ? (
     <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] py-[${Math.round(u * 2)}px]` : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
-      {set.battery ? <Battery percent={app.frame.batteryPercent} u={u} color={INK} /> : null}
+      {set.battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
       {set.signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
     </div>
   ) : null
@@ -450,7 +463,7 @@ function Bar({ app, u, set, now, ruled = true }) {
                 <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
               </div>
             ) : null}
-            {battery ? <Battery percent={app.frame.batteryPercent} u={u} color={INK} /> : null}
+            {battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
           </div>
         ) : null}
       </div>

@@ -165,9 +165,12 @@ void fos_client_switch_begin(uint32_t since_tick);
  * refresh); the OTA waits it out before it downloads (fos_ota.c). */
 bool fos_client_render_in_flight(void);
 /* What a scene (app.frame) and the frame page are told: the battery's charge
- * 0..100 as the last metrics sample believed it, -1 without a battery; the
- * Wi-Fi signal in dBm, 1 on no network, 0 when the chip cannot say. Cheap enough to ask per render. */
+ * 0..100 as the last metrics sample believed it, -1 without a battery; whether
+ * it takes charge (1 or 0, -1 not known; the render task's alone); the Wi-Fi
+ * signal in dBm, 1 on no network, 0 when the chip cannot say. Cheap enough to
+ * ask per render. */
 int fos_client_battery_percent(void);
+int fos_client_battery_charging(void);
 int fos_client_wifi_rssi(void);
 
 /* Rendering on the server (docs/server-rendering.md). Whether this board can

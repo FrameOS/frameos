@@ -6,10 +6,10 @@
  * each board the rules it has, by number from 1 (`rules`, joined into a
  * map by fos_board_event_map), and its keys' roles (`roles`: LABEL=role,
  * for fos_board_key_role).
- * `was` is the FNV-1a of the map the board came with before the button
- * standard, as the firmware wrote it into its settings (the backend
- * migration d1b5e7a9c3f2's OLD_PRESET_MAPS): a board that stored that one
- * runs today's (fos_board_event_map_is_default).
+ * `was` is the FNV-1a of a map the board came with before today's, as the
+ * firmware wrote it into its settings (the backend migrations'
+ * OLD_PRESET_MAPS, OLD_MAP_MIGRATIONS in the generator): a board that
+ * stored that one runs today's (fos_board_event_map_is_default).
  * The longest map is 856 bytes (FOS_EVENT_MAP_LEN holds 1023). */
 #pragma once
 
@@ -38,7 +38,7 @@ static const char *const k_board_rules[] = {
     "\x02" "BUTTON" "\x04" "sceneSwitcher" "\x08",
     "\x02" "BOOT" "\x04" "sceneSwitcher" "\x08",
     "\x02" "POWER" "\x04" "sceneSwitcher" "\x08",
-    "\x02" "HOME" "\x05" "sceneSwitcher" "\x08",
+    "\x02" "HOME" "\x05" "sceneSwitcher\",\"as\":{\"stay\":true}}",
     "\x02" "HOME" "\x04" "sceneSettings" "\x08",
     "\x02" "LEFT+RIGHT" "\x05" "toggleLight" "\x08",
     "\x02" "LEFT+RIGHT" "\x04" "screenLock\",\"as\":{\"keys\":[[0.32,1],[0.32,0]]}}",
@@ -51,6 +51,7 @@ static const char *const k_board_rules[] = {
     "\x02" "PWR" "\x05" "toggleScreen" "\x08",
     "\x02" "PWR" "\x04" "sceneSwitcher" "\x08",
     "\x02" "AI" "\x04" "voiceChat" "\x08",
+    "\x02" "HOME" "\x05" "sceneSwitcher" "\x08",
     "\x02" "OK" "\x04" "voiceChat" "\x08",
     "\x02" "OK" "\x04" "sceneSwitcher" "\x08",
     "\x02" "DOWN+UP" "\x04" "screenLock\",\"as\":{\"keys\":[[0.26,0],[0.38,0]]}}",
@@ -65,7 +66,7 @@ typedef struct {
     const char *preset;
     const char *rules; /* rule numbers, from 1, as bytes */
     const char *roles; /* LABEL=role, space-separated */
-    uint32_t was; /* FNV-1a of the map it came with before the button standard, 0: none */
+    uint32_t was; /* FNV-1a of the map it came with before, 0: none */
 } fos_board_keys_t;
 
 static const fos_board_keys_t k_board_keys[] = {
@@ -77,7 +78,7 @@ static const fos_board_keys_t k_board_keys[] = {
     {"trmnl_og_diy_kit", "\x09\x02\x03\x04\x05", "BOOT=primary KEY3=next", 0x00000000u},
     {"trmnl_4in26_diy_kit", "\x09\x02\x03\x04\x05", "BOOT=primary KEY1=next", 0x00000000u},
     {"xteink_x4", "\x0a", "POWER=primary", 0x00000000u},
-    {"xteink_x4_pro", "\x0b\x0c\x0d\x0e\x0f\x10\x11\x12", "POWER=primary LEFT=down RIGHT=up HOME=menu", 0x00000000u},
+    {"xteink_x4_pro", "\x0b\x0c\x0d\x0e\x0f\x10\x11\x12", "POWER=primary LEFT=down RIGHT=up HOME=menu", 0x2435041au},
     {"esp32_c3_042_oled", "\x09", "BOOT=primary", 0x00000000u},
     {"seeed_sensecap_indicator_d1", "\x13\x08\x0f\x10\x11\x12", "BUTTON=screen", 0x94e09742u},
     {"sunton_esp32_8048s070", "\x14\x09\x0f\x10\x11\x12", "BOOT=screen", 0x915e4082u},
@@ -87,18 +88,18 @@ static const fos_board_keys_t k_board_keys[] = {
     {"espressif_esp_mosaico", "\x17\x14\x09\x04\x05\x0f\x10\x11\x12", "AI=primary BOOT=screen", 0x00000000u},
     {"elecrow_crowpanel_advance_7", "\x14\x09\x0f\x10\x11\x12", "BOOT=screen", 0x915e4082u},
     {"elecrow_crowpanel_advance_2in8", "\x14\x06\x0f\x10\x11\x12", "BOOT=screen", 0xb275c3d7u},
-    {"elecrow_crowpanel_watch_2in01", "\x14\x09\x0b\x18\x04\x05\x0f\x10\x11\x12", "BOOT=screen HOME=menu OK=primary NEXT=next PREV=prev", 0xd8c9525cu},
-    {"elecrow_crowpanel_rotary_1in46", "\x14\x09\x19\x04\x05\x0f\x10\x11\x12", "BOOT=screen OK=primary NEXT=next PREV=prev", 0x915e4082u},
-    {"seeed_reterminal_sticky", "\x17\x02\x03\x1a\x0f\x10\x11\x12", "AI=primary UP=left DOWN=right", 0x400cef5du},
-    {"seeed_reterminal_e1001", "\x1b\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
-    {"seeed_reterminal_e1002", "\x1b\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
-    {"seeed_reterminal_e1003", "\x1b\x02\x03\x04\x05\x0f\x10\x11\x12", "REFRESH=primary LEFT=right RIGHT=left", 0x46eb76a3u},
-    {"seeed_reterminal_e1004", "\x1c\x02\x03\x04\x05", "REFRESH=primary LEFT=left RIGHT=right", 0xecfcc7deu},
-    {"seeed_xiao_ee02", "\x1d\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
-    {"seeed_xiao_ee03", "\x1d\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
-    {"seeed_xiao_ee04", "\x1d\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
-    {"seeed_xiao_ee05", "\x1d\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
+    {"elecrow_crowpanel_watch_2in01", "\x14\x09\x18\x19\x04\x05\x0f\x10\x11\x12", "BOOT=screen HOME=menu OK=primary NEXT=next PREV=prev", 0xd8c9525cu},
+    {"elecrow_crowpanel_rotary_1in46", "\x14\x09\x1a\x04\x05\x0f\x10\x11\x12", "BOOT=screen OK=primary NEXT=next PREV=prev", 0x915e4082u},
+    {"seeed_reterminal_sticky", "\x17\x02\x03\x1b\x0f\x10\x11\x12", "AI=primary UP=left DOWN=right", 0x400cef5du},
+    {"seeed_reterminal_e1001", "\x1c\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
+    {"seeed_reterminal_e1002", "\x1c\x02\x03\x04\x05", "REFRESH=primary LEFT=right RIGHT=left", 0x2653958eu},
+    {"seeed_reterminal_e1003", "\x1c\x02\x03\x04\x05\x0f\x10\x11\x12", "REFRESH=primary LEFT=right RIGHT=left", 0x46eb76a3u},
+    {"seeed_reterminal_e1004", "\x1d\x02\x03\x04\x05", "REFRESH=primary LEFT=left RIGHT=right", 0xecfcc7deu},
+    {"seeed_xiao_ee02", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
+    {"seeed_xiao_ee03", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
+    {"seeed_xiao_ee04", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
+    {"seeed_xiao_ee05", "\x1e\x02\x03\x04\x05", "KEY1=prev KEY2=primary KEY3=next", 0x00000000u},
     {"seeed_xiao_epaper_7in5", "\x09", "BOOT=primary", 0x00000000u},
-    {"elecrow_crowpanel_5in79", "\x0b\x0c\x1e\x1f\x02\x03", "HOME=menu EXIT=back NEXT=next OK=primary PREV=prev", 0xba4fc999u},
-    {"elecrow_crowpanel_epd_4in2", "\x0b\x0c\x1e\x1f\x02\x03", "HOME=menu EXIT=back NEXT=next OK=primary PREV=prev", 0xba4fc999u},
+    {"elecrow_crowpanel_5in79", "\x18\x0c\x1f\x20\x02\x03", "HOME=menu EXIT=back NEXT=next OK=primary PREV=prev", 0xba4fc999u},
+    {"elecrow_crowpanel_epd_4in2", "\x18\x0c\x1f\x20\x02\x03", "HOME=menu EXIT=back NEXT=next OK=primary PREV=prev", 0xba4fc999u},
 };

@@ -387,7 +387,8 @@
   `up`, and only a key some rule binds a `doublePress` of waits). Holds are
   the frame's: Action held talks (a microphone) or is Home, the arrows held
   walk the scenes, Back held and a Home key pressed are the scene list, a
-  Home key held the scene's settings. A board with no Back key gets one from
+  Home key held the scene's settings (the X4 Pro's Home pad only ever goes
+  home, `sceneSwitcher {stay: true}`: over the list it does nothing). A board with no Back key gets one from
   two keys held together (`input_state.nim`, only where a map binds Back by
   role), but never from the page keys of a reader held in the hand: the
   Sticky's UP and DOWN and the X4 Pro's LEFT and RIGHT held together are

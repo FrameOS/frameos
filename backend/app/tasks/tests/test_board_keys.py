@@ -125,7 +125,12 @@ def test_the_page_keys_of_the_x4_pro():
     # they are the scene's, as POWER is beside a Home key.
     assert _emits(x4, {"label": "LEFT+RIGHT", "action": "press"}) == "toggleLight"
     assert _emits(x4, {"label": "LEFT+RIGHT", "action": "longPress"}) == "screenLock"
-    assert _emits(x4, {"label": "HOME", "action": "press"}) == "sceneSwitcher"
+    # Its Home pad is easily touched twice: home from anywhere, and nothing
+    # there. Other boards' Home keys close the list again.
+    home = {"event": "button", "match": {"label": "HOME", "action": "press"}, "emit": "sceneSwitcher"}
+    assert {**home, "as": {"stay": True}} in x4
+    stays = {preset for preset in EMBEDDED_BOARD_KEYS if any(rule.get("as", {}).get("stay") for rule in _map(preset) or [])}
+    assert stays == {"xteink_x4_pro"}
     assert {rule["match"].get("label") for rule in x4 if rule["event"] == "button"} == {"HOME", "LEFT+RIGHT"}
     # The reTerminal Sticky has the lock and no light, and its arrows held walk the scenes.
     sticky = _map("seeed_reterminal_sticky")

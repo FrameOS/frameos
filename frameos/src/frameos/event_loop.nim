@@ -624,7 +624,9 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   ## scene (the settings unsaved): the swipe that opened it closes it, and so
   ## does the other edge's, but for the other one asked for in its place
   ## (`swap`: the list with `{swap: true}` or on a desktop, the frame page
-  ## over the switcher). The switcher forgets a scene that left the
+  ## over the switcher) and for the list asked to stay (`stay`, a Home key:
+  ## the list from anywhere, and with it showing nothing at all, which
+  ## `process` answers). The switcher forgets a scene that left the
   ## list, and one opened by name knows none: then the list's first. The
   ## settings get the scene's fields.
   # One way out (no early `return`): on the ESP32 every one repeats the
@@ -636,11 +638,12 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   # The other built-in scene asked for over one, where it says so: it opens in
   # its place, the scene behind staying behind and the layout going on as it
   # was. From a scene's settings straight to the scene list when asked (a
-  # taskbar's Start), alike on every host, and always on a desktop, where the
+  # taskbar's Start, a Home key), alike on every host, and always on a desktop, where the
   # settings stay open in their window; from the scene list straight to the
   # frame page (its gear, the way back from a layout that broke the scenes).
   let swap = current.isBuiltIn and (if sceneId == SceneSwitcherId:
-      isSceneSettings(current.id.string) and (envelope.payload{"swap"}.getBool() or builtInScenesStay)
+      isSceneSettings(current.id.string) and (envelope.payload{"swap"}.getBool() or
+        envelope.payload{"stay"}.getBool() or builtInScenesStay)
     else: current.id.string == SceneSwitcherId and page in ["frame", "scene"])
   # `{page: "safe"}` (safe mode): the frame page with no layout around it,
   # opened or not already. The scene it came from, and its layout, stay as they
@@ -1022,6 +1025,12 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of eiSceneSwitcher, eiSceneSettings:
     # Opening one is a choice; going back from one says so (`sceneWentBackTo`).
     sceneWentBackTo = ""
+    if envelope.id == eiSceneSwitcher and envelope.payload{"stay"}.getBool():
+      # The list is showing: pressed again (a Home pad touched twice), a Home
+      # key does nothing, not even draw it again.
+      let showing = loop.host.sceneFor(none(SceneId))
+      if not showing.isNil and showing.id.string == SceneSwitcherId:
+        return true
     # Where built-in scenes stay open as windows: one a scene, and the frame
     # page one of its own (`settingsWindows`). Safe mode's page as anywhere.
     if envelope.id == eiSceneSettings and builtInScenesStay and envelope.payload{"page"}.getStr() != "safe":

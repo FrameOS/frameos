@@ -165,8 +165,25 @@ proc logLine(scene: FrameScene, payload: JsonNode) =
   if not scene.logger.isNil and not scene.logger.log.isNil:
     scene.logger.log(payload)
 
+when defined(freertos):
+  # What the firmware read last (fos_client.c).
+  proc fos_client_battery_charging(): cint {.importc, cdecl.}
+else:
+  var hostBatteryCharging* = -1
+    ## What a host says as the firmware does: -1, the default, for nothing to
+    ## tell. The tests set it.
+
+proc batteryCharging*(): int =
+  ## Whether the frame's battery takes charge: 1 or 0, -1 where the frame
+  ## cannot tell.
+  when defined(freertos): fos_client_battery_charging().int else: hostBatteryCharging
+
 proc stateKey(scene: FrameScene): int =
-  if scene.state.isNil: 0 else: hash(scene.state).int
+  if not scene.state.isNil:
+    result = hash(scene.state).int
+  if scene.tellsCharge:
+    # The cable in or out: a layout that marks it is due, not the scene in it.
+    result = result xor (batteryCharging() + 2)
 
 proc followedInterval(scene: FrameScene): float =
   ## When the next pass is expected. Before a scene's first render with its

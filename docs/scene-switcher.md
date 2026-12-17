@@ -35,6 +35,10 @@ like `setCurrentScene {direction}`:
   of their own, the other one always opens: `sceneSwitcher` over a scene's
   settings opens the list, `sceneSettings` over the list the settings of the
   scene it was opened from.
+- `{stay: true}` is a Home key that never goes back (the XTEINK X4 Pro's touch
+  pad, [buttons.md](buttons.md)): over a scene's settings or the frame page it
+  is the list, as with `swap`, and while the list shows it does nothing, not
+  even draw it again.
 - **The gear** in the header always opens the frame's settings
   (`sceneSettings {page: "frame"}`,
   [scene-settings.md](scene-settings.md) "The frame page"), over the scene the

@@ -24,7 +24,9 @@ The standard, in short (docs/buttons.md has the why):
 - Back pressed: `back`; held: Home. A board with no Back key gets one from
   two keys held together (matched by role: the key made of two has no label
   of its own).
-- Home pressed: the scene list; held: the scene's settings.
+- Home pressed: the scene list, and pressed again it closes; held: the
+  scene's settings. A Home key a board marks `stay` (the XTEINK X4 Pro's
+  touch pad, easily touched twice) only ever goes to the list.
 - Screen pressed: the screen off and on; held: the voice chat if it is the
   board's only way to talk, else Home.
 - A touch screen's edges: in from the left `back`, from the right
@@ -85,11 +87,12 @@ def default_event_map(
     keys: Iterable[dict[str, Any]], *, touch: bool, mic: bool, light: bool = False
 ) -> list[dict[str, Any]]:
     """The frame event map of a board with these keys (each `{label, role,
-    hold?, lock?, page?}`; `hold` false for a key that is only ever pressed,
+    hold?, lock?, page?, stay?}`; `hold` false for a key that is only ever pressed,
     such as a crown's turns, which the firmware makes into presses; `lock` the
     key's `[x, y]` on the panel unrotated, as shares of its width and height,
     on the two keys that lock the screen; `page` true for an arrow whose hold
-    is the scene's), a touch screen or not, a microphone or not, and a light
+    is the scene's; `stay` true for a Home key whose second press leaves the
+    scene list open), a touch screen or not, a microphone or not, and a light
     of its own for the glass or not. An empty list for a board with neither
     keys nor a touch screen."""
     keys = [k for k in keys if k.get("label") and key_kind(k.get("role", ""))]
@@ -106,7 +109,7 @@ def default_event_map(
         if kind == "screen":
             rules.append(_key_rule(label, "press", "toggleScreen"))
         elif kind == "home":
-            rules.append(_key_rule(label, "press", "sceneSwitcher"))
+            rules.append(_key_rule(label, "press", "sceneSwitcher", {"stay": True} if key.get("stay") else None))
         elif kind == "back":
             rules.append(_key_rule(label, "press", "back"))
         if not can_hold:
