@@ -267,4 +267,15 @@ screens against the apps, 2026-12-17:
   keys' ring 135 ms. The status screen's first render is 705 ms and 91 to
   109 ms after it. On the LCD a tap's render of the form is 54 to 117 ms,
   in place.
-@@E1004@@
+- **The 13.3" E1004**, the board with the least memory for its panel, was
+  asked by proxy (2026-12-17, its own USB port broken): a CrowPanel 4.2" with
+  the same 8 MB of PSRAM, `set panel EPD_13in3e`, and an image whose panel bus
+  drives nothing, so the firmware makes the E1004's canvas and buffers and
+  runs in what is left. Upright, the settings, the scene list and the frame
+  page over the Clock, Weather and the Kitchen sink leave 1.3 to 2.4 MB free,
+  and ten heavy samples and those never took the PSRAM under 804 KB (618 KB
+  in the reTerminal layout). The wasm model, held to the board's memory, says
+  the same within 0.1 MB for the settings over the Clock and Weather and
+  within 0.6 MB everywhere (`docs/ai-chat.md` "Renders run in the frame's
+  memory"). Sideways the board has a panel buffer beside its canvas, and main
+  ran out: docs/esp32-memory.md "A sideways 13.3" copied its picture".
