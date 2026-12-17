@@ -299,3 +299,16 @@ def test_a_benchmark_drawn_in_a_window_is_not_compared_with_a_whole_panels():
     assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
     assert [i['kind'] for i in report.compare(bench_run(335, True), bench_run(82, True))] == ['scroll_regression']
     assert [i['kind'] for i in report.compare(bench_run(335, False), bench_run(82, False))] == ['scroll_regression']
+
+
+# ------------------------------------------- the build a run is filed under
+def test_a_run_is_filed_under_what_the_board_said_not_the_saved_inventory(tmp_path, monkeypatch):
+    # Nine boards flashed with main were filed as the release they ran when
+    # inventory.json was saved (2026-12-17).
+    import bench
+    said = {'version': '2026.12.5', 'elfSha256': 'd7ff5c65d99358f4ce0e82a8', 'board': {}}
+    monkeypatch.setattr(bench, 'SUITES', {'status': lambda ctx, frame: {'status': said, 'issues': []}})
+    results = []
+    ctx = type('Ctx', (), {'out_dir': str(tmp_path)})()
+    bench.run_frame(ctx, {'name': 'x', 'kind': 'local', 'version': '2026.12.3', 'elf': '66f91d80ddd535c6'}, ['status'], results)
+    assert (results[0]['version'], results[0]['elf']) == ('2026.12.5', 'd7ff5c65d99358f4')
