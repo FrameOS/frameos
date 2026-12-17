@@ -80,14 +80,17 @@ python3 tools/ux-bench/sheet.py out.png 300 4 a.png b.png ...                   
   many UI elements the scene placed (`uiElements`). Each is a
   section: one the runtime quits in (the model's memory ceiling) is a
   `<section>-runtime-exit` entry in `builtins.json`, and the next starts in a
-  fresh runtime. The model can be stricter than a board: the E1004 held
-  sideways went from Clock's settings to 2048 on the board (6.9 s, no
-  shortage) where the wasm runtime quit.
+  fresh runtime. A step that ran out says what it asked for and what was
+  held (`memFailed`, `memUsed`). Until 2026-12-17 the model was far stricter
+  than a board here, because it charged the whole set of scenes at every
+  app's start: the E1004 held sideways quit in three sections that a board
+  with its memory draws with 0.8 MB to spare.
 - `--layout <folder>`: every scene wears that layout sample.
 - HTTP goes through the backend renderer's guarded fetch child and is cached
   in `~/.frameos-bench/ux/http-cache`, so a run is repeatable and does not
   hammer the APIs. Only answers under 400 are kept: a refusal kept once would
-  show for good.
+  show for good. A forecast older than a day is asked for again: one kept for
+  weeks has no hour left to draw.
 - The contact sheets are for looking at: what a scene looks like is the one
   thing the report cannot judge. A sheet a panel, about fifty scenes each.
 

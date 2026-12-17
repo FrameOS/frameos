@@ -79,6 +79,13 @@ context as any scene's do in its own.
   gets no arena, and the system runtime allocates as the scenes do.
   `heapinfo` on the console prints the arena: its least free since boot, and
   the most that spilled past it, are what size it.
+- **Memory running short leaves a system app's interpreter alone**
+  (`app_runtime.inSystemArena`): all of it is the arena, where no picture can
+  be made, so letting it go frees nothing and costs the next key or tap the
+  start of it again. It was let go like a scene's until 2026-12-17: under a
+  desktop on the CrowPanel Advance 7.0" the scene list and the settings lost
+  theirs at every open. One that ran over the arena, or that keeps pictures,
+  holds memory a scene can use, and goes as a scene's does.
 - **Elsewhere** (a Pi, the browser preview, a plane's render) it is a
   runtime with a ceiling of its own, `SystemJsHeapBytes` (4 MB: a desktop keeps a context for the frame page and one for each scene's settings open in a window, each about 350 KB on a 64-bit host), apart from
   every scene's.
@@ -260,15 +267,4 @@ screens against the apps, 2026-12-17:
   keys' ring 135 ms. The status screen's first render is 705 ms and 91 to
   109 ms after it. On the LCD a tap's render of the form is 54 to 117 ms,
   in place.
-- **The 13.3" E1004 was not on the bench**, and it is the board with the
-  least memory for its panel. Its model in the wasm UX bench
-  (`tools/ux-bench`, the runtime held to the board's memory) runs out of
-  memory in the settings over the Clock when the panel is turned landscape,
-  on main and with the apps alike, and with the apps in two more places (the
-  settings over the Weather demo, the frame page). That model charges the
-  system runtime's heap to the scenes' memory and knows nothing of the
-  256 KB arena a board sets aside at boot (`esp32DeviceHeapBytes`, which
-  the planes' render checks use too): with the arena taken off the model's
-  ceiling, main runs out in the same three places. So the model says a
-  landscape E1004 is short of memory for its settings either way, by about
-  the arena, and that the apps do not add to it; a board has not been asked.
+@@E1004@@

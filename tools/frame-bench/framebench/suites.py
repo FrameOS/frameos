@@ -1419,7 +1419,9 @@ def _asked_restart(con, frame, t, where, rotate=None):
     # The notice it drew before going (fos_restart.h): on a board that has the
     # fast waveform or an LCD, `ok` (`ESP_OK` on the firmware that first had
     # it: the image names its reasons since); nothing on firmware before it.
-    notices = [(event(x) or {}).get('status') for x in lines if '"event":"restart:notice"' in x]
+    # (Its last line may be cut by the restart itself, the ROM's banner glued
+    # on: `"sESP-ROM:esp32s3-...`. The notice was drawn; how is not known.)
+    notices = [(event(x) or {'status': 'cut'}).get('status') for x in lines if '"event":"restart:notice"' in x]
     out = {'restart_ms': round((t_boot - t) * 1000), 'to_render_ms': round((t_done - t) * 1000) if t_done else None,
            'wake': causes[-1] if causes else None, 'rotate': turned[-1] if turned else None, 'boots': len(boots),
            'notice': notices[-1] if notices else None}
@@ -1428,7 +1430,7 @@ def _asked_restart(con, frame, t, where, rotate=None):
         out['held_ms'] = round((t_boot - taken) * 1000)
     if linux:
         out['applied_by'] = 'restart' if '"event":"bootup"' in (line or '') else 'reload'
-    if notices and notices[-1] not in ('ok', 'ESP_OK'):
+    if notices and notices[-1] not in ('ok', 'ESP_OK', 'cut'):
         issues.append(issue('note', 'restart_notice', where, f'the restart notice was not drawn: {notices[-1]}'))
     held = out.get('held_ms', out['restart_ms'])
     if held > RESTART_SLOW_MS + frame.get('refresh_s', 0) * 1000:
@@ -1521,7 +1523,10 @@ def _switcher_pages(ctx, frame, rounds=2, pages=3):
                 issues.append(issue('crash', 'render_stuck', where, f'page {p + 2}: {started[-1][:160]} and no end in {render_timeout(frame)} s'))
                 break
             if not t_done:
-                fits = p == 0
+                # A round before this one found every tile on the screen: the
+                # page that "scrolled" was the opening's own `render:burst`
+                # line, read for the drag's (the 2.8", 2026-12-17).
+                fits = p == 0 or any(x.get('fits') for x in out)
                 if not fits:
                     # At the list's end there is nothing further to scroll to,
                     # and a drag there draws nothing since the list is a system

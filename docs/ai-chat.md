@@ -73,6 +73,17 @@ device: `frameRenderDevice` in the SPA and the cloud
 (`frontend/src/utils/frameRenderDevice.ts`, `src/lib/ai/render-device.ts`),
 `frame_render_device` on the backend.
 
+What counts against the ceiling is what comes out of the same PSRAM on a
+board: every picture and tree, and the heap of every scene's JavaScript (the
+runtime's QuickJS allocator is the counting one, `burrito.nim`). What does not
+is what a board keeps elsewhere: the scenes as they were sent, which stand in
+for its flash (`frameos/preview_scenes.nim`: an app that starts is handed its
+own scene's text, not the set's), and the frame's own screens, whose
+JavaScript has an arena set aside at boot, 256 KB that `esp32DeviceHeapBytes`
+takes off the ceiling instead. Until 2026-12-17 it was the other way round on
+all three: a set of 45 scenes was charged whole, up to three times at an
+app's start, and an app holding 6 MB of JavaScript fitted a board with 3.
+
 Running out is its own answer, not a generic failure: the check's follow-up
 and `render_scene`'s result (`render_out_of_memory` on the cloud, an
 `Out of memory: …` error with a `note` on the backend) say what was refused

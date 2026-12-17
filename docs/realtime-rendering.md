@@ -845,6 +845,11 @@ What the person sees sooner now (2026-11-24, `fos_press.h`, `lcd_press.h`):
   and the settings' first image as one lit none of seven taps on the
   CrowPanel Advance 7.0" where main's lit each. The map a plane sends a
   board it renders for has no word for an element and is asked without.
+  A scene's first picture is never a burst's quiet frame (`s_loud_next` at a
+  switch): a quiet frame keeps an empty map, so the settings opened within a
+  second or so of a clock's render had the clock's, nothing to press, and
+  their first press neither lit nor clicked. It is logged in full too, which
+  a bench or a deploy waiting for its `render:done` needs (2026-12-17).
   Put away by the render task it gives the buffer's write count back; put
   away from another task the count stays moved, because a render may have
   been copying from that buffer meanwhile (`svg_frames.nim` checks the count
