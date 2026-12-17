@@ -56,6 +56,9 @@ const LABELS = 6.92
 const div = (a, b) => Math.trunc(a / b)
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 const px = (name, v) => ` ${name}-[${Math.round(v * 10) / 10}px]`
+// From one line of wrapped text to the next: the built-in face's own line
+// height (1.149 em), on whole pixels as the Nim drawing set it.
+const pitch = (size) => Math.round(size * 1.149)
 
 // `squares`: the three in the brand's colors, else in the text's like the frame.
 const mark = (height, squares) => (
@@ -144,7 +147,7 @@ function statusScreen(app, s, width, height) {
       corner: Math.max(row * 0.8, 8),
       gap: row * 1.2,
       labels: Math.round(row * LABELS),
-      rowClass: `${px('text', row)} leading-[1.15]`,
+      rowClass: `${px('text', row)}${px('leading', pitch(row))}`,
     }
     // A value wider than its column wraps (a tall panel, a long cloud host):
     // the row grows with it. Half a letter of air a row, above and below.
@@ -162,7 +165,7 @@ function statusScreen(app, s, width, height) {
   // taller, the mark or the words beside it.
   const markW = Math.max(Math.round((m.mh * 464) / 544), 8)
   const beside = Math.round(m.mh * 0.3)
-  const lineClass = `${px('text', m.line)} leading-[1.15]`
+  const lineClass = `${px('text', m.line)}${px('leading', pitch(m.line))}`
   const lineH =
     Math.max(
       frameos.measureText([w.line], { className: lineClass, width: Math.max(innerW - markW - beside, 10) })[0],
@@ -211,7 +214,7 @@ function statusScreen(app, s, width, height) {
           className={`absolute flex ${round ? 'justify-center' : 'justify-start'}${px('left', pad)}${px('top', buttonTop)}${px('w', innerW)}${px('h', button)}`}
         >
           <div
-            className={`flex items-center border-2 border-black${px('px', button / 2)}${px('rounded', button * 0.2)}${px('text', button * 0.4)}`}
+            className={`flex items-center shrink-0 whitespace-nowrap border-2 border-black${px('px', button / 2)}${px('rounded', button * 0.2)}${px('text', button * 0.4)}`}
             onClick={open}
           >
             Settings
