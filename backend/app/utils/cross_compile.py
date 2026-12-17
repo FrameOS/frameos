@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -54,10 +55,23 @@ class TargetMetadata:
     container_platform: str | None = None
 
 
+def pinned_quickjs(source_dir: str | Path) -> tuple[str, str] | None:
+    """(version, source tarball's sha256) of the QuickJS a FrameOS source tree
+    is built with: frameos.nimble's pin. None for a tree that states none."""
+    try:
+        text = (Path(source_dir) / "frameos.nimble").read_text()
+    except OSError:
+        return None
+    version = re.search(r'^\s*QuickjsVersion = "([^"]+)"', text, re.MULTILINE)
+    sha256 = re.search(r'^\s*QuickjsSha256 = "([0-9a-f]{64})"', text, re.MULTILINE)
+    return (version.group(1), sha256.group(1)) if version and sha256 else None
+
+
 SAFE_SEGMENT = re.compile(r"[^A-Za-z0-9_.-]+")
 CACHE_ENV = "FRAMEOS_CROSS_CACHE"
 DEFAULT_CACHE = Path.home() / ".cache/frameos/cross"
 PREBUILT_TIMEOUT = float(os.environ.get("FRAMEOS_PREBUILT_TIMEOUT", "20"))
+QUICKJS_SOURCE_BASE_URL = "https://archive.frameos.net/source/vendor"
 FEATURE_FLAG_ENV = "FRAMEOS_CROSS_FEATURE_CFLAGS"
 DEFAULT_FEATURE_CFLAGS = {
     "amd64": ["-mavx2", "-mavx", "-msse4.1", "-mssse3", "-mpclmul", "-mvpclmulqdq"],
@@ -230,6 +244,7 @@ class CrossCompiler:
         self.output_name = output_name
         self.compile_script_name = compile_script_name
         self.needs_quickjs = needs_quickjs
+        self.quickjs_pin: tuple[str, str] | None = None
         self._sysroot_include_dirs: set[str] = set()
         self._sysroot_lib_dirs: set[str] = set()
         for rel in ("usr/include", "usr/local/include", "usr/lib", "usr/local/lib"):
@@ -271,6 +286,8 @@ class CrossCompiler:
             "stdout",
             f"{icon} Cross compiling for {self.target.arch} on {self._docker_image()} via {self._platform()}",
         )
+        if self.needs_quickjs:
+            self.quickjs_pin = pinned_quickjs(source_dir)
         await self._prepare_prebuilt_components()
         if self.needs_quickjs:
             await self._ensure_quickjs_sources(source_dir)
@@ -478,6 +495,8 @@ class CrossCompiler:
 
     async def _ensure_quickjs_sources(self, source_dir: str) -> None:
         quickjs_root = Path(source_dir) / "quickjs"
+        if self.quickjs_pin and "quickjs" not in self.prebuilt_components:
+            await self._fetch_quickjs_sources(quickjs_root)
         await self._ensure_quickjs_tree(
             quickjs_root,
             context="source directory",
@@ -500,6 +519,9 @@ class CrossCompiler:
 
     async def _ensure_quickjs_in_build_dir(self, source_dir: str, build_dir: Path) -> None:
         dest = Path(build_dir) / "quickjs"
+        if self.quickjs_pin and "quickjs" not in self.prebuilt_components:
+            # Whatever the generated sources came with: the pinned ones.
+            shutil.rmtree(dest, ignore_errors=True)
         source_quickjs = Path(source_dir) / "quickjs"
         fallback_src = source_quickjs if source_quickjs.exists() else None
         await self._ensure_quickjs_tree(
@@ -525,7 +547,7 @@ class CrossCompiler:
             if prebuilt_quickjs:
                 self._stage_prebuilt_quickjs(dest)
 
-            if not libquickjs.exists() and fallback_src:
+            if not self._quickjs_tree_is_usable(dest) and fallback_src:
                 if dest.exists():
                     shutil.rmtree(dest)
                 shutil.copytree(fallback_src, dest, dirs_exist_ok=True)
@@ -543,7 +565,7 @@ class CrossCompiler:
             )
             raise
 
-        if libquickjs.exists():
+        if self._quickjs_tree_is_usable(dest):
             return
 
         await self._log(
@@ -558,6 +580,38 @@ class CrossCompiler:
             fallback=fallback_src,
         )
         raise RuntimeError(error_message)
+
+    @staticmethod
+    def _quickjs_tree_is_usable(root: Path) -> bool:
+        """A library for the target, or the sources the build makes one from
+        (_prepare_quickjs_archive_script)."""
+        return (root / "libquickjs.a").exists() or (root / "Makefile").exists()
+
+    async def _fetch_quickjs_sources(self, dest: Path) -> None:
+        """The pinned QuickJS sources in `dest`, for a target no prebuilt
+        library of that version is published for."""
+        assert self.quickjs_pin is not None
+        version, sha256 = self.quickjs_pin
+        version_file = dest / "VERSION"
+        if (
+            (dest / "Makefile").exists()
+            and version_file.exists()
+            and version_file.read_text().strip() == version
+        ):
+            return
+        await self._log("stdout", f"{icon} Downloading the QuickJS {version} sources")
+        with tempfile.TemporaryDirectory(prefix="frameos-quickjs-") as tmp:
+            archive = Path(tmp) / "quickjs.tar.xz"
+            await self._download_file(f"{QUICKJS_SOURCE_BASE_URL}/quickjs-{version}.tar.xz", archive)
+            found = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if found != sha256:
+                raise RuntimeError(f"QuickJS {version} sources: sha256 is {found}, frameos.nimble pins {sha256}")
+            extract_dir = Path(tmp) / "extract"
+            extract_dir.mkdir()
+            with tarfile.open(archive, "r:xz") as tar:
+                self._safe_extract(tar, extract_dir)
+            shutil.rmtree(dest, ignore_errors=True)
+            shutil.move(str(extract_dir / f"quickjs-{version}"), dest)
 
     async def _prepare_prebuilt_components(self) -> None:
         if not self.prebuilt_entry:
@@ -574,6 +628,17 @@ class CrossCompiler:
             components.append("quickjs")
 
         for component in components:
+            if component == "quickjs" and self.quickjs_pin:
+                # An older library links without a word: the manifest moves
+                # after the pin does (docs/quickts.md), or not at all.
+                published = self.prebuilt_entry.version_for("quickjs", "") or "none"
+                if published != self.quickjs_pin[0]:
+                    await self._log(
+                        "stdout",
+                        f"{icon} Prebuilt quickjs is {published}, this FrameOS is built with "
+                        f"{self.quickjs_pin[0]}: building it from source",
+                    )
+                    continue
             path = await self._ensure_prebuilt_component(component)
             if path:
                 self.prebuilt_components[component] = path
@@ -584,7 +649,7 @@ class CrossCompiler:
             if [ -d quickjs ]; then
                 if [ -f quickjs/Makefile ]; then
                     make -C quickjs clean >/dev/null
-                    make -C quickjs libquickjs.a
+                    make -C quickjs libquickjs.a ${CC:+CC="$CC"}
                 fi
                 if [ -f quickjs/libquickjs.a ]; then
                     ranlib quickjs/libquickjs.a
@@ -643,16 +708,19 @@ class CrossCompiler:
         marker.write_text(expected_marker)
         return dest_dir
 
+    async def _download_file(self, url: str, dest: Path) -> None:
+        async with httpx.AsyncClient(timeout=self.prebuilt_timeout) as client:
+            async with client.stream("GET", url) as response:
+                response.raise_for_status()
+                with open(dest, "wb") as fh:
+                    async for chunk in response.aiter_bytes():
+                        fh.write(chunk)
+
     async def _download_and_extract(self, url: str, dest_dir: Path, component: str) -> None:
         tmp_fd, tmp_path = tempfile.mkstemp(suffix=".tar.gz")
         os.close(tmp_fd)
         try:
-            async with httpx.AsyncClient(timeout=self.prebuilt_timeout) as client:
-                async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    with open(tmp_path, "wb") as fh:
-                        async for chunk in response.aiter_bytes():
-                            fh.write(chunk)
+            await self._download_file(url, Path(tmp_path))
             assert self.prebuilt_entry is not None
             self.prebuilt_entry.verify_file(component, Path(tmp_path))
             with tarfile.open(tmp_path, "r:gz") as tar:

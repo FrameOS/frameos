@@ -79,11 +79,16 @@ in the archive too. The moving parts, for the next time the version changes:
   (default version), `frameos/tools/build_wasm.sh`, the root `Dockerfile`,
   and `tools/prebuilt-deps/build.sh` + `Dockerfile.quickjs`. The component is still called `quickjs`
   everywhere -- it *is* QuickJS -- so nothing keyed on that name moved.
-  `build_quickjs` refuses a `quickjs/` of another version, and
-  `build_wasm.sh` fetches the pinned sources when `quickjs/` is not them.
+  `build_quickjs` refuses a `quickjs/` of another version, `build_wasm.sh`
+  fetches the pinned sources when `quickjs/` is not them, and so does a Linux
+  release's cross build (`cross_compile.py`, `pinned_quickjs`) where no
+  prebuilt library of the pinned version is published: it compiles them for
+  the target. A prebuilt of another version is never linked (it was, without
+  a word, until quickts.4).
 - **Prebuilt libraries for all 15 targets** (`tools/prebuilt-deps/manifest.json`,
   `archive.frameos.net/prebuilt-deps/<target>/quickjs-<version>.tar.gz`)
-  are rebuilt from the tarball and uploaded; the archives ship
+  save that compile, and may follow a version later (the manifest still names
+  quickts.2's). They are rebuilt from the tarball and uploaded; the archives ship
   `quickts*.h` next to `quickjs.h`. The older `quickjs-2026-06-04` archives
   stay under their versioned keys, so checkouts with the old manifest keep
   working. `ubuntu-26.04-amd64` cannot be built under QEMU on an arm64 Mac
@@ -103,7 +108,7 @@ in the archive too. The moving parts, for the next time the version changes:
   scene's JavaScript has a memory limit, on a board and in the preview, so an
   allocation refused in the middle of a compile is an ordinary day.
   quickts's `tests/quickts/oom.sh` refuses each one in turn (17,000 of them,
-  under AddressSanitizer): up to quickts.2, 539 of them crashed, asserted (a
+  under AddressSanitizer): on quickts.2, at least 539 of them crashed, asserted (a
   restart on a board) or left the runtime impossible to free. A new version
   of upstream goes through that test before it goes here.
 - **ESP32 and WASM** compile `frameos/quickjs/quickjs.c` from source, so they
