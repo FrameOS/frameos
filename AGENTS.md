@@ -751,7 +751,10 @@
   (`-mno-target-align`, `--size-opt`); the modules at -O2 because their loops
   are the frame rate keep the assembler's (`FRAMEOS_NIM_HOT_MODULES`,
   `quickjs_hot.c`). A module that becomes hot goes on that list, and the PR
-  says what it cost.
+  says what it cost. The others, and `main`, are built without five -Os
+  passes that cost bytes there (`FOS_COLD_OPTIONS`, the project's
+  CMakeLists.txt): a new FrameOS component of C that no loop waits on takes
+  them too.
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
   call or unknown C is never clean) and folds what Nim writes once per C

@@ -303,6 +303,9 @@ for module, names in hot.items():
         command = entry.get("command") or " ".join(entry.get("arguments", []))
         if " -O2" not in f" {command} ":
             problems.append(f"{module}: {entry['file'].rsplit('/', 1)[-1]} built without -O2")
+        # FOS_COLD_OPTIONS (the project's CMakeLists.txt) are for the others.
+        if "-fno-move-loop-invariants" in command:
+            problems.append(f"{module}: {entry['file'].rsplit('/', 1)[-1]} built without the passes its loops need")
 if problems:
     print("Hot Nim modules not at -O2 (components/frameos_nim/CMakeLists.txt):", file=sys.stderr)
     for problem in problems:

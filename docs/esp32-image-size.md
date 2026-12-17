@@ -2780,3 +2780,50 @@ more. By module (the linker maps): pixie's `images` −8,742 and `paths`
 - Not done: the `=wasMoved` hooks of simple types (a nil store, called out of
   line 321 times) inlined the same way were −2,848, but only by rewriting
   the calls in the generated C.
+
+---
+
+# Five passes off: −11,392 (2026-12-18)
+
+GCC's -Os still runs passes that are about speed, and on the S3 five of them
+cost bytes in code no loop waits on. Measured one at a time over the Nim
+runtime's 167 modules that are not -O2 (each module compiled alone, its code
+and literals counted with every call as three bytes, against −Os as built):
+
+| Flag | Bytes |
+|---|---:|
+| `-fno-tree-tail-merge` | −2,879 |
+| `-fno-forward-propagate` | −2,345 |
+| `-fno-move-loop-invariants` | −1,678 |
+| `-fno-tree-dominator-opts` | −1,356 |
+| `-fno-caller-saves` | −1,162 |
+| the five together | −8,403 |
+| `-fno-tree-sra` (not taken: 220 more calls, slower) | −3,600 |
+| `-fno-guess-branch-probability` (not taken: the five with it are −7,861) | −1,115 |
+
+Every other pass tried costs bytes when turned off (`-fno-gcse` +12.2 KB,
+`-fno-tree-vrp` +14.2 KB, `-fno-split-wide-types` +17.6 KB,
+`-fno-reorder-blocks` +7.4 KB, `-fno-if-conversion` +2.4 KB, `-fno-ivopts`,
+`-fno-tree-coalesce-vars`, `-fno-trapping-math`, `-fno-ipa-modref` +1 to
+2 KB) or nothing (`-fira-region=one`, `-fno-shrink-wrap`, `-fno-ipa-ra`,
+`-fconserve-stack`, `-fno-math-errno`, `-fno-schedule-insns2`).
+
+They are `FOS_COLD_OPTIONS` in the project's CMakeLists.txt, given to the
+Nim modules that are not in `FRAMEOS_NIM_HOT_MODULES` and to `main`, on the
+S3 alone. The -O2 modules, QuickJS, the display drivers (it8951.c has an
+-O2 function) and ESP-IDF keep every pass. The S3 generic image, against
+main 930adbe62 (the error flag a word and the zeroing, above):
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,265,984 | |
+| the five passes off | 3,254,592 | −11,392 |
+
+Before that change (main 9c6fe741e) they were −12,624. By module then (the
+linker maps): `app_runtime.nim` −1,894, `interpreter.nim`
+−666, `utils/image` −653, `ui/layout` −532, `utils/text` −509, pixie's `svg`
+−460, system −445, `embedded_runtime` −408, pixie's `webp` −389,
+`embedded_main` −367, `fos_cloud.c` −312, `event_loop` −301, `fos_client.c`
+−219, every other module a little; pixie's `paths` +216 (an -O2 module whose
+calls moved). On ESP-IDF's lwIP, mbedTLS, wpa_supplicant and NimBLE the same
+five were −3,072 more; not taken, as their code is IDF's to tune.
