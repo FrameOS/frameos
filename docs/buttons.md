@@ -228,7 +228,7 @@ and let go turn it off, and on again at the level it had.
 - **The runtime:** `input_state.nim` (a press at its up, two keys together,
   `facing`), `event_loop.nim` (a next or prev press no scene hears is its
   `forward` / `back`; the scene list's way back and its gear),
-  `system/sceneSwitcher/scene.nim`.
+  `system/apps/sceneSwitcher/app.tsx`.
 - **Frames that exist:** the backend's migration `d1b5e7a9c3f2` gives a frame
   whose stored map is still its preset's old one the new map. A map anyone
   changed is kept. `a7e3c5d9f1b4` did the same when the boards with a Home
