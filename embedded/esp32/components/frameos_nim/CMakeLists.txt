@@ -17,8 +17,10 @@ if(NIM_GENERATED_SRCS)
              # preview compile it through the Nim module beside it).
              "${runtime_dir}/input/fos_input_state.c"
              "${runtime_dir}/ui/fos_style.c"
+             "${runtime_dir}/dispatch/fos_dispatch.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input" "${runtime_dir}/ui"
+                          "${runtime_dir}/dispatch"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed

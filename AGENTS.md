@@ -316,7 +316,19 @@
 - **One dispatcher, `frameos/src/frameos/event_loop.nim`, for Linux, the ESP32
   and the wasm preview.** It owns the queue, the origin allow-list, the
   command/event split and the render rule (`renderAfter`); a host supplies an
-  `EventHost` and no opinions. `sendEvent(event, payload, origin)` has no
+  `EventHost` and no opinions. **Its rules over an event's number, its origin
+  and plain values are C**, one file for every host
+  (`frameos/src/frameos/dispatch/fos_dispatch.c`: the two lanes and their
+  order, what a full lane drops, which queued event a newer one replaces, a
+  render's own dispatches, the render owed, a key or touch on a dark or a
+  locked screen, the pulls that make safe mode). A new rule of that kind is a
+  case there: no JSON, no allocation, an event's name as its `EventId`, and
+  what it needs of a payload asked by field number (`GateFields`). What reads
+  a payload, a map or a scene, or asks the host, is `event_loop.nim`: the
+  routing, the event maps, the built-in scenes. An event waiting in a lane is
+  a ref the C holds by a pointer (`put` / `taken`): the loop is one thread's,
+  and what another thread sends reaches it as a value through the channels
+  (`test_event_loop_threads.nim`). `sendEvent(event, payload, origin)` has no
   default origin on purpose: the producer's entry point says who is talking
   (`eoHttpWrite`, `eoSchedule`, `eoCloud`, `eoScene`, …), never the payload. Do
   not add a `case event` to a host — add a contract column, or a callback to

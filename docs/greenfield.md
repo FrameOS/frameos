@@ -1479,6 +1479,58 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     it is float arithmetic with little of Nim's own around it. So the big part of the
     layout's 58 KB is not to be had by translating it: it is in what builds
     and emits SVG nodes, which 4.4's display list drops.
+  - **The third: the dispatcher's rules (`event_loop.nim`)**, on the S3
+    image: 3,375,216 → 3,369,024 B, **−6,192** (2026-12-17), where the note
+    above said about 5 KB. `frameos/src/frameos/dispatch/fos_dispatch.c` (one
+    file for every host, 1,597 B) has what goes by an event's number, its
+    origin and plain values: the two lanes and their order, what a full lane
+    drops, which queued event a newer one replaces, what a waiting caller
+    hears, a render's own dispatches and the render owed, a key or a touch
+    on a dark or a locked screen, the pulls that make safe mode. The Nim
+    module was 27,892 B and is 20,494, and nothing else uses `std/deques`
+    now (737 B).
+    What the queue and the input gate took: 8,076 B of Nim, now 3,885 of
+    Nim and 1,597 of C, a third less. The other half of the saving is Nim
+    that stays and is written smaller: an event waiting is one allocation
+    whose head is the C's (the envelope was a value copied through a
+    generic queue: the copy, move and duplicate hooks of it and of the
+    host's callbacks were 1.1 KB), a log line is built by one helper where
+    each was a `%*` literal with its own error path (2.2 KB of the module's
+    object file), and what a device made as values carries no name until a
+    log line wants one.
+    **Not taken, with the reason:** the routing (`process`, `deliver`,
+    `deliverInput`, 2.8 KB) is a switch whose every branch calls the host or
+    a scene, and a verdict from C would leave the switch where it is; the
+    event maps and the key bindings (`mapped`, `bound`, `boundIn`,
+    `namesPair`, 1.7 KB) match rules that are JSON against a payload that is
+    JSON; the built-in scenes and scene selection (7.0 KB, a third of what
+    is left) read and build scene state. Those wait for payloads that are
+    values, as the note above said.
+    The boundary: the C sees no JSON. An event's name is its `EventId`, and
+    the gate asks for the four texts and two numbers it reads of a payload
+    by field number (`GateFields`), through three callbacks.
+    Held to the module it replaces: main's `event_loop.nim` and the new one,
+    side by side in one program on one settable clock, were fed the same
+    random frames, event maps, scenes and sequences (named events from every
+    origin with the ends of both `int` widths in their payloads, a device's
+    values, bursts into lanes of 1 to 256, drains with a budget, ticks,
+    `dispatchNow` from inside a handler, scenes that throw, dispatch and
+    switch); every host call, log line, answer and counter was compared as
+    text. Three million sequences (195 million steps) the same, and ASan
+    found nothing in 300,000 more. The fuzzer found one thing the reading
+    had not: "pointer input was lost" is the input state's flag, which a
+    cancel of every pointer and a reload clear, so the lanes set that flag
+    by its address and keep none of their own.
+    What is different on purpose: the keys and touches that woke a dark
+    screen are 8 and 12 at most, the oldest forgotten (the Nim lists had no
+    end, and a key whose release never came stayed in one for good), and a
+    key is told from another by its first 47 bytes; a payload's `pointerId`
+    or `pin` past a 32-bit `int` is held to its range where the Nim raised
+    (read, not run: the hosts it was tested on are 64-bit).
+    On a host an event through the loop costs what it did: a scene's event
+    queued and delivered 0.48 µs (0.47), a move by name 2.0 (2.05), a
+    device's move as values 1.25 (1.3), a move that replaces a queued one
+    0.13 (0.14).
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The
