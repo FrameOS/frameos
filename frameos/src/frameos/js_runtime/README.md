@@ -74,9 +74,11 @@ uses QuickJS only to execute the resulting JavaScript.
   runtime of its own where there is room, a realm in one shared runtime on
   an 8 MB board; a scene with no app asks for none
   (`docs/scene-apps.md` "Where the app runs").
-- Sets every such context up the same way (`setUpSceneContext`): the time
-  helpers `parseTs`, `format` and `now`, the scene prelude (signals, `memo`;
-  bytecode in the ESP32 image), and the JSX factory in C (`jsx_native.nim`).
+- Sets every such context up the same way (`setUpSceneContext`): the scene
+  prelude (signals, `memo`; bytecode in the ESP32 image) and the JSX factory
+  in C (`jsx_native.nim`). The time helpers of a scene's own code (`parseTs`,
+  `format`, `now`) are the graph interpreter's, in JavaScript
+  (`graph/time.js`); the zone they answer in is picked here (`jsTimeZone`).
 - Converts between Nim values and JavaScript ones (`jsonToJS`, `valueToJS`,
   `jsValueToJson`, `jsPlainToJson`).
 - Names why a script stopped (`jsExceptionDetails`: the interpreter's time
