@@ -1,0 +1,22 @@
+{
+  "id": "system/sceneSettings",
+  "name": "Scene settings",
+  "settings": {
+    "execution": "interpreted",
+    "refreshInterval": 300,
+    "backgroundColor": "#09090b"
+  },
+  "fields": [
+    { "name": "from", "type": "string", "access": "public", "value": "" },
+    { "name": "home", "type": "boolean", "access": "public", "value": false },
+    { "name": "layout", "type": "json", "access": "public" },
+    { "name": "fields", "type": "json", "access": "public" },
+    { "name": "values", "type": "json", "access": "public" },
+    { "name": "opened", "type": "string", "access": "public", "value": "" },
+    { "name": "noLayout", "type": "boolean", "access": "public" }
+  ],
+  "app": "sceneSettings",
+  "apps": {
+    "sceneSettings": {}
+  }
+}

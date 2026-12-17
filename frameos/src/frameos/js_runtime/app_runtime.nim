@@ -65,6 +65,7 @@ import frameos/panel_gravity
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/frame_settings_hooks
+import frameos/frame_page
 import frameos/tones
 when not defined(frameosEmbedded):
   import frameos/file_transfer_hooks
@@ -946,25 +947,34 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## `arg` is JSON text for "apply", the plain string otherwise. JSON text
   ## back: "" is null, "!" and a reason is what the prelude throws. "action"
   ## sends what the page's buttons send, from the origin `panel`.
+  ##
+  ## The frame page itself (system/apps/sceneSettings) comes through here too,
+  ## a system app: it alone reads the link code it draws, unlinks, and has the
+  ## runtime's own side of the page (frame_page.nim), the frame's page being
+  ## offered or not.
   let e = env(ctx)
   var answer = "!this app's permissions do not include frame"
   if e != nil and e.runtime.frameGrant:
     let
       what = toNimString(ctx, op)
       text = toNimString(ctx, arg)
-      facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
+      page = e.owner.scene.systemApp
     answer = "true"
+    if page and framePage(e.owner.scene, e.owner.nodeId.int, what, text, answer):
+      return nimStringToJS(ctx, answer)
+    let facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
     if facts.isNil:
       answer = if what == "read": "" else: SettingsOffCode
     elif what == "read":
       # A link code is a presence code (docs/scene-settings.md "Connecting
       # the frame"): read off the panel, never by an app that could send it on.
-      facts.fields.del("link")
+      if not page:
+        facts.fields.del("link")
       answer = $facts
     elif what == "action":
       if text in [evRender, evRestart, evReboot]:
         sendEvent(text, newJObject(), eoPanel)
-      elif text == "unlink":
+      elif text == "unlink" and not page:
         # Leaving the plane is decided at the panel, twice (docs/scene-settings.md
         # "Unlinking"): no app takes a frame out of its owner's hands.
         answer = "!unlink is the frame page's alone"

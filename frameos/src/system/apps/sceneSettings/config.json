@@ -1,0 +1,10 @@
+{
+  "name": "Scene settings",
+  "category": "data",
+  "description": "The settings of the scene showing, and the frame's own page",
+  "version": "1.0.0",
+  "events": ["open", "close", "setCurrentScene", "back", "pointerDown"],
+  "permissions": ["frame", "store"],
+  "fields": [],
+  "output": [{ "name": "image", "type": "image" }]
+}
