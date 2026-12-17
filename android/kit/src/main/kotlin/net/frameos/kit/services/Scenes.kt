@@ -58,6 +58,8 @@ private suspend fun FrameOsService.hydrateCloudRow(row: JsonValue): List<Install
         val worn = buildMap {
             row["event_maps"][id]?.let { put("eventMap", it) }
             row["layouts"][id]?.let { put("layout", it) }
+            // Which key it gets (docs/service-keys.md): the install's, like its button map.
+            row["service_keys"][id]?.takeIf { !it.obj.isNullOrEmpty() }?.let { put("keys", it) }
         }
         InstalledScene(
             scene = JsonValue.Obj(scene.obj.orEmpty() + worn), storeSceneId = storeId, heldVersion = held,
@@ -139,22 +141,27 @@ suspend fun FrameOsService.setBootScene(frame: Frame, sceneId: String): ActionOu
 /**
  * The cloud's whole-list push (`POST …/scenes`), every row kept as the frame
  * holds it (the SPA's pushCloudFrameSceneList). [layouts]: new `layouts` for
- * the rows it names by store scene id (JSON null clears).
+ * the rows it names by store scene id (JSON null clears), and [serviceKeys]
+ * new `service_keys` the same way.
  */
 internal suspend fun FrameOsService.pushCloudRows(
     frame: Frame, rows: List<JsonValue>, activeSceneId: String? = null, layouts: Map<String, JsonValue> = emptyMap(),
+    serviceKeys: Map<String, JsonValue> = emptyMap(),
 ) {
     val list = rows.map { row ->
         buildMap {
             put("scene_id", row["scene_id"] ?: JsonValue.Null)
             row["scene_version"].nonNull?.let { put("scene_version", it) }
             put("settings_groups", row["granted_settings_groups"] ?: jsonArray())
-            // Omitted, the cloud keeps a row's button maps and layouts; a new row brings its own.
+            // Omitted, the cloud keeps a row's button maps, layouts and key
+            // choices; a new row brings its own.
             if (row["position"] == null) {
                 row["event_maps"]?.let { put("event_maps", it) }
                 row["layouts"]?.let { put("layouts", it) }
+                row["service_keys"]?.let { put("service_keys", it) }
             }
             layouts[row["scene_id"].string]?.let { put("layouts", it) }
+            serviceKeys[row["scene_id"].string]?.let { put("service_keys", it) }
         }
     }
     val body = buildMap {
@@ -175,13 +182,34 @@ suspend fun FrameOsService.updateScene(frame: Frame, storeSceneId: String): Acti
     return ActionOutcome.queued("Updated. The frame gets it when it next checks in.")
 }
 
-/** Grant a cloud scene the account's API keys it asks for. */
+/**
+ * Grant a cloud scene the account's API keys it asks for. The row's key
+ * choices follow (docs/service-keys.md; the SPA's serviceKeysFollowingGrant):
+ * a service taken away is refused, one given back that a choice refused gets
+ * the default key.
+ */
 suspend fun FrameOsService.grantSettings(frame: Frame, storeSceneId: String, groups: List<String>) {
+    val followed = mutableMapOf<String, JsonValue>()
     val rows = cloudRows(frame).map { row ->
         if (row["scene_id"].string != storeSceneId) return@map row
+        serviceKeysFollowingGrant(row["service_keys"], groups)?.let { followed[storeSceneId] = it }
         JsonValue.Obj(row.obj.orEmpty() + ("granted_settings_groups" to JsonValue.of(groups)))
     }
-    pushCloudRows(frame, rows, activeSceneId(frame))
+    pushCloudRows(frame, rows, activeSceneId(frame), serviceKeys = followed)
+}
+
+/** A row's `service_keys` after its grant changed; null when it has none. */
+internal fun serviceKeysFollowingGrant(serviceKeys: JsonValue?, granted: List<String>): JsonValue? {
+    val byScene = serviceKeys.obj?.ifEmpty { null } ?: return null
+    return JsonValue.Obj(
+        byScene.mapValues { (_, bindings) ->
+            JsonValue.Obj(
+                bindings.obj.orEmpty().mapValues { (service, ref) ->
+                    if (service in granted) ref.nonNull ?: JsonValue.Str("default") else JsonValue.Null
+                },
+            )
+        },
+    )
 }
 
 // region the preview row
@@ -214,19 +242,20 @@ suspend fun FrameOsService.installPreview(frame: Frame): ActionOutcome {
         return saveBackendScenes(frame, if (held) scenes else scenes + JsonValue.Obj(content - "default"))
     }
     // As the SPA's cloudFrameScenesSave: the scene goes to the store without
-    // what belongs to the install (origin, button map, layout), those ride the
-    // row, the frame's snapshot becomes its cover, and installing grants it
+    // what belongs to the install (origin, button map, layout, keys), those
+    // ride the row, the frame's snapshot becomes its cover, and installing grants it
     // the keys it declares.
     val storeId = createStoreScene(
         name = content["name"].string ?: "Preview",
-        scenes = listOf(JsonValue.Obj(content - "eventMap" - "layout" - "origin")),
+        scenes = listOf(JsonValue.Obj(content - "eventMap" - "layout" - "keys" - "origin")),
         extra = mapOf("preview_from_frame" to jsonObject("frame_id" to frame.id, "scene_id" to sceneId)),
     ) ?: throw ApiError(0, "The scene could not be saved to your scenes.")
     val row = buildMap {
         put("scene_id", JsonValue.Str(storeId))
-        put("granted_settings_groups", JsonValue.of(serviceSettingGroups))
+        put("granted_settings_groups", JsonValue.of(declaredServiceSettingGroups(jsonArray(scene))))
         content["eventMap"].nonNull?.let { put("event_maps", jsonObject(sceneId to it)) }
         content["layout"].nonNull?.let { put("layouts", jsonObject(sceneId to it)) }
+        content["keys"].nonNull?.let { put("service_keys", jsonObject(sceneId to it)) }
     }
     pushCloudRows(frame, cloudRows(frame) + JsonValue.Obj(row), activeSceneId = sceneId)
     return ActionOutcome.queued("Installed. It stays on the frame's list.")

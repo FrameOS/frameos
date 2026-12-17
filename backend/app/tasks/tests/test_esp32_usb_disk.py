@@ -225,7 +225,7 @@ def _plan(width: int, height: int, rotate: int = 0) -> _ThinClientPlan:
     """A thin client's plan: the display's ``width`` x ``height``, the scene
     turned by ``rotate``."""
     scene = (height, width) if rotate % 180 == 90 else (width, height)
-    return _ThinClientPlan(width, height, *scene, FOS_PIXEL_RGB565, None, None, {}, {}, {}, "x")
+    return _ThinClientPlan(width, height, *scene, FOS_PIXEL_RGB565, None, None, {}, {}, None, {}, "x")
 
 
 def test_a_pull_asks_for_a_png_by_its_header():

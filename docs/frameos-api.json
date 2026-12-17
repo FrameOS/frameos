@@ -2063,8 +2063,29 @@
       "permission": "settings",
       "signatures": [
         {
+          "doc": [
+            "The scene's key for a service the app's config.json settings list names (docs/service-keys.md): its own",
+            "scene's, which the owner picks per installed scene, or one typed on the frame. With no field, the service's fields."
+          ],
           "args": [{"name": "path", "kind": "any", "rest": true, "ts": "string[]"}],
           "returns": {"kind": "any", "ts": "any"}
+        }
+      ]
+    },
+    {
+      "name": "secret",
+      "permission": "settings",
+      "signatures": [
+        {
+          "doc": [
+            "A placeholder for the scene's key, never the key: {{key:service.field}} in a request's URL path or query or",
+            "in its Authorization, Proxy-Authorization, Cookie or X-Api-Key header is filled on the way out, only towards",
+            "the service's own host (repo/services.json). undefined when the app does not declare the service or the scene",
+            "has no such key. Older frames have none (FrameOS 2026.12.6+): check typeof frameos.secret === \"function\"",
+            "first, else use getSetting."
+          ],
+          "args": [{"name": "service", "kind": "string", "ts": "string"}, {"name": "field", "kind": "string", "ts": "string"}],
+          "returns": {"kind": "string", "ts": "string | undefined"}
         }
       ]
     },

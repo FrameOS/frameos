@@ -1156,6 +1156,10 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
   else:
     # (With no node it has nothing in it: it draws its background.)
     scene.initGraph(exportedScene)
+  # The services its app's config.json names, or its own apps' of a scene of
+  # nodes: the frame page's Service keys lists them (docs/service-keys.md).
+  for service in scene.app.dynamicJsAppServices():
+    if service notin scene.declaredServices: scene.declaredServices.add service
 
   logger.log(%*{"event": "initInterpretedDone", "sceneId": sceneId.string, "nodes": exportedScene.nodes.len,
       "apps": ord(not scene.app.isNil)})

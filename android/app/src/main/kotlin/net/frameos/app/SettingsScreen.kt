@@ -180,8 +180,29 @@ class ServiceKeysModel(private val app: AppModel) : ViewModel() {
     }
 }
 
+/** The settings groups that are the planes' own, never a service (docs/service-keys.md). */
+private val planeGroups = setOf(
+    "defaults", "posthog", "repositories", "personal", "ssh_keys",
+    "buildEnvironment", "buildHost", "modalSandbox", "serviceCredentials",
+)
+
+/**
+ * The services the app has titles for, then any other the settings hold (a
+ * service is any name: repo/services.json and the apps' own), its fields named
+ * as they are stored. Named keys beyond a service's default
+ * (`serviceCredentials`) are edited in the web app and kept as they are.
+ */
+private fun keyGroups(plane: PlaneKind, settings: Map<String, JsonValue>): List<Triple<String, String, List<Pair<String, String>>>> {
+    val known = knownKeyGroups(plane)
+    val others = (settings.keys - known.map { it.first }.toSet() - "frameOS" - planeGroups).sorted().mapNotNull { key ->
+        val fields = settings[key].obj.orEmpty().filterValues { it.string != null }.keys.sorted()
+        if (fields.isEmpty()) null else Triple(key, key, fields.map { it to it })
+    }
+    return known + others
+}
+
 /** The SPA's ServicesSettingsForm groups; a backend's AI chat has a key of its own. */
-private fun keyGroups(plane: PlaneKind): List<Triple<String, String, List<Pair<String, String>>>> = listOf(
+private fun knownKeyGroups(plane: PlaneKind): List<Triple<String, String, List<Pair<String, String>>>> = listOf(
     Triple(
         "openAI", "OpenAI",
         if (plane == PlaneKind.BACKEND) {
@@ -201,7 +222,7 @@ private fun keyGroups(plane: PlaneKind): List<Triple<String, String, List<Pair<S
 fun ServiceKeysScreen(app: AppModel, plane: PlaneKind, back: () -> Unit) {
     val model: ServiceKeysModel = viewModel { ServiceKeysModel(app) }
     Page("API keys", back, onRefresh = { model.load() }) {
-        for ((group, title, fields) in keyGroups(plane)) {
+        for ((group, title, fields) in keyGroups(plane, model.settings)) {
             section("group:$group", title) {
                 for ((field, label) in fields) {
                     OutlinedTextField(

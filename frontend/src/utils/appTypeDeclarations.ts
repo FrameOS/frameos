@@ -413,7 +413,7 @@ interface FrameOSMockFn<T extends (...args: any[]) => any = (...args: any[]) => 
 }
 
 interface FrameOSTestApp extends FrameOSApp {
-  /** What frameos.getSetting reads in a test. */
+  /** What frameos.getSetting reads in a test (and frameos.secret, filled as the frame fills it). */
   settings: Record<string, any>;
   /** What frameos.remember / recall keep in a test. */
   memory: Map<string, string>;
@@ -509,6 +509,7 @@ declare const mock: {
   fetchJson(impl?: (typeof frameos)["fetchJson"]): FrameOSMockFn<(typeof frameos)["fetchJson"]>;
   fetchImage(impl?: (typeof frameos)["fetchImage"]): FrameOSMockFn<(typeof frameos)["fetchImage"]>;
   getSetting(impl?: (typeof frameos)["getSetting"]): FrameOSMockFn<(typeof frameos)["getSetting"]>;
+  secret(impl?: (typeof frameos)["secret"]): FrameOSMockFn<(typeof frameos)["secret"]>;
   setState(impl?: (typeof frameos)["setState"]): FrameOSMockFn<(typeof frameos)["setState"]>;
   remember(impl?: (typeof frameos)["remember"]): FrameOSMockFn<(typeof frameos)["remember"]>;
   recall(impl?: (typeof frameos)["recall"]): FrameOSMockFn<(typeof frameos)["recall"]>;

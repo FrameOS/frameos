@@ -134,6 +134,13 @@ type
     ## own unlock.
     frameSettingsOnScreen*: bool
     settings*: JsonNode
+    ## Which key each scene gets (docs/service-keys.md "On the wire"): a
+    ## plane's `{v, keys, scenes, services}`; nil without one, and then an
+    ## app reads `settings` as before (service_keys.nim).
+    serviceKeys*: JsonNode
+    ## The settings groups the frame's plane sent last (its service-settings
+    ## pull), so the next pull can take away the ones it no longer sends.
+    serviceSettingsOwned*: seq[string]
     assetsPath*: string
     saveAssets*: JsonNode
     logToFile*: string
@@ -705,6 +712,7 @@ type
       ## The one app a scene is run by: its own (a scene that is one app) or
       ## the graph interpreter (a scene of nodes, whose own apps are modules
       ## of it). The host keeps no node: nil for a scene with nothing in it.
+    declaredServices*: seq[string] ## the services its apps' config.json `settings` name (docs/service-keys.md)
     sceneNodes*: Table[NodeId, FrameScene]                                     # cache of instantiated child scenes
     layoutSceneId*: SceneId
     layoutState*: JsonNode

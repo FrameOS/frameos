@@ -187,15 +187,15 @@ class ServicesTest {
     fun `a pushed cloud list keeps what its rows hold`() = runBlocking {
         answer()
         val rows = listOf(
-            jsonObject("scene_id" to "a", "scene_version" to 3, "position" to 0, "granted_settings_groups" to listOf("openAI"), "layouts" to mapOf("x" to 1)),
-            jsonObject("scene_id" to "new", "event_maps" to mapOf("y" to 2)),
+            jsonObject("scene_id" to "a", "scene_version" to 3, "position" to 0, "granted_settings_groups" to listOf("openAI"), "layouts" to mapOf("x" to 1), "service_keys" to mapOf("x" to 1)),
+            jsonObject("scene_id" to "new", "event_maps" to mapOf("y" to 2), "service_keys" to mapOf("y" to mapOf("openAI" to "default"))),
         )
         service(PlaneKind.CLOUD).pushCloudRows(frameOf("id" to "f"), rows, activeSceneId = "x")
         assertEquals(
             jsonObject(
                 "scenes" to listOf(
                     mapOf("scene_id" to "a", "scene_version" to 3, "settings_groups" to listOf("openAI")),
-                    mapOf("scene_id" to "new", "settings_groups" to emptyList<String>(), "event_maps" to mapOf("y" to 2)),
+                    mapOf("scene_id" to "new", "settings_groups" to emptyList<String>(), "event_maps" to mapOf("y" to 2), "service_keys" to mapOf("y" to mapOf("openAI" to "default"))),
                 ),
                 "scene_id" to "x",
             ),
