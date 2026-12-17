@@ -22,8 +22,8 @@ VERSIONS = ROOT / "backend" / "migrations" / "versions"
 
 def _load_migration(name: str):
     spec = importlib.util.spec_from_file_location(name, VERSIONS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
 
