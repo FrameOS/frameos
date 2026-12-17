@@ -2,7 +2,7 @@ import { devices } from '../../devices'
 import type { FrameType } from '../../types'
 import { type AutoEndPoints, applyAssetColors, autoEndPoints } from './adjust'
 import { visiblePalette } from './devicePalette'
-import { ditherToPalette } from './dither'
+import { type FrameInkTuning, finishFramePicture } from './inks'
 import { type AssetColorProfile, type RgbTriplet, defaultAssetColorProfile } from './profile'
 
 // The "Set colors" editor's preview arithmetic: a photo placed on a
@@ -110,9 +110,11 @@ export function renderColorPreview(
     adjusted: boolean
     /** The frame's fine tuning (`colors.global`), run on the finished frame after the photo's own. */
     globalProfile?: AssetColorProfile | null
+    /** The frame's ink tuning (`colors.inks`). */
+    inks?: FrameInkTuning | null | undefined
   }
 ): ImageData | null {
-  const { width, height, fit, profile, panelPalette, dithered, adjusted, globalProfile } = options
+  const { width, height, fit, profile, panelPalette, dithered, adjusted, globalProfile, inks } = options
   work.width = width
   work.height = height
   const context = work.getContext('2d', { willReadFrequently: true })
@@ -124,12 +126,13 @@ export function renderColorPreview(
   if (adjusted) {
     applyAssetColors(imageData.data, profile)
   }
-  if (globalProfile) {
-    applyAssetColors(imageData.data, globalProfile)
-  }
   const palette = profile.palette && profile.palette.length > 0 ? profile.palette : visiblePalette(panelPalette)
-  if (dithered && palette.length > 0) {
-    ditherToPalette(imageData.data, width, height, palette)
-  }
+  finishFramePicture(imageData.data, width, height, {
+    table: panelPalette,
+    palette,
+    global: globalProfile,
+    inks,
+    dithered,
+  })
   return imageData
 }

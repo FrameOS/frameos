@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  adjustPixel,
   applyAssetColors,
   autoEndPoints,
+  isLinearProfile,
+  linearMap,
   paletteRange,
 } from "../../../../../../frontend/src/utils/assetColors/adjust";
 import {
+  SATURATED4_PALETTE,
+  SATURATED7_PALETTE,
   SPECTRA6_PALETTE,
   paletteDeviceOf,
   panelAutoFitByDefault,
@@ -17,6 +22,11 @@ import {
   ditherPaletteIndices,
   ditherToPalette,
 } from "../../../../../../frontend/src/utils/assetColors/dither";
+import {
+  ditherInks,
+  finishFramePicture,
+  globalThroughPalette,
+} from "../../../../../../frontend/src/utils/assetColors/inks";
 import {
   defaultAssetColorProfile,
   parseAssetColorProfile,
@@ -183,6 +193,80 @@ describe("panel dither port", () => {
       expect(out[i]).toBeLessThan(999);
       expect(out[i + 3]).toBe(255);
     }
+  });
+});
+
+describe("dither inks", () => {
+  // frameos/src/frameos/utils/tests/test_asset_colors.nim pins the same
+  // numbers (utils/dither.nim `ditherInks`, asset_colors `refreshDitherInks`).
+  const table = SPECTRA6_PALETTE;
+
+  it("moves the inks by the inverse of a linear correction on a color-ink panel", () => {
+    const global = profileOf({ exposure: -0.5 });
+    expect(globalThroughPalette(global, table)).toBe(true);
+    expect(ditherInks(table, { table, global })).toEqual([
+      [35, 28, 54], [252, 273, 272], [281, 264, 0], [151, 24, 35], [999, 999, 999], [34, 117, 218], [59, 120, 69],
+    ]);
+  });
+
+  it("folds the linear steps the way adjustPixel runs them", () => {
+    for (const colors of [
+      { exposure: -0.5 },
+      { exposure: 0.7, contrast: 20 },
+      { whites: -40, blacks: 15, contrast: -30 },
+      { exposure: -1, whites: 25 },
+    ]) {
+      const profile = profileOf(colors);
+      expect(isLinearProfile(profile)).toBe(true);
+      const { gain, offset } = linearMap(profile);
+      for (const v of [0, 0.1, 0.35, 0.5, 0.8, 1]) {
+        const mapped = Math.max(0, Math.min(1, gain * v + offset));
+        expect(Math.abs(mapped - adjustPixel(profile, v, v, v)[0])).toBeLessThan(1e-9);
+      }
+    }
+  });
+
+  it("keeps a non-linear correction, or a panel without color inks, as a pass", () => {
+    const hues = profileOf({ exposure: -0.5, hues: { orange: { saturation: 80 } } });
+    expect(globalThroughPalette(hues, table)).toBe(false);
+    expect(ditherInks(table, { table, global: hues })).toEqual(table);
+    const exposure = profileOf({ exposure: -0.5 });
+    expect(globalThroughPalette(exposure, null)).toBe(false);
+    expect(globalThroughPalette(exposure, [[0, 0, 0], [85, 85, 85], [170, 170, 170], [255, 255, 255]])).toBe(false);
+    expect(globalThroughPalette(exposure, SATURATED4_PALETTE)).toBe(true);
+  });
+
+  it("shifts Spectra 6's inks for warm skin, and no other panel's", () => {
+    expect(ditherInks(table, { table, inks: "warmSkin" })).toEqual([
+      [25, 20, 38], [178, 193, 192], [188, 189, 30], [101, 22, 32], [999, 999, 999], [30, 78, 153], [42, 85, 49],
+    ]);
+    expect(ditherInks(visiblePalette(table), { table, inks: "warmSkin" })).toEqual([
+      [25, 20, 38], [178, 193, 192], [188, 189, 30], [101, 22, 32], [30, 78, 153], [42, 85, 49],
+    ]);
+    expect(ditherInks(SATURATED7_PALETTE, { table: SATURATED7_PALETTE, inks: "warmSkin" })).toEqual(SATURATED7_PALETTE);
+    const global = profileOf({ exposure: -0.5, contrast: 10, whites: -20, blacks: 5 });
+    expect(ditherInks(table, { table, global, inks: "warmSkin" })).toEqual([
+      [46, 39, 65], [263, 284, 282], [277, 278, 53], [154, 42, 56], [999, 999, 999], [53, 121, 227], [70, 131, 80],
+    ]);
+  });
+
+  it("dithers toward the moved inks and paints the panel's own", () => {
+    const global = profileOf({ exposure: -0.5 });
+    const palette = visiblePalette(table);
+    const viaInks = gradient(8, 4);
+    finishFramePicture(viaInks, 8, 4, { table, palette, global, inks: "warmSkin", dithered: true });
+    const expected = gradient(8, 4);
+    ditherToPalette(expected, 8, 4, palette, expected, 8, ditherInks(palette, { table, global, inks: "warmSkin" }));
+    expect(rgbOf(viaInks)).toEqual(rgbOf(expected));
+    for (let i = 0; i < viaInks.length; i += 4) {
+      expect(palette.some(([r, g, b]) => r === viaInks[i] && g === viaInks[i + 1] && b === viaInks[i + 2])).toBe(true);
+    }
+    // Undithered, the correction is a pass as on a full-color display.
+    const plain = gradient(2, 1);
+    finishFramePicture(plain, 2, 1, { table, palette, global, dithered: false });
+    const pass = gradient(2, 1);
+    applyAssetColors(pass, global);
+    expect(rgbOf(plain)).toEqual(rgbOf(pass));
   });
 });
 
