@@ -1,15 +1,10 @@
 import { NextRequest } from "next/server";
 import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flow";
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
+import { otaDownloadResponse } from "../../../../../../src/lib/firmware-ota";
 import {
-  otaReleaseForDownload,
-  findOtaAsset,
   otaPlatformMatchesHardware,
   streamablePlatforms,
-  devFirmwareOverride,
-  streamDevFirmwareResponse,
-  streamReleaseAssetResponse,
-  resumeRangeStart,
 } from "../../../../../../src/lib/firmware-release";
 import {
   identityRateLimitResponse,
@@ -19,15 +14,12 @@ import {
 export const runtime = "nodejs";
 
 // Device-authed firmware download (docs/cloud-frames.md, "Signed OTA"): the
-// bytes behind the manifest route's `downloadUrl`, streamed through the same
-// host-pinned, never-buffered pipe the browser flasher uses
-// (src/lib/firmware-release.ts). Auth is the frame's enrollment bearer, same
-// as the manifest; the device hashes the stream incrementally and verifies
-// the minisign signature before switching boot slots, so these bytes are
-// untrusted until the device itself says otherwise. A connection that drops
-// mid-image is resumed with `Range: bytes=<written>-` and answered 206 (the
-// backend's /embedded/ota/download relays the same); each resume is one more
-// request against the budget below, and the firmware stops a run at 8.
+// bytes behind the manifest route's `downloadUrl` (otaDownloadResponse in
+// src/lib/firmware-ota.ts, shared with the public download a frame no plane
+// holds asks). Auth is the frame's enrollment bearer, same as the manifest.
+// A connection that drops mid-image is resumed with `Range: bytes=<written>-`;
+// each resume is one more request against the budget below, and the firmware
+// stops a run at 8.
 
 const deviceDownloadBudget = { limit: 10, windowMs: 60 * 60 * 1000 };
 // How many frames one address's budget is sized for (manifest route too).
@@ -81,42 +73,9 @@ export async function GET(
     return jsonError("platform_mismatch", 409, { platform });
   }
 
-  const rangeStart = resumeRangeStart(request.headers.get("range"));
-  const dev = await devFirmwareOverride(platform);
-  if (dev) {
-    return streamDevFirmwareResponse(dev, rangeStart);
-  }
-
-  // The version the manifest named (docs/upgrade-stops.md: maybe a required
-  // stop, not the latest); a manifest from before it carried one, the latest.
-  const release = await otaReleaseForDownload(request.nextUrl.searchParams.get("version"));
-  if (release === "invalid") {
-    return jsonError("invalid_version", 400);
-  }
-  if (!release) {
-    return jsonError("release_lookup_failed", 502);
-  }
-  // Must be the same artifact the manifest described: the bare app image.
-  const asset = findOtaAsset(release, platform);
-  if (!asset) {
-    return jsonError("ota_image_not_published", 404, {
-      platform,
-      release: release.tag_name ?? null,
-    });
-  }
-  // Same doctrine as the manifest's 409: never hand a device an image the
-  // release cannot prove. (The device verifies anyway; this keeps an
-  // unsigned release loud instead of quietly wasting a battery frame's
-  // download budget.)
-  const signatureAsset = release.assets?.find(
-    (candidate) => candidate.name === `${asset.name}.minisig`,
+  return otaDownloadResponse(
+    platform,
+    request.nextUrl.searchParams.get("version"),
+    request.headers.get("range"),
   );
-  if (!signatureAsset) {
-    return jsonError("unsigned_release", 409, {
-      platform,
-      release: release.tag_name ?? null,
-    });
-  }
-
-  return streamReleaseAssetResponse(asset, release.tag_name ?? "", rangeStart);
 }

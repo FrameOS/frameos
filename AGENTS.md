@@ -517,7 +517,11 @@
   Save stays on it, and a new section is a row and a case in `frameFields` /
   `frameList`, never more on one page), About saying what the frame is (the
   host's `about` facts as numbers, every word and unit the scene's; doc
-  section "About"), and on a frame no plane holds Managed by's Link to cloud / Link to backend:
+  section "About"), Updates offering an ESP32 its release whoever holds it (a
+  frame no plane holds asks the cloud's public manifest as nobody, `fos_ota.c`
+  `release_source` and `cloud/apps/auth-web/src/lib/firmware-ota.ts`, and only
+  when somebody at the frame asks: never give such a frame a timer or a
+  background check), and on a frame no plane holds Managed by's Link to cloud / Link to backend:
   one page for FrameOS Cloud (the device flow) or a backend (scope `adopt`,
   exchanged at the frame's `POST /api/adopt`), each its code, a QR code and
   Cancel, the cloud's also its server and a Cloud address to change, and a
@@ -991,7 +995,9 @@
   the same functions: a Linux frame's own update (`upgrade.nim`
   `frameOSUpgradePath`), both planes' ESP32 OTA manifests (`firmware_release.py`
   `ota_release_for_device`, `firmware-release.ts` `otaReleaseForDevice`; the
-  `downloadUrl` names the version), a backend's full deploy to a Linux frame
+  `downloadUrl` names the version; an ESP32 no plane holds asks the cloud's
+  public manifest, the same function on the version the frame says it runs),
+  a backend's full deploy to a Linux frame
   (refuses past a stop: `linux_deploy_upgrade_stop`), a USB update that
   keeps an ESP32's settings (refuses: `usbUpdateUpgradeStopProblem`), the
   backend's own

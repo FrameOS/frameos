@@ -2823,7 +2823,12 @@ a valid image. One signed path serves both control planes
 `/api/frames/{id}/embedded/ota/manifest?platform=<its layout>` daily (or on
 `ota`, or when the backend asks over `POST /api/action/ota`), a cloud-managed
 one fetches `/api/frames/{id}/firmware/manifest` on `notify_update_available`.
-Both answer `{platform, version, size, minisig, downloadUrl}` — the release
+A frame no plane holds asks FrameOS Cloud (or the cloud named by `cloud_url`)
+for the public `/api/frames/firmware/manifest?platform=…&version=…`, with no
+credential, and only when somebody at the frame asks: its Updates page (the
+check when the page opens and Install) and the console's `ota`. It is never
+updated by a timer.
+All three answer `{platform, version, size, minisig, downloadUrl}` — the release
 relayed, never a binary the control plane built — and the device streams the
 image into the inactive slot, BLAKE2b-hashes it as it goes and verifies the
 minisign signature against the release key baked into every image
@@ -2837,7 +2842,7 @@ the log says `signature-for-another-release`). After the download, the
 image's own app-descriptor version must be that same release, or the slot is
 not switched (`image-version-mismatch`). `fos_ota_platform()` names the
 layout this image was built for, so a 16 MB board asks for the 16 MB image. Progress is logged as
-`ota:backend` / `ota:cloud` lines; three failures on one version stop the
+`ota:backend` / `ota:cloud` / `ota:release` lines; three failures on one version stop the
 retries until a newer release or a power cycle. The 4MB profile has no OTA
 partition, so firmware updates must be flashed over USB.
 

@@ -1,13 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonError, requireDatabase } from "../../../../../../src/lib/device-flow";
 import { authenticateFrameDevice } from "../../../../../../src/lib/frame-device-auth";
+import { otaManifestResponse } from "../../../../../../src/lib/firmware-ota";
 import {
-  devFirmwareOverride,
-  fetchReleaseAssetText,
-  findOtaAsset,
   otaPlatformMatchesHardware,
-  otaReleaseForDevice,
-  releaseVersion,
   streamablePlatforms,
 } from "../../../../../../src/lib/firmware-release";
 import {
@@ -25,25 +21,12 @@ export const runtime = "nodejs";
 //   GET /api/frames/{id}/firmware/manifest?platform=esp32-s3-generic
 //   -> { platform, version, size, minisig, downloadUrl }
 //
-// The image behind it is the release's bare APP binary (`…-app.bin`), not the
-// merged flash image the browser flasher writes — an OTA slot accepts nothing
-// else (src/lib/firmware-release.ts, otaAssets).
-//
-// `minisig` is the full text of the release's detached minisign signature
-// (tools/sign_firmware.py: Ed25519 over BLAKE2b-512 of the image, verified
-// on-device against the public key baked into the firmware BEFORE the boot
-// slot switches). The cloud never holds the signing key — it can only relay
-// what the release carries, which is exactly the point: a compromised cloud
-// cannot turn the update channel into native code execution.
-//
+// What it answers, and why the signature is the release's own, is
+// otaManifestResponse (src/lib/firmware-ota.ts), shared with the public
+// manifest a frame no plane holds asks (app/api/frames/firmware/manifest).
 // The release is the latest, or a required stop between the release the
 // frame said it runs (frames.frameos_version, every hub hello) and the
-// latest (docs/upgrade-stops.md). `downloadUrl` names that version, so the
-// image is the one the minisig is for even when a release ships in between.
-//
-// A release whose .bin has no .minisig is answered 409 unsigned_release: the
-// device must never be offered an image it could not verify, and a loud
-// error here beats a device quietly rejecting the download after the fact.
+// latest (docs/upgrade-stops.md).
 
 const deviceManifestBudget = { limit: 60, windowMs: 15 * 60 * 1000 };
 // How many frames one address's budget is sized for (download route too).
@@ -100,58 +83,9 @@ export async function GET(
     return jsonError("platform_mismatch", 409, { platform });
   }
 
-  const dev = await devFirmwareOverride(platform);
-  if (dev) {
-    return NextResponse.json(
-      {
-        platform,
-        version: dev.version,
-        size: dev.size,
-        minisig: dev.minisig,
-        downloadUrl: `/api/frames/${auth.frame.id}/firmware/download?platform=${platform}`,
-      },
-      { headers: { "cache-control": "no-store" } },
-    );
-  }
-
-  const release = await otaReleaseForDevice(auth.frame.frameosVersion);
-  if (!release) {
-    return jsonError("release_lookup_failed", 502);
-  }
-  // The bare app image, never the merged flash image: only the former is a
-  // valid OTA payload (src/lib/firmware-release.ts, otaAssets).
-  const asset = findOtaAsset(release, platform);
-  if (!asset) {
-    return jsonError("ota_image_not_published", 404, {
-      platform,
-      release: release.tag_name ?? null,
-    });
-  }
-
-  const signatureAsset = release.assets?.find(
-    (candidate) => candidate.name === `${asset.name}.minisig`,
-  );
-  if (!signatureAsset) {
-    return jsonError("unsigned_release", 409, {
-      platform,
-      release: release.tag_name ?? null,
-    });
-  }
-  const minisig = await fetchReleaseAssetText(signatureAsset);
-  if (!minisig) {
-    return jsonError("release_lookup_failed", 502);
-  }
-
-  return NextResponse.json(
-    {
-      platform,
-      // Release tags are v-prefixed ("v2026.8.1"); the device compares
-      // against esp_app_get_description()->version, which is not.
-      version: releaseVersion(release),
-      size: asset.size,
-      minisig,
-      downloadUrl: `/api/frames/${auth.frame.id}/firmware/download?platform=${platform}&version=${releaseVersion(release)}`,
-    },
-    { headers: { "cache-control": "no-store" } },
+  return otaManifestResponse(
+    platform,
+    auth.frame.frameosVersion,
+    `/api/frames/${auth.frame.id}/firmware/download`,
   );
 }
