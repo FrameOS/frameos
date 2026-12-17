@@ -18,6 +18,7 @@ import frameos/frame_service_keys
 from frameos/apps import CloudServiceSettingsFields
 import frameos/ui/theme
 from frameos/events import settingsWindowId
+from frameos/epaper_waveforms_gen import EpaperWaveformRisk
 
 # The scene settings (docs/scene-settings.md): the form it builds of a
 # scene's fields, a text typed on the keyboard on the screen, a switch and
@@ -1843,16 +1844,81 @@ block the_frame_page_offers_an_experimental_waveform:
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
-  if previews.len > 0: scene.draw().writeFile(previews / "frame-waveform-picked.png")
+  if previews.len > 0:
+    scene.draw().writeFile(previews / "frame-waveform-picked.png")
+    # The whole of the section, on a taller room: the risk, the note, the options.
+    scene.drawSized(480, 1200).writeFile(previews / "frame-waveform-picked-tall.png")
+    # And as paper draws it: red where the panel has it, bold black where not.
+    let lcd = frameConfig.device
+    for (device, name) in [("waveshare.EPD_7in3e", "color-paper"), ("waveshare.EPD_5in79", "paper")]:
+      frameConfig.device = device
+      scene.drawSized(480, 1200).writeFile(previews / ("frame-waveform-picked-" & name & ".png"))
+    frameConfig.device = lcd
+    discard scene.draw()
   # Picked, not yet saved: the credit shows under it.
   doAssert "From Fastwave e-ink driver by Bootdsc (Apache-2.0): github.com/bootdsc/Fastwave-Eink-Driver." in words(),
     words()
   doAssert "Experimental." in words() and "A new waveform restarts the frame." in words(), words()
+  # At the owner's own risk, in bold: red on an LCD's dark page and on paper
+  # with color, black on black and white.
+  proc classOf(node: SvgNode, text: string): string =
+    ## The classes of the element whose own text is `text`; "" for none.
+    for child in node.children:
+      if child.text == text and node.attrs.len > 0:
+        return node.attrs[0][1]
+      let found = classOf(child, text)
+      if found.len > 0:
+        return found
+  doAssert "takes no liability" in EpaperWaveformRisk and EpaperWaveformRisk in words(), words()
+  let page = SceneSettingsScene(scene)
+  var risk = classOf(page.tree(480, 480, false, "", info = frameSettingsRead()), EpaperWaveformRisk)
+  doAssert "font-bold" in risk and "text-red-400" in risk, risk
+  risk = classOf(page.tree(480, 480, true, "", info = frameSettingsRead()), EpaperWaveformRisk)
+  doAssert "font-bold" in risk and "text-red-600" in risk, risk
+  let device = frameConfig.device
+  frameConfig.device = "waveshare.EPD_5in79"
+  risk = classOf(page.tree(480, 480, true, "", info = frameSettingsRead()), EpaperWaveformRisk)
+  doAssert "font-bold" in risk and "red" notin risk, risk
+  frameConfig.device = device
+  # Its options, under it: the box empty, each said by the name to type.
+  doAssert "Waveform options\n" in words(), words()
+  doAssert "stock_every: stock refresh every, 2 to 1000 refreshes." in words(), words()
+  doAssert "pulse_white" notin words() and "New options restart the frame." in words(), words()
   scene.tap(regionWith(1))
   doAssert applied.len == 1 and applied[0] == %*{"epaperWaveform": "fastwave"}, $applied
   doAssert scene.state{"restarting"}.getStr() == "waveform"
   doAssert "Restarting to change the waveform" in words(), words()
   scene.send("close", %*{})
+  # The options alone, typed on a frame that runs the waveform: saved as
+  # typed, and the frame restarts for them too.
+  applied = @[]
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 0, "renderScale": 0, "version": "2026.12.3",
+        "epaperWaveform": "fastwave", "epaperWaveformOptions": "", "epaperWaveforms": ["stock", "fastwave"]}
+  let tuned = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  tuned.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard tuned.draw()
+  tuned.openSection(SDisplay)
+  discard tuned.draw()
+  tuned.state["frameValues"] = %*{"epaperWaveformOptions": "stock_every=100 stock_quiet_ms=1000"}
+  discard tuned.draw()
+  if previews.len > 0: tuned.draw().writeFile(previews / "frame-waveform-options.png")
+  tuned.tap(regionWith(1))
+  doAssert applied.len == 1 and applied[0] == %*{"epaperWaveformOptions": "stock_every=100 stock_quiet_ms=1000"},
+    $applied
+  doAssert tuned.state{"restarting"}.getStr() == "waveform"
+  tuned.send("close", %*{})
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 0, "renderScale": 0, "version": "2026.12.3"}
+      if waves.len > 0:
+        result["epaperWaveform"] = %"stock"
+        result["epaperWaveforms"] = waves
   # A panel with only its own waveforms has no field.
   for none in [newJArray(), %*["stock"]]:
     waves = none

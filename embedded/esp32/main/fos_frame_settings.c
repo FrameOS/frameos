@@ -84,10 +84,12 @@ static const char *manager(void)
  * the frame says (a network's name) is escaped on its way in. A buffer of
  * JSON_CAP holds the worst case: every name in range and the saved one, 32
  * bytes each, every byte escaped to \u00XX, a link code with its QR text,
- * its server and why it failed, and the About facts (the server, the preset,
- * the panel and the host name escaped). */
+ * its server and why it failed, the About facts (the server, the preset,
+ * the panel and the host name escaped), and a waveform's options escaped. */
 #define JSON_CAP (1536 + (FOS_URL_LEN * 2 + 64) * 6 + 3 * FOS_STR_LEN * 6 + (FOS_WIFI_SCAN_MAX + 1) * (32 * 6 + 4) + \
-                  BT_FACTS_CAP)
+                  BT_FACTS_CAP + (EPD_WAVEFORM_OPTIONS_MAX + 1) * 6 + 32)
+_Static_assert(sizeof(((fos_config_t *)0)->epaper_waveform_options) == EPD_WAVEFORM_OPTIONS_MAX + 1,
+               "epaper_waveform_options: the contract's 128 characters");
 /* The Bluetooth section (fos_bt_facts_json): four bonds and, while pairing,
  * six devices found, each name escaped. */
 #define BT_FACTS_CAP 2816
@@ -230,6 +232,7 @@ char *fos_frame_settings_json(void)
     unsigned waves = fos_display_waveforms();
     if (waves != (1u << EPD_WAVEFORM_STOCK)) {
         put_pair(&out, "epaperWaveform", fos_config_epaper_waveform_name(config->epaper_waveform));
+        put_pair(&out, "epaperWaveformOptions", config->epaper_waveform_options);
         put(&out, ",\"epaperWaveforms\":[");
         for (int code = 0; code < EPD_WAVEFORM_COUNT; code++) {
             if (!(waves & (1u << code))) continue;
@@ -357,10 +360,10 @@ static void restart_task(void *arg)
  * plane adopts (a backend reads it from the log, app/models/log.py; the cloud
  * follows the hardware report instead). Never the network's name. */
 static void log_applied(const char *changes, bool rotate, bool scale, bool sounds, bool awake, bool mark,
-                        bool bright, bool turns, bool wave)
+                        bool bright, bool turns, bool wave, bool wave_options)
 {
     const fos_config_t *config = fos_config();
-    char line[400];
+    char line[400 + sizeof(config->epaper_waveform_options) + 32];
     int n = snprintf(line, sizeof(line), "{\"event\":\"settings:frame\",\"source\":\"esp32\",\"origin\":\"panel\","
                      "\"changes\":\"%s\"", changes);
     if (rotate && n > 0 && n < (int)sizeof(line)) {
@@ -390,6 +393,11 @@ static void log_applied(const char *changes, bool rotate, bool scale, bool sound
         n += snprintf(line + n, sizeof(line) - n, ",\"epaperWaveform\":\"%s\"",
                       fos_config_epaper_waveform_name(config->epaper_waveform));
     }
+    /* As the page left it: no quote and no backslash in it (taken below). */
+    if (wave_options && n > 0 && n < (int)sizeof(line)) {
+        n += snprintf(line + n, sizeof(line) - n, ",\"epaperWaveformOptions\":\"%s\"",
+                      config->epaper_waveform_options);
+    }
     if (n > 0 && n < (int)sizeof(line) - 1) strlcat(line, "}", sizeof(line));
     frameos_nim_log_hook(line);
 }
@@ -403,7 +411,7 @@ void fos_frame_settings_apply(const char *json)
     }
     fos_config_t *config = fos_config();
     bool wifi = false, restart = false, scale = false;
-    char changes[144] = "";
+    char changes[176] = "";
     s_refused[0] = '\0';
 
     const cJSON *ssid = cJSON_GetObjectItem(root, "wifiSsid");
@@ -474,6 +482,23 @@ void fos_frame_settings_apply(const char *json)
         config->epaper_waveform = wave_code;
         restart = true;
         wave = true;
+    }
+    /* Its options (docs "Options"), text the driver reads at the same init:
+     * kept as typed, but for what would not go into the log line below. */
+    const cJSON *wave_text = cJSON_GetObjectItem(root, "epaperWaveformOptions");
+    bool wave_options = false;
+    if (cJSON_IsString(wave_text) && fos_display_waveforms() != (1u << EPD_WAVEFORM_STOCK) &&
+        strlen(wave_text->valuestring) < sizeof(config->epaper_waveform_options)) {
+        char text[sizeof(config->epaper_waveform_options)];
+        strlcpy(text, wave_text->valuestring, sizeof(text));
+        for (char *c = text; *c; c++) {
+            if (*c < 0x20 || *c > 0x7E || *c == '"' || *c == '\\') *c = ' ';
+        }
+        if (strcmp(text, config->epaper_waveform_options) != 0) {
+            strlcpy(config->epaper_waveform_options, text, sizeof(config->epaper_waveform_options));
+            restart = true;
+            wave_options = true;
+        }
     }
     /* Tap and click sounds: live (fos_buzzer.c reads it at every click); the
      * planes adopt it like the rotation (the settings:frame line, the
@@ -585,6 +610,7 @@ void fos_frame_settings_apply(const char *json)
     if (wifi) strlcat(changes, "wifi,", sizeof(changes));
     if (turns) strlcat(changes, "autoRotate,", sizeof(changes));
     if (wave) strlcat(changes, "epaperWaveform,", sizeof(changes));
+    if (wave_options) strlcat(changes, "epaperWaveformOptions,", sizeof(changes));
     if (rotated) strlcat(changes, "rotate,", sizeof(changes));
     if (scale) strlcat(changes, "renderScale,", sizeof(changes));
     if (!changes[0]) return;
@@ -594,7 +620,7 @@ void fos_frame_settings_apply(const char *json)
         ESP_LOGW(TAG, "frame settings not saved: %s", esp_err_to_name(err));
     }
     ESP_LOGI(TAG, "frame settings from the panel: %s", changes);
-    log_applied(changes, rotated, scale, sounds, awake, mark, bright, turns, wave);
+    log_applied(changes, rotated, scale, sounds, awake, mark, bright, turns, wave, wave_options);
     if (restart || (wifi && fos_wifi_state() == FOS_WIFI_PORTAL)) {
         /* The runtime sizes its canvas at init (fos_settings.c does the same
          * for a rotation from a plane), and a frame on the setup hotspot

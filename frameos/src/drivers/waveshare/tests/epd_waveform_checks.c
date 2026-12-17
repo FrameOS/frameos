@@ -161,17 +161,28 @@ static void test_generated_table(void)
     CHECK(EPD_WaveformsForPanel("EPD_7in5_V2") == 1u);
     CHECK(EPD_WaveformsForPanel("EPD_7in3e") == (1u | (1u << EPD_WAVEFORM_SPECTRA6_FAST)));
     CHECK(EPD_WaveformsForPanel("EPD_5in79_BW") == (1u | (1u << EPD_WAVEFORM_FASTWAVE)));
-    CHECK(EPD_WaveformStockEvery(EPD_WAVEFORM_STOCK) == 0);
+    EPD_SetWaveform(EPD_WAVEFORM_STOCK);
+    CHECK(EPD_WaveformOption(EPD_WAVEFORM_OPT_STOCK_EVERY) == 0);
 }
 
+static int option(int which)
+{
+    return EPD_WaveformOption(which);
+}
+
+/* With no quiet to wait for, the stock refresh takes the place of an update:
+ * every `stock_every`-th refresh is it. */
 static void test_stock_every(void)
 {
     EPD_SetWaveform(EPD_WAVEFORM_FASTWAVE);
+    EPD_SetWaveformOptions("stock_quiet_ms=0");
     CHECK(EPD_Waveform() == EPD_WAVEFORM_FASTWAVE);
     CHECK(EPD_Waveform_SinceStock() == -1);
     CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE)); /* the first refresh is stock */
+    CHECK(!EPD_Waveform_StockOwed());                 /* and nobody else's to run */
     EPD_Waveform_Note(0);
-    int every = EPD_WaveformStockEvery(EPD_WAVEFORM_FASTWAVE);
+    int every = option(EPD_WAVEFORM_OPT_STOCK_EVERY);
+    CHECK(every == 10);
     for (int i = 0; i < every - 1; i++) {
         CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
         CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_SPECTRA6_FAST)); /* not the one picked */
@@ -179,16 +190,134 @@ static void test_stock_every(void)
     }
     CHECK(EPD_Waveform_SinceStock() == every - 1);
     CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE)); /* the stock refresh it owes */
+    CHECK(!EPD_Waveform_StockOwed());
     EPD_Waveform_Note(0);
     CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    /* The frame's own number: 100 is 99 and then a stock one. */
+    EPD_SetWaveformOptions("stock_quiet_ms=0 stock_every=100");
+    for (int i = 0; i < 99; i++) {
+        CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+        EPD_Waveform_Note(1);
+    }
+    CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    EPD_Waveform_Note(0);
     EPD_SetWaveform(EPD_WAVEFORM_STOCK);
     CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
     EPD_SetWaveform(99);
     CHECK(EPD_Waveform() == EPD_WAVEFORM_STOCK);
 }
 
+/* With a quiet to wait for (Fastwave's own: a second), the stock refresh is
+ * owed after `stock_every` - 1 and is the host's to run; updates stay on the
+ * waveform `stock_late` more, and then one of them is the stock refresh. */
+static void test_stock_in_a_quiet(void)
+{
+    EPD_SetWaveform(EPD_WAVEFORM_FASTWAVE);
+    EPD_Waveform_Note(0);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_QUIET_MS) == 1000 && option(EPD_WAVEFORM_OPT_STOCK_LATE) == 20);
+    for (int i = 0; i < 9; i++) {
+        CHECK(!EPD_Waveform_StockOwed());
+        CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+        EPD_Waveform_Note(1);
+    }
+    for (int i = 0; i < 20; i++) {
+        CHECK(EPD_Waveform_StockOwed() == 1000); /* the quiet it waits for */
+        CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE)); /* an update is not answered with a flash */
+        EPD_Waveform_Note(1);
+    }
+    CHECK(EPD_Waveform_StockOwed());
+    CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE)); /* never quiet: this one is it */
+    EPD_Waveform_Note(0);
+    CHECK(!EPD_Waveform_StockOwed());
+    /* The host found its quiet: the next refresh is stock, once. */
+    for (int i = 0; i < 9; i++) EPD_Waveform_Note(1);
+    CHECK(EPD_Waveform_StockOwed() && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    EPD_Waveform_StockNow();
+    CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    EPD_Waveform_Note(0);
+    CHECK(!EPD_Waveform_StockOwed() && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    /* Asked for before any is owed, it is a stock refresh all the same. */
+    EPD_Waveform_StockNow();
+    CHECK(!EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    EPD_Waveform_Note(0);
+    CHECK(EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE));
+    /* Spectra 6's own waits for nothing: a color refresh is no answer to a
+     * tap, and the same picture twice would be two of them. */
+    EPD_SetWaveform(EPD_WAVEFORM_SPECTRA6_FAST);
+    for (int i = 0; i < 9; i++) EPD_Waveform_Note(1);
+    CHECK(!EPD_Waveform_StockOwed() && !EPD_Waveform_Take(EPD_WAVEFORM_SPECTRA6_FAST));
+    /* The panel's own owes nothing, and neither does a waveform whose ghosts
+     * the display layer counts. */
+    EPD_SetWaveform(EPD_WAVEFORM_STOCK);
+    CHECK(!EPD_Waveform_StockOwed());
+    EPD_SetWaveform(EPD_WAVEFORM_PULSE);
+    CHECK(!EPD_Waveform_StockOwed());
+    EPD_Waveform_Note(0);
+}
+
+static void test_options(void)
+{
+    EPD_SetWaveform(EPD_WAVEFORM_FASTWAVE);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 10 && option(EPD_WAVEFORM_OPT_FASTWAVE_DRIVE) == 0);
+    CHECK(option(EPD_WAVEFORM_OPT_FASTWAVE_SETTLE) == 1);
+    EPD_SetWaveformOptions("stock_every=100 stock_quiet_ms=2500");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 100 && option(EPD_WAVEFORM_OPT_STOCK_QUIET_MS) == 2500);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_LATE) == 20); /* not named: its own */
+    /* Commas, semicolons and spaces; a name nobody knows; a value outside
+     * its bounds brought in; what is no number passed over. */
+    EPD_SetWaveformOptions(" stock_every=5000,stock_late=7;;nobody=3 fastwave_drive=x9 fastwave_settle= "
+                           "stock_quiet_ms=12ms ,pulse_frames=0");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 1000);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_LATE) == 7);
+    CHECK(option(EPD_WAVEFORM_OPT_FASTWAVE_DRIVE) == 0);
+    CHECK(option(EPD_WAVEFORM_OPT_FASTWAVE_SETTLE) == 1);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_QUIET_MS) == 1000);
+    CHECK(option(EPD_WAVEFORM_OPT_PULSE_FRAMES) == 1);
+    /* Every text starts from the waveform's own. */
+    EPD_SetWaveformOptions("stock_late=3");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 10 && option(EPD_WAVEFORM_OPT_STOCK_LATE) == 3);
+    /* A line each, as a field of several lines gives them. */
+    EPD_SetWaveformOptions("stock_every=50\nstock_late=4\r\n\tfastwave_drive=6\n");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 50 && option(EPD_WAVEFORM_OPT_STOCK_LATE) == 4);
+    CHECK(option(EPD_WAVEFORM_OPT_FASTWAVE_DRIVE) == 6);
+    EPD_SetWaveformOptions(NULL);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_LATE) == 20);
+    /* A word with no value, the start of a name, a number with no end. */
+    EPD_SetWaveformOptions("stock_every stock=4 stock_every_=5 stock_every=99999999999999999999 stock_late=");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 1000 && option(EPD_WAVEFORM_OPT_STOCK_LATE) == 20);
+    EPD_SetWaveformOptions("=5 = stock_every=1");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 2); /* never a stock refresh never */
+    EPD_SetWaveformOptions("");
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 10);
+    CHECK(option(-1) == 0 && option(EPD_WAVEFORM_OPT_COUNT) == 0);
+
+    /* Another waveform: its own values, whatever the last one was set to. */
+    EPD_SetWaveformOptions("stock_every=77");
+    EPD_SetWaveform(EPD_WAVEFORM_PULSE);
+    CHECK(option(EPD_WAVEFORM_OPT_STOCK_EVERY) == 0);
+    CHECK(option(EPD_WAVEFORM_OPT_PULSE_WHITE) == 12 && option(EPD_WAVEFORM_OPT_PULSE_BLACK) == 12);
+    CHECK(option(EPD_WAVEFORM_OPT_PULSE_FIRST) == 24 && option(EPD_WAVEFORM_OPT_PULSE_FRAMES) == 4);
+    EPD_SetWaveformOptions("pulse_white=8 pulse_first=99");
+    CHECK(option(EPD_WAVEFORM_OPT_PULSE_WHITE) == 8 && option(EPD_WAVEFORM_OPT_PULSE_FIRST) == 31);
+    EPD_SetWaveform(EPD_WAVEFORM_SPECTRA6_FAST);
+    CHECK(option(EPD_WAVEFORM_OPT_SPECTRA_DROP) == 4 && option(EPD_WAVEFORM_OPT_STOCK_QUIET_MS) == 0);
+
+    /* Fastwave's tables take the drive and the settle. */
+    EPD_SetWaveform(EPD_WAVEFORM_FASTWAVE);
+    EPD_SetWaveformOptions("fastwave_drive=5 fastwave_settle=2");
+    unsigned char a[EPD_FASTWAVE_SSD1681_BYTES], b[EPD_FASTWAVE_SSD1677_BYTES], c[EPD_FASTWAVE_SSD1683_BYTES];
+    EPD_Fastwave_SSD1681(a);
+    CHECK(a[61] == 5 && a[63] == 2 && EPD_Fastwave_Frames_SSD1681(a) == 7);
+    EPD_Fastwave_SSD1677(b);
+    CHECK(b[50] == 5 && b[51] == 2 && EPD_Fastwave_Frames_SSD1677(b) == 7);
+    EPD_Fastwave_SSD1683(c);
+    CHECK(c[86] == 0x45 && c[87] == 0x02 && c[128] == 0x85 && EPD_Fastwave_Frames_SSD1683(c) == 7);
+    EPD_SetWaveformOptions(NULL);
+}
+
 static void test_fastwave_tables(void)
 {
+    EPD_SetWaveform(EPD_WAVEFORM_FASTWAVE); /* its own drive and settle */
     unsigned char a[EPD_FASTWAVE_SSD1681_BYTES];
     EPD_Fastwave_SSD1681(a);
     CHECK(a[3 * 12] == 0x20); /* white to black: VSL in phase B */
@@ -242,6 +371,7 @@ static void test_s6_recipe(void)
 
 static void test_s6_from_live(void)
 {
+    EPD_SetWaveform(EPD_WAVEFORM_SPECTRA6_FAST); /* its own drop: the recipe's 4 */
     static spec_t spec;
     static unsigned char raw[801], table[800], expect[800];
     stock_like(&spec, 40);
@@ -340,6 +470,8 @@ int epd_waveform_checks(void)
     s_failures = 0;
     test_generated_table();
     test_stock_every();
+    test_stock_in_a_quiet();
+    test_options();
     test_fastwave_tables();
     test_s6_recipe();
     test_s6_from_live();

@@ -62,6 +62,10 @@ enum CloudFramesContractSource {
         "restart": true,
         "since": "2026.12.6"
       },
+      "epaper_waveform_options": {
+        "restart": true,
+        "since": "2026.12.6"
+      },
       "event_map": {
         "rule": {
           "items": {
@@ -242,6 +246,10 @@ enum CloudFramesContractSource {
         "since": "2026.8.31"
       },
       "epaper_waveform": {
+        "restart": true,
+        "since": "2026.12.6"
+      },
+      "epaper_waveform_options": {
         "restart": true,
         "since": "2026.12.6"
       },
@@ -591,6 +599,10 @@ enum CloudFramesContractSource {
         "spectra6-fast",
         "pulse"
       ],
+      "type": "string"
+    },
+    "epaper_waveform_options": {
+      "maxLen": 128,
       "type": "string"
     },
     "error_behavior": {

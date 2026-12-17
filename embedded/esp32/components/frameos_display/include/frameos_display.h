@@ -41,6 +41,9 @@ typedef struct {
      * docs/epaper-waveforms.md): the driver runs it when the panel offers it,
      * its own otherwise. 0 = stock. */
     uint8_t epaper_waveform;
+    /* Its options as the frame keeps them (`name=value` pairs, docs
+     * "Options"); NULL or "" the waveform's own. Read at the init alone. */
+    const char *epaper_waveform_options;
 } fos_display_config_t;
 
 /* Select panel + pins. Does not touch hardware yet. A panel whose controller
@@ -383,6 +386,18 @@ bool fos_display_before_restart(void);
 /* Whether it ran: a picture handed over now never gets to the glass. */
 bool fos_display_restarting(void);
 void fos_display_park_if_idle(int64_t now_us);
+
+/* The stock refresh an experimental waveform owes (docs/epaper-waveforms.md
+ * "The stock refresh"): due once nothing was drawn, and nobody touched the
+ * frame (`last_input_us`, 0 for never), for the options' `stock_quiet_ms`.
+ * The milliseconds until then: 0 is now, and the caller runs
+ * fos_display_stock_refresh, which draws the picture on the glass again (the
+ * display's own copy of it: a board a plane renders for has one too) with
+ * the panel's own waveform. UINT32_MAX: none is owed (`stock_quiet_ms` 0,
+ * the panel's own waveform, a count not there yet), the glass is in no copy,
+ * or a refresh runs. */
+uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us);
+esp_err_t fos_display_stock_refresh(void);
 /* A block of PSRAM kept for good, NULL when there is none to give. */
 void *fos_display_alloc_psram(size_t len);
 /* Clear to white and sleep the panel. */

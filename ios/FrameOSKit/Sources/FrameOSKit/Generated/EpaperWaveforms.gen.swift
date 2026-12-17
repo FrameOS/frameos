@@ -5,6 +5,90 @@ enum EpaperWaveformsSource {
     static let json = #"""
 {
   "default": "stock",
+  "risk": "At your own risk: an experimental waveform can wear or damage a panel for good, and FrameOS takes no liability for that.",
+  "optionsMax": 128,
+  "options": [
+    {
+      "name": "stock_every",
+      "title": "Stock refresh every",
+      "unit": "refreshes",
+      "summary": "A stock refresh, which clears the ghosts, comes after this many refreshes on the waveform, itself counted: 10 is nine and then a stock one.",
+      "min": 2,
+      "max": 1000
+    },
+    {
+      "name": "stock_quiet_ms",
+      "title": "Quiet before the stock refresh",
+      "unit": "ms",
+      "summary": "The stock refresh is not the answer to an update: it waits until the panel has had nothing new to draw for this long, then draws the same picture again. 0: it takes the place of an update.",
+      "min": 0,
+      "max": 60000
+    },
+    {
+      "name": "stock_late",
+      "title": "Updates the stock refresh may wait",
+      "unit": "updates",
+      "summary": "How many more updates may run on the waveform while the stock refresh waits for its quiet. After them it takes the place of the next update.",
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "name": "fastwave_drive",
+      "title": "Drive frames",
+      "unit": "frames",
+      "summary": "How many frames a changing pixel is driven. 0: the table's own, 8 on the SSD1681, 12 on the SSD1677, 10 on the SSD1683.",
+      "min": 0,
+      "max": 20
+    },
+    {
+      "name": "fastwave_settle",
+      "title": "Settle frames",
+      "unit": "frames",
+      "summary": "How many frames a driven pixel rests at 0 V before the rails go down.",
+      "min": 0,
+      "max": 8
+    },
+    {
+      "name": "spectra_drop",
+      "title": "Pairs dropped",
+      "unit": "pairs",
+      "summary": "How many of the first row's pairs the recipe takes out of every block. More is shorter; what the checks refuse is a stock refresh.",
+      "min": 0,
+      "max": 8
+    },
+    {
+      "name": "pulse_white",
+      "title": "Pulses to white",
+      "unit": "pulses",
+      "summary": "Pulses a pixel that turns white gets.",
+      "min": 1,
+      "max": 31
+    },
+    {
+      "name": "pulse_black",
+      "title": "Pulses to black",
+      "unit": "pulses",
+      "summary": "Pulses a pixel that turns black gets.",
+      "min": 1,
+      "max": 31
+    },
+    {
+      "name": "pulse_first",
+      "title": "Pulses after a full refresh",
+      "unit": "pulses",
+      "summary": "Pulses a pixel's first change after a full refresh gets, either way: the factory waveform drives a pixel further than pulses go.",
+      "min": 1,
+      "max": 31
+    },
+    {
+      "name": "pulse_frames",
+      "title": "Frames a pulse",
+      "unit": "frames",
+      "summary": "How long one pulse is, in frames at 85 Hz.",
+      "min": 1,
+      "max": 32
+    }
+  ],
   "waveforms": [
     {
       "id": "stock",
@@ -13,6 +97,8 @@ enum EpaperWaveformsSource {
       "summary": "The panel's own waveforms, as its maker wrote them.",
       "panels": [],
       "stockEvery": 0,
+      "options": {},
+      "optionsText": "",
       "warning": "",
       "credit": {
         "work": "",
@@ -26,7 +112,7 @@ enum EpaperWaveformsSource {
       "id": "fastwave",
       "code": 1,
       "title": "Fastwave",
-      "summary": "Black and white updates in about a tenth of a second, without the flash. Every 10th update is a stock refresh, which clears the ghosts.",
+      "summary": "Black and white updates in about a tenth of a second, without the flash. After 10 refreshes a stock one clears the ghosts, once the panel has been quiet for a second.",
       "panels": [
         "EPD_1in54_V2",
         "EPD_4in26",
@@ -35,6 +121,14 @@ enum EpaperWaveformsSource {
         "EPD_5in79_BW"
       ],
       "stockEvery": 10,
+      "options": {
+        "stock_every": 10,
+        "stock_quiet_ms": 1000,
+        "stock_late": 20,
+        "fastwave_drive": 0,
+        "fastwave_settle": 1
+      },
+      "optionsText": "stock_every=10 stock_quiet_ms=1000 stock_late=20 fastwave_drive=0 fastwave_settle=1",
       "warning": "Experimental. Drives the panel outside what it is sold for: fast updates wear the glass, and ghosts or stains may not come clean.",
       "credit": {
         "work": "Fastwave e-ink driver",
@@ -53,6 +147,13 @@ enum EpaperWaveformsSource {
         "EPD_7in3e"
       ],
       "stockEvery": 10,
+      "options": {
+        "stock_every": 10,
+        "stock_quiet_ms": 0,
+        "stock_late": 0,
+        "spectra_drop": 4
+      },
+      "optionsText": "stock_every=10 stock_quiet_ms=0 stock_late=0 spectra_drop=4",
       "warning": "Experimental. Tested by its authors on a few panels between 20 and 30 °C. A custom waveform can damage a panel for good.",
       "credit": {
         "work": "E-paper LUT research",
@@ -71,6 +172,13 @@ enum EpaperWaveformsSource {
         "EPD_3in97_SSD2677"
       ],
       "stockEvery": 0,
+      "options": {
+        "pulse_white": 12,
+        "pulse_black": 12,
+        "pulse_first": 24,
+        "pulse_frames": 4
+      },
+      "optionsText": "pulse_white=12 pulse_black=12 pulse_first=24 pulse_frames=4",
       "warning": "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
       "credit": {
         "work": "SolarOS",

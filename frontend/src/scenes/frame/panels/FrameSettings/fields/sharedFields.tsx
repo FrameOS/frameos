@@ -21,6 +21,7 @@ import {
 } from '../../../frameLogic'
 import type { ClickSounds, GPIOButton, Palette } from '../../../../../types'
 import { CLICK_SOUND_OPTIONS } from '../../../../../utils/clickSounds'
+import { EPAPER_WAVEFORM_OPTIONS_MAX, EPAPER_WAVEFORM_RISK } from '../../../../../utils/epaperWaveform'
 import { buttonRoleByLabel, buttonRoles, keyboardLayouts } from '../../../../../utils/eventsContract.gen'
 import { useFrameSettings, type StatusLedType } from '../frameSettingsContext'
 import { microphonePinPlaceholder } from '../../../../../utils/voiceChat'
@@ -364,57 +365,105 @@ export function AutoRotateField(): JSX.Element | null {
 /**
  * "Waveform" (`epaper_waveform`, docs/epaper-waveforms.md): an experimental
  * e-paper waveform in place of the panel's own, only on a panel that offers
- * one. The one picked says what it does, its warning and whose work it is.
- * Also set on the frame's own screen (its frame page), which this follows.
+ * one. The one picked says what it does, its warning, whose work it is and,
+ * in bold red, the risk. Also set on the frame's own screen (its frame page),
+ * which this follows.
+ *
+ * Under an experimental one, "Waveform options" (`epaper_waveform_options`):
+ * its numbers as `name=value` pairs, text the frame alone reads. The field
+ * shows the waveform's own values while empty and a line of help per option
+ * it has, every word from the generated table. Nothing here reads the pairs,
+ * and the text stays as it is while the panel's own waveform is picked.
  */
 export function EpaperWaveformField(): JSX.Element | null {
-  const { epaperWaveform, setEpaperWaveform } = useFrameSettings()
+  const { epaperWaveform, setEpaperWaveform, setEpaperWaveformOptions } = useFrameSettings()
   if (!epaperWaveform) {
     return null
   }
-  const { picked, options, disabledReason, appliedNote } = epaperWaveform
+  const { picked, options, optionsText, pickedOptions, disabledReason, appliedNote } = epaperWaveform
   return (
-    <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
-      <Label className="@md:w-1/3">
-        Waveform
-        <Tooltip
-          title={
-            disabledReason ??
-            'How the panel moves its ink. Stock is what its maker wrote; the others are experimental. Also set on the frame itself, on its settings page.'
-          }
-        />
-      </Label>
-      <div className="w-full space-y-2">
-        <Select
-          name="epaper_waveform"
-          value={picked.id}
-          onChange={setEpaperWaveform}
-          options={options.map((wave) => ({
-            value: wave.id,
-            label: wave.code === 0 ? `${wave.title} (the panel's own)` : `${wave.title} (experimental)`,
-          }))}
-        />
-        <p className="frameos-muted text-xs">{picked.summary}</p>
-        {picked.code !== 0 ? (
-          <>
-            <p className="text-xs font-semibold text-amber-600" role="alert">
-              {picked.warning}
+    <>
+      <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
+        <Label className="@md:w-1/3">
+          Waveform
+          <Tooltip
+            title={
+              disabledReason ??
+              'How the panel moves its ink. Stock is what its maker wrote; the others are experimental. Also set on the frame itself, on its settings page.'
+            }
+          />
+        </Label>
+        <div className="w-full space-y-2">
+          <Select
+            name="epaper_waveform"
+            value={picked.id}
+            onChange={setEpaperWaveform}
+            options={options.map((wave) => ({
+              value: wave.id,
+              label: wave.code === 0 ? `${wave.title} (the panel's own)` : `${wave.title} (experimental)`,
+            }))}
+          />
+          {picked.code !== 0 ? (
+            // At the owner's own risk, said right under the choice, before
+            // anything else about the waveform (as the frame's page does).
+            <p className="text-sm font-bold text-red-500" role="alert" data-testid="epaper-waveform-risk">
+              {EPAPER_WAVEFORM_RISK}
             </p>
-            <p className="frameos-muted text-xs" data-testid="epaper-waveform-credit">
-              From{' '}
-              <a className="frameos-link" href={picked.credit.url} target="_blank" rel="noopener noreferrer">
-                {picked.credit.work}
-              </a>{' '}
-              by{' '}
-              <a className="frameos-link" href={picked.credit.authorUrl} target="_blank" rel="noopener noreferrer">
-                {picked.credit.author}
-              </a>{' '}
-              ({picked.credit.license}). {appliedNote}
-            </p>
-          </>
-        ) : null}
-      </div>
-    </fieldset>
+          ) : null}
+          <p className="frameos-muted text-xs">{picked.summary}</p>
+          {picked.code !== 0 ? (
+            <>
+              <p className="text-xs font-semibold text-amber-600" role="alert">
+                {picked.warning}
+              </p>
+              <p className="frameos-muted text-xs" data-testid="epaper-waveform-credit">
+                From{' '}
+                <a className="frameos-link" href={picked.credit.url} target="_blank" rel="noopener noreferrer">
+                  {picked.credit.work}
+                </a>{' '}
+                by{' '}
+                <a className="frameos-link" href={picked.credit.authorUrl} target="_blank" rel="noopener noreferrer">
+                  {picked.credit.author}
+                </a>{' '}
+                ({picked.credit.license}). {appliedNote}
+              </p>
+            </>
+          ) : null}
+        </div>
+      </fieldset>
+      {picked.code !== 0 ? (
+        <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-1 @md:flex @md:gap-2">
+          <Label className="@md:w-1/3">
+            Waveform options
+            <Tooltip
+              title={
+                disabledReason ??
+                "Numbers for the waveform picked, as name=value pairs a space apart. Leave it empty for the waveform's own, which the field shows. The frame reads them: it passes over a name it does not know and brings a value out of range back in. Also set on the frame itself, on its settings page."
+              }
+            />
+          </Label>
+          <div className="w-full space-y-2">
+            <TextInput
+              name="epaper_waveform_options"
+              value={optionsText}
+              onChange={setEpaperWaveformOptions}
+              placeholder={picked.optionsText}
+              maxLength={EPAPER_WAVEFORM_OPTIONS_MAX}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <ul className="frameos-muted text-xs space-y-1" data-testid="epaper-waveform-options-help">
+              {pickedOptions.map((option) => (
+                <li key={option.name}>
+                  <code>{option.name}</code>: {option.title}, {option.min} to {option.max} {option.unit}.{' '}
+                  {option.summary}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </fieldset>
+      ) : null}
+    </>
   )
 }
 

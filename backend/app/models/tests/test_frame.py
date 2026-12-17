@@ -572,6 +572,27 @@ async def test_get_frame_json_carries_the_epaper_waveform(_mock_publish, db, red
 
 @pytest.mark.asyncio
 @patch("app.models.frame.publish_message", new_callable=AsyncMock)
+async def test_get_frame_json_carries_the_epaper_waveform_options(_mock_publish, db, redis):
+    """The waveform's options (docs/epaper-waveforms.md "Options") travel beside
+    it as text: deviceConfig.epaperWaveformOptions, trimmed, never read for its
+    pairs. Present-only: unset or "" is the waveform's own values."""
+    frame = await new_frame(db, redis, "FrameJson", "host", "server_host.com", "waveshare.EPD_4in26")
+    assert "epaperWaveformOptions" not in get_frame_json(db, frame)["deviceConfig"]
+    frame.device_config = {"epaperWaveform": "fastwave", "epaperWaveformOptions": " stock_every=100 stock_quiet_ms=1000 "}
+    device_config = get_frame_json(db, frame)["deviceConfig"]
+    assert device_config["epaperWaveform"] == "fastwave"
+    assert device_config["epaperWaveformOptions"] == "stock_every=100 stock_quiet_ms=1000"
+    assert "epaperWaveformOptions" not in get_frame_json(db, frame)
+    # Kept while the waveform is stock: the text is the frame's to read.
+    frame.device_config = {"epaper_waveform_options": "whatever=the frame makes of it"}
+    assert get_frame_json(db, frame)["deviceConfig"]["epaperWaveformOptions"] == "whatever=the frame makes of it"
+    for none in ("", "   ", "x" * 129, 5, None):
+        frame.device_config = {"epaperWaveform": "fastwave", "epaperWaveformOptions": none}
+        assert "epaperWaveformOptions" not in get_frame_json(db, frame)["deviceConfig"]
+
+
+@pytest.mark.asyncio
+@patch("app.models.frame.publish_message", new_callable=AsyncMock)
 async def test_get_frame_json_uses_known_device_dimensions_when_unset(_mock_publish, db, redis):
     frame = await new_frame(db, redis, "FrameJson", "host", "server_host.com", "pimoroni.inky_what_yellow")
     frame.width = None

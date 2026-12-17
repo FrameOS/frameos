@@ -73,6 +73,9 @@ static int64_t s_first_partial_us = 0;
 static bool s_panel_awake = false;
 static bool s_panel_rested = false;
 static int64_t s_last_partial_us = 0;
+/* When the last picture, whole or in part, was on its way to the glass: the
+ * quiet a waveform's stock refresh waits for is counted from it. */
+static int64_t s_last_drawn_us = 0;
 #define FOS_PANEL_ANALOG_US (10 * 1000000LL)
 #define FOS_PANEL_AWAKE_US (300 * 1000000LL)
 /* The IT8951's standby is not rested: its first waveform after one costs 600
@@ -247,9 +250,12 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         waveform = EPD_WAVEFORM_STOCK;
     }
     EPD_SetWaveform(waveform);
+    EPD_SetWaveformOptions(config->epaper_waveform_options);
     s_pulses = waveform == EPD_WAVEFORM_PULSE;
+    if (s_pulses) fos_ssd2677_pulse_profile_from_options();
     if (waveform != EPD_WAVEFORM_STOCK) {
-        ESP_LOGI(TAG, "waveform %s (experimental)", EPD_WaveformId(waveform));
+        ESP_LOGI(TAG, "waveform %s (experimental), options \"%s\"", EPD_WaveformId(waveform),
+                 config->epaper_waveform_options ? config->epaper_waveform_options : "");
     }
 
     /* The RGB LCD's control wiring (its IO expander, its 3-wire SPI, its
@@ -639,16 +645,37 @@ static esp_err_t refresh_in_place(const uint8_t *buf)
         s_panel_rested = false;
     }
     s_panel_awake = keep_awake;
-    s_refresh_ms = (uint32_t)((esp_timer_get_time() - start) / 1000);
+    s_last_drawn_us = esp_timer_get_time();
+    s_refresh_ms = (uint32_t)((s_last_drawn_us - start) / 1000);
     ESP_LOGI(TAG, "blit + refresh took %lu ms (bus lent %lu times)", (unsigned long)s_refresh_ms,
              (unsigned long)(DEV_SPI_Bus_Yields() - lent));
     return ESP_OK;
 }
 
+/* The picture on a glass with no partial updates, kept only while its
+ * experimental waveform owes its stock refresh in a quiet moment: that
+ * refresh draws it again (fos_display_stock_refresh). A panel with partial
+ * updates has s_glass for it. */
+static uint8_t *s_shown = NULL;
+static bool s_shown_known = false;
+
+/* What the glass shows, where a copy of it is kept; NULL where none is. */
+static const uint8_t *glass_copy(void)
+{
+    if (!fos_display_supports_partial()) return s_shown_known ? s_shown : NULL;
+    return s_glass_known && !s_partial->changed ? s_glass : NULL;
+}
+
 /* What the glass shows after a full refresh, for the partial updates after it. */
 static void note_full_refresh(const uint8_t *buf, size_t len)
 {
-    if (!fos_display_supports_partial()) return;
+    if (!fos_display_supports_partial()) {
+        if (!EPD_WaveformOption(EPD_WAVEFORM_OPT_STOCK_QUIET_MS)) return;
+        if (!s_shown) s_shown = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_shown && s_shown != buf) memcpy(s_shown, buf, len);
+        s_shown_known = s_shown != NULL;
+        return;
+    }
     if (!s_partial->changed) {
         if (!s_glass) s_glass = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_glass && s_glass != buf) memcpy(s_glass, buf, len);
@@ -1305,7 +1332,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     if (!s_panel_awake) s_partial->init();
     s_partial->show((uint8_t *)buf, s_glass);
     DEV_SPI_Release();
-    s_last_partial_us = esp_timer_get_time();
+    s_last_partial_us = s_last_drawn_us = esp_timer_get_time();
     s_panel_awake = true;
     s_panel_rested = false;
     if (!controller_keeps) {
@@ -1400,6 +1427,28 @@ bool fos_display_settle_due(int64_t now_us)
 bool fos_display_pulsing(void)
 {
     return s_pulses;
+}
+
+uint32_t fos_display_stock_wait_ms(int64_t now_us, int64_t last_input_us)
+{
+    int quiet_ms = EPD_Waveform_StockOwed();
+    /* A glass in no copy (a notice drawn over it) has nothing to draw again:
+     * its stock refresh comes with the next picture, or at `stock_late`. */
+    if (!quiet_ms || !glass_copy() || fos_display_refreshing()) return UINT32_MAX;
+    int64_t since_us = s_last_drawn_us > last_input_us ? s_last_drawn_us : last_input_us;
+    int64_t left_us = since_us + (int64_t)quiet_ms * 1000 - now_us;
+    return left_us > 0 ? (uint32_t)(left_us / 1000) + 1 : 0;
+}
+
+esp_err_t fos_display_stock_refresh(void)
+{
+    const uint8_t *glass = glass_copy();
+    if (!glass) return ESP_ERR_INVALID_STATE;
+    ESP_LOGI(TAG, "stock refresh in a quiet moment (%d on the waveform since the last)", EPD_Waveform_SinceStock());
+    EPD_Waveform_StockNow();
+    /* One that fails is tried again a quiet later, not at once. */
+    s_last_drawn_us = esp_timer_get_time();
+    return fos_display_blit(glass, fos_display_buffer_size());
 }
 
 bool fos_display_pulses_due(void)
@@ -1531,5 +1580,6 @@ esp_err_t fos_display_clear(void)
     DEV_SPI_Release();
     s_panel_awake = false;
     s_glass_known = false;
+    s_shown_known = false;
     return ESP_OK;
 }

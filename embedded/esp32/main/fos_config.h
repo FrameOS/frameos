@@ -351,6 +351,12 @@ typedef struct {
                                     * driver at the display's init, so a change
                                     * reboots. A panel that does not offer it
                                     * runs its own. Default stock (0). */
+    char epaper_waveform_options[129]; /* that waveform's options as the frame
+                                    * keeps them, `name=value` pairs (the
+                                    * contract's `epaper_waveform_options`,
+                                    * NVS `epd_wave_opt`): "" its own values.
+                                    * Read with the waveform, so a change
+                                    * reboots. */
     /* The glass's brightness in percent where the display can set it
      * (fos_display_brightness: the AMOLED's register, a backlight's PWM):
      * `brightness` (5..100, default 100), and after `dim_after_sec` without

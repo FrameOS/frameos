@@ -247,22 +247,50 @@ extension FrameOSService {
     /// (queued as `set_settings`). Backend: `POST /api/frames/{id}` then a
     /// deploy ("Deploy settings").
     public func saveSettings(_ frame: Frame, _ changes: [String: JSONValue]) async throws -> ActionOutcome {
-        var changes = changes
-        if kind == .cloud, changes["timezone"] == .string("") {
-            // The contract wants a zone (minLen 1): no zone is not a setting.
-            changes["timezone"] = nil
-        }
-        if changes.isEmpty { return ActionOutcome(kind: .done, message: "Nothing changed.") }
+        guard let body = settingsBody(frame, changes) else { return ActionOutcome(kind: .done, message: "Nothing changed.") }
         switch kind {
         case .cloud:
-            let answer = try await client.call("POST", Self.framePath(frame.id, "/settings"),
-                                               body: .json(["settings": .object(changes)]))
+            let answer = try await client.call("POST", Self.framePath(frame.id, "/settings"), body: .json(.object(body)))
             return ActionOutcome.from(answer, queuedMessage: "Saved. The frame takes the settings when it next checks in.")
         case .backend:
+            try await client.call("POST", Self.framePath(frame.id), body: .json(.object(body)))
             // Where the scenes run and the processor speed live in an
             // ESP32's device_config, which the board reads on its next
             // settings poll (the SPA's setEmbeddedPowerSettings): no deploy
-            // for those alone.
+            // for those alone. A Pi takes its processor speed
+            // (device_config.cpuMode) in frame.json, with a deploy.
+            if frame.isEmbedded && body.keys.allSatisfy({ $0 == "device_config" }) {
+                return ActionOutcome(kind: .done, message: "Saved. The frame takes it on its next settings poll.")
+            }
+            return try await deploy(frame)
+        }
+    }
+
+    /// What a save posts for `changes`, or nil when nothing is left to save.
+    /// Cloud: `{settings}`. Backend: the frame's own columns, with its
+    /// device_config when a setting kept there changed.
+    func settingsBody(_ frame: Frame, _ changes: [String: JSONValue]) -> [String: JSONValue]? {
+        var changes = changes
+        if kind == .cloud, changes["timezone"] == .string("") {
+            // The contract wants a zone (minLen 1): no zone is not a setting.
+            changes.removeValue(forKey: "timezone")
+        }
+        if let text = changes["epaper_waveform_options"] {
+            // The frame alone reads the options: here they are text, trimmed
+            // and held to their length. They are the picked waveform's, so a
+            // save that leaves the panel's own keeps what is stored.
+            let picked = changes["epaper_waveform"]?.stringValueIfString ?? epaperWaveform(frame)
+            if EpaperWaveforms.waveform(picked).isStock {
+                changes.removeValue(forKey: "epaper_waveform_options")
+            } else {
+                changes["epaper_waveform_options"] = .string(EpaperWaveforms.optionsText(text.stringValueIfString))
+            }
+        }
+        if changes.isEmpty { return nil }
+        switch kind {
+        case .cloud:
+            return ["settings": .object(changes)]
+        case .backend:
             var body = changes
             var config = frame.deviceConfig
             var deviceConfigChanged = false
@@ -274,23 +302,17 @@ extension FrameOSService {
                 config[camel] = value
                 deviceConfigChanged = true
             }
-            // A Pi takes its processor speed (device_config.cpuMode) in
-            // frame.json, with a deploy; an ESP32 on its settings poll.
-            let deploys = !body.isEmpty || (deviceConfigChanged && !frame.isEmbedded)
             if deviceConfigChanged { body["device_config"] = .object(config) }
-            try await client.call("POST", Self.framePath(frame.id), body: .json(.object(body)))
-            if !deploys {
-                return ActionOutcome(kind: .done, message: "Saved. The frame takes it on its next settings poll.")
-            }
-            return try await deploy(frame)
+            return body
         }
     }
 
     /// Settings the app edits by their cloud name that a backend keeps in an
-    /// ESP32's device_config, under the camelCase name (`cpu_mode` a Pi's
-    /// too: app/utils/cpu_mode.py).
+    /// ESP32's device_config, under the camelCase name (`cpu_mode` and the
+    /// waveform a Pi's too: app/utils/cpu_mode.py, docs/epaper-waveforms.md).
     static let deviceConfigSettings: [(String, String)] = [
         ("render_mode", "renderMode"), ("cpu_mode", "cpuMode"), ("epaper_waveform", "epaperWaveform"),
+        ("epaper_waveform_options", "epaperWaveformOptions"),
     ]
 
     // MARK: where the scenes run, and the processor speed (Settings, Power)
@@ -414,6 +436,18 @@ extension FrameOSService {
         case .backend: value = frame.deviceConfig["epaperWaveform"].nonNull ?? frame.deviceConfig["epaper_waveform"]
         }
         return EpaperWaveforms.waveform(value?.stringValueIfString).id
+    }
+
+    /// The waveform's options the frame is set to (cloud: else what it
+    /// reports), as text: "" for the waveform's own values.
+    public func epaperWaveformOptions(_ frame: Frame) -> String {
+        let value: JSONValue?
+        switch kind {
+        case .cloud: value = frame["epaper_waveform_options"].nonNull ?? frame.hardware["epaperWaveformOptions"]
+        case .backend:
+            value = frame.deviceConfig["epaperWaveformOptions"].nonNull ?? frame.deviceConfig["epaper_waveform_options"]
+        }
+        return EpaperWaveforms.optionsText(value?.stringValueIfString)
     }
 
     func embeddedPlatform(_ frame: Frame) -> String? {

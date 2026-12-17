@@ -148,6 +148,22 @@ static void test_console(void)
     CHECK(set(c, "wake_check", "30") == NULL && c->wake_check_sec == 60, "floored: %u", (unsigned)c->wake_check_sec);
     CHECK(set(c, "wake_check", "0") == NULL && c->wake_check_sec == 0, "0 stays");
     CHECK(set(c, "wake_check", "100000") == NULL && c->wake_check_sec == 86400, "capped");
+    /* An experimental waveform's options (docs/epaper-waveforms.md): text as
+     * typed, the driver's to read; "" its own values again. */
+    CHECK(set(c, "epaper_waveform_options", "stock_every=100 stock_quiet_ms=1000") == NULL &&
+              strcmp(c->epaper_waveform_options, "stock_every=100 stock_quiet_ms=1000") == 0,
+          "waveform options: %s", c->epaper_waveform_options);
+    {
+        char longer[160];
+        memset(longer, 'x', sizeof(longer) - 1);
+        longer[sizeof(longer) - 1] = '\0';
+        CHECK(set(c, "epaper_waveform_options", longer) != NULL && c->epaper_waveform_options[0] == 's',
+              "over the contract's 128 refused");
+        longer[128] = '\0';
+        CHECK(set(c, "epaper_waveform_options", longer) == NULL && strlen(c->epaper_waveform_options) == 128,
+              "128 held");
+    }
+    CHECK(set(c, "epaper_waveform_options", "") == NULL && c->epaper_waveform_options[0] == '\0', "cleared");
     CHECK(set(c, "awake_input", "9999") == NULL && c->awake_after_input_sec == 3600, "awake capped");
     why = set(c, "buzzer_tone_hz", "50");
     CHECK(why && strcmp(why, "want 100 to 10000") == 0 && c->buzzer_tone_hz != 50, "tone refused: %s", why);
@@ -208,6 +224,15 @@ static void test_backend_poll(void)
           "unknown cpu mode left");
     CHECK(apply(c, "{\"cpuMode\": \"battery\"}", FOS_SN_FRAME, &refused) == (FOS_APPLY_CHANGED | FOS_APPLY_RESTART),
           "cpu restarts");
+    CHECK(apply(c, "{\"epaperWaveformOptions\": \"stock_every=100\"}", FOS_SN_FRAME, &refused) ==
+              (FOS_APPLY_CHANGED | FOS_APPLY_RESTART) &&
+              strcmp(c->epaper_waveform_options, "stock_every=100") == 0,
+          "waveform options restart");
+    CHECK(apply(c, "{\"epaperWaveformOptions\": \"stock_every=100\"}", FOS_SN_FRAME, &refused) == 0, "the same again");
+    CHECK(apply(c, "{\"epaperWaveformOptions\": \"\"}", FOS_SN_FRAME, &refused) ==
+              (FOS_APPLY_CHANGED | FOS_APPLY_RESTART) &&
+              c->epaper_waveform_options[0] == '\0',
+          "and its own values again");
     CHECK(apply(c, "{\"name\": \"\"}", FOS_SN_FRAME, &refused) == 0, "an empty name left");
     CHECK(apply(c, "{\"name\": \"kitchen\"}", FOS_SN_FRAME, &refused) == FOS_APPLY_CHANGED &&
               strcmp(c->hostname, "kitchen") == 0,
@@ -256,6 +281,10 @@ static void test_cloud(void)
               c->dim_after_sec == 30 && c->debug_logging,
           "live");
     CHECK(apply(c, "{\"wakeCheckSeconds\": 600}", FOS_SN_SETTING, &refused) == 0, "camel is the backend's");
+    CHECK(apply(c, "{\"epaper_waveform_options\": \"pulse_white=8 pulse_frames=6\"}", FOS_SN_SETTING, &refused) ==
+              (FOS_APPLY_CHANGED | FOS_APPLY_RESTART) &&
+              strcmp(c->epaper_waveform_options, "pulse_white=8 pulse_frames=6") == 0,
+          "the cloud's waveform options restart");
     CHECK(apply(c, "{\"render_mode\": \"remote\", \"rotate\": 90}", FOS_SN_SETTING, &refused) == 0 &&
               c->render_mode == FOS_RENDER_LOCAL && c->rotate == 0,
           "by hand, not here");
@@ -283,11 +312,12 @@ static void test_describe_and_report(void)
     after->mic_pins.clk = 42;
     after->wake_check_sec = 900;
     snprintf(after->hostname, sizeof(after->hostname), "hall");
+    snprintf(after->epaper_waveform_options, sizeof(after->epaper_waveform_options), "stock_every=100");
     after->frontlight = 50; /* not described */
     char out[320] = "";
     fos_settings_describe_rows(before, after, out, sizeof(out));
     CHECK(strcmp(out, "name=hall,deep_sleep=true,wake_check_seconds=900,battery_divider=1.73,mic_clk_pin=42,"
-                      "cpu_mode=performance") == 0,
+                      "cpu_mode=performance,epaper_waveform_options=stock_every=100") == 0,
           "described: %s", out);
     out[0] = '\0';
     fos_settings_describe_rows(before, before, out, sizeof(out));
@@ -299,6 +329,8 @@ static void test_describe_and_report(void)
     CHECK(cJSON_GetObjectItem(hw, "micClkPin")->valuedouble == 42, "micClkPin");
     CHECK(cJSON_GetObjectItem(hw, "ledPin")->valuedouble == -1, "ledPin");
     CHECK(strcmp(cJSON_GetObjectItem(hw, "cpuMode")->valuestring, "performance") == 0, "cpuMode");
+    CHECK(strcmp(cJSON_GetObjectItem(hw, "epaperWaveformOptions")->valuestring, "stock_every=100") == 0,
+          "epaperWaveformOptions");
     CHECK(strcmp(cJSON_GetObjectItem(hw, "clickSounds")->valuestring, "normal") == 0, "clickSounds");
     CHECK(strcmp(cJSON_GetObjectItem(hw, "ledType")->valuestring, "gpio") == 0, "ledType");
     CHECK(cJSON_GetObjectItem(hw, "brightness")->valuedouble == 100, "brightness");

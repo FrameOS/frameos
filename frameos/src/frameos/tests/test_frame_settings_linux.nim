@@ -149,6 +149,28 @@ suite "the frame page on a Linux frame":
     let lines = logged("settings:frame")
     check lines.len == 1 and lines[0]["epaperWaveform"].getStr() == "fastwave"
     check sent.len == 1 and sent[0][0] == evRestart
+    # Its options (docs "Options"): text, kept as typed, a restart too, and
+    # adopted by a backend off the same line.
+    check linuxFrameSettingsRead()["epaperWaveformOptions"].getStr() == ""
+    sent.setLen(0)
+    linuxFrameSettingsApply(%*{"epaperWaveformOptions": "stock_every=100 stock_quiet_ms=1000"})
+    check parseFile(configPath)["deviceConfig"]["epaperWaveformOptions"].getStr() ==
+      "stock_every=100 stock_quiet_ms=1000"
+    check parseFile(configPath)["deviceConfig"]["epaperWaveform"].getStr() == "fastwave"
+    let tuned = logged("settings:frame")
+    check tuned.len == 1 and tuned[0]["epaperWaveformOptions"].getStr() == "stock_every=100 stock_quiet_ms=1000"
+    check tuned[0]{"epaperWaveform"}.isNil
+    check sent.len == 1 and sent[0][0] == evRestart
+    # The same again is no change, and neither is a text over the contract's length.
+    sent.setLen(0)
+    linuxFrameSettingsApply(%*{"epaperWaveformOptions": "stock_every=100 stock_quiet_ms=1000"})
+    linuxFrameSettingsApply(%*{"epaperWaveformOptions": repeat("stock_every=100 ", 9)})
+    check sent.len == 0
+    # A panel with only its own waveforms takes none.
+    writeConfig(true)
+    linuxFrameSettingsApply(%*{"epaperWaveformOptions": "stock_every=100"})
+    check sent.len == 0
+    check parseFile(configPath){"deviceConfig", "epaperWaveformOptions"}.isNil
 
   test "a frame no plane holds offers both planes, with a panel to show the code on":
     writeConfig(true, device = "waveshare.EPD_7in5_V2")

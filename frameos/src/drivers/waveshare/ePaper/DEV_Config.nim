@@ -51,6 +51,13 @@ proc DEV_Module_Exit*() {.importc: "DEV_Module_Exit".}
 ## The experimental waveform the panel runs (EPD_Waveform.h,
 ## docs/epaper-waveforms.md): an EPD_WAVEFORM_* code, before the init.
 proc EPD_SetWaveform*(code: cint) {.importc: "EPD_SetWaveform".}
+## Its options as the frame keeps them (`name=value` pairs), after the above.
+proc EPD_SetWaveformOptions*(text: cstring) {.importc: "EPD_SetWaveformOptions".}
+## The quiet, in ms, a stock refresh that is owed waits for (0: none is owed),
+## and "the next refresh is stock": the driver's render runs the two.
+proc EPD_Waveform_StockOwed*(): cint {.importc: "EPD_Waveform_StockOwed".}
+proc EPD_Waveform_StockNow*() {.importc: "EPD_Waveform_StockNow".}
+proc EPD_Waveform_SinceStock*(): cint {.importc: "EPD_Waveform_SinceStock".}
 
 type
   DEV_DebugLogFn = proc (action: cstring; extraJson: cstring) {.cdecl.}

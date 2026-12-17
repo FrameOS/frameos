@@ -10,7 +10,8 @@ tap keeps it up (`awakeAfterInputSeconds`, device_config too) and whether a moon
 sleeps (`sleepMark`, device_config too) and, where the glass can dim, its
 `brightness` (device_config too) and, on a board with an accelerometer, auto-rotate
 (`autoRotate`, device_config too) and, on a panel with an experimental waveform
-(docs/epaper-waveforms.md), the one picked (`epaperWaveform`, device_config too). The row takes them, so the next deploy keeps what
+(docs/epaper-waveforms.md), the one picked (`epaperWaveform`, device_config too) and its
+options as text (`epaperWaveformOptions`, device_config too). The row takes them, so the next deploy keeps what
 the person chose, and so does the deploy baseline, so the drawer does not offer
 to deploy what the frame already has. The cloud follows the hello's hardware
 report instead (frames.ts `settingsWithReported`).
@@ -23,7 +24,12 @@ import math
 from typing import Any
 
 from app.models.frame import Frame
-from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, device_config_epaper_waveform
+from app.utils.epaper_waveform import (
+    EPAPER_WAVEFORM_IDS,
+    device_config_epaper_waveform,
+    device_config_epaper_waveform_options,
+    epaper_waveform_options_text,
+)
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
 
 ROTATIONS = (0, 90, 180, 270)
@@ -96,6 +102,12 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
             and wave != (device_config_epaper_waveform(device_config) or "stock")):
         config.pop("epaper_waveform", None)
         config["epaperWaveform"] = wave
+    # The waveform's options: text, at most the contract's 128 characters, kept
+    # as the page wrote it. "" is the waveform's own values, the default.
+    wave_options = epaper_waveform_options_text(log.get("epaperWaveformOptions"))
+    if wave_options is not None and wave_options != (device_config_epaper_waveform_options(device_config) or ""):
+        config.pop("epaper_waveform_options", None)
+        config["epaperWaveformOptions"] = wave_options
     if config != device_config:
         changes["device_config"] = config
     snapshot = frame.last_successful_deploy if isinstance(frame.last_successful_deploy, dict) else None

@@ -25,7 +25,7 @@ from app.models.settings import get_settings_dict
 from app.utils.events_contract_gen import BUTTON_ROLES, DEFAULT_KEYBOARD_LAYOUT, KEYBOARD_LAYOUTS
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import device_config_cpu_mode
-from app.utils.epaper_waveform import device_config_epaper_waveform
+from app.utils.epaper_waveform import device_config_epaper_waveform, device_config_epaper_waveform_options
 from app.utils.timezone import frame_timezone, stored_timezone
 from app.utils.frame_secrets import (
     deploy_snapshot,
@@ -96,6 +96,10 @@ def serialize_device_config(cfg: Optional[dict]) -> dict:
         # The experimental e-paper waveform (app/utils/epaper_waveform.py): the
         # Waveshare driver takes it at init. Present-only: unset is stock.
         **({"epaperWaveform": wave} if (wave := device_config_epaper_waveform(cfg)) else {}),
+        # That waveform's options, text the driver reads (the doc's "Options").
+        # Present-only: unset or "" is the waveform's own values.
+        **({"epaperWaveformOptions": wave_options}
+           if (wave_options := device_config_epaper_waveform_options(cfg)) else {}),
         **({"uploadUrl": str(cfg.get('uploadUrl'))} if cfg.get('uploadUrl') else {}),
         # A Samsung EMDX display on the network (drivers/samsungEmdx).
         **({"emdxHost": str(cfg.get('emdxHost')).strip()} if cfg.get('emdxHost') else {}),

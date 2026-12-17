@@ -137,13 +137,18 @@ bool fos_ssd2677_pulsing(void);
  * pulses go on, unless it was the third in a row: then partial updates are
  * the panel's own until the frame starts again. */
 bool fos_ssd2677_pulse_failed(void);
-/* The pulse profile, for the bench (the console's `pulse`), until the next
- * boot: pulses a change gets towards white, towards black and as a pixel's
- * first after a full refresh (each 1 to FOS_SSD2677_PULSE_MAX_DRIVES), and
- * frames a pulse (1 to FOS_SSD2677_PULSE_MAX_FRAMES: the waveform is loaded
- * again at the next update). */
+/* The pulse profile: pulses a change gets towards white, towards black and
+ * as a pixel's first after a full refresh (each 1 to
+ * FOS_SSD2677_PULSE_MAX_DRIVES), and frames a pulse (1 to
+ * FOS_SSD2677_PULSE_MAX_FRAMES: the waveform is loaded again at the next
+ * update). The frame's waveform options at the display's init
+ * (`pulse_white`, `pulse_black`, `pulse_first`, `pulse_frames`,
+ * docs/epaper-waveforms.md "Options"); the console's `pulse` writes it for
+ * the bench, until the next boot. */
 enum { FOS_PULSE_WHITE, FOS_PULSE_BLACK, FOS_PULSE_FIRST, FOS_PULSE_FRAMES };
 extern volatile uint8_t fos_ssd2677_pulse_profile[4];
+/* The profile from EPD_WaveformOption, after EPD_SetWaveformOptions. */
+void fos_ssd2677_pulse_profile_from_options(void);
 bool fos_ssd2677_pulses_due(void);
 void fos_ssd2677_pulse_step(void);
 /* Every pulse owed, waited for: before the panel is put away. */

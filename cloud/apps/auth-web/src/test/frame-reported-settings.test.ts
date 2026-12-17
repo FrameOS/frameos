@@ -60,6 +60,37 @@ describe("settingsWithReported", () => {
     expect(settingsWithReported({}, { autoRotate: "on" })).toBeUndefined();
   });
 
+  it("takes the e-paper waveform and its options set on the frame page; stock and none are the defaults", () => {
+    expect(settingsWithReported({ rotate: 90 }, { epaperWaveform: "fastwave" })).toEqual({
+      rotate: 90,
+      epaper_waveform: "fastwave",
+    });
+    expect(settingsWithReported({ epaper_waveform: "fastwave" }, { epaperWaveform: "stock" })).toEqual({
+      epaper_waveform: "stock",
+    });
+    expect(settingsWithReported({}, { epaperWaveform: "stock" })).toBeUndefined();
+    expect(settingsWithReported({}, { epaperWaveform: "turbo" })).toBeUndefined();
+
+    // The options are text: taken as reported, never read for their pairs.
+    expect(
+      settingsWithReported({ epaper_waveform: "fastwave" }, { epaperWaveformOptions: "stock_every=100 stock_quiet_ms=1000" }),
+    ).toEqual({ epaper_waveform: "fastwave", epaper_waveform_options: "stock_every=100 stock_quiet_ms=1000" });
+    expect(settingsWithReported({}, { epaperWaveformOptions: "made_up=1 and words" })).toEqual({
+      epaper_waveform_options: "made_up=1 and words",
+    });
+    // Cleared on the frame: the mirror follows.
+    expect(settingsWithReported({ epaper_waveform_options: "stock_every=100" }, { epaperWaveformOptions: "" })).toEqual({
+      epaper_waveform_options: "",
+    });
+    expect(
+      settingsWithReported({ epaper_waveform_options: "stock_every=100" }, { epaperWaveformOptions: "stock_every=100" }),
+    ).toBeUndefined();
+    expect(settingsWithReported({}, { epaperWaveformOptions: "" })).toBeUndefined();
+    // Longer than the contract's 128 characters, or no text: not taken.
+    expect(settingsWithReported({}, { epaperWaveformOptions: "x".repeat(129) })).toBeUndefined();
+    expect(settingsWithReported({}, { epaperWaveformOptions: 100 })).toBeUndefined();
+  });
+
   it("ignores a report without them, as older firmware's, and nonsense", () => {
     expect(settingsWithReported({ rotate: 90 }, { platform: "esp32" })).toBeUndefined();
     expect(settingsWithReported({ rotate: 90 }, { rotate: 45 })).toBeUndefined();

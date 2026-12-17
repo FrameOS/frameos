@@ -10,15 +10,40 @@
 #define EPD_WAVEFORM_PULSE 3
 #define EPD_WAVEFORM_COUNT 4
 
-/* A stock refresh every this many (0: the waveform is the panel's own). */
-static inline int EPD_WaveformStockEvery(int code)
-{
-    switch (code) {
-    case EPD_WAVEFORM_FASTWAVE: return 10;
-    case EPD_WAVEFORM_SPECTRA6_FAST: return 10;
-    default: return 0;
-    }
-}
+/* The options (docs/epaper-waveforms.md "Options"), a place each: the
+ * frame's text names them (`stock_every=100 stock_quiet_ms=1000`). */
+#define EPD_WAVEFORM_OPT_STOCK_EVERY 0
+#define EPD_WAVEFORM_OPT_STOCK_QUIET_MS 1
+#define EPD_WAVEFORM_OPT_STOCK_LATE 2
+#define EPD_WAVEFORM_OPT_FASTWAVE_DRIVE 3
+#define EPD_WAVEFORM_OPT_FASTWAVE_SETTLE 4
+#define EPD_WAVEFORM_OPT_SPECTRA_DROP 5
+#define EPD_WAVEFORM_OPT_PULSE_WHITE 6
+#define EPD_WAVEFORM_OPT_PULSE_BLACK 7
+#define EPD_WAVEFORM_OPT_PULSE_FIRST 8
+#define EPD_WAVEFORM_OPT_PULSE_FRAMES 9
+#define EPD_WAVEFORM_OPT_COUNT 10
+#define EPD_WAVEFORM_OPTIONS_MAX 128 /* the text's longest */
+
+/* For EPD_Waveform.c's two tables alone: each option's name and the
+ * least and most it takes, and each waveform's own value of each (0
+ * where it has no such option). */
+#define EPD_WAVEFORM_OPTION_ROWS \
+    {"stock_every", 2, 1000}, \
+    {"stock_quiet_ms", 0, 60000}, \
+    {"stock_late", 0, 1000}, \
+    {"fastwave_drive", 0, 20}, \
+    {"fastwave_settle", 0, 8}, \
+    {"spectra_drop", 0, 8}, \
+    {"pulse_white", 1, 31}, \
+    {"pulse_black", 1, 31}, \
+    {"pulse_first", 1, 31}, \
+    {"pulse_frames", 1, 32},
+#define EPD_WAVEFORM_OPTION_OWN \
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {10, 1000, 20, 0, 1, 0, 0, 0, 0, 0}, \
+    {10, 0, 0, 0, 0, 4, 0, 0, 0, 0}, \
+    {0, 0, 0, 0, 0, 0, 12, 12, 24, 4},
 
 /* The id a code is known by (NULL for none). */
 static inline const char *EPD_WaveformId(int code)

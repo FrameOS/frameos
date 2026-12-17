@@ -222,7 +222,8 @@ static const DEV_SequenceOps EPD_1IN54_V2_Ops = { EPD_1IN54_V2_SendCommand, EPD_
  * Apache-2.0, ports/ssd1681-154). Only the pixels that change are driven, so
  * the controller's old plane (0x26) holds what the glass shows: the driver
  * keeps that picture while the frame runs Fastwave, and the first refresh,
- * every tenth after and any after a refresh it did not see are stock. */
+ * every `stock_every`-th after (EPD_Waveform.h: in a quiet moment, where the
+ * host finds one) and any after a refresh it did not see are stock. */
 static UBYTE *s_glass = NULL;
 static int s_glass_known = 0;
 

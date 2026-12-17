@@ -9,8 +9,9 @@
  * docs/licenses/fastwave/), files ports/ssd1681-154/firmware/wave1681.cpp,
  * ports/ssd1677-seeed-426/firmware/wave1677.cpp and
  * ports/ssd1683-crowpanel-579/firmware/waveform.cpp at commit c7d20ee.
- * What FrameOS changed: the builders take no parameters (each is the port's
- * default, the one setting below aside); the SSD1681 drives 8 frames where
+ * What FrameOS changed: the builders take two parameters, the frame's
+ * options for the drive and the settle frames, and are the port's defaults
+ * otherwise; the SSD1681 drives 8 frames where
  * the port streams video at 5, because a frame shows stills and Fastwave
  * measured that glass's contrast flat from 8 frames on; the dumps, probes,
  * grey ramps and video top-ups are left out.
@@ -50,10 +51,20 @@
 static int s_code = EPD_WAVEFORM_STOCK;
 static EPD_WAVEFORM_KEEP uint32_t s_keep_magic;
 static EPD_WAVEFORM_KEEP int32_t s_since_stock;
+static uint8_t s_stock_now; /* EPD_Waveform_StockNow, until a refresh ran */
+
+/* The options: what the frame's text may name, and what each is now. */
+static const struct {
+    const char *name;
+    uint16_t least, most;
+} k_options[EPD_WAVEFORM_OPT_COUNT] = {EPD_WAVEFORM_OPTION_ROWS};
+static const uint16_t k_own[EPD_WAVEFORM_COUNT][EPD_WAVEFORM_OPT_COUNT] = {EPD_WAVEFORM_OPTION_OWN};
+static uint16_t s_options[EPD_WAVEFORM_OPT_COUNT];
 
 void EPD_SetWaveform(int code)
 {
     s_code = (code >= 0 && code < EPD_WAVEFORM_COUNT) ? code : EPD_WAVEFORM_STOCK;
+    memcpy(s_options, k_own[s_code], sizeof(s_options));
 }
 
 int EPD_Waveform(void)
@@ -61,19 +72,81 @@ int EPD_Waveform(void)
     return s_code;
 }
 
+/* What stands between two pairs: a space, a line's end, a comma, a semicolon. */
+static int option_gap(char c)
+{
+    unsigned char u = (unsigned char)c;
+    return (u > 0 && u <= ' ') || c == ',' || c == ';';
+}
+
+void EPD_SetWaveformOptions(const char *text)
+{
+    memcpy(s_options, k_own[s_code], sizeof(s_options));
+    while (text != NULL && *text) {
+        while (option_gap(*text)) text++;
+        const char *name = text;
+        while (*text && *text != '=' && !option_gap(*text)) text++;
+        size_t len = (size_t)(text - name);
+        if (*text != '=') continue; /* a word and no value */
+        text++;
+        /* Digits to the word's end, or it is no number. */
+        unsigned long value = 0;
+        int digits = 0;
+        for (; *text && !option_gap(*text); text++) {
+            if (*text < '0' || *text > '9') digits = -1000;
+            else if (value < 100000) value = value * 10 + (unsigned long)(*text - '0');
+            digits++;
+        }
+        if (digits <= 0) continue;
+        for (int i = 0; i < EPD_WAVEFORM_OPT_COUNT; i++) {
+            if (strlen(k_options[i].name) != len || memcmp(k_options[i].name, name, len) != 0) continue;
+            if (value < k_options[i].least) value = k_options[i].least;
+            if (value > k_options[i].most) value = k_options[i].most;
+            s_options[i] = (uint16_t)value;
+        }
+    }
+}
+
+int EPD_WaveformOption(int option)
+{
+    return option >= 0 && option < EPD_WAVEFORM_OPT_COUNT ? s_options[option] : 0;
+}
+
 int EPD_Waveform_SinceStock(void)
 {
-    if (s_keep_magic != EPD_WAVEFORM_KEEP_MAGIC || s_since_stock < 0 || s_since_stock > 1000) return -1;
+    if (s_keep_magic != EPD_WAVEFORM_KEEP_MAGIC || s_since_stock < 0 || s_since_stock > 4000) return -1;
     return (int)s_since_stock;
+}
+
+/* Refreshes on the waveform before a stock one is owed: 0 when none is (a
+ * waveform with no such option, or the first refresh since power-on). */
+static int stock_after(void)
+{
+    int every = s_options[EPD_WAVEFORM_OPT_STOCK_EVERY];
+    return s_code == EPD_WAVEFORM_STOCK || every < 2 ? 0 : every - 1;
 }
 
 int EPD_Waveform_Take(int code)
 {
-    if (code == EPD_WAVEFORM_STOCK || s_code != code) return 0;
-    int every = EPD_WaveformStockEvery(code);
+    if (code == EPD_WAVEFORM_STOCK || s_code != code || s_stock_now) return 0;
+    int after = stock_after();
     int since = EPD_Waveform_SinceStock();
-    if (every < 2 || since < 0 || since >= every - 1) return 0;
-    return 1;
+    if (after == 0 || since < 0) return 0;
+    /* Waiting for a quiet, the stock refresh is the host's to run: updates
+     * stay on the waveform a while longer. */
+    if (s_options[EPD_WAVEFORM_OPT_STOCK_QUIET_MS]) after += s_options[EPD_WAVEFORM_OPT_STOCK_LATE];
+    return since < after;
+}
+
+int EPD_Waveform_StockOwed(void)
+{
+    int after = stock_after();
+    return after > 0 && EPD_Waveform_SinceStock() >= after ? s_options[EPD_WAVEFORM_OPT_STOCK_QUIET_MS] : 0;
+}
+
+void EPD_Waveform_StockNow(void)
+{
+    s_stock_now = 1;
 }
 
 void EPD_Waveform_Note(int custom)
@@ -81,9 +154,23 @@ void EPD_Waveform_Note(int custom)
     int since = EPD_Waveform_SinceStock();
     s_since_stock = custom ? (since < 0 ? 1 : since + 1) : 0;
     s_keep_magic = EPD_WAVEFORM_KEEP_MAGIC;
+    s_stock_now = 0;
 }
 
 /* ---- Fastwave (Bootdsc, Apache-2.0) -------------------------------------- */
+
+/* Frames a changing pixel is driven and then rested: the frame's options,
+ * the table's own drive count where the option is 0. */
+static uint8_t fw_drive(uint8_t own)
+{
+    int drive = s_options[EPD_WAVEFORM_OPT_FASTWAVE_DRIVE];
+    return (uint8_t)(drive > 0 ? drive : own);
+}
+
+static uint8_t fw_settle(void)
+{
+    return (uint8_t)s_options[EPD_WAVEFORM_OPT_FASTWAVE_SETTLE];
+}
 
 /* VS level codes, 2 bits a phase. */
 enum { FW_VSS = 0, FW_VSH1 = 1, FW_VSL = 2, FW_VSH2 = 3 };
@@ -98,7 +185,6 @@ static uint8_t fw_vs(uint8_t a, uint8_t b, uint8_t c, uint8_t d)
  * (ends white) and 3 (ends black) are the changing classes; group 0 runs the
  * drive in phase B and a VSS settle in phase C. 100 Hz frames. */
 #define FW1681_DRIVE 8
-#define FW1681_SETTLE 1
 #define FW1681_FR 0x04
 
 void EPD_Fastwave_SSD1681(uint8_t *out)
@@ -108,9 +194,9 @@ void EPD_Fastwave_SSD1681(uint8_t *out)
     out[2 * 12 + 0] = fw_vs(FW_VSS, FW_VSH1, FW_VSS, FW_VSS); /* black to white */
     uint8_t *g = out + 60;
     g[0] = 0;             /* TPA: no opposite-polarity kick */
-    g[1] = FW1681_DRIVE;  /* TPB */
+    g[1] = fw_drive(FW1681_DRIVE); /* TPB */
     g[2] = 0;             /* SRAB: once */
-    g[3] = FW1681_SETTLE; /* TPC */
+    g[3] = fw_settle();   /* TPC */
     g[4] = 0;             /* TPD */
     g[5] = 0;             /* SRCD: once */
     g[6] = 0;             /* RP: once */
@@ -132,7 +218,6 @@ unsigned EPD_Fastwave_Frames_SSD1681(const uint8_t *lut)
  * black on VSL, LUT2 toward white on VSH1 (the port's `invert`, measured on
  * the glass); 12 drive frames, one settle, at the 0x88 frame rate. */
 #define FW1677_DRIVE 12
-#define FW1677_SETTLE 1
 #define FW1677_RP 1
 #define FW1677_FR 0x88
 
@@ -142,8 +227,8 @@ void EPD_Fastwave_SSD1677(uint8_t *out)
     out[1 * 10 + 0] = fw_vs(FW_VSL, FW_VSS, FW_VSS, FW_VSS);
     out[2 * 10 + 0] = fw_vs(FW_VSH1, FW_VSS, FW_VSS, FW_VSS);
     uint8_t *g = out + 50;
-    g[0] = FW1677_DRIVE;
-    g[1] = FW1677_SETTLE;
+    g[0] = fw_drive(FW1677_DRIVE);
+    g[1] = fw_settle();
     g[2] = 0;
     g[3] = 0;
     g[4] = FW1677_RP;
@@ -165,7 +250,6 @@ unsigned EPD_Fastwave_Frames_SSD1677(const uint8_t *lut)
  * rate. BW (ends white) and WB (ends black) drive 10 frames and settle one at
  * 125 Hz; WW and BB stay empty, so unchanged pixels get no field. */
 #define FW1683_DRIVE 10
-#define FW1683_SETTLE 1
 #define FW1683_FR 0x05
 
 static uint8_t fw1683_phase(uint8_t vs, uint8_t tp)
@@ -183,8 +267,8 @@ void EPD_Fastwave_SSD1683(uint8_t *out)
         uint8_t *g = out + lut[i].block * 42;
         g[0] = 1; /* RP */
         g[1] = 0; /* A: no kick */
-        g[2] = fw1683_phase(lut[i].target, FW1683_DRIVE);
-        g[3] = fw1683_phase(FW_VSS, FW1683_SETTLE);
+        g[2] = fw1683_phase(lut[i].target, fw_drive(FW1683_DRIVE));
+        g[3] = fw1683_phase(FW_VSS, fw_settle());
         g[4] = 0;
         g[5] = 1; /* SRab */
         g[6] = 1; /* SRcd */
@@ -498,7 +582,7 @@ int EPD_S6_FastFromLive(const uint8_t *raw, size_t len, uint8_t *table, EPD_S6_I
         /* The recipe takes out balanced S/K pairs only, so the gate on what
          * it made holds the source to the same balance. */
         double worst = 0.0;
-        int p = EPD_S6_Fast73(e, table, 4);
+        int p = EPD_S6_Fast73(e, table, s_options[EPD_WAVEFORM_OPT_SPECTRA_DROP]);
         if (p == EPD_S6_OK) p = EPD_S6_Check(table, pwr, 0x3F, &worst);
         unsigned stock_frames = EPD_S6_RefreshFrames(e);
         unsigned fast_frames = p == EPD_S6_OK ? EPD_S6_RefreshFrames(table) : 0;

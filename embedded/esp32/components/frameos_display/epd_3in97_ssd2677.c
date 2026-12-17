@@ -388,6 +388,14 @@ volatile uint8_t fos_ssd2677_pulse_profile[4] = {
 };
 static uint8_t s_lut_frames = 0; /* the frames of the waveform in the controller */
 
+void fos_ssd2677_pulse_profile_from_options(void)
+{
+    fos_ssd2677_pulse_profile[FOS_PULSE_WHITE] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_WHITE);
+    fos_ssd2677_pulse_profile[FOS_PULSE_BLACK] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_BLACK);
+    fos_ssd2677_pulse_profile[FOS_PULSE_FIRST] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_FIRST);
+    fos_ssd2677_pulse_profile[FOS_PULSE_FRAMES] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_FRAMES);
+}
+
 void fos_ssd2677_partial_init(void)
 {
     fos_ssd2677_init();

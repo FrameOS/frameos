@@ -423,6 +423,10 @@ proc frontendFramePayloadToRuntimeConfig*(payload: JsonNode, existing: JsonNode)
   if payload.hasKey("epaper_waveform"):
     result["deviceConfig"] = mergeDeviceConfig(result{"deviceConfig"},
                                                %*{"epaperWaveform": payload["epaper_waveform"]})
+  # Its options, text the driver reads with it (docs "Options").
+  if payload.hasKey("epaper_waveform_options"):
+    result["deviceConfig"] = mergeDeviceConfig(
+      result{"deviceConfig"}, %*{"epaperWaveformOptions": payload["epaper_waveform_options"]})
 
   # A scheme or port typed into the host field ("https://backend:8443") goes
   # to serverScheme / serverPort and wins over the payload's own; the host
@@ -736,6 +740,11 @@ proc canonicalDeviceConfig(node: JsonNode): JsonNode =
       if not result.hasKey(apiKey):
         result[apiKey] = result[runtimeKey]
       result.delete(runtimeKey)
+  # The panel's own waveform and no options say what their absence says: a
+  # plane that starts sending them restarts nothing.
+  for (key, none) in [("epaperWaveform", "stock"), ("epaperWaveformOptions", "")]:
+    if result{key} != nil and result[key].kind == JString and result[key].getStr() in ["", none]:
+      result.delete(key)
   if result{"pins"} != nil and result["pins"].kind == JObject:
     var pins = %*{}
     for key, value in result["pins"].pairs:

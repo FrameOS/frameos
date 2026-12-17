@@ -1343,19 +1343,35 @@
 ## Experimental e-paper waveforms: `docs/epaper-waveforms.md`
 
 - `docs/epaper-waveforms.json` is the table (ids, codes, the panels each
-  waveform is written for, its warning and its credit);
+  waveform is written for, its warning, its options and its credit, and the
+  one `risk` sentence);
   `frameos/tools/generate_epaper_waveforms.py` writes the C, Nim, Python,
   TypeScript and Swift copies and the Android kit's JSON, and checks the
   cloud contract's `epaper_waveform` enum (the backend suite runs `--check`). Never list a
   waveform or a panel by hand.
 - A panel driver asks `EPD_Waveform_Take` before each refresh and tells
   `EPD_Waveform_Note` after: the first refresh after boot and every
-  `stockEvery`th are the panel's own, and anything that fails falls back to
+  `stock_every`th are the panel's own, and anything that fails falls back to
   it. Never send a custom waveform to a panel that is not in the table.
+- **What an owner may change about a waveform is an option in the table**
+  (`stock_every`, a Fastwave table's drive frames, Pulse's profile), read in
+  the driver's C with `EPD_WaveformOption`. A frame keeps them as one text of
+  `name=value` pairs (the contract's `epaper_waveform_options`, beside
+  `epaper_waveform` wherever that goes) that only `EPD_SetWaveformOptions`
+  reads: no plane, app or page parses or checks the pairs, and a new knob is
+  a row in the table and a read in C, never a setting of its own.
+- **A stock refresh that clears ghosts is never the answer to an update**
+  where the waveform has a `stock_quiet_ms`: it is owed
+  (`EPD_Waveform_StockOwed`) and the host draws the same picture again in a
+  quiet moment (an ESP32's idle wait, `stock_refresh_if_quiet`; a Pi's driver
+  callback in `waveshare.nim`), or after `stock_late` more updates. A new
+  host, or a new way to refresh such a panel, keeps that.
 - **Wherever a waveform is picked, its credit shows** (the SPA's
   `EpaperWaveformField`, the phone apps, the frame page): the work, its author,
-  its licence and a link. The ported code keeps its licence in
-  `docs/licenses/` and its attribution in the file's header.
+  its licence and a link, and with any but the panel's own the `risk`
+  sentence, in bold and red (on the frame's page red where the panel has
+  it): at the owner's own risk, no liability. The ported code keeps its
+  licence in `docs/licenses/` and its attribution in the file's header.
 
 ## Real-time rendering: `docs/realtime-rendering.md`
 

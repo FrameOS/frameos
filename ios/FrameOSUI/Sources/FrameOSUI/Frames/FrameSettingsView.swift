@@ -155,6 +155,20 @@ struct FrameSettingsView: View {
                         .disabled(wave.disabledReason != nil)
                         let chosen = EpaperWaveforms.waveform(picked.wrappedValue)
                         if !chosen.isStock {
+                            Text(EpaperWaveforms.risk).font(.callout).bold().foregroundStyle(.red)
+                            // The frame alone reads the options: one text field, nothing checked here.
+                            let options = epaperWaveformOptionsBinding(frame, service)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Options").font(.subheadline)
+                                TextField("Options", text: options, prompt: Text(chosen.optionsText))
+                                    .plainInput()
+                                    .disabled(wave.disabledReason != nil)
+                                    .onChange(of: options.wrappedValue) { _, typed in
+                                        let kept = EpaperWaveforms.optionsInput(typed)
+                                        if kept != typed { options.wrappedValue = kept }
+                                    }
+                                Text(EpaperWaveforms.optionsHelp(of: chosen)).font(.caption).foregroundStyle(.secondary)
+                            }
                             if let url = URL(string: chosen.credit.url) {
                                 Link(chosen.credit.work, destination: url)
                             }
@@ -254,6 +268,14 @@ struct FrameSettingsView: View {
     func epaperWaveformBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<String> {
         Binding { edits["epaper_waveform"]?.stringValue ?? service.epaperWaveform(frame) } set: {
             edits["epaper_waveform"] = .string($0)
+        }
+    }
+
+    /// The picked waveform's options, as text (SettingsService.saveSettings
+    /// trims them, and leaves the stored ones when the panel's own is saved).
+    func epaperWaveformOptionsBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<String> {
+        Binding { edits["epaper_waveform_options"]?.stringValue ?? service.epaperWaveformOptions(frame) } set: {
+            edits["epaper_waveform_options"] = .string($0)
         }
     }
 

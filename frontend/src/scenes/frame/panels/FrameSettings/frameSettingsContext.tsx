@@ -74,7 +74,13 @@ import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
-import { epaperWaveform, epaperWaveformsFor, type EpaperWaveform } from '../../../../utils/epaperWaveform'
+import {
+  epaperWaveform,
+  epaperWaveformOptionsOf,
+  epaperWaveformsFor,
+  type EpaperWaveform,
+  type EpaperWaveformOption,
+} from '../../../../utils/epaperWaveform'
 import type {
   ClickSounds,
   FrameEmbeddedHardwarePreset,
@@ -250,14 +256,25 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    * an ESP32's settings poll), as the frame's own admin page does. Also set
    * on the frame page, which both planes adopt. `picked` is the one the
    * field shows, its credit said under it.
+   *
+   * Beside it the waveform's options (the doc's "Options"): `optionsText`,
+   * what the "Waveform options" field holds, `name=value` pairs as text the
+   * frame alone reads and nothing here looks into (the cloud's
+   * `epaper_waveform_options`, a backend's device_config.epaperWaveformOptions),
+   * "" the waveform's own values; `pickedOptions` the options the picked
+   * waveform has, a line of help each. Kept as it is while the waveform is
+   * the panel's own.
    */
   epaperWaveform: {
     options: EpaperWaveform[]
     picked: EpaperWaveform
+    optionsText: string
+    pickedOptions: EpaperWaveformOption[]
     disabledReason: string | undefined
     appliedNote: string
   } | null
   setEpaperWaveform: (id: string) => void
+  setEpaperWaveformOptions: (text: string) => void
   /**
    * ESP32 only, null elsewhere: the PDM microphone's clock, data and power
    * GPIO (docs/voice-chat.md; fos_mic.c), -1 = none, undefined = the board's
@@ -935,13 +952,25 @@ export function FrameSettingsProvider({
     frame.hardware?.panel,
     cloudProfile ? frame.hardware?.device : undefined
   )
+  const pickedWaveform = epaperWaveform(
+    cloudProfile
+      ? (frameForm.epaper_waveform ?? frame.hardware?.epaperWaveform)
+      : (powerDeviceConfig.epaperWaveform ?? powerDeviceConfig.epaper_waveform)
+  )
+  // The waveform's options: text, shown as held (the camelCase key first on a
+  // backend, as for the waveform).
+  const waveformOptionsText = cloudProfile
+    ? (frameForm.epaper_waveform_options ?? frame.hardware?.epaperWaveformOptions ?? '')
+    : (powerDeviceConfig.epaperWaveformOptions ?? powerDeviceConfig.epaper_waveform_options ?? '')
   const epaperWaveformChoice: FrameSettingsContextValue['epaperWaveform'] =
     waveformOptions.length < 2 || surface === 'cloudVirtual' || isVirtualPlatform
       ? null
       : cloudProfile
         ? {
             options: waveformOptions,
-            picked: epaperWaveform(frameForm.epaper_waveform ?? frame.hardware?.epaperWaveform),
+            picked: pickedWaveform,
+            optionsText: waveformOptionsText,
+            pickedOptions: epaperWaveformOptionsOf(pickedWaveform),
             disabledReason: cloudFrameSupportsEpaperWaveform(frame.frameos_version)
               ? undefined
               : frame.frameos_version
@@ -951,7 +980,9 @@ export function FrameSettingsProvider({
           }
         : {
             options: waveformOptions,
-            picked: epaperWaveform(powerDeviceConfig.epaperWaveform ?? powerDeviceConfig.epaper_waveform),
+            picked: pickedWaveform,
+            optionsText: waveformOptionsText,
+            pickedOptions: epaperWaveformOptionsOf(pickedWaveform),
             disabledReason: undefined,
             appliedNote:
               surface === 'frameAdmin'
@@ -969,6 +1000,18 @@ export function FrameSettingsProvider({
     const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
     delete next.epaper_waveform
     next.epaperWaveform = id
+    setFrameFormValues({ device_config: next })
+  }
+  // The text as typed: the cloud's payload and a backend's readers trim it,
+  // and "" stays a value (the waveform's own in place of what was typed before).
+  const setEpaperWaveformOptions = (text: string): void => {
+    if (cloudProfile) {
+      setFrameFormValues({ epaper_waveform_options: text })
+      return
+    }
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    delete next.epaper_waveform_options
+    next.epaperWaveformOptions = text
     setFrameFormValues({ device_config: next })
   }
   const setAutoRotate = (value: boolean): void => {
@@ -1317,6 +1360,7 @@ export function FrameSettingsProvider({
     cloudUsbDisk,
     epaperWaveform: epaperWaveformChoice,
     setEpaperWaveform,
+    setEpaperWaveformOptions,
     microphone,
     setMicrophonePins,
     statusLed,

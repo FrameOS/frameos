@@ -20,19 +20,38 @@
 
 #include "EPD_Waveform_gen.h"
 
-/* The frame's choice, an EPD_WAVEFORM_* code; set before the driver's init. */
+/* The frame's choice, an EPD_WAVEFORM_* code; set before the driver's init.
+ * Its options are the waveform's own again. */
 void EPD_SetWaveform(int code);
 int EPD_Waveform(void);
 
+/* The frame's options for the waveform picked (docs/epaper-waveforms.md
+ * "Options"): `name=value` pairs a space, a line, a comma or a semicolon apart, after
+ * EPD_SetWaveform. What is not named keeps the waveform's own value, a name
+ * nobody knows is passed over, and a value outside its option's bounds is
+ * brought in. NULL or "" is the waveform's own. */
+void EPD_SetWaveformOptions(const char *text);
+/* An option's value now: EPD_WAVEFORM_OPT_* (0 for one out of range). */
+int EPD_WaveformOption(int option);
+
 /* Whether this refresh may run `code`'s waveform: the frame picked it and no
- * stock refresh is due. A stock refresh is due first after power-on and every
- * EPD_WaveformStockEvery(code)-th refresh after (it clears the ghosts the
- * fast ones leave). The driver says what it ran with EPD_Waveform_Note. */
+ * stock refresh is due. A stock refresh is due first after power-on and
+ * after `stock_every` - 1 refreshes on the waveform (it clears the ghosts
+ * they leave); with a `stock_quiet_ms` it is the host's to run in a quiet
+ * moment (EPD_Waveform_StockOwed), and is due here only `stock_late`
+ * refreshes later. The driver says what it ran with EPD_Waveform_Note. */
 int EPD_Waveform_Take(int code);
 /* After a refresh: 1 when it ran the experimental waveform, 0 when stock. */
 void EPD_Waveform_Note(int custom);
 /* Refreshes since the last stock one (-1: none yet). For logs and tests. */
 int EPD_Waveform_SinceStock(void);
+/* A stock refresh is owed and waits for a quiet: the quiet, in ms (0: none
+ * is owed). Once the panel has had nothing new to draw for that long, the
+ * host calls EPD_Waveform_StockNow and draws the picture on the glass again,
+ * whole. */
+int EPD_Waveform_StockOwed(void);
+/* The next refresh is stock, whatever the count. */
+void EPD_Waveform_StockNow(void);
 
 /* ---- Fastwave (Bootdsc) -------------------------------------------------- */
 

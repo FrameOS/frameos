@@ -25,9 +25,22 @@ proc setPinOverrides*(pins: PinOverrides) =
   waveshareConfig.DEV_SetPinConfig(pins.rst.cint, pins.dc.cint, pins.cs.cint, (-1).cint,
     pins.busy.cint, pins.sclk.cint, pins.mosi.cint, pins.pwr.cint)
 
-proc setEpaperWaveform*(code: int) =
-  ## The experimental waveform the panel runs (docs/epaper-waveforms.md), before init.
+proc setEpaperWaveform*(code: int, options: string) =
+  ## The experimental waveform the panel runs and its options as the frame
+  ## keeps them (docs/epaper-waveforms.md), before init.
   waveshareConfig.EPD_SetWaveform(code.cint)
+  waveshareConfig.EPD_SetWaveformOptions(options.cstring)
+
+proc epaperWaveformStockOwed*(): int =
+  ## The quiet, in ms, the stock refresh the waveform owes waits for; 0: none is owed.
+  waveshareConfig.EPD_Waveform_StockOwed().int
+
+proc epaperWaveformStockNow*() =
+  ## The next refresh is the panel's own.
+  waveshareConfig.EPD_Waveform_StockNow()
+
+proc epaperWaveformSinceStock*(): int =
+  waveshareConfig.EPD_Waveform_SinceStock().int
 
 proc init*() =
   waveshareConfig.installDriverDebugLog()

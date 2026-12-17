@@ -360,6 +360,7 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
         waves = epaperWaveformsForPanel(panel)
       if waves.len > 1:
         result["epaperWaveform"] = %epaperWaveformForPanel(config.deviceConfig.epaperWaveform, panel).id
+        result["epaperWaveformOptions"] = %config.deviceConfig.epaperWaveformOptions
         var ids = newJArray()
         for wave in waves:
           ids.add %wave.id
@@ -550,6 +551,14 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
         if picked.id == wave.getStr() and (picked.code == 0 or panelOfDevice(config.device) in picked.panels) and
             picked.id != normalizeEpaperWaveform(config.deviceConfig.epaperWaveform):
           payload["epaper_waveform"] = %picked.id
+      # Its options (docs "Options"): text the driver reads at the same init,
+      # kept as typed. Only on a panel that offers a waveform.
+      let waveText = changes{"epaperWaveformOptions"}
+      if not waveText.isNil and waveText.kind == JString and not config.isNil and
+          waveText.getStr().len <= EpaperWaveformOptionsMax and
+          waveText.getStr() != config.deviceConfig.epaperWaveformOptions and
+          epaperWaveformsForPanel(panelOfDevice(config.device)).len > 1:
+        payload["epaper_waveform_options"] = waveText
       if payload.len == 0:
         return
       let preview = previewFrameApiUpdate(payload)
@@ -563,8 +572,11 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
         line["renderScale"] = payload["render_scale"]
       if payload.hasKey("epaper_waveform"):
         line["epaperWaveform"] = payload["epaper_waveform"]
+      if payload.hasKey("epaper_waveform_options"):
+        line["epaperWaveformOptions"] = payload["epaper_waveform_options"]
       log(line)
-      if not payload.hasKey("rotate") and not payload.hasKey("epaper_waveform") and not liveConfig.isNil:
+      if not payload.hasKey("rotate") and not payload.hasKey("epaper_waveform") and
+          not payload.hasKey("epaper_waveform_options") and not liveConfig.isNil:
         # The scale alone: every render reads it off the live config, so it is
         # set there and drawn now. A reload would rebuild every scene, this
         # page among them, which would come back empty.

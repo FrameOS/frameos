@@ -148,7 +148,7 @@ static void EPD_7IN3E_SendDataBuffer(UBYTE *Data, uint32_t Len)
  * written to the waveform register (0x20) with the select bit of the panel
  * setting on, at the rails and VCOM the set itself names. Anything that does
  * not read or check right leaves this refresh on the panel's own waveform,
- * and every tenth refresh is stock anyway. */
+ * and every `stock_every`-th refresh is stock anyway. */
 static int s_fast_loaded = 0;
 
 static void EPD_7IN3E_LoadFastWaveform(void)

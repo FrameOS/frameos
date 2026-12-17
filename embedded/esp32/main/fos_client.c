@@ -4507,6 +4507,21 @@ static void settle_panel(bool fast)
     fos_framebuffer_release(buf);
 }
 
+/* The stock refresh an experimental waveform owes (docs/epaper-waveforms.md
+ * "What the driver does"): the picture on the glass again, with the panel's
+ * own waveform. Not the answer to anything: the panel has had nothing new to
+ * draw, and nobody has touched the frame, for the options' quiet. Returns
+ * the milliseconds until one is due (UINT32_MAX: none is owed, or it has
+ * just been handed to the panel). */
+static uint32_t stock_refresh_if_quiet(void)
+{
+    uint32_t wait_ms = fos_display_stock_wait_ms(esp_timer_get_time(), s_last_input_us);
+    if (wait_ms != 0) return wait_ms;
+    esp_err_t err = fos_display_stock_refresh();
+    if (err != ESP_OK) ESP_LOGW(TAG, "the waveform's stock refresh failed: %s", esp_err_to_name(err));
+    return UINT32_MAX;
+}
+
 static void run_held_network(const fos_config_t *config)
 {
     if (s_link_on) {
@@ -5630,6 +5645,12 @@ static void client_task(void *arg)
              * someone tapped): drawn now that they stopped. */
             if (frameos_nim_available() && !input_hold_on() && frameos_nim_chrome_owed()) fos_client_render_now();
             fos_display_pulse_step();
+            /* An experimental waveform's stock refresh, in a quiet moment;
+             * the slice ends when the quiet is over. */
+            if (!touching) {
+                uint32_t stock_ms = stock_refresh_if_quiet();
+                if (stock_ms < max_slice) max_slice = stock_ms;
+            }
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
             fos_client_apply_brightness();
             EventBits_t bits = xEventGroupWaitBits(

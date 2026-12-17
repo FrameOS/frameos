@@ -208,6 +208,9 @@ proc hardwarePayload*(frameConfig: FrameConfig): JsonNode =
   # as its own.
   result["epaperWaveform"] = %normalizeEpaperWaveform(
     if frameConfig != nil and frameConfig.deviceConfig != nil: frameConfig.deviceConfig.epaperWaveform else: "")
+  result["epaperWaveformOptions"] =
+    %(if frameConfig != nil and frameConfig.deviceConfig != nil: frameConfig.deviceConfig.epaperWaveformOptions
+      else: "")
   # "color" only lives in raw frame.json (device color variant); include it
   # when present, drop it otherwise — providers must drop unknown/missing
   # optional fields anyway.

@@ -42,6 +42,9 @@ type
     ## the panel offers ("fastwave", "spectra6-fast"). Last, so a driver built
     ## before it reads the fields it knows where they were.
     epaperWaveform*: string
+    ## Its options as the frame keeps them (`name=value` pairs); "" its own.
+    ## After the waveform, for the same reason.
+    epaperWaveformOptions*: string
 
   PaletteConfig* {.acyclic.} = ref object
     colors*: seq[(int, int, int)]

@@ -1140,7 +1140,7 @@ void EPD_5in79_Display_Partial_BW(UBYTE *Image, UBYTE *Previous)
     EPD_5in79_SendCommand(0x3C); // border: VCOM
     EPD_5in79_SendData(0x80);
     /* FrameOS divergence: Fastwave when the frame picked it (see above), the
-     * panel's own partial waveform every tenth update and otherwise. */
+     * panel's own partial waveform when a stock refresh is due and otherwise. */
     int fast = Previous != NULL && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
     if (fast) {
         EPD_5in79_Fastwave();

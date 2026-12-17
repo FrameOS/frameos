@@ -1,7 +1,9 @@
 import pixie, json, times, options, math, hashes
 
 import frameos/driver_context
-from frameos/epaper_waveforms import epaperWaveformForPanel, panelOfDevice, epaperWaveformCredit
+from frameos/driver_render_hint import requestEarlierRender
+from frameos/epaper_waveforms import epaperWaveformForPanel, panelOfDevice, epaperWaveformCredit,
+  epaperWaveformPage, EpaperWaveformPages
 import frameos/device_setup
 import frameos/utils/dither
 import drivers/waveshare/driver as waveshareDriver
@@ -394,10 +396,15 @@ proc init*(frameOS: DriverContext): Driver =
   let waveform = epaperWaveformForPanel(
     if frameOS.frameConfig.deviceConfig.isNil: "" else: frameOS.frameConfig.deviceConfig.epaperWaveform,
     panelOfDevice(frameOS.frameConfig.device))
-  waveshareDriver.setEpaperWaveform(waveform.code)
+  # Its options as the frame keeps them (docs "Options"): what is not named
+  # there is the waveform's own, in `own`.
+  let waveformOptions =
+    if frameOS.frameConfig.deviceConfig.isNil: "" else: frameOS.frameConfig.deviceConfig.epaperWaveformOptions
+  waveshareDriver.setEpaperWaveform(waveform.code, waveformOptions)
   if waveform.code != 0:
     logger.log(%*{"event": "driver:waveshare:waveform", "waveform": waveform.id,
-                  "stockEvery": waveform.stockEvery, "credit": epaperWaveformCredit(waveform)})
+                  "options": waveformOptions, "own": EpaperWaveformPages[epaperWaveformPage(waveform.id)].options,
+                  "credit": epaperWaveformCredit(waveform)})
   waveshareDriver.init()
 
   try:
@@ -588,12 +595,26 @@ proc render*(self: Driver, image: Image) =
   let now = epochTime()
   let imageUnchanged = self.lastImageBytes == image.dataLen and self.lastImageHash == currentImageHash
   let needsPreservationRefresh = imageUnchanged and self.lastRenderAt <= now - DEFAULT_FULL_REFRESH_INTERVAL_SECONDS
-  if imageUnchanged and not needsPreservationRefresh:
-    self.logger.log(%*{"event": "driver:waveshare",
-        "info": "Skipping render, image data is the same"})
+  # The stock refresh an experimental waveform owes (docs/epaper-waveforms.md
+  # "The stock refresh") is not the answer to an update: it comes once the
+  # panel has had nothing new to draw for the waveform's quiet, as the same
+  # picture again. The runner calls back with the frame it has
+  # (driver_render_hint.nim), which is this call with the image unchanged.
+  let stockQuiet = waveshareDriver.epaperWaveformStockOwed().float / 1000.0
+  let stockNow = imageUnchanged and stockQuiet > 0 and now - self.lastRenderDoneAt >= stockQuiet
+  if imageUnchanged and not needsPreservationRefresh and not stockNow:
+    if stockQuiet > 0:
+      requestEarlierRender(max(0.05, self.lastRenderDoneAt + stockQuiet - now))
+    else:
+      self.logger.log(%*{"event": "driver:waveshare",
+          "info": "Skipping render, image data is the same"})
     return
-  if needsPreservationRefresh:
+  if needsPreservationRefresh or stockNow:
     self.invalidatePartialBase()
+  if stockNow:
+    self.logger.log(%*{"event": "driver:waveshare:waveform", "stockRefresh": "quiet",
+                       "sinceStock": waveshareDriver.epaperWaveformSinceStock()})
+    waveshareDriver.epaperWaveformStockNow()
 
   self.lastImageBytes = image.dataLen
   self.lastImageHash = currentImageHash
@@ -603,7 +624,13 @@ proc render*(self: Driver, image: Image) =
   # wedged panel fails this render within minutes instead of holding the
   # render thread past systemd's WatchdogSec.
   waveshareDriver.beginRender()
-  defer: waveshareDriver.endRender()
+  defer:
+    waveshareDriver.endRender()
+    # A stock refresh owed from here on: a callback when its quiet is over.
+    self.lastRenderDoneAt = epochTime()
+    let quiet = waveshareDriver.epaperWaveformStockOwed()
+    if quiet > 0:
+      requestEarlierRender(quiet.float / 1000.0)
   if self.partialEnabled and waveshareDriver.colorOption == ColorOption.Black:
     self.renderForColor(image)
   elif self.partialEnabled:

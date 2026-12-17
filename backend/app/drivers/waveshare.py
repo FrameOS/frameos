@@ -416,9 +416,22 @@ proc renderImagePartial*(image: seq[uint8], xStart: int, yStart: int, xEnd: int,
         debug_hook_code = "  waveshareConfig.installDriverDebugLog()\n"
         raise_code = "\n  waveshareConfig.raiseIfDriverError()"
         waveform_code = (
-            "proc setEpaperWaveform*(code: int) =\n"
-            "  ## The experimental waveform the panel runs (docs/epaper-waveforms.md), before init.\n"
-            "  waveshareConfig.EPD_SetWaveform(code.cint)"
+            "proc setEpaperWaveform*(code: int, options: string) =\n"
+            "  ## The experimental waveform the panel runs and its options as the frame\n"
+            "  ## keeps them (docs/epaper-waveforms.md), before init.\n"
+            "  waveshareConfig.EPD_SetWaveform(code.cint)\n"
+            "  waveshareConfig.EPD_SetWaveformOptions(options.cstring)\n"
+            "\n"
+            "proc epaperWaveformStockOwed*(): int =\n"
+            "  ## The quiet, in ms, the stock refresh the waveform owes waits for; 0: none is owed.\n"
+            "  waveshareConfig.EPD_Waveform_StockOwed().int\n"
+            "\n"
+            "proc epaperWaveformStockNow*() =\n"
+            "  ## The next refresh is the panel's own.\n"
+            "  waveshareConfig.EPD_Waveform_StockNow()\n"
+            "\n"
+            "proc epaperWaveformSinceStock*(): int =\n"
+            "  waveshareConfig.EPD_Waveform_SinceStock().int"
         )
     else:
         # GPIO remap layer only covers the ePaper DEV_Config family so far
@@ -429,8 +442,15 @@ proc renderImagePartial*(image: seq[uint8], xStart: int, yStart: int, xEnd: int,
         debug_hook_code = ""
         raise_code = ""
         waveform_code = (
-            "proc setEpaperWaveform*(code: int) =\n"
-            "  discard code"
+            "proc setEpaperWaveform*(code: int, options: string) =\n"
+            "  discard code\n"
+            "  discard options\n"
+            "\n"
+            "proc epaperWaveformStockOwed*(): int = 0\n"
+            "\n"
+            "proc epaperWaveformStockNow*() = discard\n"
+            "\n"
+            "proc epaperWaveformSinceStock*(): int = -1"
         )
 
     # Both C HALs (ePaper/, epd12in48/) bound all busy waits of one refresh

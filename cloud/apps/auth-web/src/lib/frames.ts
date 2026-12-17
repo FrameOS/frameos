@@ -673,14 +673,18 @@ export const cpuModeFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("linux", cpuModeFrameSettingsMinVersion)].filter((key) => key === "cpu_mode"),
 );
 // 2026.12.6: `epaper_waveform`, the experimental e-paper waveform
-// (docs/epaper-waveforms.md), on a Pi and an ESP32 in the same release. The
-// panel driver takes it at init: the frame restarts for it.
+// (docs/epaper-waveforms.md), on a Pi and an ESP32 in the same release, and
+// beside it `epaper_waveform_options`, that waveform's options: text the
+// frame alone reads (`name=value` pairs), held here to the contract's length
+// and never read for its pairs. The panel driver takes both at init: the
+// frame restarts for them.
 export const epaperWaveformFrameSettingsMinVersion = "2026.12.6";
+const epaperWaveformKeys: ReadonlySet<string> = new Set(["epaper_waveform", "epaper_waveform_options"]);
 export const epaperWaveformFrameSettingKeys = new Set<string>(
-  [...contractSettingKeysSince("linux", epaperWaveformFrameSettingsMinVersion)].filter((key) => key === "epaper_waveform"),
+  [...contractSettingKeysSince("linux", epaperWaveformFrameSettingsMinVersion)].filter((key) => epaperWaveformKeys.has(key)),
 );
 export const esp32EpaperWaveformFrameSettingKeys = new Set<string>(
-  [...contractSettingKeysSince("esp32", epaperWaveformFrameSettingsMinVersion)].filter((key) => key === "epaper_waveform"),
+  [...contractSettingKeysSince("esp32", epaperWaveformFrameSettingsMinVersion)].filter((key) => epaperWaveformKeys.has(key)),
 );
 // 2026.11.7 too: `render_mode`, where the scenes run (docs/server-rendering.md).
 // Live: the next render pass pulls its picture from the cloud, or renders.
@@ -846,6 +850,9 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   // The experimental e-paper waveform (2026.12.6, docs/epaper-waveforms.md),
   // set on the frame page too.
   ["epaperWaveform", "epaper_waveform", "stock"],
+  // That waveform's options as text, set on the frame page too. "" is the
+  // waveform's own values.
+  ["epaperWaveformOptions", "epaper_waveform_options", ""],
 ];
 
 // The stored settings with what the frame reports, or undefined when there is

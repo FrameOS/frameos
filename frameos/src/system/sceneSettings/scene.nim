@@ -598,6 +598,13 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
           options.elems.add option(page.id, page.title)
       wave.put("options", options)
       result.elems.add wave
+      # Its options (docs "Options"), text the driver reads: only with an
+      # experimental waveform picked, the empty box showing that one's own.
+      let picked = epaperWaveformPage(current(self.objectAt("frameValues"), info, "epaperWaveform").getStr())
+      if picked > 0:
+        var text = field("epaperWaveformOptions", "Waveform options", "text")
+        text.put("placeholder", newJString(EpaperWaveformPages[picked].options))
+        result.elems.add text
     var scale = field("renderScale", "Scale", "float")
     options = newJArray()
     options.elems.add option("0", "Automatic (" & scaleLabel(autoScale) & ")")
@@ -766,12 +773,17 @@ proc saveFrame(self: SceneSettingsScene, fields: JsonNode) =
   # until then: a reTerminal Sticky going blank for ten seconds after Save
   # looked like a crash (2026-11-22).
   let rotate = changes{"rotate"}
-  let wave = changes{"epaperWaveform"}
   let before = frameInfo()
+  var waveform = false
+  for name in ["epaperWaveform", "epaperWaveformOptions"]:
+    let wave = changes{name}
+    if not before.isNil and not wave.isNil and wave.getStr() != before.str(name):
+      waveform = true
   if not before.isNil and not rotate.isNil and rotate.getInt(-1) != before{"rotate"}.getInt(-1):
     self.state.put("restarting", newJBool(true))
-  elif not before.isNil and not wave.isNil and wave.getStr() != before.str("epaperWaveform"):
-    # A new waveform too: the panel's driver takes it as the frame starts.
+  elif waveform:
+    # A new waveform too, or new options for it: the panel's driver takes
+    # them as the frame starts.
     self.state.put("restarting", newJString("waveform"))
   if changes.len > 0:
     forgetUiTarget(self.uiId, SettingsNode)
@@ -1238,6 +1250,13 @@ proc note(list: SvgNode, look: Look, text: string) =
   var c = look.grey
   c.px("text", look.size * 3 div 4)
   list.children.add el("div", move c, SvgNode(text: text)).role("muted")
+
+proc warning(list: SvgNode, look: Look, text: string, color: bool) =
+  ## A line nobody is to miss: bold, and red where the panel has it.
+  var c = "font-bold"
+  if not look.paper: c.add " text-red-400"
+  elif color: c.add " text-red-600"
+  list.children.add el("div", move c, SvgNode(text: text))
 
 proc waveformNote(id: string): string =
   ## Under the Waveform field: what the picked one does, its warning and
@@ -1778,8 +1797,19 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       elif name == "epaperWaveform": waveformNote(current(edits, info, name).getStr())
       elif name == "clock" and info{"wifi", "state"}.getStr() == "connected": "Online, the clock follows network time."
       else: ""
+    let picked =
+      if name in ["epaperWaveform", "epaperWaveformOptions"]:
+        epaperWaveformPage(current(edits, info, "epaperWaveform").getStr())
+      else: 0
+    if picked > 0 and name == "epaperWaveform":
+      # At the owner's own risk, said where it is picked and before anything
+      # else about it: right under the choice, where no scroll hides it.
+      result.warning(look, EpaperWaveformRisk, panelShowsColor(self.frameConfig.device))
     if note.len > 0:
       result.note(look, note)
+    if picked > 0 and name == "epaperWaveformOptions":
+      result.note(look, "Pairs of name=value, a space apart; what is left out stays as the empty box shows. " &
+        EpaperWaveformPages[picked].optionsNote & " New options restart the frame.")
   # The keyboards and mice, under their switch while it is on.
   let bluetooth = info{"bluetooth"}
   if section == SBluetooth and bluetooth{"on"}.getBool() and not bluetooth{"devices"}.isNil:

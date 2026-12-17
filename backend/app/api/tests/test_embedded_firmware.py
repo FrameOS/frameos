@@ -529,6 +529,17 @@ def test_embedded_hardware_preset_for_waveshare_13in3e6():
     assert _provisioned(embedded_provisioning_plan(frame))["epaper_waveform"] == "fastwave"
     frame.device_config = {**frame.device_config, "epaperWaveform": "turbo"}
     assert "epaper_waveform" not in _provisioned(embedded_provisioning_plan(frame))
+    # Its options: the text as held, and only a text there is (the console
+    # takes no empty value).
+    assert "epaper_waveform_options" not in settings
+    frame.device_config = {**frame.device_config, "epaperWaveformOptions": " stock_every=100 stock_quiet_ms=1000 "}
+    assert (
+        _provisioned(embedded_provisioning_plan(frame))["epaper_waveform_options"]
+        == "stock_every=100 stock_quiet_ms=1000"
+    )
+    for none in ("", "  ", "x" * 129):
+        frame.device_config = {**frame.device_config, "epaperWaveformOptions": none}
+        assert "epaper_waveform_options" not in _provisioned(embedded_provisioning_plan(frame))
 
 
 def test_embedded_hardware_preset_for_waveshare_photopainter():

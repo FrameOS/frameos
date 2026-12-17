@@ -194,6 +194,8 @@ export interface FrameType {
     autoRotate?: boolean | null
     /** The experimental e-paper waveform picked (`epaper_waveform`, docs/epaper-waveforms.md, 2026.12.6+). */
     epaperWaveform?: string | null
+    /** That waveform's options as the frame holds them, `name=value` pairs as text (`epaper_waveform_options`). */
+    epaperWaveformOptions?: string | null
     /**
      * The processor speed setting (`cpu_mode`) and the clock it gave, in MHz:
      * an ESP32's chip clock (2026.11.7+), a Linux frame's CPU at the report
@@ -435,6 +437,10 @@ export interface FrameType {
      * an ESP32's, taken by the panel driver at init; unset = stock. */
     epaperWaveform?: string
     epaper_waveform?: string
+    /** That waveform's options: text the frame alone reads, `name=value` pairs a
+     * space apart, at most 128 characters; unset or "" = the waveform's own. */
+    epaperWaveformOptions?: string
+    epaper_waveform_options?: string
     /** What the voice chat may do (docs/voice-chat.md "What the voice chat may
      * do"): the backend's spelling of the three switches; plane-side, never
      * polled by the device. Unset = the default (settings and installed
@@ -565,6 +571,8 @@ export interface FrameType {
   cpu_mode?: CpuMode
   /** The experimental e-paper waveform (docs/epaper-waveforms.md); unset = stock. */
   epaper_waveform?: string
+  /** That waveform's options as text (`name=value` pairs); unset or "" = the waveform's own. */
+  epaper_waveform_options?: string
   /** ESP32: where its scenes run (docs/server-rendering.md); unset = on the frame. */
   render_mode?: RenderMode
   /** ESP32: the PDM microphone's clock, data and power GPIO; -1 = none. */
