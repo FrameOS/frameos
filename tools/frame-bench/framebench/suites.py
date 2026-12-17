@@ -1523,6 +1523,15 @@ def _switcher_pages(ctx, frame, rounds=2, pages=3):
             if not t_done:
                 fits = p == 0
                 if not fits:
+                    # At the list's end there is nothing further to scroll to,
+                    # and a drag there draws nothing since the list is a system
+                    # app: it went on if it comes back (cloud-w's 16 scenes are
+                    # a row over a screen, 2026-12-17).
+                    con.drain()
+                    drag(con, 0.2, 0.8, rotate)
+                    t_back, _, _ = con.wait_for(lambda x: bool(RENDER_DONE.match(x)) or '"event":"render:burst"' in x, drag_wait)
+                    steps[-1]['end'] = bool(t_back)
+                if not fits and not steps[-1]['end']:
                     issues.append(issue('fail', 'switcher_drag', where,
                                         f'page {p + 2}: a drag drew nothing in {drag_wait} s after page {p + 1} scrolled'))
                 break
