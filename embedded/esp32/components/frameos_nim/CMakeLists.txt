@@ -18,6 +18,7 @@ if(NIM_GENERATED_SRCS)
              "${runtime_dir}/input/fos_input_state.c"
              "${runtime_dir}/ui/fos_style.c"
              "${runtime_dir}/dispatch/fos_dispatch.c"
+             "${runtime_dir}/ui/fos_ui_events.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input" "${runtime_dir}/ui"
                           "${runtime_dir}/dispatch"

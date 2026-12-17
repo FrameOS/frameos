@@ -1531,6 +1531,49 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     queued and delivered 0.48 µs (0.47), a move by name 2.0 (2.05), a
     device's move as values 1.25 (1.3), a move that replaces a queued one
     0.13 (0.14).
+  - **The fourth: what an event does to a UI (`ui/events.nim`)**, on the S3
+    image: 3,375,216 → 3,369,072 B, **−6,144** (2026-12-17). The rules of
+    the pointer and the keys over JSX UIs are `ui/fos_ui_events.c`, one file
+    for every host: what a press captures, a drag and the glide after it
+    (`ui/fos_ui_glide.h`), the keyboard on the screen, a field's caret and
+    selection, the keys' ring, the timers. The Nim module is what is left:
+    which UIs there are, an event's JSON read once into a struct, a field's
+    text, a handler's payload and its call. It was 27,481 B and is 21,777:
+    14,034 of C and 7,743 of Nim, 21 % less. The rules were 19.7 KB of Nim
+    and are 14.0 of C, 29 % less and not the pilot's half: they are branches
+    on a UI's state with little of Nim's own around them. What is left in
+    Nim reads and makes JSON, which is as big as it was.
+    Nothing is copied for the C and it keeps nothing of its own: a UI's
+    regions, its `UiInput` and what the module keeps of it between events
+    are the Nim objects, read where they lie. The header's structs are
+    Nim's field for field, asserted in C as the class reader's are, a seq
+    and a string by their length and their payload.
+    Held to the Nim module in one program with it: 60 million events in
+    random sequences (presses, drags, flicks, many fingers, keys, timers,
+    wrong payloads; over made-up regions and over real layouts of random
+    trees) gave the same answers and the same handler calls with the same
+    payloads, and left the same state after every one, each float by its
+    bits. The same with a 32-bit `int` (the wasm build under node) and under
+    ASan. The fuzzer reaches all but four of the C's 1,230 lines.
+    What it found. A hang in the Nim module: the space bar's drag knows "no
+    pointer" as −1, so a `pointerMove` of pointer −1 with a field focused
+    walked the caret by a width of 0, 2^63 steps; the C returns. And two
+    rules of Nim's number types that a port has to copy to be equal to the
+    bit. A template with `float32` parameters does not convert a `float`
+    argument: one hit test ran in doubles where the template was used and
+    in floats inside a proc. A `float32` times a literal with a point
+    (`h * 0.45`) is `float` arithmetic. In floats alone the C is 1.2 KB
+    smaller and differs at the last bit of a box's edge: not taken.
+    Different on purpose: at most 12 presses are held at once (the oldest
+    pointer's go; the Nim list had no end), the clock is read once an
+    event, and a name is read to its first zero byte.
+    On a host an event costs 0.05 to 0.15 µs more (a drag of 200 moves
+    45 → 56 µs, 200 typed keys 71 → 125): its fields are all read before
+    the rules run, where the Nim read the ones it came to, and its name is
+    looked up in a list. Reading only the fields its kind needs gave a fifth
+    to a half of that back for 48 B of image, and the first try missed one
+    (a long press on a slow panel is a click, which reads shift; the fuzzer
+    said so in 7,000 sequences): not taken. Not timed on a board.
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The

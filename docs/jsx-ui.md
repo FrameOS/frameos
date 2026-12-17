@@ -1105,7 +1105,7 @@ export const get = () => (
   the browser preview a click answers at once; on e-paper it answers in a
   refresh, so e-paper draws no `hover:` or `active:` at all (a press asked
   for a refresh of its own, and the tap's render waited behind it:
-  `ui/events.nim`). Every handler is a render, so an app
+  `ui/fos_ui_events.c`). Every handler is a render, so an app
   that follows a finger checks `app.frame.fast` (2026.11.10+, the same in a
   handler, `onEvent` and `get()`; before it, `!app.frame.paper`, where an
   ESP32 said paper on an LCD outside a render) and takes the whole drag as
@@ -1130,6 +1130,19 @@ export const get = () => (
   An interpreter released since the render (an ESP32 short of memory, a
   sleeping frame) took its handlers with it: the tap draws the UI afresh and
   nothing else happens.
+- **Where a rule lives**: what an event does to a UI is C,
+  `ui/fos_ui_events.c`, one file for every host (docs/greenfield.md step
+  5.5): what a press captures, what a drag scrolls and how the box goes on,
+  where a tap puts the keyboard, what a key of it does, where Tab goes, when
+  a timer is due. It works on plain values (the regions, `UiInput`, a UI's
+  state `fos_ui_target_t`, an event read once into `fos_ui_event_t`) and
+  keeps nothing of its own. `ui/events.nim` is its Nim side: which UIs
+  there are, an event's JSON read into those numbers, a field's text edited,
+  a payload made and a handler called, each asked for through
+  `fos_ui_host.h`. A new rule is a case in the C file; a new kind of handler
+  is a `UiEvent` in the layout, a walker attribute and its `FOS_UE_*`
+  number, which the Nim module asserts against the header. The module
+  asserts the same of every struct the two share, field by field.
 
 ### The mouse cursor
 
@@ -1233,7 +1246,7 @@ export function get(app) {
   one thumb to the other when the second lands before the first lifts, and
   the tap comes only where the second one is. A tap that went down on
   another character 1.5 keys or more to the side, mostly sideways and
-  within 250 ms, types that key first (`typeGlided` in `ui/events.nim`). A
+  within 250 ms, types that key first (`type_glided` in `ui/fos_ui_events.c`). A
   thumb rolling goes up the keys and a finger sliding to choose takes
   longer: both type where they lift.
 - **A key just typed stays lit** for a moment (250 ms from the first render
@@ -1334,7 +1347,8 @@ export function get(app) {
 
 How: the field is a region of the UI's layout (`UiRegion.field`), its
 text and caret are kept with the UI's input state (`UiInput`: `focus`,
-`text`, `caret`), and `ui/events.nim` edits them from a key of the
+`text`, `caret`), and `ui/events.nim` edits them as `ui/fos_ui_events.c`
+says, from a key of the
 keyboard (`ui/keyboard.nim`, keys numbered from `KeyBase` like handlers),
 `textInput` or `keyDown`, then runs the field's handler. The layout places
 the caret from a tap with the text's own glyph boxes, draws it as a bar in
@@ -1429,7 +1443,7 @@ A field's text can be selected, copied, cut and pasted, as in a browser.
   ESP32 touch boards included.
 - **What is typed replaces the selection**, and Backspace or Delete takes it
   out. Every edit runs `onChange` as before.
-- **The clipboard is the frame's** (`ui/events.nim` `clipboard`, 64 KiB at
+- **The clipboard is the frame's** (`ui/layout.nim` `uiClipboard`, 64 KiB at
   most, 4 KiB on an ESP32), shared by every UI on it. A password is never
   copied (a cut takes it out and copies nothing), and an `<input>` pastes
   the clipboard's first line. **In the browser's preview it is the
@@ -1465,7 +1479,7 @@ scroll and cut off like any region, and `layoutUi` takes them back out and
 draws the handles and the menu (`ui/keyboard.nim` `editMenuTree`, the
 keyboard's look) on top, from them. Their handlers are numbered from
 `SelectBase` (above the accents, below a `<select>`'s options): + 0 and + 1
-the handles, which a press grabs (`ui/events.nim`, the other end made the
+the handles, which a press grabs (`ui/fos_ui_events.c`, the other end made the
 anchor), + `EditCut` ... the items.
 
 ## Keys
@@ -1550,7 +1564,7 @@ The ring is `UiInput.ring` (the element's key + 1, kept with the UI's input
 like a field's focus, and between a plane's pulls), drawn by `ui/layout.nim`
 `ring` over the UI and under the keyboard; an element gone from the next
 render takes the ring with it and Tab starts over from the top. A page is
-turned in two halves: `ui/events.nim` `turnPage` decides from the regions
+turned in two halves: `ui/fos_ui_events.c` `turn_page` decides from the regions
 (each knows the box around it that scrolls, `UiRegion.scroller`) and scrolls
 the box, and the next layout's `turnPage`, before `reveal`, knows every
 element in the box, shown or not, and moves the ring (`UiInput.turn`).
@@ -1606,8 +1620,8 @@ is open is kept with the UI's input (`UiInput.open`). `layoutUi` builds the
 list as another tree after the UI is emitted, as it does the keyboard, from
 where the select's region landed, so a scrolled or moved select needs no
 second pass; its regions are then the only ones, so the page under it needs no
-guard. A row's handler is `OptionBase` + its number (`ui/events.nim`
-`pickOption`).
+guard. A row's handler is `OptionBase` + its number (picked in
+`ui/fos_ui_events.c`; `ui/events.nim` runs its `onChange`, `FOS_UI_DO_OPTION`).
 
 ## Links
 
@@ -1646,7 +1660,7 @@ How: the walker keeps `href` as a plain attribute (a string; an image ref in
 text holding one, the tap handler `LinkOpen` (past every handler number a tree
 can hold, as `OptionBase` is), so a link is a `UiRegion` like any element and
 needs no `UiEvent` of its own: it has no JavaScript to call. A tap on it
-(`ui/events.nim` `openLink`) asks the host's `uiOpenLink` hook first: the wasm
+(`ui/fos_ui_events.c` `open_link`, through `ui/events.nim`) asks the host's `uiOpenLink` hook first: the wasm
 runtime sets it (`wasm_main.nim` → `frameos_wasm_js_open_link` →
 `Module.onFrameosOpenLink`), and only the browser preview's worker defines
 that, posting `openLink` to `FrameOSPreview` (`onOpenLink`, default
@@ -1694,8 +1708,8 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   bringing it forward. On e-paper the box shows where it got to when the finger
   lifts.
 - **A box let go** on a fast panel (an LCD, a Pi's screen) goes on a little
-  and slows to a stop (`ui/glide.nim`, `letGo` and `coasted` in
-  `ui/events.nim`). Lifted while it moved, how fast it went under the finger
+  and slows to a stop (`ui/fos_ui_glide.h`, `let_go` and `coasted` in
+  `ui/fos_ui_events.c`). Lifted while it moved, how fast it went under the finger
   over its last moves (timed by the glass's own stamps, `atMs`, where the
   driver gives them; moves closer than 8 ms together are timed together)
   carries it as far as it would have gone in 300 ms, never more than the box

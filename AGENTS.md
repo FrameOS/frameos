@@ -1334,6 +1334,21 @@
   in `runEventInner` (every host) and dispatches `render` when something
   changed. A new handler is a `UiEvent` and a walker attribute, never a
   `case event` in a host.
+- **What an event does to a UI is C: `ui/fos_ui_events.c`**, one file for
+  every host (docs/jsx-ui.md "Events", "Where a rule lives"; greenfield step
+  5.5): captures, drags and the glide after them (`ui/fos_ui_glide.h`), the
+  keyboard on the screen, a field's caret and selection, the keys' walk,
+  the timers. A rule of the pointer or the keys is a case there, never in
+  `ui/events.nim`, which is its Nim side: the UIs there are, an event's JSON
+  read once into `fos_ui_event_t`, a field's text, a handler's payload and
+  the call (`fos_ui_host.h`). The C reads a UI's regions and input where
+  they lie, so `UiRegion`, `UiInput` and the head of `UiTargetObj` are the
+  header's structs field for field: change a field in both, and the
+  module's `sameInC` refuses a build where they differ. A number is a
+  double where the Nim it replaced worked in one (a literal with no `f`, a
+  point as the event had it): it was held to that module bit for bit, so
+  leave those as they are. A changed rule gets its test in
+  `ui/tests/test_ui_keys.nim` or `js_runtime/tests/test_jsx_events.nim`.
 - **Keys** (`docs/jsx-ui.md` "Keys"): Tab / Shift+Tab ring every element
   there is to press (one stop per element), Enter presses it, Escape lets
   go; a frame's buttons are those keys by role (a press once, the moment the
@@ -1343,7 +1358,8 @@
   layout's are ONE walk with one ring (`interpreter.keysPlanned` / `keysTo`,
   `ui_events.uiKeys`), decided once at the top of `runEvent`; a built-in
   scene keeps its own (the switcher's highlight). A new way to reach an
-  element is a stop in `uiKeys`, never a second ring.
+  element is a stop in the walk (`fos_ui_keys` in `ui/fos_ui_events.c`),
+  never a second ring.
 - **A desktop's look** (`docs/jsx-ui.md` "Themes"): an element with
   `look="button"` (a role of the layout's `theme`) is dressed by
   `ui/theme.nim`'s `role`, as the Nim UIs are; one without keeps its classes.
