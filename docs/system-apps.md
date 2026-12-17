@@ -19,7 +19,8 @@ in Nim and the status screen drawn twice, and about 80 KB of flash.
 |---|---|---|
 | The scene switcher, `system/sceneSwitcher` ([scene-switcher.md](scene-switcher.md)) | 2026-12-04 | `system/sceneSwitcher/scene.nim` |
 | The scene settings and the frame page | planned | `system/sceneSettings/scene.nim` |
-| The status screen | planned | `embedded_runtime.nim`'s and the firmware's drawings |
+| The status screen and the setup hotspot's screen of an ESP32, `system/statusScreen` | 2026-12-17 | `embedded_scene.nim`'s two drawings (pixie through `utils/status_screen.nim`, and a UI tree of its own); the firmware's lines of text stay as what shows when the app cannot draw (`fos_status_screen.c`) |
+| A Pi's status scenes (`system/index`, `system/wifiHotspot`) and its boot screen | not planned | the boot screen is drawn before any runtime is up, so `utils/status_screen.nim` stays for it and the two scenes stay on it |
 | The Scene store and the Terminal | planned | the repo samples, installed like any scene |
 
 ## What one is
