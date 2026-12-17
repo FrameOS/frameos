@@ -523,6 +523,63 @@ suite "a photo there is no memory to keep":
     let fresh = thrice(graph(photo, seconds = "-1"))
     for i in 0 .. 2: check samePixels(now.images[i], fresh.images[i])
 
+suite "service keys in a scene of nodes":
+  # docs/service-keys.md: the scene's one app asks for what its own apps name,
+  # and gets its scene's keys.
+  const id = "tests/graph/keys"
+  proc keysConfig(): FrameConfig =
+    result = testConfig(64, 48)
+    result.settings = %*{"photos": {"apiKey": "k-default"}}
+    result.serviceKeys = %*{"v": 1,
+      "keys": {"k_mine00000001": {"service": "photos", "values": {"apiKey": "k-mine"}}},
+      "scenes": {id: {"photos": "k_mine00000001", "words": nil}},
+      "services": {"photos": {"fields": [{"name": "apiKey"}], "hosts": ["photos.test"]}}}
+  proc app(source: string, output: string, settings: JsonNode): JsonNode =
+    %*{"sources": {"app.ts": source, "config.json": $(%*{"name": "Own", "category": "data", "fields": [],
+      "settings": settings, "output": [{"name": "value", "type": output}]})}}
+  let scene = %*{"id": id, "name": "keys", "fields": [{"name": "key", "type": "string", "value": ""}],
+    "apps": {
+      "photo": app("""export function get() {
+        frameos.setState("key", frameos.getSetting("photos", "apiKey"))
+        return frameos.fetchImage("https://photos.test/one.png?key=" + frameos.secret("photos", "apiKey")).image
+      }""", "image", %*["photos"]),
+      "words": app("export const get = () => String(frameos.secret('words', 'apiKey'))", "string", %*["words", "photos"])},
+    "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+      {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+      {"id": "p", "type": "app", "data": {"keyword": "photo", "config": {},
+        "cache": {"enabled": true, "durationEnabled": true, "duration": "60"}}},
+      {"id": "t", "type": "app", "data": {"keyword": "render/text", "config": {}}},
+      {"id": "w", "type": "app", "data": {"keyword": "words", "config": {}}}],
+    "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "i", "targetHandle": "prev"},
+      {"id": "2", "source": "p", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"},
+      {"id": "3", "source": "i", "sourceHandle": "next", "target": "t", "targetHandle": "prev"},
+      {"id": "4", "source": "w", "sourceHandle": "fieldOutput", "target": "t", "targetHandle": "fieldInput/text"}]}
+
+  test "the scene declares what its apps name, each once":
+    upload(scene, @[])
+    let instance = init(id.SceneId, keysConfig(), storeLogger(LogStore()), %*{})
+    check InterpretedFrameScene(instance).declaredServices == @["photos", "words"]
+    letGo(instance)
+
+  test "its apps get its keys, and where a keyed address led is told to nobody":
+    # A cached photo with no room in memory is asked for again, where the
+    # address led the first time: that one has the key in it.
+    let config = keysConfig()
+    var downloaded: seq[string]
+    asBoard(true, config, 400 * 1024)
+    contextDownloadHook = proc(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
+        boundWidth: int, boundHeight: int): tuple[image: Image, data: string] =
+      downloaded.add url
+      stubDownload(url, maxBytes, target, fit, boundWidth, boundHeight)
+    fetchRedirectHook = proc(url: string): string = url & "&led=1"
+    let now = run(scene, config, %*[{"event": "render"}, {"event": "render"}], @[])
+    fetchRedirectHook = nil
+    asBoard(false)
+    check errors(now.log) == newSeq[string]()
+    check now.states[^1]{"key"}.getStr() == "k-mine"
+    check downloaded == @["https://photos.test/one.png?key=k-mine", "https://photos.test/one.png?key=k-mine"]
+    for entry in now.log: check "k-mine" notin $entry
+
 # ---------------------------------------------------------------- the graphs there are
 
 proc sceneFiles(dir: string): seq[string] =
