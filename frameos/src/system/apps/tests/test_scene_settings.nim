@@ -5,7 +5,7 @@
 ## page with its sections, run as every host runs it.
 ## FRAMEOS_SETTINGS_PREVIEWS=<dir> also writes the pictures.
 
-import std/[json, options, os, sequtils, strutils]
+import std/[json, options, os, sequtils, strutils, times]
 import pixie
 import pixie/fileformats/svg
 import frameos/channels
@@ -2734,6 +2734,45 @@ check "the_frame_page_types_service_keys":
   serviceKeysSave = nil
   forgetServiceKeys()
   echo "service keys ok"
+
+block what_the_pages_hold:
+  # For the ESP32's arena (docs/system-apps.md): what the system runtime
+  # holds, as QuickJS counts it, with a scene's form open and the frame page
+  # open beside it (a desktop keeps both), and what an opening takes here.
+  if only.len == 0:
+    let base = systemJsBytesForTest()
+    frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+      %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20", "networks": ["Home", "Cafe"],
+        "scanning": false, "password": true}, "rotate": 0, "renderScale": 0, "version": "2026.12.3",
+        "actions": ["restart", "reboot"], "clock": "2026-12-17 12:00", "timezone": "Europe/Brussels"}
+    var started = cpuTime()
+    let form = opened(frameConfig, %*{"from": "scenes/weather",
+      "fields": [{"name": "city", "label": "City", "type": "string"}, {"name": "days", "label": "Days", "type": "integer"},
+        {"name": "metric", "label": "Metric units", "type": "boolean"}],
+      "values": {"city": "Oslo", "days": 3, "metric": true}}, settingsWindowId("scenes/weather"))
+    discard form.draw()
+    let formMs = (cpuTime() - started) * 1000
+    let withForm = systemJsBytesForTest()
+    started = cpuTime()
+    let page = opened(frameConfig, %*{"from": "scenes/weather", "opened": "frame"})
+    discard page.draw()
+    let pageMs = (cpuTime() - started) * 1000
+    let withPage = systemJsBytesForTest()
+    page.openSection(SDisplay)
+    let withSection = systemJsBytesForTest()
+    echo "  the system runtime holds ", base div 1024, " KB with no page, ", (withForm - base) div 1024,
+      " KB more with a scene's form open (", formatFloat(formMs, ffDecimal, 1), " ms to open and draw), ",
+      (withPage - withForm) div 1024, " KB more with the frame page beside it (", formatFloat(pageMs, ffDecimal, 1),
+      " ms), ", (withSection - withPage) div 1024, " KB more on its Display section"
+    frameSettingsRead = nil
+    letGo()
+    # The scene switcher by the same count: a board's arena was measured with
+    # it open (docs/system-apps.md), so this is what the two compare by.
+    let before = systemJsBytesForTest()
+    let list = opened(frameConfig, %*{"from": "scenes/weather"}, SceneSwitcherId)
+    discard list.draw()
+    echo "  and ", (systemJsBytesForTest() - before) div 1024, " KB with the scene switcher open instead"
+    letGo()
 
 localEventSink = nil
 echo "  the system runtime holds ", systemJsBytesForTest() div 1024, " KB at the end"

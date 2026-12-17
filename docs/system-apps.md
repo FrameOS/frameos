@@ -76,7 +76,7 @@ context as any scene's do in its own.
   `heapinfo` on the console prints the arena: its least free since boot, and
   the most that spilled past it, are what size it.
 - **Elsewhere** (a Pi, the browser preview, a plane's render) it is a
-  runtime with a ceiling of its own, `SystemJsHeapBytes` (1 MB), apart from
+  runtime with a ceiling of its own, `SystemJsHeapBytes` (4 MB: a desktop keeps a context for the frame page and one for each scene's settings open in a window, each about 350 KB on a 64-bit host), apart from
   every scene's.
 
 ## What the image holds

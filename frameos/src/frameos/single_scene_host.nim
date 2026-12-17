@@ -89,9 +89,8 @@ type
     scene*: FrameScene                    ## the resident instance, nil until its first render
     exported*: ExportedInterpretedScene
       ## How the resident scene runs: an interpreted scene's, or a built-in
-      ## one's (the scene switcher, a system app: system/apps.nim; the scene
-      ## settings, system/sceneSettings/scene.nim), which runs through the
-      ## same three procs.
+      ## one's (the scene switcher and the scene settings, system apps:
+      ## system/apps.nim), which runs through the same three procs.
     sceneId*: Option[SceneId]             ## the current scene, resident or not
     covered*: FrameScene
       ## The scene the scene switcher or the scene settings opened over, kept
