@@ -1,0 +1,14 @@
+{
+  "name": "Status screen",
+  "category": "data",
+  "description": "What a frame with no scene to show says of itself, and its setup hotspot's code (docs/system-apps.md).",
+  "version": "1.0.0",
+  "events": [],
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}

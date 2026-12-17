@@ -3149,6 +3149,10 @@ var
     ## single_scene_host.nim): the scenes a layout can open in windows,
     ## `[{id, name}]` in the frame's order (`app.frame.scenes`). Unset, a
     ## layout shows one scene.
+  frameStatus*: proc (): JsonNode {.nimcall.}
+    ## Set by a host that draws the status screen (system/apps/statusScreen;
+    ## an ESP32, embedded_scene.nim): what the frame says of itself there,
+    ## `app.frame.status`, for a system app alone. Unset, no app has the key.
 
 proc windowLimit*(): int =
   ## How many of the frame's scenes may run as windows at once, the one in
@@ -3235,6 +3239,14 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = jsonToJS(ctx, windowSceneListing())
       elif not e.owner.scene.isNil and e.owner.scene.systemApp:
         result = jsonToJS(ctx, listing())
+      else:
+        undef = true
+    of "status":
+      # What the frame says of itself where it has no scene to show: a
+      # system app's alone (the status screen), its setup hotspot's
+      # passphrase among it.
+      if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+        result = jsonToJS(ctx, frameStatus())
       else:
         undef = true
     of "arrowless":
@@ -3358,11 +3370,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
-    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows"
+    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 32
+  FrameKeyCount = 33
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3531,6 +3543,8 @@ proc buildFrameView(e: JsAppEvalEnv) =
     if shown.windows > 0: put(slot("windows"), nimIntToJS(ctx, shown.windows.int32))
   elif not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("scenes")
+  if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+    live.incl slot("status")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:

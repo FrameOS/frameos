@@ -50,7 +50,11 @@ static int draw_header(const fos_panel_surface_t *s, int x, int y, int scale, co
     return y + header_h;
 }
 
-esp_err_t fos_status_screen_show_portal(const char *ssid, const char *psk, const char *ip)
+/* The header and the lines under it, black on white over the whole panel,
+ * in the 5x7 font: what the frame shows when the runtime cannot draw its
+ * status screen (system/apps/statusScreen). `big` has a bit for each line
+ * set a size larger. */
+static esp_err_t show_lines(const char *status, const char *const *lines, int count, unsigned big)
 {
     if (!fos_display_present()) return ESP_ERR_INVALID_STATE;
 
@@ -73,38 +77,45 @@ esp_err_t fos_status_screen_show_portal(const char *ssid, const char *psk, const
     int scale = width >= 700 && height >= 400 ? 4 : width >= 400 ? 3 : 2;
     int margin = width / 16 < 12 ? 12 : width / 16;
     int gap = scale * 4;
+    int avail = width - 2 * margin;
+    int y = draw_header(&surface, margin, margin, scale, status) + gap * 2;
+    for (int i = 0; i < count; i++) {
+        int line_scale = fos_panel_fit_scale(lines[i], scale + ((big >> i) & 1), avail);
+        fos_panel_draw_text(&surface, lines[i], margin, y, line_scale);
+        y += 7 * line_scale + gap;
+    }
 
+    esp_err_t err = fos_display_blit(buf, len);
+    fos_framebuffer_release(buf);
+    /* The panel no longer shows the last render: the next one refreshes. */
+    fos_client_note_panel_drawn();
+    if (err != ESP_OK) ESP_LOGW(TAG, "status screen failed: %s", esp_err_to_name(err));
+    return err;
+}
+
+esp_err_t fos_status_screen_show_portal(const char *ssid, const char *psk, const char *ip)
+{
     char ssid_line[48];
     char psk_line[80];
     char ip_line[64];
     snprintf(ssid_line, sizeof(ssid_line), "Wi-Fi: %s", ssid && ssid[0] ? ssid : "FrameOS");
     snprintf(psk_line, sizeof(psk_line), "Password: %s", psk && psk[0] ? psk : "(none)");
     snprintf(ip_line, sizeof(ip_line), "then open http://%s/", ip && ip[0] ? ip : "192.168.4.1");
-
-    int avail = width - 2 * margin;
-    const char *hint = "Join this network from your phone or laptop";
-    int y = draw_header(&surface, margin, margin, scale, "Setup: not on a network yet");
-    y += gap * 2;
-    int hint_scale = fos_panel_fit_scale(hint, scale, avail);
-    fos_panel_draw_text(&surface, hint, margin, y, hint_scale);
-    y += 7 * hint_scale + gap;
-    int ssid_scale = fos_panel_fit_scale(ssid_line, scale + 1, avail);
-    fos_panel_draw_text(&surface, ssid_line, margin, y, ssid_scale);
-    y += 7 * ssid_scale + gap;
-    int psk_scale = fos_panel_fit_scale(psk_line, scale + 1, avail);
-    fos_panel_draw_text(&surface, psk_line, margin, y, psk_scale);
-    y += 7 * psk_scale + gap;
-    fos_panel_draw_text(&surface, ip_line, margin, y, fos_panel_fit_scale(ip_line, scale, avail));
-
-    esp_err_t err = fos_display_blit(buf, len);
-    fos_framebuffer_release(buf);
-    /* The panel no longer shows the last render: the next one refreshes. */
-    fos_client_note_panel_drawn();
+    const char *const lines[] = {"Join this network from your phone or laptop", ssid_line, psk_line, ip_line};
+    esp_err_t err = show_lines("Setup: not on a network yet", lines, 4, 0x6);
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "portal status screen rendered: ssid=%s ip=%s",
                  ssid_line, ip && ip[0] ? ip : "192.168.4.1");
-    } else {
-        ESP_LOGW(TAG, "portal status screen failed: %s", esp_err_to_name(err));
     }
+    return err;
+}
+
+esp_err_t fos_status_screen_show_status(const char *name, const char *ip, const char *managed)
+{
+    char address[64] = "Not on a network";
+    if (ip && ip[0]) snprintf(address, sizeof(address), "http://%s/", ip);
+    const char *const lines[] = {name, address, managed};
+    esp_err_t err = show_lines("No scenes installed yet", lines, managed && managed[0] ? 3 : 2, 0x1);
+    if (err == ESP_OK) ESP_LOGI(TAG, "plain status screen rendered: %s", address);
     return err;
 }
