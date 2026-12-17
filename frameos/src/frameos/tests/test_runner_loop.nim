@@ -865,18 +865,24 @@ suite "runner loop safety":
       # back and says how long the switch took. (When a quick switch shows
       # nothing is test_loading_mark.nim's, on a clock of its own.)
       sendEvent("setCurrentScene", %*{"sceneId": sceneB.string}, eoHttpAdmin)
-      check waitUntil(proc(): bool = store.hasEvent("render:loadingMark"))
+      # (B's own mark: on a loaded machine a scene with nothing to wait for can
+      # take its 200 ms too and show one, rightly. Waiting for any sent C off
+      # before B had begun, and B's never came: CI, 2026-12-17.)
+      proc marksOf(sceneId: SceneId): seq[JsonNode] =
+        store.entries.filterIt(it{"event"}.getStr() == "render:loadingMark" and
+          it{"sceneId"}.getStr() == sceneId.string)
+      check waitUntil(proc(): bool = marksOf(sceneB).len > 0)
       check markPanelWrites > 0
-      check markPanelBytes == picture
+      check waitUntil(proc(): bool = markPanelBytes == picture)
       # Back to a scene with nothing to wait for: it lands its switch too.
       sendEvent("setCurrentScene", %*{"sceneId": sceneC.string}, eoHttpAdmin)
       check waitUntil(proc(): bool = runnerThread.scenes.hasKey(sceneC) and
         runnerThread.currentSceneId == sceneC)
+      # One for the switch, and none, whoever's, before its time.
+      check marksOf(sceneB).len == 1
       for entry in store.entries:
         if entry{"event"}.getStr() == "render:loadingMark":
-          check entry{"sceneId"}.getStr() == sceneB.string
           check entry{"ms"}.getInt() >= LoadingMarkDelayMs
-      check store.countEvent("render:loadingMark") == 1
       waitFor renderLoop
       runnerThread.stopMessageLoop = true
       waitFor messageLoop
