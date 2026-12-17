@@ -37,6 +37,9 @@ ESP32_SHARED_CANVAS_FIRMWARE = "2026.11.6"
 # The first firmware that packs a colour panel's picture into its own 565
 # canvas (esp32_canvas_is_panel_buffer). Older firmware keeps the two apart.
 ESP32_PACK_IN_CANVAS_FIRMWARE = "2026.11.10"
+# The first that does so on a frame turned sideways or upside down too: the
+# picture packed at the canvas's head and turned into its tail.
+ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE = "2026.12.6"
 # The colour e-paper formats: four colours, seven, Spectra 6.
 ESP32_PALETTE_PIXEL_FORMATS = frozenset({5, 6, 7})
 
@@ -66,8 +69,8 @@ def esp32_canvas_is_panel_buffer(
     height: int,
     psram_bytes: int,
 ) -> bool:
-    """Whether the scene canvas is the panel buffer itself while nothing turns
-    it: a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
+    """Whether the scene canvas is the panel buffer itself: while nothing turns
+    it a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
     (the firmware's main.c canvas_is_panel_picture: one 1.31 MB buffer on a
     reTerminal E1003, not two), and a colour panel's picture is packed into the
     first bytes of its 565 canvas where the two apart would take more than half
@@ -75,10 +78,10 @@ def esp32_canvas_is_panel_buffer(
     E1004; an 800x480 board or a 1200x1600 panel on 16 MB keeps a buffer of its
     own). `rotate` None: not known, or firmware that keeps two
     (esp32_canvas_rotation)."""
-    if rotate != 0:
+    if rotate is None:
         return False
     if pixel_format == ESP32_PIXEL_4BPP_GRAY:
-        return True
+        return rotate == 0
     if pixel_format not in ESP32_PALETTE_PIXEL_FORMATS or canvas_bytes_per_pixel != 2:
         return False
     canvas_bytes = max(1, width) * max(1, height) * 2
@@ -95,9 +98,12 @@ def esp32_canvas_rotation(rotate: object, firmware_version: object, pixel_format
     if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
         return None
     version = version_tuple(firmware_version) if isinstance(firmware_version, str) else None
-    minimum = version_tuple(
-        ESP32_PACK_IN_CANVAS_FIRMWARE if pixel_format in ESP32_PALETTE_PIXEL_FORMATS else ESP32_SHARED_CANVAS_FIRMWARE
-    )
+    if pixel_format not in ESP32_PALETTE_PIXEL_FORMATS:
+        minimum = version_tuple(ESP32_SHARED_CANVAS_FIRMWARE)
+    elif rotate == 0:
+        minimum = version_tuple(ESP32_PACK_IN_CANVAS_FIRMWARE)
+    else:
+        minimum = version_tuple(ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE)
     if version is None or minimum is None or version < minimum:
         return None
     return int(rotate)

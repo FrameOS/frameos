@@ -300,7 +300,7 @@ proc packImagePalette(
   ): bool =
   ## utils/palette_pack.nim: into a buffer of its own, or into the canvas's
   ## own bytes where the canvas is the panel buffer (main.c
-  ## canvas_holds_panel_picture: a 565 canvas, unturned).
+  ## canvas_holds_panel_picture: a 565 canvas, its head, or its tail turned).
   let rowBytes = paletteRowBytes(frameWidth, palette.len)
   if rowBytes * frameHeight != bufLen:
     log(&"pack palette: buffer mismatch, want {rowBytes * frameHeight} bytes, got {bufLen}")
@@ -1073,7 +1073,9 @@ proc fos_nim_render_alloc_impl(
     if drawsInPanel:
       let borrowed = renderBufferAlloc(
         packedLenForFormat(canvas.width, canvas.height, pixelFormat.int).csize_t)
-      if borrowed != sharedCanvas:
+      # (Its head, or for a turned colour picture its tail: palette_pack.nim.)
+      let within = cast[int](borrowed) - cast[int](sharedCanvas)
+      if borrowed == nil or within < 0 or within >= canvas.byteSize:
         # Lent to something else (a console display_test): it would draw
         # where the scene draws. The next pass tries again.
         if borrowed != nil:

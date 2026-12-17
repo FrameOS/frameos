@@ -425,15 +425,18 @@ canvas byte below `C*(y+2)` has been read (C the canvas's bytes a row), and
 `R <= C`. Nothing is cleared first: in scan order the first pixel of a byte
 stores it and the rest OR in, the same bytes a clear and an OR give. The
 bytes are those of a pack into a buffer of its own (`test_palette_pack.nim`).
-A turned frame writes down the panel's columns and keeps the two apart; a
-panel with a partial waveform (which needs the canvas of the picture shown)
-does too.
+A panel with a partial waveform (which needs the canvas of the picture shown)
+keeps the two apart.
 
-Kept apart on such a board, the panel buffer is lent to the display's task all
-the same (since 2026-12-17, `panel_takes_most_memory`): the refresh used to
-copy it, 960 KB for as long as the glass takes and as much again for a picture
-waiting, on an E1004 held sideways that has 2.3 MB for its scenes. The next
-render waits for the glass there too.
+A turned frame's picture is written down the panel's columns, which never
+trails the reads. But the dither runs in the canvas's order whichever way the
+frame hangs, so the turned picture is the unturned one with its pixels moved:
+it is packed in place at the canvas's head, on both cores, and turned into the
+canvas's tail, whose colours have been read by then (`packsInTail`,
+`canvas_picture_offset` in `main.c`; a 565 canvas has room for four such
+pictures). The bytes are again those of a pack into a buffer of its own
+(from 2026.12.6; before, a sideways E1004 kept a panel buffer, and a refresh
+copied it: docs/esp32-memory.md "A sideways 13.3" copied its picture").
 
 What it frees: the 960 KB panel buffer reserved beside the 3.84 MB canvas
 (the E1004 idled at about 676 KB of free PSRAM, 2026-11-15), and the refresh
