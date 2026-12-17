@@ -806,9 +806,11 @@ function row(f, value, frame, typing) {
   if (kind === 'boolean') {
     // A switch, the label beside it: the whole row toggles, from what it shows.
     const lit = isOn(value)
+    // (What is edited since, else what the row was drawn from: on the frame
+    // page the host's, a layout's own settings among them.)
     const toggle = handler(() => {
-      const shown = frame ? current(obj('frameValues'), info(), name) : valuesOf()[name]
-      edit(frame, name, (values) => ({ ...values, [name]: !isOn(shown) }))
+      const now = (frame ? obj('frameValues') : valuesOf())[name]
+      edit(frame, name, (values) => ({ ...values, [name]: !isOn(now !== undefined ? now : value) }))
     })
     let c = `shrink-0 flex rounded-full p-[3px]${px('w', div(L.line * 6, 5))}${px('h', div(L.line * 2, 3))}${lit ? ' justify-end' : ''}`
     c += L.paper ? ' border-2 border-black' : lit ? ' bg-sky-500' : ' bg-zinc-700'
