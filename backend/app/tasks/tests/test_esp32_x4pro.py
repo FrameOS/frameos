@@ -88,10 +88,10 @@ def test_the_frontlight_and_the_sd_power_are_the_x4_pros():
     assert ".light = {8, 9}," in board and ".sd_power_low = true," in board
     assert '{"xteink_x4_pro", "cs=-1,sck=41,miso=40,mosi=42,pwr=5"}' in board
     # The scene's words: the host hands the lamp over, the page names it.
-    scene = (REPO_ROOT / "frameos" / "src" / "system" / "sceneSettings" / "scene.nim").read_text()
+    scene = (REPO_ROOT / "frameos" / "src" / "system" / "apps" / "sceneSettings" / "app.tsx").read_text()
     frame_settings = (ESP32_DIR / "main" / "fos_frame_settings.c").read_text()
     for key in ("frontlight", "frontlightWarmth"):
-        assert f'"{key}"' in scene
+        assert f"'{key}'" in scene
         assert f'\\"{key}\\"' in frame_settings and f'"{key}"' in frame_settings
 
 
