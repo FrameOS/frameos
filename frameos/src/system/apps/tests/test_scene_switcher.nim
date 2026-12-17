@@ -4,7 +4,7 @@
 ## as every host runs it. FRAMEOS_SWITCHER_PREVIEWS=<dir> also writes the
 ## pictures.
 
-import std/[algorithm, json, options, os, sequtils, strutils, tables, times, unicode]
+import std/[algorithm, json, options, os, sequtils, strutils, times, unicode]
 import pixie
 import frameos/channels
 import frameos/types
@@ -17,7 +17,7 @@ import frameos/ui/events
 import frameos/ui/layout
 import frameos/utils/dither
 import frameos/js_runtime/runtime
-from frameos/js_runtime/app_runtime import windowSceneListing
+from frameos/js_runtime/app_runtime import DynamicJsApp, windowSceneListing
 import system/apps
 from system/builtInUi import takesNoTaps
 import frameos/utils/asset_colors
@@ -300,7 +300,8 @@ block it_is_a_system_app:
   # One app (scene.json's `app`, docs/scene-apps.md): the scene stands on it
   # alone, no graph and so no graph interpreter beside it.
   doAssert InterpretedFrameScene(scene).appNode == appNode.NodeId
-  doAssert InterpretedFrameScene(scene).appsByNodeId.len == 1
+  let own = InterpretedFrameScene(scene).app
+  doAssert own of DynamicJsApp and DynamicJsApp(own).runtime.graph.isNil
   doAssert isBuiltInScene(SceneSwitcherId) and not isBuiltInScene("system/index")
   doAssert systemSceneExport(SceneSwitcherId).name == "Scene switcher"
 
