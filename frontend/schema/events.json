@@ -1076,12 +1076,18 @@
   },
   {
     "name": "sceneSwitcher",
-    "description": "Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it or the scene settings show, go back to the scene they were opened from instead; over a scene's settings with `swap`, and always on a desktop, open the list in their place. The frame's event map binds it to a swipe in from the bottom edge on a touch screen.",
+    "description": "Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it or the scene settings show, go back to the scene they were opened from instead; over a scene's settings with `swap` or `stay`, and always on a desktop, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen.",
     "canDispatch": true,
     "fields": [
       {
         "name": "swap",
         "label": "Swap",
+        "type": "boolean",
+        "required": false
+      },
+      {
+        "name": "stay",
+        "label": "Stay",
         "type": "boolean",
         "required": false
       }

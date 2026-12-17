@@ -240,8 +240,10 @@ no filter on a field hears every value of it.
   (or the scene settings) shows selects that scene again, so one binding
   opens and closes it, and the settings' binding closes it too. Opened
   by name (`setCurrentScene` to it) it knows no scene it came from, and goes
-  back to the list's first. The switcher is built into every runtime and is
-  in no scene list; nothing persists it.
+  back to the list's first. `{stay: true}` (a Home key) never goes back:
+  over the settings it is the list, and while the list shows it does nothing.
+  The switcher is built into every runtime and is in no scene list; nothing
+  persists it.
 - `sceneSettings {}` — shows the scene's settings (`system/sceneSettings`,
   `scenes.settings`; [scene-settings.md](scene-settings.md)): as the
   switcher, with `state.from`, and with that scene's public fields and their

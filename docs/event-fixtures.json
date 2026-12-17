@@ -6759,6 +6759,195 @@
     ]
    },
    {
+    "name": "a Home key asked to stay goes to the scene list from anywhere, and pressed again leaves it there",
+    "why": "`sceneSwitcher {stay: true}` is the XTEINK X4 Pro's Home pad (docs/buttons.md): it is easily touched twice, and the second touch of a plain `sceneSwitcher` closed the list the first had opened. With the list showing it does nothing, not even draw it again; over the scene's settings or the frame page it is the list, the scene behind staying behind. The swipe up, and a Back key, still leave the list.",
+    "scene": "fixtures/dispatcher/stayA",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/stayA",
+      "name": "stayA",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": []
+     }
+    ],
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "HOME",
+       "action": "press"
+      },
+      "emit": "sceneSwitcher",
+      "as": {
+       "stay": true
+      }
+     }
+    ],
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      },
+      "trace": [
+       "mapped frame button -> sceneSwitcher"
+      ]
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       },
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings",
+        "payload": {
+         "page": "frame"
+        }
+       }
+      ],
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/stayA",
+       "opened": "frame"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "current": "fixtures/dispatcher/stayA"
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
+       }
+      ],
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       },
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "HOME",
+         "role": "menu",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/stayA"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "BACK",
+         "role": "back",
+         "action": "press"
+        }
+       }
+      ],
+      "current": "fixtures/dispatcher/stayA"
+     }
+    ]
+   },
+   {
     "name": "the frame page opens straight from the scene list, the scene behind staying behind",
     "why": "The switcher's gear (`sceneSettings {page: \"frame\"}` while the switcher shows) opens the frame page over the scene the switcher was opened from, in its layout, as the settings' `sceneSwitcher {swap: true}` opens the list: the switcher can be all a layout that broke the scenes left reachable, and the frame page is where the layout is changed. A plain `sceneSettings` there still goes back, and so does the frame page's own Back.",
     "scene": "fixtures/dispatcher/gearA",

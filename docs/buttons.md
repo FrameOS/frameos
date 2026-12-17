@@ -13,7 +13,7 @@ map"), the contract in `docs/events-contract.json` (`buttons`).
 | **Action** | `primary` | the scene's: Enter on a UI, refresh on a scene with nothing to press | the voice chat on a board with a microphone, else **Home** (with a Home key on the board, the scene's) |
 | **Next / Prev** | `next` / `prev` (configured as `left` / `right` / `up` / `down` where a key's place is a direction) | the scene's: the next or previous thing to press on a UI; on a scene with nothing to press, its `forward` / `back` | the next / previous scene (a reader's page keys: the scene's) |
 | **Back** | `back` | `back`: a keyboard or list on the screen goes away, then the scene goes back (its page or photo before), the scene list and the settings close | **Home** |
-| **Home** | `menu` | the scene list; pressed again, it closes | the scene's settings |
+| **Home** | `menu` | the scene list; pressed again, it closes (the X4 Pro's stays, below) | the scene's settings |
 | **Screen** | `screen` | the screen off and on (an LCD) | the voice chat where it is the board's only way to talk, else **Home** |
 
 **Home** is the scene list (`sceneSwitcher`, docs/scene-switcher.md). From it
@@ -23,6 +23,14 @@ the Home key held have a gear of their own to the frame's.
 
 `refresh` and `secondary` are older role names a frame may still be
 configured with: they are read as `primary`.
+
+**A Home pad that only goes home.** The XTEINK X4 Pro's HOME is a touch pad
+and easily touched twice, and the second touch closed the list the first had
+opened. Its rule is `sceneSwitcher {stay: true}` (`stay` on the key in
+`EMBEDDED_BOARD_KEYS`): the scene list from anywhere, a scene's settings and
+the frame page included, and nothing at all while the list shows. The list is
+left by picking a scene, by a swipe, or by its Close. In "Button actions" it is
+"Scene switcher (stays open)", for any key of any board.
 
 ## When a board lacks a key
 
@@ -232,10 +240,11 @@ and let go turn it off, and on again at the level it had.
 - **Frames that exist:** the backend's migration `d1b5e7a9c3f2` gives a frame
   whose stored map is still its preset's old one the new map. A map anyone
   changed is kept. `a7e3c5d9f1b4` did the same when the boards with a Home
-  key lost the second one and the X4 Pro got its light. An ESP32 does the same for itself, for the boards no
+  key lost the second one and the X4 Pro got its light, and `b4d9f2a6e8c1`
+  when the X4 Pro's Home pad stopped closing the list. An ESP32 does the same for itself, for the boards no
   backend holds (set up in the browser flasher, linked to the cloud): every
   board stored the map it came with in its settings, and a stored map that is
   its preset's old one (the `was` hash in `fos_board_keys_gen.h`, from the
-  migration's frozen copies) or today's is the board's own, which the board
+  migrations' frozen copies) or today's is the board's own, which the board
   no longer stores (`fos_board_event_map_is_default`, `fos_config.c`): the
   next standard comes with the next update.

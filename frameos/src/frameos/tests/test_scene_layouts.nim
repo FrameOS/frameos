@@ -450,6 +450,16 @@ proc panelOf(scene: FrameScene, id: string): FrameScene =
 
 proc runs(scene: FrameScene): int = scene.state{"runs"}.getInt()
 
+proc samePixels(a, b: Image): bool =
+  ## What is in them: `data` is a pointer, and two images never share one.
+  if a.width != b.width or a.height != b.height:
+    return false
+  for y in 0 ..< a.height:
+    for x in 0 ..< a.width:
+      if a[x, y] != b[x, y]:
+        return false
+  true
+
 proc color(image: Image, x, y: int): ColorRGBX = image.getPixel(image.dataIndex(x, y))
 
 proc colored(hex: string): ColorRGBX = parseHtmlColor(hex).rgbx
@@ -1493,9 +1503,44 @@ suite "the starter layouts":
           let shots = getEnv("FRAMEOS_LAYOUT_SHOTS")
           if shots.len > 0:
             canvas.writeFile(shots / path.extractFilename & " " & name & ".png")
-        check shown[0].data != shown[1].data
-        check shown[1].data != shown[2].data
-        check shown[0].data != shown[2].data
+        check not samePixels(shown[0], shown[1])
+        check not samePixels(shown[1], shown[2])
+        check not samePixels(shown[0], shown[2])
+    # A layout that marks a battery that charges (app.frame.batteryCharging)
+    # draws it when the cable goes in and takes it away when it comes out, at
+    # once, its own clock not due; the scene in it does not run for that.
+    if "batteryCharging" in $starter["apps"]:
+      test path.extractFilename & " marks a battery that charges":
+        let content = parseJson(panel("tests/starterContent", "#0000ff", 600.0))
+        content["layout"] = %*{"sceneId": starter["id"].getStr()}
+        config.width = 480
+        config.height = 800
+        hostBatteryPercent = 80
+        hostBatteryCharging = 0
+        defer:
+          hostBatteryPercent = -1
+          hostBatteryCharging = -1
+          config.width = W
+          config.height = H
+        setUploadedInterpretedScenes(parseInterpretedScenes($(%*[starter, content])))
+        resetInterpretedScenes()
+        let
+          scene = newScene("tests/starterContent")
+          canvas = newImage(480, 800)
+          shots = getEnv("FRAMEOS_LAYOUT_SHOTS")
+        var shown: seq[Image]
+        for (name, charging) in [("on the cell", 0), ("charging", 1), ("still charging", 1), ("unplugged", 0)]:
+          hostBatteryCharging = charging
+          rhythmClockOverride += 0.01
+          discard pass(scene, canvas)
+          shown.add canvas.copy()
+          if shots.len > 0:
+            canvas.writeFile(shots / path.extractFilename & " " & name & ".png")
+        check not ($logged).contains("error")
+        check not samePixels(shown[0], shown[1])
+        check samePixels(shown[1], shown[2])
+        check samePixels(shown[0], shown[3])
+        check scene.runs == 1
   test "there are starters to check":
     check found >= 3
 

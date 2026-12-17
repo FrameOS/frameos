@@ -436,6 +436,10 @@ type
     ## On a layout: the scene it wraps asks for the whole panel
     ## (`app.frame.fullScreen`, full_screen.nim), as its last render pass found.
     wrapsFullScreen*: bool
+    ## An app of it has asked whether the battery takes charge
+    ## (`app.frame.batteryCharging`): the answer is part of what it was drawn
+    ## from, as its state is (scene_rhythm.nim `stateKey`).
+    tellsCharge*: bool
     ## When this scene renders next, if it is drawn through a scene node
     ## (frameos/scene_rhythm.nim); nil until the first such render.
     rhythm*: SceneRhythm

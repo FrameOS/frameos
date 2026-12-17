@@ -17,7 +17,7 @@ data class ButtonBinding(
     val gesture: Gesture,
     /**
      * nextScene, prevScene, back, forward, showScene, sceneSwitcher,
-     * sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
+     * home, sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
      * toggleLight, screenLock, voiceChat.
      */
     val kind: String,
@@ -68,6 +68,7 @@ object ButtonBindings {
     val actionTitles = mapOf(
         "nextScene" to "Next scene", "prevScene" to "Previous scene", "back" to "Back", "forward" to "Forward",
         "showScene" to "Show scene", "sceneSwitcher" to "Scene switcher", "sceneSettings" to "Scene settings",
+        "home" to "Scene switcher (stays open)",
         "frameSettings" to "Frame settings", "render" to "Refresh", "turnOn" to "Display on", "turnOff" to "Display off",
         "toggleScreen" to "Display on/off", "toggleLight" to "Light on/off", "screenLock" to "Screen lock", "voiceChat" to "Voice chat",
     )
@@ -77,7 +78,7 @@ object ButtonBindings {
      * microphone, the light only where there is one: Frontlight.present).
      */
     val actionKinds = listOf(
-        "nextScene", "prevScene", "back", "forward", "sceneSwitcher", "sceneSettings", "frameSettings", "render",
+        "nextScene", "prevScene", "back", "forward", "sceneSwitcher", "home", "sceneSettings", "frameSettings", "render",
         "turnOn", "turnOff", "toggleScreen", "screenLock",
     )
 
@@ -221,6 +222,8 @@ object ButtonBindings {
             "screenLock" -> "screenLock" to (binding.keys?.let { mapOf("keys" to it) } ?: emptyMap())
             // The frame page, its first row the current scene's settings.
             "frameSettings" -> "sceneSettings" to mapOf("page" to "frame")
+            // The scene switcher from anywhere, and once it shows nothing more.
+            "home" -> "sceneSwitcher" to mapOf("stay" to true)
             else -> binding.kind to emptyMap<String, Any?>()
         }
         rule["emit"] = emit
@@ -247,6 +250,9 @@ object ButtonBindings {
         }
         if (emit == "sceneSettings" && payload.size == 1 && payload["page"].strictString == "frame") {
             return ButtonBinding(gesture, "frameSettings")
+        }
+        if (emit == "sceneSwitcher" && payload.size == 1 && payload["stay"] == JsonValue.of(true)) {
+            return ButtonBinding(gesture, "home")
         }
         if (emit in sceneLessEmits && payload.isEmpty()) return ButtonBinding(gesture, emit)
         // The screen lock, with where its keys sit when the rule says (a preset's).

@@ -10,6 +10,7 @@ import ../scene_code_hooks
 import ../scene_store_hooks
 import ../types
 import frameos/scene_listing
+from frameos/scenes import cleanupSceneTableRuntime
 from system/apps import systemSceneExport
 import system/sceneSettings/scene as sceneSettings
 
@@ -227,6 +228,9 @@ block dispatcher:
             doAssert state{key}.isNil or state{key}.kind == JNull, where & ": state." & key & " is set: " & $state
           else:
             doAssert state{key} == value, where & ": state." & key & " = " & $state{key}
+    # Let go of, as a host does: the switchers of the cases before would fill
+    # the one small runtime they share, and the next case's would not run.
+    cleanupSceneTableRuntime(host.scenes)
     # Leave nothing queued for the next case's loop to be blamed for.
     localEventSink = nil
     builtInScenesStay = false

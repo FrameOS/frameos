@@ -750,15 +750,14 @@ block the_brightness:
       brightnessHeld = changes{"brightness"}.getInt(brightnessHeld)
   proc bar(): UiRegion =
     for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-      if r.handlers[uePointerDown] == 4 + 1: # HBright
+      if r.handlers[uePointerDown] == 4 + 1: # HBar, the brightness
         return r
     raise newException(ValueError, "no brightness bar")
   proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
   let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
-  # On Display, under its fields.
+  # On Display, over its fields: no list to scroll to it.
   scene.openSection(SDisplay)
-  scene.scrollToEnd()
   var words: seq[string]
   proc texts(node: SvgNode, into: var seq[string]) =
     if node.text.len > 0: into.add node.text
@@ -783,12 +782,12 @@ block the_brightness:
   # The steps, which the keys reach (a click each): 10 % down and up, saved.
   discard scene.draw()
   brightnessHeld = 95
-  scene.tap(regionWith(20000 + 16)) # HAction + ADimmer
+  scene.tap(regionWith(20000 + 21)) # HAction + ABarStep
   doAssert brightnessApplied[^1] == %*{"brightness": 90}
-  scene.tap(regionWith(20000 + 17)) # HAction + ABrighter
+  scene.tap(regionWith(20000 + 22)) # and up
   doAssert brightnessApplied[^1] == %*{"brightness": 100}
   brightnessHeld = 10
-  scene.tap(regionWith(20000 + 16))
+  scene.tap(regionWith(20000 + 21))
   doAssert brightnessApplied[^1] == %*{"brightness": 5}
   # On the 2.01" watch and a round panel: on the glass, its margins clear.
   let watch = FrameConfig(width: 240, height: 296, device: "embedded", scalingMode: "cover", saveAssets: %*false)
@@ -796,12 +795,6 @@ block the_brightness:
   small.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   small.openSection(SDisplay, 240, 296)
   var image = settings.exportedScene.render(small, ExecutionContext(scene: small, event: "render", payload: %*{},
-    image: newImage(240, 296), hasImage: true))
-  let target = uiTarget(SceneSettingsId, 1, create = false)
-  for r in target.regions:
-    if r.scrollY > 0:
-      target.input.scrollTo(r.key, 0, r.scrollY.float32)
-  image = settings.exportedScene.render(small, ExecutionContext(scene: small, event: "render", payload: %*{},
     image: newImage(240, 296), hasImage: true))
   if previews.len > 0: image.writeFile(previews / "settings-brightness-watch.png")
   b = bar()
@@ -815,7 +808,6 @@ block the_brightness:
   let disc = settings.exportedScene.init(SceneSettingsId.SceneId, round, logger, %*{})
   disc.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   disc.openSection(SDisplay)
-  disc.scrollToEnd()
   image = disc.draw()
   if previews.len > 0: image.writeFile(previews / "settings-brightness-round.png")
   let rim = image[0, 0]
@@ -1766,48 +1758,73 @@ block the_frame_page_offers_tap_and_click_sounds:
   echo "tap and click sounds ok"
 
 block the_frame_page_offers_a_frontlight:
-  # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has its lamp's
-  # level and color, a pick goes to the host as a number on Save.
+  # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for
+  # its lamp's level and one for its color, as the brightness's: on the glass
+  # as a finger moves (`live`), saved when it lifts and at each step, with
+  # nothing to Save. E-paper draws the bar again at the lift alone.
   var
-    applied: seq[JsonNode]
-    lamp = true
+    applied {.global.}: seq[JsonNode]
+    held {.global.} = %*{"frontlight": 0, "frontlightWarmth": 50}
+    lamp {.global.} = true
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
         "networks": ["Home"], "scanning": false, "password": true},
         "rotate": 270, "renderScale": 0, "version": "2026.12.3"}
       if lamp:
-        result["frontlight"] = %0
-        result["frontlightWarmth"] = %50
+        for key in ["frontlight", "frontlightWarmth"]:
+          result[key] = %held{key}.getInt()
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
-    {.cast(gcsafe).}: applied.add values
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+    {.cast(gcsafe).}:
+      applied.add values.copy()
+      for key in ["frontlight", "frontlightWarmth"]:
+        if not values{key}.isNil:
+          held[key] = %values{key}.getInt()
+  let paper = FrameConfig(width: 480, height: 800, device: "waveshare.EPD_4in26", scalingMode: "cover",
+    saveAssets: %*false)
+  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
-  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
-  discard scene.draw()
-  scene.openSection(SDisplay)
-  discard scene.draw()
-  doAssert "Light\nOff\n" in words() and "Light color\nCool\nCooler\nNeutral\n" in words(), words()
-  # Rotation, Scale, Light, Light color: the one before last; 50 % its
-  # fourth choice.
-  scene.scrollToEnd()
-  scene.tap(boxes()[^2])
-  discard scene.draw()
-  if previews.len > 0: scene.draw().writeFile(previews / "frame-frontlight-open.png")
-  scene.tap(regionWith(OptionBase + 3))
-  discard scene.draw()
-  scene.tap(regionWith(1))
-  doAssert applied.len == 1 and applied[0] == %*{"frontlight": 50}, $applied
+  proc words(scene: FrameScene): string =
+    texts(SceneSettingsScene(scene).tree(480, 800, false, "", info = frameSettingsRead()))
+  proc bar(index: int): UiRegion =
+    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+      if r.handlers[uePointerDown] == 4 + index + 1: # HBar + the bar
+        return r
+    raise newException(ValueError, "no bar " & $index)
+  proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+  scene.openSection(SDisplay, 480, 800)
+  doAssert "Light off\nLight color 50% warm" in words(scene), words(scene)
+  # Dragged along the light's bar: the lamp follows the finger.
+  var b = bar(1)
+  scene.send("pointerDown", finger(b.x + b.w * 0.25, b.y + b.h / 2))
+  scene.send("pointerMove", finger(b.x + b.w * 0.8, b.y + b.h / 2))
+  scene.send("pointerUp", finger(b.x + b.w * 0.8, b.y + b.h / 2))
+  doAssert applied == @[%*{"frontlight": 25, "live": true}, %*{"frontlight": 80, "live": true},
+    %*{"frontlight": 80}], $applied
+  if previews.len > 0: scene.drawSized(480, 800).writeFile(previews / "frame-frontlight.png")
+  doAssert "Light 80%" in words(scene), words(scene)
+  # And the color's, on its own.
+  discard scene.drawSized(480, 800)
+  b = bar(2)
+  scene.send("pointerDown", finger(b.x + b.w - 1, b.y + b.h / 2))
+  scene.send("pointerUp", finger(b.x + b.w - 1, b.y + b.h / 2))
+  doAssert applied[^1] == %*{"frontlightWarmth": 100} and "Light color 100% warm" in words(scene), $applied
+  # The steps: 10 % down to 10, then 5, then off, and the same up.
+  var steps: seq[int]
+  proc step(up: int) =
+    discard scene.drawSized(480, 800)
+    scene.tap(regionWith(20000 + 21 + 2 + up)) # HAction + ABarStep, the second bar
+    steps.add applied[^1]{"frontlight"}.getInt(-1)
+  held["frontlight"] = %20
+  for up in [0, 0, 0, 0, 1, 1, 1]: step(up)
+  doAssert steps == @[10, 5, 0, 0, 5, 10, 20], $steps
   scene.send("close", %*{})
   # A frame without one has neither.
   lamp = false
-  let plain = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let plain = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
   plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  discard plain.draw()
-  plain.openSection(SDisplay)
-  discard plain.draw()
-  doAssert "Light" notin texts(SceneSettingsScene(plain).tree(480, 480, false, "", info = frameSettingsRead()))
+  plain.openSection(SDisplay, 480, 800)
+  doAssert "Light" notin words(plain)
   plain.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsApply = nil

@@ -37,6 +37,7 @@ export type FrameActionKind =
   | 'forward'
   | 'showScene'
   | 'sceneSwitcher'
+  | 'home'
   | 'sceneSettings'
   | 'frameSettings'
   | 'render'
@@ -144,6 +145,9 @@ const ACTION_TITLES: Record<FrameActionKind, string> = {
   forward: 'Forward',
   showScene: 'Show scene',
   sceneSwitcher: 'Scene switcher',
+  // The list from anywhere, and once it shows nothing more (`stay`): a Home
+  // key that is easily pressed twice (the XTEINK X4 Pro's).
+  home: 'Scene switcher (stays open)',
   sceneSettings: 'Scene settings',
   frameSettings: 'Frame settings',
   render: 'Refresh',
@@ -169,6 +173,7 @@ export const frameActionKinds: readonly FrameActionKind[] = [
   'back',
   'forward',
   'sceneSwitcher',
+  'home',
   'sceneSettings',
   'frameSettings',
   'render',
@@ -447,7 +452,8 @@ export function frameActionKindsFor(gesture: FrameGesture, offer: FrameActionOff
     kinds.push('back', 'forward')
   }
   if (offer.sceneSwitcher) {
-    kinds.push('sceneSwitcher')
+    // `home` on a FrameOS from before `stay` is the plain switcher.
+    kinds.push('sceneSwitcher', 'home')
   }
   if (offer.sceneSettings) {
     kinds.push('sceneSettings', 'frameSettings')
@@ -480,7 +486,7 @@ export function frameActionUnavailableReason(binding: ButtonBinding, offer: Fram
   if (kind === 'turnOn' || kind === 'turnOff' || kind === 'toggleScreen') {
     return 'not on this display'
   }
-  if (kind === 'sceneSwitcher') {
+  if (kind === 'sceneSwitcher' || kind === 'home') {
     return `needs FrameOS ${sceneSwitcherMinVersion}`
   }
   if (kind === 'sceneSettings' || kind === 'frameSettings') {
@@ -587,6 +593,8 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
       // The frame page (docs/scene-settings.md "The frame page"), its first
       // row the current scene's settings: the standard's swipe down.
       return { ...on, emit: 'sceneSettings', as: { page: 'frame' } }
+    case 'home':
+      return { ...on, emit: 'sceneSwitcher', as: { stay: true } }
     case 'back':
     case 'forward':
     case 'sceneSwitcher':
@@ -621,7 +629,7 @@ const SCENE_LESS_EMITS: readonly string[] = [
  * rule matching one label (or one role) and one press, or an `edgeSwipe` rule matching
  * one edge, or a motion rule (`motionGestureOfRule`), that emits a scene switch (by direction, or by id with the
  * scene's settings to show it with), back or
- * forward, the scene switcher, the scene's settings or the frame's
+ * forward, the scene switcher (`{stay: true}`: it stays open), the scene's settings or the frame's
  * (`{page: "frame"}`), a render or a display switch with nothing
  * else in `as`.
  * Anything else is the owner's own rule and null here.
@@ -688,6 +696,9 @@ export function bindingOfRule(rule: EventMapRule): ButtonBinding | null {
   }
   if (rule.emit === 'sceneSettings' && keys.length === 1 && as.page === 'frame') {
     return { gesture, action: { kind: 'frameSettings' } }
+  }
+  if (rule.emit === 'sceneSwitcher' && keys.length === 1 && as.stay === true) {
+    return { gesture, action: { kind: 'home' } }
   }
   if (SCENE_LESS_EMITS.includes(rule.emit) && keys.length === 0) {
     return { gesture, action: { kind: rule.emit as FrameActionKind } }

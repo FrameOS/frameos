@@ -428,6 +428,21 @@ int fos_client_battery_percent(void)
     return percent;
 }
 
+/* Whether the cell takes charge, as the charger or the gauge last said
+ * (power_source_read): 1 or 0, -1 not known. And what this render's apps were
+ * told (app.frame.batteryCharging), FOS_CHARGING_NOT_ASKED when none asked: a
+ * scene that says it is drawn again when the cable goes in or comes out
+ * (usb_left_while_waiting). */
+#define FOS_CHARGING_NOT_ASKED (-2)
+static int s_battery_charging = -1;
+static int s_charging_told = FOS_CHARGING_NOT_ASKED;
+
+int fos_client_battery_charging(void)
+{
+    s_charging_told = s_battery_charging;
+    return s_battery_charging;
+}
+
 int fos_client_wifi_rssi(void)
 {
     return fos_wifi_state() == FOS_WIFI_CONNECTED ? fos_wifi_rssi() : 1;
@@ -3752,6 +3767,7 @@ static esp_err_t render_once(bool quiet)
         if (fos_scenes_loaded() == 0) {
             push_status_info();
         }
+        s_charging_told = FOS_CHARGING_NOT_ASKED;
         /* Somebody asked for this render: every scene inside the current
          * one runs, also those not yet due (frameos/scene_rhythm.nim). */
         if (__atomic_exchange_n(&s_render_fresh, false, __ATOMIC_SEQ_CST)) {
@@ -4359,7 +4375,10 @@ static int s_gauge_ma = 0; /* the last reading's: negative is out of the cell */
 static bool power_source_read(fos_charger_status_t *charger)
 {
     s_gauge_ma = 0;
-    if (fos_charger_present() && fos_charger_read(charger) == ESP_OK) return true;
+    if (fos_charger_present() && fos_charger_read(charger) == ESP_OK) {
+        s_battery_charging = charger->charging;
+        return true;
+    }
     fos_gauge_status_t gauge;
     if (fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
         memset(charger, 0, sizeof(*charger));
@@ -4367,6 +4386,7 @@ static bool power_source_read(fos_charger_status_t *charger)
         charger->charging = gauge.charging;
         charger->charge_done = gauge.full;
         s_gauge_ma = gauge.current_ma;
+        s_battery_charging = gauge.charging;
         return true;
     }
     return false;
@@ -4376,8 +4396,9 @@ static bool power_source_read(fos_charger_status_t *charger)
  * power is only read on a pass, and an idle frame's next one was the scene's
  * next render, an hour away on Form showcase, so an unplugged Sticky stayed
  * up on its cell (2026-11-23). Two I2C reads every 5 s. On the way it notes
- * what the cell gives while the frame waits, where a gauge measures it, and
- * lets the radio follow the cable on a frame that stays awake. */
+ * what the cell gives while the frame waits, where a gauge measures it, lets
+ * the radio follow the cable on a frame that stays awake, and has a picture
+ * that says whether it charges drawn again when that changed. */
 static bool usb_left_while_waiting(const fos_config_t *config)
 {
     static int64_t s_checked_us = 0;
@@ -4389,6 +4410,7 @@ static bool usb_left_while_waiting(const fos_config_t *config)
     if (!power_source_read(&charger)) return false;
     s_idle_draw_ma = !charger.usb_power && s_gauge_ma < 0 ? -s_gauge_ma : 0;
     fos_wifi_set_on_battery(!charger.usb_power);
+    if (s_charging_told != FOS_CHARGING_NOT_ASKED && s_charging_told != s_battery_charging) fos_client_render_now();
     return config->deep_sleep_on_battery && s_pass_usb_power == 1 && !charger.usb_power;
 }
 static int s_pass_battery_pct = -1;

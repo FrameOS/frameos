@@ -10,6 +10,7 @@ import frameos/js_runtime/runtime
 import frameos/js_runtime/run_budget
 import frameos/types
 import frameos/scene_listing
+from frameos/scene_rhythm import batteryCharging
 from frameos/frame_keys import frameHasNoArrows
 import frameos/values
 import frameos/utils/http_client
@@ -3108,6 +3109,8 @@ else:
   var hostWifiRssi* = 0
     ## What a host says as the firmware does (`fos_client_wifi_rssi`): 0, the
     ## default, for nothing to tell. The tests set it.
+  var hostBatteryPercent* = -1
+    ## And of the battery (`fos_client_battery_percent`): -1 for none.
 
 var
   layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall.}
@@ -3164,12 +3167,19 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
       result = jsonToJS(ctx, frameStorages())
     of "batteryPercent":
       # An ESP32 with a battery. A Pi and the preview have nothing to say.
-      when defined(freertos):
-        let percent = fos_client_battery_percent()
-        if percent >= 0:
-          result = nimIntToJS(ctx, percent.int32)
-        else:
-          undef = true
+      let percent = when defined(freertos): fos_client_battery_percent().int32 else: hostBatteryPercent.int32
+      if percent >= 0:
+        result = nimIntToJS(ctx, percent)
+      else:
+        undef = true
+    of "batteryCharging":
+      # Whether the cell takes charge, undefined where the frame cannot tell.
+      # A scene that asks is drawn again when the answer changes.
+      let charging = batteryCharging()
+      if not e.owner.scene.isNil:
+        e.owner.scene.tellsCharge = true
+      if charging >= 0:
+        result = nimBoolToJS(ctx, charging == 1)
       else:
         undef = true
     of "accelerometer":
@@ -3319,29 +3329,40 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
-    "sceneName systemScene typing fullScreen wentBack batteryPercent wifiRssi accelerometer tone theme eventMap " &
-    "arrowless inWindow framePage sceneId scenes keptOpen windows"
+    "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
+    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 31
+  FrameKeyCount = 32
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
 type FrameSlots = set[0 .. FrameKeyCount - 1]
 
+proc slot(key: string): int {.compileTime.} =
+  ## A key's place in FrameKeys, found as this compiles: a number written
+  ## down was another key's once a key went in before it.
+  result = FrameKeys.split(' ').find(key)
+  doAssert result >= 0, "no such key of app.frame: " & key
+
+proc slots(keys: string): FrameSlots {.compileTime.} =
+  for key in keys.split(' '):
+    result.incl slot(key)
+
 const
-  FrameAlways = 28
+  FrameAlways = slot("scenes")
     ## The keys before this one are on every frame, undefined where it has
     ## no value for them; the rest only where they have one.
-  FrameFlagSlots: array[FrameViewFlag, int] = [6, 7, 9, 10, 12, 11, 14, 15, 16, 17, 21, 28]
+  FrameFlagSlots: array[FrameViewFlag, int] = [slot("debug"), slot("embedded"), slot("fast"), slot("paper"),
+    slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
+    slot("tone"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
-  FrameLiveSlots: FrameSlots = {4, 18, 19, 20, 22, 23, 24, 25, 26}
-    ## storages, batteryPercent, wifiRssi, accelerometer, theme, eventMap,
-    ## arrowless, inWindow, framePage (the host's every fact, asked for one
-    ## yes): read when read (jsGetAppView), and so are `scenes` and
-    ## `keptOpen` where the frame lists its scenes, and a system app's
-    ## `scenes` everywhere.
+  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi accelerometer theme eventMap arrowless " &
+    "inWindow framePage")
+    ## Read when read (jsGetAppView; `framePage` is the host's every fact,
+    ## asked for one yes), and so are `scenes` and `keptOpen` where the frame
+    ## lists its scenes, and a system app's `scenes` everywhere.
 
 proc `==`(a, b: FrameView): bool =
   a.built == b.built and a.width == b.width and a.height == b.height and a.rotate == b.rotate and
@@ -3466,22 +3487,22 @@ proc buildFrameView(e: JsAppEvalEnv) =
   template put(i: int, value: JSValue) =
     values[i] = value
     has.incl i
-  put(0, nimIntToJS(ctx, shown.width.int32))
-  put(1, nimIntToJS(ctx, shown.height.int32))
-  put(2, nimIntToJS(ctx, shown.rotate.int32))
-  put(3, nimStringToJS(ctx, shown.assetsPath))
-  put(5, nimStringToJS(ctx, shown.timeZone))
-  put(8, nimFloatToJS(ctx, shown.scale))
-  if shown.sceneName.len > 0: put(13, nimStringToJS(ctx, shown.sceneName))
-  if shown.sceneId.len > 0: put(27, nimStringToJS(ctx, shown.sceneId))
+  put(slot("width"), nimIntToJS(ctx, shown.width.int32))
+  put(slot("height"), nimIntToJS(ctx, shown.height.int32))
+  put(slot("rotate"), nimIntToJS(ctx, shown.rotate.int32))
+  put(slot("assetsPath"), nimStringToJS(ctx, shown.assetsPath))
+  put(slot("timeZone"), nimStringToJS(ctx, shown.timeZone))
+  put(slot("scale"), nimFloatToJS(ctx, shown.scale))
+  if shown.sceneName.len > 0: put(slot("sceneName"), nimStringToJS(ctx, shown.sceneName))
+  if shown.sceneId.len > 0: put(slot("sceneId"), nimStringToJS(ctx, shown.sceneId))
   for f in FrameViewFlag:
     if f in shown.present and f != fvListing:
       put(FrameFlagSlots[f], nimBoolToJS(ctx, f in shown.flags))
   if fvListing in shown.flags:
-    live.incl {28, 29}
-    if shown.windows > 0: put(30, nimIntToJS(ctx, shown.windows.int32))
+    live.incl slots("scenes keptOpen")
+    if shown.windows > 0: put(slot("windows"), nimIntToJS(ctx, shown.windows.int32))
   elif not e.owner.scene.isNil and e.owner.scene.systemApp:
-    live.incl 28
+    live.incl slot("scenes")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:

@@ -5,6 +5,7 @@ import zippy
 import frameos/js_runtime/app_runtime
 import frameos/js_runtime/burrito
 import frameos/frame_service_keys
+from frameos/scene_rhythm import hostBatteryCharging
 import frameos/types
 import frameos/utils/asset_colors
 import frameos/utils/dither
@@ -685,7 +686,7 @@ suite "js app runtime":
     # Every key up to sceneId is there on every frame; the scene list's only
     # where the frame lists its scenes.
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
-      "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,wifiRssi," &
+      "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,batteryCharging,wifiRssi," &
       "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
@@ -735,6 +736,25 @@ suite "js app runtime":
     for (rssi, shown) in [(0, "undefined"), (-61, "-61"), (1, "null"), (0, "undefined")]:
       hostWifiRssi = rssi
       check runtime.get(owner, %*{}, context).asString() == shown
+
+  test "app.frame.batteryCharging is true, false, or undefined where the frame cannot tell, and marks the scene that asks":
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-charging".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 16.NodeId, nodeName: "jsCharging", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let quiet = newJsAppRuntime(category = "data", outputType = "string",
+      source = "export function get(app) { return String(app.frame.batteryPercent) }")
+    check quiet.get(owner, %*{}, context).asString() == "undefined"
+    check not scene.tellsCharge
+    let runtime = newJsAppRuntime(category = "data", outputType = "string",
+      source = "export function get(app) { return String(app.frame.batteryCharging) }")
+    defer: hostBatteryCharging = -1
+    for (charging, shown) in [(-1, "undefined"), (1, "true"), (0, "false"), (-1, "undefined")]:
+      hostBatteryCharging = charging
+      check runtime.get(owner, %*{}, context).asString() == shown
+    check scene.tellsCharge
 
   test "what an app hands the runtime is read off its objects, as JSON.stringify would read it":
     # docs/greenfield.md step 2.2: no JSON text between the prelude and the

@@ -76,7 +76,7 @@ const
   HSave = 1
   HGear = 2
   HCode = 3
-  HBright = 4 ## the brightness bar: a finger down, moving or up on it
+  HBar = 4 ## + a bar (`Bars`): a finger down, moving or up on it
   HText = 1000
   HToggle = 2000
   HShow = 3000 ## + field: a secret field's eye, what is typed shown or hidden
@@ -96,12 +96,11 @@ const
   AUnlink = 12 ## asks whether to leave the plane that manages the frame
   AUnlinkNow = 13 ## leaves it (the host's `unlink`), on a second tap
   ACancelUnlink = 14 ## back from asking, nothing done
-  ADimmer = 16 ## the brightness a step down
-  ABrighter = 17 ## and up
   ABtPair = 18 ## a minute of Bluetooth pairing (the host's `btPair`)
   ABtStop = 19 ## its end, early (`btStop`)
   ACurrentScene = 15 ## the list's first row: the settings of the scene it was opened over
   AAppSettings = 20 ## the settings of the app the frame runs in (frameos/app_settings.nim)
+  ABarStep = 21 ## + a bar (`Bars`) twice, a step down, and one more for a step up
   ABtForget = 100 ## + the device's place in the host's `bluetooth.devices`
   ABtConnect = 200 ## + the device's place in the host's `bluetooth.found`: pair with it (`btConnect`)
   ASection = 30 ## + a section (below): its row on the frame page opens it
@@ -392,12 +391,12 @@ const AwakeAfterInput = [("0", "Sleep as soon as it can"), ("60", "1 minute"), (
   ## Power choices (PowerSettingsFields.tsx), with the frame's own value
   ## added when it is none of them.
 
-const FrontlightLevels = [("0", "Off"), ("10", "10%"), ("25", "25%"), ("50", "50%"), ("75", "75%"),
-                         ("100", "100%")]
-  ## A frontlit e-paper's lamp (an ESP32's fos_frontlight.c), in percent.
-const FrontlightWarmths = [("0", "Cool"), ("25", "Cooler"), ("50", "Neutral"), ("75", "Warmer"),
-                           ("100", "Warm")]
-  ## Its two strings' mix: 0 the cool one alone, 100 the warm one alone.
+const Bars = [("brightness", "Brightness "), ("frontlight", "Light "), ("frontlightWarmth", "Light color ")]
+  ## What the Display page sets with a bar, live and with no Save, by the
+  ## host's own names, each only where the host hands its percent over: the
+  ## glass's brightness (never under 5 %, so it stays readable), and a
+  ## frontlit e-paper's lamp (an ESP32's fos_frontlight.c), its level (0 off)
+  ## and the mix of its two strings (0 the cool one alone, 100 the warm one).
 
 proc choiceField(name, label, own, unit: string, choices: openArray[(string, string)]): JsonNode =
   ## A number picked from `choices`, with the frame's own value (`own`, then
@@ -612,12 +611,6 @@ proc frameFields(self: SceneSettingsScene, info: JsonNode, autoScale: string): J
       options.elems.add option(step, scaleLabel(step))
     scale.put("options", options)
     result.elems.add scale
-    let lamp = info{"frontlight"}
-    if not lamp.isNil:
-      # Only a frontlit e-paper: the host says so by handing its lamp over.
-      result.elems.add choiceField("frontlight", "Light", $lamp.getInt(), "%", FrontlightLevels)
-      result.elems.add choiceField("frontlightWarmth", "Light color", $info{"frontlightWarmth"}.getInt(50), "%",
-        FrontlightWarmths)
   if section == SSounds and not info{"clickSounds"}.isNil:
     # Only a frame that makes them (a buzzer, a speaker, an LED that follows
     # them): the host says so by handing the mode over.
@@ -843,11 +836,12 @@ proc saveKeysPage(self: SceneSettingsScene) =
     self.logger.log(%*{"event": "settings:frame:keys", "keys": names})
   self.showPage(true)
 
-proc setBrightness(pct: int, live: bool) =
-  ## The glass's brightness to the host, 5 to 100 %: `live` while a finger
-  ## drags it (set, not saved), else saved too.
-  let changes = %*{"brightness": max(5, min(100, pct))}
-  if live: changes["live"] = newJBool(true)
+proc setBar(bar, pct: int, live: bool) =
+  ## What a bar of the Display page sets (`Bars`) to the host, in percent:
+  ## `live` while a finger drags it (set, not saved), else saved too.
+  let changes = newJObject()
+  changes.put(Bars[bar][0], newJInt(max(if bar == 0: 5 else: 0, min(100, pct))))
+  if live: changes.put("live", newJBool(true))
   if not frameSettingsApply.isNil:
     frameSettingsApply(changes)
 
@@ -882,10 +876,14 @@ proc press(self: SceneSettingsScene, action: int) =
     self.openKeysPage()
   elif action >= ASection and action < ASection + Sections.len:
     self.openSection(action - ASection)
-  elif action == ADimmer or action == ABrighter:
-    # 10 % steps from 5 to 100, saved at each.
-    let pct = frameInfo(){"brightness"}.getInt(100)
-    setBrightness(if action == ABrighter: (pct + 10) div 10 * 10 else: (pct - 1) div 10 * 10, false)
+  elif action >= ABarStep and action < ABarStep + 2 * Bars.len:
+    # 10 % steps, 5 from 10 % down, saved at each.
+    let
+      bar = (action - ABarStep) div 2
+      up = (action - ABarStep) mod 2
+      pct = frameInfo(){Bars[bar][0]}.getInt(100)
+      step = if pct + up <= 10: 5 else: 10
+    setBar(bar, (if up == 1: pct + step else: pct - 1) div step * step, false)
   elif action == ARender:
     sendEvent(evRender, newJObject(), eoPanel)
   elif inApp() and action == AAppSettings:
@@ -982,9 +980,9 @@ proc acting(self: SceneSettingsScene) =
       sendEvent(evSceneSettings, %*{"page": "frame"}, eoScene)
     else:
       self.showPage(true)
-  elif handler == HBright:
+  elif handler >= HBar and handler < HBar + Bars.len:
     # Set as the finger moves, so the glass shows it; saved when it lifts.
-    setBrightness(int(actedAlong * 20 + 0.5) * 5, not actedUp)
+    setBar(handler - HBar, int(actedAlong * 20 + 0.5) * 5, not actedUp)
   elif handler >= HAction:
     self.press(handler - HAction)
   elif handler >= HShow and handler < HSelect:
@@ -1485,28 +1483,39 @@ proc menuRow(look: Look, label, summary: string, action: int): SvgNode =
   result.children.add look.icon(ChevronPath, look.size)
   result = result.role("button").on("on-click", HAction + action)
 
-proc brightnessRow(look: Look, pct: int): SvgNode =
-  ## "Brightness" and its percent over a pill to drag (as tall as the buttons,
-  ## to take a finger), a step down and a step up beside it (the keys reach
-  ## those): set as it moves, no Save.
+proc barRow(look: Look, index, pct: int): SvgNode =
+  ## One of `Bars`: its name and its percent over a pill to drag (as tall as
+  ## the buttons, to take a finger), a step down and a step up beside it (the
+  ## keys reach those): set as it moves, no Save.
   var c = "flex flex-col"
   c.px("gap", look.gap div 3)
   var label = look.grey
   label.px("text", look.size * 4 div 5)
-  result = el("div", move c, el("span", move label, SvgNode(text: "Brightness " & $pct & "%")).role("muted"))
-  c = "flex-1 rounded-full overflow-hidden"
+  var words = Bars[index][1]
+  if index == 1 and pct == 0:
+    words.add "off"
+  else:
+    words.addInt pct
+    words.add(if index == 2: "% warm" else: "%")
+  result = el("div", move c, el("span", move label, SvgNode(text: move words)).role("muted"))
+  # The fill is a pill of its own, a little inside: overflow-hidden clips to a
+  # rectangle, and its square corners stood out of the round end.
+  c = "flex-1 rounded-full p-[3px]"
   c.px("h", look.line * 4 div 5)
   c.add(if look.paper: " border-2 border-black" else: " bg-zinc-800")
-  var fill = if look.paper: "h-full bg-black w-[" else: "h-full bg-sky-600 w-["
+  var fill = if look.paper: "h-full rounded-full bg-black w-[" else: "h-full rounded-full bg-sky-600 w-["
   fill.addInt pct
   fill.add "%]"
   let bar = el("div", move c, el("div", move fill)).role("field")
-  bar.attrs.add(("on-pointer-down", $HBright))
-  bar.attrs.add(("on-pointer-move", $HBright))
-  bar.attrs.add(("on-pointer-up", $HBright))
-  let line = el("div", "flex items-center gap-2", look.iconButton(false, MinusPath, HAction + ADimmer))
+  let
+    handler = $(HBar + index)
+    step = HAction + ABarStep + 2 * index
+  bar.attrs.add(("on-pointer-down", handler))
+  bar.attrs.add(("on-pointer-move", handler))
+  bar.attrs.add(("on-pointer-up", handler))
+  let line = el("div", "flex items-center gap-2", look.iconButton(false, MinusPath, step))
   line.children.add bar
-  line.children.add look.iconButton(false, PlusPath, HAction + ABrighter)
+  line.children.add look.iconButton(false, PlusPath, step + 1)
   result.children.add line
 
 proc bluetoothRow(look: Look, device: JsonNode, unknown, state: string): SvgNode =
@@ -1779,6 +1788,13 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
       if shown:
         rows.children.add look.menuRow(Sections[i], s, ASection + i)
     return
+  if section == SDisplay:
+    # The glass's brightness and its light, where the host can set them: live,
+    # no Save, and first, where no list has to scroll to them.
+    for index in 0 ..< Bars.len:
+      let pct = info{Bars[index][0]}
+      if not pct.isNil and pct.kind == JInt:
+        result.children.add look.barRow(index, pct.getInt())
   let
     edits = self.objectAt("frameValues")
     typing = edits{"typing"}.getBool()
@@ -1814,10 +1830,6 @@ proc frameList(self: SceneSettingsScene, look: Look, info, fields: JsonNode, aut
   let bluetooth = info{"bluetooth"}
   if section == SBluetooth and bluetooth{"on"}.getBool() and not bluetooth{"devices"}.isNil:
     result.children.add self.bluetoothCard(look, bluetooth, asking)
-  # The glass's brightness, where the host can set it: live, no Save.
-  let bright = info{"brightness"}
-  if section == SDisplay and not bright.isNil and bright.kind == JInt:
-    result.children.add look.brightnessRow(bright.getInt())
 
 proc box(c: var string, x, y, w, h: int) =
   c.add "absolute"

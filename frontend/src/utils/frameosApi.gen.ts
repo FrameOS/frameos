@@ -76,6 +76,10 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
     /** The battery's charge from 0 to 100, on an ESP32 frame with a battery. Undefined elsewhere, so check
      * before drawing it (FrameOS 2026.11.5+; undefined before). */
     batteryPercent?: number;
+    /** Whether the battery takes charge, on an ESP32 frame that can tell: false once it is full, or unplugged.
+     * A scene or a layout that reads it is drawn again when the cable goes in or comes out. Undefined
+     * elsewhere, so check before drawing it (FrameOS 2026.12.6+; undefined before). */
+    batteryCharging?: boolean;
     /** The Wi-Fi signal in dBm, about -50 strong and -85 weak, on an ESP32 frame. Null when it is on no network
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */

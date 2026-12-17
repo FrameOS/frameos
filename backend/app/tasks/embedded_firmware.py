@@ -1651,13 +1651,15 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     # sit above the middle of the glass, a third of the way down (a reader in
     # the hand, 2026-12-15). HOME
     # is the capacitive pad below the glass, the GT911's key
-    # (fos_board_extras): the scene list, and held its settings. With it
-    # there, POWER held is the scene's too.
+    # (fos_board_extras): the scene list, and held its settings. A thumb
+    # easily touches it twice, so it never closes the list it opened
+    # (`stay`; the owner's reader, 2026-12-17). With it there, POWER held is
+    # the scene's too.
     "xteink_x4_pro": [
         {"label": "POWER", "role": "primary"},
         {"label": "LEFT", "role": "down", "lock": [0.32, 1], "page": True},
         {"label": "RIGHT", "role": "up", "lock": [0.32, 0], "page": True},
-        {"label": "HOME", "role": "menu"},
+        {"label": "HOME", "role": "menu", "stay": True},
     ],
     "esp32_c3_042_oled": [{"label": "BOOT", "role": "primary"}],
     "seeed_sensecap_indicator_d1": [{"label": "BUTTON", "role": "screen"}],

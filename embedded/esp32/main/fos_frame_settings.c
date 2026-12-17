@@ -530,26 +530,30 @@ void fos_frame_settings_apply(const char *json)
     }
     /* The glass's brightness: on the glass at once, saved unless a finger is
      * still dragging it (`live`): its lift, or a step, sends it again. */
+    const bool live = cJSON_IsTrue(cJSON_GetObjectItem(root, "live"));
     const cJSON *bright_pct = cJSON_GetObjectItem(root, "brightness");
     bool bright = false;
     if (cJSON_IsNumber(bright_pct) && bright_pct->valuedouble >= 5 && bright_pct->valuedouble <= 100) {
         config->brightness = (uint8_t)bright_pct->valuedouble;
         fos_client_apply_brightness();
-        bright = !cJSON_IsTrue(cJSON_GetObjectItem(root, "live"));
+        bright = !live;
     }
-    /* The frontlight: on the glass at once, the frame's own (no plane
-     * adopts it). */
+    /* The frontlight, the same way, and the frame's own (no plane adopts
+     * it). What a drag passes through on its way to off is not the level
+     * `toggleLight` comes back to. */
     bool lamp = false;
     static const char *const lamp_keys[2] = {"frontlight", "frontlightWarmth"};
     uint8_t *lamp_values[2] = {&config->frontlight, &config->frontlight_warmth};
     for (int i = 0; i < 2; i++) {
         const cJSON *pct = cJSON_GetObjectItem(root, lamp_keys[i]);
-        if (cJSON_IsNumber(pct) && pct->valueint >= 0 && pct->valueint <= 100 && pct->valueint != *lamp_values[i]) {
+        if (cJSON_IsNumber(pct) && pct->valueint >= 0 && pct->valueint <= 100) {
+            const uint8_t last = config->frontlight_last;
             *lamp_values[i] = (uint8_t)pct->valueint;
-            lamp = true;
+            fos_frontlight_apply();
+            if (live) config->frontlight_last = last;
+            lamp = !live;
         }
     }
-    if (lamp) fos_frontlight_apply();
     /* The clock, in the frame's own time zone, and on the board's battery
      * clock too so the next cold boot starts right. */
     const cJSON *clock_text = cJSON_GetObjectItem(root, "clock");

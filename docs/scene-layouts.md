@@ -170,7 +170,11 @@ scenes name.
 **What a layout can ask.** `app.frame.sceneName` is the name of the scene it
 wraps (its own, shown on its own), `app.frame.wifiRssi` (null on no network,
 which every layout here draws as a crossed-out signal) and
-`app.frame.batteryPercent` are what the frame knows, `app.frame.eventMap` is
+`app.frame.batteryPercent` are what the frame knows, with
+`app.frame.batteryCharging` (true while the battery takes charge, undefined
+where the frame cannot tell; a layout that reads it is drawn again, around a
+scene that is not, when the cable goes in or comes out: `FrameScene.tellsCharge`,
+`usb_left_while_waiting` in `fos_client.c`), `app.frame.eventMap` is
 what the frame's keys and swipes do whatever scene shows (the frame's event
 map, undefined in the preview of a scene: keep a default), and its handlers can open
 the built-in screens with `frameos.dispatch('sceneSwitcher')`,
@@ -861,9 +865,10 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   nobody used it (removed 2026-11-23; an install that chose it gets the whole
   glass, as "Around the scene: Nothing" does).
   The signal is a fan of four (the dot and three arcs, the strength solid and
-  the rest a hairline) and the battery its level and percentage, each only
-  where the frame says it (`app.frame.wifiRssi`, `app.frame.batteryPercent`:
-  an ESP32; none in the preview or on a Pi). The bar's clock asks for the next
+  the rest a hairline) and the battery its level and percentage, with a bolt
+  over it while it charges, each only where the frame says it
+  (`app.frame.wifiRssi`, `app.frame.batteryPercent`,
+  `app.frame.batteryCharging`: an ESP32; none in the preview or on a Pi). The bar's clock asks for the next
   run when the minute turns (`frameos.setNextSleep`), and on e-paper that
   never wakes the panel: the chrome is drawn on the scene's own passes (the
   rule above), so the time shown is when the picture was last drawn, and a
