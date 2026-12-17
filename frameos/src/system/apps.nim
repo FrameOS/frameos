@@ -23,6 +23,14 @@ const
   SceneSwitcherSource = staticRead("apps/sceneSwitcher/app.tsx")
     ## In the image only where it is the app's source (no bytecode): a const
     ## read at compile time alone is not emitted.
+  StatusScreenId* = "system/statusScreen"
+    ## What a frame with no scene to show says of itself, and its setup
+    ## hotspot's code (apps/statusScreen/app.tsx). No dispatcher opens it and
+    ## no host holds it as its scene: an ESP32 draws it where it has none
+    ## (embedded/embedded_scene.nim).
+  StatusScreenScene = $parseJson(staticRead("apps/statusScreen/scene.json"))
+  StatusScreenConfig = $parseJson(staticRead("apps/statusScreen/config.json"))
+  StatusScreenSource = staticRead("apps/statusScreen/app.tsx")
 
 when SystemAppsBytecode:
   import assets/prelude_bytecode
@@ -30,6 +38,8 @@ when SystemAppsBytecode:
   from frameos/js_runtime/runtime import imageInflated
   static:
     doAssert sceneSwitcherSourceChecksum == preludeChecksum(SceneSwitcherSource),
+      "src/assets/prelude_bytecode.nim is stale (a system app changed): rerun tools/prelude_bytecode.nim"
+    doAssert statusScreenSourceChecksum == preludeChecksum(StatusScreenSource),
       "src/assets/prelude_bytecode.nim is stale (a system app changed): rerun tools/prelude_bytecode.nim"
 
 proc sources(sceneId, keyword: string): JsonNode {.nimcall.} =
@@ -42,6 +52,13 @@ proc sources(sceneId, keyword: string): JsonNode {.nimcall.} =
       result["app.tsx"] = newJString(imageInflated(sceneSwitcherBytecode, sceneSwitcherBytecodeLength))
     else:
       result["app.tsx"] = newJString(SceneSwitcherSource)
+  elif sceneId == StatusScreenId and keyword == "statusScreen":
+    result = newJObject()
+    result["config.json"] = newJString(StatusScreenConfig)
+    when SystemAppsBytecode:
+      result["app.tsx"] = newJString(imageInflated(statusScreenBytecode, statusScreenBytecodeLength))
+    else:
+      result["app.tsx"] = newJString(StatusScreenSource)
 
 var registered = false
 
@@ -52,6 +69,7 @@ proc registerSystemApps*() =
   registered = true
   systemAppSources = sources
   discard addSystemScene(SceneSwitcherScene)
+  discard addSystemScene(StatusScreenScene)
 
 proc systemSceneExport*(sceneId: string): ExportedInterpretedScene =
   ## A system app's scene, registered first if need be; nil for none.

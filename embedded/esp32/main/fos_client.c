@@ -253,6 +253,10 @@ static bool s_local_render_capable = false;
 static fos_render_mode_t s_boot_render_mode = FOS_RENDER_REMOTE;
 /* Something other than a render drew the panel (fos_client_note_panel_drawn). */
 static bool s_panel_drawn_elsewhere = false;
+/* The lines the plain status screen last put on the panel (show_plain_status),
+ * as a sum of their text: 0 once anything else drew it. Kept through a deep
+ * sleep, so a frame that wakes to the same lines leaves its e-paper alone. */
+RTC_DATA_ATTR static uint32_t s_plain_status;
 /* How long the last good pass took to produce its picture: the scene on
  * this frame, or the pull. Metrics `renderSceneMs`; the battery forecast's
  * estimate of what rendering on the server would save. */
@@ -361,6 +365,7 @@ void fos_client_render_mode_changed(void)
 void fos_client_note_panel_drawn(void)
 {
     __atomic_store_n(&s_panel_drawn_elsewhere, true, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_plain_status, 0u, __ATOMIC_RELAXED);
 }
 
 /* Whether this pass runs the scene here: the frame's own setting, or the
@@ -2864,10 +2869,10 @@ static bool serve_link(const fos_config_t *config)
 
 /* ------------------------------------------------------------- the loop */
 
-/* The facts behind the built-in status screen (frameos/utils/status_screen
- * via embedded_scene.nim), pushed into the Nim runtime before a pass that
- * has no scene to draw. Same rows as a Pi's boot screen / system/index:
- * name, panel, network, who manages the frame, version. */
+/* What the status screen says (the system app system/apps/statusScreen,
+ * its facts kept by embedded_scene.nim), pushed into the Nim runtime before
+ * a pass that has no scene to draw: name, panel, network, who manages the
+ * frame, version. */
 static void push_status_info(void)
 {
     fos_config_t *config = fos_config();
@@ -2888,6 +2893,34 @@ static void push_status_info(void)
         .setup_on_screen = fos_touch_present(),
     };
     frameos_nim_set_status_info(&info);
+}
+
+/* A local render failed. With no scene to show, what failed is the status
+ * screen's app (embedded_scene.nim renderStatusInto: its bytecode refused,
+ * no room for the system runtime, an out-of-memory abort), so the frame's
+ * name, its address and who manages it go on the panel as lines of text
+ * (fos_status_screen.c). Once for the same lines. */
+static void show_plain_status(void)
+{
+    char scene[4];
+    frameos_nim_current_scene_id(scene, sizeof(scene));
+    if (scene[0]) return;
+    const fos_config_t *config = fos_config();
+    const char *lines[3] = {
+        config->hostname,
+        fos_wifi_state() == FOS_WIFI_PORTAL ? "" : fos_wifi_ip(),
+        config->cloud_url[0] ? "FrameOS Cloud" : config->backend_url,
+    };
+    uint32_t sum = 2166136261u;
+    for (int i = 0; i < 3; i++) {
+        for (const char *c = lines[i]; *c; c++) sum = (sum ^ (uint8_t)*c) * 16777619u;
+        sum = (sum ^ 0xff) * 16777619u;
+    }
+    if (sum == __atomic_load_n(&s_plain_status, __ATOMIC_RELAXED)) return;
+    /* Drawing it notes the panel drawn, which forgets the sum: kept after. */
+    if (fos_status_screen_show_status(lines[0], lines[1], lines[2]) == ESP_OK) {
+        __atomic_store_n(&s_plain_status, sum, __ATOMIC_RELAXED);
+    }
 }
 
 /* ------------------------------------------------- the local network access code */
@@ -3595,8 +3628,9 @@ static bool picture_push_wanted(const char *scene_id);
 /* The setup hotspot's screen (docs/cloud-frames.md "What the panel shows
  * before a scene arrives"), drawn once when the portal comes up. Through the
  * runtime where there is one: the code a phone joins the hotspot by, in
- * the runtime's font (embedded_scene.nim renderPortalInto). Else, or when
- * that fails, the same facts as lines of text (fos_status_screen.c).
+ * the runtime's font (the status screen's app, system/apps/statusScreen, by
+ * embedded_scene.nim). Else, or when that fails, the same facts as lines of
+ * text (fos_status_screen.c).
  * Not a render: no snapshot (the passphrase stays off /image and the backend
  * push), no render count, and no OTA mark, since a new image that cannot
  * join the stored network must still roll back (main.c). */
@@ -4122,7 +4156,10 @@ static esp_err_t render_once(bool quiet)
         fos_framebuffer_release(buf);
     }
     if (err != ESP_OK) {
+        if (local_render) show_plain_status();
         render_failure_recover(scene_name);
+    } else {
+        __atomic_store_n(&s_plain_status, 0u, __ATOMIC_RELAXED);
     }
     return err;
 }
