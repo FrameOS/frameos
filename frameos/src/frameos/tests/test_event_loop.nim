@@ -535,6 +535,14 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   doAssert woke.lockKeys == %*[[0.26, 0], [0.38, 0]]
   doAssert renders == 0 and not woke.takeLockStale(), "the glass kept the lock's picture"
   doAssert told == @[true, true]
+  # A key that does not unlock, at the frame or sent by hand from its console
+  # as the wake check asks its plane: nothing asks for a picture.
+  woke.enqueue(eoDriver, "button", %*{"label": "AI", "action": "press"})
+  woke.enqueue(eoSystem, "button", %*{"label": "AI", "action": "longPress"})
+  discard woke.drain()
+  discard woke.tick()
+  discard woke.drain()
+  doAssert woke.locked and renders == 0 and not woke.takeLockStale(), "a key that does not unlock draws nothing"
   # A rule that locks no more (the map changed while it slept, or was not
   # kept): nothing at the frame would unlock it, so it wakes unlocked.
   let plain = newEventLoop(lockHost, config)

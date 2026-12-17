@@ -245,7 +245,10 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   already down when the chip looks, counts from the reset like the first, so
   the two held through the boot unlock. A key pressed while the woken frame
   asks its plane holds the sleep for one more pass, which delivers it and
-  draws nothing unless it unlocked. With `icons: "touch"`, or when what
+  draws nothing unless it unlocked; so does an event sent to it then (the
+  API, its plane), which draws only if the dispatcher asks. A woken frame
+  that something keeps up (a write over its HTTP API, its console) draws the
+  lock's picture once: its runtime has none. With `icons: "touch"`, or when what
   locked it is no key the frame's map names by its label (a role, a swipe, a
   motion, the API, a scene's map), anything at the frame wakes it as before.
   The touch that wakes the chip is over before anything can read it, so a
@@ -255,7 +258,9 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   Every other reset unlocks, as it
   always did, and so does a wake that finds the rule it was locked by gone
   from the map (the map changed in the sleep, or did not fit the board's
-  NVS): nothing at the frame would unlock it.
+  NVS): nothing at the frame would unlock it. That wake draws the scene: the
+  glass has the lock's picture, and the render the sleep counted to is a day
+  away (a reTerminal E1002 woke unlocked and showed its lock until then).
   **Only a rule of the frame's map keeps its look through a deep sleep**: a
   lock sent from elsewhere (the API, a schedule, a scene) is kept as a lock
   alone, and wakes with the scene underneath, faded, and no marks, whatever

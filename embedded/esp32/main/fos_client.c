@@ -4727,7 +4727,8 @@ static void client_task(void *arg)
          * Nothing is drawn for the wake: the glass kept the lock's picture,
          * and a key that does not unlock sends the frame back to sleep. */
         int lock_rule = -1;
-        bool woke_locked = fos_screen_lock_kept(&lock_rule);
+        const bool slept_locked = fos_screen_lock_kept(&lock_rule);
+        bool woke_locked = slept_locked;
         if (woke_locked) {
             if (renders_locally(config)) {
                 frameos_nim_set_event_map(config->event_map);
@@ -4738,7 +4739,9 @@ static void client_task(void *arg)
             woke_locked = fos_screen_locked;
             s_lock_changed = false;
             if (!woke_locked) {
-                /* Its light, which the boot left to the lock (main.c). */
+                /* Its light, which the boot left to the lock (main.c). And
+                 * its scene, below: the glass has the lock's picture, and
+                 * the render the sleep was counting to is a day away. */
                 fos_frontlight_apply();
             } else if (fos_touch_woke_chip()) {
                 /* A glass is armed only for a lock no key by its name
@@ -4749,7 +4752,7 @@ static void client_task(void *arg)
                 fos_client_keep_awake_ms(FOS_LOCK_MARKS_AWAKE_SEC * 1000);
             }
         }
-        force_render = button_wake && !woke_locked;
+        force_render = !woke_locked && (button_wake || slept_locked);
         if (button_wake || fos_touch_woke_chip()) note_input_awake();
         fos_json_escape(wake_label, label_esc, sizeof(label_esc));
         /* Read and cleared at every boot; said after a panic only (a power cycle
@@ -4915,8 +4918,11 @@ static void client_task(void *arg)
              * renders, and the render shows them — as the scene's own render
              * when nothing else forced this pass. Before the queued switch
              * is applied: a `setCurrentScene` with state leaves that state
-             * pending here, and the switch opens the scene with it. */
-            if (deliver_deferred_events() && !force_render) {
+             * pending here, and the switch opens the scene with it. A locked
+             * screen draws for one only when the dispatcher asks (a render
+             * from outside, the unlock, the lock's marks): an event the lock
+             * stops is no reason to draw the lock's picture again. */
+            if (deliver_deferred_events() && !force_render && !fos_screen_locked) {
                 force_render = true;
                 s_scene_render = true;
             }
@@ -5494,12 +5500,12 @@ static void client_task(void *arg)
                      input_pending ? "input" : button_pending ? "button" : "scenes");
             frameos_nim_log_hook(held);
             /* A locked screen keeps its lock's picture: the pass that
-             * follows delivers the key, and draws only if the dispatcher
-             * then asks (the unlock, the lock's marks: above). After a wake
-             * there is no picture kept to put the marks on, so a pass that
-             * drew for every key would be a refresh for each one that does
-             * not unlock. */
-            force_render = !fos_screen_locked || fos_scenes_work_pending() || fos_events_deferred_pending();
+             * follows delivers the key or the event, and draws only if the
+             * dispatcher then asks (the unlock, the lock's marks, a render
+             * from outside: above). After a wake there is no picture kept,
+             * so a pass that drew for every key would be a whole refresh for
+             * each one that does not unlock. New scenes are drawn as ever. */
+            force_render = !fos_screen_locked || fos_scenes_work_pending();
             continue;
         }
         if (deep_sleep_now && fos_display_present() && fos_cloud_asset_jobs_pending()) {
