@@ -152,3 +152,114 @@ def test_calls_are_renamed_and_addresses_are_not(tmp_path: Path):
     assert tool.main(argv) == 0
     assert archive.read_bytes() == before
     assert order.read_text() == first
+
+
+# ESP-IDF's archives (--idf) call through island d. What sections.ld sends
+# anywhere but flash keeps its direct calls: a whole archive, one object, one
+# function of an object.
+SECTIONS_LD = """\
+SECTIONS
+{
+  .iram0.text :
+  {
+    *(.iram1 .iram1.*)
+    *libfreertos.a:(.literal .literal.* .text .text.*)
+    *libheap.a:tlsf.*(.literal.tlsf_malloc .text.tlsf_malloc)
+    *libcoexist.a:(.coexiram .coexiram.*)
+  }
+  .dram0.data :
+  {
+    *liblwip.a:sockets.*(.rodata .rodata.*)
+  }
+  .flash.text :
+  {
+    *(EXCLUDE_FILE(*libfreertos.a *libheap.a:tlsf.*) .literal EXCLUDE_FILE(*libfreertos.a) .text)
+    *libdriver.a:gpio.*(.literal.gpio_set_level .text.gpio_set_level)
+  }
+}
+"""
+
+
+def test_what_sections_ld_keeps_out_of_flash(tmp_path: Path):
+    tool = load_tool()
+    script = tmp_path / "sections.ld"
+    script.write_text(SECTIONS_LD)
+    patterns = tool.not_in_flash(script)
+    assert tool.elsewhere("libfreertos.a", "tasks.c.obj", patterns)
+    assert tool.elsewhere("libheap.a", "tlsf.c.obj", patterns)
+    assert not tool.elsewhere("libheap.a", "heap_caps.c.obj", patterns)
+    assert tool.elsewhere("libcoexist.a", "coexist.o", patterns)
+    # Data in DRAM moves no code; a flash statement is flash.
+    assert not tool.elsewhere("liblwip.a", "sockets.c.obj", patterns)
+    assert not tool.elsewhere("libdriver.a", "gpio.c.obj", patterns)
+
+
+def test_island_d_stands_in_the_middle_of_esp_idf():
+    tool = load_tool()
+    kb = 1024
+    own = [".flash.text : {\n", order_line("libframeos_nim.a", "m.c.obj"), "}\n"]
+    sizes = {("liblwip.a", f"o{i}.c.obj"): int(100 * kb / tool.IDF_KEPT) + 1 for i in range(8)}
+    order, middle, island = tool.place_idf(own, sizes, 1000 * kb)
+    assert island == 1400 * kb
+    d = order.index(f"  *libframeos_nim.a:{tool.ISLAND_MEMBER.format('d')}{tool.SECTION_PATTERNS}\n")
+    assert order[1] == own[1] and order[-1] == "}\n"
+    assert sum(line.startswith("  /*idf*/ *liblwip.a:") for line in order) == 8
+    assert order[d - 1].startswith("  /*idf*/ *liblwip.a:o3.c.obj")
+    assert middle[("liblwip.a", "o0.c.obj")] == 1050 * kb
+    # Again from its own output: the same.
+    assert tool.place_idf(order, sizes, 1000 * kb)[0] == order
+
+
+@pytest.mark.skipif(any(shutil.which(tool) is None for tool in TOOLS), reason="no host C toolchain")
+def test_esp_idf_calls_go_to_island_d_and_iram_objects_keep_theirs(tmp_path: Path):
+    tool = load_tool()
+    for name in ("caller", "tlsf"):
+        source = tmp_path / f"{name}.c"
+        source.write_text(CALLER)
+        subprocess.run(["cc", "-c", "-O1", "-fno-builtin", str(source), "-o", str(tmp_path / f"{name}.c.obj")], check=True)
+    for island in (*tool.ISLANDS, "d"):
+        (tmp_path / f"i{island}.c").write_text("int fos_veneer_island_placeholder;\n")
+        subprocess.run(
+            ["cc", "-c", str(tmp_path / f"i{island}.c"), "-o", str(tmp_path / f"fos_veneer_island_{island}.c.obj")],
+            check=True,
+        )
+    nim = tmp_path / "libframeos_nim.a"
+    subprocess.run(["ar", "rcs", str(nim), *(f"fos_veneer_island_{i}.c.obj" for i in (*tool.ISLANDS, "d"))], cwd=tmp_path, check=True)
+    heap = tmp_path / "libheap.a"
+    subprocess.run(["ar", "rcs", str(heap), "caller.c.obj", "tlsf.c.obj"], cwd=tmp_path, check=True)
+    script = tmp_path / "sections.ld"
+    script.write_text(SECTIONS_LD)
+    order = tmp_path / "link_order.ld"
+    order.write_text(".flash.text : {\n" + order_line("libframeos_nim.a", "fos_veneer_island_a.c.obj") + "}\n")
+    argv = [
+        "--objcopy", "objcopy", "--ar", "ar", "--order-ld", str(order), "--targets", str(HEADER),
+        "--island-archive", str(nim), "--sections-ld", str(script), "--idf", str(heap), str(nim),
+    ]
+    assert tool.main(argv) == 0
+    subprocess.run(["ar", "x", str(heap)], cwd=tmp_path, check=True)
+
+    def undefined(member: str) -> list[str]:
+        return subprocess.run(["nm", "-u", str(tmp_path / member)], check=True, capture_output=True, text=True).stdout.split()
+
+    assert "fos_vd_memcpy" in undefined("caller.c.obj") and "memcpy" not in undefined("caller.c.obj")
+    # sections.ld puts a function of tlsf in IRAM: all of it keeps direct calls.
+    assert "memcpy" in undefined("tlsf.c.obj")
+    text = order.read_text()
+    assert "*libheap.a:caller.c.obj" in text and "tlsf.c.obj" not in text
+    assert "fos_veneer_island_d.c.obj" in text
+    # Again: nothing renamed twice, the order as it was.
+    before = (heap.read_bytes(), text)
+    assert tool.main(argv) == 0
+    assert (heap.read_bytes(), order.read_text()) == before
+
+
+def test_island_d_is_built_and_its_targets_are_calls():
+    tool = load_tool()
+    source = ESP32 / "components" / "frameos_nim" / "fos_veneer_island_d.c"
+    assert "#define FOS_VENEER_ISLAND d\n" in source.read_text()
+    assert '"fos_veneer_island_d.c"' in NIM_COMPONENT.read_text()
+    assert "-u fos_veneer_island_d" in PROJECT.read_text()
+    targets = tool.read_targets(HEADER, tool.IDF_TARGETS)
+    assert len(targets) == len(set(targets)) and "esp_log" in targets and "memcpy" in targets
+    for never in ("setjmp", "longjmp", "_frxt_setup_switch", "_xtos_set_intlevel"):
+        assert never not in targets

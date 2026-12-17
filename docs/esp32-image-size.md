@@ -2286,7 +2286,8 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
 ## Counted, not built
 
 - Veneers for ESP-IDF's own code: ~4,800 long calls to ROM and IRAM, ≈ −10 KB,
-  once every object `sections.ld` places in IRAM is excluded.
+  once every object `sections.ld` places in IRAM is excluded. (Built
+  2026-12-18, −10,400: "ESP-IDF's calls through island d" below.)
 - (Declined with #1208, for the same reason.) Rodata in PSRAM including IDF libraries that first run after `app_main`:
   −197,360 for 348,800 B of PSRAM; the Bluetooth stack inflated only when it
   is turned on: ≈ −42,500 for ≈ 122 KB while on. Both can fail at boot if a
@@ -2827,3 +2828,56 @@ linker maps): `app_runtime.nim` −1,894, `interpreter.nim`
 −219, every other module a little; pixie's `paths` +216 (an -O2 module whose
 calls moved). On ESP-IDF's lwIP, mbedTLS, wpa_supplicant and NimBLE the same
 five were −3,072 more; not taken, as their code is IDF's to tune.
+
+---
+
+# ESP-IDF's calls through island d: −10,400 (2026-12-18)
+
+What #1210 did for the Nim runtime and QuickJS, done for ESP-IDF's own
+archives and the toolchain's libm: their calls to ROM and IRAM (`esp_log`,
+`memcpy`, `free`, the soft-float helpers, FreeRTOS's critical sections) were
+six-byte L32R + CALLX8 pairs, 11,497 of them in the image counting
+FrameOS's, and each one an object makes to a function in island d's list
+is a three-byte CALL8 to a veneer now. `tools/veneer_calls.py` does it in
+the same step before the link, with three more rules:
+
+- **What runs from IRAM keeps its calls.** An object is left as it is when
+  it has IRAM code of its own (`.iram1`) or when `sections.ld`, the linker
+  script ESP-IDF generates for the build, puts any code of it anywhere but
+  flash: a whole archive (`*libfreertos.a:`), an object or one function of
+  it (`*libheap.a:tlsf.*(.literal.tlsf_malloc ...)`). That is how ESP-IDF
+  moves code into IRAM, so the list is the build's own. In the image, the
+  IRAM, RTC and DRAM sections are byte for byte the size they were and no
+  word of them names a veneer.
+- **One island in the middle.** The link order gets the objects whose calls
+  are renamed after FrameOS's own, in the order of the build's components,
+  with island d in the middle of them (estimated from their code, 57 % of
+  which survives `--gc-sections`): ESP-IDF's code that is renamed spans
+  about 480 KB, so one island reaches all of it. Objects left alone stand
+  where the linker puts them, after it.
+- **libm in a copy.** The toolchain's `libm.a` (the multilib the link takes)
+  is copied into the build as `fos_veneered/libm.a`, renamed there, and the
+  link is given `-L` to that folder, which ld searches before the
+  toolchain's for every `-l`: the link's own `-lm` takes the copy.
+- Island d's targets are FOS_VENEER_IDF_TARGETS (`fos_veneer_island.h`): the
+  227 functions outside flash that ESP-IDF's objects call four times or
+  more, but for `setjmp`, `longjmp` and the assembly entries of FreeRTOS and
+  the interrupt levels. A name nothing calls is dropped by `--gc-sections`.
+
+The S3 generic image, against main 930adbe62:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,265,984 | |
+| ESP-IDF's and libm's calls through island d | 3,255,584 | −10,400 |
+
+Against main 9c6fe741e (before the error flag a word) it was −10,432, and
+from that build: 12,461 calls in 681 objects renamed before the link; the image's calls out
+of flash 11,497 → 6,753. By subsystem: ESP-IDF misc −5,336, storage −3,038,
+lwIP and HTTP −2,148, mbedTLS −1,779, Wi-Fi (`esp_wifi`, wpa_supplicant)
+−875; FrameOS's own code +2,334, because ESP-IDF's objects now stand between
+it and some of what it calls (its long calls 4,282 → 4,586), which the next
+`link_order.py optimize` takes back in part. Placing the libm copy first,
+beside QuickJS, was +496 more: not done. Every call through a veneer is one
+taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
+interrupt handlers and what they call, has one.
