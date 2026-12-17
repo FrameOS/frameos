@@ -170,6 +170,13 @@ before.
   every other.
 - A Download URL that fails on a Pi says "HTTP 404" where its text was
   "HTTP 404 Not Found": what an ESP32 always said.
+- A feed read as a stream is read again whenever it is downloaded again. The
+  cache of the node it feeds went by the body's bytes, and kept its events
+  while those were the same; now it goes by the download. On purpose: the
+  events from now on are others an hour later, whatever the feed, and Google
+  Calendar writes the second of the download into every event (`DTSTAMP`), so
+  its feeds never were the same. What it costs is the reading: an estimated 4
+  to 5 s of an ESP32-S3 for 6 MB, next to nothing for a usual one.
 - The per-node lines of the debug profile are not made.
 - `data/chromiumScreenshot` does not run: no app has a browser.
 

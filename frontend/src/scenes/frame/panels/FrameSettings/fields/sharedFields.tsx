@@ -1023,8 +1023,13 @@ export function MaxHttpResponseBytesField(): JSX.Element {
             partition (capped by its free space, at most 8 MiB). A spilled image is decoded straight from the file with
             the same streaming decoder that renders SD-card assets, so a multi-MB JPEG never has to fit in memory: this
             limit, not PSRAM, is the ceiling. Spilled bodies must be baseline JPEGs (progressive JPEG and PNG cannot be
-            streamed from a file yet), and text/JSON responses never spill — they need to fit in memory. With no SD card
-            and no free <code>/state</code> space, spilling is off and the download fails once PSRAM is exhausted.
+            streamed from a file yet). With no SD card and no free <code>/state</code> space, spilling is off and the
+            download fails once PSRAM is exhausted.
+          </p>
+          <p className="mt-2">
+            A calendar feed, or any other text an app reads line by line, spills the same way. With an SD card mounted
+            it may be up to 16 MiB as long as this limit is left at 4 MiB; any other limit you set applies as it is.
+            Text and JSON an app takes whole never spill: they need to fit in memory.
           </p>
           <p className="mt-2">The frame reads this value at boot, so saving a change reboots it.</p>
         </>

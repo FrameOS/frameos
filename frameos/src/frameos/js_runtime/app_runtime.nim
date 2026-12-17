@@ -2949,6 +2949,22 @@ proc streamCreate(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSVal
     return jsNull(ctx)
   jsonToJS(ctx, registerJsStream(e.runtime.sceneId, newStringStream(bytes)))
 
+const
+  EmbeddedDefaultResponseBytes = 4 * 1024 * 1024
+    ## An ESP32's max_http_response_bytes while nobody chose one
+    ## (FRAMEOS_DEFAULT_MAX_HTTP_RESPONSE_BYTES, fos_defaults.h).
+  CardStreamBytes = 16 * 1024 * 1024
+    ## What a body read as a stream may be instead where a card takes it:
+    ## about what comes down in the 90 s a render has (4.4 MB took 24 s).
+
+proc streamMaxBytes(e: JsAppEvalEnv): int =
+  ## The most a fetchStream body may be. With a card it never has to fit in
+  ## memory, so the default is the card's; a limit the owner set is kept.
+  ## Never for the internal storage, which takes ~50 KB a second.
+  result = e.owner.maxHttpResponseBytes()
+  if storageCardMounted and result == EmbeddedDefaultResponseBytes:
+    result = CardStreamBytes
+
 proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
   ## `frameos.fetchStream(url, {headers})`: a GET whose body is never a
   ## string of the app's. It lands in a spool as the Download URL app's did
@@ -2957,11 +2973,13 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
   ## feed longer than memory, `streamRead` for its bytes. The stream is the
   ## scene's until it is closed, so a body can be read again
   ## (`streamRewind`) the next render. null for a request that failed,
-  ## logged as fetchText's is.
+  ## logged as fetchText's is. A body in a file, or one over the threshold
+  ## that found no storage, is said in the log (`spool`).
   let url = options{"url"}.getStr("")
   if url.len == 0:
     return jsNull(ctx)
   let headers = requestHeaders(options)
+  let threshold = spoolThreshold()
   try:
     var body: Spool
     when defined(testing):
@@ -2972,11 +2990,13 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
         body = newMemorySpool(text)
     if body.isNil:
       body = boundedGetSpool(url,
-        maxBytes = e.owner.maxHttpResponseBytes(),
+        maxBytes = e.streamMaxBytes(),
         headers = headers,
-        spoolThresholdBytes = spoolThreshold(),
+        spoolThresholdBytes = threshold,
         spoolDir = e.owner.spoolDir(),
         spoolName = "fetchStream-" & $(jsNextStreamId + 1) & ".tmp")
+    if body.isFileBacked() or (threshold > 0 and body.len > threshold):
+      e.owner.log(%*{"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")})
     # The oldest goes for the newest: closed already or not, it is this app's no more.
     while e.runtime.fetchedStreamIds.len >= MaxFetchedStreams:
       discard closeJsStream(e.runtime.sceneId, e.runtime.fetchedStreamIds[0])

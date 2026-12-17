@@ -1693,6 +1693,11 @@
   new reader option is a `LineOptions` field and `openLines`'s row in
   `docs/frameos-api.json`. A reader lives for the call that opened it, and a
   temp file stays on the card while a reader holds its spool.
+- On an ESP32 a body read this way may be 16 MiB where a card is mounted and
+  nobody set the frame's HTTP limit (`streamMaxBytes` in `app_runtime.nim`),
+  else that limit (4 MiB). `test_big_feed.nim` draws the Calendar sample from
+  a 6 MB feed through a file. A feed downloaded again is read again, the same
+  bytes or not: its events go by the clock (docs/graph-interpreter.md).
 
 ## Async JavaScript: `docs/async-js.md`
 
