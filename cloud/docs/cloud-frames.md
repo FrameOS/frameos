@@ -590,6 +590,22 @@ Both halves are in place.
   image is the one the manifest's signature is for even when a release ships
   between the two requests; the backend's `/embedded/ota/manifest` does the
   same.
+- **A frame no plane holds** (an ESP32 flashed standalone: no account, no
+  backend) updates itself from its own Updates page (docs/scene-settings.md
+  "The frame page"). It asks the cloud it would link to, as nobody, for
+  the public twins of the two device routes:
+  `GET /api/frames/firmware/manifest?platform=…&version=<what it runs>` and
+  the `downloadUrl` that answers, `GET /api/frames/firmware/download`. Both
+  routes give what a frame the cloud holds is given
+  (`src/lib/firmware-ota.ts`), which is what a release publishes: no
+  sign-in, a budget per address, nothing of the request kept. The version is
+  the frame's own word and only picks a required stop over the latest. The
+  public download serves the latest release and the `esp32` stops, the
+  versions a manifest can name, and looks up no other number at GitHub on a
+  stranger's word. The frame checks the signature against its baked key as on
+  every other path, and asks only when somebody at the frame does (the page
+  opening, Check for updates, Install, the console's `ota`), never by a
+  timer. Cloud-only by nature: such a frame knows no backend.
 - The cloud can only *suggest*: `notify_update_available` carries no URL,
   and the device fetches release metadata from its own configured archive.
   Since 2026-08-13 the buildroot/Pi client acts on the nudge by launching

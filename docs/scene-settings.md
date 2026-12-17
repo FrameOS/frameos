@@ -293,12 +293,18 @@ What the sections hold:
   page is drawn again when a device comes or goes and when the minute ends
   (`fos_bt_set_change_hook`). No plane is told: the console's `bt` is the
   same list.
-- **Update** (an ESP32 with a control plane): the page asks the plane whether a
+- **Update** (an ESP32 whose flash has a slot for one): the page asks whether a
   release exists when it opens on Wi-Fi, at most hourly, and on **Check for
   updates** (`fos_ota_check_start`: the same manifest and signature checks as
   an install, nothing downloaded). **Install update** asks for a second tap and
-  takes the same path as the plane's own update (`fos_ota_request_for_control_plane`).
-  A frame with no plane shows neither. On Updates, with the version.
+  takes the same path as the plane's own update (`fos_ota_request`). Who is
+  asked is who holds the frame: its backend, its cloud, and on a frame no
+  plane holds the cloud it would link to (FrameOS Cloud unless it was told of
+  another), as nobody, at the public manifest
+  (`GET /api/frames/firmware/manifest`; `fos_ota.c` `release_source`). Such a
+  frame asks only from this page and the console's `ota`, never by a timer:
+  nothing is installed on it that nobody at the frame asked for. On Updates,
+  with the version.
 - **Scenes** and **Update scenes** (a frame with a control plane, on Updates): how many
   store scenes on the frame have a newer version, and a button that updates
   every one the frame may take in one push. Both are the scene store's

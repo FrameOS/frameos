@@ -218,13 +218,14 @@ void fos_ota_mark_boot_valid(void)
  * rolls back unless it reaches its first successful render (or an orderly
  * deep sleep) — fos_ota_mark_boot_valid, called from fos_client.c. */
 
-/* Where one run pulls from. Both control planes fill one of these; nothing
- * below knows which plane it serves beyond the log event name. */
+/* Where one run pulls from. Both control planes fill one of these, and so
+ * does a frame no plane holds (release_source); nothing below knows which it
+ * serves beyond the log event name. */
 typedef struct {
-    const char *plane;                 /* "backend" | "cloud": the `ota:<plane>` log event */
+    const char *plane;                 /* "backend" | "cloud" | "release": the `ota:<plane>` log event */
     char base_url[FOS_URL_LEN];        /* origin for a relative downloadUrl; the bearer goes here only */
     char manifest_url[FOS_URL_LEN + 192];
-    char auth[FOS_OTA_AUTH_LEN];       /* "Bearer …" */
+    char auth[FOS_OTA_AUTH_LEN];       /* "Bearer …"; empty where nobody is asked as anyone (release) */
     /* The self-hosted backend may well be plain http on the LAN — the frame
      * already sends it the same bearer with every scene fetch, so an image
      * download over that origin's transport refuses nothing new. The cloud
@@ -432,7 +433,7 @@ static esp_err_t ota_fetch_manifest(const ota_source_t *src, ota_manifest_t *out
     ESP_LOGI(TAG, "ota (%s): checking manifest %s", src->plane, src->manifest_url);
     fos_http_request_t request = {
         .url = src->manifest_url,
-        .auth = src->auth,
+        .auth = src->auth[0] ? src->auth : NULL,
         .timeout_ms = 20000,
         .buffer_size = 4096,
     };
@@ -850,7 +851,7 @@ static esp_err_t ota_run_signed(const ota_source_t *src)
     fos_restart_notice("Updating...");
 
     /* Resumes within itself (fos_ota_download.c); one call is the run's download. */
-    err = ota_download_verify(src, manifest.download_url, first_party ? src->auth : NULL,
+    err = ota_download_verify(src, manifest.download_url, first_party && src->auth[0] ? src->auth : NULL,
                               manifest.sig, manifest.version, manifest.size, &pin);
     if (err == ESP_OK) {
         s_ota_failures = 0;
@@ -1103,9 +1104,26 @@ static bool backend_ready(void)
     return config->backend_url[0] && config->frame_id != 0 && config->api_key[0];
 }
 
-bool fos_ota_has_control_plane(void) { return backend_ready() || fos_cloud_frame_id()[0]; }
+/* No plane holds this frame (fos_frame_settings.c `manager`): it asks for
+ * the release itself (release_source). */
+static bool standalone(void)
+{
+    return !fos_config()->backend_url[0] && fos_cloud_state() == FOS_CLOUD_NONE;
+}
+
+bool fos_ota_has_source(void)
+{
+    return ota_supported() && (backend_ready() || fos_cloud_frame_id()[0] || standalone());
+}
 
 static bool cloud_source(ota_source_t *src);
+static bool release_source(ota_source_t *src);
+
+/* Which of the three this board asks, by its name in the log. */
+static const char *source_name(void)
+{
+    return backend_ready() ? "backend" : standalone() ? "release" : "cloud";
+}
 
 static void ota_check_task(void *arg)
 {
@@ -1116,8 +1134,10 @@ static void ota_check_task(void *arg)
     esp_err_t err = ESP_FAIL;
     SemaphoreHandle_t lock = ota_lock();
     if (lock != NULL && xSemaphoreTake(lock, 0) == pdTRUE) {
-        if (ota_link_take(backend_ready() ? "backend" : "cloud")) {
-            if (backend_ready() ? backend_source(&src) : cloud_source(&src)) err = ota_fetch_manifest(&src, &manifest, &up_to_date);
+        if (ota_link_take(source_name())) {
+            if (backend_ready() ? backend_source(&src) : standalone() ? release_source(&src) : cloud_source(&src)) {
+                err = ota_fetch_manifest(&src, &manifest, &up_to_date);
+            }
             ota_link_give();
         }
         xSemaphoreGive(lock);
@@ -1130,7 +1150,7 @@ static void ota_check_task(void *arg)
 
 void fos_ota_check_start(int fresh_s)
 {
-    if (!fos_ota_has_control_plane()) return;
+    if (!fos_ota_has_source()) return;
     if (fresh_s > 0 && s_checked_at_us >= 0 && (esp_timer_get_time() - s_checked_at_us) / 1000000 < fresh_s) return;
     taskENTER_CRITICAL(&s_ota_request_mux);
     bool running = s_check == FOS_OTA_CHECK_RUNNING || s_check == FOS_OTA_CHECK_INSTALLING;
@@ -1151,22 +1171,24 @@ esp_err_t fos_ota_install_checked(void)
 {
     if (s_check != FOS_OTA_CHECK_AVAILABLE) return ESP_ERR_INVALID_STATE;
     check_done(FOS_OTA_CHECK_INSTALLING);
-    esp_err_t err = fos_ota_request_for_control_plane(NULL);
+    esp_err_t err = fos_ota_request(NULL);
     if (err != ESP_OK) check_done(FOS_OTA_CHECK_FAILED);
     return err;
 }
 
-/* Two OTA paths exist and a board only ever has one of them: the backend one
- * (manifest under backend_url, authenticated with the frame api_key, applied
- * by the early updater after a reboot) and the cloud one (device-authed
- * manifest + minisign verification, fos_ota_request_cloud_update). An enrolled
- * cloud frame has no backend_url/api_key at all, so sending it down the
- * backend path could only ever answer ESP_ERR_INVALID_STATE, which read like
- * "OTA is broken" rather than "wrong path". Pick by what this board is. */
-esp_err_t fos_ota_request_for_control_plane(const char **plane_out)
+/* Three OTA paths exist and a board only ever has one of them: the backend
+ * one (manifest under backend_url, authenticated with the frame api_key,
+ * applied by the early updater after a reboot), the cloud one (device-authed
+ * manifest + minisign verification, fos_ota_request_cloud_update) and, on a
+ * frame no plane holds, the release's own (release_source, run as the
+ * cloud's is). An enrolled cloud frame has no backend_url/api_key at all, so
+ * sending it down the backend path could only ever answer
+ * ESP_ERR_INVALID_STATE, which read like "OTA is broken" rather than "wrong
+ * path". Pick by what this board is. */
+esp_err_t fos_ota_request(const char **plane_out)
 {
-    if (!backend_ready() && fos_cloud_frame_id()[0]) {
-        if (plane_out) *plane_out = "cloud";
+    if (!backend_ready() && (fos_cloud_frame_id()[0] || standalone())) {
+        if (plane_out) *plane_out = source_name();
         fos_ota_request_cloud_update();
         return ESP_OK;
     }
@@ -1193,10 +1215,32 @@ static bool cloud_source(ota_source_t *src)
     return true;
 }
 
+/* ------------------------------------------------ no plane: the release
+ * A frame no plane holds asks for the release itself, where it would link to
+ * a cloud and where its Scene store asks for scenes (the cloud it was told
+ * of, else FrameOS Cloud's), as nobody: the manifest route's public twin
+ * (docs/cloud-frames.md "Signed OTA"). It says the version it runs, so a
+ * required stop is offered before the latest (docs/upgrade-stops.md), and it
+ * gets the same manifest: the signature is checked against the baked key as
+ * on any other path. Only when somebody at the frame asks (the frame page's
+ * check and Install, the console's `ota`), never by a timer. */
+static bool release_source(ota_source_t *src)
+{
+    memset(src, 0, sizeof(*src));
+    src->plane = "release";
+    strlcpy(src->base_url, fos_cloud_link_server(), sizeof(src->base_url));
+    size_t len = strlen(src->base_url);
+    while (len > 0 && src->base_url[len - 1] == '/') src->base_url[--len] = '\0';
+    /* A version is digits, letters, dots and dashes: nothing to escape. */
+    snprintf(src->manifest_url, sizeof(src->manifest_url), "%s/api/frames/firmware/manifest?platform=%s&version=%s",
+             src->base_url, fos_ota_platform(), esp_app_get_description()->version);
+    return true;
+}
+
 static esp_err_t cloud_ota_run(void)
 {
     ota_source_t src;
-    if (!cloud_source(&src)) return ESP_ERR_INVALID_STATE;
+    if (!(standalone() ? release_source(&src) : cloud_source(&src))) return ESP_ERR_INVALID_STATE;
     return ota_run_signed(&src);
 }
 
@@ -1217,7 +1261,7 @@ static void cloud_ota_task(void *arg)
             ESP_LOGW(TAG, "cloud ota: another OTA is running; waiting for it");
         }
         if (lock == NULL || xSemaphoreTake(lock, pdMS_TO_TICKS(FOS_OTA_CLOUD_LOCK_WAIT_MS)) != pdTRUE) {
-            ota_source_t src = {.plane = "cloud"};
+            ota_source_t src = {.plane = source_name()};
             ota_log(&src, "skipped", "another-ota-running");
             s_cloud_ota_running = false;
             vTaskDelete(NULL);
@@ -1226,8 +1270,8 @@ static void cloud_ota_task(void *arg)
     }
     /* The notice came in a check-in on a board without PSRAM: its socket
      * goes before the manifest is fetched. */
-    if (!ota_link_take("cloud")) {
-        ota_source_t src = {.plane = "cloud"};
+    if (!ota_link_take(source_name())) {
+        ota_source_t src = {.plane = source_name()};
         ota_log(&src, "skipped", "link-busy");
         xSemaphoreGive(lock);
         s_cloud_ota_running = false;

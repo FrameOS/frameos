@@ -14,6 +14,10 @@
  * the release public key baked into the firmware (fos_ota_pubkey.h) BEFORE
  * the boot slot switches. Neither control plane holds the signing key; both
  * can only relay what a release carries.
+ *
+ * A frame no plane holds has the same path with nobody's credential: it asks
+ * the cloud it would link to for the public manifest (fos_ota.c
+ * release_source), and only when somebody at the frame asks.
  */
 #pragma once
 
@@ -57,13 +61,14 @@ esp_err_t fos_ota_request_check(void);
  * Console `ota downgrade`; see the downgrade note in fos_ota.c. */
 void fos_ota_allow_downgrade_once(void);
 
-/* Whichever of the two paths this board has (a backend's, a cloud's); the
- * console's `ota` and the settings page's Install. `plane_out` may be NULL. */
-esp_err_t fos_ota_request_for_control_plane(const char **plane_out);
-/* A control plane that offers this board images. */
-bool fos_ota_has_control_plane(void);
+/* Whichever of the three paths this board has (a backend's, a cloud's, the
+ * release's own on a frame no plane holds); the console's `ota` and the
+ * settings page's Install. `plane_out` may be NULL. */
+esp_err_t fos_ota_request(const char **plane_out);
+/* Somewhere offers this board images, and it has a slot to take one. */
+bool fos_ota_has_source(void);
 
-/* Asking the control plane whether an update exists, in a task of its own, for
+/* Asking that source whether an update exists, in a task of its own, for
  * the settings page: the same manifest and signature checks as an install,
  * with nothing downloaded. The values are the page's `updateState`
  * (system/sceneSettings/scene.nim). */
@@ -84,7 +89,8 @@ void fos_ota_set_check_hook(void (*hook)(void));
 /* Installs what the check found. */
 esp_err_t fos_ota_install_checked(void);
 
-/* Cloud-managed frames: the same signed path against the enrolled cloud's
- * manifest route, in its own one-shot task; a second request while one runs
- * is ignored. Triggered by the notify_update_available verb. */
+/* Cloud-managed frames and frames no plane holds: the same signed path
+ * against the enrolled cloud's manifest route, or the public one, in its own
+ * one-shot task; a second request while one runs is ignored. Triggered by the
+ * notify_update_available verb and by fos_ota_request. */
 void fos_ota_request_cloud_update(void);

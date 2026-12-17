@@ -1580,7 +1580,7 @@ static int cmd_ota(int argc, char **argv)
         printf("usage: ota [downgrade]\n");
         return 1;
     }
-    esp_err_t err = fos_ota_request_for_control_plane(&plane);
+    esp_err_t err = fos_ota_request(&plane);
     /* CONFIG_ESP_ERR_TO_NAME_LOOKUP is off (flash budget), so every code —
      * ESP_OK included — would print as "UNKNOWN ERROR" here. */
     if (err == ESP_OK) {
@@ -1895,7 +1895,7 @@ static int cmd_usb_api(int argc, char **argv)
     }
 
     if (strcmp(subcommand, "ota") == 0) {
-        esp_err_t err = fos_ota_request_for_control_plane(NULL);
+        esp_err_t err = fos_ota_request(NULL);
         if (err == ESP_OK) {
             usb_api_ok(subcommand);
             return 0;

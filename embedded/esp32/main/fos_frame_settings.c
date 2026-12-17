@@ -290,7 +290,7 @@ char *fos_frame_settings_json(void)
     } else {
         put(&out, ",\"clock\":\"\"");
     }
-    if (fos_ota_has_control_plane()) {
+    if (fos_ota_has_source()) {
         char version[32];
         snprintf(line, sizeof(line), ",\"updateState\":%d", (int)fos_ota_check_state(version, sizeof(version)));
         put(&out, line);
