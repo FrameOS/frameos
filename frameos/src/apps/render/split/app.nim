@@ -36,8 +36,8 @@ proc rendersItsOwnCell(self: App, node: NodeId): bool =
   ## A scene node in a cell paints its own background, or leaves what the
   ## canvas holds (frameos/scene_rhythm.nim).
   if self.scene of InterpretedFrameScene:
-    let found = InterpretedFrameScene(self.scene).nodes.getOrDefault(node)
-    result = not found.isNil and found.nodeType == "scene"
+    # A scene node's scene is started with the scene that holds it.
+    result = InterpretedFrameScene(self.scene).sceneNodes.hasKey(node)
 
 proc payBackground(image: Image, color: Color, x, y, w, h: int) =
   let

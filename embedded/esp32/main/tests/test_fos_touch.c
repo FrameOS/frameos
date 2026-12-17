@@ -223,7 +223,7 @@ static void test_edge_swipe(void)
     CHECK(sx == 789 && sy == 459 && sw == 800 && sh == 480, "180: turned about");
     fos_touch_scene_point(10, 20, 800, 480, 0, &sx, &sy, &sw, &sh);
     CHECK(sx == 10 && sy == 20, "0: as it is");
-    /* The dispatcher's rule (input_state.nim edgeAt / edgeTravel). */
+    /* The dispatcher's rule (fos_input_state.c edge_at / pointer_moved). */
     CHECK(fos_touch_edge_at(400, 2, 800, 480) == FOS_TOUCH_EDGE_TOP, "near the top");
     CHECK(fos_touch_edge_at(400, 479, 800, 480) == FOS_TOUCH_EDGE_BOTTOM, "the last row is the bottom");
     CHECK(fos_touch_edge_at(400, 479 - FOS_GESTURE_EDGE_PX, 800, 480) == FOS_TOUCH_EDGE_NONE, "past the band");

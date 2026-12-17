@@ -753,6 +753,72 @@ async def test_the_frame_page_auto_rotate_lands_in_device_config(_pub, async_cli
 
 @pytest.mark.asyncio
 @patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_the_frame_page_epaper_waveform_lands_in_device_config(_pub, async_client, db, redis):
+    """docs/epaper-waveforms.md: the waveform picked on the frame is adopted
+    like its rotation, so the next deploy keeps it."""
+    frame = await _embedded_frame(async_client, db)
+    frame.device_config = {"hardwarePreset": "xteink_x4_pro", "epaper_waveform": "stock"}
+    db.commit()
+    # Stock is the default: saying it again changes nothing.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveform': 'stock'})
+    db.refresh(frame)
+    assert frame.device_config == {"hardwarePreset": "xteink_x4_pro", "epaper_waveform": "stock"}
+    await process_log(db, redis, frame, {
+        'event': 'settings:frame', 'source': 'esp32', 'origin': 'panel', 'changes': 'epaperWaveform',
+        'epaperWaveform': 'fastwave',
+    })
+    db.refresh(frame)
+    assert frame.device_config == {"hardwarePreset": "xteink_x4_pro", "epaperWaveform": "fastwave"}
+    # One no table knows, or from anyone but the page: nothing changes.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveform': 'turbo'})
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'scene', 'epaperWaveform': 'stock'})
+    db.refresh(frame)
+    assert frame.device_config["epaperWaveform"] == "fastwave"
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_the_frame_page_epaper_waveform_options_land_in_device_config(_pub, async_client, db, redis):
+    """docs/epaper-waveforms.md "Options": the text typed on the frame is
+    adopted beside the waveform, as text, so the next deploy keeps it."""
+    frame = await _embedded_frame(async_client, db)
+    frame.device_config = {"hardwarePreset": "xteink_x4_pro", "epaperWaveform": "fastwave"}
+    db.commit()
+    # "" is the default (the waveform's own values): saying it changes nothing.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveformOptions': ''})
+    db.refresh(frame)
+    assert frame.device_config == {"hardwarePreset": "xteink_x4_pro", "epaperWaveform": "fastwave"}
+    await process_log(db, redis, frame, {
+        'event': 'settings:frame', 'source': 'esp32', 'origin': 'panel', 'changes': 'epaperWaveformOptions',
+        'epaperWaveform': 'fastwave', 'epaperWaveformOptions': ' stock_every=100 stock_quiet_ms=1000 ',
+    })
+    db.refresh(frame)
+    assert frame.device_config == {
+        "hardwarePreset": "xteink_x4_pro", "epaperWaveform": "fastwave",
+        "epaperWaveformOptions": "stock_every=100 stock_quiet_ms=1000",
+    }
+    # Longer than the contract's 128 characters, no text, or from anyone but
+    # the page: nothing changes.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveformOptions': 'x' * 129})
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveformOptions': 100})
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'scene', 'epaperWaveformOptions': 'stock_every=2'})
+    db.refresh(frame)
+    assert frame.device_config["epaperWaveformOptions"] == "stock_every=100 stock_quiet_ms=1000"
+    # A name no table knows is the frame's to pass over: the plane keeps the text.
+    frame.device_config = {**frame.device_config, "epaper_waveform_options": "stock_every=9"}
+    db.commit()
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveformOptions': 'made_up=1'})
+    db.refresh(frame)
+    assert frame.device_config["epaperWaveformOptions"] == "made_up=1"
+    assert "epaper_waveform_options" not in frame.device_config
+    # Emptied on the page: the waveform's own values again.
+    await process_log(db, redis, frame, {'event': 'settings:frame', 'origin': 'panel', 'epaperWaveformOptions': ''})
+    db.refresh(frame)
+    assert frame.device_config["epaperWaveformOptions"] == ""
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
 async def test_the_frame_page_brightness_lands_in_device_config(_pub, async_client, db, redis):
     frame = await _embedded_frame(async_client, db)
     frame.device_config = {"hardwarePreset": "elecrow_crowpanel_watch_2in01"}

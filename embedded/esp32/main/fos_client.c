@@ -4507,6 +4507,21 @@ static void settle_panel(bool fast)
     fos_framebuffer_release(buf);
 }
 
+/* The stock refresh an experimental waveform owes (docs/epaper-waveforms.md
+ * "What the driver does"): the picture on the glass again, with the panel's
+ * own waveform. Not the answer to anything: the panel has had nothing new to
+ * draw, and nobody has touched the frame, for the options' quiet. Returns
+ * the milliseconds until one is due (UINT32_MAX: none is owed, or it has
+ * just been handed to the panel). */
+static uint32_t stock_refresh_if_quiet(void)
+{
+    uint32_t wait_ms = fos_display_stock_wait_ms(esp_timer_get_time(), s_last_input_us);
+    if (wait_ms != 0) return wait_ms;
+    esp_err_t err = fos_display_stock_refresh();
+    if (err != ESP_OK) ESP_LOGW(TAG, "the waveform's stock refresh failed: %s", esp_err_to_name(err));
+    return UINT32_MAX;
+}
+
 static void run_held_network(const fos_config_t *config)
 {
     if (s_link_on) {
@@ -4550,9 +4565,12 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
         armed = esp_timer_start_once(s_frame_timer, (uint64_t)wait_us) == ESP_OK;
     }
     while (true) {
+        /* The pulses that settle the last frame (the pulse waveform), while
+         * the next one is not due: a tick apart. */
+        fos_display_pulse_step();
+        TickType_t slice = fos_display_pulses_due() ? 1 : pdMS_TO_TICKS(armed ? 1000 : 100);
         EventBits_t bits = armed || render_held()
-            ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE,
-                                  pdMS_TO_TICKS(armed ? 1000 : 100))
+            ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE, slice)
             : xEventGroupClearBits(s_events, signals); /* the bits before the clear */
         if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
         fos_client_apply_brightness();
@@ -5590,6 +5608,9 @@ static void client_task(void *arg)
              * 500 ms after it landed, and a second's slice delivered it up to
              * a second late (the reTerminal Sticky, 2026-11-23). */
             uint32_t max_slice = fos_buttons_busy() || fos_touch_finger_down() ? 50 : 1000;
+            /* The pulses that settle the last picture (the pulse waveform):
+             * the next as soon as the glass is free, a tick apart. */
+            if (fos_display_pulses_due()) max_slice = 1;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */
@@ -5623,6 +5644,13 @@ static void client_task(void *arg)
             /* The chrome a tap's frames left as it was (its clock came due while
              * someone tapped): drawn now that they stopped. */
             if (frameos_nim_available() && !input_hold_on() && frameos_nim_chrome_owed()) fos_client_render_now();
+            fos_display_pulse_step();
+            /* An experimental waveform's stock refresh, in a quiet moment;
+             * the slice ends when the quiet is over. */
+            if (!touching) {
+                uint32_t stock_ms = stock_refresh_if_quiet();
+                if (stock_ms < max_slice) max_slice = stock_ms;
+            }
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
             fos_client_apply_brightness();
             EventBits_t bits = xEventGroupWaitBits(

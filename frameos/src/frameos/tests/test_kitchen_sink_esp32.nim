@@ -72,7 +72,7 @@ proc tap(scene: FrameScene, canvas: Image, x, y: int) =
 proc sink(scene: FrameScene): JsonNode =
   ## What the app keeps with frameos.remember: under its node in the app
   ## written of the scene's graph ("<node>:sink").
-  for app in InterpretedFrameScene(scene).appsByNodeId.values:
+  for app in [InterpretedFrameScene(scene).app]:
     if app of DynamicJsApp:
       for key, value in DynamicJsApp(app).runtime.memory:
         if key == "sink" or key.endsWith(":sink"):

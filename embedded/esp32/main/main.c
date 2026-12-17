@@ -595,6 +595,8 @@ void app_main(void)
         .cs = config->pins.cs, .cs2 = config->pins.cs2,
         .busy = config->pins.busy, .sck = config->pins.sck,
         .mosi = config->pins.mosi, .pwr = config->pins.pwr,
+        .epaper_waveform = config->epaper_waveform,
+        .epaper_waveform_options = config->epaper_waveform_options,
     };
     /* The USB disk (usb_disk_panel.h): its picture is the display's own
      * shape (usb_width x usb_height). The canvas, which is the panel

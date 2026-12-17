@@ -1540,6 +1540,61 @@ async def test_settings_carry_the_cpu_mode_only_when_set(async_client, no_auth_c
 
 
 @pytest.mark.asyncio
+async def test_settings_carry_the_epaper_waveform_only_when_set(async_client, no_auth_client, db):
+    """The experimental e-paper waveform (docs/epaper-waveforms.md) is
+    present-only: unset, the panel runs its own, and a value travels only as
+    one of the table's ids."""
+    frame = await device_frame(async_client, db)
+    base_config = {
+        key: value for key, value in (frame.device_config or {}).items()
+        if key not in ('epaperWaveform', 'epaper_waveform')
+    }
+    for config, expected in (
+        (base_config, None),
+        ({**base_config, 'epaper_waveform': 'fastwave'}, 'fastwave'),
+        ({**base_config, 'epaperWaveform': 'spectra6-fast'}, 'spectra6-fast'),
+        ({**base_config, 'epaperWaveform': 'turbo'}, None),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['frame'].get('epaperWaveform') == expected
+
+
+@pytest.mark.asyncio
+async def test_settings_carry_the_epaper_waveform_options_only_when_held(async_client, no_auth_client, db):
+    """The waveform's options (docs/epaper-waveforms.md "Options") are text the
+    board reads: present-only, trimmed, at most the contract's 128 characters,
+    and an emptied one travels as "" so the board lets an older text go."""
+    frame = await device_frame(async_client, db)
+    base_config = {
+        key: value for key, value in (frame.device_config or {}).items()
+        if key not in ('epaperWaveformOptions', 'epaper_waveform_options')
+    }
+    missing = object()
+    for config, expected in (
+        (base_config, missing),
+        ({**base_config, 'epaperWaveformOptions': ' stock_every=100 stock_quiet_ms=1000 '},
+         'stock_every=100 stock_quiet_ms=1000'),
+        ({**base_config, 'epaper_waveform_options': 'pulse_white=8'}, 'pulse_white=8'),
+        ({**base_config, 'epaperWaveformOptions': 'made_up=1 and words'}, 'made_up=1 and words'),
+        ({**base_config, 'epaperWaveformOptions': ''}, ''),
+        ({**base_config, 'epaperWaveformOptions': 'x' * 129}, missing),
+        ({**base_config, 'epaperWaveformOptions': 100}, missing),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(
+            f'/api/frames/{frame.id}/embedded/settings', headers=auth(frame))
+        assert response.status_code == 200, response.text
+        assert response.json()['frame'].get('epaperWaveformOptions', missing) == expected
+
+
+@pytest.mark.asyncio
 async def test_settings_carry_what_a_console_line_cannot(async_client, no_auth_client, db):
     """The three settings a stock release image can only learn from this poll:
     the HTTP response cap (kilobyte-scale integer, but read once at boot), the

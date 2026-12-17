@@ -50,14 +50,18 @@ empty list counts as none). Anything else is no app:
 ## What the runtime does
 
 The scene reader (`interpreter.readScene`, every host) sees `app` with no
-nodes and gives the scene the three nodes it stands for (`sceneAppGraph`:
-the `render` event, the app, `render/image` stretched; one constant text in
-`frameos/src/frameos/scene_app.nim`). They are names: what a log line and the
-editor call the app and its picture. The scene is marked as one app
-(`ExportedInterpretedScene.oneApp`) and **stands on that app alone**:
+nodes, keeps the key (`ExportedInterpretedScene.app`) and makes no node. The
+graph the scene stands for (the `render` event, the app, `render/image`
+stretched; `frameos/src/frameos/scene_app.nim`) is names to the runtime:
+what a log line and the editor call the app and its picture. The reader
+numbers them as the editor does (`sceneAppNames`: the three nodes, then the
+two edges, the order `frameRuntimeErrors.ts` numbers a scene's), and the
+scene keeps two of the numbers, its app's and its picture's (`appNode`,
+`imageNode`), which its error lines and its debug profile carry. The scene
+**stands on that app alone**:
 
-- **none of its graph is set up**: no edge is read, nothing is planned and no
-  other node is made. Its start makes the one app.
+- **none of its graph is set up**: no node and no edge is made, nothing is
+  planned. Its start makes the one app (`InterpretedFrameScene.app`).
 
 Its render is `interpreter.runSceneApp`, which does what that graph did, in
 its order:
@@ -74,7 +78,11 @@ its order:
    cannot be placed (a draw that fails when memory does) is an error line.
 
 A scene of nodes goes the same way: it is one app too, whose app is the
-graph interpreter ([graph-interpreter.md](graph-interpreter.md)).
+graph interpreter ([graph-interpreter.md](graph-interpreter.md)). So a host
+asks a scene's app for one thing, a picture (`app_runtime.picture`); the
+kinds a node's value can have (`Value`, `values.nim`) are the graph
+interpreter's, in JavaScript, and in Nim only what a test asks of an app by
+itself (`get`, under `-d:testing`) and the built-in scenes of a Pi.
 `test_scene_app.nim` holds a scene as written against the same scene written
 as its graph (pixels and state; the error cases as a Pi and as an ESP32 run
 them), and every offline sample that is one app against the graph it stands

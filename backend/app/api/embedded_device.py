@@ -2085,6 +2085,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
         embedded_render_mode_for_frame,
         embedded_usb_disk_settings,
     )
+    from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, epaper_waveform_options_text
 
     device_config = embedded_device_config(frame)
 
@@ -2127,6 +2128,16 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("autoRotate", ("autoRotate", "auto_rotate"), "bool"),
             # The chip's clock (main.c, at boot: the device restarts for it).
             ("cpuMode", ("cpuMode", "cpu_mode"), "cpu_mode"),
+            # The experimental e-paper waveform (docs/epaper-waveforms.md):
+            # the panel driver takes it at the display's init (a restart).
+            ("epaperWaveform", ("epaperWaveform", "epaper_waveform"), "epaper_waveform"),
+            # That waveform's options (the doc's "Options"): text the board
+            # reads, sent as held, "" too, which lets an older text go.
+            (
+                "epaperWaveformOptions",
+                ("epaperWaveformOptions", "epaper_waveform_options"),
+                "epaper_waveform_options",
+            ),
             ("micClkPin", ("micClkPin", "mic_clk_pin"), "int"),
             ("micDataPin", ("micDataPin", "mic_data_pin"), "int"),
             ("micPwrPin", ("micPwrPin", "mic_pwr_pin"), "int"),
@@ -2153,6 +2164,12 @@ def embedded_frame_settings(frame: Frame) -> dict:
                     break
                 if kind == "cpu_mode" and isinstance(value, str) and value in EMBEDDED_CPU_MODES:
                     extra[out_key] = value
+                    break
+                if kind == "epaper_waveform" and isinstance(value, str) and value in EPAPER_WAVEFORM_IDS:
+                    extra[out_key] = value
+                    break
+                if kind == "epaper_waveform_options" and (text := epaper_waveform_options_text(value)) is not None:
+                    extra[out_key] = text
                     break
         return extra
 

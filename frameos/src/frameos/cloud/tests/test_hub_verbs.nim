@@ -406,6 +406,8 @@ suite "cloud hub verb dispatcher":
       "input_settings": {"keyboardLayout": "de", "grabKeyboard": true},
       "colors": {"autoFit": "on", "global": {"exposure": 0.5}},
       "cpu_mode": "performance",
+      "epaper_waveform": "fastwave",
+      "epaper_waveform_options": "stock_every=100 stock_quiet_ms=1000",
     }
     for key in CLOUD_SETTINGS_ALLOWLIST:
       check samples.hasKey(key)

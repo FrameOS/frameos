@@ -28,6 +28,8 @@ import {
   cloudFrameSupportsEsp32CpuMode,
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEpaperWaveform,
+  epaperWaveformCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
   cloudFrameSupportsEsp32VoiceChat,
   cloudFrameSupportsEsp32Led,
@@ -72,6 +74,13 @@ import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
+import {
+  epaperWaveform,
+  epaperWaveformOptionsOf,
+  epaperWaveformsFor,
+  type EpaperWaveform,
+  type EpaperWaveformOption,
+} from '../../../../utils/epaperWaveform'
 import type {
   ClickSounds,
   FrameEmbeddedHardwarePreset,
@@ -239,6 +248,33 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    * the Device section for the USB disk display drivers.
    */
   cloudUsbDisk: { disabledReason: string | undefined } | null
+  /**
+   * The experimental e-paper waveform (docs/epaper-waveforms.md), only for a
+   * panel that offers more than its own (utils/epaperWaveform.ts), null
+   * elsewhere. The cloud pushes `epaper_waveform` (2026.12.6+); a backend
+   * keeps `epaperWaveform` in device_config (a Pi's frame.json deviceConfig,
+   * an ESP32's settings poll), as the frame's own admin page does. Also set
+   * on the frame page, which both planes adopt. `picked` is the one the
+   * field shows, its credit said under it.
+   *
+   * Beside it the waveform's options (the doc's "Options"): `optionsText`,
+   * what the "Waveform options" field holds, `name=value` pairs as text the
+   * frame alone reads and nothing here looks into (the cloud's
+   * `epaper_waveform_options`, a backend's device_config.epaperWaveformOptions),
+   * "" the waveform's own values; `pickedOptions` the options the picked
+   * waveform has, a line of help each. Kept as it is while the waveform is
+   * the panel's own.
+   */
+  epaperWaveform: {
+    options: EpaperWaveform[]
+    picked: EpaperWaveform
+    optionsText: string
+    pickedOptions: EpaperWaveformOption[]
+    disabledReason: string | undefined
+    appliedNote: string
+  } | null
+  setEpaperWaveform: (id: string) => void
+  setEpaperWaveformOptions: (text: string) => void
   /**
    * ESP32 only, null elsewhere: the PDM microphone's clock, data and power
    * GPIO (docs/voice-chat.md; fos_mic.c), -1 = none, undefined = the board's
@@ -909,6 +945,75 @@ export function FrameSettingsProvider({
               : `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame. They unlock once the frame connects and reports its version.`,
         }
       : null
+  // The experimental e-paper waveform: a panel in the table (a Pi's device, an
+  // ESP32's reported panel or its device) offers its own and more.
+  const waveformOptions = epaperWaveformsFor(
+    frameForm.device ?? frame.device ?? frame.hardware?.device,
+    frame.hardware?.panel,
+    cloudProfile ? frame.hardware?.device : undefined
+  )
+  const pickedWaveform = epaperWaveform(
+    cloudProfile
+      ? (frameForm.epaper_waveform ?? frame.hardware?.epaperWaveform)
+      : (powerDeviceConfig.epaperWaveform ?? powerDeviceConfig.epaper_waveform)
+  )
+  // The waveform's options: text, shown as held (the camelCase key first on a
+  // backend, as for the waveform).
+  const waveformOptionsText = cloudProfile
+    ? (frameForm.epaper_waveform_options ?? frame.hardware?.epaperWaveformOptions ?? '')
+    : (powerDeviceConfig.epaperWaveformOptions ?? powerDeviceConfig.epaper_waveform_options ?? '')
+  const epaperWaveformChoice: FrameSettingsContextValue['epaperWaveform'] =
+    waveformOptions.length < 2 || surface === 'cloudVirtual' || isVirtualPlatform
+      ? null
+      : cloudProfile
+        ? {
+            options: waveformOptions,
+            picked: pickedWaveform,
+            optionsText: waveformOptionsText,
+            pickedOptions: epaperWaveformOptionsOf(pickedWaveform),
+            disabledReason: cloudFrameSupportsEpaperWaveform(frame.frameos_version)
+              ? undefined
+              : frame.frameos_version
+                ? `Experimental waveforms need FrameOS ${epaperWaveformCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to pick one here.`
+                : `Experimental waveforms need FrameOS ${epaperWaveformCloudFrameSettingsMinVersion} or newer on the frame. It unlocks once the frame connects and reports its version.`,
+            appliedNote: 'Saving restarts the frame.',
+          }
+        : {
+            options: waveformOptions,
+            picked: pickedWaveform,
+            optionsText: waveformOptionsText,
+            pickedOptions: epaperWaveformOptionsOf(pickedWaveform),
+            disabledReason: undefined,
+            appliedNote:
+              surface === 'frameAdmin'
+                ? 'Saving restarts the frame.'
+                : isEmbeddedMode
+                  ? 'The frame takes it at its next settings check (FrameOS 2026.12.6 or newer) and restarts.'
+                  : 'The frame takes it with the next deploy (FrameOS 2026.12.6 or newer).',
+          }
+  const setEpaperWaveform = (id: string): void => {
+    if (cloudProfile) {
+      setFrameFormValues({ epaper_waveform: id })
+      return
+    }
+    // The camelCase key wins, as for the power keys: drop a snake_case copy.
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    delete next.epaper_waveform
+    next.epaperWaveform = id
+    setFrameFormValues({ device_config: next })
+  }
+  // The text as typed: the cloud's payload and a backend's readers trim it,
+  // and "" stays a value (the waveform's own in place of what was typed before).
+  const setEpaperWaveformOptions = (text: string): void => {
+    if (cloudProfile) {
+      setFrameFormValues({ epaper_waveform_options: text })
+      return
+    }
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    delete next.epaper_waveform_options
+    next.epaperWaveformOptions = text
+    setFrameFormValues({ device_config: next })
+  }
   const setAutoRotate = (value: boolean): void => {
     if (esp32CloudProfile) {
       setFrameFormValues({ auto_rotate: value })
@@ -1253,6 +1358,9 @@ export function FrameSettingsProvider({
     autoRotate,
     setAutoRotate,
     cloudUsbDisk,
+    epaperWaveform: epaperWaveformChoice,
+    setEpaperWaveform,
+    setEpaperWaveformOptions,
     microphone,
     setMicrophonePins,
     statusLed,

@@ -10,6 +10,7 @@ type Driver* = ref object of FrameOSDriver
   lastImageHash*: Hash
   lastImageBytes*: int
   lastRenderAt*: float
+  lastRenderDoneAt*: float ## when the last refresh ended: a waveform's stock refresh waits for a quiet from it
   lastBlackSourceImage*: seq[ColorRGBX]
   lastPackedBlackImage*: seq[uint8]
   lastPackedRedImage*: seq[uint8]

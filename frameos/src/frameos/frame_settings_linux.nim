@@ -37,6 +37,7 @@ import frameos/frame_service_keys
 from frameos/utils/system import readFileNoFollow, writePrivateFile
 from frameos/upgrade import installedFrameOSVersion
 import frameos/about_linux
+import frameos/epaper_waveforms
 import system/sceneSettings/scene as sceneSettings
 
 const
@@ -352,6 +353,18 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
       let bright = backlightPercent()
       if bright >= 0:
         result["brightness"] = %bright
+      # A panel with an experimental waveform (docs/epaper-waveforms.md)
+      # offers the ones it has; the page has the words and the credits.
+      let
+        panel = panelOfDevice(config.device)
+        waves = epaperWaveformsForPanel(panel)
+      if waves.len > 1:
+        result["epaperWaveform"] = %epaperWaveformForPanel(config.deviceConfig.epaperWaveform, panel).id
+        result["epaperWaveformOptions"] = %config.deviceConfig.epaperWaveformOptions
+        var ids = newJArray()
+        for wave in waves:
+          ids.add %wave.id
+        result["epaperWaveforms"] = ids
       let manager = managedBy(config)
       if manager.len > 0:
         result["managedBy"] = %manager
@@ -530,6 +543,22 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
       if not scale.isNil and scale.kind in {JInt, JFloat} and scale.getFloat() >= 0 and scale.getFloat() <= 4 and
           (config.isNil or scale.getFloat() != config.renderScale):
         payload["render_scale"] = %scale.getFloat()
+      # A waveform the panel offers (docs/epaper-waveforms.md): the driver
+      # takes it at init, so the save restarts the frame (previewFrameApiUpdate).
+      let wave = changes{"epaperWaveform"}
+      if not wave.isNil and wave.kind == JString and not config.isNil:
+        let picked = epaperWaveform(wave.getStr())
+        if picked.id == wave.getStr() and (picked.code == 0 or panelOfDevice(config.device) in picked.panels) and
+            picked.id != normalizeEpaperWaveform(config.deviceConfig.epaperWaveform):
+          payload["epaper_waveform"] = %picked.id
+      # Its options (docs "Options"): text the driver reads at the same init,
+      # kept as typed. Only on a panel that offers a waveform.
+      let waveText = changes{"epaperWaveformOptions"}
+      if not waveText.isNil and waveText.kind == JString and not config.isNil and
+          waveText.getStr().len <= EpaperWaveformOptionsMax and
+          waveText.getStr() != config.deviceConfig.epaperWaveformOptions and
+          epaperWaveformsForPanel(panelOfDevice(config.device)).len > 1:
+        payload["epaper_waveform_options"] = waveText
       if payload.len == 0:
         return
       let preview = previewFrameApiUpdate(payload)
@@ -541,8 +570,13 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
         line["rotate"] = payload["rotate"]
       if payload.hasKey("render_scale"):
         line["renderScale"] = payload["render_scale"]
+      if payload.hasKey("epaper_waveform"):
+        line["epaperWaveform"] = payload["epaper_waveform"]
+      if payload.hasKey("epaper_waveform_options"):
+        line["epaperWaveformOptions"] = payload["epaper_waveform_options"]
       log(line)
-      if not payload.hasKey("rotate") and not liveConfig.isNil:
+      if not payload.hasKey("rotate") and not payload.hasKey("epaper_waveform") and
+          not payload.hasKey("epaper_waveform_options") and not liveConfig.isNil:
         # The scale alone: every render reads it off the live config, so it is
         # set there and drawn now. A reload would rebuild every scene, this
         # page among them, which would come back empty.

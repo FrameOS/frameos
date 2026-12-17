@@ -119,6 +119,11 @@ int DEV_Busy_Budget_Exhausted(void);
 void DEV_SPI_SendData(UBYTE Reg);
 void DEV_SPI_SendnData(UBYTE *Reg);
 UBYTE DEV_SPI_ReadData();
+/* Reads `Len` bytes of register `Reg` off the panel's data line (3-wire),
+ * the command sent with D/C low and the answer clocked in with it high, all
+ * under one chip select. The bytes read, or -1 when this board cannot read
+ * its panel (docs/epaper-waveforms.md). */
+int DEV_SPI_ReadRegister(UBYTE Reg, UBYTE *pData, UDOUBLE Len);
 
 UBYTE DEV_Module_Init(void);
 void DEV_Module_Exit(void);

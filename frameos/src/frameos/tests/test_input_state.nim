@@ -829,6 +829,15 @@ block test_a_stamped_edge_is_timed_by_its_stamp:
   doAssert output.kinds == @["gpio:up", "button:press"] and output[0].payload["durationMs"].getInt() == 200
   doAssert output[1].payload["atMs"].getInt() == base + 1000
   doAssert state.buttonsBusy == 0
+  # One stamp for both edges, read a part of a millisecond apart: the up comes
+  # out before its down, and that is a hold of 0, not one of no length.
+  proc fine(ms, us: int): MonoTime = t0 + initDuration(nanoseconds = (base + ms) * 1_000_000 + us * 1000 - t0.ticks)
+  output.setLen(0)
+  for (level, now) in [(0, fine(2000, 900)), (1, fine(2001, 100))]:
+    discard state.applyNamedInput(evGpio, %*{"pin": 6, "label": "B", "level": level, "atMs": base + 2000}, eoDriver,
+      now, output)
+  doAssert output.kinds == @["gpio:down", "gpio:up", "button:press"]
+  doAssert output[1].payload["durationMs"].getInt(-1) == 0 and output[2].payload["durationMs"].getInt(-1) == 0
 
 block test_a_stamped_touch_is_timed_by_its_stamps:
   # The ESP32 hands the glass's reports over between renders: a press that

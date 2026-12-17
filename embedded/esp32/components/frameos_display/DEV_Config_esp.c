@@ -317,6 +317,58 @@ UBYTE DEV_SPI_ReadData(void)
     return value;
 }
 
+/* A register read on the panel's one data line (docs/epaper-waveforms.md):
+ * the controller answers on SDA, the bus's MOSI (3-wire SPI). A device of
+ * its own in half-duplex 3-wire mode, which turns MOSI around inside the SPI
+ * peripheral (no pin is taken off the bus), at 1 MHz, there for the read
+ * alone. On a bus shared with a card the panel already holds it
+ * (DEV_SPI_Acquire): the hold passes to the read's device and back. The
+ * bytes read, or -1, which the caller takes as "keep the stock waveform". */
+#define EPD_SPI_READ_HZ (1000 * 1000)
+
+int DEV_SPI_ReadRegister(UBYTE Reg, UBYTE *pData, UDOUBLE Len)
+{
+    if (!s_initialized || s_spi == NULL || pData == NULL || Len == 0 || EPD_DC_PIN < 0) return -1;
+    spi_device_interface_config_t cfg = {
+        .clock_speed_hz = EPD_SPI_READ_HZ,
+        .mode = 0,
+        .spics_io_num = -1,
+        .queue_size = 1,
+        .flags = SPI_DEVICE_3WIRE | SPI_DEVICE_HALFDUPLEX,
+    };
+    spi_device_handle_t rd = NULL;
+    if (spi_bus_add_device(EPD_SPI_HOST, &cfg, &rd) != ESP_OK) return -1;
+    bool held = s_bus_shared && s_share.held;
+    if (held) spi_device_release_bus(s_spi);
+    if (s_bus_shared) spi_device_acquire_bus(rd, portMAX_DELAY);
+
+    gpio_set_level(EPD_DC_PIN, 0);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    spi_transaction_t cmd = {
+        .length = 8,
+        .tx_buffer = &Reg,
+    };
+    bool ok = spi_device_polling_transmit(rd, &cmd) == ESP_OK;
+    gpio_set_level(EPD_DC_PIN, 1);
+    UDOUBLE got = 0;
+    while (ok && got < Len) {
+        UDOUBLE chunk = Len - got > EPD_SPI_MAX_TRANSFER ? EPD_SPI_MAX_TRANSFER : Len - got;
+        spi_transaction_t rx = {
+            .length = 0,
+            .rxlength = chunk * 8,
+            .rx_buffer = pData + got,
+        };
+        ok = spi_device_polling_transmit(rd, &rx) == ESP_OK;
+        if (ok) got += chunk;
+    }
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+
+    if (s_bus_shared) spi_device_release_bus(rd);
+    spi_bus_remove_device(rd);
+    if (held) spi_device_acquire_bus(s_spi, portMAX_DELAY);
+    return ok ? (int)Len : -1;
+}
+
 static void configure_output(int pin, int level)
 {
     if (pin < 0) return;

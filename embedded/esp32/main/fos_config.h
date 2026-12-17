@@ -344,6 +344,19 @@ typedef struct {
     bool bluetooth;                /* Bluetooth LE keyboards and mice
                                     * (fos_bt.c), read at boot. Default off. */
     uint8_t cpu_mode;              /* fos_cpu_mode_t, read at boot */
+    uint8_t epaper_waveform;       /* the experimental e-paper waveform, an
+                                    * EPD_WAVEFORM_* code (the contract's
+                                    * `epaper_waveform`, docs/epaper-waveforms.md;
+                                    * NVS `epd_waveform`): handed to the panel
+                                    * driver at the display's init, so a change
+                                    * reboots. A panel that does not offer it
+                                    * runs its own. Default stock (0). */
+    char epaper_waveform_options[129]; /* that waveform's options as the frame
+                                    * keeps them, `name=value` pairs (the
+                                    * contract's `epaper_waveform_options`,
+                                    * NVS `epd_wave_opt`): "" its own values.
+                                    * Read with the waveform, so a change
+                                    * reboots. */
     /* The glass's brightness in percent where the display can set it
      * (fos_display_brightness: the AMOLED's register, a backlight's PWM):
      * `brightness` (5..100, default 100), and after `dim_after_sec` without
@@ -438,6 +451,12 @@ void fos_config_format_i2c_buses(const fos_i2c_bus_t *buses, uint8_t count, char
  * the settings table, fos_settings_table.h). */
 const char *fos_config_led_type_name(uint8_t type);
 const char *fos_config_cpu_mode_name(uint8_t mode);
+/* The contract's `epaper_waveform` ids (`stock`, `fastwave`,
+ * `spectra6-fast`: fos_epaper_waveforms_gen.h, from docs/epaper-waveforms.json)
+ * to their EPD_WAVEFORM_* code and back; an unknown name is false, an
+ * unknown code `stock`. */
+bool fos_config_parse_epaper_waveform(const char *name, uint8_t *code);
+const char *fos_config_epaper_waveform_name(uint8_t code);
 /* The clock `mode` runs the chip at, in MHz: auto picks 240 for a board
  * whose screen is watched (an RGB LCD, a touch panel) and 160 otherwise. */
 int fos_config_cpu_mhz(uint8_t mode, bool lcd, bool touch);

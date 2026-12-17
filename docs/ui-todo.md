@@ -24,7 +24,7 @@ Spectra 6.
   calls function components on the spot; `js_runtime/jsx.nim` reads the tree
   off the JS objects into pixie's `SvgNode`s; `ui/layout.nim` lays a
   non-`<svg>` tree out (block, flex, grid, absolute; Tailwind classes read by
-  `ui/tailwind.nim`; text through pixie's typesetter) and emits the SVG that
+  `ui/fos_style.c`; text through pixie's typesetter) and emits the SVG that
   draws it. Drawing, the damage repaint on LCDs and the background waiver are
   the SVG path's (`utils/svg_frames.nim`).
 - **Events flow end to end.** `frameos/input_state.nim` turns evdev and the

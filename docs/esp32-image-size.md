@@ -2322,3 +2322,125 @@ one native and the scene made an app); `interpreter.nim` −25.2,
   smaller, for 65 to 110 ms more at a scene's start on a SenseCAP (a Counter
   158 → 230 ms, the typographic clock 2.16 → 2.27 s; medians of two, the same
   session), and up to 28 KB of PSRAM held while it is read.
+
+---
+
+# The code nodes' time helpers in JavaScript: −6,736 (2026-12-17)
+
+`format(ts, pattern)`, `parseTs(pattern, text)` and `now()`, what a scene's
+own code tells the time with, were three natives over the chrono package. They
+are JavaScript in the graph interpreter now
+([graph-interpreter.md](graph-interpreter.md)): `now()` in the core, the other
+two a part of their own (`graph/time.js`), read for a scene whose code names
+one (6 of the 60 sample diagrams). The S3 generic image, against the input
+rules and the class reader in C (#1322, #1324):
+
+| | Image | Δ |
+|---|---:|---:|
+| before | 3,402,432 | |
+| the three natives gone, their part as bytecode | 3,395,696 | −6,736 |
+
+By the linker map: chrono −9,724, of 12,053 (`parseCalendar` 2,801, `format`
+2,348, their token names and messages 1,432, `normalize` 853, `getNumber`,
+`applyTimezone`, `ts`, `add`, `nextMatch`, `putNumber`; what stays is the
+zones' tables with their two finders and the calendar local time is read
+with), `runtime.nim` −1,027 (the natives and their three registrations),
+the bytecode +4,084 (the part 3,955 B, `now()` and the look for the two names
+in the core 114), `zoneAt` +428: the one thing the JavaScript asks of the
+runtime, where the frame's zone stands at a time (`jsGraph(15, …)`), from the
+tables the image keeps for `frameos.timeZone` anyway.
+
+- **Held to chrono itself**, which stays a dependency of the tests:
+  `test_js_runtime_helpers.nim` asks both for every token, the patterns the
+  samples' code holds and random times in nine zones around every change of
+  their clocks (some 45,000 formats), and for 11,000 texts read back, whole and
+  damaged, to the same number to the bit or the same error in the same words.
+  That includes what chrono does that nobody would write again (a parsed
+  fraction scaled by its own size, an offset whose sign turns at every step
+  after a "-"): a scene may lean on it. Where it differs is where chrono had
+  no answer: a time before 1970 is its date (chrono's came out in the year
+  0), a fraction under a ten-millionth is its digits, and a brace never
+  closed is an error in words.
+- **What it costs is time, in the scenes that tell it.** On the host, from
+  bytecode as the firmware loads it: the start of a scene whose code calls
+  `format` 0.64 → 0.67 ms (the part read), of one whose code does not
+  nothing; `parseTs` of a date and time 3.1 → 6.7 µs; `now()` 0.25 → 0.05 µs;
+  `format(ts, "{hour/2}:{minute/2}")` 6.9 → 5.4 µs, because most of either is
+  the walk through the zone's changes, and the JavaScript asks for the offset
+  alone where chrono copied each change it passed, name and all. Not measured
+  on a board: a call's JavaScript is 2.5 µs of that on the host, and
+  JavaScript is 100 to 500 times slower on the S3 where native code is about
+  50, so a `format` there is of the order of a millisecond.
+- **`now()` is the clock to the millisecond** (`Date.now()`), where it was to
+  the microsecond, and follows a pinned clock as an app's `Date` does.
+- **Not done: `format`'s tokens as a table of values made at each call.**
+  222 B less bytecode, and every call works out all 26 values: +1.6 µs on the
+  host, a third of the call.
+
+---
+
+# The scene host without nodes: −9,840 (2026-12-17)
+
+Every scene is one app since the graph's old runtime went: its own, or the
+graph interpreter. The host in Nim still modelled what the interpreter runs:
+a `Value` of twelve kinds for what an app returns, a table of a scene's nodes
+and one of its apps by node, three nodes read out of a text for a scene that
+is one app. It asks a scene's app for a picture and nothing else, so that is
+what it keeps. The S3 generic image, against main 51bd05fb1 (the input state
+and the class names in C: built at 488799f20, the same sources before the
+squash):
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,402,432 | |
+| the host without nodes | 3,392,592 | −9,840 |
+
+One build; what each part saved is read off the two linker maps.
+
+| What went | Bytes |
+|---|---:|
+| **No `Value` in a device build.** `toValue` / `get` / `run` (5,054) are `gotten` / `gets` / `onEvent` (3,259), generic over what is asked: a picture on a frame, a `Value` of any kind in a test (`get`, under `-d:testing`). With them `valueFromJsonByType`, `valueToJson`, `approxByteSize` (2,373, for `typedJson` and the field readers it shares with `valueFromJsonByType`, 1,302), the spool's `materialize` and what it alone reached (963), the kinds' names and `$` (376), `asImage` / `asInt` / the constructors (480), `runSceneApp` (−519) | −6,200 |
+| **No node of a scene that is one app, no table per node.** `sceneAppGraph` and the two texts it read (635, for `sceneAppNames` 194: five names numbered); `InterpretedFrameScene.nodes`, `appsByNodeId` and `eventApps` are `app` (the two `Table` instances −1,067; `initScene`, `profileStart`, `forgetSceneGraph`, `appOf`, `runEventApps`, `dropLayout` −966, strings and the rest of `interpreter.nim` −550) | −2,930 |
+| An edge's `type` and `data`, which nothing read (`readEdge`) | −170 |
+| the rest: 245 fewer long calls, alignment | −540 |
+
+- **`Value` stays in the tree, in no image.** Some 35 test files ask an app for
+  what it returns whatever its kind (`runtime.get`, `getDataNode`,
+  `execNode`), and a Pi's built-in scenes written in Nim (`system/index`,
+  `system/wifiHotspot`) hand `Value`s between the Nim apps they are made of.
+  The image's map has no symbol of it and the binary none of its kinds'
+  names. One implementation serves both: `gotten[T]` and `gets[T]` in
+  `app_runtime.nim` with `T` an `Image` or a `Value`, the branches that make
+  another kind compiled for `Value` alone. An app that returns no picture
+  raises "This app's get() returned no picture" where `asImage` raised
+  "Value is fkString, expected fkImage": the same error painted, the same
+  log line, better words.
+- **What a field of a type holds of a JSON value is `typedJson`**, JSON to
+  JSON (a scene's state seeded, an app's config given its defaults), where it
+  was a `Value` made and turned back. `test_values.nim` holds it to
+  `valueToJson(valueFromJsonByType())` for every type and kind of value.
+- **The node ids in log lines are the ones they were.** The editor numbers a
+  scene's nodes, then its edges (`frameRuntimeErrors.ts`), and takes the
+  number in an error line for that node: the reader numbers a one-app
+  scene's five names in that order and makes nothing of them
+  (`test_scene_app.nim`). `initInterpretedDone` says `nodes: 0` of such a
+  scene (it said 3).
+- **The debug profile stays** (`interpreter:node:profile`, `profileStart`
+  175 and `profileEnd` 1,183 B): the bench reads past it and a person reads
+  it. Its `valueKind` is `fkImage` for every app now; an app that returned
+  something else gets its error line, and no profile line naming the kind.
+- A scene's start: the reader takes 1.25 µs over a one-app scene on a host
+  where the same scene with its three nodes and two edges read takes 3.6
+  (not measured on a board), and a scene of nodes keeps no string and no
+  object per edge.
+- **Not done: the nodes and edges handed to JavaScript as the text that
+  arrived.** A graph's pieces per node on the Nim side are `initGraph` 1,776,
+  `graphSources` 1,129, `graphToJs` 781, `readEdge` 474, `readNode` 467.
+  Without `readNode`, `readEdge` and `graphToJs` 2.8 KB is unreachable
+  (`cut_reach.py`: 1,450 in `interpreter.nim`, 836 in `app_runtime.nim`, 482
+  in `tables`), before what would stand in their place: Nim still needs each
+  node's id (numbered for the editor), its type and keyword, an inline app's
+  files and a scene node's config, so a reader of nodes stays; the text is
+  held in PSRAM or read off flash at every interpreter start; and it is new
+  JSON text across the boundary, which the freeze forbids. Under 1.5 KB at
+  best: not built.

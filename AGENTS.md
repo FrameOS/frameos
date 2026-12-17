@@ -160,6 +160,15 @@
   function of `graph/`, and a new node type or edge kind is a case in
   `core.js` (`valueOf`, `flowOf`, `drawOf`) on calls every app has.
   `frameos/src/apps/<category>/<app>/config.json` is the editor's catalog.
+- **The scene host models no node.** A scene has one app
+  (`InterpretedFrameScene.app`: its own, or the interpreter) and the host
+  asks it for one thing, a picture (`app_runtime.picture`). It keeps no
+  table of nodes or of apps by node, only the ids its log lines carry
+  (`appNode`, `imageNode`). A node's value and its kinds (`Value`,
+  `values.nim`) are the interpreter's, in JavaScript: in Nim they are what a
+  test asks of an app by itself (`get`, `getDataNode`, under `-d:testing`)
+  and a Pi's built-in scenes, and no ESP32 build converts through one. What
+  a field of a type holds of a JSON value is `typedJson`, JSON to JSON.
 - **A picture the size of the canvas is never made beside the canvas.** A
   photo is decoded where it is shown, words and colors are painted there, a
   picture one node wanted is changed in place and let go once drawn from (the
@@ -181,6 +190,13 @@
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
   first node that needs it (`PART`).
+- **The time helpers of a scene's own code are JavaScript**: `now()` in the
+  core, `format` and `parseTs` in `graph/time.js`, a part read for a scene
+  whose code names one. They give what the chrono package gave when they
+  were natives over it, its oddities included, and
+  `test_js_runtime_helpers.nim` holds them to chrono itself: a token added or
+  changed is changed there and in the docs' token tables. They are no app's:
+  a JS app has `Date` in the frame's zone.
 - `test_graph_interpreter.nim` holds every graph of `docs/graph-fixtures.json`
   and `e2e/scenes` to what it drew, its state and its sleeps
   (`tests/fixtures/graph-held.json`), as a host, a device and a board. A new
@@ -309,7 +325,8 @@
   on the 8 KB HTTP task and crashed the frame (2026-10-26). New behaviour
   gets a case in the `dispatcher` section of `docs/event-fixtures.json`
   (`test_event_loop.nim` runs it). **Input** (pointers, keys, buttons) goes
-  through `frameos/src/frameos/input_state.nim` — the cursor, the modifiers,
+  through `frameos/src/frameos/input_state.nim` (its rules are C, one file for
+  every host: `input/fos_input_state.c`; a new rule is a case there) — the cursor, the modifiers,
   the keyboard layout, the gestures, the button holds — and reaches a scene only
   under the names it listens for, old names (`mouseMove`) included as contract
   aliases; the driver side is a struct, never JSON per motion report: an
@@ -327,7 +344,7 @@
   feature (`embedded/esp32/README.md` "Qualification and licences"). `docs/events.md` "Input" is the spec; `test_input_state.nim` and the
   evdev translator's `test_translate.nim` are where a rule gets its test.
   A JS app subscribes in its `config.json` (`events`, `"*"` per the contract's
-  `heardByAll`) and hears through `onEvent`: `eventApps` beside `eventListeners`,
+  `heardByAll`) and hears through `onEvent`: `appsHear` beside `eventListeners`,
   so `sceneListensTo` stays a question no JavaScript answers.
 
 - **Two event maps, one rule shape** (`docs/events.md` "Event map";
@@ -1225,10 +1242,10 @@
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
   `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
-  by `ui/tailwind.nim`) and **emits as SVG nodes**. There is one rasterizer:
-  never paint a UI some other way, or it loses the damage repaint and the
-  background waiver (`utils/svg_frames.nim`). pixie's SVG input is the
-  `SvgNode` tree, markup included (`parseSvgNodes`).
+  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as SVG
+  nodes**. There is one rasterizer: never paint a UI some other way, or it
+  loses the damage repaint and the background waiver (`utils/svg_frames.nim`).
+  pixie's SVG input is the `SvgNode` tree, markup included (`parseSvgNodes`).
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
   "The glyph cache", `pixie/paths.nim`): a glyph is kept as its coverage at
   its size and quarter pixel, four bits a pixel, and nothing of its outline
@@ -1338,11 +1355,45 @@
   never a `const`: a global lexical binding hides the C factory that is
   installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
-  class or element goes in `tailwind.nim` / `layout.nim`, `docs/jsx-ui.md`
+  class goes in `ui/fos_style.c` (a row of its table where it sets one field),
+  an element in `layout.nim`, and either in `docs/jsx-ui.md`
   and the scene guide's JSX section, and the PR says what it cost (the
   firmware-size comment). Keep the reader allocation-free (classes read in
   place against packed word lists, `boundChecks`/`raises` pushed off): the
   first straightforward version was twice the size.
+
+## Experimental e-paper waveforms: `docs/epaper-waveforms.md`
+
+- `docs/epaper-waveforms.json` is the table (ids, codes, the panels each
+  waveform is written for, its warning, its options and its credit, and the
+  one `risk` sentence);
+  `frameos/tools/generate_epaper_waveforms.py` writes the C, Nim, Python,
+  TypeScript and Swift copies and the Android kit's JSON, and checks the
+  cloud contract's `epaper_waveform` enum (the backend suite runs `--check`). Never list a
+  waveform or a panel by hand.
+- A panel driver asks `EPD_Waveform_Take` before each refresh and tells
+  `EPD_Waveform_Note` after: the first refresh after boot and every
+  `stock_every`th are the panel's own, and anything that fails falls back to
+  it. Never send a custom waveform to a panel that is not in the table.
+- **What an owner may change about a waveform is an option in the table**
+  (`stock_every`, a Fastwave table's drive frames, Pulse's profile), read in
+  the driver's C with `EPD_WaveformOption`. A frame keeps them as one text of
+  `name=value` pairs (the contract's `epaper_waveform_options`, beside
+  `epaper_waveform` wherever that goes) that only `EPD_SetWaveformOptions`
+  reads: no plane, app or page parses or checks the pairs, and a new knob is
+  a row in the table and a read in C, never a setting of its own.
+- **A stock refresh that clears ghosts is never the answer to an update**
+  where the waveform has a `stock_quiet_ms`: it is owed
+  (`EPD_Waveform_StockOwed`) and the host draws the same picture again in a
+  quiet moment (an ESP32's idle wait, `stock_refresh_if_quiet`; a Pi's driver
+  callback in `waveshare.nim`), or after `stock_late` more updates. A new
+  host, or a new way to refresh such a panel, keeps that.
+- **Wherever a waveform is picked, its credit shows** (the SPA's
+  `EpaperWaveformField`, the phone apps, the frame page): the work, its author,
+  its licence and a link, and with any but the panel's own the `risk`
+  sentence, in bold and red (on the frame's page red where the panel has
+  it): at the owner's own risk, no liability. The ported code keeps its
+  licence in `docs/licenses/` and its attribution in the file's header.
 
 ## Real-time rendering: `docs/realtime-rendering.md`
 

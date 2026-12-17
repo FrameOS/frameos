@@ -1,0 +1,170 @@
+{
+  "$comment": "Experimental e-paper waveforms a frame can pick instead of its panel's own (docs/epaper-waveforms.md). Two settings on both planes and on the frame's page: the cloud contract's `epaper_waveform` (its enum is these ids) and `epaper_waveform_options` (text, `name=value` pairs of the `options` below), a backend's device_config.epaperWaveform / epaperWaveformOptions, the same in frame.json deviceConfig, the ESP32's NVS `epd_waveform` (the code) and `epd_wave_opt`. After editing run python3 frameos/tools/generate_epaper_waveforms.py (the backend suite runs its --check). `panels` are driver names as a frame reports them (the Pi's device without `waveshare.`, the ESP32's panel); a waveform is offered only on them. A waveform's `options` are the ones it has and its own value for each; an option's `min` and `max` hold what anybody sets (a value outside is brought in). What clears the ghosts a waveform leaves: a stock refresh every `stock_every`th, or `ghostRule` (true: the frame's own count of the glass's wear, fos_partial_refresh.h, decides the full refresh). `credit` and `risk` are shown wherever a waveform is picked: every plane's settings and the frame's own page.",
+  "default": "stock",
+  "risk": "At your own risk: an experimental waveform can wear or damage a panel for good, and FrameOS takes no liability for that.",
+  "options": [
+    {
+      "name": "stock_every",
+      "title": "Stock refresh every",
+      "unit": "refreshes",
+      "min": 2,
+      "max": 1000,
+      "summary": "A stock refresh, which clears the ghosts, comes after this many refreshes on the waveform, itself counted: 10 is nine and then a stock one."
+    },
+    {
+      "name": "stock_quiet_ms",
+      "title": "Quiet before the stock refresh",
+      "unit": "ms",
+      "min": 0,
+      "max": 60000,
+      "summary": "The stock refresh is not the answer to an update: it waits until the panel has had nothing new to draw for this long, then draws the same picture again. 0: it takes the place of an update."
+    },
+    {
+      "name": "stock_late",
+      "title": "Updates the stock refresh may wait",
+      "unit": "updates",
+      "min": 0,
+      "max": 1000,
+      "summary": "How many more updates may run on the waveform while the stock refresh waits for its quiet. After them it takes the place of the next update."
+    },
+    {
+      "name": "fastwave_drive",
+      "title": "Drive frames",
+      "unit": "frames",
+      "min": 0,
+      "max": 20,
+      "summary": "How many frames a changing pixel is driven. 0: the table's own, 8 on the SSD1681, 12 on the SSD1677, 10 on the SSD1683."
+    },
+    {
+      "name": "fastwave_settle",
+      "title": "Settle frames",
+      "unit": "frames",
+      "min": 0,
+      "max": 8,
+      "summary": "How many frames a driven pixel rests at 0 V before the rails go down."
+    },
+    {
+      "name": "spectra_drop",
+      "title": "Pairs dropped",
+      "unit": "pairs",
+      "min": 0,
+      "max": 8,
+      "summary": "How many of the first row's pairs the recipe takes out of every block. More is shorter; what the checks refuse is a stock refresh."
+    },
+    {
+      "name": "pulse_white",
+      "title": "Pulses to white",
+      "unit": "pulses",
+      "min": 1,
+      "max": 31,
+      "summary": "Pulses a pixel that turns white gets."
+    },
+    {
+      "name": "pulse_black",
+      "title": "Pulses to black",
+      "unit": "pulses",
+      "min": 1,
+      "max": 31,
+      "summary": "Pulses a pixel that turns black gets."
+    },
+    {
+      "name": "pulse_first",
+      "title": "Pulses after a full refresh",
+      "unit": "pulses",
+      "min": 1,
+      "max": 31,
+      "summary": "Pulses a pixel's first change after a full refresh gets, either way: the factory waveform drives a pixel further than pulses go."
+    },
+    {
+      "name": "pulse_frames",
+      "title": "Frames a pulse",
+      "unit": "frames",
+      "min": 1,
+      "max": 32,
+      "summary": "How long one pulse is, in frames at 85 Hz."
+    }
+  ],
+  "waveforms": [
+    {
+      "id": "stock",
+      "code": 0,
+      "title": "Stock",
+      "summary": "The panel's own waveforms, as its maker wrote them."
+    },
+    {
+      "id": "fastwave",
+      "code": 1,
+      "title": "Fastwave",
+      "summary": "Black and white updates in about a tenth of a second, without the flash. After 10 refreshes a stock one clears the ghosts, once the panel has been quiet for a second.",
+      "panels": [
+        "EPD_1in54_V2",
+        "EPD_4in26",
+        "EPD_4in26_X4PRO",
+        "EPD_5in79",
+        "EPD_5in79_BW"
+      ],
+      "options": {
+        "stock_every": 10,
+        "stock_quiet_ms": 1000,
+        "stock_late": 20,
+        "fastwave_drive": 0,
+        "fastwave_settle": 1
+      },
+      "warning": "Experimental. Drives the panel outside what it is sold for: fast updates wear the glass, and ghosts or stains may not come clean.",
+      "credit": {
+        "work": "Fastwave e-ink driver",
+        "author": "Bootdsc",
+        "authorUrl": "https://github.com/bootdsc",
+        "url": "https://github.com/bootdsc/Fastwave-Eink-Driver",
+        "license": "Apache-2.0"
+      }
+    },
+    {
+      "id": "spectra6-fast",
+      "code": 2,
+      "title": "Spectra 6 fast refresh",
+      "summary": "A full color refresh about a quarter faster. Built at each refresh from the waveform the panel itself loaded, and checked first: when the panel cannot be read or its waveform is not one the recipe knows, the refresh is stock. Every 10th refresh is stock.",
+      "panels": [
+        "EPD_7in3e"
+      ],
+      "options": {
+        "stock_every": 10,
+        "stock_quiet_ms": 0,
+        "stock_late": 0,
+        "spectra_drop": 4
+      },
+      "warning": "Experimental. Tested by its authors on a few panels between 20 and 30 °C. A custom waveform can damage a panel for good.",
+      "credit": {
+        "work": "E-paper LUT research",
+        "author": "Jonas Niesner",
+        "authorUrl": "https://github.com/jonasniesner",
+        "url": "https://github.com/jonasniesner/epaper-lut-research",
+        "license": "MIT and CC BY 4.0"
+      }
+    },
+    {
+      "id": "pulse",
+      "code": 3,
+      "title": "Pulse",
+      "summary": "Black and white changes in short pulses of about 60 ms, each taking a pixel part of the way, so moving things show many times a second and settle a moment later. The panel counts as fast: scenes animate. A full refresh clears the ghosts when FrameOS counts enough of them.",
+      "panels": [
+        "EPD_3in97_SSD2677"
+      ],
+      "ghostRule": true,
+      "options": {
+        "pulse_white": 12,
+        "pulse_black": 12,
+        "pulse_first": 24,
+        "pulse_frames": 4
+      },
+      "warning": "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
+      "credit": {
+        "work": "SolarOS",
+        "author": "nilseuropa",
+        "authorUrl": "https://github.com/nilseuropa",
+        "url": "https://github.com/nilseuropa/solar_os",
+        "license": "Apache-2.0"
+      }
+    }
+  ]
+}

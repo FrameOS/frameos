@@ -92,6 +92,7 @@ UDOUBLE DEV_Millis(void) { mix(107); return (UDOUBLE)(s_millis += 7); }
 void DEV_SPI_SendData(UBYTE Reg) { mix(8000 + Reg); }
 void DEV_SPI_SendnData(UBYTE *Reg) { mix(108); }
 UBYTE DEV_SPI_ReadData(void) { mix(109); return (UBYTE)(s_reads++ & 1); }
+int DEV_SPI_ReadRegister(UBYTE Reg, UBYTE *pData, UDOUBLE Len) { mix(121); mix(Reg); mix(Len); return -1; }
 UBYTE DEV_Module_Init(void) { mix(110); return 0; }
 void DEV_Module_Exit(void) { mix(111); }
 int DEV_SPI_Bus_Init(int miso_pin) { mix(112); return 0; }

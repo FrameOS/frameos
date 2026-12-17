@@ -20,11 +20,12 @@ old runtime"), and a second way to do everything an app does.
 |---|---|
 | `frameos/src/frameos/js_runtime/graph/core.js` | `link`: the nodes and edges as functions; drawing, a photo fetched for the node that shows it, node caches, the scene's own apps |
 | `graph/draw.js`, `make.js`, `photo.js`, `motion.js` | its parts, the built-in nodes: what draws in its room; what makes a picture or fetches a text; Download Image and Local Image; Zoom & Pan |
+| `graph/time.js` | the part for a scene's own code: `format(ts, pattern)` and `parseTs(pattern, text)` |
 | `js_runtime/js_graph.nim` | the app made of a scene (`initGraphApp`), its interpreter started (`graphNamespace`), and its one native, `jsGraph` |
-| `interpreter.nim` `initGraph` | a scene of nodes as that app: its own apps' files, its child scenes, what it listens for |
+| `interpreter.nim` `initGraph` | a scene of nodes as that app: its own apps' files, its child scenes, what it listens for. The scene keeps the app and one node's id for its log lines, and no table of its nodes |
 
 A part is read by the first node that needs it (`PART` in core.js): of the 60
-sample diagrams about half need the core alone. They are global
+sample diagrams about half need the core alone, and six the time helpers. They are global
 scripts whose value is a function (the firmware's `JS_ReadObject` reads
 nothing else), and `tools/prelude_bytecode.nim` writes them into the image.
 
@@ -44,6 +45,17 @@ nothing else), and `tools/prelude_bytecode.nim` writes them into the image.
   (`jsGraph(5, …)`), under the name `<frameos:code:ID>`. One that does not
   compile is its node's log line and its type's zero; the rest of the scene
   runs.
+- **The time helpers of that code** are JavaScript too: `now()` is the core's,
+  `format` and `parseTs` a part (`graph/time.js`) read when a text that is
+  compiled names one. They are globals of the scene's context, as they were
+  when they were natives over the chrono package, and they give what chrono
+  gave, rule for rule and error for error: `test_js_runtime_helpers.nim`
+  holds them to chrono itself over every token, the patterns the samples ask
+  for and random times in zones with summer time. `format` asks the runtime
+  only where the frame's zone stands at that time (`jsGraph(15, …)`: the
+  offset, the zone's name, what it is called then). A change to a token is a
+  change there, in the test and in the tables of
+  [js-apps-and-code-nodes.md](js-apps-and-code-nodes.md) and the scene guide.
 - **The scene's own apps** are modules of the interpreter's, a folder a node
   (`clock/app.ts`, `clock~2/app.ts`), each with a `frameos` of its node's
   (`__frameosFor`, put on the file's first line): what it fetches is placed as

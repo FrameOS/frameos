@@ -576,7 +576,8 @@ static void add_hardware_json(cJSON *parent)
      * the frame"; frames.ts reportedFrameSettings): the buzzer and its pitch,
      * the microphone's pins, voice chat, touch beep, auto-rotate, tap and
      * click sounds, how long a tap keeps a sleeper up, the brightness, the
-     * clock setting, the status LED and how it is lit. */
+     * clock setting, the experimental e-paper waveform picked, the status LED
+     * and how it is lit. */
     fos_settings_report(hw, config);
     /* Whether this board has a microphone to talk into (docs/voice-chat.md). */
     cJSON_AddBoolToObject(hw, "microphone",

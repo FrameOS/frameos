@@ -188,7 +188,7 @@ void fos_touch_scene_point(int x, int y, int width, int height, int rotate, int 
 fos_touch_edge_t fos_touch_edge_at_round(int x, int y, int width, int height)
 {
     if (width < 4 * FOS_GESTURE_EDGE_PX || height < 4 * FOS_GESTURE_EDGE_PX) return FOS_TOUCH_EDGE_NONE;
-    /* input_state.nim edgeAt on a round panel: the rim, the edge band in
+    /* fos_input_state.c edge_at on a round panel: the rim, the edge band in
      * from the circle (panel_shape.insideRound, in half pixels), named for
      * the quarter it is in. */
     int diameter = (width < height ? width : height) - 2 * FOS_GESTURE_EDGE_PX;

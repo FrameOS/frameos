@@ -600,8 +600,7 @@ suite "layouts":
     discard pass(first)
     let second = newScene("tests/inTaskbar")
     discard pass(second)
-    for app in InterpretedFrameScene(first.layoutOf).appsByNodeId.values:
-      releaseJsAppRuntime(app)
+    releaseJsAppRuntime(InterpretedFrameScene(first.layoutOf).app)
     check uiListens("tests/taskbar", "tap")
     let tap = %*{"x": 5, "y": 35, "pointerId": 0, "pointerType": "mouse"}
     runEvent(second, ExecutionContext(scene: second, event: "tap", payload: tap, loopIndex: 0, loopKey: ".", nextSleep: -1))

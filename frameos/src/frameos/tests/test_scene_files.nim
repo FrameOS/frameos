@@ -55,7 +55,7 @@ proc show(scenes: Table[SceneId, ExportedInterpretedScene], id: string): tuple[c
   let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, image: canvas,
     hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
   discard render(scene, context)
-  let app = InterpretedFrameScene(scene).appsByNodeId[2.NodeId]
+  let app = InterpretedFrameScene(scene).app
   (canvas[8, 4], DynamicJsApp(app).runtime)
 
 const Red = rgbx(255, 0, 0, 255)

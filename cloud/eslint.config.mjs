@@ -160,6 +160,9 @@ export default tseslint.config(
       "**/src/test/shared-spa/lan-access.test.tsx",
       // Renders FrameSettings for a backend ESP32 frame; out of the tsconfig too.
       "**/src/test/shared-spa/backend-esp32-time-zone.test.tsx",
+      // Renders FrameSettings on both planes for the e-paper waveform's
+      // options; out of the tsconfig too.
+      "**/src/test/shared-spa/epaper-waveform-options.test.tsx",
       // Imports the home page's logics (→ decorators/frame.tsx); out of the tsconfig too.
       "**/src/test/shared-spa/home-page.test.ts",
       // Mounts scenesLogic (→ frameLogic, framesModel); out of the tsconfig too.

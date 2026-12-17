@@ -45,7 +45,7 @@ proc mainThreadGeneration() {.noinline.} =
       nodes: @[DiagramNode(id: NodeId(1), nodeType: "event", data: %*{"keyword": "render"}),
                DiagramNode(id: NodeId(2), nodeType: "app", data: %*{"keyword": "jsxUi"})],
       edges: @[DiagramEdge(id: NodeId(3), source: NodeId(1), target: NodeId(2), sourceHandle: "next",
-                           targetHandle: "prev", edgeType: "appNodeEdge", data: %*{})],
+                           targetHandle: "prev")],
     )
   updateUploadedScenes(uploaded)
   for id in uploaded.keys:
@@ -92,8 +92,7 @@ suite "Scene registry across threads":
       holders.add ExportedInterpretedScene(
         name: "Graph " & $index, apps: %*{},
         nodes: @[DiagramNode(id: NodeId(index), nodeType: "app", data: %*{"keyword": "jsxUi"})],
-        edges: @[DiagramEdge(id: NodeId(index + 10), source: NodeId(index), target: NodeId(index),
-                             edgeType: "appNodeEdge", data: %*{})],
+        edges: @[DiagramEdge(id: NodeId(index + 10), source: NodeId(index), target: NodeId(index))],
       )
     var copies: seq[DiagramNode]
     var edgeCopies: seq[DiagramEdge]

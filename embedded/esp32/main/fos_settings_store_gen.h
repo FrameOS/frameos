@@ -12,6 +12,7 @@ static const char *const k_fos_setting_names_render_mode[] = {"local", "remote"}
 static const char *const k_fos_setting_names_usb_inks[] = {"rgb", "spectra6"};
 static const char *const k_fos_setting_names_click_sounds[] = {"silent", "normal"};
 static const char *const k_fos_setting_names_cpu_mode[] = {"auto", "battery", "performance"};
+static const char *const k_fos_setting_names_epaper_waveform[] = {"stock", "fastwave", "spectra6-fast", "pulse"};
 static const char *const k_fos_setting_names_led_type[] = {"gpio", "gpio_inverted", "ws2812"};
 
 const fos_setting_t k_fos_settings[] = {
@@ -82,6 +83,8 @@ const fos_setting_t k_fos_settings[] = {
     {"usb_inks\000usb_inks\000usb_inks\000usbInks\000usb_inks", offsetof(fos_config_t, usb_inks), sizeof(((fos_config_t *)0)->usb_inks), FOS_ST_ENUM, FOS_SH_USB_DISK, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 1, {.i = 0}, k_fos_setting_names_usb_inks},
     {"click_sounds\000click_sounds\000click_sounds\000clickSounds\000click_sounds", offsetof(fos_config_t, click_sounds), sizeof(((fos_config_t *)0)->click_sounds), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT | FOS_SF_ENUM_FALLBACK, 0, 1, {.i = FOS_CLICK_SOUNDS_NORMAL}, k_fos_setting_names_click_sounds},
     {"cpu_mode\000cpu_mode\000cpu_mode\000cpuMode\000cpu_mode", offsetof(fos_config_t, cpu_mode), sizeof(((fos_config_t *)0)->cpu_mode), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_CPU_AUTO}, k_fos_setting_names_cpu_mode},
+    {"epaper_waveform\000epd_waveform\000epaper_waveform\000epaperWaveform\000epaper_waveform", offsetof(fos_config_t, epaper_waveform), sizeof(((fos_config_t *)0)->epaper_waveform), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 3, {.i = 0}, k_fos_setting_names_epaper_waveform},
+    {"epaper_waveform_options\000epd_wave_opt\000epaper_waveform_options\000epaperWaveformOptions\000epaper_waveform_options", offsetof(fos_config_t, epaper_waveform_options), sizeof(((fos_config_t *)0)->epaper_waveform_options), FOS_ST_STR, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 0, {.s = ""}, NULL},
     {"brightness\000brightness\000brightness\000brightness\000brightness", offsetof(fos_config_t, brightness), sizeof(((fos_config_t *)0)->brightness), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 5, 100, {.i = 100}, NULL},
     {"dim_brightness\000dim_bright\000dim_brightness\000dimBrightness\000dim_brightness", offsetof(fos_config_t, dim_brightness), sizeof(((fos_config_t *)0)->dim_brightness), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 100, {.i = 10}, NULL},
     {"dim_after\000dim_after\000dim_after_seconds\000dimAfterSeconds\000dim_after_seconds", offsetof(fos_config_t, dim_after_sec), sizeof(((fos_config_t *)0)->dim_after_sec), FOS_ST_U32, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_DESCRIBE, 0, 86400, {.i = 0}, NULL},
@@ -91,4 +94,4 @@ const fos_setting_t k_fos_settings[] = {
     {"led_pin\000led\000led_pin\000ledPin\000led_pin", offsetof(fos_config_t, led_pin), sizeof(((fos_config_t *)0)->led_pin), FOS_ST_I8, FOS_SH_NONE, FOS_SF_PIN | FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, -1, FOS_GPIO_PIN_MAX, {.i = -1}, NULL},
     {"led_type\000led_type\000led_type\000ledType\000led_type", offsetof(fos_config_t, led_type), sizeof(((fos_config_t *)0)->led_type), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_LED_GPIO}, k_fos_setting_names_led_type},
 };
-#define FOS_SETTINGS_COUNT 75
+#define FOS_SETTINGS_COUNT 77
