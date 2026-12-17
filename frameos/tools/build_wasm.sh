@@ -58,8 +58,8 @@ python3 tools/prepare_assets.py
 # emcc needs the pinned version's sources, so fetch the source tarball into
 # the build dir unless quickjs/ has them. Version and sha256 must stay in
 # sync with the build_quickjs task in frameos.nimble.
-QJS_TARBALL_VERSION="2026-06-04-quickts.4"
-QJS_TARBALL_SHA256="729ab895d009aa42306ce35f88e0e947e3d243c7e8d272a11afd928b3ad97578"
+QJS_TARBALL_VERSION="2026-06-04-quickts.5"
+QJS_TARBALL_SHA256="39c058cf3cd0998c522328328d0b918cf814ce971a8fee1ceefc53f4526323b5"
 qjs_version_of() { head -n1 "$1/VERSION" 2>/dev/null || true; }
 QJS_SRC="$FRAMEOS_DIR/quickjs"
 if [[ ! -f "$QJS_SRC/quickjs.c" || "$(qjs_version_of "$QJS_SRC")" != "$QJS_TARBALL_VERSION" ]]; then

@@ -63,13 +63,13 @@ call `f<a>(b)`. It cannot affect `.js` sources, where the pass is off.
 
 ## How FrameOS uses it
 
-Done 2026-09-02 with `2026-06-04-quickts.1`; on `2026-06-04-quickts.4` since
+Done 2026-09-02 with `2026-06-04-quickts.1`; on `2026-06-04-quickts.5` since
 2026-12-17 (running out of memory no longer brings a runtime down: below).
 `.3` was the JSX block lowering, released and withdrawn: its number is spent,
 in the archive too. The moving parts, for the next time the version changes:
 
 - **One source tarball, one version string.** Release `<version>` (now
-  `2026-06-04-quickts.4`) is the git tag `v<version>` in the quickts repo,
+  `2026-06-04-quickts.5`) is the git tag `v<version>` in the quickts repo,
   `git archive --prefix=quickjs-<version>/` of it published as
   `quickjs-<version>.tar.xz` (unpacks to `quickjs-<version>/`,
   Bellard's layout) both as a GitHub release asset and mirrored at
@@ -87,7 +87,7 @@ in the archive too. The moving parts, for the next time the version changes:
   a word, until quickts.4).
 - **Prebuilt libraries for all 15 targets** (`tools/prebuilt-deps/manifest.json`,
   `archive.frameos.net/prebuilt-deps/<target>/quickjs-<version>.tar.gz`)
-  save that compile. They are rebuilt from the tarball and uploaded (quickts.4's
+  save that compile. They are rebuilt from the tarball and uploaded (quickts.5's
   on 2026-12-17), and the manifest the upload writes is committed; the archives ship
   `quickts*.h` next to `quickjs.h`. The older `quickjs-2026-06-04` archives
   stay under their versioned keys, so checkouts with the old manifest keep
@@ -104,13 +104,16 @@ in the archive too. The moving parts, for the next time the version changes:
   `quickjs.c` with the arena size rewritten plus a `tm_gmtoff` macro, and
   `build_wasm.sh` redirected `localtime_r`, each guarded by a check on one
   line of `quickjs.c`.
-- **A script that does not fit fails by itself** (since quickts.4). Every
-  scene's JavaScript has a memory limit, on a board and in the preview, so an
-  allocation refused in the middle of a compile is an ordinary day.
-  quickts's `tests/quickts/oom.sh` refuses each one in turn (17,000 of them,
-  under AddressSanitizer): on quickts.2, at least 539 of them crashed, asserted (a
-  restart on a board) or left the runtime impossible to free. A new version
-  of upstream goes through that test before it goes here.
+- **A script that does not fit fails by itself** (since quickts.4, all of it
+  since quickts.5). Every scene's JavaScript has a memory limit, on a board
+  and in the preview, so an allocation refused in the middle of a compile is
+  an ordinary day. quickts's `tests/quickts/oom.sh` refuses each one in turn
+  (21,000 of them, under AddressSanitizer): on quickts.2, hundreds of them
+  crashed, asserted (a restart on a board) or left the runtime impossible to
+  free. Its files are not every path, though: quickts.4 passed with the two
+  it had then, and a scene that filled its heap still cost a board 270 KB a
+  visit. Compiling every app in `repo/` the same way found the rest. A new
+  version of upstream goes through that test before it goes here.
 - **ESP32 and WASM** compile `frameos/quickjs/quickjs.c` from source, so they
   picked quickts up with the tarball; the root `Dockerfile` now copies the
   three `quickts*.h` headers into `/app/frameos/quickjs` alongside it. On
