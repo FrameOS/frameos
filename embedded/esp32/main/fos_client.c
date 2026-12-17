@@ -4727,14 +4727,27 @@ static void client_task(void *arg)
          * Nothing is drawn for the wake: the glass kept the lock's picture,
          * and a key that does not unlock sends the frame back to sleep. */
         int lock_rule = -1;
-        bool woke_locked = renders_locally(config) && fos_screen_lock_kept(&lock_rule);
+        bool woke_locked = fos_screen_lock_kept(&lock_rule);
         if (woke_locked) {
-            frameos_nim_set_event_map(config->event_map);
-            frameos_nim_restore_lock(lock_rule, fos_touch_woke_chip());
+            if (renders_locally(config)) {
+                frameos_nim_set_event_map(config->event_map);
+                frameos_nim_restore_lock(lock_rule, fos_touch_woke_chip());
+            }
             /* Not when the rule it was locked by is in the map no more:
              * nothing at the frame would unlock it, and it wakes unlocked. */
             woke_locked = fos_screen_locked;
             s_lock_changed = false;
+            if (!woke_locked) {
+                /* Its light, which the boot left to the lock (main.c). */
+                fos_frontlight_apply();
+            } else if (fos_touch_woke_chip()) {
+                /* A glass is armed only for a lock no key by its name
+                 * undoes: a swipe, a motion, a key by its role. The touch
+                 * that woke the chip was over before anything could read
+                 * it, so the frame waits a few seconds for the gesture to
+                 * be made again, where it would sleep at once. */
+                fos_client_keep_awake_ms(FOS_LOCK_MARKS_AWAKE_SEC * 1000);
+            }
         }
         force_render = button_wake && !woke_locked;
         if (button_wake || fos_touch_woke_chip()) note_input_awake();
@@ -5480,7 +5493,13 @@ static void client_task(void *arg)
                      "{\"event\":\"sleep:held\",\"source\":\"esp32\",\"reason\":\"%s\"}",
                      input_pending ? "input" : button_pending ? "button" : "scenes");
             frameos_nim_log_hook(held);
-            force_render = true;
+            /* A locked screen keeps its lock's picture: the pass that
+             * follows delivers the key, and draws only if the dispatcher
+             * then asks (the unlock, the lock's marks: above). After a wake
+             * there is no picture kept to put the marks on, so a pass that
+             * drew for every key would be a refresh for each one that does
+             * not unlock. */
+            force_render = !fos_screen_locked || fos_scenes_work_pending() || fos_events_deferred_pending();
             continue;
         }
         if (deep_sleep_now && fos_display_present() && fos_cloud_asset_jobs_pending()) {

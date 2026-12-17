@@ -123,6 +123,13 @@ const LockSceneFloorSeconds = 60.0
   ## The lock screen scene's pictures are a minute apart at least, whatever
   ## it asks: a locked frame sleeps.
 
+proc lockScenePace*(scene: FrameScene, context: ExecutionContext): float =
+  ## The seconds to a lock screen scene's next picture, its render done in
+  ## `context`: what that render asked for, else the scene's own interval.
+  if context.nextSleep >= 0: context.nextSleep
+  elif scene.refreshInterval > 0: scene.refreshInterval
+  else: LockedSleepSeconds
+
 type
   LockScreen* = object
     ## What a host keeps of the picture its last locked pass drew: enough to
@@ -207,7 +214,7 @@ proc finishLockPass*(lock: var LockScreen, loop: EventLoop, context: ExecutionCo
     lock.dueAt = now + int64(seconds * 1e9)
     lock.took = if lock.begun == 0: 0'i64 else: max(now - lock.begun, 0) + 1_000_000_000
   if not frameConfig.isNil:
-    lock.mark(result, frameConfig, loop.lockKeys, loop.lockMarksShown(at))
+    lock.mark(result, frameConfig, loop.lockKeys, loop.takeLockMarks(at))
   # What the canvas holds is no scene's, and no buffer's record of a frame.
   rhythmForgetCanvases()
   forgetPanelFrames()

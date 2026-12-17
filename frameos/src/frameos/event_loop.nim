@@ -183,6 +183,7 @@ type
     lockSerial*: int ## counts the locks and unlocks: a host's kept lock picture is one lock's
     lockStale: bool  ## a picture was asked for since the lock's was drawn (`takeLockStale`)
     hintWanted: bool ## a render for the lock's marks alone (`hintLock`)
+    hintOwed: bool   ## those marks are not on the picture yet (`takeLockMarks`)
     lockHintUntil: int64
       ## Until when the marks a key or a touch brought show (monotonic ticks,
       ## 0 for none): `icons: "touch"`.
@@ -969,7 +970,19 @@ proc hintLock(loop: EventLoop) =
   let now = getMonoTime()
   if not loop.lockMarksShown(now):
     loop.hintWanted = true
+    loop.hintOwed = true
   loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
+
+proc takeLockMarks*(loop: EventLoop, now = getMonoTime()): bool =
+  ## A locked pass has its picture: whether the marks go on it. The ones a
+  ## key or a touch asked for count their time from here, not from the key:
+  ## the pass that brings them may have had the whole picture to draw first
+  ## (a frame woken from its sleep, 11 s of a photo on a 13.3" panel), and
+  ## marks whose time ran out before they were drawn were never seen.
+  if loop.hintOwed:
+    loop.hintOwed = false
+    loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
+  loop.lockMarksShown(now)
 
 proc setLock(loop: EventLoop, locked: bool, payload: JsonNode, rule: int) =
   ## Locked as the `screenLock` payload says, by `rule` of the frame's map
@@ -980,8 +993,12 @@ proc setLock(loop: EventLoop, locked: bool, payload: JsonNode, rule: int) =
   loop.lockRule = if locked: rule else: -1
   loop.lockKeys = look{"keys"}
   loop.lockScene = look{"scene"}.getStr()
-  loop.lockIcons = LockIcons(max(LockIconNames.find(look{"icons"}.getStr()), 0))
+  # The marks are drawn where the keys are: a lock that does not say has none
+  # to show, whatever its `icons`, and nothing at the frame wakes it for them.
+  loop.lockIcons = if loop.lockKeys.isNil: liNever
+    else: LockIcons(max(LockIconNames.find(look{"icons"}.getStr()), 0))
   loop.lockHintUntil = 0
+  loop.hintOwed = false
   loop.lockStale = true
   if not loop.host.screenLocked.isNil:
     loop.host.screenLocked(locked)

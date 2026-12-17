@@ -1203,12 +1203,28 @@ block a_locked_frame_sleeps_under_its_locks_picture:
   holdL()
   doAssert pass() == rgbx(255, 0, 0, 255)
 
+  # The scene showing as its own lock screen (a clock that stays a clock): as
+  # it draws itself, unfaded, at its own pace held to a minute, and what it
+  # asks for in between is still not drawn.
+  lockRule["as"]["scene"] = %underId.string
+  holdL()
+  doAssert lockHost.events.locked and lockHost.events.lockScene == underId.string
+  doAssert lockHost.takeRenderRequested(), "the lock asks for its picture"
+  doAssert pass() == rgbx(255, 0, 0, 255), "its own lock screen is not faded"
+  doAssert nextSleep > 59 and nextSleep <= 60, "its 50 ms interval, a minute apart at least: " & $nextSleep
+  doAssert lockHost.scene == under and kept == @[lockId.string], "no second instance of it is started"
+  lockHost.queue(eoScene, "render", %*{})
+  discard lockHost.drainQueued()
+  doAssert not lockHost.takeRenderRequested()
+  holdL()
+  doAssert pass() == rgbx(255, 0, 0, 255) and nextSleep < 0
+
   # One that is not on the frame: the scene underneath, faded.
   lockRule["as"]["scene"] = %"fixtures/lock/gone"
   holdL()
   doAssert pass().g in 120'u8 .. 135'u8
   holdL()
-  doAssert told == @[false, true, false, true, false, true, false], $told
+  doAssert told == @[false, true, false, true, false, true, false, true, false], $told
 
   # A frame that woke locked (an ESP32 after its deep sleep): a key that does
   # not unlock builds no scene and asks for no picture, the keys that unlock

@@ -167,7 +167,9 @@ function ShowSceneSettings({
  * A Screen lock row's look (docs/buttons.md "The screen lock"): the scene a
  * locked frame shows while it sleeps, and when the marks beside the keys that
  * unlock it show. Both travel in the rule (`as.scene`, `as.icons`), so they
- * are this press's: a second key that locks may look another way.
+ * are this press's: a second key that locks may look another way. The marks
+ * are drawn where the rule says its keys are (`as.keys`, which only a
+ * preset's rule has): a row without them has none, and is not asked when.
  */
 function LockScreenSettings({
   action,
@@ -186,6 +188,7 @@ function LockScreenSettings({
 }): JSX.Element {
   const lockScene = action.lockScene ?? ''
   const icons = action.icons ?? defaultLockIcons
+  const marks = Array.isArray(action.keys) && action.keys.length > 0
   return (
     <div className="space-y-2 rounded-lg border border-slate-500/20 p-3 @md:ml-4">
       <p className="frameos-muted text-xs">
@@ -209,20 +212,25 @@ function LockScreenSettings({
           onChange={(value) => onChange(withLockScreenLook(action, { lockScene: value }))}
         />
       </div>
-      <div className="grid grid-cols-1 items-center gap-1 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
-        <Label>Lock marks</Label>
-        <Select
-          name={`${name}.icons`}
-          value={icons}
-          disabled={disabled}
-          options={lockIconsChoices.map((choice) => ({ value: choice, label: lockIconsTitle(choice) }))}
-          onChange={(value) => onChange(withLockScreenLook(action, { icons: value }))}
-        />
-      </div>
+      {marks ? (
+        <div className="grid grid-cols-1 items-center gap-1 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+          <Label>Lock marks</Label>
+          <Select
+            name={`${name}.icons`}
+            value={icons}
+            disabled={disabled}
+            options={lockIconsChoices.map((choice) => ({ value: choice, label: lockIconsTitle(choice) }))}
+            onChange={(value) => onChange(withLockScreenLook(action, { icons: value }))}
+          />
+        </div>
+      ) : null}
       <p className="frameos-muted text-xs">
-        The lock screen&apos;s scene is drawn once and again at its own interval, a minute apart at least. The marks are
-        the tabs beside the keys that unlock, and a padlock.
-        {icons === 'touch' ? ' Shown after a key or a touch, anything at the frame wakes it from its sleep.' : ''}
+        The lock screen&apos;s scene is drawn once and again at its own interval, a minute apart at least. Pick the
+        scene the frame shows and it stays as it is, at that pace.
+        {marks ? ' The marks are the tabs beside the keys that unlock, and a padlock.' : ''}
+        {marks && icons === 'touch'
+          ? ' Shown after a key or a touch, anything at the frame wakes it from its sleep.'
+          : ''}
       </p>
       {lookSupported ? null : (
         <p className="text-xs text-amber-700 dark:text-amber-300">

@@ -130,7 +130,10 @@ typedef struct {
     int16_t rule;
     char wakes[FOS_GPIO_BUTTON_LABEL_LEN * 4];
 } lock_kept_t;
-static RTC_DATA_ATTR lock_kept_t s_lock_kept;
+/* Not initialised, so none of it is in the image: what it holds counts only
+ * with the magic, after a deep sleep (fos_screen_lock_kept, which the boot
+ * asks before anything reads it: main.c). */
+static RTC_NOINIT_ATTR lock_kept_t s_lock_kept;
 
 void fos_screen_lock(bool locked, const char *wakes, int rule)
 {

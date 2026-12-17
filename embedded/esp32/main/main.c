@@ -545,7 +545,12 @@ void app_main(void)
      * status LED that follows it (fos_led.c) lights with it. */
     fos_led_init();
     fos_buzzer_init();
-    fos_frontlight_apply();
+    /* Not for a frame that went to sleep locked (docs/buttons.md "The screen
+     * lock"): a locked screen's light is out, and the runtime that knows it
+     * is locked is a second away. The light is the lock's from here: it
+     * stays as the sleep held it until the lock comes back, or does not
+     * (fos_client.c). */
+    if (!fos_screen_lock_kept(NULL)) fos_frontlight_apply();
     /* Before the buttons: a voice key held at the first look starts a
      * voice session (docs/voice-chat.md), and the session asks which
      * plane takes it: a backend's fields came with the config, the cloud's

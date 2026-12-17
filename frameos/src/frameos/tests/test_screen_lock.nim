@@ -139,6 +139,23 @@ suite "a locked pass":
     check image.sameAs(plain)
     check context.nextSleep > LockedSleepSeconds - 10
 
+  test "a pass that had the picture to draw first still shows the marks their time":
+    let renders = new(int)
+    let loop = lockedLoop(parseJson("""{"icons": "touch", "keys": """ & StickyKeys & "}"), renders)
+    let image = newImage(480, 800)
+    let context = ExecutionContext(image: image, hasImage: true, nextSleep: -1)
+    var lock: LockScreen
+    # A key at a frame whose canvas holds no picture (one woken from a deep
+    # sleep): the pass draws the picture first, eleven seconds of it.
+    loop.enqueue(eoDriver, "button", %*{"label": "UP", "action": "press"})
+    discard loop.drain()
+    check lock.lockPictureDue(loop, context)
+    image.fill(rgba(0, 0, 0, 255))
+    let slow = getMonoTime() + initDuration(seconds = 11)
+    discard lock.finishLockPass(loop, context, image, drawn = true, at = slow)
+    check image.tabPixel.r == 0
+    check context.nextSleep > LockHintMs / 1000 - 0.1 and context.nextSleep <= LockHintMs / 1000
+
   test "never: no marks, the fade alone":
     let renders = new(int)
     let loop = lockedLoop(parseJson("""{"icons": "never", "keys": """ & StickyKeys & "}"), renders)

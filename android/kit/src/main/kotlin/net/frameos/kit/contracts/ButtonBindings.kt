@@ -106,9 +106,6 @@ object ButtonBindings {
      */
     val lockIcons = listOf("always", "touch", "never")
 
-    /** The SPA's lockIconsTitle. */
-    val lockIconsTitles = mapOf("always" to "Always", "touch" to "After a key or a touch", "never" to "Never")
-
     /**
      * The first FrameOS whose locked screen sleeps, shows a lock screen
      * scene and reads when its marks show (the events contract's

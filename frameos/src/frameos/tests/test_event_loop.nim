@@ -546,7 +546,8 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   # without a payload locks.
   plain.restoreLock(-1)
   doAssert plain.locked and plain.lockRule == -1
-  doAssert plain.lockScene == "" and plain.lockIcons == liAlways and plain.lockMarksShown()
+  doAssert plain.lockScene == "" and plain.lockIcons == liNever and not plain.lockMarksShown(),
+    "a lock that does not say where its keys are has no marks to show"
   doAssert plain.lockWakes == "", "no rule's keys: anything at the frame wakes it"
   # Locked over the API, with a payload of its own: by no rule, whatever rule
   # locked it last.
@@ -571,8 +572,18 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   doAssert not touch.takeLockStale(), "the marks alone: the lock's picture stays as it is"
   let left = touch.lockHintLeft
   doAssert left > 0 and left <= LockHintMs * 1_000_000
-  doAssert not touch.lockMarksShown(getMonoTime() + initDuration(milliseconds = LockHintMs + 1))
-  doAssert touch.lockHintLeft(getMonoTime() + initDuration(milliseconds = LockHintMs + 1)) <= 0
+  # Their time counts from when the pass has them drawn: one that had the
+  # whole picture to draw first (a frame woken from its sleep, a photo on a
+  # big panel) ends long after the key, and marks whose time had run out by
+  # then were never seen.
+  let passEnd = getMonoTime() + initDuration(seconds = 11)
+  doAssert not touch.lockMarksShown(passEnd), "by the key's own time they would be gone"
+  doAssert touch.takeLockMarks(passEnd), "the pass draws them all the same"
+  doAssert touch.lockHintLeft(passEnd) == LockHintMs * 1_000_000, "and they stay their four seconds from there"
+  doAssert not touch.lockMarksShown(passEnd + initDuration(milliseconds = LockHintMs + 1))
+  doAssert touch.lockHintLeft(passEnd + initDuration(milliseconds = LockHintMs + 1)) <= 0
+  # The pass that takes them off starts no second time.
+  doAssert not touch.takeLockMarks(passEnd + initDuration(milliseconds = LockHintMs + 1))
   # The touch that ended the sleep is no input by the time the runtime is up:
   # the host says so, and the marks come for it. Not where they always show,
   # or never.
@@ -584,6 +595,18 @@ block what_a_host_that_sleeps_locked_reads_off_the_loop:
   let never = newEventLoop(lockHost, config)
   never.restoreLock(1, touched = true)
   doAssert renders == 1 and not never.lockMarksShown()
+
+  # The marks are drawn where the rule says its keys are. A rule an owner adds
+  # says nothing of that: no marks whatever its `icons`, so no key or touch
+  # asks for a pass to show them, and the frame wakes for its unlock keys alone.
+  config.eventMap[1]["as"] = %*{"icons": "touch"}
+  let bare = newEventLoop(lockHost, config)
+  bare.restoreLock(1, touched = true)
+  doAssert bare.locked and bare.lockIcons == liNever and bare.lockWakes == "DOWN+UP"
+  renders = 0
+  bare.enqueue(eoDriver, "pointerDown", %*{"x": 10, "y": 10})
+  discard bare.drain()
+  doAssert renders == 0 and not bare.lockMarksShown() and not bare.takeLockMarks()
 
   # What locked it is no key the map names by its label (a role, a swipe): any
   # key may be the one that unlocks, so all of them wake it.

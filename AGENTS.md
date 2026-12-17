@@ -425,8 +425,10 @@
   was locked on, faded, or the payload's `scene`, with the marks as `icons`
   says: always, after a touch, never) and says its next pass is a day off.
   An ESP32 deep-sleeps at once and keeps the lock through it as values in
-  RTC memory (`fos_screen_lock`: the map's rule and the keys that unlock,
-  which alone wake it; `frameos_nim_restore_lock` at the wake). A new host
+  RTC memory (`fos_screen_lock`: the rule of the frame's map it was locked
+  by and that rule's keys, which alone wake it; `frameos_nim_restore_lock`
+  at the wake; a lock from anywhere else keeps no look). The marks are drawn
+  where the rule says its keys are: without `keys` there are none. A new host
   makes its locked pass the same way; a new input path goes through
   `processInput`; a new producer of renders must not wake a locked scene.
 

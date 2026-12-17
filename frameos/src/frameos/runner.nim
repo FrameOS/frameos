@@ -458,9 +458,7 @@ proc drawLockScene(self: RunnerThread, sceneId: SceneId, context: ExecutionConte
   try:
     self.sceneEvents.hostRun:
       discard exported.get().render(own, ownContext)
-    result = if ownContext.nextSleep >= 0: ownContext.nextSleep
-      elif own.refreshInterval > 0: own.refreshInterval
-      else: LockedSleepSeconds
+    result = lockScenePace(own, ownContext)
   except Exception as e:
     self.logSignal(%*{"event": "render:error:lockScene", "sceneId": sceneId.string, "error": $e.msg})
   finally:
@@ -517,6 +515,10 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
       if lockDrawn and lockNext < 0:
         self.sceneEvents.hostRun:
           discard exportedScene.render(scene, context)
+        if locked and self.sceneEvents.lockScene == scene.id.string:
+          # The scene showing is its own lock screen: as it draws itself, at
+          # its own pace, where any other scene under a lock is faded.
+          lockNext = lockScenePace(scene, context)
     finally:
       endPanelCanvasFrame()
     if locked:

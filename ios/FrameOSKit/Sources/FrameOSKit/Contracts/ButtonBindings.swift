@@ -109,11 +109,6 @@ public enum ButtonBindings {
     /// means.
     public static let lockIcons = ["always", "touch", "never"]
 
-    /// The SPA's lockIconsTitle.
-    public static let lockIconsTitles: [String: String] = [
-        "always": "Always", "touch": "After a key or a touch", "never": "Never",
-    ]
-
     /// The first FrameOS whose locked screen sleeps, shows a lock screen
     /// scene and reads when its marks show (the events contract's
     /// `scenes.lockSleepsSince`; the SPA's lockScreenLookMinVersion). An

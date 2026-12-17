@@ -147,7 +147,7 @@ private fun AddBindingSheet(
     triple: Boolean,
     motion: Boolean,
     light: Boolean,
-    /** The frame's FrameOS shows a lock screen scene and reads when the lock's marks show. */
+    /** The frame's FrameOS shows a lock screen scene. */
     lockLook: Boolean,
     dismiss: () -> Unit,
     add: (ButtonBinding) -> Unit,
@@ -161,10 +161,10 @@ private fun AddBindingSheet(
     var kind by rememberSaveable { mutableStateOf("nextScene") }
     var sceneId by rememberSaveable { mutableStateOf("") }
     // A Screen lock's look (docs/buttons.md "The screen lock"): the scene a
-    // locked frame shows ("": the one it was locked on, faded) and when the
-    // marks beside the keys that unlock show.
+    // locked frame shows ("": the one it was locked on, faded). When the
+    // lock's marks show is not asked: they are drawn where a rule says its
+    // keys are, which only a preset's rule does, never one added here.
     var lockScene by rememberSaveable { mutableStateOf("") }
-    var lockIcons by rememberSaveable { mutableStateOf(ButtonBindings.lockIcons[0]) }
     // The Show scene's settings set here (the SPA's row of the scene's public
     // fields): a field left alone keeps the scene's own.
     var settings by remember { mutableStateOf(emptyMap<String, JsonValue>()) }
@@ -193,7 +193,6 @@ private fun AddBindingSheet(
                         ButtonBinding(
                             gesture, kind, sceneId.takeIf { kind == "showScene" }, state,
                             lockScene = lockScene.takeIf { locks && it.isNotEmpty() },
-                            icons = lockIcons.takeIf { locks && it != ButtonBindings.lockIcons[0] },
                         ),
                     )
                     dismiss()
@@ -246,9 +245,6 @@ private fun AddBindingSheet(
                             scenes.filter { !it.isLayout }.map { Choice(it.id, it.name) },
                         lockScene,
                     ) { lockScene = it }
-                    ChoiceRow(
-                        "Lock marks", ButtonBindings.lockIcons.map { Choice(it, ButtonBindings.lockIconsTitles[it] ?: it) }, lockIcons,
-                    ) { lockIcons = it }
                 }
             }
 

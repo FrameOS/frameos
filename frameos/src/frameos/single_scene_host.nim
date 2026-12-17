@@ -956,6 +956,7 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
   ## What it fetches it waits for in the render: nothing pumps a scene that
   ## is gone. nil when it cannot be drawn (not on the frame, a layout, a
   ## built-in scene, or it failed): the lock shows the scene underneath.
+  ## nil too for the scene showing, which `renderScene` draws as it is.
   let id = SceneId(sceneId)
   if isBuiltInScene(sceneId) or host.sceneId == some(id):
     return nil
@@ -985,9 +986,7 @@ proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionCon
     asyncPumped = false
     host.events.hostRun:
       result = exported.render(scene, context)
-    next = if context.nextSleep >= 0: context.nextSleep
-      elif scene.refreshInterval > 0: scene.refreshInterval
-      else: LockedSleepSeconds
+    next = lockScenePace(scene, context)
     if not host.keepState.isNil:
       host.keepState(scene, exported)
   except Exception as e:
@@ -1030,6 +1029,10 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
     host.events.hostRun:
       result = if host.exported.isNil: interpreter.render(host.scene, context)
         else: host.exported.render(host.scene, context)
+    if locked and host.scene.id.string == host.events.lockScene:
+      # The scene showing is its own lock screen: as it draws itself, at its
+      # own pace, where any other scene under a lock is faded and stops.
+      lockNext = lockScenePace(host.scene, context)
   if locked:
     # A scene's start above counts for the picture it is of.
     result = host.lockScreen.finishLockPass(host.events, context, result, lockDrawn, lockNext)
