@@ -129,6 +129,7 @@ fun ButtonMapScreen(app: AppModel, model: FrameModel, plane: PlaneKind, back: ()
             triple = ButtonBindings.supportsTriplePress(frame, cloud = plane != PlaneKind.BACKEND),
             motion = Accelerometer.present(frame),
             light = Frontlight.present(frame),
+            lockLook = ButtonBindings.supportsLockScreenLook(frame, cloud = plane != PlaneKind.BACKEND),
             dismiss = { adding = false },
         ) { binding ->
             map = map.copy(bindings = map.bindings + binding)
@@ -146,6 +147,8 @@ private fun AddBindingSheet(
     triple: Boolean,
     motion: Boolean,
     light: Boolean,
+    /** The frame's FrameOS shows a lock screen scene. */
+    lockLook: Boolean,
     dismiss: () -> Unit,
     add: (ButtonBinding) -> Unit,
 ) {
@@ -157,6 +160,11 @@ private fun AddBindingSheet(
     var edge by rememberSaveable { mutableStateOf("left") }
     var kind by rememberSaveable { mutableStateOf("nextScene") }
     var sceneId by rememberSaveable { mutableStateOf("") }
+    // A Screen lock's look (docs/buttons.md "The screen lock"): the scene a
+    // locked frame shows ("": the one it was locked on, faded). When the
+    // lock's marks show is not asked: they are drawn where a rule says its
+    // keys are, which only a preset's rule does, never one added here.
+    var lockScene by rememberSaveable { mutableStateOf("") }
     // The Show scene's settings set here (the SPA's row of the scene's public
     // fields): a field left alone keeps the scene's own.
     var settings by remember { mutableStateOf(emptyMap<String, JsonValue>()) }
@@ -180,7 +188,13 @@ private fun AddBindingSheet(
                         else -> ButtonBinding.Gesture.Button(label.trim(), press)
                     }
                     val state = if (kind == "showScene") SceneForm.applyState(sceneFields, settings) else emptyMap()
-                    add(ButtonBinding(gesture, kind, sceneId.takeIf { kind == "showScene" }, state))
+                    val locks = kind == "screenLock" && lockLook
+                    add(
+                        ButtonBinding(
+                            gesture, kind, sceneId.takeIf { kind == "showScene" }, state,
+                            lockScene = lockScene.takeIf { locks && it.isNotEmpty() },
+                        ),
+                    )
                     dismiss()
                 }, enabled = ready) { Text("Add") }
             }
@@ -223,6 +237,14 @@ private fun AddBindingSheet(
                         sceneId = it
                         settings = emptyMap()
                     }
+                }
+                if (kind == "screenLock" && lockLook) {
+                    ChoiceRow(
+                        "Lock screen",
+                        listOf(Choice("", "The scene it was locked on, faded")) +
+                            scenes.filter { !it.isLayout }.map { Choice(it.id, it.name) },
+                        lockScene,
+                    ) { lockScene = it }
                 }
             }
 

@@ -157,6 +157,7 @@ bool frameos_nim_set_rotation(int rotate) { (void)rotate; return false; }
 void frameos_nim_set_colors(const char *json) { (void)json; }
 void frameos_nim_set_palette(const char *json) { (void)json; }
 void frameos_nim_set_event_map(const char *json) { (void)json; }
+void frameos_nim_restore_lock(int rule, bool touched) { (void)rule; (void)touched; }
 bool frameos_nim_set_keyboard_layout_json(const char *json)
 {
     (void)json;

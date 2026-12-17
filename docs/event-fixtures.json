@@ -3259,7 +3259,7 @@
    },
    {
     "name": "two keys held together lock the screen, and only they unlock it",
-    "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host greys every picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here UP and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
+    "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host draws the lock's picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here UP and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
     "scenes": [
      {
       "id": "fixtures/dispatcher/lockKeys",
@@ -3427,6 +3427,186 @@
       ],
       "trace": [
        "run lockKeys button"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "a locked screen sleeps: the scene asks for no picture, and a key brings the lock's marks up",
+    "why": "Locked, the scene under the lock's picture sleeps (docs/buttons.md \"The screen lock\"): what its own code asks for (origin `scene`: a `render`, a state it sets from a timer or an answer that came) draws nothing, so nothing keeps the frame up, and what comes from outside (the API, a plane, the schedule) draws as ever, the lock's picture again. With `icons: \"touch\"` in the `screenLock` payload the tabs and the padlock wait for a key or a touch at the frame: the first one asks for a render that shows them, and one more while they show asks for none. Unlocked, the scene's own `render` draws again.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/lockSleeps",
+      "name": "lockSleeps",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [
+       {
+        "id": "e1",
+        "type": "event",
+        "data": {
+         "keyword": "button"
+        }
+       },
+       {
+        "id": "a1",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "heardButton",
+          "valueJson": true
+         }
+        }
+       }
+      ],
+      "edges": [
+       {
+        "id": "x1",
+        "source": "e1",
+        "sourceHandle": "next",
+        "target": "a1",
+        "targetHandle": "prev"
+       }
+      ],
+      "fields": []
+     }
+    ],
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "DOWN+UP",
+       "action": "longPress"
+      },
+      "emit": "screenLock",
+      "as": {
+       "keys": [
+        [
+         0.25,
+         0
+        ],
+        [
+         0.65,
+         0
+        ]
+       ],
+       "icons": "touch"
+      }
+     }
+    ],
+    "scene": "fixtures/dispatcher/lockSleeps",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "render"
+       }
+      ],
+      "trace": [
+       "render"
+      ]
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "DOWN+UP",
+         "action": "longPress"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> screenLock",
+       "render"
+      ],
+      "handled": 2
+     },
+     {
+      "why": "The scene's own asks: a `render`, and an event of its own that would have drawn.",
+      "send": [
+       {
+        "origin": "scene",
+        "event": "render"
+       }
+      ],
+      "trace": []
+     },
+     {
+      "why": "A key that does not unlock: the marks come up.",
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "render"
+      ],
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "why": "They show already.",
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": []
+     },
+     {
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "render"
+       }
+      ],
+      "trace": [
+       "render"
+      ]
+     },
+     {
+      "send": [
+       {
+        "origin": "system",
+        "event": "button",
+        "payload": {
+         "label": "DOWN+UP",
+         "action": "longPress"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> screenLock",
+       "render"
+      ],
+      "handled": 2
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "render"
+       }
+      ],
+      "trace": [
+       "render"
       ]
      }
     ]

@@ -16,6 +16,7 @@ import {
   bindingConflicts,
   bindingOfRule,
   bindingRule,
+  defaultLockIcons,
   edgeGestures,
   esp32EventMapMaxBytes,
   eventMapBytes,
@@ -30,11 +31,15 @@ import {
   frameGestureValue,
   frameOffersEdgeGestures,
   frameSupportsBackForward,
+  frameSupportsLockScreenLook,
   frameSupportsSceneSettings,
   frameSupportsSceneSwitcher,
   frameSupportsToggleLight,
   frameSupportsTriplePress,
   gestureCanVoiceChat,
+  lockIconsChoices,
+  lockIconsTitle,
+  lockScreenLookMinVersion,
   parseFrameActionValue,
   parseFrameGestureValue,
   reportedEventMapOf,
@@ -43,6 +48,7 @@ import {
   showSceneStaleSettings,
   toggleLightMinVersion,
   triplePressMinVersion,
+  withLockScreenLook,
   withShowSceneSetting,
 } from "../../../../../../frontend/src/utils/frameEventMap";
 import { frameHasFrontlight } from "../../../../../../frontend/src/utils/frontlight";
@@ -138,6 +144,33 @@ describe("bindings and rules", () => {
       light,
       { gesture: { label: "LEFT+RIGHT", action: "longPress" }, action: { kind: "screenLock", keys: [[0.32, 1], [0.32, 0]] } },
     ]);
+  });
+
+  it("a Screen lock row says its lock screen scene and when its marks show", () => {
+    // docs/buttons.md "The screen lock": both travel in the rule, beside where the keys sit.
+    const lockRule = BOARD_KEYS.xteink_x4_pro!.eventMap.find((rule) => rule.emit === "screenLock")!;
+    const row = bindingOfRule(lockRule)!;
+    expect(row.action).toEqual({ kind: "screenLock", keys: [[0.32, 1], [0.32, 0]] });
+    // A preset's own rule says neither: the scene underneath, faded, the marks always.
+    expect(Object.keys(lockRule.as)).toEqual(["keys"]);
+    const photos = withLockScreenLook(row.action, { lockScene: "photos" });
+    const onTouch = withLockScreenLook(photos, { icons: "touch" });
+    expect(onTouch).toEqual({ kind: "screenLock", keys: [[0.32, 1], [0.32, 0]], lockScene: "photos", icons: "touch" });
+    expect(bindingRule({ ...row, action: onTouch }).as).toEqual({ keys: [[0.32, 1], [0.32, 0]], scene: "photos", icons: "touch" });
+    expect(bindingOfRule(bindingRule({ ...row, action: onTouch }))).toEqual({ ...row, action: onTouch });
+    expect(frameActionTitle(onTouch, [{ id: "photos", name: "Photos" }])).toBe("Screen lock: Photos");
+    // Back to the scene underneath and the marks always: the rule a preset writes, to the byte.
+    const plain = withLockScreenLook(withLockScreenLook(onTouch, { lockScene: "" }), { icons: defaultLockIcons });
+    expect(plain).toEqual(row.action);
+    expect(bindingRule({ ...row, action: plain })).toEqual(lockRule);
+    // Every choice of the contract has words, the first the default.
+    expect(lockIconsChoices).toEqual(["always", "touch", "never"]);
+    expect(defaultLockIcons).toBe("always");
+    expect(lockIconsChoices.map(lockIconsTitle)).toEqual(["Always", "After a key or a touch", "Never"]);
+    // An older FrameOS takes the rule and ignores both, so the row says which one reads them.
+    expect(frameSupportsLockScreenLook("2026.12.5", true)).toBe(false);
+    expect(frameSupportsLockScreenLook(lockScreenLookMinVersion, true)).toBe(true);
+    expect(frameSupportsLockScreenLook("", false)).toBe(true);
   });
 
   it("reads its own rules back and keeps what it did not write", () => {

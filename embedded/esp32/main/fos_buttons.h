@@ -48,11 +48,20 @@ bool fos_buttons_pending(void);
 bool fos_buttons_present(void);
 
 /* Whether the screen is locked (docs/buttons.md "The screen lock"): no voice
- * chat starts while it is, and an e-paper's own light is out
- * (fos_frontlight.c). The runtime's dispatcher says so the moment it locks or
- * unlocks (embedded_runtime.nim). */
+ * chat starts while it is, an e-paper's own light is out (fos_frontlight.c)
+ * and the frame sleeps whatever is pressed (fos_client.c). The runtime's
+ * dispatcher says so the moment it locks or unlocks (embedded_runtime.nim),
+ * with what a deep sleep keeps of the lock: `wakes`, the labels of the keys
+ * it was locked with, joined by `+` as its rule names them ("" when anything
+ * at the frame may wake it: fos_buttons_arm_wake arms those keys alone, while
+ * one of them can be armed), and `rule`, the rule of the frame's event map it
+ * was locked by (-1 for none). */
 extern bool fos_screen_locked;
-void fos_screen_lock(bool locked);
+void fos_screen_lock(bool locked, const char *wakes, int rule);
+/* The chip woke from a deep sleep it went into locked: with `rule` as it was
+ * said then, for the runtime to lock again by (frameos_nim_restore_lock).
+ * False after any other reset: a restart unlocks. */
+bool fos_screen_lock_kept(int *rule);
 /* A key is down or a short press is inside its double-press window: the
  * dispatcher still has a `press`, `doublePress` or `longPress` to deliver.
  * The render task waits in short slices while this holds, and a deep sleep

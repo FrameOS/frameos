@@ -1,5 +1,5 @@
 {
-  "description": "The frame's \"Button actions\" rows read out of its event map, and written back (docs/events.md \"Event map\"). Each case is one rule of frame.json `eventMap` (`event_map` on the wire); `expect` is the row it means \u2014 its gesture, its action, the two titles the section shows (a motion of a frame with an accelerometer \u2014 `flick`, `tilt`, `shake`, `orientation`, docs/accelerometer.md \u2014 is its own row: \"Flick to the right\", \"Laid face down\"; a key with a name of its own is called by it: the reTerminal Sticky's `AI` is \"Action\"; a scene named by id is called by its name: the scene `weather` is \"Weather\"; a Show scene with settings, `state` beside `sceneId`, says how many; `sceneSettings` with `{page: \"frame\"}` is Frame settings, the frame page; `sceneSwitcher` with `{stay: true}` is the scene switcher that stays open when pressed again, a Home key's), and the rule the row writes back \u2014 or null for a rule the section does not write, which it keeps as it is. Replayed by the SPA (frontend/src/utils/frameEventMap.ts bindingOfRule / bindingRule / frameGestureTitle / frameActionTitle; cloud/apps/auth-web/src/test/shared-spa/button-map-fixtures.test.ts) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/ButtonBindings.swift; ButtonMapFixtureTests.swift). The Android app's port is android/kit's contracts/ButtonBindings.kt, its runner contracts/ButtonBindingsTest.kt.",
+  "description": "The frame's \"Button actions\" rows read out of its event map, and written back (docs/events.md \"Event map\"). Each case is one rule of frame.json `eventMap` (`event_map` on the wire); `expect` is the row it means \u2014 its gesture, its action, the two titles the section shows (a motion of a frame with an accelerometer \u2014 `flick`, `tilt`, `shake`, `orientation`, docs/accelerometer.md \u2014 is its own row: \"Flick to the right\", \"Laid face down\"; a key with a name of its own is called by it: the reTerminal Sticky's `AI` is \"Action\"; a scene named by id is called by its name: the scene `weather` is \"Weather\"; a Show scene with settings, `state` beside `sceneId`, says how many; a Screen lock says its lock screen scene, `scene`, the same way, and keeps when its marks show, `icons`, as the rule says it; `sceneSettings` with `{page: \"frame\"}` is Frame settings, the frame page; `sceneSwitcher` with `{stay: true}` is the scene switcher that stays open when pressed again, a Home key's), and the rule the row writes back \u2014 or null for a rule the section does not write, which it keeps as it is. Replayed by the SPA (frontend/src/utils/frameEventMap.ts bindingOfRule / bindingRule / frameGestureTitle / frameActionTitle; cloud/apps/auth-web/src/test/shared-spa/button-map-fixtures.test.ts) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/ButtonBindings.swift; ButtonMapFixtureTests.swift). The Android app's port is android/kit's contracts/ButtonBindings.kt, its runner contracts/ButtonBindingsTest.kt.",
   "cases": [
     {
       "rule": {
@@ -1188,6 +1188,248 @@
         "emit": "screenLock",
         "as": {
           "keys": "AI"
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "AI+DOWN",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "keys": [
+            [
+              0.25,
+              0
+            ],
+            [
+              0.65,
+              0
+            ]
+          ],
+          "scene": "weather",
+          "icons": "touch"
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "AI+DOWN",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock",
+            "keys": [
+              [
+                0.25,
+                0
+              ],
+              [
+                0.65,
+                0
+              ]
+            ],
+            "lockScene": "weather",
+            "icons": "touch"
+          }
+        },
+        "gestureTitle": "Action + DOWN \u00b7 long press",
+        "actionTitle": "Screen lock: Weather",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "AI+DOWN",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {
+            "keys": [
+              [
+                0.25,
+                0
+              ],
+              [
+                0.65,
+                0
+              ]
+            ],
+            "scene": "weather",
+            "icons": "touch"
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "icons": "never"
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock",
+            "icons": "never"
+          }
+        },
+        "gestureTitle": "BOOT \u00b7 long press",
+        "actionTitle": "Screen lock",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {
+            "icons": "never"
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "icons": "always"
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock",
+            "icons": "always"
+          }
+        },
+        "gestureTitle": "BOOT \u00b7 long press",
+        "actionTitle": "Screen lock",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {
+            "icons": "always"
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "scene": "gone"
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "screenLock",
+            "lockScene": "gone"
+          }
+        },
+        "gestureTitle": "BOOT \u00b7 long press",
+        "actionTitle": "Screen lock: gone",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "BOOT",
+            "action": "longPress"
+          },
+          "emit": "screenLock",
+          "as": {
+            "scene": "gone"
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "icons": "sometimes"
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "scene": ""
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "scene": 5
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "BOOT",
+          "action": "longPress"
+        },
+        "emit": "screenLock",
+        "as": {
+          "scene": "weather",
+          "fade": false
         }
       },
       "expect": null

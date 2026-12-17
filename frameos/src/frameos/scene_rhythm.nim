@@ -209,7 +209,7 @@ proc followedInterval(scene: FrameScene): float =
 
 # ------------------------------------------------------------------- copies
 
-proc copyPixels(dst, src: Image) =
+proc copyPixels*(dst, src: Image) =
   ## Row by row, in either pixel format: either side may be a view onto a
   ## bigger canvas.
   for y in 0 ..< src.height:
@@ -566,11 +566,17 @@ proc rhythmReleaseScene*(scene: FrameScene) =
     unregisterCanvas(scene.rhythm.embedImage)
     scene.rhythm.embedImage = nil
 
+var canvasesForgotten* {.threadvar.}: int
+  ## How many times `rhythmForgetCanvases` ran: whoever keeps something of a
+  ## canvas beside a scene (the screen lock's picture, screen_lock.nim) knows
+  ## by it that something else drew there since.
+
 proc rhythmForgetCanvases*(wholeFrames = true) =
   ## Something other than a scene drew over the canvas (an error screen, the
   ## status screen). `wholeFrames` false: a built-in scene's UI, drawn whole
   ## from an SVG of its own, which keeps the buffers' records of its frames
   ## (forgetPanelRegions).
+  inc canvasesForgotten
   forgetCanvasMarks()
   forgetPanelRegions(wholeFrames)
 

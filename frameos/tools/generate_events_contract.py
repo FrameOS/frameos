@@ -217,6 +217,10 @@ def load():
         fail("scenes.settingsWindow: the settings' id and `#`, a character no scene id has, before the scene's id")
     if not re.fullmatch(r"system/[a-zA-Z]+", doc["scenes"].get("yield", "")):
         fail("scenes.yield: the id a layout's scene node yields through, `system/<name>`")
+    if doc["scenes"].get("lockIcons") != ["always", "touch", "never"]:
+        fail("scenes.lockIcons: always, touch, never (event_loop.nim's `LockIcons`, in its order)")
+    if not VERSION_RE.fullmatch(doc["scenes"].get("lockSleepsSince", "")):
+        fail("scenes.lockSleepsSince: the first FrameOS whose locked screen sleeps and reads `scene` and `icons`")
     motion = doc["motion"]
     for key in ("tiltG", "restG", "shakeG"):
         if not isinstance(motion.get(key), (int, float)) or not 0 < motion[key] < 4:
@@ -313,6 +317,7 @@ def unit_options(doc):
         "screen-edge": doc["gestures"]["edges"],
         "pointer-type": doc["pointer"]["types"],
         "scene-direction": doc["scenes"]["directions"],
+        "lock-icons": doc["scenes"]["lockIcons"],
         "frame-position": doc["motion"]["positions"],
     }
 
@@ -460,6 +465,8 @@ def gen_nim(doc):
         f"  PointerTypes*: array[{len(doc['pointer']['types'])}, string] = [{', '.join(nim_str(t) for t in doc['pointer']['types'])}]",
         "  ## `setCurrentScene {direction}`: the ways through the frame's scene list (docs/events.md).",
         f"  SceneDirections*: array[{len(doc['scenes']['directions'])}, string] = [{', '.join(nim_str(d) for d in doc['scenes']['directions'])}]",
+        "  ## `screenLock {icons}`: when a locked screen shows its marks, in the order of event_loop.nim's `LockIcons`.",
+        f"  LockIconNames*: array[{len(doc['scenes']['lockIcons'])}, string] = [{', '.join(nim_str(d) for d in doc['scenes']['lockIcons'])}]",
         "  ## The built-in scene `sceneSwitcher` shows (docs/scene-switcher.md).",
         f"  SceneSwitcherId* = {nim_str(doc['scenes']['switcher'])}",
         "  ## The built-in scene `sceneSettings` shows (docs/scene-settings.md).",
@@ -1064,6 +1071,10 @@ def gen_ts_frontend(doc):
     out.append(f"export const gpioActions: readonly string[] = {ts_json(doc['buttons']['edges'], None)}")
     out.append("/** The edges of a touch screen an `edgeSwipe` starts from (`gestures.edges`). */")
     out.append(f"export const screenEdges: readonly string[] = {ts_json(doc['gestures']['edges'], None)}")
+    out.append("/** `screenLock`'s `icons`: when a locked screen shows its marks (`scenes.lockIcons`); the first is what a payload without it means. */")
+    out.append(f"export const lockIcons: readonly string[] = {ts_json(doc['scenes']['lockIcons'], None)}")
+    out.append("/** The first FrameOS whose locked screen sleeps and reads `scene` and `icons` (`scenes.lockSleepsSince`). */")
+    out.append(f"export const lockSleepsSince = {ts_json(doc['scenes']['lockSleepsSince'], None)}")
     out.append("")
     out.append("/** Keyboard layouts a frame's `keyboardLayout` setting can name. */")
     out.append("export const keyboardLayouts: readonly { id: string; label: string }[] = "

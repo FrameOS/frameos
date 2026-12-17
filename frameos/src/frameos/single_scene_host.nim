@@ -36,7 +36,7 @@ import frameos/scene_listing
 from system/apps import systemSceneExport
 import system/sceneSettings/scene as sceneSettings
 from ./events import isSceneSettings
-from ./screen_lock import drawScreenLock
+import ./screen_lock
 when defined(memProbe): import ./utils/memory
 
 export event_loop
@@ -106,6 +106,11 @@ type
     coveredExported: ExportedInterpretedScene
     coveredId: Option[SceneId]
     renderRequested*: bool
+    lockScreen: LockScreen
+      ## The picture a locked frame shows, while the canvas holds it
+      ## (screen_lock.nim).
+    starts: int
+      ## Counts the resident scene's starts: a lock's picture is of one.
     discardNoticeUntil: int64
       ## A notice on the panel until then (monotonic ns): a scene lost its
       ## interpreter, and the tap that needed it did nothing
@@ -141,6 +146,10 @@ type
     note*: proc (message: string)         ## a line for whoever is watching the console
     initialState*: proc (sceneId: SceneId): JsonNode
       ## Persisted state a scene starts with; nil = none.
+    keepState*: proc (scene: FrameScene, exported: ExportedInterpretedScene)
+      ## A scene that is not the resident one is about to go (the lock screen
+      ## scene, drawn once): what it keeps on disk is written now. nil: the
+      ## platform keeps no state.
     windowed*: bool
       ## Runs the frame's scenes side by side, as a Pi's runner does
       ## (docs/scene-layouts.md "Windows"): a scene switched away from is
@@ -630,6 +639,7 @@ proc ensureScene*(host: SingleSceneHost): bool =
   if host.sceneId.isNone:
     return false
   let sceneId = host.sceneId.get()
+  inc host.starts
   if host.coveredId == some(sceneId) and not host.covered.isNil:
     if heldDefinition(sceneId, host.coveredExported):
       # Back from the switcher or the settings to the scene they covered: the
@@ -815,6 +825,13 @@ proc buildForInput(host: SingleSceneHost) =
     host.unbuilt = host.exported
     host.say("scene " & sceneId.string & " failed to start, its keys and swipes go to the frame: " & error.msg)
 
+proc lockedFor(host: SingleSceneHost, origin: EventOrigin): bool =
+  ## Somebody at a locked frame (docs/buttons.md "The screen lock"): the
+  ## dispatcher lets that unlock or drops it, and the scene, asleep, is not
+  ## built to hear it. A key that woke a locked ESP32 built its scene, whose
+  ## `open` asked for a picture: the lock's, drawn again at every stray key.
+  host.events.locked and origin in {eoDriver, eoSystem}
+
 proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: JsonNode): bool =
   ## One event from the platform: queued, and the queue drained before this
   ## returns (one task: nobody else will). False when it came to nothing.
@@ -828,7 +845,7 @@ proc send*(host: SingleSceneHost, origin: EventOrigin, event: string, payload: J
   # a switch queued for the wake (the backend's set_current_scene) would
   # otherwise build the scene it is leaving first — seconds of JavaScript
   # transpiling for a scene nobody sees.
-  if event != "setCurrentScene":
+  if event != "setCurrentScene" and not (host.lockedFor(origin) and eventPolicy(event).class == ecInput):
     host.buildForInput()
   # No tick on the way in. A button edge the platform queued during a render
   # carries when it was seen (`atMs`), and the input state advances the holds
@@ -847,7 +864,8 @@ proc sendInput*(host: SingleSceneHost, origin: EventOrigin, event: sink InputEve
   if host.events.isNil:
     host.say("input dropped: runtime not ready")
     return false
-  host.buildForInput()
+  if not host.lockedFor(origin):
+    host.buildForInput()
   let started = if probeOn: getMonoTime() else: MonoTime()
   result = host.events.dispatchInputNow(origin, event)
   if probeOn:
@@ -930,14 +948,94 @@ proc residentScenes(host: SingleSceneHost): seq[FrameScene] =
     if not host.scene.wornLayout.isNil:
       result.add host.scene.wornLayout
 
+proc drawLockScene(host: SingleSceneHost, sceneId: string, context: ExecutionContext, next: var float): Image =
+  ## The lock screen scene's picture in the canvas of the pass (docs/buttons.md
+  ## "The screen lock"): the scene started beside the one showing, drawn once
+  ## and let go, as nothing asks it for a second picture before its time
+  ## (`next`, in seconds: what its render asked for, else its own interval).
+  ## What it fetches it waits for in the render: nothing pumps a scene that
+  ## is gone. nil when it cannot be drawn (not on the frame, a layout, a
+  ## built-in scene, or it failed): the lock shows the scene underneath.
+  ## nil too for the scene showing, which `renderScene` draws as it is.
+  let id = SceneId(sceneId)
+  if isBuiltInScene(sceneId) or host.sceneId == some(id):
+    return nil
+  let held = getInterpretedScenes().hasKey(id)
+  # On an ESP32 a scene is on flash until it runs (embedded_runtime.nim).
+  if not held and (sceneLoader.isNil or not sceneLoader(id)):
+    return nil
+  var scene: FrameScene
+  let pumped = asyncPumped
+  try:
+    let scenes = getInterpretedScenes()
+    if not scenes.hasKey(id) or scenes[id].isLayout:
+      return nil
+    let exported = scenes[id]
+    if runsAsEmbedded():
+      # Room for it: the idle interpreters of the scene underneath go, as
+      # they do when memory is short, and where one scene runs at a time
+      # that scene itself, which starts again at the unlock.
+      if windowLimit() < 2:
+        host.dropCovered()
+        host.dropWindows()
+        host.dropScene()
+      discard settleIdleJsAppRuntimes(false, host.residentScenes())
+    scene = host.startScene(id, exported, persisted = true)
+    # The pass's own context, lent: its canvas is where the picture goes.
+    context.scene = scene
+    asyncPumped = false
+    host.events.hostRun:
+      result = exported.render(scene, context)
+    next = lockScenePace(scene, context)
+    if not host.keepState.isNil:
+      host.keepState(scene, exported)
+  except Exception as e:
+    host.say("lock screen scene could not be drawn: " & e.msg)
+    result = nil
+  finally:
+    asyncPumped = pumped
+    context.scene = host.scene
+    if not scene.isNil:
+      cleanupScene(scene)
+    if not held:
+      removeInterpretedSceneFromCache(id)
+
+proc lockedOnOwnScene*(host: SingleSceneHost): bool =
+  ## Locked, with a lock screen scene: its pass needs no scene resident (the
+  ## platform asks before it builds one for a render), and `renderScene`
+  ## builds the one underneath only if the lock's own cannot be drawn.
+  host.events.locked and host.events.lockScene.len > 0
+
 proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
   ## One render pass of the resident scene, then whatever it (and an `init` or
   ## `open` before it) dispatched: delivered now that the run is over. A
-  ## `render` among it is one more pass.
+  ## `render` among it is one more pass. A locked frame's pass draws the
+  ## lock's picture, or finds it where it left it (screen_lock.nim).
   host.drawn.setLen(0)
-  host.events.hostRun:
-    result = if host.exported.isNil: interpreter.render(host.scene, context)
-      else: host.exported.render(host.scene, context)
+  let locked = host.events.locked
+  var
+    lockDrawn = not locked or host.lockScreen.lockPictureDue(host.events, context, host.starts)
+    lockNext = -1.0
+  if locked and lockDrawn and host.events.lockScene.len > 0:
+    result = host.drawLockScene(host.events.lockScene, context, lockNext)
+    if result.isNil:
+      lockNext = -1.0
+  if result.isNil and lockDrawn:
+    if host.scene.isNil and not host.ensureScene():
+      # The lock screen scene could not be drawn where it had the scene
+      # underneath dropped for room, and that one does not start either.
+      return nil
+    context.scene = host.scene
+    host.events.hostRun:
+      result = if host.exported.isNil: interpreter.render(host.scene, context)
+        else: host.exported.render(host.scene, context)
+    if locked and host.scene.id.string == host.events.lockScene:
+      # The scene showing is its own lock screen: as it draws itself, at its
+      # own pace, where any other scene under a lock is faded and stops.
+      lockNext = lockScenePace(host.scene, context)
+  if locked:
+    # A scene's start above counts for the picture it is of.
+    result = host.lockScreen.finishLockPass(host.events, context, result, lockDrawn, lockNext)
   # No tick here either: a finger that went down before this render and
   # lifted during it has its release still in the platform's queue (the
   # ESP32's touch queue, the preview worker's messages), so ticking to now
@@ -947,8 +1045,6 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
   discard host.events.drain()
   host.trimWindows()
   host.followDesktop()
-  if host.events.locked:
-    drawScreenLock(result, host.events.frameConfig, host.events.lockKeys)
   # The scene is done with its JS apps until the next render. On a
   # deep-sleeping ESP32 that is a fresh boot away, and the next decode wants
   # the memory: they go. An ESP32 that stays awake keeps them while there is

@@ -959,8 +959,30 @@ static void note_input_awake(void)
 {
     s_last_input_us = esp_timer_get_time();
     uint32_t seconds = fos_config()->awake_after_input_sec;
-    if (seconds > 0) fos_client_keep_awake_ms(seconds * 1000);
+    /* Not a locked screen (docs/buttons.md "The screen lock"): it sleeps
+     * whatever is pressed, and the unlock is what brings it up
+     * (fos_client_screen_locked). */
+    if (seconds > 0 && !fos_screen_locked) fos_client_keep_awake_ms(seconds * 1000);
     fos_client_apply_brightness();
+}
+
+/* The screen was locked or unlocked just now (fos_screen_lock, on the render
+ * task): the next pass renders it whatever its bookkeeping says. Locked, the
+ * frame lets go of what held it awake, the keys that locked it among it, and
+ * sleeps as its power settings say a frame nobody uses does; unlocked,
+ * somebody is at it. */
+static bool s_lock_changed = false;
+
+void fos_client_screen_locked(bool locked)
+{
+    s_lock_changed = true;
+    if (locked) {
+        portENTER_CRITICAL(&s_keep_awake_lock);
+        s_keep_awake_until_us = 0;
+        portEXIT_CRITICAL(&s_keep_awake_lock);
+    } else {
+        note_input_awake();
+    }
 }
 
 /* The glass's brightness (the settings `brightness`, `dim_after_seconds`,
@@ -988,7 +1010,7 @@ int fos_client_brightness_now(void)
 static bool input_keeps_awake(void)
 {
     uint32_t seconds = fos_config()->awake_after_input_sec;
-    return seconds > 0 && s_last_input_us != 0 &&
+    return seconds > 0 && s_last_input_us != 0 && !fos_screen_locked &&
            esp_timer_get_time() - s_last_input_us < (int64_t)seconds * 1000000;
 }
 
@@ -1424,7 +1446,9 @@ bool fos_client_render_pending(void)
     /* The first pass of a boot has not run its render yet (a deep-sleep wake
      * renders before it does anything else), or the loop was told to render
      * now. A render that failed counts as run: nothing is coming. */
-    if (s_render_attempts == 0 && !s_render_paused_for_memory) return true;
+    /* Not a frame that woke locked: the glass kept its lock's picture, and
+     * nothing is drawn for the wake unless it unlocks. */
+    if (s_render_attempts == 0 && !s_render_paused_for_memory && !fos_screen_locked) return true;
     return s_events && (xEventGroupGetBits(s_events) & RENDER_NOW_BIT) != 0;
 }
 
@@ -4697,7 +4721,38 @@ static void client_task(void *arg)
         char wake_label[FOS_GPIO_BUTTON_LABEL_LEN] = "";
         char label_esc[FOS_GPIO_BUTTON_LABEL_LEN * 2];
         bool button_wake = fos_buttons_woke_by_button(&wake_pin, wake_label, sizeof(wake_label));
-        force_render = button_wake;
+        /* It went to sleep locked: locked still (docs/buttons.md "The screen
+         * lock"), as the rule of the frame's map it was locked by says, which
+         * the dispatcher reads before this boot's first key reaches it.
+         * Nothing is drawn for the wake: the glass kept the lock's picture,
+         * and a key that does not unlock sends the frame back to sleep. */
+        int lock_rule = -1;
+        const bool slept_locked = fos_screen_lock_kept(&lock_rule);
+        bool woke_locked = slept_locked;
+        if (woke_locked) {
+            if (renders_locally(config)) {
+                frameos_nim_set_event_map(config->event_map);
+                frameos_nim_restore_lock(lock_rule, fos_touch_woke_chip());
+            }
+            /* Not when the rule it was locked by is in the map no more:
+             * nothing at the frame would unlock it, and it wakes unlocked. */
+            woke_locked = fos_screen_locked;
+            s_lock_changed = false;
+            if (!woke_locked) {
+                /* Its light, which the boot left to the lock (main.c). And
+                 * its scene, below: the glass has the lock's picture, and
+                 * the render the sleep was counting to is a day away. */
+                fos_frontlight_apply();
+            } else if (fos_touch_woke_chip()) {
+                /* A glass is armed only for a lock no key by its name
+                 * undoes: a swipe, a motion, a key by its role. The touch
+                 * that woke the chip was over before anything could read
+                 * it, so the frame waits a few seconds for the gesture to
+                 * be made again, where it would sleep at once. */
+                fos_client_keep_awake_ms(FOS_LOCK_MARKS_AWAKE_SEC * 1000);
+            }
+        }
+        force_render = !woke_locked && (button_wake || slept_locked);
         if (button_wake || fos_touch_woke_chip()) note_input_awake();
         fos_json_escape(wake_label, label_esc, sizeof(label_esc));
         /* Read and cleared at every boot; said after a panic only (a power cycle
@@ -4863,8 +4918,11 @@ static void client_task(void *arg)
              * renders, and the render shows them — as the scene's own render
              * when nothing else forced this pass. Before the queued switch
              * is applied: a `setCurrentScene` with state leaves that state
-             * pending here, and the switch opens the scene with it. */
-            if (deliver_deferred_events() && !force_render) {
+             * pending here, and the switch opens the scene with it. A locked
+             * screen draws for one only when the dispatcher asks (a render
+             * from outside, the unlock, the lock's marks): an event the lock
+             * stops is no reason to draw the lock's picture again. */
+            if (deliver_deferred_events() && !force_render && !fos_screen_locked) {
                 force_render = true;
                 s_scene_render = true;
             }
@@ -4997,6 +5055,8 @@ static void client_task(void *arg)
              * and its partial updates too. A cell that is nearly flat still
              * goes to sleep. */
             bool deep_sleep_now = power.deep_sleep && (power.critical || !input_keeps_awake());
+            /* (A locked screen has no input that keeps it awake: it sleeps
+             * the moment its lock's picture is drawn.) */
             /* Say what this pass decided and from what: the one line that tells
              * "deep sleep silently off" from "the owner switched it off". Only
              * where it can say something — a stay-connected frame without a
@@ -5088,6 +5148,15 @@ static void client_task(void *arg)
         /* A local network access code to show, or one to take off the panel. */
         if (lan_access_panel_changed()) {
             force_render = true;
+        }
+        /* Locked or unlocked since the last render: this pass shows it. */
+        if (s_lock_changed) {
+            s_lock_changed = false;
+            force_render = true;
+            /* What asked for a render with it (the event that locked or
+             * unlocked) has this pass for its answer: left standing, it was
+             * one pass more of the same picture before a deep sleep. */
+            if (s_events) xEventGroupClearBits(s_events, SCENE_RENDER_BIT | RENDER_NOW_BIT);
         }
         /* The sleep mark switched off with the moon still on the glass: a
          * check-in wake draws the scene over it, not the render hours on. */
@@ -5243,6 +5312,16 @@ static void client_task(void *arg)
                 if (next_sleep > 7 * 86400.0) next_sleep = 7 * 86400.0;
                 if (next_sleep < 1.0) next_sleep = 1.0;
                 interval = (uint32_t)next_sleep;
+                /* A locked screen's marks, up for a few seconds after a key
+                 * or a touch (the lock's `icons: "touch"`): the frame stays
+                 * awake for the pass that takes them off again, rather than
+                 * sleep and boot for it. */
+                if (fos_screen_locked && interval < FOS_LOCK_MARKS_AWAKE_SEC) {
+                    /* A whole second more: the pass comes once they are due
+                     * to go, not a moment before. */
+                    interval++;
+                    fos_client_keep_awake_ms(interval * 1000 + 500);
+                }
             }
         }
         if (battery_critical && interval < FOS_BATTERY_CRITICAL_SLEEP_SEC) {
@@ -5253,7 +5332,9 @@ static void client_task(void *arg)
          * (the RLCD's 1-bit glass too: fos_display_fast): paced in
          * microseconds from here, the whole-second sleep below skipped
          * (fos_animation.h). */
-        bool animate = renders_locally(config) &&
+        /* Not under a locked screen: the scene sleeps there, whatever its
+         * interval, and the lock's picture says when its next one is. */
+        bool animate = renders_locally(config) && !fos_screen_locked &&
                        !battery_critical && !s_render_paused_for_memory &&
                        fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now);
         if (fos_animation_update(&s_anim, animate, scene_interval, esp_timer_get_time())) {
@@ -5266,7 +5347,7 @@ static void client_task(void *arg)
         }
         /* The same scene on e-paper: the whole-second loop below renders it
          * every pass, and its frames are a burst's (fos_animation.h). */
-        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical &&
+        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical && !fos_screen_locked &&
                                             !s_render_paused_for_memory && !deep_sleep_now &&
                                             fos_animation_fast_loop(scene_interval, s_anim.active));
         if (s_anim.active) {
@@ -5366,6 +5447,17 @@ static void client_task(void *arg)
                 continue;
             }
         }
+        /* A locked screen sleeps whatever is pressed, so no keep-awake holds
+         * it for what the dispatcher asked to be drawn since this pass
+         * looked: the unlock (the two keys held, above), or its marks coming
+         * up at a key or a touch. One more pass draws it. */
+        if (deep_sleep_now && renders_locally(config) &&
+            (s_lock_changed ||
+             (fos_screen_locked && ((xEventGroupClearBits(s_events, SCENE_RENDER_BIT) & SCENE_RENDER_BIT) != 0 ||
+                                    frameos_nim_render_requested())))) {
+            force_render = true;
+            continue;
+        }
         if (deep_sleep_now && fos_input_hold_engaged(&s_input_hold)) {
             /* Going dark: there is no quiet to wait for. */
             s_input_hold = (fos_input_hold_t){0};
@@ -5407,7 +5499,13 @@ static void client_task(void *arg)
                      "{\"event\":\"sleep:held\",\"source\":\"esp32\",\"reason\":\"%s\"}",
                      input_pending ? "input" : button_pending ? "button" : "scenes");
             frameos_nim_log_hook(held);
-            force_render = true;
+            /* A locked screen keeps its lock's picture: the pass that
+             * follows delivers the key or the event, and draws only if the
+             * dispatcher then asks (the unlock, the lock's marks, a render
+             * from outside: above). After a wake there is no picture kept,
+             * so a pass that drew for every key would be a whole refresh for
+             * each one that does not unlock. New scenes are drawn as ever. */
+            force_render = !fos_screen_locked || fos_scenes_work_pending();
             continue;
         }
         if (deep_sleep_now && fos_display_present() && fos_cloud_asset_jobs_pending()) {
@@ -5456,7 +5554,9 @@ static void client_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(250));
             }
             if (fos_wifi_state() == FOS_WIFI_CONNECTED) {
-                force_render = true;
+                /* A locked screen keeps its lock's picture: the pass that
+                 * follows only asks the plane what waited out the sleep. */
+                force_render = !fos_screen_locked;
                 continue;
             }
             keep_awake_s = keep_awake_remaining_seconds();
@@ -5659,7 +5759,9 @@ static void client_task(void *arg)
             if (frameos_nim_available() && !input_queued() && fos_display_followup_due()) settle_panel(true);
             /* The chrome a tap's frames left as it was (its clock came due while
              * someone tapped): drawn now that they stopped. */
-            if (frameos_nim_available() && !input_hold_on() && frameos_nim_chrome_owed()) fos_client_render_now();
+            if (frameos_nim_available() && !input_hold_on() && !fos_screen_locked && frameos_nim_chrome_owed()) {
+                fos_client_render_now();
+            }
             fos_display_pulse_step();
             /* An experimental waveform's stock refresh, in a quiet moment;
              * the slice ends when the quiet is over. */

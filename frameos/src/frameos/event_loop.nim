@@ -47,6 +47,12 @@ export input_state.InputState, input_state.cursorVisible, input_state.takeCursor
 export uiTimersPending, uiGlideDue
 
 const
+  LockHintMs* = 4000
+    ## How long a locked screen's marks stay after a key or a touch brought
+    ## them (`icons: "touch"`).
+  LockedSleepSeconds* = 86400.0
+    ## What a locked frame's picture says of its next render: a day away.
+    ## Nothing is drawn sooner but what something asks for (screen_lock.nim).
   DefaultLaneCapacity* = 256
   ## Events one `drain` call delivers before it returns with the rest still
   ## queued. A scene whose handler re-dispatches its own event never empties the
@@ -55,6 +61,13 @@ const
   DefaultDrainBudget* = 32
 
 type
+  LockIcons* = enum
+    ## When a locked screen shows its marks, the tabs beside the keys that
+    ## unlock it and the padlock (the `screenLock` payload's `icons`).
+    liAlways ## with the lock's picture, for as long as it is locked
+    liTouch  ## for `LockHintMs` after a key or a touch at the frame
+    liNever
+
   EventEnvelope* = object
     id*: EventId      ## the event's place in the contract, `eiCustom` for a scene's own
     name*: string     ## its name, for a log line and a custom event
@@ -83,7 +96,8 @@ type
     screenLocked*: proc (locked: bool)
       ## The screen was locked or unlocked just now (docs/buttons.md "The
       ## screen lock"), before the render that shows it: a light goes out with
-      ## it. nil: nothing here goes with the lock.
+      ## it, and a host that sleeps reads what the sleep needs off the loop
+      ## (`lockWakes`, `lockRule`). nil: nothing here goes with the lock.
     runtimeCommand*: proc (command: RuntimeCommand, payload: JsonNode)
     ## …and how it reaches a scene: the instance an event goes to (nil when
     ## there is none yet) and one run of it.
@@ -153,8 +167,26 @@ type
     locked*: bool
       ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"):
       ## what a person does at the frame reaches nothing but the rule that
-      ## unlocks it, and the host fades every picture (screen_lock.nim).
+      ## unlocks it, the scene asks for no picture, and the host draws the
+      ## lock's own and sleeps under it (screen_lock.nim).
     lockKeys*: JsonNode ## where the keys that unlock it sit: the `screenLock` payload's `keys`
+    lockScene*: string
+      ## The lock screen: the scene whose picture a locked frame shows (the
+      ## payload's `scene`). "": the scene it was locked on, faded.
+    lockIcons*: LockIcons ## when the marks show: the payload's `icons`
+    lockRule*: int
+      ## Which rule of the frame's map it is locked by, -1 for none (the API,
+      ## a scene's map) and while it is not locked: what a host whose sleep
+      ## ends its runtime (an ESP32's deep sleep) hands back to `restoreLock`
+      ## at the wake.
+    lockRuleSeen: int ## the rule of the frame's map that last emitted `screenLock` (`mapped`)
+    lockSerial*: int ## counts the locks and unlocks: a host's kept lock picture is one lock's
+    lockStale: bool  ## a picture was asked for since the lock's was drawn (`takeLockStale`)
+    hintWanted: bool ## a render for the lock's marks alone (`hintLock`)
+    hintOwed: bool   ## those marks are not on the picture yet (`takeLockMarks`)
+    lockHintUntil: int64
+      ## Until when the marks a key or a touch brought show (monotonic ticks,
+      ## 0 for none): `icons: "touch"`.
 
 proc hasStatePayload*(payload: JsonNode): bool =
   ## Whether an event's payload carries a `state` object. `payload{"state"}` is
@@ -209,7 +241,7 @@ proc newEventLoop*(host: EventHost, frameConfig: FrameConfig,
                    laneCapacity = DefaultLaneCapacity): EventLoop =
   let loop = EventLoop(host: host, frameConfig: frameConfig, laneCapacity: laneCapacity,
     main: initDeque[EventEnvelope](), input: initDeque[EventEnvelope](),
-    inputState: initInputState(frameConfig), displayOn: true)
+    inputState: initInputState(frameConfig), displayOn: true, lockRule: -1, lockRuleSeen: -1)
   loop.inputState.keyboardAt = host.keyboardAt
   loop.inputState.bound = proc (pin: int, label, role, action: string): bool = loop.bound(pin, label, role, action)
   loop.inputState.cursorScale = proc (): float =
@@ -374,6 +406,14 @@ proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: DriverInputEvent
 proc stateHash(scene: FrameScene): Hash =
   if scene.isNil or scene.state.isNil: 0.Hash else: hash(scene.state)
 
+proc asleepTo(loop: EventLoop, origin: EventOrigin): bool {.inline.} =
+  ## Locked, the scene sleeps under the lock's picture (docs/buttons.md "The
+  ## screen lock"): what its own code asks for (a `render`, a state it sets
+  ## from a timer or an answer that came) draws nothing, and the unlock draws
+  ## everything. What comes from outside (the API, a plane, the schedule)
+  ## draws as ever, the lock's picture again.
+  loop.locked and origin == eoScene
+
 proc runOnScene(loop: EventLoop, scene: FrameScene, name: string, payload: JsonNode,
                 policy: EventPolicy, fromRender: bool, origin: EventOrigin) =
   ## One run of the scene, then the render rule for that event.
@@ -391,6 +431,8 @@ proc runOnScene(loop: EventLoop, scene: FrameScene, name: string, payload: JsonN
       offerFramePage()
   else:
     loop.host.runScene(scene, name, payload)
+  if loop.asleepTo(origin):
+    return
   case policy.renderAfter
   of raAlways: loop.renderWanted = true
   of raIfStateChanged:
@@ -422,6 +464,10 @@ proc mapped(loop: EventLoop, rules: JsonNode, scope: string, sceneId: string,
   if emit.len > 0:
     entry["emit"] = %emit
     loop.log(entry)
+    if emit == evScreenLock:
+      # The lock this makes is of this rule (`lockRule`); a scene's map is no
+      # place a wake finds one.
+      loop.lockRuleSeen = if sceneId.len == 0: index else: -1
     loop.enqueue(eoEventMap, emit, copy(write))
     return false
   loop.log(entry)
@@ -907,6 +953,106 @@ proc wakesFor(loop: EventLoop, key: string): bool =
     if key.len > n and (key[n] == '+' and key.startsWith(k) or key[^(n + 1)] == '+' and key.endsWith(k)):
       return true
 
+proc lockHintLeft*(loop: EventLoop, now = getMonoTime()): int64 =
+  ## How long the marks a key or a touch brought still show (`icons:
+  ## "touch"`), in monotonic ticks: when the lock's picture is to be drawn
+  ## again, without them. 0 or less when none are up.
+  if loop.locked and loop.lockIcons == liTouch: loop.lockHintUntil - now.ticks else: 0
+
+proc lockMarksShown*(loop: EventLoop, now = getMonoTime()): bool =
+  ## Whether a locked screen's picture carries its marks now (screen_lock.nim).
+  loop.locked and (loop.lockIcons == liAlways or loop.lockHintLeft(now) > 0)
+
+proc hintLock(loop: EventLoop) =
+  ## Somebody pressed or touched a locked frame that hides its marks until
+  ## then: they show for a while, so the frame says it is locked and what
+  ## opens it. One more press while they show only keeps them longer.
+  let now = getMonoTime()
+  if not loop.lockMarksShown(now):
+    loop.hintWanted = true
+    loop.hintOwed = true
+  loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
+
+proc takeLockMarks*(loop: EventLoop, now = getMonoTime()): bool =
+  ## A locked pass has its picture: whether the marks go on it. The ones a
+  ## key or a touch asked for count their time from here, not from the key:
+  ## the pass that brings them may have had the whole picture to draw first
+  ## (a frame woken from its sleep, 11 s of a photo on a 13.3" panel), and
+  ## marks whose time ran out before they were drawn were never seen.
+  if loop.hintOwed:
+    loop.hintOwed = false
+    loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
+  loop.lockMarksShown(now)
+
+proc setLock(loop: EventLoop, locked: bool, payload: JsonNode, rule: int) =
+  ## Locked as the `screenLock` payload says, by `rule` of the frame's map
+  ## (-1: by none), or unlocked: what the hosts read.
+  let look = if locked: payload else: nil
+  loop.locked = locked
+  inc loop.lockSerial
+  loop.lockRule = if locked: rule else: -1
+  loop.lockKeys = look{"keys"}
+  loop.lockScene = look{"scene"}.getStr()
+  # The marks are drawn where the keys are: a lock that does not say has none
+  # to show, whatever its `icons`, and nothing at the frame wakes it for them.
+  loop.lockIcons = if loop.lockKeys.isNil: liNever
+    else: LockIcons(max(LockIconNames.find(look{"icons"}.getStr()), 0))
+  loop.lockHintUntil = 0
+  loop.hintOwed = false
+  loop.lockStale = true
+  if not loop.host.screenLocked.isNil:
+    loop.host.screenLocked(locked)
+
+proc frameRule(loop: EventLoop, index: int): JsonNode =
+  ## Rule `index` of the frame's event map, nil where it has none.
+  if index >= 0 and not loop.frameConfig.isNil:
+    let rules = loop.frameConfig.eventMap
+    if not rules.isNil and rules.kind == JArray and index < rules.elems.len:
+      result = rules.elems[index]
+
+proc restoreLock*(loop: EventLoop, rule: int, touched = false) =
+  ## Locked still, after a sleep that ended the runtime, as `lockRule` said
+  ## before it (-1: as a `screenLock` without a payload locks): nothing is
+  ## asked to be drawn for it (the glass kept the lock's picture).
+  ## `touched`: a touch at the glass ended the sleep, which no host delivers
+  ## as input (the finger is gone before the runtime is up); where the marks
+  ## come at a touch, they come for it, as for the key a wake replays.
+  var payload: JsonNode
+  if rule >= 0:
+    # The rule it was locked by is not in the map this runtime was given (the
+    # map changed, or was not kept): nothing at the frame would unlock it, so
+    # it wakes unlocked.
+    let by = loop.frameRule(rule)
+    if by.eventMapRuleEmits() != evScreenLock:
+      return
+    payload = by{"as"}
+  loop.setLock(true, payload, rule)
+  loop.lockStale = false
+  if touched and loop.lockIcons == liTouch:
+    loop.hintLock()
+    loop.hintWanted = false
+    loop.host.requestRender()
+
+proc takeLockStale*(loop: EventLoop): bool =
+  ## Whether something asked for a picture since the lock's was drawn (the
+  ## lock itself, a `render` from outside, a scene switched to): the pass
+  ## draws it again. One that only puts the marks on or takes them off, or
+  ## that the frame's own clock brought, finds it as it was.
+  result = loop.lockStale
+  loop.lockStale = false
+
+proc lockWakes*(loop: EventLoop): string =
+  ## The keys a locked frame was locked with, as the rule that locked it
+  ## names them by their labels ("DOWN+UP"): all a host needs to wake for
+  ## while it sleeps locked, and they unlock it. "" when anything at the
+  ## frame may wake it: the marks come on a touch, or what locked it is no
+  ## key the frame's map names by its label (a role, a swipe, a motion, the
+  ## API, a scene's map).
+  if loop.lockIcons != liTouch:
+    let by = loop.frameRule(loop.lockRule)
+    if by{"event"}.getStr() == evButton:
+      result = by{"match", "label"}.getStr()
+
 proc unlocks(loop: EventLoop, delivery: InputDelivery): bool =
   ## Whether an input event is one the frame's map makes `screenLock` (two
   ## keys held, or a motion a map binds): the only thing a locked screen lets
@@ -966,7 +1112,11 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
       continue
     if loop.locked and delivery.origin in {eoDriver, eoSystem} and not loop.unlocks(delivery):
       # Locked: a key, a touch, a swipe or a shake at the frame goes nowhere
-      # (sent over the API it acts as ever).
+      # (sent over the API it acts as ever), but for the marks it brings up
+      # where they wait for one: a finger down, or a key's press (a `button`,
+      # which the keys let go of after the hold that locked it make none of).
+      if loop.lockIcons == liTouch and delivery.name in [evPointerDown, evKeyDown, evButton]:
+        loop.hintLock()
       continue
     let id = pointerIdOf(delivery)
     if id >= 0:
@@ -1015,7 +1165,8 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     # picture) do not (scene_rhythm.nim).
     if envelope.origin notin {eoScene, eoSystem}:
       rhythmRequestFreshPass()
-    loop.renderWanted = true
+    if not loop.asleepTo(envelope.origin):
+      loop.renderWanted = true
     result = true
   of eiSetCurrentScene:
     sceneWentBackTo = ""
@@ -1047,11 +1198,9 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of eiToggleScreen:
     result = loop.setDisplay(not loop.displayOn, envelope)
   of eiScreenLock:
-    loop.locked = not loop.locked
-    loop.lockKeys = if loop.locked: envelope.payload{"keys"} else: nil
-    if not loop.host.screenLocked.isNil:
-      loop.host.screenLocked(loop.locked)
-    # Every panel draws again, faded or not.
+    loop.setLock(not loop.locked, envelope.payload,
+      if envelope.origin == eoEventMap: loop.lockRuleSeen else: -1)
+    # Every panel draws again: the lock's picture, or the scene's own back.
     rhythmRequestFreshPass()
     loop.renderWanted = true
     result = true
@@ -1093,8 +1242,13 @@ proc drain*(loop: EventLoop, budget = DefaultDrainBudget): int =
         loop.handlingFromRender = false
   finally:
     loop.draining = false
-  if loop.renderWanted:
+  if loop.renderWanted or loop.hintWanted:
+    # Asked for a picture: a locked screen draws its lock's again. Its marks
+    # alone coming up (`hintLock`) leaves that picture as it is.
+    if loop.renderWanted:
+      loop.lockStale = true
     loop.renderWanted = false
+    loop.hintWanted = false
     loop.host.requestRender()
 
 proc tick*(loop: EventLoop, now = getMonoTime()): int =

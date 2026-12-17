@@ -1125,3 +1125,122 @@ block a_scene_that_fails_to_start_keeps_the_frame_map:
     doAssert picked == @[want.string], direction & ": " & $picked
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
   echo "a scene that fails to start keeps the frame's keys ok"
+
+block a_locked_frame_sleeps_under_its_locks_picture:
+  # docs/buttons.md "The screen lock": locked, the host draws the lock's
+  # picture (the scene it shows, faded, or the lock screen scene's own) and
+  # says its next pass is far off; the scene's own render asks draw nothing.
+  proc colorScene(id, color: string, interval: float): JsonNode =
+    %*{"id": id, "name": id, "settings": {"execution": "interpreted", "refreshInterval": interval},
+      "nodes": [{"id": "e1", "type": "event", "data": {"keyword": "render"}},
+        {"id": "a1", "type": "app", "data": {"keyword": "render/color", "config": {"color": color}}}],
+      "edges": [{"id": "x1", "source": "e1", "sourceHandle": "next", "target": "a1", "targetHandle": "prev"}],
+      "fields": []}
+  let
+    underId = "fixtures/lock/under".SceneId
+    lockId = "fixtures/lock/screen".SceneId
+  replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($(%*[
+    colorScene(underId.string, "#ff0000", 0.05), colorScene(lockId.string, "#0000ff", 3600)]))))
+  let lockRule = %*{"event": "button", "match": {"label": "L", "action": "longPress"}, "emit": "screenLock",
+    "as": {"keys": [[0.5, 0]], "icons": "never"}}
+  let lockConfig = FrameConfig(width: 32, height: 24, rotate: 0, scalingMode: "cover", device: "embedded",
+    debug: false, saveAssets: %*false, eventMap: %*[lockRule])
+  let lockHost = SingleSceneHost(frameConfig: lockConfig, logger: logger)
+  var told: seq[bool]
+  var kept: seq[string]
+  lockHost.screenLocked = proc (locked: bool) = told.add locked
+  lockHost.keepState = proc (scene: FrameScene, exported: ExportedInterpretedScene) = kept.add scene.id.string
+  lockHost.start()
+  localEventSink = proc (scene: Option[SceneId], event: string, payload: JsonNode, origin: EventOrigin) {.gcsafe.} =
+    {.cast(gcsafe).}:
+      lockHost.queue(origin, event, payload, scene)
+  lockHost.makeCurrent(underId)
+  var nextSleep = -1.0
+  proc pass(): ColorRGBX =
+    ## One render pass, as the platforms make it; the picture's middle.
+    doAssert lockHost.lockedOnOwnScene() or lockHost.ensureScene()
+    let context = ExecutionContext(scene: lockHost.scene, event: "render", payload: %*{},
+      image: newImage(32, 24), hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let image = lockHost.renderScene(context)
+    doAssert not image.isNil
+    nextSleep = context.nextSleep
+    image[16, 12]
+  proc holdL() =
+    discard lockHost.takeRenderRequested()
+    discard lockHost.send(eoDriver, "button", %*{"label": "L", "action": "longPress"})
+  doAssert pass() == rgbx(255, 0, 0, 255)
+  doAssert nextSleep < 0, "the scene's own interval paces it"
+
+  holdL()
+  doAssert lockHost.events.locked and lockHost.takeRenderRequested()
+  let faded = pass()
+  doAssert faded.r == 255 and faded.g in 120'u8 .. 135'u8, "the scene underneath, faded: " & $faded
+  doAssert nextSleep > 86000, "asleep for a day, whatever the scene's interval: " & $nextSleep
+  # The scene asks for its next frame (its interval is 50 ms): not drawn.
+  lockHost.queue(eoScene, "render", %*{})
+  discard lockHost.drainQueued()
+  doAssert not lockHost.takeRenderRequested(), "a locked scene's own render ask draws nothing"
+
+  holdL()
+  doAssert not lockHost.events.locked and lockHost.takeRenderRequested()
+  doAssert pass() == rgbx(255, 0, 0, 255)
+  doAssert nextSleep < 0
+  lockHost.queue(eoScene, "render", %*{})
+  discard lockHost.drainQueued()
+  doAssert lockHost.takeRenderRequested(), "unlocked, the scene draws again"
+
+  # A lock screen scene: its picture as it drew it, the scene underneath
+  # still resident, and what the lock scene keeps on disk written.
+  lockRule["as"]["scene"] = %lockId.string
+  let under = lockHost.scene
+  holdL()
+  doAssert lockHost.events.locked and lockHost.events.lockScene == lockId.string
+  doAssert pass() == rgbx(0, 0, 255, 255)
+  doAssert nextSleep > 3500 and nextSleep <= 3600, "the lock screen scene's own interval: " & $nextSleep
+  doAssert lockHost.scene == under and lockHost.sceneId == some(underId)
+  doAssert kept == @[lockId.string]
+  doAssert getInterpretedScenes().hasKey(lockId)
+  holdL()
+  doAssert pass() == rgbx(255, 0, 0, 255)
+
+  # The scene showing as its own lock screen (a clock that stays a clock): as
+  # it draws itself, unfaded, at its own pace held to a minute, and what it
+  # asks for in between is still not drawn.
+  lockRule["as"]["scene"] = %underId.string
+  holdL()
+  doAssert lockHost.events.locked and lockHost.events.lockScene == underId.string
+  doAssert lockHost.takeRenderRequested(), "the lock asks for its picture"
+  doAssert pass() == rgbx(255, 0, 0, 255), "its own lock screen is not faded"
+  doAssert nextSleep > 59 and nextSleep <= 60, "its 50 ms interval, a minute apart at least: " & $nextSleep
+  doAssert lockHost.scene == under and kept == @[lockId.string], "no second instance of it is started"
+  lockHost.queue(eoScene, "render", %*{})
+  discard lockHost.drainQueued()
+  doAssert not lockHost.takeRenderRequested()
+  holdL()
+  doAssert pass() == rgbx(255, 0, 0, 255) and nextSleep < 0
+
+  # One that is not on the frame: the scene underneath, faded.
+  lockRule["as"]["scene"] = %"fixtures/lock/gone"
+  holdL()
+  doAssert pass().g in 120'u8 .. 135'u8
+  holdL()
+  doAssert told == @[false, true, false, true, false, true, false, true, false], $told
+
+  # A frame that woke locked (an ESP32 after its deep sleep): a key that does
+  # not unlock builds no scene and asks for no picture, the keys that unlock
+  # do both.
+  lockRule["as"].delete("scene")
+  let wokeHost = SingleSceneHost(frameConfig: lockConfig, logger: logger)
+  wokeHost.start()
+  wokeHost.makeCurrent(underId)
+  discard wokeHost.takeRenderRequested()
+  wokeHost.events.restoreLock(0)
+  doAssert wokeHost.events.locked and wokeHost.scene.isNil
+  discard wokeHost.send(eoDriver, "button", %*{"label": "R", "action": "press"})
+  discard wokeHost.send(eoDriver, "gpio", %*{"label": "R", "pin": 5, "action": "down", "level": 0})
+  doAssert wokeHost.scene.isNil and not wokeHost.takeRenderRequested(), "a stray key at a locked frame wakes no scene"
+  discard wokeHost.send(eoDriver, "button", %*{"label": "L", "action": "longPress"})
+  doAssert not wokeHost.events.locked and wokeHost.takeRenderRequested()
+  localEventSink = nil
+  replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenes)))
+  echo "a locked frame sleeps under its lock's picture ok"

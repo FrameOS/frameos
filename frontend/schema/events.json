@@ -1120,8 +1120,26 @@
   },
   {
     "name": "screenLock",
-    "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the picture is faded half way to white, the keys that unlock it marked black at the edge beside them, and a padlock by them. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md \"The screen lock\").",
+    "description": "Lock the screen when it is unlocked, and unlock it when it is locked. While locked, what a person does at the frame (its keys, its glass, its motion) reaches nothing but the rule that sends this again, and the frame sleeps under one picture: the scene asks for no render (what its own code dispatches draws nothing, whatever its interval), and a frame that deep-sleeps does, woken by the keys that unlock it alone. The picture is the scene it was locked on, faded half way to white, or with `scene` that scene's own, drawn at its own pace (a minute apart at least). Over it the keys that unlock are marked black at the edge beside them, with a padlock by them: `icons` says when (`always`, the default; `touch`, for a few seconds after a key or a touch at the frame; `never`), and a lock without `keys` has none to show. `scene` may be the scene showing, which is then drawn as it is, unfaded, at that pace. A frame that deep-sleeps keeps the look of a lock made by a rule of its own event map alone: one sent from elsewhere wakes as a lock with no payload. `keys`: where those keys sit on the panel unrotated, each `[x, y]` a share of its width and height (0 the left or top), turned with the frame as a touch is. The reTerminal Sticky's map binds it to UP and DOWN held together, with one thumb (docs/buttons.md \"The screen lock\").",
     "canDispatch": true,
-    "fields": []
+    "fields": [
+      {
+        "name": "scene",
+        "label": "Lock screen scene",
+        "type": "scene",
+        "required": false
+      },
+      {
+        "name": "icons",
+        "label": "Lock marks",
+        "type": "string",
+        "required": false,
+        "options": [
+          "always",
+          "touch",
+          "never"
+        ]
+      }
+    ]
   }
 ]

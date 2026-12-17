@@ -25,6 +25,15 @@
 uint64_t fos_wake_button_mask(const int *pins, size_t count, uint64_t valid_mask,
                               uint64_t held_mask, uint64_t *skipped_mask);
 
+/* A frame that sleeps locked wakes for the keys that unlock it alone
+ * (docs/buttons.md "The screen lock"): of the pins that can be armed
+ * (`*armed`, fos_wake_button_mask's), those in `lock_keys` (0 when the lock
+ * names none: anything may wake it). False when none of them can be armed,
+ * held down as it goes to sleep (a frame squeezed in a bag) or on no wake
+ * pin: `*armed` stays, and the frame is armed as an unlocked one is, its
+ * glass too, or nothing but its timer would end the sleep. */
+bool fos_wake_locked_keys(uint64_t *armed, uint64_t lock_keys);
+
 /* The ESP32-S3 pads that may run on VDD_SPI, the flash's supply, which a
  * deep sleep switches off unless the firmware keeps it (IDF's deep sleep
  * powers the domain down whatever esp_sleep_pd_config asked; fos_touch.c

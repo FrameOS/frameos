@@ -15,6 +15,7 @@ import {
   type FrameActionOffer,
   type FrameGesture,
   bindingConflicts,
+  defaultLockIcons,
   deviceEventMap,
   edgeGestures,
   roleGestures,
@@ -30,10 +31,14 @@ import {
   frameGestureValue,
   frameOffersEdgeGestures,
   frameSupportsBackForward,
+  frameSupportsLockScreenLook,
   frameSupportsScreenLock,
   frameSupportsToggleLight,
   frameSupportsMotionGestures,
   isMotionGesture,
+  lockIconsChoices,
+  lockIconsTitle,
+  lockScreenLookMinVersion,
   motionGestures,
   frameSupportsSceneSettings,
   frameSupportsSceneSwitcher,
@@ -43,6 +48,7 @@ import {
   parseFrameGestureValue,
   reportedEventMapOf,
   showSceneStaleSettings,
+  withLockScreenLook,
   withShowSceneSetting,
 } from '../../../../../utils/frameEventMap'
 import { frameHasAccelerometer } from '../../../../../utils/accelerometer'
@@ -158,6 +164,85 @@ function ShowSceneSettings({
 }
 
 /**
+ * A Screen lock row's look (docs/buttons.md "The screen lock"): the scene a
+ * locked frame shows while it sleeps, and when the marks beside the keys that
+ * unlock it show. Both travel in the rule (`as.scene`, `as.icons`), so they
+ * are this press's: a second key that locks may look another way. The marks
+ * are drawn where the rule says its keys are (`as.keys`, which only a
+ * preset's rule has): a row without them has none, and is not asked when.
+ */
+function LockScreenSettings({
+  action,
+  scenes,
+  name,
+  lookSupported,
+  disabled,
+  onChange,
+}: {
+  action: FrameAction
+  scenes: readonly Pick<FrameScene, 'id' | 'name'>[]
+  name: string
+  lookSupported: boolean
+  disabled: boolean
+  onChange: (action: FrameAction) => void
+}): JSX.Element {
+  const lockScene = action.lockScene ?? ''
+  const icons = action.icons ?? defaultLockIcons
+  const marks = Array.isArray(action.keys) && action.keys.length > 0
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-500/20 p-3 @md:ml-4">
+      <p className="frameos-muted text-xs">
+        A locked frame sleeps: its scene stops drawing, and its keys and its glass do nothing until the same press
+        unlocks it. A frame on a battery sleeps as its power settings say, and only the keys that unlock wake it.
+      </p>
+      <div className="grid grid-cols-1 items-center gap-1 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+        <Label>Lock screen</Label>
+        <Select
+          name={`${name}.lockScene`}
+          value={lockScene}
+          disabled={disabled}
+          options={[
+            { value: '', label: 'The scene it was locked on, faded' },
+            // A scene the frame no longer has stays selectable: the row shows what is saved.
+            ...(lockScene && !scenes.some((scene) => scene.id === lockScene)
+              ? [{ value: lockScene, label: `${lockScene} (not on this frame)` }]
+              : []),
+            ...scenes.map((scene) => ({ value: scene.id, label: scene.name || scene.id })),
+          ]}
+          onChange={(value) => onChange(withLockScreenLook(action, { lockScene: value }))}
+        />
+      </div>
+      {marks ? (
+        <div className="grid grid-cols-1 items-center gap-1 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+          <Label>Lock marks</Label>
+          <Select
+            name={`${name}.icons`}
+            value={icons}
+            disabled={disabled}
+            options={lockIconsChoices.map((choice) => ({ value: choice, label: lockIconsTitle(choice) }))}
+            onChange={(value) => onChange(withLockScreenLook(action, { icons: value }))}
+          />
+        </div>
+      ) : null}
+      <p className="frameos-muted text-xs">
+        The lock screen&apos;s scene is drawn once and again at its own interval, a minute apart at least. Pick the
+        scene the frame shows and it stays as it is, at that pace.
+        {marks ? ' The marks are the tabs beside the keys that unlock, and a padlock.' : ''}
+        {marks && icons === 'touch'
+          ? ' Shown after a key or a touch, anything at the frame wakes it from its sleep.'
+          : ''}
+      </p>
+      {lookSupported ? null : (
+        <p className="text-xs text-amber-700 dark:text-amber-300">
+          These need FrameOS {lockScreenLookMinVersion} on the frame: an older one fades the scene it was locked on,
+          always with the marks, and keeps that scene running.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/**
  * Button actions (frame.json `eventMap`, docs/events.md "Event map"): what a
  * press of one of the frame's buttons does whatever scene is showing. A
  * press bound here never reaches the scene; "Map buttons" on an installed
@@ -173,6 +258,11 @@ export function ButtonActionsSection(): JSX.Element {
   const device = frameForm.device ?? frameDisplayDevice(frame)
   const frameScenes: FrameScene[] = frameForm.scenes ?? frame.scenes ?? []
   const scenes = frameScenes.map((scene) => ({ id: scene.id, name: scene.name }))
+  // A layout is no lock screen (it shows nothing by itself).
+  const lockScenes = frameScenes
+    .filter((scene) => !scene.settings?.isLayout)
+    .map((scene) => ({ id: scene.id, name: scene.name }))
+  const lockScreenLook = frameSupportsLockScreenLook(frame.frameos_version, cloudProfile)
   const reported = cloudProfile ? reportedEventMapOf(frame.hardware?.eventMap) : null
   const showReported = frameForm.event_map === undefined && reported !== null
   // A frame never given a map runs its device's (a HyperPixel's edge swipes,
@@ -413,6 +503,16 @@ export function ButtonActionsSection(): JSX.Element {
                     action={binding.action}
                     scene={frameScenes.find((scene) => scene.id === binding.action.sceneId)}
                     frameId={frameId}
+                    disabled={!supported}
+                    onChange={(action) => write(bindings.map((b, i) => (i === index ? { ...b, action } : b)))}
+                  />
+                ) : null}
+                {binding.action.kind === 'screenLock' ? (
+                  <LockScreenSettings
+                    action={binding.action}
+                    scenes={lockScenes}
+                    name={`event_map.${index}`}
+                    lookSupported={lockScreenLook}
                     disabled={!supported}
                     onChange={(action) => write(bindings.map((b, i) => (i === index ? { ...b, action } : b)))}
                   />

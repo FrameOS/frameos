@@ -5,6 +5,7 @@ import ../config
 import ../device_setup
 import ../driver_render_hint
 import ../runner
+import ../event_loop
 import ../scenes
 import ../types
 import ../channels
@@ -1403,3 +1404,38 @@ suite "the local network access code on the panel":
         check code notin $entry
     finally:
       updateUploadedScenes(initTable[SceneId, ExportedInterpretedScene]())
+
+suite "a locked frame's picture on a Pi":
+  # docs/buttons.md "The screen lock": the runner's own locked pass.
+  setup:
+    clearEventChannel()
+
+  test "the scene it shows is faded and asleep, or left as it is as its own lock screen":
+    let sceneId = "tests/runner/locked".SceneId
+    let store = LogStore(entries: @[])
+    var runnerThread = lanAccessRunner("web_only", store, sceneId)
+    let scene = sixtySecondInit(sceneId, runnerThread.frameConfig, runnerThread.logger, %*{})
+    scene.backgroundColor = parseHtmlColor("#000000")
+    let exported = ExportedScene(publicStateFields: @[], persistedStateKeys: @[],
+      render: fastRender, runEvent: proc (self: FrameScene, context: ExecutionContext): void = discard)
+    let events = runnerThread.sceneEvents
+    proc lock(payload: JsonNode) =
+      events.enqueue(eoHttpWrite, "screenLock", payload)
+      discard events.drain()
+    let (plain, own) = runnerThread.renderSceneImage(exported, scene)
+    check plain[0, 0].r == 0 and own < 0
+    lock(%*{})
+    check events.locked
+    let (faded, asleep) = runnerThread.renderSceneImage(exported, scene)
+    check faded[0, 0].r in 120'u8 .. 135'u8
+    check asleep > 86000
+    lock(%*{})
+    check not events.locked
+    # The scene showing as its own lock screen: as it draws itself, at its
+    # own pace (sixty seconds here, which is the floor too).
+    lock(%*{"scene": sceneId.string})
+    check events.locked
+    let (kept, pace) = runnerThread.renderSceneImage(exported, scene)
+    check kept[0, 0].r == 0
+    check pace > 59 and pace <= 60
+    lock(%*{})

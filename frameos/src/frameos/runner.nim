@@ -16,7 +16,7 @@ import frameos/event_loop
 from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/layout_choice import takeAskedLayout
-from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane
+from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped
 import frameos/display_detect
 import frameos/panel_canvas
 import frameos/driver_render_hint
@@ -47,7 +47,7 @@ from frameos/upgrade import UpgradeLogWatcher, initUpgradeLogWatcher, poll
 import frameos/utils/memory
 import frameos/watchdog
 import frameos/scene_background
-from frameos/screen_lock import drawScreenLock
+import frameos/screen_lock
 
 import drivers/drivers as drivers
 
@@ -433,6 +433,37 @@ proc drawLinkCode(self: RunnerThread, context: ExecutionContext, linkCode: LinkC
   if context.image.isPanelCanvas:
     notePanelCanvasWritten()
 
+proc windowScene(self: RunnerThread, sceneId: SceneId): FrameScene
+
+var lockScreen {.threadvar.}: LockScreen
+  ## The picture a locked frame shows, while the panel's canvas holds it
+  ## (screen_lock.nim): the runner thread's.
+
+proc drawLockScene(self: RunnerThread, sceneId: SceneId, context: ExecutionContext): float =
+  ## The lock screen scene's picture in the canvas of the pass (docs/buttons.md
+  ## "The screen lock"): this runner's own instance of it, started if it has
+  ## not run. What it fetches it waits for in the render: a locked frame
+  ## draws nothing when an answer comes later. The seconds to its next
+  ## picture (what its render asked for, else its own interval), under 0
+  ## when it cannot be drawn: the lock shows the scene underneath.
+  result = -1
+  let exported = findExportedScene(sceneId)
+  let own = if exported.isNone or isBuiltInScene(sceneId.string): nil else: self.windowScene(sceneId)
+  if own.isNil:
+    return
+  let ownContext = ExecutionContext(scene: own, event: "render", payload: %*{}, image: context.image,
+    hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+  let pumped = asyncPumped
+  asyncPumped = false
+  try:
+    self.sceneEvents.hostRun:
+      discard exported.get().render(own, ownContext)
+    result = lockScenePace(own, ownContext)
+  except Exception as e:
+    self.logSignal(%*{"event": "render:error:lockScene", "sceneId": sceneId.string, "error": $e.msg})
+  finally:
+    asyncPumped = pumped
+
 proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: FrameScene): (Image, float) =
   let sceneTimer = getMonoTime()
   let requiredWidth = self.frameConfig.renderWidth()
@@ -470,17 +501,28 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     # A scene with a video on a display plane runs in every pass, so every
     # pass says where its plane goes or that it must go (video/planes.nim).
     markVideoPlaneScenesDue()
+    # A locked frame's pass draws the lock's picture, or finds it where the
+    # last pass left it (screen_lock.nim): the lock screen scene's, else the
+    # scene's it shows, faded, for whoever stands at the frame and for
+    # whoever fetches it too: the frame is locked, not hiding anything.
+    let locked = self.sceneEvents.locked
+    var
+      lockDrawn = not locked or lockScreen.lockPictureDue(self.sceneEvents, context)
+      lockNext = -1.0
     try:
-      self.sceneEvents.hostRun:
-        discard exportedScene.render(scene, context)
+      if locked and lockDrawn and self.sceneEvents.lockScene notin ["", scene.id.string]:
+        lockNext = self.drawLockScene(SceneId(self.sceneEvents.lockScene), context)
+      if lockDrawn and lockNext < 0:
+        self.sceneEvents.hostRun:
+          discard exportedScene.render(scene, context)
+        if locked and self.sceneEvents.lockScene == scene.id.string:
+          # The scene showing is its own lock screen: as it draws itself, at
+          # its own pace, where any other scene under a lock is faded.
+          lockNext = lockScenePace(scene, context)
     finally:
       endPanelCanvasFrame()
-    # The screen lock fades the picture for whoever stands at the frame, and
-    # for whoever fetches it too: the frame is locked, not hiding anything.
-    if self.sceneEvents.locked:
-      drawScreenLock(context.image, self.frameConfig, self.sceneEvents.lockKeys)
-      if context.image.isPanelCanvas:
-        notePanelCanvasWritten()
+    if locked:
+      discard lockScreen.finishLockPass(self.sceneEvents, context, context.image, lockDrawn, lockNext)
     # Two things drawn over the scene are for whoever stands at the frame and
     # for nobody who can only fetch its picture: the control QR, which holds
     # the frame access key in every access mode but `public` (utils/url.nim),

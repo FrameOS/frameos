@@ -12,8 +12,10 @@
 #include "freertos/task.h"
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_sleep.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "soc/soc_caps.h"
 #if SOC_PM_SUPPORT_EXT1_WAKEUP
@@ -116,11 +118,66 @@ static fos_voice_hold_t s_hold[FOS_GPIO_BUTTONS_MAX];
  * locked screen is declined like any other refused start. */
 bool fos_screen_locked;
 
-void fos_screen_lock(bool locked)
+/* A locked frame sleeps, and a deep sleep ends the runtime that knew it was
+ * locked: kept here through the sleep (RTC memory), as values. `rule` is the
+ * rule of the frame's event map it was locked by (the dispatcher's
+ * `lockRule`, -1 for none), `wakes` the label that rule names its keys by
+ * ("DOWN+UP": two held together), or "" when anything at the frame may wake
+ * it. */
+#define LOCK_KEPT_MAGIC 0x4c6f636bu
+typedef struct {
+    uint32_t magic;
+    int16_t rule;
+    char wakes[FOS_GPIO_BUTTON_LABEL_LEN * 4];
+} lock_kept_t;
+/* Not initialised, so none of it is in the image: what it holds counts only
+ * with the magic, after a deep sleep (fos_screen_lock_kept, which the boot
+ * asks before anything reads it: main.c). */
+static RTC_NOINIT_ATTR lock_kept_t s_lock_kept;
+
+void fos_screen_lock(bool locked, const char *wakes, int rule)
 {
+    if (locked) {
+        /* Said again at a wake (fos_screen_lock_kept): the same values. */
+        s_lock_kept.magic = LOCK_KEPT_MAGIC;
+        s_lock_kept.rule = (int16_t)rule;
+        /* A list that does not fit is no list: anything wakes it. */
+        if (!wakes || strlcpy(s_lock_kept.wakes, wakes, sizeof(s_lock_kept.wakes)) >= sizeof(s_lock_kept.wakes)) {
+            s_lock_kept.wakes[0] = '\0';
+        }
+    }
     if (locked == fos_screen_locked) return;
     fos_screen_locked = locked;
+    if (!locked) s_lock_kept.magic = 0;
     fos_frontlight_apply();
+    fos_client_screen_locked(locked);
+}
+
+bool fos_screen_lock_kept(int *rule)
+{
+    /* Only a deep sleep keeps it: any other reset unlocks, as it always did
+     * (and may leave RTC memory as it was). */
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP || s_lock_kept.magic != LOCK_KEPT_MAGIC) {
+        s_lock_kept.magic = 0;
+        return false;
+    }
+    if (rule) *rule = s_lock_kept.rule;
+    return true;
+}
+
+/* Whether `label` is one of the keys that unlock the screen it is locked
+ * with (`wakes`, above). False when it is not locked so, or by no list. */
+static bool lock_wake_key(const char *label)
+{
+    if (s_lock_kept.magic != LOCK_KEPT_MAGIC || !label[0]) return false;
+    size_t len = strlen(label);
+    for (const char *at = s_lock_kept.wakes; *at;) {
+        const char *end = strchr(at, '+');
+        size_t part = end ? (size_t)(end - at) : strlen(at);
+        if (part == len && strncmp(at, label, len) == 0) return true;
+        at += part + (end ? 1 : 0);
+    }
+    return false;
 }
 
 /* The map the voice keys were last read from: 1 KB, in PSRAM where there is
@@ -440,7 +497,17 @@ static void buttons_task(void *arg)
         /* Held at boot: no press was queued, but its release is real. */
         s_release_owed[i] = s_timing[i].down;
         s_clicked[i] = CLICK_NONE;
-        if (s_buttons[i].pin != s_wake_pin) continue;
+        if (s_buttons[i].pin != s_wake_pin) {
+            /* A frame that slept locked wakes to the first of the keys that
+             * unlock it, and the other is down by the time the chip looks:
+             * its press began at the reset too, or the two held together
+             * were one key and a half, and never the pair that unlocks. */
+            if (s_timing[i].down && fos_screen_lock_kept(NULL) && lock_wake_key(s_buttons[i].label)) {
+                s_timing[i].pressed_at_ms = 0;
+                enqueue_event(i, 0, true, 0);
+            }
+            continue;
+        }
         /* The key that woke the chip: its down clicked at boot
          * (fos_buttons_wake_boot), and from here on it is a press like any
          * other, so holding it is a long press and a quick second tap a
@@ -858,27 +925,27 @@ bool fos_buttons_woke_by_button(int *pin, char *label, size_t label_len)
 esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
 {
     if (armed_mask) *armed_mask = 0;
-    /* The touch panel first (its own ext0 line; ESP_OK without one), so a
-     * frame with a glass and no keys still wakes to a finger. */
-    if (fos_touch_arm_wake() == ESP_OK && fos_touch_wake_pin() >= 0 && armed_mask) {
-        *armed_mask |= 1ULL << fos_touch_wake_pin();
-    }
+    /* A sleep it does not go into locked keeps no lock: one a wake did not
+     * take up again (its rule gone from the map) ends here. */
+    if (!fos_screen_locked) s_lock_kept.magic = 0;
     fos_config_t *config = fos_config();
     int pins[FOS_GPIO_BUTTONS_MAX];
     size_t count = 0;
     button_pins(config, pins, &count);
-    if (count == 0) return ESP_OK;
     const bool keys_high = board_keys_high();
 
     /* A key held down right now would wake the chip the instant it sleeps
      * (any-low, any-high on a board whose keys read high), and keep doing so
      * for as long as the finger stays: a render-sleep-render loop on a
-     * battery. Held keys sit this sleep out. */
+     * battery. Held keys sit this sleep out. And of a locked frame's keys,
+     * which are the ones that unlock it (lock_wake_key: none when it is not
+     * locked, or locked by no key). */
     uint64_t held = 0;
+    uint64_t lock_keys = 0;
     for (size_t i = 0; i < count; i++) {
-        if (pins[i] >= 0 && pins[i] < 64 && gpio_get_level(pins[i]) == (keys_high ? 1 : 0)) {
-            held |= 1ULL << pins[i];
-        }
+        if (pins[i] < 0 || pins[i] >= 64) continue;
+        if (gpio_get_level(pins[i]) == (keys_high ? 1 : 0)) held |= 1ULL << pins[i];
+        if (lock_wake_key(config->gpio_buttons[i].label)) lock_keys |= 1ULL << pins[i];
     }
     /* Pins fos_buttons_start refused are not wake sources either. */
     uint64_t valid = wake_valid_mask();
@@ -889,6 +956,17 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     }
     uint64_t skipped = 0;
     uint64_t mask = fos_wake_button_mask(pins, count, valid, held, &skipped);
+    /* Locked by keys the frame's map names (docs/buttons.md "The screen
+     * lock"): they alone wake it. A touch or another key would be a boot,
+     * a join and a sleep for nothing, in a pocket over and over. Any other
+     * frame, and a locked one none of whose keys can be armed (both held as
+     * it goes to sleep: only its timer would end that sleep), wakes to its
+     * glass too (the panel's own ext0 line; ESP_OK without one), so a frame
+     * with a glass and no keys still wakes to a finger. */
+    if (!fos_wake_locked_keys(&mask, lock_keys) && fos_touch_arm_wake() == ESP_OK && fos_touch_wake_pin() >= 0 &&
+        armed_mask) {
+        *armed_mask |= 1ULL << fos_touch_wake_pin();
+    }
     if (skipped != 0) {
         ESP_LOGW(TAG, "buttons not armed for wake (not wake-capable or held): GPIO mask 0x%llx",
                  (unsigned long long)skipped);
