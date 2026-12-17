@@ -835,7 +835,16 @@ What the person sees sooner now (2026-11-24, `fos_press.h`, `lcd_press.h`):
   its own `active:` look or the result), and so does the lift when no picture
   follows within `FOS_PRESS_LINGER_MS` (250 ms, the mark's task), a move past
   `FOS_PRESS_SLOP_PX` (a drag) or a second finger. A box over a quarter of
-  the panel is no button (a scene that takes every press: nothing is lit).
+  the panel is no button, and nothing is lit. A scene that hears every press
+  itself takes the whole canvas, and the map a board keeps for its touch
+  task says the elements of that scene's UI before it (`interpreter.pressMap`
+  `elements`; cut short, the map loses elements' boxes first): the settings
+  and the scene list hear every press, to know somebody is there, and a
+  button of theirs is lit like any other. Until 2026-12-17 such a scene's
+  map was the one rectangle: the scene list's since it became a system app,
+  and the settings' first image as one lit none of seven taps on the
+  CrowPanel Advance 7.0" where main's lit each. The map a plane sends a
+  board it renders for has no word for an element and is asked without.
   Put away by the render task it gives the buffer's write count back; put
   away from another task the count stays moved, because a render may have
   been copying from that buffer meanwhile (`svg_frames.nim` checks the count

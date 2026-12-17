@@ -1254,8 +1254,10 @@ on white for e-ink.
   page, and the address is there for one that is not. The code beside the
   words on a wide panel, over them on a tall one; black on white on e-paper,
   white on black on an LCD; on a round panel all of it inside a rectangle
-  in the circle. It is `embedded_scene.nim` `renderPortalInto`: a UI tree
-  the UI layer lays out, as the built-in scenes' is, in the runtime's font.
+  in the circle. It is the status screen's app
+  (`frameos/src/system/apps/statusScreen/app.tsx`, a system app:
+  docs/system-apps.md), the hotspot's facts in `app.frame.status`, in the
+  runtime's font.
   It is not a render: no snapshot (the passphrase stays off `/image`), no
   OTA mark.
 - **ESP32 thin client (C3, no Nim)**, and a board whose runtime did not

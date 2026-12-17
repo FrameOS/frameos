@@ -93,10 +93,13 @@ var systemJsGeneration = 1
   ## Moves when the system runtime is dropped (an out-of-memory abort out of
   ## a system app): a system scene whose `jsGeneration` is older sets up again.
 
-const SystemJsHeapBytes* {.intdefine: "frameosSystemJsHeapBytes".} = 1024 * 1024
+const SystemJsHeapBytes* {.intdefine: "frameosSystemJsHeapBytes".} = 4 * 1024 * 1024
   ## The system runtime's ceiling where it is no arena (a Pi, the preview):
   ## the ESP32's arena is FOS_SYSTEM_HEAP_BYTES (fos_qjs_glue.h). A test
-  ## build sets it lower to find what the system apps need.
+  ## build sets it lower to find what the system apps need. Room for a
+  ## desktop's windows: there every scene's settings are a context of their
+  ## own beside the frame page and the scene list, and where the apps are
+  ## compiled from their source one holds some 400 KB.
 
 initLock(sceneJsLock)
 

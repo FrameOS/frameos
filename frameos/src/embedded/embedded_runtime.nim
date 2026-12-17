@@ -10,7 +10,7 @@
 import std/[json, locks, options, sequtils, strformat, tables]
 import pixie
 
-from embedded_scene import statusScreenTapped
+from embedded_scene import statusScreenTapped, hostStatusScreen
 import frameos/render_probe
 import frameos/utils/json_depth
 from frameos/js_runtime/burrito import scriptBreathe
@@ -29,7 +29,7 @@ import frameos/layout_choice
 import frameos/frame_service_keys
 import frameos/scene_listing
 from system/builtInUi import takesNoTaps, panelLook
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/scene_icon
@@ -769,6 +769,7 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   # The scene list in scenes.json order, for `setCurrentScene {direction}`:
   # the catalog's on the lazy path, the parsed payload's on the legacy one.
   host.tapNoScene = statusScreenTapped
+  hostStatusScreen(frameConfig, logger)
   host.sceneOrder = proc (): seq[SceneId] =
     if sceneCatalog.len == 0:
       return loadedSceneOrder
@@ -1149,9 +1150,9 @@ proc frameSettingsSet(values: JsonNode) {.nimcall, gcsafe, raises: [].} =
 proc frameSettingsDo(action: string) {.nimcall, gcsafe, raises: [].} =
   fos_frame_settings_action(action.cstring)
 
-sceneSettings.frameSettingsRead = frameSettingsJson
-sceneSettings.frameSettingsApply = frameSettingsSet
-sceneSettings.frameSettingsAction = frameSettingsDo
+frameSettingsRead = frameSettingsJson
+frameSettingsApply = frameSettingsSet
+frameSettingsAction = frameSettingsDo
 
 # The service keys typed on the frame page (frame_service_keys.nim), in NVS
 # (main/fos_frame_settings.c): read when an app first asks for a key.
@@ -1464,7 +1465,7 @@ proc panelPressMapNow*(maxEntries: int): seq[PanelPressRect] =
   if host.scene.isNil or frameConfig.isNil or (not host.events.isNil and host.events.locked):
     return # locked: a press does nothing, so nothing shows one
   panelPressMap(host.scene, sceneCanvasWidth(), sceneCanvasHeight(), frameConfig.rotate, frameConfig.flip,
-    maxEntries)
+    maxEntries, elements = true)
 
 proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   ## What wrote into this kept canvas since it was drawn (scene_rhythm.nim): a

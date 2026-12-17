@@ -1529,6 +1529,74 @@ parse on the board. The arena is 256 KB of PSRAM reserved at boot
 four scenes leaves 35 KB of it free with the list open, and 256 scenes spill
 141 KB past it while the list shows.
 
+## The settings and the status screen as system apps, the event rules in C: −70,096 (2026-12-17)
+
+Four changes in one pull request: the scene settings with the frame page,
+and an ESP32's status screen with its setup hotspot's screen, left Nim for
+JSX apps in the system runtime (docs/system-apps.md), which is the rest of
+the 80 KB the section above says the Nim UIs cost; and the rules of two
+modules went to C, one file each for every host (docs/greenfield.md step
+5.5, "The third" and "The fourth"). Each was built by itself against main
+at a8dcb27de (3,375,216 B), then together:
+
+| | image | against main |
+|---|---:|---:|
+| The scene settings and the frame page as a system app | 3,335,072 | −40,144 |
+| The status screen and the hotspot's screen as a system app | 3,360,160 | −15,056 |
+| The dispatcher's rules in C (`dispatch/fos_dispatch.c`) | 3,369,024 | −6,192 |
+| What an event does to a UI in C (`ui/fos_ui_events.c`) | 3,369,072 | −6,144 |
+| The four together | 3,307,328 | −67,888 |
+| with the link order written again | 3,304,784 | −70,432 |
+| with a status screen that did not draw failing its render | 3,305,168 | −70,048 |
+
+Main then gained the lock that sleeps (#1385, +5,936: 3,381,152), whose new
+dispatcher rules went into the C at the merge. Against that main the pull
+request was 3,310,896, and is **3,381,152 → 3,311,056, −70,096**, 91.9 % of
+the slot, with a button's own box in the press map of a scene that hears
+every press (+160, below). By object:
+
+| | bytes |
+|---|---:|
+| `system/sceneSettings/scene.nim`, gone | −62,233 |
+| `system/apps.nim`: the two apps' bytecode (settings 42.0 KB → 21.3 KB deflated, status screen 10.7 → 5.7) and their scenes' JSON | +28,835 |
+| `ui/events.nim`: what is left reads and makes JSON | −19,786 |
+| `ui/fos_ui_events.c` | +13,463 |
+| `utils/status_screen.nim`, out of the ESP32 image (a Pi keeps it) | −15,729 |
+| `event_loop.nim` | −7,828 |
+| `dispatch/fos_dispatch.c` | +1,782 |
+| `frame_page.nim`: what the settings ask of the runtime besides the host's facts | +5,161 |
+| `embedded_scene.nim`: the two drawings, now one call of the app | −4,832 |
+| `epaper_waveforms_gen.nim`: the table is the app's (`generate_epaper_waveforms.py` writes it into app.tsx) | −2,830 |
+| `system/builtInUi.nim`: what the Nim settings used of it | −1,984 |
+| std `tables`, `deques`, `algorithm`, `system`: instances nothing else used | −2,933 |
+| `ui/layout.nim`, `utils/asset_colors.nim`, `utils/image.nim`, pixie's PNG and inflate: the same | −2,527 |
+| `interpreter.nim`, `app_runtime.nim`, `single_scene_host.nim`, `embedded_main.nim` | +1,676 |
+| every other object | −331 |
+
+The link order's own −2,544 (5,809 calls left long → 5,400, written from
+the build of the four together) is in those rows: a call that got short is
+three bytes off the object it is in.
+
+The two apps' bytecode is 27.0 KB of the image for 78 KB of Nim; the first
+estimate for all three screens (greenfield step 3, "−15 to −45 KB") was the
+low end of what they gave, −58 KB with the switcher. The C is smaller than
+its Nim by a fifth to a third where the Nim was rules, and not at all where
+it read JSON, as the two pilots before it said.
+
+The 160 bytes are what the port had lost and a board showed
+(docs/realtime-rendering.md "A press shows at once"): the settings hear
+every press, to know somebody is there, so a board's press map said one
+rectangle for the whole of them and the touch task had no button to shade
+under the finger, where the Nim form's map had each. On the CrowPanel
+Advance 7.0" the console's `touch tap` says when a press was lit: at the
+touch on main for a select, Save, Render again, a row of the frame page and
+Back; never, seven taps of seven, on this pull request's first image; at the
+touch again with the elements in the map.
+
+What it costs in PSRAM and time is in docs/system-apps.md "What it costs":
+the settings fill the 256 KB arena and reach 47 to 57 KB past it while they
+show, and a form opens about 0.1 s later than the Nim one did on the E1002.
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim

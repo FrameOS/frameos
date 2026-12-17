@@ -899,7 +899,7 @@ var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of
   ## windows, a layout that keeps the scenes it has open (`openScenes`,
   ## docs/scene-layouts.md "Windows"). A built-in scene there is sized like
-  ## the desktop's apps, not like the whole panel (builtInUi's panelUnit).
+  ## the desktop's apps, not like the whole panel (the system apps' own unit).
 var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe.}
   ## Set by the interpreter: the layout the frame's scene wears on the run at
   ## hand, nil outside one. On a desktop that is the scene with the focus: the

@@ -1,0 +1,8 @@
+{
+  "id": "system/statusScreen",
+  "name": "Status",
+  "settings": {"execution": "interpreted", "refreshInterval": 300, "backgroundColor": "#ffffff", "renderScale": 1},
+  "fields": [],
+  "app": "statusScreen",
+  "apps": {"statusScreen": {}}
+}

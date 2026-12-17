@@ -47,8 +47,8 @@ export interface LayoutGroup<T> {
 }
 
 /**
- * Layouts split as the frame's settings page splits them (layout_choice.nim
- * `layoutsInOrder`): the desktops, then the layouts around one scene, each in
+ * Layouts split as the frame's settings page splits them (the scene settings app,
+ * `layoutsInOrder` in its app.tsx): the desktops, then the layouts around one scene, each in
  * the order given. A kind with nothing in it is left out, so a list of one kind
  * is one group, which a list draws without a heading.
  */

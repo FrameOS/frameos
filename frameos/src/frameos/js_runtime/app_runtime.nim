@@ -65,6 +65,7 @@ import frameos/panel_gravity
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/frame_settings_hooks
+import frameos/frame_page
 import frameos/tones
 when not defined(frameosEmbedded):
   import frameos/file_transfer_hooks
@@ -218,6 +219,10 @@ type
     lastJsx: SvgNode
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
+    lastJsxTyping: bool
+      ## Whether a field of the UI had the keyboard up at the render before: a
+      ## system app lays its page out around the keys (a round panel's
+      ## settings), so their coming or going asks its get() again.
     ownSleep: float
       ## The `frameos.setNextSleep` the last whole get() asked for (-1: none),
       ## and when: a render that only runs the components a handler's signals
@@ -946,25 +951,34 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## `arg` is JSON text for "apply", the plain string otherwise. JSON text
   ## back: "" is null, "!" and a reason is what the prelude throws. "action"
   ## sends what the page's buttons send, from the origin `panel`.
+  ##
+  ## The frame page itself (system/apps/sceneSettings) comes through here too,
+  ## a system app: it alone reads the link code it draws, unlinks, and has the
+  ## runtime's own side of the page (frame_page.nim), the frame's page being
+  ## offered or not.
   let e = env(ctx)
   var answer = "!this app's permissions do not include frame"
   if e != nil and e.runtime.frameGrant:
     let
       what = toNimString(ctx, op)
       text = toNimString(ctx, arg)
-      facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
+      page = e.owner.scene.systemApp
     answer = "true"
+    if page and framePage(e.owner.scene, e.owner.nodeId.int, what, text, answer):
+      return nimStringToJS(ctx, answer)
+    let facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
     if facts.isNil:
       answer = if what == "read": "" else: SettingsOffCode
     elif what == "read":
       # A link code is a presence code (docs/scene-settings.md "Connecting
       # the frame"): read off the panel, never by an app that could send it on.
-      facts.fields.del("link")
+      if not page:
+        facts.fields.del("link")
       answer = $facts
     elif what == "action":
       if text in [evRender, evRestart, evReboot]:
         sendEvent(text, newJObject(), eoPanel)
-      elif text == "unlink":
+      elif text == "unlink" and not page:
         # Leaving the plane is decided at the panel, twice (docs/scene-settings.md
         # "Unlinking"): no app takes a frame out of its owner's hands.
         answer = "!unlink is the frame page's alone"
@@ -3135,6 +3149,10 @@ var
     ## single_scene_host.nim): the scenes a layout can open in windows,
     ## `[{id, name}]` in the frame's order (`app.frame.scenes`). Unset, a
     ## layout shows one scene.
+  frameStatus*: proc (): JsonNode {.nimcall.}
+    ## Set by a host that draws the status screen (system/apps/statusScreen;
+    ## an ESP32, embedded_scene.nim): what the frame says of itself there,
+    ## `app.frame.status`, for a system app alone. Unset, no app has the key.
 
 proc windowLimit*(): int =
   ## How many of the frame's scenes may run as windows at once, the one in
@@ -3221,6 +3239,14 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = jsonToJS(ctx, windowSceneListing())
       elif not e.owner.scene.isNil and e.owner.scene.systemApp:
         result = jsonToJS(ctx, listing())
+      else:
+        undef = true
+    of "status":
+      # What the frame says of itself where it has no scene to show: a
+      # system app's alone (the status screen), its setup hotspot's
+      # passphrase among it.
+      if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+        result = jsonToJS(ctx, frameStatus())
       else:
         undef = true
     of "arrowless":
@@ -3344,11 +3370,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
-    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows"
+    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 32
+  FrameKeyCount = 33
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3517,6 +3543,8 @@ proc buildFrameView(e: JsAppEvalEnv) =
     if shown.windows > 0: put(slot("windows"), nimIntToJS(ctx, shown.windows.int32))
   elif not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("scenes")
+  if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+    live.incl slot("status")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:
@@ -6711,6 +6739,9 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
     # A handler ran since the last render and changed what get() reads: no
     # pointer's render after it may lay the old tree out again.
     let handled = not target.isNil and target.full
+    let typing = not target.isNil and target.input.keyboard and target.input.focus > 0
+    let keysMoved = owner.scene.systemApp and typing != runtime.lastJsxTyping
+    runtime.lastJsxTyping = typing
     if not target.isNil and (target.partial or target.full):
       # Handlers ran since the last render: when every one set signals and
       # nothing else asks for a new tree (the same config, a render sooner
@@ -6718,7 +6749,8 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       let partial = target.partial and not target.full
       target.partial = false
       target.full = false
-      if partial and not target.inputOnly and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
+          runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
@@ -6730,7 +6762,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # Only the pointer asked for this render: the last tree with the new
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
-      if not handled and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))

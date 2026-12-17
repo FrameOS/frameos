@@ -316,7 +316,20 @@
 - **One dispatcher, `frameos/src/frameos/event_loop.nim`, for Linux, the ESP32
   and the wasm preview.** It owns the queue, the origin allow-list, the
   command/event split and the render rule (`renderAfter`); a host supplies an
-  `EventHost` and no opinions. `sendEvent(event, payload, origin)` has no
+  `EventHost` and no opinions. **Its rules over an event's number, its origin
+  and plain values are C**, one file for every host
+  (`frameos/src/frameos/dispatch/fos_dispatch.c`: the two lanes and their
+  order, what a full lane drops, which queued event a newer one replaces, a
+  render's own dispatches, the render owed, a key or touch on a dark or a
+  locked screen, when a locked screen shows its marks, the pulls that make
+  safe mode). A new rule of that kind is a
+  case there: no JSON, no allocation, an event's name as its `EventId`, and
+  what it needs of a payload asked by field number (`GateFields`). What reads
+  a payload, a map or a scene, or asks the host, is `event_loop.nim`: the
+  routing, the event maps, the built-in scenes. An event waiting in a lane is
+  a ref the C holds by a pointer (`put` / `taken`): the loop is one thread's,
+  and what another thread sends reaches it as a value through the channels
+  (`test_event_loop_threads.nim`). `sendEvent(event, payload, origin)` has no
   default origin on purpose: the producer's entry point says who is talking
   (`eoHttpWrite`, `eoSchedule`, `eoCloud`, `eoScene`, …), never the payload. Do
   not add a `case event` to a host — add a contract column, or a callback to
@@ -443,12 +456,22 @@
   by `system/apps.nim` and started by id (`systemSceneExport`); its scene has
   `systemApp`, and the ESP32 holds it as deflated QuickJS bytecode that
   `tools/prelude_bytecode.nim` writes (rerun it after changing an app: the
-  build refuses a stale one). The scene switcher is the first; the scene
-  settings, the frame page, the status screen, the store and the terminal
-  follow. What such an app needs from the host is an `app.frame` key any
-  app could read, never a native of its own, and its state is the scene's
-  (an interpreter may go between renders). Tests:
-  `frameos/src/system/apps/tests/`.
+  build refuses a stale one). There are three: the scene switcher, the scene
+  settings with the frame page, and an ESP32's status screen (the setup
+  hotspot's too). What such an app needs from the host is an `app.frame` key
+  any app could read (the status screen's facts are `app.frame.status`) or
+  an operation of `frameos.frame` that only a system app gets
+  (`frameos/frame_page.nim`: the settings' own), never a native of its own,
+  and its state is the scene's (an interpreter may go between renders).
+  Tests: `frameos/src/system/apps/tests/`, which also run from the bytecode
+  (`-d:frameosPreludeBytecode`).
+- **The status screen is the one a frame cannot do without**, so the
+  firmware keeps its lines of 5x7 text (`main/fos_status_screen.c`) for when
+  the app did not draw: `renderStatusInto` (`embedded_scene.nim`) raises
+  `StatusScreenError` and the render FAILS with no error frame
+  (`statusScreenFailed`, `embedded_main.nim`), because a frame of error words
+  reported as drawn hid the setup hotspot's passphrase (found on a board,
+  2026-12-17). A new way for that render to end keeps it failing.
 
 ## The scene switcher: `docs/scene-switcher.md`
 
@@ -516,7 +539,8 @@
 ## Scene settings on the frame: `docs/scene-settings.md`
 
 - `system/sceneSettings` (the contract's `scenes.settings`) is the other
-  scene built into every runtime, `frameos/src/system/sceneSettings/scene.nim`:
+  scene built into every runtime, a system app (above),
+  `frameos/src/system/apps/sceneSettings/`:
   the public fields of the scene showing as a form (the JSX layer's fields,
   keyboard on the screen and scrolling list, `docs/jsx-ui.md`). The
   `sceneSettings` command opens it and the dispatcher resolves it like the
@@ -556,9 +580,10 @@
   `main/fos_frame_settings.c` (via `embedded_runtime.nim`) and the Pi's
   `frameos/frame_settings_linux.nim` (portal Wi-Fi code on its own thread).
   The screens a frame shows with no scene of its own lead there by a button
-  where something can tap it (`utils/status_screen.nim` draws them,
-  `frameos/status_buttons.nim` is what they do): the status screen's Settings
-  beside Scenes, and the Pi's setup hotspot's "Set up Wi-Fi here".
+  where something can tap it (an ESP32's are the status screen's app,
+  `system/apps/statusScreen/`, a Pi's `utils/status_screen.nim` draws, and
+  `frameos/status_buttons.nim` is what a Pi's do): the status screen's
+  Settings beside Scenes, and the Pi's setup hotspot's "Set up Wi-Fi here".
   Words go in the scene, never in a host. Its buttons send the contract's
   device commands from the origin `panel`. A touch frame boots without
   waiting for its network and never opens a hotspot in its scene's place: the
@@ -1332,6 +1357,21 @@
   in `runEventInner` (every host) and dispatches `render` when something
   changed. A new handler is a `UiEvent` and a walker attribute, never a
   `case event` in a host.
+- **What an event does to a UI is C: `ui/fos_ui_events.c`**, one file for
+  every host (docs/jsx-ui.md "Events", "Where a rule lives"; greenfield step
+  5.5): captures, drags and the glide after them (`ui/fos_ui_glide.h`), the
+  keyboard on the screen, a field's caret and selection, the keys' walk,
+  the timers. A rule of the pointer or the keys is a case there, never in
+  `ui/events.nim`, which is its Nim side: the UIs there are, an event's JSON
+  read once into `fos_ui_event_t`, a field's text, a handler's payload and
+  the call (`fos_ui_host.h`). The C reads a UI's regions and input where
+  they lie, so `UiRegion`, `UiInput` and the head of `UiTargetObj` are the
+  header's structs field for field: change a field in both, and the
+  module's `sameInC` refuses a build where they differ. A number is a
+  double where the Nim it replaced worked in one (a literal with no `f`, a
+  point as the event had it): it was held to that module bit for bit, so
+  leave those as they are. A changed rule gets its test in
+  `ui/tests/test_ui_keys.nim` or `js_runtime/tests/test_jsx_events.nim`.
 - **Keys** (`docs/jsx-ui.md` "Keys"): Tab / Shift+Tab ring every element
   there is to press (one stop per element), Enter presses it, Escape lets
   go; a frame's buttons are those keys by role (a press once, the moment the
@@ -1341,7 +1381,8 @@
   layout's are ONE walk with one ring (`interpreter.keysPlanned` / `keysTo`,
   `ui_events.uiKeys`), decided once at the top of `runEvent`; a built-in
   scene keeps its own (the switcher's highlight). A new way to reach an
-  element is a stop in `uiKeys`, never a second ring.
+  element is a stop in the walk (`fos_ui_keys` in `ui/fos_ui_events.c`),
+  never a second ring.
 - **A desktop's look** (`docs/jsx-ui.md` "Themes"): an element with
   `look="button"` (a role of the layout's `theme`) is dressed by
   `ui/theme.nim`'s `role`, as the Nim UIs are; one without keeps its classes.
@@ -1563,7 +1604,10 @@
   `fos_press.h`): an LCD's touch task shades the element under a finger (the
   press map's `taken` 3, `lcd_press.c`) in the buffer on the glass at its
   first report, before any render, under the loading mark's lock; the next
-  present puts it away. E-paper lights the LED until the answer's waveform
+  present puts it away. A scene that hears every press itself (the settings,
+  the scene list) still says its elements' boxes first in the map a board
+  keeps (`pressMap`'s `elements`), or none of its buttons is lit. E-paper
+  lights the LED until the answer's waveform
   has run and, on a scene whose taps are slow, inks the box with one DU
   (`fos_display_glass_rect`: its tiles `stale` until an update sends the
   picture's own). A new writer into the scanned LCD buffer takes that lock and

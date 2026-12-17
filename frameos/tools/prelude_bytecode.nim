@@ -180,7 +180,9 @@ proc deflated(bytes: string): string =
     result = other
   doAssert uncompress(result, dfDeflate) == bytes, "a deflated script does not inflate to itself"
 
-const SystemApps = [("sceneSwitcher", "src/system/apps/sceneSwitcher/app.tsx")]
+const SystemApps = [("sceneSwitcher", "src/system/apps/sceneSwitcher/app.tsx"),
+  ("sceneSettings", "src/system/apps/sceneSettings/app.tsx"),
+  ("statusScreen", "src/system/apps/statusScreen/app.tsx")]
   ## The system apps (system/apps.nim): each one's name in the module, and its
   ## main file.
 

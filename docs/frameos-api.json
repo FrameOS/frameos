@@ -18,8 +18,8 @@
     "hosts lists the runtimes where it does its work (linux: a Pi and every Linux frame, esp32, wasm: the browser",
     "preview and the planes' renders); absent is all three. Elsewhere it answers as its doc says.",
     "permission is what the app's config.json must list (settings: the namespaces getSetting reads).",
-    "published false keeps it out of the declarations and the scene guide (the async API, docs/async-js.md),",
-    "though the runtime has it. A global with declaredWith \"types\" is declared beside the JSX types in",
+    "published false keeps it out of the declarations and the scene guide (the async API, docs/async-js.md; a key",
+    "a system app alone is given), though the runtime has it. A global with declaredWith \"types\" is declared beside the JSX types in",
     "appTypeDeclarations.ts. context is the events contract's (docs/events-contract.json `context`)."
   ],
   "version": 1,
@@ -371,6 +371,19 @@
       "doc": [
         "True while the app is drawn in a window of a desktop layout, not on the whole panel (FrameOS 2026.12.6+;",
         "undefined before)."
+      ]
+    },
+    {
+      "name": "status",
+      "published": false,
+      "kind": "object",
+      "ts": "{ name: string; device?: string; ip?: string; cloudUrl?: string; cloudState?: string; cloudConnected?: boolean; backendUrl?: string; version?: string; touch?: boolean; hotspot?: { ssid: string; password?: string; ip?: string } }",
+      "optional": true,
+      "doc": [
+        "What the frame says of itself while it has no scene to show, for the status screen (docs/system-apps.md",
+        "\"The status screen\"): its name, panel, address, who manages it and how that stands, and its setup hotspot",
+        "while that is up, the passphrase included. A system app's alone, and only on a host that draws that screen",
+        "(an ESP32): undefined for every scene's app (FrameOS 2026.12.6+)."
       ]
     }
   ],

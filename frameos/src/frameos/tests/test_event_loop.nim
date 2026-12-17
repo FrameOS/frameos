@@ -12,7 +12,7 @@ import ../types
 import frameos/scene_listing
 from frameos/scenes import cleanupSceneTableRuntime
 from system/apps import systemSceneExport
-import system/sceneSettings/scene as sceneSettings
+import ../frame_settings_hooks
 
 # The runner of docs/event-fixtures.json's `dispatcher` section: the shared
 # dispatcher (event_loop.nim) with a recording host around the real
@@ -65,8 +65,7 @@ proc sceneName(scene: FrameScene): string =
 
 proc builtIn(sceneId: string): ExportedInterpretedScene =
   ## The runtime's own scene at `sceneId`, as every host picks it.
-  if isSceneSettings(sceneId): sceneSettings.exportedScene
-  else: systemSceneExport(SceneSwitcherId)
+  systemSceneExport(if isSceneSettings(sceneId): sceneId else: SceneSwitcherId)
 
 proc sceneInstance(host: RecordingHost, sceneId: SceneId): FrameScene =
   if not host.scenes.hasKey(sceneId):
@@ -454,6 +453,50 @@ block a_pair_a_rule_names_is_one_key_without_a_back_rule:
   loop.hold()
   doAssert not loop.locked and renders == 2
   doAssert told == @[(true, 0), (false, 1)]
+
+block the_keys_that_woke_the_screen_are_a_bounded_list:
+  # A key pressed on a dark screen turns it on, and nothing of that press
+  # reaches the scene until the key is up. The rules keep eight such keys
+  # (dispatch/fos_dispatch.h), as many as the input state follows: one more
+  # takes the place of the oldest, whose release never came. And a key is
+  # told from another by the first 47 bytes of its name.
+  var heard: seq[string]
+  let scene = InterpretedFrameScene(id: SceneId("woken"), state: %*{})
+  var wakeHost = EventHost()
+  wakeHost.requestRender = proc () = discard
+  wakeHost.displayPower = proc (on: bool) = discard
+  wakeHost.sceneFor = proc (target: Option[SceneId]): FrameScene = scene
+  wakeHost.runScene = proc (scene: FrameScene, event: string, payload: JsonNode) =
+    if event == "gpio":
+      heard.add(payload{"label"}.getStr() & " " & payload{"action"}.getStr())
+  wakeHost.log = proc (entry: JsonNode) = discard
+  let loop = newEventLoop(wakeHost, FrameConfig(width: 800, height: 480, scalingMode: "cover", saveAssets: %*false))
+  proc key(loop: EventLoop, pin: int, label, action: string) =
+    loop.enqueue(eoDriver, "gpio", %*{"pin": pin, "label": label, "action": action,
+      "level": (if action == "down": 0 else: 1)})
+    discard loop.drain()
+  for i in 1 .. 9:
+    doAssert loop.dispatchNow(eoSystem, "turnOff", %*{})
+    doAssert not loop.displayOn
+    loop.key(i, "K" & $i, "down")
+    doAssert loop.displayOn
+  doAssert heard.len == 0, $heard # nine presses, each the screen's
+  loop.key(9, "K9", "up")
+  loop.key(2, "K2", "up")
+  doAssert heard.len == 0, $heard # and so is the rest of each
+  loop.key(1, "K1", "up")
+  doAssert heard == @["K1 up"], $heard # the first: forgotten when the ninth came
+  loop.key(9, "K9", "down")
+  doAssert heard == @["K1 up", "K9 down"], $heard # up again, a key like any other
+  loop.key(9, "K9", "up")
+  heard.setLen(0)
+  let long = repeat('x', 60)
+  doAssert loop.dispatchNow(eoSystem, "turnOff", %*{})
+  loop.key(20, long & "A", "down")
+  loop.key(21, long & "B", "up")
+  doAssert heard.len == 0, $heard # the same 47 bytes: the key that woke it, coming up
+  loop.key(20, long & "A", "up")
+  doAssert heard == @[long & "A up"]
 
 block the_marks_come_at_a_press_and_not_as_the_locking_keys_are_let_go:
   # `icons: "touch"`: the marks show after a key or a touch at the locked

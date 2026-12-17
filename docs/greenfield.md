@@ -1194,15 +1194,29 @@ In Nim where the code is Nim today, written to carry over to C.
   written, and its bytecode then takes none of the heap 3.1 sizes. The kit
   and the preludes of every scene context are the same experiment, worth
   up to 14.6 KB a context.
-- [ ] **3.3 The scene switcher as a JSX app** in it, shipped as bytecode:
+- [x] **3.3 The scene switcher as a JSX app** in it, shipped as bytecode:
   the same pictures (ux-bench, every board), the same keys and taps
   (`device_ux.py`). Delete `system/sceneSwitcher/scene.nim` and the Nim
-  `grouped`.
-- [ ] **3.4 The scene settings and the frame page** the same way; the frame
+  `grouped`. Done 2026-12-17 (#1240): −3,120 B, docs/system-apps.md.
+- [x] **3.4 The scene settings and the frame page** the same way; the frame
   page's hooks (`frameSettingsRead` / `Apply` / `Action`) become natives of
   the system runtime alone. Delete `system/sceneSettings/scene.nim` and
-  `ui/theme.nim`'s Nim half.
-- [ ] **3.5 The status screen** the same way, its fallback native.
+  `ui/theme.nim`'s Nim half. Done 2026-12-17: **−40,144 B** on the S3 image
+  by itself (the app's bytecode is 42.0 KB, 21.3 KB deflated).
+  `ui/theme.nim` stays: its `role` is what `look=` dresses any app's
+  element with, the settings' among them. The hooks
+  stay what the Terminal's `frameos.frame` reads too; what only the page
+  asks (the layouts, a layout's own settings, the service keys typed on the
+  frame, a scene's live state) is `frameos/frame_page.nim`, operations of
+  `frameos.frame` a system app alone is given. What it costs to run is in
+  docs/system-apps.md "What it costs": the arena full and up to 57 KB past
+  it while the page shows.
+- [x] **3.5 The status screen** the same way, its fallback native. Done
+  2026-12-17: **−15,056 B** by itself (bytecode 10.7 KB, 5.7 KB deflated),
+  an ESP32's status screen and its setup hotspot's screen one app. The
+  fallback is the firmware's lines of 5x7 text, which were there for the
+  boards with no runtime: a status screen that did not draw fails its
+  render, and they show (docs/system-apps.md "The plain status screen").
   Expected for 3.3–3.5: −15 to −45 KB of flash, from the bytecode measured
   for the samples (decision 2, "How big that bytecode is"). The program
   apps' ratio gave −35 to −60 KB, and the size doc −35 to −42 KB when the
@@ -1479,6 +1493,114 @@ is by that table: the biggest pieces that stay are pixie, the bridge and
     it is float arithmetic with little of Nim's own around it. So the big part of the
     layout's 58 KB is not to be had by translating it: it is in what builds
     and emits SVG nodes, which 4.4's display list drops.
+  - **The third: the dispatcher's rules (`event_loop.nim`)**, on the S3
+    image: 3,375,216 → 3,369,024 B, **−6,192** (2026-12-17), where the note
+    above said about 5 KB. `frameos/src/frameos/dispatch/fos_dispatch.c` (one
+    file for every host, 1,597 B) has what goes by an event's number, its
+    origin and plain values: the two lanes and their order, what a full lane
+    drops, which queued event a newer one replaces, what a waiting caller
+    hears, a render's own dispatches and the render owed, a key or a touch
+    on a dark or a locked screen, the pulls that make safe mode. The Nim
+    module was 27,892 B and is 20,494, and nothing else uses `std/deques`
+    now (737 B).
+    What the queue and the input gate took: 8,076 B of Nim, now 3,885 of
+    Nim and 1,597 of C, a third less. The other half of the saving is Nim
+    that stays and is written smaller: an event waiting is one allocation
+    whose head is the C's (the envelope was a value copied through a
+    generic queue: the copy, move and duplicate hooks of it and of the
+    host's callbacks were 1.1 KB), a log line is built by one helper where
+    each was a `%*` literal with its own error path (2.2 KB of the module's
+    object file), and what a device made as values carries no name until a
+    log line wants one.
+    **Not taken, with the reason:** the routing (`process`, `deliver`,
+    `deliverInput`, 2.8 KB) is a switch whose every branch calls the host or
+    a scene, and a verdict from C would leave the switch where it is; the
+    event maps and the key bindings (`mapped`, `bound`, `boundIn`,
+    `namesPair`, 1.7 KB) match rules that are JSON against a payload that is
+    JSON; the built-in scenes and scene selection (7.0 KB, a third of what
+    is left) read and build scene state. Those wait for payloads that are
+    values, as the note above said.
+    The boundary: the C sees no JSON. An event's name is its `EventId`, and
+    the gate asks for the four texts and two numbers it reads of a payload
+    by field number (`GateFields`), through three callbacks.
+    Held to the module it replaces: main's `event_loop.nim` and the new one,
+    side by side in one program on one settable clock, were fed the same
+    random frames, event maps, scenes and sequences (named events from every
+    origin with the ends of both `int` widths in their payloads, a device's
+    values, bursts into lanes of 1 to 256, drains with a budget, ticks,
+    `dispatchNow` from inside a handler, scenes that throw, dispatch and
+    switch); every host call, log line, answer and counter was compared as
+    text. Three million sequences (195 million steps) the same, and ASan
+    found nothing in 300,000 more. The fuzzer found one thing the reading
+    had not: "pointer input was lost" is the input state's flag, which a
+    cancel of every pointer and a reload clear, so the lanes set that flag
+    by its address and keep none of their own.
+    What is different on purpose: the keys and touches that woke a dark
+    screen are 8 and 12 at most, the oldest forgotten (the Nim lists had no
+    end, and a key whose release never came stayed in one for good), and a
+    key is told from another by its first 47 bytes; a payload's `pointerId`
+    or `pin` past a 32-bit `int` is held to its range where the Nim raised
+    (read, not run: the hosts it was tested on are 64-bit).
+    On a host an event through the loop costs what it did: a scene's event
+    queued and delivered 0.48 µs (0.47), a move by name 2.0 (2.05), a
+    device's move as values 1.25 (1.3), a move that replaces a queued one
+    0.13 (0.14).
+    The lock that sleeps (#1385) landed on main while this was open and
+    brought the dispatcher new rules, in Nim. They went where its rules are
+    at the merge: when a locked screen's marks show and for how long
+    (`fos_dispatch_hint`, `_hint_left`, `_marks_shown`, `_take_marks`), which
+    key or touch brings them (the gate's `FOS_GATE_HINT`) and what a drain
+    asks to be drawn (`fos_dispatch_take_render`), the clock handed in. What
+    reads the `screenLock` payload and the frame's map stayed
+    (`setLock`, `restoreLock`, `lockWakes`). The fuzzer was pointed at
+    main's new module with the lock's payloads, calls and state added to
+    what it compares: twelve million sequences (778 million steps) the same.
+    On the E1002 the merged image locks, brings the marks at a key and at a
+    touch in an 11 ms render that keeps the lock's picture, takes them away
+    again and unlocks.
+  - **The fourth: what an event does to a UI (`ui/events.nim`)**, on the S3
+    image: 3,375,216 → 3,369,072 B, **−6,144** (2026-12-17). The rules of
+    the pointer and the keys over JSX UIs are `ui/fos_ui_events.c`, one file
+    for every host: what a press captures, a drag and the glide after it
+    (`ui/fos_ui_glide.h`), the keyboard on the screen, a field's caret and
+    selection, the keys' ring, the timers. The Nim module is what is left:
+    which UIs there are, an event's JSON read once into a struct, a field's
+    text, a handler's payload and its call. It was 27,481 B and is 21,777:
+    14,034 of C and 7,743 of Nim, 21 % less. The rules were 19.7 KB of Nim
+    and are 14.0 of C, 29 % less and not the pilot's half: they are branches
+    on a UI's state with little of Nim's own around them. What is left in
+    Nim reads and makes JSON, which is as big as it was.
+    Nothing is copied for the C and it keeps nothing of its own: a UI's
+    regions, its `UiInput` and what the module keeps of it between events
+    are the Nim objects, read where they lie. The header's structs are
+    Nim's field for field, asserted in C as the class reader's are, a seq
+    and a string by their length and their payload.
+    Held to the Nim module in one program with it: 60 million events in
+    random sequences (presses, drags, flicks, many fingers, keys, timers,
+    wrong payloads; over made-up regions and over real layouts of random
+    trees) gave the same answers and the same handler calls with the same
+    payloads, and left the same state after every one, each float by its
+    bits. The same with a 32-bit `int` (the wasm build under node) and under
+    ASan. The fuzzer reaches all but four of the C's 1,230 lines.
+    What it found. A hang in the Nim module: the space bar's drag knows "no
+    pointer" as −1, so a `pointerMove` of pointer −1 with a field focused
+    walked the caret by a width of 0, 2^63 steps; the C returns. And two
+    rules of Nim's number types that a port has to copy to be equal to the
+    bit. A template with `float32` parameters does not convert a `float`
+    argument: one hit test ran in doubles where the template was used and
+    in floats inside a proc. A `float32` times a literal with a point
+    (`h * 0.45`) is `float` arithmetic. In floats alone the C is 1.2 KB
+    smaller and differs at the last bit of a box's edge: not taken.
+    Different on purpose: at most 12 presses are held at once (the oldest
+    pointer's go; the Nim list had no end), the clock is read once an
+    event, and a name is read to its first zero byte.
+    On a host an event costs 0.05 to 0.15 µs more (a drag of 200 moves
+    45 → 56 µs, 200 typed keys 71 → 125): its fields are all read before
+    the rules run, where the Nim read the ones it came to, and its name is
+    looked up in a list. Reading only the fields its kind needs gave a fifth
+    to a half of that back for 48 B of image, and the first try missed one
+    (a long press on a slow panel is a click, which reads shift; the fuzzer
+    said so in 7,000 sequences): not taken. Not timed on a board.
 - [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched
   stdlib modules, the passes over generated C, the hot-module list by file
   name and `nimble.lock` go; the wasm build is emscripten over the C. The

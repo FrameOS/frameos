@@ -1,30 +1,34 @@
-import std/[json, options, os, sequtils, strutils]
+## The scene settings (docs/scene-settings.md), a system app
+## (system/apps/sceneSettings/app.tsx): the form it builds of a scene's
+## fields, a text typed on the keyboard on the screen, a switch and a choice,
+## what Save hands the dispatcher, Cancel and the frame's back, and the frame
+## page with its sections, run as every host runs it.
+## FRAMEOS_SETTINGS_PREVIEWS=<dir> also writes the pictures.
+
+import std/[json, options, os, sequtils, strutils, times]
 import pixie
 import pixie/fileformats/svg
 import frameos/channels
 import frameos/types
 import frameos/events_gen
+import frameos/interpreter
 import frameos/panel_shape
 import frameos/ui/events
 import frameos/ui/keyboard
 import frameos/ui/layout
-import frameos/utils/font
 import frameos/scene_listing
-import system/builtInUi
-import system/sceneSettings/scene as settings
 import frameos/layout_choice
 import frameos/app_settings
+import frameos/frame_settings_hooks
+import frameos/frame_page
 import frameos/scene_store_hooks
 import frameos/frame_service_keys
-from frameos/apps import CloudServiceSettingsFields
+import frameos/js_runtime/runtime
 import frameos/ui/theme
+from frameos/apps import CloudServiceSettingsFields
 from frameos/events import settingsWindowId
 from frameos/epaper_waveforms_gen import EpaperWaveformRisk
-
-# The scene settings (docs/scene-settings.md): the form it builds of a
-# scene's fields, a text typed on the keyboard on the screen, a switch and
-# a choice, what Save hands the dispatcher, Cancel and the frame's back.
-# FRAMEOS_SETTINGS_PREVIEWS=<dir> also writes the pictures.
+import system/apps
 
 var
   sent: seq[(string, JsonNode)]
@@ -43,54 +47,285 @@ localEventSink = proc (scene: Option[SceneId], event: string, payload: JsonNode,
 sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
   @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
 
+var problems: seq[string]
+var logged: seq[JsonNode]
 var logger = Logger(enabled: true)
-logger.log = proc(payload: JsonNode) = discard
+logger.log = proc(payload: JsonNode) =
+  let event = payload{"event"}.getStr()
+  logged.add payload
+  if "error" in event.toLowerAscii or payload{"level"}.getStr() == "error":
+    problems.add($payload)
+logger.enable = proc() = logger.enabled = true
+logger.disable = proc() = logger.enabled = false
 
 let frameConfig = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch",
-  scalingMode: "cover", saveAssets: %*false)
+  scalingMode: "cover", settings: %*{}, saveAssets: %*false)
+
+const AppSource = staticRead("../sceneSettings/app.tsx")
+let appNode = mapSourceNodeId("app").int
+var shownId = SceneSettingsId ## the settings the helpers look at: the panel's, or a scene's own window's
+proc target(): UiTarget = uiTarget(shownId, appNode, create = false)
+
+var current: FrameScene ## the settings last drawn or sent to: its state says which fields its rows are
+var made: seq[FrameScene] ## the settings a case made: let go when it ends
 
 proc send(scene: FrameScene, event: string, payload: JsonNode) =
-  settings.exportedScene.runEvent(scene, ExecutionContext(scene: scene, event: event, payload: payload))
+  current = scene
+  runEvent(scene, ExecutionContext(scene: scene, event: event, payload: payload, loopIndex: 0, loopKey: ".",
+    nextSleep: -1))
 
-proc draw(scene: FrameScene): Image =
-  settings.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
-    image: newImage(480, 480), hasImage: true))
+var lastSleep: float
+proc drawSized(scene: FrameScene, w, h: int): Image =
+  current = scene
+  let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, image: newImage(w, h),
+    hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+  result = render(scene, context)
+  lastSleep = context.nextSleep
+  doAssert problems.len == 0, $problems
+
+proc draw(scene: FrameScene): Image = scene.drawSized(480, 480)
+
+
+proc newSettings(config: FrameConfig, id = SceneSettingsId): FrameScene =
+  ## The settings as a host starts them: the export's init. Nothing of the
+  ## one before stays, as on a frame that let that one go.
+  shownId = id
+  forgetUiTarget(id, appNode)
+  logger.frameConfig = config
+  result = systemSceneExport(id).init(id.SceneId, config, logger, %*{})
+  current = result
+  made.add result
+
+proc letGo() =
+  ## As a host lets a scene go: its interpreter and what its UI kept.
+  for scene in made:
+    cleanupSceneJs(InterpretedFrameScene(scene))
+    forgetUiTarget(scene.id.string, appNode)
+  made.setLen(0)
+  current = nil
 
 let previews = getEnv("FRAMEOS_SETTINGS_PREVIEWS")
+proc preview(image: Image, name: string) =
+  if previews.len > 0:
+    createDir(previews)
+    image.writeFile(previews / name & ".png")
 
 proc tapAt(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
 
-proc regionWith(handler: int): UiRegion =
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == handler + 1 or r.handlers[ueChange] == handler + 1:
-      return r
-  raise newException(ValueError, "no region for handler " & $handler)
+# ------------------------------------------------------ the page drawn last
+#
+# The app's tree as the layout was built from it, each element with the key
+# the layout gives it (ui/layout.nim `build`): a region is found by what the
+# element it belongs to says.
 
-proc hasGear(): bool =
-  ## Whether the page drawn last has the gear (scene.nim HGear) in its header.
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == 2 + 1: return true
+const
+  GearPath = "M20 9L21 3"
+  CodePath = "M29.2 33.2"
+  RefreshPath = "M24 8a16"
+  MinusPath = "M10 21h28"
+  PlusPath = "M21 10h6"
+  EyePath = "M2 24Q24"
+  Sections = ["Wi-Fi", "Bluetooth", "Display", "Layout", "Sounds", "Power", "Date and time", "Updates",
+    "Managed by", "Service keys", "About"]
+  Unedited = ["node", "scene", "image"]
+
+type El = object
+  node: SvgNode
+  key, parent: int
+
+proc pageTree(): SvgNode =
+  let t = target()
+  if t.isNil or t.memo.isNil: nil else: t.memo.source
+
+proc walk(els: var seq[El], node: SvgNode, key, parent: int) =
+  els.add El(node: node, key: key, parent: parent)
+  let me = els.high
+  if node.tag == "select":
+    return
+  for i, child in node.children:
+    if child.tag.len > 0:
+      walk(els, child, (key * 31 + i + 1) and 0x3fff_ffff, me)
+
+proc elements(): seq[El] =
+  let tree = pageTree()
+  if not tree.isNil:
+    walk(result, tree, 0, -1)
+
+proc attrOf(node: SvgNode, name: string): string =
+  for (key, value) in node.attrs:
+    if key == name: return value
+
+proc ownText(node: SvgNode): string =
+  for child in node.children:
+    if child.tag.len == 0: result.add child.text
+
+proc inside(els: seq[El], i, ancestor: int): bool =
+  var at = i
+  while at >= 0:
+    if at == ancestor: return true
+    at = els[at].parent
+
+proc regionAt(els: seq[El], i: int): Option[UiRegion] =
+  ## The region a tap on element `i` lands in: its own, else that of the
+  ## nearest element around it that takes one.
+  var at = i
+  while at >= 0:
+    for r in target().regions:
+      if r.key == els[at].key and (r.handlers[ueClick] > 0 or r.handlers[uePointerDown] > 0 or r.field > 0):
+        return some(r)
+    at = els[at].parent
+
+proc withText(text: string, nth = 0, within = -1): UiRegion =
+  ## What a tap on the `nth` element saying `text` presses.
+  let els = elements()
+  var seen = 0
+  for i, el in els:
+    if ownText(el.node) == text and (within < 0 or els.inside(i, within)):
+      let r = els.regionAt(i)
+      if r.isSome:
+        if seen == nth: return r.get()
+        inc seen
+  raise newException(ValueError, "nothing to press says " & text)
+
+proc withIcon(path: string, nth = 0, within = -1): UiRegion =
+  let els = elements()
+  var seen = 0
+  for i, el in els:
+    if el.node.tag == "path" and attrOf(el.node, "d").startsWith(path) and (within < 0 or els.inside(i, within)):
+      let r = els.regionAt(i)
+      if r.isSome:
+        if seen == nth: return r.get()
+        inc seen
+  raise newException(ValueError, "no icon " & path)
+
+proc isField(node: SvgNode): bool = node.tag in ["input", "textarea", "select"]
+
+proc holdsField(node: SvgNode): bool =
+  ## A field's row: its box is its own child, or sits on a line with a button.
+  for child in node.children:
+    if child.isField: return true
+    if child.tag == "div" and child.children.len > 0 and child.children[0].tag == "div" and
+        child.children[0].children.len > 0 and child.children[0].children[0].isField:
+      return true
+
+proc rows(els: seq[El]): seq[int] =
+  ## The fields' rows in the order drawn: a switch's, or a label over its box.
+  for i, el in els:
+    if el.node.tag != "div": continue
+    let c = attrOf(el.node, "class")
+    if "justify-between" in c or (c.startsWith("flex flex-col") and holdsField(el.node)):
+      result.add i
+
+proc rowOf(els: seq[El], field: int): int =
+  ## The row of the page's field number `field` (a scene's fields are numbered
+  ## as the dispatcher handed them over, those it cannot edit included).
+  var at = field
+  let page = current.state{"page"}.getStr()
+  if page != "frame":
+    let fields = if page == "keys": current.state{"pageForm", "fields"} else: current.state{"fields"}
+    at = 0
+    for i in 0 ..< field:
+      if fields[i].kind == JObject and fields[i]{"type"}.getStr() notin Unedited: inc at
+  let all = els.rows()
+  if at >= all.len:
+    raise newException(ValueError, "no field " & $field)
+  all[at]
+
+proc pressed(label: string, nth = 0): UiRegion =
+  ## A button by what it says, or "Tap again" once it asked.
+  try: withText(label, nth) except ValueError: withText("Tap again")
+
+proc barRow(els: seq[El], bar: int): int =
+  const Says = ["Brightness ", "Light ", "Light color "]
+  for i, el in els:
+    let said = ownText(el.node)
+    if el.node.tag == "span" and said.startsWith(Says[bar]) and
+        (said.len > Says[bar].len and (said[Says[bar].len].isDigit or said.endsWith("off"))):
+      return el.parent
+  raise newException(ValueError, "no bar " & $bar)
+
+proc regionWith(handler: int): UiRegion =
+  ## The region the Nim scene numbered `handler` (its H and A constants), on
+  ## the page the app drew.
+  let els = elements()
+  case handler
+  of 0: (try: withText("Back") except ValueError: withText("Cancel"))
+  of 1: withText("Save")
+  of 2: withIcon(GearPath)
+  of 3: withIcon(CodePath)
+  of 1000 .. 1999:
+    let row = els.rowOf(handler - 1000)
+    for i, el in els:
+      if el.node.tag in ["input", "textarea"] and els.inside(i, row):
+        return els.regionAt(i).get()
+    raise newException(ValueError, "no text field " & $handler)
+  of 2000 .. 2999:
+    let r = els.regionAt(els.rowOf(handler - 2000))
+    if r.isNone: raise newException(ValueError, "no switch " & $handler)
+    r.get()
+  of 3000 .. 3999: withIcon(EyePath, within = els.rowOf(handler - 3000))
+  of 20000: withIcon(RefreshPath)
+  of 20001: withText("Render again")
+  of 20002: pressed("Restart FrameOS")
+  of 20003: pressed("Reboot")
+  of 20005: withText("Check for updates")
+  of 20006: pressed("Install update")
+  of 20007: pressed("Update scenes")
+  of 20008: (try: withText("Link to cloud") except ValueError: withText("Try again"))
+  of 20009: withText("Link to backend")
+  of 20010, 20014: withText("Cancel")
+  of 20011: withText("Change address")
+  of 20012: withText("Unlink")
+  of 20013: pressed("Unlink")
+  of 20015: withText("Current scene")
+  of 20018: withText("Pair a keyboard or mouse")
+  of 20019: withText("Stop")
+  of 20020: withText("App settings")
+  of 20021 .. 20026:
+    let step = handler - 20021
+    withIcon(if step mod 2 == 1: PlusPath else: MinusPath, within = els.barRow(step div 2))
+  of 20030 .. 20040: withText(Sections[handler - 20030])
+  of 20100 .. 20199:
+    var seen = 0
+    for i, el in els:
+      if ownText(el.node) in ["Forget", "Tap again"]:
+        if seen == handler - 20100: return els.regionAt(i).get()
+        inc seen
+    raise newException(ValueError, "no device " & $handler)
+  of 20200 .. 20299: withText("Pair", handler - 20200)
+  else:
+    # The layout's own: a key of the keyboard, an option of an open list.
+    for r in target().regions:
+      if r.handlers[ueClick] == handler + 1 or r.handlers[ueChange] == handler + 1:
+        return r
+    raise newException(ValueError, "no region for handler " & $handler)
+
+proc has(handler: int): bool =
+  try: (discard regionWith(handler); true) except ValueError: false
+
+proc hasGear(): bool = has(2)
 
 proc tap(scene: FrameScene, r: UiRegion) =
   scene.send("tap", tapAt(r.x + r.w / 2, r.y + r.h / 2))
 
-proc drawSized(scene: FrameScene, w, h: int): Image =
-  settings.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
-    image: newImage(w, h), hasImage: true))
+proc selects(): seq[UiRegion] = target().regions.filterIt(it.field == 4)
+
+proc key(code: int): UiRegion =
+  ## A key of the keyboard on the screen.
+  for r in target().regions:
+    if r.handlers[ueClick] == KeyBase + code + 1: return r
+  raise newException(ValueError, "no key " & $code)
 
 proc scrollTo(scene: FrameScene, y: float32, w = 480, h = 480) =
   ## The list that scrolls, at `y` (clamped to its end), as a finger would leave it.
-  let target = uiTarget(SceneSettingsId, 1, create = false)
-  for r in target.regions:
+  for r in target().regions:
     if r.scrollY > 0:
-      target.input.scrollTo(r.key, 0, min(y, r.scrollY.float32))
+      target().input.scrollTo(r.key, 0, min(y, r.scrollY.float32))
   discard scene.drawSized(w, h)
 
 proc scrollToEnd(scene: FrameScene) = scene.scrollTo(10000)
 
 const
-  # The frame page's sections (scene.nim SWifi ...), each opened from its row
-  # on the frame page's list: HAction + ASection + the section.
   SWifi = 0
   SBluetooth = 1
   SDisplay = 2
@@ -103,6 +338,7 @@ const
   SKeys = 9
   SAbout = 10
   RowOf = 20000 + 30
+  CurrentScene = 20000 + 15
 
 proc shown(handler: int): bool =
   ## Whether a region with `handler` is there and its middle is in sight.
@@ -133,10 +369,66 @@ proc texts(node: SvgNode): string =
   for child in node.children:
     result.add texts(child)
 
-block the_form:
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+proc words(scene: FrameScene, w = 480, h = 480): string =
+  ## The page as it is now, drawn on `w` x `h`: every text of it.
+  discard scene.drawSized(w, h)
+  texts(pageTree())
+
+proc opened(config: FrameConfig, state: JsonNode, id = SceneSettingsId): FrameScene =
+  ## The settings as the dispatcher opens them: the switch with what it read
+  ## off the scene they were opened from, then "open".
+  result = newSettings(config, id)
+  current = result
+  result.send("setCurrentScene", %*{"sceneId": id, "state": state})
+  result.send("open", %*{"sceneId": id})
+
+
+proc tree(scene: FrameScene, w, h: int, paper: bool, name: string, info: JsonNode = nil): SvgNode =
+  ## The page as it is now on `w` x `h`: the tree the layout was built from.
+  discard scene.drawSized(w, h)
+  pageTree()
+
+proc barRegion(bar: int): UiRegion =
+  ## The bar a finger drags: the brightness, the light, its color.
+  let els = elements()
+  let row = els.barRow(bar)
+  for i, el in els:
+    if attrOf(el.node, "look") == "field" and els.inside(i, row):
+      return els.regionAt(i).get()
+  raise newException(ValueError, "no bar " & $bar)
+
+proc hasBar(bar: int): bool =
+  try: (discard barRegion(bar); true) except ValueError: false
+
+proc firstSwitch(): int =
+  ## The first switch of the page, as the number its row has.
+  let els = elements()
+  for at, row in els.rows():
+    if "justify-between" in attrOf(els[row].node, "class"): return 2000 + at
+  raise newException(ValueError, "no switch")
+
+var failures: seq[string]
+let only = getEnv("FRAMEOS_SETTINGS_ONLY") ## the cases to run, by a part of their names, a comma apart
+template check(name: string, body: untyped) =
+  ## A case: what fails in it is told at the end, and the next one runs.
+  block:
+    try:
+      if only.len == 0 or only.split(',').anyIt(it in name):
+        body
+    except Exception as e:
+      failures.add name & ": " & e.msg.splitLines()[0 .. min(3, e.msg.splitLines().high)].join(" | ")
+      echo "FAILED ", failures[^1][0 .. min(1500, failures[^1].high)]
+      problems.setLen(0)
+      sent.setLen(0)
+      frameSettingsRead = nil
+      frameSettingsApply = nil
+      frameSettingsAction = nil
+    finally:
+      letGo()
+
+check "the_form":
   # What the dispatcher hands it: the scene's public fields, their values.
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {
+  let scene = opened(frameConfig, %*{
     "from": "scenes/weather",
     "fields": [
       {"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false},
@@ -146,46 +438,39 @@ block the_form:
         "options": [{"value": "dark", "label": "Dark"}, {"value": "light", "label": "Light"}]},
       {"name": "picture", "label": "Picture", "type": "image", "placeholder": "", "secret": false},
       {"name": "apiKey", "label": "API key", "type": "string", "placeholder": "", "secret": true}],
-    "values": {"city": "Oslo", "days": 3, "metric": true, "theme": "dark", "apiKey": "k"}}})
-  scene.send("open", %*{"sceneId": SceneSettingsId})
+    "values": {"city": "Oslo", "days": 3, "metric": true, "theme": "dark", "apiKey": "k"}})
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings.png")
+  image.preview("settings")
   # A field per editable field (an image is not one), a switch, a select box,
   # Cancel and Save.
-  var fields, password = 0
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+  var fields = 0
+  for r in target().regions:
     if r.field in 1'u8 .. 3'u8: inc fields
   doAssert fields == 3, $fields # city, days, the API key
   doAssert regionWith(1000 + 1).field == 3 # days: a number pad
   discard regionWith(2000 + 2) # the switch
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4).len == 1 # the theme
-  discard password
+  doAssert selects().len == 1 # the theme
   # Type into the city: a tap on it, the keyboard up, then "s".
   scene.tap(regionWith(1000))
   image = scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.keyboard
-  if previews.len > 0: image.writeFile(previews / "settings-keyboard.png")
+  doAssert target().input.keyboard
+  image.preview("settings-keyboard")
   sent.setLen(0)
-  var key: UiRegion
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord('s') + 1: key = r
-  scene.tap(key)
+  scene.tap(key(ord('s')))
   doAssert scene.state["values"]["city"].getStr() == "Oslos", $scene.state["values"]
-  doAssert sent.len == 1 and sent[0][0] == "render"
+  doAssert sent.len == 1 and sent[0][0] == "render", $sent
   discard scene.draw()
   # Enter: the keyboard goes; the switch and a choice.
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord(kEnter) + 1: key = r
-  scene.tap(key)
+  scene.tap(key(ord(kEnter)))
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).input.keyboard
+  doAssert not target().input.keyboard
   scene.tap(regionWith(2000 + 2))
   discard scene.draw()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(selects()[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1)) # "Light"
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-changed.png")
+  image.preview("settings-changed")
   # Save: back to the scene with every value as its state holds it.
   sent.setLen(0)
   scene.tap(regionWith(1))
@@ -198,94 +483,127 @@ block the_form:
   sent.setLen(0)
   scene.tap(regionWith(0))
   doAssert sent.len >= 1 and sent[0][0] == evSceneSettings and sent[0][1].len == 0, $sent
-  # Closed and opened again by name: it knows nothing, and says so.
+  # Closed and opened again by name: it knows nothing, and says so; no field
+  # has the keyboard and the list is at its top.
+  scene.tap(regionWith(1000))
+  discard scene.draw()
+  doAssert target().input.keyboard
   scene.send("close", %*{})
-  doAssert scene.state{"from"}.isNil
-  doAssert uiTarget(SceneSettingsId, 1, create = false).isNil
+  doAssert scene.state{"from"}.getStr() == "" and scene.state{"fields"}.getElems().len == 0, $scene.state
+  doAssert "No scene is showing." in scene.words()
+  doAssert not target().input.keyboard and target().input.focus == 0
 
-block a_secret_field_has_an_eye:
+check "a_press_on_a_button_is_that_buttons_too":
+  # The settings hear every press, to know somebody is there, so the whole of
+  # them takes one. A board that runs its own scene is still told each
+  # button's own box before that, which it lights under the finger before any
+  # render (the Nim form's map said them, 2026-12-17). The map a plane sends
+  # has no word for an element and stays the one entry.
+  let scene = opened(frameConfig, %*{
+    "from": "scenes/weather",
+    "fields": [
+      {"name": "metric", "label": "Metric units", "type": "boolean", "placeholder": "", "secret": false},
+      {"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
+    "values": {"metric": true, "city": "Oslo"}})
+  discard scene.draw()
+  let whole = [0'f32, 0, 480, 480]
+  let sent = pressMap(scene, 480, 480)
+  doAssert sent.len == 1 and sent[0].taken and not sent[0].element and sent[0].box == whole, $sent
+  let map = pressMap(scene, 480, 480, elements = true)
+  doAssert map.len >= 4, $map # the switch, the field, Cancel and Save at least, then the whole
+  doAssert map[^1].taken and not map[^1].element and map[^1].box == whole, $map[^1]
+  for entry in map[0 ..< map.high]:
+    doAssert entry.taken and entry.element, $entry
+  let save = withText("Save")
+  var lit = false
+  for entry in map:
+    if save.x + save.w / 2 >= entry.box[0] and save.y + save.h / 2 >= entry.box[1] and
+        save.x + save.w / 2 < entry.box[2] and save.y + save.h / 2 < entry.box[3]:
+      # The first entry a press lands in answers: Save's own box, not the page.
+      lit = entry.element and entry.box[2] - entry.box[0] < 480
+      break
+  doAssert lit, $map
+  # Cut short, it loses buttons' boxes and never the entry behind them: a
+  # press on one left out is still taken.
+  let cut = panelPressMap(scene, 480, 480, 0, "", 3, elements = true)
+  doAssert cut.len == 3 and cut[0].element and cut[1].element, $cut
+  doAssert cut[2].taken and not cut[2].element and cut[2].x1 - cut[2].x0 == 480 and cut[2].y1 - cut[2].y0 == 480, $cut
+
+check "a_secret_field_has_an_eye":
   # A password typed blind on a frame's keyboard: the eye on its line shows
   # what is typed, and hides it again. The Wi-Fi password on the frame page
   # is one.
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {
+  let scene = opened(frameConfig, %*{
     "from": "scenes/weather",
     "fields": [
       {"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false},
       {"name": "apiKey", "label": "API key", "type": "string", "placeholder": "", "secret": true}],
-    "values": {"city": "Oslo", "apiKey": "k"}}})
-  scene.send("open", %*{"sceneId": SceneSettingsId})
+    "values": {"city": "Oslo", "apiKey": "k"}})
   discard scene.draw()
-  doAssert (try: (discard regionWith(3000 + 0); true) except ValueError: false) == false, "no eye on a plain field"
+  doAssert not has(3000 + 0), "no eye on a plain field"
   scene.tap(regionWith(1000 + 1))
   discard scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.secret, "typed blind first"
+  doAssert target().input.secret, "typed blind first"
   scene.tap(regionWith(3000 + 1))
   doAssert scene.state{"shown"}.getStr() == "apiKey", $scene.state
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-secret-shown.png")
+  image.preview("settings-secret-shown")
   scene.tap(regionWith(1000 + 1))
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).input.secret, "shown"
+  doAssert not target().input.secret, "shown"
   scene.tap(regionWith(3000 + 1))
   doAssert scene.state{"shown"}.getStr() == "", $scene.state
   scene.tap(regionWith(1000 + 1))
   discard scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.secret, "hidden again"
+  doAssert target().input.secret, "hidden again"
   scene.send("close", %*{})
 
-block a_number_that_is_no_number_is_not_saved:
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
-    "fields": [{"name": "days", "label": "Days", "type": "float"}], "values": {"days": "three"}}})
+check "a_number_that_is_no_number_is_not_saved":
+  let scene = opened(frameConfig, %*{"from": "scenes/weather",
+    "fields": [{"name": "days", "label": "Days", "type": "float"}], "values": {"days": "three"}})
   discard scene.draw()
   sent.setLen(0)
   scene.tap(regionWith(1))
   doAssert sent[0][1]["state"] == newJObject(), $sent[0][1]
 
-block a_key_held_shows_its_accents:
+check "a_key_held_shows_its_accents":
   # A key held on the keyboard on the screen (the dispatcher's longPress,
   # while the finger is down) shows its symbol and accented forms above it;
   # a tap on one types it into the field (docs/jsx-ui.md "Fields and the keyboard").
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {
+  let scene = opened(frameConfig, %*{
     "from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
-    "values": {"city": "Oslo"}}})
-  scene.send("open", %*{"sceneId": SceneSettingsId})
+    "values": {"city": "Oslo"}})
   discard scene.draw()
   scene.tap(regionWith(1000))
   discard scene.draw()
-  var key: UiRegion
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord('e') + 1: key = r
-  scene.send("longPress", tapAt(key.x + key.w / 2, key.y + key.h / 2))
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.accents == ord('e')
+  let held = key(ord('e'))
+  scene.send("longPress", tapAt(held.x + held.w / 2, held.y + held.h / 2))
+  doAssert target().input.accents == ord('e')
   let image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-accents.png")
+  image.preview("settings-accents")
   var forms: seq[UiRegion]
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+  for r in target().regions:
     if r.handlers[ueClick] - 1 >= AccentBase and r.handlers[ueClick] - 1 < OptionBase: forms.add r
   doAssert forms.len == 8, $forms.len # its symbol, 3, then è é ê ë ē ė ę
-  doAssert forms[0].y + forms[0].h < key.y
+  doAssert forms[0].y + forms[0].h < held.y
   scene.tap(forms[2])
   doAssert scene.state["values"]["city"].getStr() == "Osloé", $scene.state["values"]
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.accents == 0
+  doAssert target().input.accents == 0
   discard scene.draw()
 
-block back_takes_the_keyboard_away_then_the_form:
+check "back_takes_the_keyboard_away_then_the_form":
   # The frame's `back` (a swipe in from the left), as on a phone: with a
   # field's keyboard up it puts that away and stays; then it closes, unsaved.
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
-    "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}}})
+  let scene = opened(frameConfig, %*{"from": "scenes/weather",
+    "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}})
   discard scene.draw()
   scene.tap(regionWith(1000))
   discard scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.keyboard
+  doAssert target().input.keyboard
   sent.setLen(0)
   scene.send(evBack, %*{})
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).input.keyboard
+  doAssert not target().input.keyboard
   doAssert sent.len == 1 and sent[0][0] == evRender, $sent
   discard scene.draw()
   sent.setLen(0)
@@ -293,28 +611,27 @@ block back_takes_the_keyboard_away_then_the_form:
   doAssert sent.len == 1 and sent[0][0] == evSceneSettings and sent[0][1].len == 0, $sent
   scene.send("close", %*{})
 
-block options_are_a_select_box:
+check "options_are_a_select_box":
   # A scene's field with options is a select box, its options strings as well
   # as {value, label}.
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+  let scene = opened(frameConfig, %*{"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "select",
       "options": ["Oslo", "Riga", "Kyiv", "Lima", "Bern", "Baku"]}],
-    "values": {"city": "Riga"}}})
+    "values": {"city": "Riga"}})
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-select.png")
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  image.preview("settings-select")
+  scene.tap(selects()[0])
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-select-open.png")
+  image.preview("settings-select-open")
   scene.tap(regionWith(OptionBase + 2))
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-select-picked.png")
+  image.preview("settings-select-picked")
   sent.setLen(0)
   scene.tap(regionWith(1))
   doAssert sent[0][1]["state"] == %*{"city": "Kyiv"}, $sent
   scene.send("close", %*{})
 
-block a_long_list_stays_on_the_screen:
+check "a_long_list_stays_on_the_screen":
   # Fifty-eight options under four fields: the list opens above the select,
   # on the screen, and scrolls. `back` closes it and leaves the panel up.
   var fields = %*[{"name": "a", "label": "A", "type": "string"}, {"name": "b", "label": "B", "type": "string"},
@@ -324,60 +641,55 @@ block a_long_list_stays_on_the_screen:
     names.add %("Network " & $i)
   fields.add %*{"name": "wifi", "label": "Network", "type": "select", "options": names,
     "placeholder": "Choose a network"}
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
-    "fields": fields, "values": {"wifi": "Network 40"}}})
+  let scene = opened(frameConfig, %*{"from": "scenes/weather", "fields": fields, "values": {"wifi": "Network 40"}})
   discard scene.draw()
-  let select = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
+  let select = selects()[0]
   scene.tap(select)
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-select-many.png")
-  let rows = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.handlers[ueClick] > OptionBase)
-  doAssert rows.len > 0
-  for r in rows:
+  image.preview("settings-select-many")
+  let options = target().regions.filterIt(it.handlers[ueClick] > OptionBase)
+  doAssert options.len > 0
+  for r in options:
     doAssert r.visible[1] >= 8 and r.visible[3] <= 472, $r.visible
     doAssert r.visible[3] <= select.visible[1], "above the select"
-  doAssert rows.anyIt(it.handlers[ueClick] == OptionBase + 39 + 1), "what it holds is in sight"
+  doAssert options.anyIt(it.handlers[ueClick] == OptionBase + 39 + 1), "what it holds is in sight"
   sent.setLen(0)
   scene.send(evBack, %*{})
   discard scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.open == 0
+  doAssert target().input.open == 0
   doAssert sent.allIt(it[0] != evSceneSettings), "the panel stays up: " & $sent
   scene.send("close", %*{})
 
-block e_paper_black_on_white:
+check "e_paper_black_on_white":
   let paper = FrameConfig(width: 480, height: 480, device: "pimoroni.inky_impression_7", scalingMode: "cover",
-    saveAssets: %*false)
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+    settings: %*{}, saveAssets: %*false)
+  let scene = opened(paper, %*{"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "select", "options": ["Oslo", "Riga", "Kyiv"]}],
-    "values": {"city": "Riga"}}})
+    "values": {"city": "Riga"}})
   discard scene.draw()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(selects()[0])
   let image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-select-paper.png")
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.open > 0
+  image.preview("settings-select-paper")
+  doAssert target().input.open > 0
   scene.send("close", %*{})
 
-block a_string_option_shows_itself:
+check "a_string_option_shows_itself":
   proc drawn(held: string): Image =
-    let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-    scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+    let scene = opened(frameConfig, %*{"from": "scenes/weather",
       "fields": [{"name": "city", "label": "City", "type": "select", "options": ["Oslo", "Riga"]}],
-      "values": {"city": held}}})
+      "values": {"city": held}})
     result = scene.draw()
     scene.send("close", %*{})
   doAssert drawn("Riga").data != drawn("none of them").data, "the select box shows the option it holds"
 
-block a_few_options_as_a_select_box_too:
+check "a_few_options_as_a_select_box_too":
   # Whatever the count, and without a label an option shows its value.
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+  let scene = opened(frameConfig, %*{"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "select",
       "options": [{"value": "oslo"}, {"value": "riga", "label": "Riga"}]}],
-    "values": {"city": "riga"}}})
+    "values": {"city": "riga"}})
   discard scene.draw()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(selects()[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 0))
   discard scene.draw()
@@ -386,22 +698,19 @@ block a_few_options_as_a_select_box_too:
   doAssert sent[0][1]["state"] == %*{"city": "oslo"}, $sent
   scene.send("close", %*{})
 
-block nothing_to_set:
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
-    "fields": [], "values": {}}})
+check "nothing_to_set":
+  let scene = opened(frameConfig, %*{"from": "scenes/weather", "fields": [], "values": {}})
   let image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-empty.png")
-  doAssert image[240, 240] != image[2, 2] or true # the message is drawn (pictures by hand)
+  image.preview("settings-empty")
+  doAssert "This scene has no settings." in texts(pageTree())
 
-block a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass:
+check "a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass":
   # The HyperPixel 2.1" Round: only the circle inscribed in its 480x480 shows
   # and takes a touch. Every region the form hit-tests and every pixel it
   # draws stays RoundInset in from the rim, with the keyboard down and up.
   let roundConfig = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel2r",
-    scalingMode: "cover", saveAssets: %*false)
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, roundConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {
+    scalingMode: "cover", settings: %*{}, saveAssets: %*false)
+  let scene = opened(roundConfig, %*{
     "from": "scenes/weather",
     "fields": [
       {"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false},
@@ -409,12 +718,13 @@ block a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass:
       {"name": "theme", "label": "Theme", "type": "string", "placeholder": "", "secret": false,
         "options": [{"value": "dark", "label": "Dark"}, {"value": "light", "label": "Light"}]},
       {"name": "notes", "label": "Notes", "type": "text", "placeholder": "", "secret": false}],
-    "values": {"city": "Oslo", "metric": true, "theme": "dark", "notes": ""}}})
-  scene.send("open", %*{"sceneId": SceneSettingsId})
+    "values": {"city": "Oslo", "metric": true, "theme": "dark", "notes": ""}})
   proc onTheGlass(image: Image, where: string) =
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    for r in target().regions:
       if r.handlers[ueClick] - 1 == KeyBase or r.visible[0] >= r.visible[2] or r.visible[1] >= r.visible[3]:
         continue # the keyboard's own box (a tap between its keys), or scrolled out of sight
+      if r.handlers[ueClick] == 0 and r.field == 0 and r.handlers[uePointerDown] == 0:
+        continue # nothing a touch does anything to
       for (x, y) in [(r.visible[0], r.visible[1]), (r.visible[2] - 1, r.visible[1]),
           (r.visible[0], r.visible[3] - 1), (r.visible[2] - 1, r.visible[3] - 1)]:
         doAssert insideRound(480, 480, int(x), int(y), RoundInset),
@@ -425,26 +735,24 @@ block a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass:
         if not insideRound(480, 480, x, y, RoundInset):
           doAssert image[x, y] == background, where & ": drawn off the glass at " & $(x, y)
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-round.png")
+  image.preview("settings-round")
   image.onTheGlass("the form")
   # The city gets the keyboard: it sits on the circle's lower half, and the
   # list ends above it.
   scene.tap(regionWith(1000))
   image = scene.draw()
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.keyboard
-  if previews.len > 0: image.writeFile(previews / "settings-round-keyboard.png")
+  doAssert target().input.keyboard
+  image.preview("settings-round-keyboard")
   image.onTheGlass("the keyboard")
   var keys = 0
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+  for r in target().regions:
     if r.handlers[ueClick] - 1 > KeyBase: inc keys
   doAssert keys >= 30, $keys
   sent.setLen(0)
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord('s') + 1: scene.tap(r)
+  scene.tap(key(ord('s')))
   doAssert scene.state["values"]["city"].getStr() == "Oslos", $scene.state["values"]
   # The numbers too.
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord(kSymbols) + 1: scene.tap(r)
+  scene.tap(key(ord(kSymbols)))
   image = scene.draw()
   image.onTheGlass("the symbols")
   # Save is still there with the keyboard up.
@@ -452,16 +760,15 @@ block a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass:
   scene.tap(regionWith(1))
   doAssert sent.len >= 1 and sent[0][0] == evSetCurrentScene, $sent
 
-block a_field_may_be_called_anything:
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+check "a_field_may_be_called_anything":
+  let scene = opened(frameConfig, %*{"from": "scenes/weather",
     "fields": [
       {"name": "typing", "label": "Typing", "type": "string"},
       {"name": "city", "label": "City", "type": "select",
         "options": ["Oslo", "Riga", "Kyiv", "Lima", "Bern", "Baku"]}],
-    "values": {"typing": "kept", "city": "Riga"}}})
+    "values": {"typing": "kept", "city": "Riga"}})
   discard scene.draw()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(selects()[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 2))
   discard scene.draw()
@@ -469,21 +776,20 @@ block a_field_may_be_called_anything:
   scene.tap(regionWith(1))
   doAssert sent[0][1]["state"] == %*{"typing": "kept", "city": "Kyiv"}, $sent
 
-block the_page_follows_the_frames_scale:
+check "the_page_follows_the_frames_scale":
   # The frame's render scale, as its scenes have it: at 1.5 the page is laid
   # out on 320 px and drawn half as large again; the pointer is divided back.
   # It stops at 3/4 and at a layout of 320 px, so it can always be set back.
-  proc opened(scale: float): FrameScene =
+  proc atScale(scale: float): FrameScene =
     let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch",
-      scalingMode: "cover", saveAssets: %*false, renderScale: scale)
-    result = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
-    result.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
-      "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}}})
+      scalingMode: "cover", settings: %*{}, saveAssets: %*false, renderScale: scale)
+    opened(config, %*{"from": "scenes/weather",
+      "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}})
   let sky = rgbx(0x02, 0x84, 0xc7, 255)
-  var scene = opened(1.5)
+  var scene = atScale(1.5)
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-scaled.png")
-  doAssert abs(uiTarget(SceneSettingsId, 1, create = false).scale - 1.5) < 0.01
+  image.preview("settings-scaled")
+  doAssert abs(target().scale - 1.5) < 0.01
   let save = regionWith(1)
   # Nothing changed yet: Save is not lit.
   doAssert image[int((save.x + 4) * 1.5), int((save.y + save.h / 2) * 1.5)] != sky
@@ -493,50 +799,46 @@ block the_page_follows_the_frames_scale:
   doAssert sent.len >= 1 and sent[0][0] == evSetCurrentScene, $sent
   scene.send("close", %*{})
   # An edit lights it.
-  scene = opened(1.0)
+  scene = atScale(1.0)
   discard scene.draw()
   scene.send("textInput", %*{"text": "x"}) # nothing focused: no edit
   scene.tap(regionWith(1000 + 0))
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    if r.handlers[ueClick] == KeyBase + ord('x') + 1:
-      scene.tap(r)
-      break
+  scene.tap(key(ord('x')))
   image = scene.draw()
   let lit = regionWith(1)
   doAssert image[int(lit.x + 4), int(lit.y + lit.h / 2)] == sky
   scene.send("close", %*{})
   for (asked, drawn) in [(0.25, 0.75), (4.0, 1.5)]:
-    scene = opened(asked)
+    scene = atScale(asked)
     discard scene.draw()
-    doAssert abs(uiTarget(SceneSettingsId, 1, create = false).scale - drawn) < 0.01,
-      $asked & " drew at " & $uiTarget(SceneSettingsId, 1, create = false).scale
+    doAssert abs(target().scale - drawn) < 0.01, $asked & " drew at " & $target().scale
     scene.send("close", %*{})
 
 var appSettingsAsked = 0
 proc countAppSettings() {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}: inc appSettingsAsked
 
-block in_an_app_the_frame_page_opens_the_apps_settings:
+check "in_an_app_the_frame_page_opens_the_apps_settings":
   # An Android frame (docs/android-frame.md): App settings where every other
   # frame has Reboot, which an app cannot do.
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     %*{"rotate": 0, "renderScale": 0, "actions": ["restart"], "version": "2026.12.5"}
   let config = FrameConfig(width: 1280, height: 800, device: "android.frame", scalingMode: "cover", saveAssets: %*false)
-  let page = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+  let page = newSettings(config)
   page.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
-  proc words(): string = texts(SceneSettingsScene(page).tree(1280, 800, false, "", info = frameSettingsRead()))
+  proc words(): string = texts(page.tree(1280, 800, false, "", info = frameSettingsRead()))
   doAssert "Reboot" in words() and "App settings" notin words()
   openAppSettingsHook = countAppSettings
   doAssert "App settings" in words() and "Reboot" notin words()
   let image = page.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-in-app.png")
+  image.preview("settings-frame-in-app")
   page.tap(regionWith(20000 + 20))
   doAssert appSettingsAsked == 1, $appSettingsAsked
   openAppSettingsHook = nil
   frameSettingsRead = nil
 
-block a_round_panel_has_the_frame_page_inside_its_circle:
+check "a_round_panel_has_the_frame_page_inside_its_circle":
   # The Waveshare 1.75" AMOLED's frame page (where a touch board joins
   # Wi-Fi): the square panel's page in the square inside the circle, every
   # region on the glass, and the form's gear on the way there.
@@ -547,31 +849,31 @@ block a_round_panel_has_the_frame_page_inside_its_circle:
     scalingMode: "cover", saveAssets: %*false)
   proc allOnTheGlass(where: string) =
     var regions = 0
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    for r in target().regions:
       if r.visible[0] >= r.visible[2] or r.visible[1] >= r.visible[3]:
         continue
       inc regions
       for (x, y) in [(r.visible[0], r.visible[1]), (r.visible[2] - 1, r.visible[3] - 1)]:
         doAssert insideRound(480, 480, int(x), int(y)), where & ": a region reaches off the glass at " & $(x, y) & " " & $r
     doAssert regions > 0, where & ": nothing to press"
-  let page = settings.exportedScene.init(SceneSettingsId.SceneId, roundConfig, logger, %*{})
+  let page = newSettings(roundConfig)
   page.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   doAssert page.state["page"].getStr() == "frame"
   var image = page.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-round-frame.png")
+  image.preview("settings-round-frame")
   doAssert page.state["page"].getStr() == "frame", "a round panel kept its frame page"
   allOnTheGlass("the frame page")
   # Its Wi-Fi section: the network and its password inside the circle too,
   # and Back there goes to the list.
   page.openSection(SWifi)
   image = page.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-round-wifi.png")
+  image.preview("settings-round-wifi")
   allOnTheGlass("the Wi-Fi section")
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4), "no network select"
+  doAssert target().regions.anyIt(it.field == 4), "no network select"
   page.tap(regionWith(0))
   doAssert page.state["section"].getInt() == -1
   # A scene's form on the same panel: the gear is there.
-  let form = settings.exportedScene.init(SceneSettingsId.SceneId, roundConfig, logger, %*{})
+  let form = newSettings(roundConfig)
   form.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
     "values": {"city": "Oslo"}}})
@@ -584,7 +886,7 @@ block a_round_panel_has_the_frame_page_inside_its_circle:
   allOnTheGlass("the frame page from the form")
   frameSettingsRead = nil
 
-block the_gear_is_only_on_the_way_in:
+check "the_gear_is_only_on_the_way_in":
   # The gear opens the frame's settings from a scene's, opened straight over
   # that scene (a Home key held). Nothing under the frame's settings has one:
   # not its list, a section, the service keys, nor the scene's form its
@@ -598,7 +900,7 @@ block the_gear_is_only_on_the_way_in:
       device: "amoled.co5300_466x466", scalingMode: "cover", saveAssets: %*false))]:
     let where = if round: "round" else: "square"
     # A swipe down: the frame's list, a section, the keys, the scene's form.
-    let scene = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+    let scene = newSettings(config)
     let opened = copy(state)
     opened["opened"] = %"frame"
     scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": opened})
@@ -620,7 +922,7 @@ block the_gear_is_only_on_the_way_in:
     scene.send("close", %*{})
     # Over the scene itself: the gear, and from there on the frame's list is
     # what its Current scene row goes back to.
-    let direct = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+    let direct = newSettings(config)
     direct.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": copy(state)})
     discard direct.draw()
     doAssert direct.state{"page"}.getStr() != "frame" and hasGear(), where & ": straight over its scene"
@@ -641,7 +943,7 @@ block the_gear_is_only_on_the_way_in:
   frameSettingsRead = nil
   echo "the gear is only on the way in ok"
 
-block the_about_card:
+check "the_about_card":
   # docs/scene-settings.md "About": what the frame is, the host's facts in the
   # page's words, a row each, last on the frame page. On the 2.01" watch
   # (240x296) and a round panel every word stays on the glass: a value that
@@ -657,20 +959,19 @@ block the_about_card:
     if node.text.len > 0: into.add node.text
     for child in node.children: texts(child, into)
   proc drawAt(scene: FrameScene, width, height: int): Image =
-    settings.exportedScene.render(scene, ExecutionContext(scene: scene, event: "render", payload: %*{},
-      image: newImage(width, height), hasImage: true))
+    scene.drawSized(width, height)
   let watch = FrameConfig(width: 240, height: 296, device: "embedded", scalingMode: "cover", saveAssets: %*false)
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, watch, logger, %*{})
+  let scene = newSettings(watch)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   doAssert scene.state["page"].getStr() == "frame"
   var words: seq[string]
   # On the list, its row says the version; the rows are the section's.
-  texts(SceneSettingsScene(scene).tree(240, 296, false, "", info = frameSettingsRead()), words)
+  texts(scene.tree(240, 296, false, "", info = frameSettingsRead()), words)
   doAssert "About" in words and words[words.find("About") + 1] == "2026.11.26", $words
   doAssert "Chip" notin words, $words
   scene.openSection(SAbout, 240, 296)
   words.setLen(0)
-  texts(SceneSettingsScene(scene).tree(240, 296, false, "", info = frameSettingsRead()), words)
+  texts(scene.tree(240, 296, false, "", info = frameSettingsRead()), words)
   for (label, text) in [("Version", "2026.11.26"), ("Chip", "ESP32-S3 \xc2\xb7 2 cores \xc2\xb7 240 MHz"), ("Board", "elecrow_crowpanel_watch_2in01"),
       ("Display", "LCD_GC9309_240x296 \xc2\xb7 240\xc3\x97296"), ("PSRAM", "5.2 MB free of 8 MB"),
       ("Memory", "96 KB free of 384 KB"), ("Flash", "16 MB"), ("Storage", "2.9 MB free of 4 MB"),
@@ -682,12 +983,12 @@ block the_about_card:
   # On the watch: scrolled to the end, nothing drawn in the page's margins
   # (an unwrapped value would run past the scroll bar into the right one).
   var image = scene.drawAt(240, 296)
-  let target = uiTarget(SceneSettingsId, 1, create = false)
+  let target = target()
   for r in target.regions:
     if r.scrollY > 0:
       target.input.scrollTo(r.key, 0, r.scrollY.float32)
   image = scene.drawAt(240, 296)
-  if previews.len > 0: image.writeFile(previews / "settings-about-watch.png")
+  image.preview("settings-about-watch")
   let background = image[0, 295]
   for y in 60 ..< 296:
     for x in [0, 1, 2, 3, 238, 239]:
@@ -698,11 +999,11 @@ block the_about_card:
     %*{"rotate": 0, "renderScale": 0, "actions": [], "about": {"chip": "aarch64", "soc": "bcm2711",
       "cores": 4, "mhz": 1500, "board": "Raspberry Pi 4 Model B Rev 1.4", "system": "Debian GNU/Linux 12 (bookworm)",
       "memory": [3977236480, 3111292928], "storage": [31268536320, 21474836480], "uptime": 300}}
-  let pi = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let pi = newSettings(frameConfig)
   pi.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   pi.openSection(SAbout)
   words.setLen(0)
-  texts(SceneSettingsScene(pi).tree(480, 480, false, "", info = frameSettingsRead()), words)
+  texts(pi.tree(480, 480, false, "", info = frameSettingsRead()), words)
   for (label, text) in [("Chip", "BCM2711 \xc2\xb7 ARM 64-bit \xc2\xb7 4 cores \xc2\xb7 1500 MHz"),
       ("Board", "Raspberry Pi 4 Model B Rev 1.4"), ("System", "Debian GNU/Linux 12 (bookworm)"),
       ("Display", "pimoroni.hyperpixel4sq_touch \xc2\xb7 480\xc3\x97480"), ("Memory", "2.9 GB free of 3.7 GB"),
@@ -714,17 +1015,17 @@ block the_about_card:
   image = pi.draw()
   pi.scrollToEnd()
   image = pi.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-about-pi.png")
+  image.preview("settings-about-pi")
   # A round panel (the 1.75" AMOLED): the card in the list inside the circle.
   let round = FrameConfig(width: 480, height: 480, device: "amoled.co5300_466x466", scalingMode: "cover",
     saveAssets: %*false)
-  let disc = settings.exportedScene.init(SceneSettingsId.SceneId, round, logger, %*{})
+  let disc = newSettings(round)
   disc.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   disc.openSection(SAbout)
   image = disc.draw()
   disc.scrollToEnd()
   image = disc.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-about-round.png")
+  image.preview("settings-about-round")
   let rim = image[0, 0]
   for y in 0 ..< 480:
     for x in 0 ..< 480:
@@ -736,7 +1037,7 @@ var
   brightnessHeld = 60
   brightnessApplied: seq[JsonNode]
 
-block the_brightness:
+check "the_brightness":
   # docs/scene-settings.md "Brightness": a host that can dim hands its level
   # over; the page draws a bar to drag and a step down and up beside it, and
   # hands each level to the host as it moves (`live`), saved when the finger
@@ -748,13 +1049,9 @@ block the_brightness:
     {.cast(gcsafe).}:
       brightnessApplied.add changes.copy()
       brightnessHeld = changes{"brightness"}.getInt(brightnessHeld)
-  proc bar(): UiRegion =
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-      if r.handlers[uePointerDown] == 4 + 1: # HBar, the brightness
-        return r
-    raise newException(ValueError, "no brightness bar")
+  proc bar(): UiRegion = barRegion(0)
   proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   # On Display, over its fields: no list to scroll to it.
   scene.openSection(SDisplay)
@@ -762,7 +1059,7 @@ block the_brightness:
   proc texts(node: SvgNode, into: var seq[string]) =
     if node.text.len > 0: into.add node.text
     for child in node.children: texts(child, into)
-  texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()), words)
+  texts(scene.tree(480, 480, false, "", info = frameSettingsRead()), words)
   doAssert "Brightness 60%" in words, $words
   # Dragged: down at a quarter of the way, moved to 80 %, lifted there.
   var b = bar()
@@ -791,12 +1088,11 @@ block the_brightness:
   doAssert brightnessApplied[^1] == %*{"brightness": 5}
   # On the 2.01" watch and a round panel: on the glass, its margins clear.
   let watch = FrameConfig(width: 240, height: 296, device: "embedded", scalingMode: "cover", saveAssets: %*false)
-  let small = settings.exportedScene.init(SceneSettingsId.SceneId, watch, logger, %*{})
+  let small = newSettings(watch)
   small.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   small.openSection(SDisplay, 240, 296)
-  var image = settings.exportedScene.render(small, ExecutionContext(scene: small, event: "render", payload: %*{},
-    image: newImage(240, 296), hasImage: true))
-  if previews.len > 0: image.writeFile(previews / "settings-brightness-watch.png")
+  var image = small.drawSized(240, 296)
+  image.preview("settings-brightness-watch")
   b = bar()
   doAssert b.x >= 4 and b.x + b.w <= 236 and b.w >= 60, "the watch's bar: " & $(b.x, b.w)
   let background = image[0, 295]
@@ -805,11 +1101,11 @@ block the_brightness:
       doAssert image[x, y] == background, "the watch's brightness reaches its margin at " & $(x, y)
   let round = FrameConfig(width: 480, height: 480, device: "amoled.co5300_466x466", scalingMode: "cover",
     saveAssets: %*false)
-  let disc = settings.exportedScene.init(SceneSettingsId.SceneId, round, logger, %*{})
+  let disc = newSettings(round)
   disc.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   disc.openSection(SDisplay)
   image = disc.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-brightness-round.png")
+  image.preview("settings-brightness-round")
   let rim = image[0, 0]
   for y in 0 ..< 480:
     for x in 0 ..< 480:
@@ -819,71 +1115,67 @@ block the_brightness:
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     %*{"rotate": 0, "renderScale": 0, "actions": []}
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[uePointerDown] != 4 + 1, "a bar without a level"
+  doAssert not hasBar(0), "a bar without a level"
   frameSettingsRead = nil
   frameSettingsApply = nil
 
-block it_opens_on_the_frame_page_with_no_scene_showing:
+check "it_opens_on_the_frame_page_with_no_scene_showing":
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     %*{"rotate": 0, "renderScale": 0, "actions": []}
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   doAssert scene.state["page"].getStr() == "frame"
   # A scene without fields is still the scene's form.
-  let plain = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let plain = newSettings(frameConfig)
   plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "fields": []}})
   doAssert plain.state{"page"}.getStr() != "frame"
   frameSettingsRead = nil
 
-block no_gear_without_a_page:
+check "no_gear_without_a_page":
   # No host page, or one the frame's control plane turned off (the host's
   # read answers nil): the scene's form alone, no gear.
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} = nil
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}}})
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[ueClick] != 2 + 1, "a gear"
+  doAssert not has(2), "a gear"
   # With no scene showing either, it stays on the form.
-  let empty = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let empty = newSettings(frameConfig)
   empty.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
   doAssert empty.state{"page"}.getStr() != "frame"
   scene.send("close", %*{})
   frameSettingsRead = nil
 
-block the_code_button:
+check "the_code_button":
   # docs/code-editor.md: a Code button in the header where the frame holds the
   # code editor, which it opens on the scene (its public field `open`); none
   # without one, and none on the editor's own settings.
   frameSettingsRead = nil
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
     "fields": [], "values": {}}})
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[ueClick] != 3 + 1, "a code button without the editor"
+  doAssert not has(3), "a code button without the editor"
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "my-editor", name: "Code editor")]
   let image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-code.png")
+  image.preview("settings-code")
   doAssert regionWith(3).x < regionWith(1).x
   sent.setLen(0)
   scene.tap(regionWith(3))
   doAssert sent.len >= 1 and sent[0][0] == evSetCurrentScene, $sent
   doAssert sent[0][1] == %*{"sceneId": "my-editor", "state": {"open": "scenes/weather"}}, $sent[0][1]
   # The editor's own settings: it is open on its code already.
-  let own = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let own = newSettings(frameConfig)
   own.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "my-editor", "fields": [], "values": {}}})
   discard own.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[ueClick] != 3 + 1, "a code button on the editor's own settings"
+  doAssert not has(3), "a code button on the editor's own settings"
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
   sent.setLen(0)
 
-block the_frame_page:
+check "the_frame_page":
   # A host with a page (an ESP32, a Pi): a gear left of Save opens it. The
   # page shows the host's facts in words, the network as a select box of the
   # ones in range, the rotation and the scale, and its buttons; Save hands
@@ -917,13 +1209,13 @@ block the_frame_page:
     {.cast(gcsafe).}: actions.add action
   # Off Wi-Fi too the panel opens on the scene's form; the frame page is the
   # gear away, and the host hears it come up.
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}}})
   doAssert scene.state{"page"}.getStr() != "frame"
   doAssert actions.len == 0, $actions
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-gear.png")
+  image.preview("settings-gear")
   block gear_left_of_save:
     let gear = regionWith(2)
     let save = regionWith(1)
@@ -932,12 +1224,12 @@ block the_frame_page:
   doAssert scene.state["page"].getStr() == "frame"
   doAssert actions == @["open"], $actions
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame.png")
+  image.preview("settings-frame")
   # The frame page is a list: the buttons that act on the frame, then a row
   # for each section the host has, saying how it stands. Nothing to save
   # there, so no Save; nothing to change, so no field.
   block the_list:
-    let page = SceneSettingsScene(scene)
+    let page = scene
     let words = texts(page.tree(480, 480, false, "", info = frameSettingsRead()))
     for (label, summary) in [("Wi-Fi", "Can't find \xe2\x80\x9cHome\xe2\x80\x9d"),
         ("Display", "0\xc2\xb0 \xc2\xb7 Automatic (1\xc3\x97)"), ("Managed by", "FrameOS Cloud"),
@@ -945,65 +1237,65 @@ block the_frame_page:
       doAssert (label & "\n" & summary & "\n") in words, label & ": " & words
     for absent in ["Wi-Fi network", "Rotation", "Sounds", "Power", "Date and time", "Updates", "Layout"]:
       doAssert absent notin words, absent & ": " & words
-    doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 1 + 1), "Save"
-    doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4), "a field"
+    doAssert not has(1), "Save"
+    doAssert not target().regions.anyIt(it.field == 4), "a field"
   # Wi-Fi: how it is doing, the network to join and its password. The host
   # hears nothing new: the frame page is up, whichever section shows.
   scene.openSection(SWifi)
   doAssert actions == @["open"], $actions
   doAssert scene.shownName == "Frame settings"
-  doAssert "Wi-Fi\nCan't find" in texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Wi-Fi\nCan't find" in texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-wifi.png")
+  image.preview("settings-frame-wifi")
   # The select box opens its list, all there is to touch while it is up; the
   # network is picked from it.
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.field == 4)
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  doAssert target().regions.anyIt(it.field == 4)
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-select.png")
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.allIt(it.field != 4)
+  image.preview("settings-frame-select")
+  doAssert target().regions.allIt(it.field != 4)
   scene.tap(regionWith(OptionBase + 1)) # "Cafe"
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.open == 0
+  doAssert target().input.open == 0
   discard scene.draw()
   # Past the panel's size it scrolls, on the screen, with what it holds in sight.
   crowded = true
   discard scene.draw()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-select-many.png")
+  image.preview("settings-frame-select-many")
   block crowd:
-    let regions = uiTarget(SceneSettingsId, 1, create = false).regions
+    let regions = target().regions
     doAssert regions.anyIt(it.scrollY > 0), "the list scrolls"
     for r in regions.filterIt(it.scrollY > 0):
       doAssert r.y >= 8 and r.y + r.h <= 472, $r
   scene.send("tap", tapAt(470, 5)) # beside it: it closes, nothing else happens
-  doAssert uiTarget(SceneSettingsId, 1, create = false).input.open == 0
+  doAssert target().input.open == 0
   doAssert sent.len == 0 or sent[^1][0] == evRender, $sent
   discard scene.draw()
   crowded = false
   discard scene.draw()
   # "Other network…": an input to type a name that is not in the list.
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 2))
   doAssert scene.state["frameValues"]["typing"].getBool()
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-other.png")
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueChange] == 1000 + 1 and it.field == 1)
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  image.preview("settings-frame-other")
+  doAssert regionWith(1000).field == 1
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1)) # back to "Cafe"
   doAssert not scene.state["frameValues"]["typing"].getBool()
   discard scene.draw()
   scene.tap(regionWith(1000 + 1)) # the password
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-keyboard.png")
+  image.preview("settings-frame-keyboard")
   var key: UiRegion
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+  for r in target().regions:
     if r.handlers[ueClick] == KeyBase + ord('x') + 1: key = r
   scene.tap(key)
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+  for r in target().regions:
     if r.handlers[ueClick] == KeyBase + ord(kEnter) + 1: key = r
   scene.tap(key)
   discard scene.draw()
@@ -1022,9 +1314,9 @@ block the_frame_page:
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == SWifi
   online = true
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-online.png")
+  image.preview("settings-frame-online")
   doAssert "Connected to \xe2\x80\x9cHome\xe2\x80\x9d\nSignal\n-61 dBm\nAddress\n192.168.1.20" in
-    texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+    texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   # Back: the list, the frame page still up for the host.
   scene.tap(regionWith(0))
   doAssert scene.state["page"].getStr() == "frame" and scene.state["section"].getInt() == -1
@@ -1032,60 +1324,60 @@ block the_frame_page:
   # Display: 90° and 1.5×, its two select boxes.
   scene.openSection(SDisplay)
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-display.png")
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  image.preview("settings-frame-display")
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 1))
   discard scene.draw()
   scene.scrollToEnd()
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[^1])
+  scene.tap(target().regions.filterIt(it.field == 4)[^1])
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-scale.png")
+  image.preview("settings-frame-scale")
   # Every scale the control plane offers, on 480 px too: Automatic, 0.25,
   # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, in a list that scrolls to the last.
-  doAssert uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.scrollY > 0), "the list scrolls"
+  doAssert target().regions.anyIt(it.scrollY > 0), "the list scrolls"
   scene.scrollToEnd()
-  let scales = uiTarget(SceneSettingsId, 1, create = false).regions
+  let scales = target().regions
   for option in 7 .. 9:
     doAssert scales.anyIt(it.handlers[ueClick] == OptionBase + option + 1), "no option " & $option
   proc labels(node: SvgNode): seq[string] =
     if node.isNil: return
     result.add node.text
     for child in node.children: result.add labels(child)
-  doAssert "4\xc3\x97" in labels(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "4\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   scene.tap(regionWith(OptionBase + 6))
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-changed.png")
+  image.preview("settings-frame-changed")
   scene.tap(regionWith(1))
   doAssert applied.len == 2 and applied[1] == %*{"rotate": 90, "renderScale": 1.5}, $applied
   doAssert scene.state["frameValues"].len == 0
   # A new rotation restarts the frame: the page says so until it does, on
   # the section and on the list.
   doAssert scene.state{"restarting"}.getBool()
-  doAssert "Restarting to turn the screen" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Restarting to turn the screen" in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   discard scene.draw()
   # Save hands over what was picked, as it is too: the host applies what
   # differs from what it has (fos_frame_settings.c, frame_settings_linux.nim).
   scene.scrollToEnd()
-  let boxes = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
+  let boxes = target().regions.filterIt(it.field == 4)
   scene.tap(boxes[^1]) # the scale, the last select box
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 0)) # Automatic, as it is
   discard scene.draw()
   scene.tap(regionWith(1))
-  doAssert applied.len == 3 and applied[2] == %*{"renderScale": 0.0}, $applied
+  doAssert applied.len == 3 and applied[2].len == 1 and applied[2]["renderScale"].getFloat(-1) == 0.0, $applied
   discard scene.draw()
   # An edit Back leaves is let go: nothing saved, nothing kept for later.
   scene.scrollTo(0)
-  scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+  scene.tap(target().regions.filterIt(it.field == 4)[0])
   discard scene.draw()
   scene.tap(regionWith(OptionBase + 2)) # 180°
   doAssert scene.state["frameValues"]{"rotate"}.getStr() == "180", $scene.state["frameValues"]
   discard scene.draw()
   scene.send(evBack, %*{})
   doAssert scene.state["section"].getInt() == -1 and applied.len == 3, $applied
-  doAssert "Restarting to turn the screen" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Restarting to turn the screen" in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   scene.openSection(SDisplay)
   doAssert scene.state{"frameValues"}.isNil or scene.state["frameValues"].len == 0, $scene.state
@@ -1093,12 +1385,12 @@ block the_frame_page:
   # The battery: on the list, Power's row says it, and its section has it.
   battery = 78
   discard scene.draw()
-  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  var words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   doAssert "Power\n78%\n" in words, words
   scene.openSection(SPower)
-  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   doAssert "Battery\n78%\n" in words and "Power\n" in words, words
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 1 + 1),
+  doAssert not has(1),
     "a section with nothing to change has no Save"
   scene.tap(regionWith(0))
   battery = -1
@@ -1114,7 +1406,7 @@ block the_frame_page:
   scene.tap(regionWith(20000 + 3))
   doAssert panelSent == @[evRender], $panelSent
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-reboot.png")
+  image.preview("settings-frame-reboot")
   scene.tap(regionWith(20000 + 3))
   doAssert panelSent == @[evRender, evReboot], $panelSent
   discard scene.draw()
@@ -1141,7 +1433,7 @@ block the_frame_page:
   doAssert scene.state["page"].getStr() == "scene"
   doAssert sent.allIt(it[0] == evRender), $sent
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-scene.png")
+  image.preview("settings-scene")
   # The scene's Save is the scene's.
   sent.setLen(0)
   scene.tap(regionWith(1))
@@ -1150,10 +1442,10 @@ block the_frame_page:
   block on_paper:
     let paper = FrameConfig(width: 480, height: 480, device: "pimoroni.inky_impression_7", scalingMode: "cover",
       saveAssets: %*false)
-    let page = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+    let page = newSettings(paper)
     page.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": ""}})
     let image = page.draw()
-    if previews.len > 0: image.writeFile(previews / "settings-frame-paper.png")
+    image.preview("settings-frame-paper")
     doAssert page.state["page"].getStr() == "frame"
     page.send("close", %*{})
   discard scene.draw()
@@ -1175,7 +1467,7 @@ block the_frame_page:
   frameSettingsApply = nil
   frameSettingsAction = nil
 
-block the_frame_page_links_a_control_plane:
+check "the_frame_page_links_a_control_plane":
   # One way to a control plane (docs/scene-settings.md "Connecting the
   # frame"): "Managed by: Nobody" and, where the host offers one, a button
   # for each plane beside the others, and for either the same page: its code,
@@ -1188,18 +1480,19 @@ block the_frame_page_links_a_control_plane:
     {.cast(gcsafe).}: copy(facts)
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: actions.add action
-  proc qrIn(node: SvgNode): Image =
+  proc qrIn(node: SvgNode): SvgNode =
+    ## The QR code: frameos.qr's path in its own svg, two modules of white around it.
     if node.isNil: return nil
-    if node.tag == "img" and not node.image.isNil: return node.image
+    if node.tag == "svg" and attrOf(node, "viewBox").startsWith("-2 -2 "): return node
     for child in node.children:
       result = qrIn(child)
       if not result.isNil: return
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "", "opened": "frame"}})
   doAssert scene.state["page"].getStr() == "frame"
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-connect-offered.png")
-  let page = SceneSettingsScene(scene)
+  image.preview("settings-frame-connect-offered")
+  let page = scene
   var words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Managed by\nNobody\n" in words, words
   doAssert "Link to cloud" notin words, "the list only says who manages it: " & words
@@ -1209,7 +1502,7 @@ block the_frame_page_links_a_control_plane:
   doAssert "Managed by\nNobody\n" in words and "Link it to manage it" in words, words
   doAssert "Link to cloud" in words and "Link to backend" in words, words
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-plane.png")
+  image.preview("settings-frame-plane")
   scene.tap(regionWith(20000 + 8))
   doAssert actions[^1] == "linkCloud", $actions
   discard scene.draw()
@@ -1234,7 +1527,7 @@ block the_frame_page_links_a_control_plane:
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Unlink from FrameOS Cloud?" in words and "keeps its scenes" in words and "Wi-Fi network" notin words, words
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-unlink.png")
+  image.preview("settings-frame-unlink")
   scene.tap(regionWith(20000 + 13))
   doAssert "unlink" notin actions, $actions
   doAssert "Tap again" in texts(page.tree(480, 480, false, "", info = facts))
@@ -1267,7 +1560,7 @@ block the_frame_page_links_a_control_plane:
   facts = %*{"rotate": 0, "renderScale": 0, "actions": [], "link": {"to": "cloud", "code": "ABCD-1234",
     "where": "cloud.frameos.net/device", "qr": "https://cloud.frameos.net/device?user_code=ABCD-1234"}}
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-cloud-code.png")
+  image.preview("settings-frame-cloud-code")
   var tree = page.tree(480, 480, false, "", info = facts)
   words = texts(tree)
   doAssert "ABCD-1234" in words and "cloud.frameos.net/device" in words, words
@@ -1298,7 +1591,7 @@ block the_frame_page_links_a_control_plane:
   words = texts(page.tree(480, 480, false, "", info = facts))
   doAssert "Cloud address" in words and "ABCD-1234" in words and "Change address" notin words, words
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-cloud-address.png")
+  image.preview("settings-frame-cloud-address")
   scene.state["frameValues"] = %*{"cloudUrl": "frames.example.org"}
   discard scene.draw()
   scene.tap(regionWith(1))
@@ -1313,7 +1606,7 @@ block the_frame_page_links_a_control_plane:
   doAssert "No FrameOS Cloud answered there" in words and "HTTP 404" in words, words
   doAssert "Try again" in words and "Cancel" in words and "must be an http(s) URL" in words, words
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-cloud-failed.png")
+  image.preview("settings-frame-cloud-failed")
   scene.tap(regionWith(20000 + 8))
   doAssert actions[^1] == "linkCloud", $actions
   # Back from connecting is to the frame page: the link ends there.
@@ -1332,7 +1625,7 @@ block the_frame_page_links_a_control_plane:
   facts = %*{"rotate": 0, "renderScale": 0, "actions": [], "link": {"to": "backend", "code": "123456",
     "where": "192.168.1.20:8787", "qr": "192.168.1.20:8787 123456"}}
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-backend-code.png")
+  image.preview("settings-frame-backend-code")
   tree = page.tree(480, 480, false, "", info = facts)
   words = texts(tree)
   doAssert "Your FrameOS backend" in words and "123456" in words and "192.168.1.20:8787" in words, words
@@ -1341,7 +1634,7 @@ block the_frame_page_links_a_control_plane:
   doAssert not qrIn(tree).isNil
   # Tall: the QR code over the words.
   if previews.len > 0:
-    let tall = SceneSettingsScene(scene).tree(480, 800, false, "", info = facts)
+    let tall = scene.tree(480, 800, false, "", info = facts)
     doAssert not qrIn(tall).isNil
   scene.send("close", %*{})
   # The same page on e-paper, black and white and in color, landscape.
@@ -1349,7 +1642,7 @@ block the_frame_page_links_a_control_plane:
     for (device, name) in [("waveshare.EPD_7in5_V2", "bw"), ("waveshare.EPD_7in3e", "color")]:
       let paperConfig = FrameConfig(width: 800, height: 480, device: device, scalingMode: "cover",
         saveAssets: %*false)
-      let paperScene = settings.exportedScene.init(SceneSettingsId.SceneId, paperConfig, logger, %*{})
+      let paperScene = newSettings(paperConfig)
       paperScene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "", "opened": "frame"}})
       facts = %*{"wifi": {"state": "connected", "ssid": "Home", "ip": "192.168.1.20", "rssi": -52, "networks": [],
         "scanning": false, "password": true}, "rotate": 0, "renderScale": 0, "version": "2026.11.5",
@@ -1363,14 +1656,45 @@ block the_frame_page_links_a_control_plane:
             "actions": ["linkCloud", "adopt"]}
           else: %*{"rotate": 0, "renderScale": 0, "actions": [], "link": {"to": to, "code": code,
             "where": where, "qr": qr}}
-        let shot = settings.exportedScene.render(paperScene, ExecutionContext(scene: paperScene, event: "render",
-          payload: %*{}, image: newImage(800, 480), hasImage: true))
+        let shot = paperScene.drawSized(800, 480)
         shot.writeFile(previews / ("settings-frame-" & to & "-" & name & ".png"))
       paperScene.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
 
-echo "scene settings: ok"
+# The layouts a frame holds, as scenes the interpreter can put around the page
+# (a built-in scene wears the layout of the scene it was opened from, and is
+# drawn through it): each a bare <yield /> with the settings the page shows.
+proc layoutScene(id: string, fields: JsonNode): JsonNode =
+  let config = %*{"name": "ui", "category": "data", "output": [{"name": "image", "type": "image"}], "fields": []}
+  %*{"id": id, "name": id, "settings": {"execution": "interpreted", "refreshInterval": 300, "isLayout": true,
+      "backgroundColor": "#000000"},
+    "fields": fields,
+    "apps": {"jsxUi": {"origin": "jsxUi", "name": "ui", "category": "data", "version": "1.0.0", "fields": [],
+      "output": [{"name": "image", "type": "image"}], "sources": {
+        "app.tsx": "export function get() { return <div className=\"flex flex-col w-full h-full\"><yield /></div> }",
+        "config.json": $config}}},
+    "nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}},
+      {"id": "2", "type": "app", "data": {"keyword": "jsxUi", "config": {}}},
+      {"id": "3", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}],
+    "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "3", "targetHandle": "prev"},
+      {"id": "2", "source": "2", "sourceHandle": "fieldOutput", "target": "3", "targetHandle": "fieldInput/image"}]}
+
+setUploadedInterpretedScenes(parseInterpretedScenes($(%*[
+  layoutScene("layouts/bar", %*[
+    {"name": "side", "label": "Side", "type": "string", "value": "top", "access": "public", "persist": "memory"},
+    {"name": "seconds", "label": "Show seconds", "type": "boolean", "value": "false", "access": "public",
+      "persist": "memory"}]),
+  layoutScene("layouts/desk", %*[
+    {"name": "clock", "label": "Clock", "type": "boolean", "value": "true", "access": "public", "persist": "memory"},
+    {"name": "photo", "label": "Photo", "type": "image", "value": "", "access": "public", "persist": "memory"},
+    {"name": "layout", "label": "", "type": "string", "value": "wide", "access": "public", "persist": "memory"}])])))
+resetInterpretedScenes()
+
+proc settings(layout: FrameScene): JsonNode =
+  ## A layout's own settings: its state without the interval every scene has.
+  result = layout.state.copy()
+  result.delete("refreshInterval")
 
 var aroundFocus: FrameScene
 var layoutsRead: seq[string] # what the page asked of layouts the frame does not wear
@@ -1389,7 +1713,7 @@ proc layoutAroundFocus(): FrameScene {.nimcall, gcsafe.} =
   {.cast(gcsafe).}:
     aroundFocus
 
-block the_frame_page_has_the_layout_and_scans_on_the_network_line:
+check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   var actions: seq[string]
   layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} =
     @[LayoutEntry(id: "layouts/bar", name: "Bar"), LayoutEntry(id: "layouts/desk", name: "Desk"),
@@ -1405,24 +1729,25 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
         "rotate": 0, "renderScale": 0, "version": "2026.11.5"}
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: actions.add action
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
-  scene.wornLayout = InterpretedFrameScene(id: "layouts/bar".SceneId, state: %*{"side": "top", "seconds": false},
-    publicStateFields: @[StateField(name: "side", label: "Side", fieldType: "string"),
-      StateField(name: "seconds", label: "Show seconds", fieldType: "boolean")])
+  let scene = newSettings(frameConfig)
   # Opened on the frame page by name: that is what it says it is. The
   # dispatcher hands it the layout of the scene it was opened from.
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
     "layout": {"sceneId": "layouts/bar"}}})
   doAssert scene.state["page"].getStr() == "frame"
   doAssert scene.shownName == "Frame settings", scene.shownName
-  doAssert scene.wornLayout.shownName == "Frame settings"
-  doAssert SceneSettingsScene(scene).heldLayout(layoutListing()) == "layouts/bar"
+  doAssert scene.heldLayout(layoutListing()) == "layouts/bar"
+  # The layout goes on at the first pass after the switch (the interpreter's
+  # ensureBuiltInLayout), and the page's name is its taskbar's to show.
   var image = scene.draw()
+  doAssert not scene.wornLayout.isNil and scene.wornLayout.id.string == "layouts/bar"
+  doAssert scene.wornLayout.shownName == "Frame settings"
+  doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": false}, $scene.wornLayout.settings
   # On the list, Layout's row names the layout the frame shows its scenes in.
-  doAssert "Layout\nBar\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "Layout\nBar\n" in texts(scene.tree(480, 480, false, "", info = frameSettingsRead())), texts(pageTree())
   # Scan is a button on the network select's own line.
   scene.openSection(SWifi)
-  let network = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
+  let network = target().regions.filterIt(it.field == 4)[0]
   let scan = regionWith(20000)
   doAssert scan.x >= network.x + network.w and abs((scan.y + scan.h / 2) - (network.y + network.h / 2)) < 4,
     $scan & " " & $network
@@ -1433,14 +1758,17 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   scene.tap(regionWith(0))
   scene.openSection(SLayout)
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-layout.png")
+  image.preview("settings-frame-layout")
   let
-    select = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0]
+    select = target().regions.filterIt(it.field == 4)[0]
     side = regionWith(1001)
     seconds = regionWith(2002)
   doAssert select.y + select.h <= side.y and side.y + side.h <= seconds.y, $[select.y, side.y, seconds.y]
-  proc section(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
-  proc edits(): JsonNode = scene.state{"frameValues"}
+  proc section(): string = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  proc edits(): JsonNode =
+    ## What is edited and not saved; nil for nothing (the app empties a key of its state with null).
+    result = scene.state{"frameValues"}
+    if not result.isNil and result.kind == JNull: result = nil
   doAssert "Layout\nNo layout\nBar\nDesk\nGone\nSide\nShow seconds" in section(), section()
   doAssert layoutsRead.len == 0, "the layout worn is read as it runs"
   # Save keeps what was changed there on the frame, under the layout's id, and
@@ -1449,7 +1777,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   scene.tap(seconds)
   discard scene.draw()
   scene.tap(regionWith(1))
-  doAssert scene.wornLayout.state == %*{"side": "top", "seconds": true}, $scene.wornLayout.state
+  doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, $scene.wornLayout.settings
   doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
   doAssert chosenLayout() == "" and applied.len == 0 and edits().len == 0
   doAssert scene.state["section"].getInt() == SLayout, "the section stays up after its Save"
@@ -1462,7 +1790,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   proc pick(row: int) =
     ## The select's list open, and its option `row` (from 0) tapped.
     discard scene.draw()
-    scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+    scene.tap(target().regions.filterIt(it.field == 4)[0])
     discard scene.draw()
     scene.tap(regionWith(OptionBase + row))
   pick(2)
@@ -1470,14 +1798,14 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   doAssert "Gone\nClock\nlayout" in section() and "Side" notin section() and "Photo" notin section(), section()
   doAssert chosenLayout() == "" and layoutsRead.len > 0
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-layout-picked.png")
+  image.preview("settings-frame-layout-picked")
   # Save: both, at once.
   scene.tap(regionWith(2001))
   discard scene.draw()
   scene.tap(regionWith(1))
   doAssert chosenLayout() == "layouts/desk"
   doAssert savedLayoutState("layouts/desk") == %*{"clock": false}, $savedLayoutState("layouts/desk")
-  doAssert scene.wornLayout.state == %*{"side": "top", "seconds": true}, "not the one it wore"
+  doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, "not the one it wore"
   doAssert applied.len == 0 and scene.state["section"].getInt() == SLayout
   # One that cannot be read, no layout and each scene's own have none.
   # (Chosen on the frame now, "As each scene says" is the list's first.)
@@ -1490,7 +1818,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "my-editor", name: "Code editor")]
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-layout-code.png")
+  image.preview("settings-frame-layout-code")
   let codeButton = regionWith(3)
   doAssert not hasGear() and codeButton.x + codeButton.w <= regionWith(1).x
   doAssert codeButton.w > codeButton.h, "wider than tall: " & $codeButton
@@ -1505,8 +1833,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   doAssert edits().isNil and chosenLayout() == "layouts/desk"
   doAssert scene.shownName == "Frame settings"
   discard scene.draw()
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    doAssert r.handlers[ueClick] != 3 + 1, "a code button on the frame page's list"
+  doAssert not has(3), "a code button on the frame page's list"
   sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
     @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
   chooseLayout("")
@@ -1517,7 +1844,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   aroundFocus = scene.wornLayout
   scene.wornLayout = nil
   frameLayoutShown = layoutAroundFocus
-  doAssert SceneSettingsScene(scene).heldLayout(layoutListing()) == "layouts/bar"
+  doAssert scene.heldLayout(layoutListing()) == "layouts/bar"
   layoutsRead.setLen(0)
   discard scene.draw()
   discard regionWith(2002)
@@ -1526,7 +1853,7 @@ block the_frame_page_has_the_layout_and_scans_on_the_network_line:
   aroundFocus = nil
   # Safe mode (docs/scene-layouts.md): no layout around it, on Layout, as a
   # layout is what it is for; Back goes to the list, and then to the scene.
-  let safe = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let safe = newSettings(frameConfig)
   safe.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
     "noLayout": true}})
   doAssert safe.state["page"].getStr() == "frame" and safe.state["section"].getInt() == SLayout, $safe.state
@@ -1556,26 +1883,26 @@ proc categorized(): seq[LayoutEntry] {.nimcall, gcsafe.} =
     LayoutEntry(id: "polaroid", name: "Polaroid"),
     LayoutEntry(id: "mac", name: "macOS", desktop: true, category: "Multi app layouts")]
 
-block the_layouts_go_by_category_each_by_name:
+check "the_layouts_go_by_category_each_by_name":
   # The page groups the layouts by category, the groups by name and each by
   # name, under a heading each; a heading picks nothing. A layout without a
   # category joins the store's shelf for its kind (Multi app layouts, Single
   # app layouts), and one that names a shelf's former title ("Desktop
   # layouts", Tiling's) joins the shelf of today.
-  doAssert layoutsInOrder(categorized()).mapIt(it.id) == @["mac", "tiling", "w98", "wall", "bar", "polaroid"]
-  doAssert layoutsInOrder(categorized()).mapIt(it.layoutGroup) == @["Multi app layouts", "Multi app layouts",
-    "Multi app layouts", "Photos", "Single app layouts", "Single app layouts"]
   layoutListing = categorized
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       result = %*{"rotate": 0, "renderScale": 0, "version": "2026.11.9"}
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   scene.openSection(SLayout)
+  # The select's list, in the order it is drawn.
+  doAssert "No layout\nMulti app layouts\nmacOS\nTiling\nWindows 98\nPhotos\nGallery wall\n" &
+    "Single app layouts\nBottom bar\nPolaroid\n" in scene.words(), scene.words()
   proc pick(row: int): string =
     discard scene.draw()
     # The Layout section's one select box.
-    scene.tap(uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)[0])
+    scene.tap(target().regions.filterIt(it.field == 4)[0])
     var image = scene.draw()
     if previews.len > 0 and row == 1: image.writeFile(previews / "settings-layouts.png")
     scene.tap(regionWith(OptionBase + row))
@@ -1591,14 +1918,19 @@ block the_layouts_go_by_category_each_by_name:
   doAssert pick(8) == "bar"
   doAssert pick(9) == "polaroid"
   scene.send("close", %*{})
+  # One group alone needs no heading: by name.
+  layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} =
+    @[LayoutEntry(id: "b", name: "polaroid"), LayoutEntry(id: "a", name: "Bottom bar")]
+  let plain = newSettings(frameConfig)
+  plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  plain.openSection(SLayout)
+  doAssert "No layout\nBottom bar\npolaroid\n" in plain.words() and "Single app layouts" notin plain.words(),
+    plain.words()
   frameSettingsRead = nil
   layoutListing = nil
-  # One group alone needs no heading: by name.
-  doAssert layoutsInOrder(@[LayoutEntry(id: "b", name: "polaroid"), LayoutEntry(id: "a", name: "Bottom bar")]).mapIt(
-    it.id) == @["a", "b"]
   echo "layouts in order ok"
 
-block the_frame_page_sets_the_clock_and_offers_an_update:
+check "the_frame_page_sets_the_clock_and_offers_an_update":
   var
     actions: seq[string]
     applied: seq[JsonNode]
@@ -1613,16 +1945,16 @@ block the_frame_page_sets_the_clock_and_offers_an_update:
     {.cast(gcsafe).}: applied.add values
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: actions.add action
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
   # On the list: the release waiting, and the clock as it is.
-  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  var words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   doAssert "Updates\n2026.11.6 available\n" in words and "Date and time\n2026-11-09 08:57\n" in words, words
   # Installing restarts the frame: it asks twice, like Reboot. Updates has
   # the version, what the plane said and the button.
   scene.openSection(SUpdates)
-  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   doAssert "Version\n2026.11.5\nUpdate\n2026.11.6 available\n" in words, words
   if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-updates.png")
   scene.tap(regionWith(20006))
@@ -1641,12 +1973,12 @@ block the_frame_page_sets_the_clock_and_offers_an_update:
   doAssert "checkUpdate" in actions, $actions
   updateState = 1
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20005 + 1)
+  doAssert not has(20005)
   # The clock goes to the host as it was typed, and only when it was edited.
   scene.tap(regionWith(0))
   scene.openSection(SClock)
   if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-clock.png")
-  doAssert "Online, the clock follows network time." in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Online, the clock follows network time." in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   scene.state["frameValues"] = %*{"clock": "2026-11-09 07:30"}
   discard scene.draw()
@@ -1658,7 +1990,7 @@ block the_frame_page_sets_the_clock_and_offers_an_update:
   frameSettingsAction = nil
   echo "clock and update ok"
 
-block the_frame_page_updates_the_store_scenes:
+check "the_frame_page_updates_the_store_scenes":
   # The store scenes with a newer version, as the scene store's host has them
   # from the control plane (docs/scene-store.md "What has updates"): a line,
   # and Update scenes asks twice and hands the host `updateAll`.
@@ -1673,34 +2005,34 @@ block the_frame_page_updates_the_store_scenes:
     {.cast(gcsafe).}: $storeFacts
   sceneStoreAction = proc (asker, action, args: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: storeAsked.add((asker, action))
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  doAssert "Updates\n2 scene updates\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Updates\n2 scene updates\n" in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   scene.openSection(SUpdates)
-  doAssert "Scenes\n2 updates\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Scenes\n2 updates\n" in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "frame-scene-updates.png")
+  image.preview("frame-scene-updates")
   scene.tap(regionWith(20007))
   doAssert storeAsked.len == 0, "it asks twice"
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "frame-scene-updates-again.png")
+  image.preview("frame-scene-updates-again")
   scene.tap(regionWith(20007))
   doAssert storeAsked == @[(SceneSettingsId, "updateAll")], $storeAsked
   # While they update, and with only the owner's left, nothing to press.
   storeFacts["busy"] = %"updateAll"
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20007 + 1)
+  doAssert not has(20007)
   storeFacts["busy"] = %""
   storeFacts["updates"] = %*[storeFacts["updates"][1]]
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20007 + 1)
+  doAssert not has(20007)
   # No plane (no `updates`): no line, no button.
   storeFacts.delete("updates")
   discard scene.draw()
-  doAssert not uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == 20007 + 1)
+  doAssert not has(20007)
   # Nor a row on the list, where nothing is known of a release either.
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     %*{"rotate": 0, "renderScale": 0, "version": "2026.11.5"}
@@ -1713,7 +2045,7 @@ block the_frame_page_updates_the_store_scenes:
   frameSettingsRead = nil
   echo "scene updates ok"
 
-block the_frame_page_offers_tap_and_click_sounds:
+check "the_frame_page_offers_tap_and_click_sounds":
   var
     applied: seq[JsonNode]
     sounds = true
@@ -1726,12 +2058,12 @@ block the_frame_page_offers_tap_and_click_sounds:
         result["clickSounds"] = %"normal"
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: applied.add values
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
-  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
+  proc boxes(): seq[UiRegion] = target().regions.filterIt(it.field == 4)
   proc optionShown(i: int): bool =
-    uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
+    target().regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
   # A frame that makes no sound has no Sounds row.
   sounds = false
   discard scene.draw()
@@ -1739,7 +2071,7 @@ block the_frame_page_offers_tap_and_click_sounds:
   sounds = true
   # One that does: its row says the mode, and its section is the one select,
   # its two modes.
-  doAssert "Sounds\nNormal\n" in texts(SceneSettingsScene(scene).tree(480, 480, false, "",
+  doAssert "Sounds\nNormal\n" in texts(scene.tree(480, 480, false, "",
     info = frameSettingsRead()))
   scene.openSection(SSounds)
   if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-sounds.png")
@@ -1757,7 +2089,7 @@ block the_frame_page_offers_tap_and_click_sounds:
   frameSettingsApply = nil
   echo "tap and click sounds ok"
 
-block the_frame_page_offers_a_frontlight:
+check "the_frame_page_offers_a_frontlight":
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for
   # its lamp's level and one for its color, as the brightness's: on the glass
   # as a finger moves (`live`), saved when it lifts and at each step, with
@@ -1782,15 +2114,11 @@ block the_frame_page_offers_a_frontlight:
           held[key] = %values{key}.getInt()
   let paper = FrameConfig(width: 480, height: 800, device: "waveshare.EPD_4in26", scalingMode: "cover",
     saveAssets: %*false)
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+  let scene = newSettings(paper)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   proc words(scene: FrameScene): string =
-    texts(SceneSettingsScene(scene).tree(480, 800, false, "", info = frameSettingsRead()))
-  proc bar(index: int): UiRegion =
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-      if r.handlers[uePointerDown] == 4 + index + 1: # HBar + the bar
-        return r
-    raise newException(ValueError, "no bar " & $index)
+    texts(scene.tree(480, 800, false, "", info = frameSettingsRead()))
+  proc bar(index: int): UiRegion = barRegion(index)
   proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
   scene.openSection(SDisplay, 480, 800)
   doAssert "Light off\nLight color 50% warm" in words(scene), words(scene)
@@ -1821,7 +2149,7 @@ block the_frame_page_offers_a_frontlight:
   scene.send("close", %*{})
   # A frame without one has neither.
   lamp = false
-  let plain = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+  let plain = newSettings(paper)
   plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   plain.openSection(SDisplay, 480, 800)
   doAssert "Light" notin words(plain)
@@ -1830,7 +2158,7 @@ block the_frame_page_offers_a_frontlight:
   frameSettingsApply = nil
   echo "frontlight ok"
 
-block the_frame_page_offers_an_experimental_waveform:
+check "the_frame_page_offers_an_experimental_waveform":
   # A panel with an experimental waveform (docs/epaper-waveforms.md): the
   # host hands over the ids it has, Display picks one by the table's title,
   # and the one picked says what it is, its warning and whose work it is.
@@ -1847,10 +2175,10 @@ block the_frame_page_offers_an_experimental_waveform:
         result["epaperWaveforms"] = waves
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: applied.add values
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
-  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  proc boxes(): seq[UiRegion] = target().regions.filterIt(it.field == 4)
+  proc words(): string = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   discard scene.draw()
   doAssert "Fastwave" notin words(), words()
   scene.openSection(SDisplay)
@@ -1883,21 +2211,16 @@ block the_frame_page_offers_an_experimental_waveform:
     ## The classes of the element whose own text is `text`; "" for none.
     for child in node.children:
       if child.text == text and node.attrs.len > 0:
-        return node.attrs[0][1]
+        return attrOf(node, "class")
       let found = classOf(child, text)
       if found.len > 0:
         return found
   doAssert "takes no liability" in EpaperWaveformRisk and EpaperWaveformRisk in words(), words()
-  let page = SceneSettingsScene(scene)
-  var risk = classOf(page.tree(480, 480, false, "", info = frameSettingsRead()), EpaperWaveformRisk)
+  var risk = classOf(scene.tree(480, 480, false, "", info = frameSettingsRead()), EpaperWaveformRisk)
   doAssert "font-bold" in risk and "text-red-400" in risk, risk
-  risk = classOf(page.tree(480, 480, true, "", info = frameSettingsRead()), EpaperWaveformRisk)
-  doAssert "font-bold" in risk and "text-red-600" in risk, risk
-  let device = frameConfig.device
-  frameConfig.device = "waveshare.EPD_5in79"
-  risk = classOf(page.tree(480, 480, true, "", info = frameSettingsRead()), EpaperWaveformRisk)
-  doAssert "font-bold" in risk and "red" notin risk, risk
-  frameConfig.device = device
+  # (Paper is the panel's to say: the same page of a frame with one, once this
+  # one is done.)
+  let pickedOn = (scene.state["section"].copy(), scene.state["frameValues"].copy())
   # Its options, under it: the box empty, each said by the name to type.
   doAssert "Waveform options\n" in words(), words()
   doAssert "stock_every: stock refresh every, 2 to 1000 refreshes." in words(), words()
@@ -1916,7 +2239,7 @@ block the_frame_page_offers_an_experimental_waveform:
         "networks": ["Home"], "scanning": false, "password": true},
         "rotate": 0, "renderScale": 0, "version": "2026.12.3",
         "epaperWaveform": "fastwave", "epaperWaveformOptions": "", "epaperWaveforms": ["stock", "fastwave"]}
-  let tuned = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let tuned = newSettings(frameConfig)
   tuned.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard tuned.draw()
   tuned.openSection(SDisplay)
@@ -1940,18 +2263,32 @@ block the_frame_page_offers_an_experimental_waveform:
   # A panel with only its own waveforms has no field.
   for none in [newJArray(), %*["stock"]]:
     waves = none
-    let plain = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+    let plain = newSettings(frameConfig)
     plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
     discard plain.draw()
     plain.openSection(SDisplay)
     discard plain.draw()
-    doAssert "Waveform" notin texts(SceneSettingsScene(plain).tree(480, 480, false, "", info = frameSettingsRead()))
+    doAssert "Waveform" notin texts(plain.tree(480, 480, false, "", info = frameSettingsRead()))
     plain.send("close", %*{})
+  proc riskOn(device: string): string =
+    let config = FrameConfig(width: 480, height: 480, device: device, scalingMode: "cover", settings: %*{},
+      saveAssets: %*false)
+    let paper = newSettings(config)
+    paper.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+    discard paper.draw()
+    paper.state["section"] = pickedOn[0]
+    paper.state["frameValues"] = pickedOn[1]
+    result = classOf(paper.tree(480, 480, true, ""), EpaperWaveformRisk)
+  waves = %*["stock", "fastwave"]
+  risk = riskOn("waveshare.EPD_7in3e")
+  doAssert "font-bold" in risk and "text-red-600" in risk, risk
+  risk = riskOn("waveshare.EPD_5in79")
+  doAssert "font-bold" in risk and "red" notin risk, risk
   frameSettingsRead = nil
   frameSettingsApply = nil
   echo "experimental waveform ok"
 
-block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
+check "the_frame_page_offers_how_long_a_tap_keeps_it_awake":
   var
     applied: seq[JsonNode]
     awake = %300
@@ -1964,16 +2301,16 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
         result["awakeAfterInputSeconds"] = awake
   frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: applied.add values
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  proc boxes(): seq[UiRegion] = uiTarget(SceneSettingsId, 1, create = false).regions.filterIt(it.field == 4)
+  proc boxes(): seq[UiRegion] = target().regions.filterIt(it.field == 4)
   proc optionShown(i: int): bool =
-    uiTarget(SceneSettingsId, 1, create = false).regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
+    target().regions.anyIt(it.handlers[ueClick] == OptionBase + i + 1)
   proc openPower() =
     scene.openSection(SPower)
     scene.tap(boxes()[0])
     discard scene.draw()
-  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  proc words(): string = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   # A frame that deep-sleeps: Power's row says the time, and its select has
   # five choices (5 minutes held: no sixth).
   discard scene.draw()
@@ -2009,7 +2346,7 @@ block the_frame_page_offers_how_long_a_tap_keeps_it_awake:
   frameSettingsApply = nil
   echo "time awake after a tap ok"
 
-block the_frame_page_turns_the_sleep_mark_off:
+check "the_frame_page_turns_the_sleep_mark_off":
   var
     applied: seq[JsonNode]
     mark = %true
@@ -2024,9 +2361,9 @@ block the_frame_page_turns_the_sleep_mark_off:
   let
     paper = FrameConfig(width: 480, height: 480, device: "waveshare.EPD_3in97", scalingMode: "cover",
       saveAssets: %*false)
-    scene = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+    scene = newSettings(paper)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  proc words(): string = texts(SceneSettingsScene(scene).tree(480, 800, true, "", info = frameSettingsRead()))
+  proc words(): string = texts(scene.tree(480, 800, true, "", info = frameSettingsRead()))
   # A panel that draws no moon: Power has the time awake alone.
   mark = nil
   discard scene.draw()
@@ -2048,7 +2385,7 @@ block the_frame_page_turns_the_sleep_mark_off:
   frameSettingsApply = nil
   echo "sleep mark ok"
 
-block the_frame_page_pairs_and_forgets_bluetooth_devices:
+check "the_frame_page_pairs_and_forgets_bluetooth_devices":
   # An ESP32 with Bluetooth (main/fos_bt.c): a section of the frame page, its
   # row saying how many are connected; on its page the switch, the devices on
   # a card of their own under it, Pair and Stop at once, a device found
@@ -2073,9 +2410,9 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
     {.cast(gcsafe).}: applied.add values
   frameSettingsAction = proc (action: string) {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: actions.add action
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
-  let listed = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  let listed = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   doAssert "Bluetooth\n1 connected\n" in listed, listed
   scene.openSection(SBluetooth)
   let image = scene.draw()
@@ -2113,10 +2450,7 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
   doAssert actions[^1] == "btForget aa:bb:cc:dd:ee:02", $actions
   # The switch shows the host's "on", and a tap turns it off for Save.
   discard scene.draw()
-  var toggle = -1
-  for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-    let h = r.handlers[ueClick] - 1
-    if h >= 2000 and h < 3000: toggle = h
+  let toggle = firstSwitch()
   doAssert toggle >= 0, "the Bluetooth switch"
   scene.tap(regionWith(toggle))
   discard scene.draw()
@@ -2126,7 +2460,7 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
     # The same page on e-paper: black on white.
     let paper = FrameConfig(width: 480, height: 480, device: "pimoroni.inky_impression_7", scalingMode: "cover",
       saveAssets: %*false)
-    let onPaper = settings.exportedScene.init(SceneSettingsId.SceneId, paper, logger, %*{})
+    let onPaper = newSettings(paper)
     onPaper.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
     onPaper.openSection(SBluetooth)
     onPaper.draw().writeFile(previews / "bluetooth-paper.png")
@@ -2134,7 +2468,7 @@ block the_frame_page_pairs_and_forgets_bluetooth_devices:
   frameSettingsApply = nil
   frameSettingsAction = nil
   echo "bluetooth ok"
-block the_frame_page_lists_its_sections:
+check "the_frame_page_lists_its_sections":
   # docs/scene-settings.md "The frame page": a frame with all of it (an ESP32
   # with a battery, a buzzer, a clock, an accelerometer, layouts and keys to
   # type) lists every section in order, each row saying how it stands; each
@@ -2149,14 +2483,14 @@ block the_frame_page_lists_its_sections:
       "clock": "2026-11-29 18:05", "updateState": 2, "version": "2026.11.28", "actions": ["linkCloud", "adopt"],
       "bluetooth": {"on": false, "ready": false, "pairing": false, "devices": []},
       "about": {"chip": "esp32-s3", "cores": 2, "mhz": 240}}
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-everything.png")
+  image.preview("settings-frame-everything")
   let rows = [("Wi-Fi", "Connected to \xe2\x80\x9cHome\xe2\x80\x9d"), ("Bluetooth", "Off"), ("Display", "90\xc2\xb0 \xc2\xb7 1.5\xc3\x97"),
     ("Layout", "No layout"), ("Sounds", "Silent"), ("Power", "64%"), ("Date and time", "2026-11-29 18:05"),
     ("Updates", "Up to date"), ("Managed by", "Nobody"), ("Service keys", ""), ("About", "2026.11.28")]
-  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  var words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   var at = 0
   for (label, summary) in rows:
     let found = words.find(label & "\n" & (if summary.len > 0: summary & "\n" else: ""), at)
@@ -2167,7 +2501,7 @@ block the_frame_page_lists_its_sections:
     scene.openSection(section)
     doAssert scene.state["page"].getStr() == "frame"
     let title = rows[section][0]
-    words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+    words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
     doAssert words.startsWith("Back\n" & title & "\n"), title & ": " & words
     image = scene.draw()
     if previews.len > 0: image.writeFile(previews / ("settings-frame-section-" & $section & ".png"))
@@ -2200,7 +2534,7 @@ block the_frame_page_lists_its_sections:
   layoutListing = nil
   echo "the frame page's sections ok"
 
-block the_frame_page_opens_the_current_scene:
+check "the_frame_page_opens_the_current_scene":
   # docs/scene-settings.md "The frame page": its list's first row is the
   # scene it was opened over (a swipe down opens the list), which opens that
   # scene's form; Back there goes to the list again, and from the list to the
@@ -2208,12 +2542,12 @@ block the_frame_page_opens_the_current_scene:
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} = %*{"version": "2026.11.30"}
   const CurrentScene = 20000 + 15
   let fields = %*[{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}]
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame",
     "fields": fields, "values": {"city": "Tallinn"}}})
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene.png")
-  var words = texts(SceneSettingsScene(scene).tree(480, 480, false, "", info = frameSettingsRead()))
+  image.preview("settings-frame-current-scene")
+  var words = texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   # Under the buttons, over the sections.
   doAssert words.find("Current scene\nWeather\n") > words.find("Reboot\n") and
     words.find("Reboot\n") >= 0, words
@@ -2221,8 +2555,8 @@ block the_frame_page_opens_the_current_scene:
   scene.tap(regionWith(CurrentScene))
   doAssert scene.state["page"].getStr() == "scene", $scene.state
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-current-scene-form.png")
-  words = texts(SceneSettingsScene(scene).tree(480, 480, false, "Weather", info = frameSettingsRead()))
+  image.preview("settings-frame-current-scene-form")
+  words = texts(scene.tree(480, 480, false, "Weather", info = frameSettingsRead()))
   doAssert "City" in words and words.startsWith("Back\n"), words
   # Back: to the list it came from, not out.
   scene.tap(regionWith(0))
@@ -2258,7 +2592,7 @@ block the_frame_page_opens_the_current_scene:
   frameSettingsRead = nil
   echo "the frame page's current scene ok"
 
-block a_layout_theme:
+check "a_layout_theme":
   # A layout's theme (ui/theme.nim, docs/jsx-ui.md "Themes"): the page in its
   # colors, Cancel as boxes inside each other that take its press as a whole.
   themeSource = proc(): JsonNode {.nimcall, gcsafe, raises: [].} =
@@ -2267,7 +2601,7 @@ block a_layout_theme:
       "button": ["bg-[#c0c0c0] border-t-1 border-l-1 border-white", "border-b-1 border-r-1 border-black"],
       "field": ["border-t-1 border-l-1 border-[#808080]", "bg-white text-black"]}
   sent.setLen(0)
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {
     "from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}],
@@ -2283,29 +2617,25 @@ block a_layout_theme:
   themeSource = nil
   echo "a layout theme ok"
 
-block on_a_desktop_save_keeps_a_scenes_settings_window:
+check "on_a_desktop_save_keeps_a_scenes_settings_window":
   # A scene's own settings in a window (event_loop.settingsWindows): Save sets
   # the scene's fields where it runs, in its window, and the settings stay
   # open with the focus, their Save quiet until the next edit.
   builtInScenesStay = true
   let id = settingsWindowId("scenes/weather")
-  let scene = settings.exportedScene.init(SceneId(id), frameConfig, logger, %*{})
+  let scene = newSettings(frameConfig, id)
   scene.send("setCurrentScene", %*{"sceneId": id, "state": {
     "from": "scenes/weather",
     "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}],
     "values": {"city": "Oslo"}}})
   scene.send("open", %*{})
   discard scene.draw()
-  proc windowRegion(handler: int): UiRegion =
-    for r in uiTarget(id, 1, create = false).regions:
-      if r.handlers[ueClick] == handler + 1 or r.handlers[ueChange] == handler + 1:
-        return r
-    raise newException(ValueError, "no region for handler " & $handler)
+  proc windowRegion(handler: int): UiRegion = regionWith(handler)
   # "s" typed into the city.
   scene.tap(windowRegion(1000))
   discard scene.draw()
   var key: UiRegion
-  for r in uiTarget(id, 1, create = false).regions:
+  for r in target().regions:
     if r.handlers[ueClick] == KeyBase + ord('s') + 1: key = r
   scene.tap(key)
   discard scene.draw()
@@ -2326,7 +2656,7 @@ block on_a_desktop_save_keeps_a_scenes_settings_window:
   builtInScenesStay = false
   echo "save keeps a window ok"
 
-block on_a_desktop_the_code_button_keeps_the_settings_window:
+check "on_a_desktop_the_code_button_keeps_the_settings_window":
   # The code button opens the editor on the scene as everywhere, but on a
   # desktop the editor gets a window of its own and the settings stay open in
   # theirs, edits kept; off a desktop they close as the editor takes the panel.
@@ -2335,7 +2665,7 @@ block on_a_desktop_the_code_button_keeps_the_settings_window:
   for desktop in [true, false]:
     builtInScenesStay = desktop
     let id = if desktop: settingsWindowId("scenes/weather") else: SceneSettingsId
-    let scene = settings.exportedScene.init(SceneId(id), frameConfig, logger, %*{})
+    let scene = newSettings(frameConfig, id)
     scene.send("setCurrentScene", %*{"sceneId": id, "state": {
       "from": "scenes/weather",
       "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}],
@@ -2344,8 +2674,7 @@ block on_a_desktop_the_code_button_keeps_the_settings_window:
     scene.state["values"]["city"] = %"Bergen"
     discard scene.draw()
     var code: UiRegion
-    for r in uiTarget(id, 1, create = false).regions:
-      if r.handlers[ueClick] == 3 + 1: code = r
+    code = regionWith(3)
     doAssert code.w > 0, "a code button"
     sent.setLen(0)
     scene.tap(code)
@@ -2364,7 +2693,7 @@ block on_a_desktop_the_code_button_keeps_the_settings_window:
   sent.setLen(0)
   echo "the code button keeps a window ok"
 
-block the_frame_page_types_service_keys:
+check "the_frame_page_types_service_keys":
   # The service keys (docs/scene-settings.md "Service keys"): a button on the
   # frame page where the host keeps keys typed there, a field for every key a
   # plane may send, what a plane sent said in the placeholder and a secret of
@@ -2378,7 +2707,7 @@ block the_frame_page_types_service_keys:
     {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.11.25"}
   let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch", scalingMode: "cover",
     saveAssets: %*false, settings: %*{"homeAssistant": {"url": "http://ha.local:8123", "accessToken": "plane-token"}})
-  let scene = settings.exportedScene.init(SceneSettingsId.SceneId, config, logger, %*{})
+  let scene = newSettings(config)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   discard scene.draw()
   doAssert (try: (discard regionWith(RowOf + SKeys); true) except ValueError: false) == false,
@@ -2389,10 +2718,10 @@ block the_frame_page_types_service_keys:
   discard scene.draw()
   scene.scrollTo(0)
   var image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-frame-service-keys.png")
+  image.preview("settings-frame-service-keys")
   scene.tap(regionWith(RowOf + SKeys))
   image = scene.draw()
-  if previews.len > 0: image.writeFile(previews / "settings-service-keys.png")
+  image.preview("settings-service-keys")
   if previews.len > 0:
     scene.scrollToEnd()
     scene.draw().writeFile(previews / "settings-service-keys-end.png")
@@ -2401,7 +2730,7 @@ block the_frame_page_types_service_keys:
   # Every key a plane may send, so a frame with no plane can have each one.
   doAssert form["fields"].len == CloudServiceSettingsFields.len
   for (group, name) in CloudServiceSettingsFields:
-    doAssert settings.ServiceKeys.anyIt(it[0] == group and it[1] == name), group & "." & name
+    doAssert ("['" & group & "', '" & name & "', '") in AppSource, group & "." & name
   doAssert form["values"] == %*{"OpenAI API key": "sk-typed"}, $form["values"]
   for field in form["fields"].elems:
     let placeholder = field["placeholder"].getStr()
@@ -2412,9 +2741,12 @@ block the_frame_page_types_service_keys:
     else: discard
   doAssert "plane-token" notin $scene.state, "a plane's secret is never on the page"
   # The OpenAI key emptied, an Unsplash key typed: those two alone are kept.
-  form["values"]["OpenAI API key"] = %""
-  form["values"]["Unsplash access key"] = %"  u-typed "
-  form["edited"] = %*{"OpenAI API key": true, "Unsplash access key": true}
+  block:
+    var changed = form.copy()
+    changed["values"]["OpenAI API key"] = %""
+    changed["values"]["Unsplash access key"] = %"  u-typed "
+    changed["edited"] = %*{"OpenAI API key": true, "Unsplash access key": true}
+    scene.state["pageForm"] = changed
   discard scene.draw()
   scene.tap(regionWith(1))
   doAssert kept.len == 1 and parseJson(kept[0]) == %*{"unsplash": {"accessKey": "u-typed"}}, $kept
@@ -2426,8 +2758,11 @@ block the_frame_page_types_service_keys:
   discard scene.draw()
   scene.tap(regionWith(RowOf + SKeys))
   discard scene.draw()
-  scene.state["pageForm"]["values"]["GitHub API key"] = %"gh"
-  scene.state["pageForm"]["edited"] = %*{"GitHub API key": true}
+  block:
+    var changed = scene.state["pageForm"].copy()
+    changed["values"]["GitHub API key"] = %"gh"
+    changed["edited"] = %*{"GitHub API key": true}
+    scene.state["pageForm"] = changed
   scene.tap(regionWith(0))
   doAssert kept.len == 1 and scene.state{"page"}.getStr() == "frame", $kept
   frameSettingsRead = nil
@@ -2435,3 +2770,49 @@ block the_frame_page_types_service_keys:
   serviceKeysSave = nil
   forgetServiceKeys()
   echo "service keys ok"
+
+block what_the_pages_hold:
+  # For the ESP32's arena (docs/system-apps.md): what the system runtime
+  # holds, as QuickJS counts it, with a scene's form open and the frame page
+  # open beside it (a desktop keeps both), and what an opening takes here.
+  if only.len == 0:
+    let base = systemJsBytesForTest()
+    frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+      %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20", "networks": ["Home", "Cafe"],
+        "scanning": false, "password": true}, "rotate": 0, "renderScale": 0, "version": "2026.12.3",
+        "actions": ["restart", "reboot"], "clock": "2026-12-17 12:00", "timezone": "Europe/Brussels"}
+    var started = cpuTime()
+    let form = opened(frameConfig, %*{"from": "scenes/weather",
+      "fields": [{"name": "city", "label": "City", "type": "string"}, {"name": "days", "label": "Days", "type": "integer"},
+        {"name": "metric", "label": "Metric units", "type": "boolean"}],
+      "values": {"city": "Oslo", "days": 3, "metric": true}}, settingsWindowId("scenes/weather"))
+    discard form.draw()
+    let formMs = (cpuTime() - started) * 1000
+    let withForm = systemJsBytesForTest()
+    started = cpuTime()
+    let page = opened(frameConfig, %*{"from": "scenes/weather", "opened": "frame"})
+    discard page.draw()
+    let pageMs = (cpuTime() - started) * 1000
+    let withPage = systemJsBytesForTest()
+    page.openSection(SDisplay)
+    let withSection = systemJsBytesForTest()
+    echo "  the system runtime holds ", base div 1024, " KB with no page, ", (withForm - base) div 1024,
+      " KB more with a scene's form open (", formatFloat(formMs, ffDecimal, 1), " ms to open and draw), ",
+      (withPage - withForm) div 1024, " KB more with the frame page beside it (", formatFloat(pageMs, ffDecimal, 1),
+      " ms), ", (withSection - withPage) div 1024, " KB more on its Display section"
+    frameSettingsRead = nil
+    letGo()
+    # The scene switcher by the same count: a board's arena was measured with
+    # it open (docs/system-apps.md), so this is what the two compare by.
+    let before = systemJsBytesForTest()
+    let list = opened(frameConfig, %*{"from": "scenes/weather"}, SceneSwitcherId)
+    discard list.draw()
+    echo "  and ", (systemJsBytesForTest() - before) div 1024, " KB with the scene switcher open instead"
+    letGo()
+
+localEventSink = nil
+echo "  the system runtime holds ", systemJsBytesForTest() div 1024, " KB at the end"
+if failures.len > 0:
+  echo failures.len, " cases failed"
+  quit(1)
+echo "scene settings: ok"

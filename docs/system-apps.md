@@ -18,8 +18,9 @@ in Nim and the status screen drawn twice, and about 80 KB of flash.
 | System app | Since | What it replaced |
 |---|---|---|
 | The scene switcher, `system/sceneSwitcher` ([scene-switcher.md](scene-switcher.md)) | 2026-12-04 | `system/sceneSwitcher/scene.nim` |
-| The scene settings and the frame page | planned | `system/sceneSettings/scene.nim` |
-| The status screen | planned | `embedded_runtime.nim`'s and the firmware's drawings |
+| The scene settings and the frame page, `system/sceneSettings` ([scene-settings.md](scene-settings.md)) | 2026-12-17 | `system/sceneSettings/scene.nim` |
+| The status screen and the setup hotspot's screen of an ESP32, `system/statusScreen` | 2026-12-17 | `embedded_scene.nim`'s two drawings (pixie through `utils/status_screen.nim`, and a UI tree of its own); the firmware's lines of text stay as what shows when the app cannot draw (`fos_status_screen.c`) |
+| A Pi's status scenes (`system/index`, `system/wifiHotspot`) and its boot screen | not planned | the boot screen is drawn before any runtime is up, so `utils/status_screen.nim` stays for it and the two scenes stay on it |
 | The Scene store and the Terminal | planned | the repo samples, installed like any scene |
 
 ## What one is
@@ -34,8 +35,11 @@ A folder under `frameos/src/system/apps/<name>/`:
   `home`, `layout`, `fields`, `values`: the built-in scene contract,
   docs/scene-switcher.md "Opening and closing it").
 - `config.json`: the app's, as any app's (strict JSON, docs/app-config-fixtures.json).
-  No `permissions`: a system app is given what it needs through `app.frame`
-  (below), never a red tag.
+  Its `permissions` name the calls it makes, as any app's do: the scene
+  settings state `frame` and `store`, because the frame page is drawn from
+  `frameos.frame` and a layout is chosen with `frameos.storeAction`. The
+  switcher and the status screen state none: what they need is on
+  `app.frame` (below).
 - `app.tsx`: the app. `get()` returns JSX; `onEvent` hears what its
   config.json lists. It keeps everything that must outlive a render in the
   scene's state (`frameos.setState`), because its interpreter may be let go
@@ -76,7 +80,7 @@ context as any scene's do in its own.
   `heapinfo` on the console prints the arena: its least free since boot, and
   the most that spilled past it, are what size it.
 - **Elsewhere** (a Pi, the browser preview, a plane's render) it is a
-  runtime with a ceiling of its own, `SystemJsHeapBytes` (1 MB), apart from
+  runtime with a ceiling of its own, `SystemJsHeapBytes` (4 MB: a desktop keeps a context for the frame page and one for each scene's settings open in a window, each about 350 KB on a 64-bit host), apart from
   every scene's.
 
 ## What the image holds
@@ -111,13 +115,30 @@ reads from `app.frame`, so every app could:
 - `eventMap`, `paper`, `fast`, `round`, `theme`, `width`, `height`: as for
   any app.
 
+Two things are a system app's alone, because they are the frame's own and
+no scene's to read:
+
+- `app.frame.status`: what the status screen says (`frameStatus`, set by
+  the host that draws it: the frame's name, panel, address, who manages it
+  and how that link stands, the version, and under `hotspot` the setup
+  network's name, passphrase and page). No other app has the key.
+- More operations of `frameos.frame` (`frame_page.nim`, through the one
+  native the Terminal has, `jsFrame`): `page` (where a built-in scene stays
+  open, the layouts on the frame, the panel), `name`, `state`, `layout` /
+  `setLayout`, `keys` / `setKeys` (the service keys typed on the frame),
+  `app`. For a system app `read` keeps the frame's `link` and `action`
+  takes `unlink`, which the Terminal's never do.
+
 And from the interpreter, what a built-in scene had:
 
 - **The layout of the scene it was opened from** (`state.layout`,
   `ensureBuiltInLayout`, docs/scene-layouts.md), as `ownRun` built-ins wear it.
-- **Its own keys**: its highlight is its focus, so the interpreter keeps it
-  out of the scene's key ring (`uiKeyTaken`), and its `onEvent` hears the
-  keys first.
+- **Its own keys**: one that listens for the keys walks its own (the
+  switcher: its highlight is its focus, so the interpreter keeps it out of
+  the keys' ring, `uiKeyTaken`, and its `onEvent` hears every key). One
+  that does not (the scene settings) has the keys' ring like any JSX app,
+  but its own alone: no key at the frame's page walks into the layout
+  around it (`paged`, `ring` in `interpreter.runEvent`).
 - **Away on a desktop**: its state's `away`, set at `close`, is the
   dispatcher's `builtInAway` (`interpreter.runEvent`).
 - **No automatic fit** (docs/asset-color-profiles.md): its picture is the
@@ -127,11 +148,62 @@ And from the interpreter, what a built-in scene had:
 - **A scale it stays usable at**: the frame's render scale held to 3/4 and to
   no less than 320 px of room (`render_scale.effectiveRenderScale`), so the
   settings that set the scale can always set it back.
+- **The keyboard coming and going is a render**: a field's keyboard on the
+  screen is the frame's, and an app is not told of it, so a render that
+  would only have replayed the app's last tree runs `get()` again when the
+  keyboard came or went (`keysMoved`, app_runtime.nim): the settings lay
+  their form out in the room the keyboard leaves.
+- **Its buttons lit at a press**: an app that hears every press (the
+  switcher and the settings do, `pointerDown` in their config.json, to know
+  somebody is there) takes the whole canvas, and a board's press map still
+  says each element's own box before that (`interpreter.pressMap`
+  `elements`), which is what the touch task shades under a finger before
+  any render (docs/realtime-rendering.md "A press shows at once").
+- **The Back key**: a frame's Back key with nothing of the keys' to let go
+  of (no list open, no keyboard up, no ring) is the frame's `back`, which
+  such an app hears as any scene does (`interpreter.runEvent`): the
+  settings go a page back on it.
 
 What it asks of the dispatcher it asks as a scene (`frameos.dispatch`:
 `setCurrentScene`, `sceneSwitcher`, `sceneSettings`, origin `scene`), and it
 asks for no render a change of its state brings anyway (the contract's
 `renderAfter: if-state-changed`): its handlers return `false`.
+
+## The plain status screen
+
+The status screen is the one system app a frame cannot do without: with no
+scene to show it is all the panel says, and over the setup hotspot it is
+how a phone learns the network and its passphrase. So an ESP32's firmware
+keeps a way to say the same facts with no runtime at all,
+`main/fos_status_screen.c`: lines of text in its 5x7 font, straight into
+the panel's buffer. `fos_status_screen_show_portal` is the hotspot's (its
+network, its passphrase, the setup page), as it was before the app;
+`fos_status_screen_show_status` the frame's name, its address and who
+manages it under "No scenes installed yet".
+
+It shows when the app did not draw. `renderStatusInto`
+(`embedded_scene.nim`) raises `StatusScreenError` then (the bytecode
+refused, no room for the system runtime, a throw in `get()`), and from then
+on without trying again until a scene has shown (`statusScreenGone`). The
+render that asked fails with no error frame (`statusScreenFailed`,
+`embedded_main.nim`): the frame of words any other failed render draws
+says nothing of the frame, and over the hotspot it would hide the
+passphrase. The firmware then draws the lines (`show_plain_status`,
+`show_portal_screen` in `fos_client.c`), once for the same lines: their sum
+is kept through a deep sleep, so e-paper is not refreshed for text it
+already shows. An out-of-memory abort out of the app is a failed render
+like any other and ends the same way.
+
+A bench image made to fail (the app's bytecode replaced by text, 2026-12-17,
+a reTerminal E1002 with no scenes) logs `SyntaxError: invalid version`
+once, then `render failed: the status screen's app does not draw it` and a
+failed render at each try, ten seconds apart. The panel refreshed once
+after the first of them (28 s on that Spectra) and not again, which is the
+lines drawn once: nobody was at the board to read them, and a board with
+no render keeps no picture to fetch. The hotspot's screen was not made to
+fail on a board. The first such image, from before the render failed,
+showed what that rule is for: the render's error frame was drawn and
+reported as a picture, and the lines never came.
 
 ## Testing one
 
@@ -166,3 +238,37 @@ e-paper), main's Nim switcher against the app, 2026-12-04:
   (`forgetUiTarget`'s `keepLayout`). With 256 scenes a page is 444 to 1306 ms
   (main 193 to 997): `get()` about 200 ms of it, reading the host's list once
   an opening (`listedScenes`), not once a render.
+
+The scene settings with the frame page, and the status screen, main's Nim
+screens against the apps, 2026-12-17:
+
+- **Flash**: −40,144 bytes for the settings and −15,056 for the status
+  screen, each by itself against main (docs/esp32-image-size.md "The
+  settings and the status screen as system apps, the event rules in C").
+  The settings' Nim was 62.2 KB and its bytecode is 42.0 KB, 21.3 KB
+  deflated; the status screen's two Nim drawings were 20.5 KB and its
+  bytecode is 10.7 KB, 5.7 KB deflated.
+- **PSRAM**: the settings fill the arena. On the E1002 the form of a scene
+  with sixteen fields leaves 3.5 KB of the 256 KB free and has 39 KB past it
+  (47 KB at most, the frame page 30 KB); on an 800x480 LCD (an Elecrow
+  CrowPanel Advance 7.0") 57 KB at most. All of it comes back when the page
+  closes (237 KB of the arena free again, nothing spilled). The status
+  screen alone leaves 87 KB of the arena free and spills nothing.
+- **Time** on the E1002: the form's first opening after a boot 2969 ms
+  (main 1396: the bytecode read, and the glyph cache cold for the page's
+  type), an opening after that 1464 ms (main 1358 to 1396), a step of the
+  keys' ring 135 ms. The status screen's first render is 705 ms and 91 to
+  109 ms after it. On the LCD a tap's render of the form is 54 to 117 ms,
+  in place.
+- **The 13.3" E1004 was not on the bench**, and it is the board with the
+  least memory for its panel. Its model in the wasm UX bench
+  (`tools/ux-bench`, the runtime held to the board's memory) runs out of
+  memory in the settings over the Clock when the panel is turned landscape,
+  on main and with the apps alike, and with the apps in two more places (the
+  settings over the Weather demo, the frame page). That model charges the
+  system runtime's heap to the scenes' memory and knows nothing of the
+  256 KB arena a board sets aside at boot (`esp32DeviceHeapBytes`, which
+  the planes' render checks use too): with the arena taken off the model's
+  ceiling, main runs out in the same three places. So the model says a
+  landscape E1004 is short of memory for its settings either way, by about
+  the arena, and that the apps do not add to it; a board has not been asked.
