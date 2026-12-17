@@ -159,6 +159,22 @@ describe("palettes", () => {
     }
   });
 
+  it("Spectra 6: a colour past the inks is mixed from the nearest they can make", () => {
+    // The inks' reach (utils/dither.nim): pure green was all green ink; it is
+    // about two thirds green ink and a third yellow, and the green ink itself
+    // stays solid.
+    const share = (packed: Uint8Array, wire: number) => {
+      let hits = 0;
+      for (const byte of packed) hits += Number(byte >> 4 === wire) + Number((byte & 0x0f) === wire);
+      return hits / (packed.length * 2);
+    };
+    const green = packForPanel(solid(32, 32, [0, 255, 0]), 32, 32, PanelPixelFormat.fourBitSpectra6);
+    expect(share(green, 6)).toBeGreaterThan(0.55);
+    expect(share(green, 2)).toBeGreaterThan(0.25);
+    const ink = packForPanel(solid(32, 32, [42, 85, 49]), 32, 32, PanelPixelFormat.fourBitSpectra6);
+    expect(share(ink, 6)).toBe(1);
+  });
+
   it("BWYR at 2 bpp and seven colours at 4 bpp", () => {
     expect([...packForPanel(solid(4, 1, [208, 190, 71]), 4, 1, PanelPixelFormat.twoBitBwyr)]).toEqual([0b10101010]);
     expect([...packForPanel(solid(2, 1, [177, 106, 73]), 2, 1, PanelPixelFormat.fourBitSevenColor)]).toEqual([0x66]);

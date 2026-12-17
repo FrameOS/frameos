@@ -72,10 +72,12 @@ async def test_a_frame_on_a_display_draws_at_its_size_turned_and_holds_its_pictu
     picture = await held_picture(redis, frame.id)
     assert picture is not None
     image = Image.open(io.BytesIO(picture)).convert("RGB")
-    # The display's own shape, every pixel one of its inks: the dark red is red.
+    # The display's own shape, every pixel one of its inks: the dark red is
+    # mostly red, with what the nearest mixable color takes (ink_reach.py).
     assert image.size == (1440, 2560)
-    assert set(image.getdata()) <= INKS
-    assert image.getpixel((700, 1200)) == (255, 0, 0)
+    colors = {color: count for count, color in image.getcolors()}
+    assert set(colors) <= INKS
+    assert colors[(255, 0, 0)] > 0.5 * image.width * image.height, colors
     state = await display_state(redis, frame.id)
     assert state["next_render_at"] - state["due_at"] == pytest.approx(900, abs=2)
 
