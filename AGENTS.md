@@ -721,6 +721,11 @@
   a driver change that moves a panel's trace writes the file again and says
   why. Never turn a driver's statements into tables at the copy step (#1209
   was declined for that).
+- The Nim in the image has one JSON parser, std/json's. The scene reader's
+  strings and numbers are `frameos/utils/json_text.nim` (every index kept inside the text;
+  `test_json_text.nim` holds them to what jsony read), and jsony is the Linux
+  runtime's reader of `frame.json` alone: nothing the ESP32 links imports it
+  (its untyped pieces were 5.7 KB, its typed parse 27).
 - newlib's formatter and scanner are not in the image: the `printf` family
   is `fos_printf.c` (doubles through QuickJS's `js_dtoa`) and `sscanf` /
   `siscanf` are `fos_sscanf.c`, both `--wrap`s, both byte for byte newlib's
