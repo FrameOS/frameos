@@ -2339,7 +2339,7 @@ one native and the scene made an app); `interpreter.nim` −25.2,
   and an atom), and a `var` has no such check: 4.8 KB of 34 here. It stays
   `const` where a loop's closures each need their own, and at the top level of
   the preludes, where a `var` would be a property of the global object.
-- **Afterwards, +5,920** (2026-12-17): a cached photo with no room in memory
+- **Afterwards, +1,856** (2026-12-17): a cached photo with no room in memory
   stays the same photo (`bring`, `replay` in `core.js`, the address a redirect
   led to). Keeping it on the SD card as well was 3.4 KB more, and slower for
   most ([graph-interpreter.md](graph-interpreter.md)): not done.
