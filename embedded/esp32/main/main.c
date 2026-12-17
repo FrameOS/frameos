@@ -396,9 +396,10 @@ static bool usb_disk_thin_client(const fos_config_t *config)
 }
 
 /* A colour panel's packed picture (palette indices, 2 or 4 bits) is packed
- * into the first bytes of its own 565 canvas when nothing turns it and memory
- * needs it: the dither has read every canvas row it writes over
- * (utils/palette_pack.nim), so the panel buffer is the head of the canvas and
+ * into the first bytes of its own 565 canvas when memory needs it: the dither
+ * has read every canvas row it writes over (utils/palette_pack.nim), so the
+ * panel buffer is the head of the canvas (a turned frame's the tail: packed
+ * at the head and turned into it, canvas_picture_offset) and
  * the 960 KB a reTerminal E1004 reserved beside its 3.84 MB canvas goes back
  * to the renders, and the display's task refreshes from it without a copy
  * (fos_display_lend). The canvas no longer holds the scene after a pack, so
@@ -425,9 +426,17 @@ static bool canvas_holds_panel_picture(const fos_config_t *config)
     fos_pixel_format_t format = fos_display_format();
     return (format == FOS_PIXEL_2BPP_BWYR || format == FOS_PIXEL_4BPP_7COLOR ||
             format == FOS_PIXEL_4BPP_SPECTRA6) &&
-           fos_display_canvas_bits_per_pixel() == 16 && config->rotate == 0 && !config->auto_rotate &&
-           !fos_display_supports_partial() && fos_display_buffer_size() <= fos_display_canvas_bytes() &&
+           fos_display_canvas_bits_per_pixel() == 16 && !config->auto_rotate &&
+           !fos_display_supports_partial() &&
+           (config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes() &&
            panel_takes_most_memory();
+}
+
+/* Where in the canvas that picture is. The tail starts past the unturned
+ * picture at the head, a quarter of the canvas as it is itself. */
+static size_t canvas_picture_offset(const fos_config_t *config)
+{
+    return config->rotate == 0 ? 0 : (fos_display_canvas_bytes() - fos_display_buffer_size()) & ~(size_t)63;
 }
 
 /* The stored Wi-Fi came back while the provisioning portal was serving.
@@ -777,18 +786,16 @@ void app_main(void)
             if (fos_display_usb_disk()) fos_display_lend(fos_framebuffer_reserved_buffer());
         } else if (canvas_holds_panel_picture(config) && frameos_nim_reserve_canvas(fos_display_canvas_bytes())) {
             uint8_t *canvas = frameos_nim_canvas_buffer(fos_display_canvas_bytes());
-            fos_framebuffer_adopt(canvas, fos_display_buffer_size());
+            uint8_t *picture = canvas + canvas_picture_offset(config);
+            fos_framebuffer_adopt(picture, fos_display_buffer_size());
             frameos_nim_share_canvas(canvas, fos_display_canvas_bytes());
-            fos_display_lend(canvas);
+            fos_display_lend(picture);
         } else {
             frameos_nim_reserve_canvas(fos_display_canvas_bytes());
-            /* Turned, such a panel keeps a buffer of its own beside the
-             * canvas, and has no room for a refresh's copy of it as well
-             * (960 KB, as much again with a picture waiting): the buffer is
-             * lent, and the next render waits for the glass as it does
-             * upright. With the copy, a Weather scene drawn while a
-             * sideways E1004 refreshed had 1.3 MB to draw in and spent the
-             * emergency reserve (2026-12-17). */
+            /* Such a panel with a buffer of its own all the same (auto-rotate
+             * asked for) has no room for a refresh's copy of it as well: lent,
+             * and the next render waits for the glass. With the copy, a
+             * sideways E1004 ran out and restarted itself (2026-12-17). */
             if (panel_takes_most_memory() && !fos_display_is_lcd()) {
                 fos_display_lend(fos_framebuffer_reserved_buffer());
             }

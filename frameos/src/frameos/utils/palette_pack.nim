@@ -12,8 +12,13 @@
 ## The writes trail the reads by at least one canvas row the whole way down.
 ## That holds in scan order only: a turned pack writes down the panel's columns
 ## (the last canvas row lands in the first packed bytes), so it never runs in
-## place (`packsInPlace`). test_palette_pack.nim packs the same canvas both
-## ways and compares the bytes.
+## place (`packsInPlace`). But the dither runs in the canvas's order either
+## way, so a turned picture is the unturned one with its pixels moved: packed
+## in place at the canvas's head, then turned into the canvas's tail, where the
+## 565 colours have been read by then (`packsInTail`). A canvas of two bytes a
+## pixel has room for four such pictures. The bytes are those of a pack into a
+## buffer of its own, and the rows run on both cores as the unturned ones do.
+## test_palette_pack.nim packs the same canvas every way and compares them.
 ##
 ## Nothing is cleared first: in scan order the first pixel of each packed byte
 ## stores it and the rest OR into it, which is what clearing the buffer and
@@ -58,6 +63,20 @@ proc packsInPlace*(image: Image; paletteLen, panelWidth, panelHeight, rotate: in
   not image.isNil and rotate == 0 and not image.isView and image.width == panelWidth and
     image.height == panelHeight and image.dataIndex(0, 0) == 0 and
     paletteRowBytes(panelWidth, paletteLen) <= canvasRowBytes(image)
+
+proc canvasBytes(image: Image): int =
+  canvasRowBytes(image) * image.height
+
+proc packsInTail*(image: Image; paletteLen, panelWidth, panelHeight, rotate, at: int): bool =
+  ## Whether a turned picture can be packed into `image`'s own bytes from byte
+  ## `at` on: what packs unturned in place at its head ends before that, and
+  ## the turned picture ends with the canvas.
+  if image.isNil or rotate notin [90, 180, 270]:
+    return false
+  let (width, height) = if rotate == 180: (panelWidth, panelHeight) else: (panelHeight, panelWidth)
+  packsInPlace(image, paletteLen, width, height, 0) and
+    paletteRowBytes(width, paletteLen) * height <= at and
+    at + paletteRowBytes(panelWidth, paletteLen) * panelHeight <= canvasBytes(image)
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
@@ -321,6 +340,44 @@ proc packPaletteRows(
     job.slots[i].store(low(int) div 2, moRelaxed)
   runRows(paletteRowsJob, job.addr, height, 1, width * height >= paletteRowsSharedPixels)
 
+proc turnPacked(
+    src, dst: ptr UncheckedArray[uint8];
+    width, height, bits, srcRowBytes, dstRowBytes, dstLen, rotate: int
+  ) {.hotLoop.} =
+  ## A packed picture of `width` x `height` pixels turned into another. In
+  ## tiles, so the rows of one picture and the columns of the other stay in
+  ## the data cache: both lie in PSRAM on an ESP32.
+  const tile = 32
+  let
+    perByte = 8 div bits
+    last = perByte - 1
+    mask = (1 shl bits) - 1
+  for i in 0 ..< dstLen:
+    dst[i] = 0
+  var top = 0
+  while top < height:
+    var left = 0
+    let bottom = min(height, top + tile)
+    while left < width:
+      for y in top ..< bottom:
+        let row = y * srcRowBytes
+        for x in left ..< min(width, left + tile):
+          let
+            index = (src[row + x div perByte].int shr ((last - x mod perByte) * bits)) and mask
+            px = case rotate
+              of 90: height - 1 - y
+              of 180: width - 1 - x
+              else: y
+            py = case rotate
+              of 90: x
+              of 180: height - 1 - y
+              else: width - 1 - x
+            at = py * dstRowBytes + px div perByte
+          dst[at] = dst[at] or uint8(index shl ((last - px mod perByte) * bits))
+      left += tile
+    top += tile
+    breathe()
+
 proc packPalette*(
     image: Image;
     buf: ptr UncheckedArray[uint8];
@@ -329,9 +386,10 @@ proc packPalette*(
     panelWidth, panelHeight, rotate: int
   ): bool {.hotLoop.} =
   ## `image` dithered into `palette`'s indices, packed for the panel. `buf` may
-  ## be `image`'s own buffer where `packsInPlace` says so. False, and nothing
-  ## written, when `bufLen` is not the panel's picture or the canvas cannot
-  ## hold it.
+  ## be `image`'s own buffer where `packsInPlace` says so, and for a turned
+  ## picture a place further on in it where `packsInTail` does. False, and
+  ## nothing written, when `bufLen` is not the panel's picture or the canvas
+  ## cannot hold it.
   let
     width = image.width
     height = image.height
@@ -343,6 +401,17 @@ proc packPalette*(
   if cast[pointer](buf) == image.bufferPointer and
       not packsInPlace(image, palette.len, panelWidth, panelHeight, rotate):
     return false
+  if rotate != 0 and not image.isNil and not image.bufferPointer.isNil:
+    let at = cast[int](buf) - cast[int](image.bufferPointer)
+    if at > 0 and at < canvasBytes(image):
+      if not packsInTail(image, palette.len, panelWidth, panelHeight, rotate, at):
+        return false
+      let
+        head = cast[ptr UncheckedArray[uint8]](image.bufferPointer)
+        headRowBytes = paletteRowBytes(width, palette.len)
+      packPaletteRows(image, head, palette, headRowBytes)
+      turnPacked(head, buf, width, height, bits, headRowBytes, rowBytes, bufLen, rotate)
+      return true
   # Scan order over the whole panel: each byte's first pixel comes first.
   let scanOrder = rotate == 0 and width == panelWidth and height == panelHeight
   if scanOrder and width > 0 and height > 0 and palette.len > 0:

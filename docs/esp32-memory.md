@@ -1161,18 +1161,22 @@ On a board with an E1004's memory (a CrowPanel 4.2" with `set panel
 EPD_13in3e` and a panel bus that drives nothing), each scene switched to and
 asked to render again, sideways:
 
-| scene | free after it, with the copy | the buffer lent |
-|---|---:|---:|
-| Clock | 745 KB | 1730 KB |
-| Weather | 739 KB, the emergency reserve spent | 708 KB, not spent |
-| Kitchen sink | 717 KB | 1280 KB |
-| NASA picture of the day | out of memory, the board restarted | 1121 KB |
-| Map | 840 KB | 804 KB |
-| Hacker News | its feed refused for memory | 376 KB; the reserve spent at the next render |
+| scene | free after it, with the copy | the buffer lent | turned inside the canvas |
+|---|---:|---:|---:|
+| Clock | 745 KB | 1730 KB | 2729 KB |
+| Weather | 739 KB, the emergency reserve spent | 708 KB | 1728 KB |
+| Kitchen sink | 717 KB | 1280 KB | 2253 KB |
+| NASA picture of the day | out of memory, the board restarted | 1121 KB | 2093 KB |
+| Map | 840 KB | 804 KB | 1775 KB |
+| Hacker News | its feed refused for memory | 376 KB; the reserve spent at the next render | 1352 KB |
 
-So the buffer is lent there as well (`panel_takes_most_memory` in `main.c`):
-the next render waits for the glass, as it does upright. The heaviest scenes
-stay close to the edge sideways, by the 960 KB a turned picture needs.
+So the buffer is lent on any board of this kind that keeps one
+(`panel_takes_most_memory` in `main.c`: the next render waits for the glass, as
+it does upright), and a turned frame keeps none: its picture is packed at the
+canvas's head and turned into the canvas's tail (docs/realtime-rendering.md
+"The picture in the canvas"). Sideways has what upright has, to a few tens of
+KB in every scene, and its pack takes 2.9 s where it took 5.1, both cores on
+it. It cost 1,168 bytes of flash.
 
 ## An out of memory with no words (2026-12-10)
 

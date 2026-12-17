@@ -83,7 +83,10 @@ def test_a_colour_panel_packs_in_its_canvas_only_where_memory_needs_it():
     assert not esp32_canvas_is_panel_buffer(7, 0, 2, 800, 480, 8 * 1024 * 1024)
     assert esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 8 * 1024 * 1024)
     assert not esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 16 * 1024 * 1024)
-    assert not esp32_canvas_is_panel_buffer(7, 90, 2, 1200, 1600, 8 * 1024 * 1024)
+    # Turned, the picture is turned inside the canvas (and given only to
+    # firmware that does: esp32_canvas_rotation). A sixteen-grey one is not.
+    assert esp32_canvas_is_panel_buffer(7, 90, 2, 1200, 1600, 8 * 1024 * 1024)
+    assert not esp32_canvas_is_panel_buffer(8, 90, 0.5, 1872, 1404, 8 * 1024 * 1024)
     # The sixteen greys' rule is the size's no matter.
     assert esp32_canvas_is_panel_buffer(8, 0, 0.5, 800, 480, 16 * 1024 * 1024)
 

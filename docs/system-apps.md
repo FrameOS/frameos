@@ -277,5 +277,5 @@ screens against the apps, 2026-12-17:
   in the reTerminal layout). The wasm model, held to the board's memory, says
   the same within 0.1 MB for the settings over the Clock and Weather and
   within 0.6 MB everywhere (`docs/ai-chat.md` "Renders run in the frame's
-  memory"). Sideways the board has a panel buffer beside its canvas, and main
-  ran out: docs/esp32-memory.md "A sideways 13.3" copied its picture".
+  memory"). Sideways main ran out, for another reason: docs/esp32-memory.md
+  "A sideways 13.3" copied its picture".

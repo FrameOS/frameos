@@ -168,6 +168,10 @@ export const ESP32_SHARED_CANVAS_FIRMWARE = '2026.11.6'
  * canvas (esp32CanvasIsPanelBuffer). Older firmware keeps the two apart. */
 export const ESP32_PACK_IN_CANVAS_FIRMWARE = '2026.11.10'
 
+/** The first that does so on a frame turned sideways or upside down too: the
+ * picture packed at the canvas's head and turned into its tail. */
+export const ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE = '2026.12.6'
+
 /** The colour e-paper formats (fos_pixel_format_t): 5 four colours, 6 seven,
  * 7 Spectra 6. */
 function esp32PixelFormatIsPalette(pixelFormat: unknown): boolean {
@@ -188,8 +192,8 @@ export function esp32PalettePanelBufferBytes(width: number, height: number, pixe
   return Math.ceil(Math.max(1, width) / pixelsPerByte) * Math.max(1, height)
 }
 
-/** Whether the scene canvas is the panel buffer itself while nothing turns
- * it: a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
+/** Whether the scene canvas is the panel buffer itself: while nothing turns
+ * it a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
  * (the firmware's main.c canvas_is_panel_picture: one 1.31 MB buffer on a
  * reTerminal E1003, not two), and a colour panel's picture is packed into the
  * first bytes of its 565 canvas where the two apart would take more than half
@@ -206,8 +210,8 @@ export function esp32CanvasIsPanelBuffer(
   height: number,
   psramBytes: number
 ): boolean {
-  if (rotate !== 0) return false
-  if (pixelFormat === ESP32_PIXEL_4BPP_GRAY) return true
+  if (rotate === null) return false
+  if (pixelFormat === ESP32_PIXEL_4BPP_GRAY) return rotate === 0
   if (!esp32PixelFormatIsPalette(pixelFormat) || canvasBytesPerPixel !== 2) return false
   const canvasBytes = Math.max(1, width) * Math.max(1, height) * 2
   const apart = canvasBytes + esp32PalettePanelBufferBytes(width, height, pixelFormat)
@@ -236,7 +240,11 @@ export function esp32CanvasRotation(
   const version = firmwareVersionParts(firmwareVersion)
   if (!version) return null
   const minimum = (
-    esp32PixelFormatIsPalette(pixelFormat) ? ESP32_PACK_IN_CANVAS_FIRMWARE : ESP32_SHARED_CANVAS_FIRMWARE
+    !esp32PixelFormatIsPalette(pixelFormat)
+      ? ESP32_SHARED_CANVAS_FIRMWARE
+      : rotate === 0
+        ? ESP32_PACK_IN_CANVAS_FIRMWARE
+        : ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE
   )
     .split('.')
     .map(Number)
