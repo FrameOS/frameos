@@ -87,8 +87,8 @@ in the archive too. The moving parts, for the next time the version changes:
   a word, until quickts.4).
 - **Prebuilt libraries for all 15 targets** (`tools/prebuilt-deps/manifest.json`,
   `archive.frameos.net/prebuilt-deps/<target>/quickjs-<version>.tar.gz`)
-  save that compile, and may follow a version later (the manifest still names
-  quickts.2's). They are rebuilt from the tarball and uploaded; the archives ship
+  save that compile. They are rebuilt from the tarball and uploaded (quickts.4's
+  on 2026-12-17), and the manifest the upload writes is committed; the archives ship
   `quickts*.h` next to `quickjs.h`. The older `quickjs-2026-06-04` archives
   stay under their versioned keys, so checkouts with the old manifest keep
   working. `ubuntu-26.04-amd64` cannot be built under QEMU on an arm64 Mac
