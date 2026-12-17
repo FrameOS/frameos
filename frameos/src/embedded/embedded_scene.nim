@@ -127,12 +127,18 @@ proc hostStatusScreen*(frameConfig: FrameConfig, logger: Logger) =
     if not hostLogger.isNil and not hostLogger.log.isNil:
       hostLogger.log(payload)
 
+type StatusScreenError* = object of ValueError
+  ## The status screen's app did not draw it. The render that asked fails
+  ## with no error frame (embedded_main.nim), so that the firmware puts its
+  ## lines of text on the panel: an error frame says nothing of the frame,
+  ## and over the setup hotspot it would hide the network and its passphrase.
+
 proc renderStatusInto*(canvas: Image): Image =
   ## The status screen over the whole of `canvas`, returned: with
   ## setPortalScreen's facts the setup hotspot's, else what the frame says of
-  ## itself. Raises when the app did not draw it, and from then on without
-  ## trying (statusScreenGone ends that): the firmware shows its lines of
-  ## text instead.
+  ## itself. Raises StatusScreenError when the app did not draw it, and from
+  ## then on without trying (statusScreenGone ends that): the firmware shows
+  ## its lines of text instead.
   var why = "the status screen's app does not draw it"
   if not failed:
     # Before anything of the app runs: a render that never comes back (an
@@ -153,7 +159,7 @@ proc renderStatusInto*(canvas: Image): Image =
       return
   # What a failed try left of the app.
   letGo()
-  raise newException(ValueError, why)
+  raise newException(StatusScreenError, why)
 
 when defined(testing):
   proc statusAppGivenUp*(): bool = failed

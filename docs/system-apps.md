@@ -35,8 +35,11 @@ A folder under `frameos/src/system/apps/<name>/`:
   `home`, `layout`, `fields`, `values`: the built-in scene contract,
   docs/scene-switcher.md "Opening and closing it").
 - `config.json`: the app's, as any app's (strict JSON, docs/app-config-fixtures.json).
-  No `permissions`: a system app is given what it needs through `app.frame`
-  (below), never a red tag.
+  Its `permissions` name the calls it makes, as any app's do: the scene
+  settings state `frame` and `store`, because the frame page is drawn from
+  `frameos.frame` and a layout is chosen with `frameos.storeAction`. The
+  switcher and the status screen state none: what they need is on
+  `app.frame` (below).
 - `app.tsx`: the app. `get()` returns JSX; `onEvent` hears what its
   config.json lists. It keeps everything that must outlive a render in the
   scene's state (`frameos.setState`), because its interpreter may be let go
@@ -112,13 +115,30 @@ reads from `app.frame`, so every app could:
 - `eventMap`, `paper`, `fast`, `round`, `theme`, `width`, `height`: as for
   any app.
 
+Two things are a system app's alone, because they are the frame's own and
+no scene's to read:
+
+- `app.frame.status`: what the status screen says (`frameStatus`, set by
+  the host that draws it: the frame's name, panel, address, who manages it
+  and how that link stands, the version, and under `hotspot` the setup
+  network's name, passphrase and page). No other app has the key.
+- More operations of `frameos.frame` (`frame_page.nim`, through the one
+  native the Terminal has, `jsFrame`): `page` (where a built-in scene stays
+  open, the layouts on the frame, the panel), `name`, `state`, `layout` /
+  `setLayout`, `keys` / `setKeys` (the service keys typed on the frame),
+  `app`. For a system app `read` keeps the frame's `link` and `action`
+  takes `unlink`, which the Terminal's never do.
+
 And from the interpreter, what a built-in scene had:
 
 - **The layout of the scene it was opened from** (`state.layout`,
   `ensureBuiltInLayout`, docs/scene-layouts.md), as `ownRun` built-ins wear it.
-- **Its own keys**: its highlight is its focus, so the interpreter keeps it
-  out of the scene's key ring (`uiKeyTaken`), and its `onEvent` hears the
-  keys first.
+- **Its own keys**: one that listens for the keys walks its own (the
+  switcher: its highlight is its focus, so the interpreter keeps it out of
+  the keys' ring, `uiKeyTaken`, and its `onEvent` hears every key). One
+  that does not (the scene settings) has the keys' ring like any JSX app,
+  but its own alone: no key at the frame's page walks into the layout
+  around it (`paged`, `ring` in `interpreter.runEvent`).
 - **Away on a desktop**: its state's `away`, set at `close`, is the
   dispatcher's `builtInAway` (`interpreter.runEvent`).
 - **No automatic fit** (docs/asset-color-profiles.md): its picture is the
@@ -128,11 +148,50 @@ And from the interpreter, what a built-in scene had:
 - **A scale it stays usable at**: the frame's render scale held to 3/4 and to
   no less than 320 px of room (`render_scale.effectiveRenderScale`), so the
   settings that set the scale can always set it back.
+- **The keyboard coming and going is a render**: a field's keyboard on the
+  screen is the frame's, and an app is not told of it, so a render that
+  would only have replayed the app's last tree runs `get()` again when the
+  keyboard came or went (`keysMoved`, app_runtime.nim): the settings lay
+  their form out in the room the keyboard leaves.
+- **The Back key**: a frame's Back key with nothing of the keys' to let go
+  of (no list open, no keyboard up, no ring) is the frame's `back`, which
+  such an app hears as any scene does (`interpreter.runEvent`): the
+  settings go a page back on it.
 
 What it asks of the dispatcher it asks as a scene (`frameos.dispatch`:
 `setCurrentScene`, `sceneSwitcher`, `sceneSettings`, origin `scene`), and it
 asks for no render a change of its state brings anyway (the contract's
 `renderAfter: if-state-changed`): its handlers return `false`.
+
+## The plain status screen
+
+The status screen is the one system app a frame cannot do without: with no
+scene to show it is all the panel says, and over the setup hotspot it is
+how a phone learns the network and its passphrase. So an ESP32's firmware
+keeps a way to say the same facts with no runtime at all,
+`main/fos_status_screen.c`: lines of text in its 5x7 font, straight into
+the panel's buffer. `fos_status_screen_show_portal` is the hotspot's (its
+network, its passphrase, the setup page), as it was before the app;
+`fos_status_screen_show_status` the frame's name, its address and who
+manages it under "No scenes installed yet".
+
+It shows when the app did not draw. `renderStatusInto`
+(`embedded_scene.nim`) raises `StatusScreenError` then (the bytecode
+refused, no room for the system runtime, a throw in `get()`), and from then
+on without trying again until a scene has shown (`statusScreenGone`). The
+render that asked fails with no error frame (`statusScreenFailed`,
+`embedded_main.nim`): the frame of words any other failed render draws
+says nothing of the frame, and over the hotspot it would hide the
+passphrase. The firmware then draws the lines (`show_plain_status`,
+`show_portal_screen` in `fos_client.c`), once for the same lines: their sum
+is kept through a deep sleep, so e-paper is not refreshed for text it
+already shows. An out-of-memory abort out of the app is a failed render
+like any other and ends the same way.
+
+A bench image made to fail (the app's bytecode replaced by text, 2026-12-17,
+a reTerminal E1002 with no scenes) logs `SyntaxError: invalid version`
+once, then `render failed: the status screen's app does not draw it` at
+each try, and shows the lines.
 
 ## Testing one
 

@@ -875,6 +875,15 @@ proc fos_nim_drop_scene_impl() {.exportc, cdecl.} =
   except Defect, CatchableError:
     discard
 
+proc statusScreenFailed(why: string): cint =
+  ## The status screen's app did not draw (embedded_scene.nim
+  ## StatusScreenError): the render fails and nothing is drawn in its place,
+  ## which is what the firmware's own lines of text wait for.
+  log("render failed: " & why)
+  rhythmForgetCanvases()
+  recoverEmergencyReserve("render failure")
+  1
+
 proc renderErrorFallback(
     buf: ptr UncheckedArray[uint8];
     bufLen: int;
@@ -955,6 +964,10 @@ proc fos_nim_render_impl(
     # same frame and fragment the tiny internal heap.
     discard takeRenderRequested()
     result = 0
+  except StatusScreenError as e:
+    # No error frame: the firmware's lines of text instead (fos_client.c
+    # show_plain_status, show_portal_screen).
+    result = statusScreenFailed(e.msg)
   except Defect as e:
     log("render failed (defect): " & e.msg)
     result = renderErrorFallback(buf, bufLen.int, pixelFormat.int, "Render failed: " & e.msg)
@@ -1136,6 +1149,12 @@ proc fos_nim_render_alloc_impl(
     recoverEmergencyReserve("render")
     discard takeRenderRequested()
     result = 0
+  except StatusScreenError as e:
+    if outBuf != nil:
+      renderBufferFree(outBuf)
+      outBuf = nil
+    outLen = 0
+    result = statusScreenFailed(e.msg)
   except Defect as e:
     log("render failed (defect): " & e.msg)
     if outBuf != nil:
