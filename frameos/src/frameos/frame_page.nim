@@ -83,6 +83,11 @@ proc pageFacts(scene: FrameScene, nodeId: int, room: string): JsonNode =
       except ValueError:
         discard
 
+when defined(testing):
+  proc heldLayout*(scene: FrameScene, layouts: seq[LayoutEntry] = @[]): string =
+    ## The layout the page says the frame shows its scenes in (`page`'s `held`).
+    pageFacts(scene, 0, ""){"held"}.getStr()
+
 proc setLayout(scene: FrameScene, ask: JsonNode) =
   ## The Layout section's Save: the layout picked, for every scene (`choose`),
   ## and what was changed (`changes`) of its settings (`names`), kept under

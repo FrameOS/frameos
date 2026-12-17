@@ -7,6 +7,7 @@ import std/[algorithm, json, os, sequtils, strutils, tables, unittest]
 import pixie
 import ../channels
 import ../interpreter
+from system/apps import systemSceneExport
 import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
@@ -14,7 +15,6 @@ import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
 import ../events_gen
-import system/sceneSettings/scene as sceneSettings
 import ./repo_scenes
 
 const
@@ -3044,7 +3044,7 @@ suite "the Terminal layout":
     ## F2 while the settings show: the key goes to them, then to the layout.
     let payload = %*{"key": "F2", "code": "F2", "repeat": false, "shift": false, "ctrl": false, "alt": alt,
       "meta": false}
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "keyDown", payload: payload,
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "keyDown", payload: payload,
       loopIndex: 0, loopKey: ".", nextSleep: -1))
     acted(settle())
 
@@ -3072,11 +3072,11 @@ suite "the Terminal layout":
     check problems.len == 0
 
   test "while the settings show, the button is lit, and it or F2 goes back to the scene":
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
       payload: %*{"state": {"from": "tests/tl-red", "layout": {"sceneId": TerminalLayout}}},
       loopIndex: 0, loopKey: ".", nextSleep: -1))
-    let image = sceneSettings.exportedScene.render(panel, ExecutionContext(scene: panel, event: "render",
+    let image = systemSceneExport(SceneSettingsId).render(panel, ExecutionContext(scene: panel, event: "render",
       payload: %*{}, image: newImage(W, H), hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
     shot(image, "tl2-settings")
     check not panel.wornLayout.isNil

@@ -17,7 +17,6 @@ from ../js_runtime/runtime import cleanupSceneJs
 from ../ui/events import uiListens
 import frameos/scene_listing
 from system/apps import systemSceneExport
-import system/sceneSettings/scene as sceneSettings
 import ./repo_scenes
 
 # Layouts, <yield /> and <Scene> (docs/scene-layouts.md), and the pass the
@@ -1270,7 +1269,7 @@ suite "the layout chosen on the frame":
     check not scene.wornLayout.isNil
 
   test "the tenth pull with the settings already up takes the layout off where they are":
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
     panel.state["from"] = %"tests/content"
     var heard: seq[JsonNode]
     var selected = 0
@@ -1392,10 +1391,10 @@ suite "a layout around the built-in scenes":
 
   test "the settings opened by safe mode wear no layout, whatever is chosen":
     chooseLayout("tests/uiLayout")
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
     let context = ExecutionContext(scene: panel, event: "setCurrentScene", loopIndex: 0, loopKey: ".",
       payload: %*{"state": {"from": "tests/content", "layout": {"sceneId": "tests/layout"}, "noLayout": true}})
-    sceneSettings.exportedScene.runEvent(panel, context)
+    systemSceneExport(SceneSettingsId).runEvent(panel, context)
     discard pass(panel)
     check panel.wornLayout.isNil
     chooseLayout("")
@@ -1407,8 +1406,8 @@ suite "a layout around the built-in scenes":
     const PW = 480
     const PH = 400
     forgetTypedKeys()
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
       loopIndex: 0, loopKey: ".", nextSleep: -1, payload: %*{"state": {
         "from": "tests/content", "layout": {"sceneId": "tests/uiLayout"},
         "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
@@ -1418,10 +1417,10 @@ suite "a layout around the built-in scenes":
     proc press(x, y: float32) =
       for (event, buttons) in [("pointerDown", 1), ("pointerUp", 0)]:
         let at = %*{"x": x, "y": y, "pointerId": 0, "pointerType": "mouse", "button": 0, "buttons": buttons}
-        sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: event, payload: at,
+        systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: event, payload: at,
           loopIndex: 0, loopKey: ".", nextSleep: -1))
     var at = (-1'f32, -1'f32)
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    for r in uiTarget(SceneSettingsId, mapSourceNodeId("app").int, create = false).regions:
       if r.field in 1'u8 .. 3'u8: at = (r.x.float32 + r.w.float32 / 2, r.y.float32 + r.h.float32 / 2)
     check at[0] >= 0
     let hole = panel.wornLayout.holeIn

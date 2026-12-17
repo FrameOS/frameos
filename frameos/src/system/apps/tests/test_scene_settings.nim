@@ -388,13 +388,6 @@ proc tree(scene: FrameScene, w, h: int, paper: bool, name: string, info: JsonNod
   discard scene.drawSized(w, h)
   pageTree()
 
-proc heldLayout(scene: FrameScene, layouts: seq[LayoutEntry]): string =
-  ## The layout the page says the frame shows its scenes in (the `page`
-  ## operation's `held`, frame_page.nim).
-  var answer: string
-  doAssert framePage(scene, appNode, "page", "480 480", answer)
-  parseJson(answer){"held"}.getStr()
-
 proc barRegion(bar: int): UiRegion =
   ## The bar a finger drags: the brightness, the light, its color.
   let els = elements()
@@ -1860,9 +1853,6 @@ check "the_layouts_go_by_category_each_by_name":
   # category joins the store's shelf for its kind (Multi app layouts, Single
   # app layouts), and one that names a shelf's former title ("Desktop
   # layouts", Tiling's) joins the shelf of today.
-  doAssert layoutsInOrder(categorized()).mapIt(it.id) == @["mac", "tiling", "w98", "wall", "bar", "polaroid"]
-  doAssert layoutsInOrder(categorized()).mapIt(it.layoutGroup) == @["Multi app layouts", "Multi app layouts",
-    "Multi app layouts", "Photos", "Single app layouts", "Single app layouts"]
   layoutListing = categorized
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}:
@@ -1870,6 +1860,9 @@ check "the_layouts_go_by_category_each_by_name":
   let scene = newSettings(frameConfig)
   scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
   scene.openSection(SLayout)
+  # The select's list, in the order it is drawn.
+  doAssert "No layout\nMulti app layouts\nmacOS\nTiling\nWindows 98\nPhotos\nGallery wall\n" &
+    "Single app layouts\nBottom bar\nPolaroid\n" in scene.words(), scene.words()
   proc pick(row: int): string =
     discard scene.draw()
     # The Layout section's one select box.
@@ -1889,11 +1882,16 @@ check "the_layouts_go_by_category_each_by_name":
   doAssert pick(8) == "bar"
   doAssert pick(9) == "polaroid"
   scene.send("close", %*{})
+  # One group alone needs no heading: by name.
+  layoutListing = proc (): seq[LayoutEntry] {.nimcall, gcsafe.} =
+    @[LayoutEntry(id: "b", name: "polaroid"), LayoutEntry(id: "a", name: "Bottom bar")]
+  let plain = newSettings(frameConfig)
+  plain.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  plain.openSection(SLayout)
+  doAssert "No layout\nBottom bar\npolaroid\n" in plain.words() and "Single app layouts" notin plain.words(),
+    plain.words()
   frameSettingsRead = nil
   layoutListing = nil
-  # One group alone needs no heading: by name.
-  doAssert layoutsInOrder(@[LayoutEntry(id: "b", name: "polaroid"), LayoutEntry(id: "a", name: "Bottom bar")]).mapIt(
-    it.id) == @["a", "b"]
   echo "layouts in order ok"
 
 check "the_frame_page_sets_the_clock_and_offers_an_update":

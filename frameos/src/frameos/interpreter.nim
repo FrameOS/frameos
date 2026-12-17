@@ -1296,6 +1296,10 @@ proc listensThrough(scene: FrameScene, event: string, wearer: FrameScene): bool 
   let interpreted = InterpretedFrameScene(scene)
   if interpreted.listensFor(event) or uiListens(scene.id.string, event) or interpreted.appsHear(event):
     return true
+  # The frame's own screen is run for every key, as it was while it was no
+  # app: its Back key closes it before its UI was ever laid out.
+  if interpreted.systemApp and event in ["keyDown", "button"]:
+    return true
   # A pointer event is built for a scene that listens, and what it embeds
   # hears it through that scene: its layout, the panels, its `<Scene>`s.
   let layout = scene.wornLayout

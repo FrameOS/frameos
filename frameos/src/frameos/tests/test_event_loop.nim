@@ -12,7 +12,7 @@ import ../types
 import frameos/scene_listing
 from frameos/scenes import cleanupSceneTableRuntime
 from system/apps import systemSceneExport
-import system/sceneSettings/scene as sceneSettings
+import ../frame_settings_hooks
 
 # The runner of docs/event-fixtures.json's `dispatcher` section: the shared
 # dispatcher (event_loop.nim) with a recording host around the real
@@ -65,8 +65,7 @@ proc sceneName(scene: FrameScene): string =
 
 proc builtIn(sceneId: string): ExportedInterpretedScene =
   ## The runtime's own scene at `sceneId`, as every host picks it.
-  if isSceneSettings(sceneId): sceneSettings.exportedScene
-  else: systemSceneExport(SceneSwitcherId)
+  systemSceneExport(if isSceneSettings(sceneId): sceneId else: SceneSwitcherId)
 
 proc sceneInstance(host: RecordingHost, sceneId: SceneId): FrameScene =
   if not host.scenes.hasKey(sceneId):
