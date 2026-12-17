@@ -56,8 +56,8 @@ task relock, "Regenerate nimble.lock":
 # with tools/install_prebuilt_quickjs.py, tools/build_wasm.sh,
 # tools/prebuilt-deps/build.sh and the root Dockerfile.
 const
-  QuickjsVersion = "2026-06-04-quickts.4"
-  QuickjsSha256 = "729ab895d009aa42306ce35f88e0e947e3d243c7e8d272a11afd928b3ad97578"
+  QuickjsVersion = "2026-06-04-quickts.5"
+  QuickjsSha256 = "39c058cf3cd0998c522328328d0b918cf814ce971a8fee1ceefc53f4526323b5"
 
 task build_quickjs, "Build QuickJS":
   if dirExists("quickjs"):

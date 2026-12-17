@@ -30,13 +30,13 @@ RUN set -eux; \
     touch /boot/config.txt; \
     sed -ri 's/^#?PasswordAuthentication .*/PasswordAuthentication yes/' /etc/ssh/sshd_config; \
     sed -ri 's/^#?PermitRootLogin .*/PermitRootLogin no/' /etc/ssh/sshd_config; \
-    wget -q -O /tmp/quickjs.tar.xz https://archive.frameos.net/source/vendor/quickjs-2026-06-04-quickts.4.tar.xz; \
-    echo "729ab895d009aa42306ce35f88e0e947e3d243c7e8d272a11afd928b3ad97578  /tmp/quickjs.tar.xz" | sha256sum -c -; \
+    wget -q -O /tmp/quickjs.tar.xz https://archive.frameos.net/source/vendor/quickjs-2026-06-04-quickts.5.tar.xz; \
+    echo "39c058cf3cd0998c522328328d0b918cf814ce971a8fee1ceefc53f4526323b5  /tmp/quickjs.tar.xz" | sha256sum -c -; \
     tar -xf /tmp/quickjs.tar.xz -C /tmp; \
-    cp -a /tmp/quickjs-2026-06-04-quickts.4 /srv/frameos/vendor/quickjs/quickjs-2026-06-04-quickts.4; \
-    make -C /srv/frameos/vendor/quickjs/quickjs-2026-06-04-quickts.4 libquickjs.a; \
+    cp -a /tmp/quickjs-2026-06-04-quickts.5 /srv/frameos/vendor/quickjs/quickjs-2026-06-04-quickts.5; \
+    make -C /srv/frameos/vendor/quickjs/quickjs-2026-06-04-quickts.5 libquickjs.a; \
     chown -R "${FRAMEOS_E2E_USER}:${FRAMEOS_E2E_USER}" /srv/frameos; \
-    rm -rf /tmp/quickjs.tar.xz /tmp/quickjs-2026-06-04-quickts.4; \
+    rm -rf /tmp/quickjs.tar.xz /tmp/quickjs-2026-06-04-quickts.5; \
     rm -rf /var/lib/apt/lists/*
 
 RUN set -eux; \
