@@ -72,12 +72,20 @@ if(NIM_GENERATED_SRCS)
         list(APPEND FRAMEOS_NIM_HOT_OPTIONS "-mtarget-align")
     endif()
     foreach(src ${NIM_GENERATED_SRCS})
+        set(is_hot FALSE)
         foreach(hot ${FRAMEOS_NIM_HOT_MODULES})
             string(FIND "${src}" "${hot}" at)
             if(NOT at EQUAL -1)
-                set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FRAMEOS_NIM_HOT_OPTIONS}")
+                set(is_hot TRUE)
             endif()
         endforeach()
+        if(is_hot)
+            set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FRAMEOS_NIM_HOT_OPTIONS}")
+        elseif(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
+            # The S3's cold modules without five passes that cost them bytes
+            # (FOS_COLD_OPTIONS, the project's CMakeLists.txt).
+            set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FOS_COLD_OPTIONS}")
+        endif()
     endforeach()
     # One copy of each function the archive holds more than once: Nim's
     # hooks of types with the same shape and generics made again per module,

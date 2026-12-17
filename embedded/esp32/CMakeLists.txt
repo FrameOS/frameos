@@ -38,6 +38,16 @@ endif()
 message(STATUS "FrameOS ESP32 app version: ${PROJECT_VER}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Five of GCC's -Os passes cost bytes on the S3 in code no loop waits on:
+# forward propagation, tail merging, loop-invariant motion, caller saves and
+# the dominator optimizations, measured over the Nim runtime's cold modules
+# and the shell (−11.4 KB: docs/esp32-image-size.md, "Five passes off"). The
+# components that take them (frameos_nim's modules that are not hot, main)
+# read this list; the -O2 modules, QuickJS, the display drivers and ESP-IDF
+# keep every pass (ci_build_image.sh checks the hot modules).
+set(FOS_COLD_OPTIONS
+    -fno-forward-propagate -fno-tree-tail-merge -fno-move-loop-invariants
+    -fno-caller-saves -fno-tree-dominator-opts)
 # The ESP32-S31 builds on ESP-IDF 6.1, with registry components the S3 and
 # C3 images do not take (esp_tinyusb, and cJSON, which 6.x moved out of IDF):
 # a component lock of its own, so neither build re-solves the other's.

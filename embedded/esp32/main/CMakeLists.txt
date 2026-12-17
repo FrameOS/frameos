@@ -148,6 +148,12 @@ idf_component_register(
 # CALL8 where a call was an L32R, a CALLX8 and a literal. Not from a file
 # with IRAM code, which must not call flash: test_esp32_veneers.py holds
 # every main/*.c that says IRAM_ATTR to this list.
+# Five -Os passes that cost the S3 bytes here (FOS_COLD_OPTIONS, the
+# project's CMakeLists.txt).
+if(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE ${FOS_COLD_OPTIONS})
+endif()
+
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
