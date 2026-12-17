@@ -22,6 +22,9 @@ from app.utils.versions import version_tuple
 
 # FOS_NIM_EMERGENCY_RESERVE_BYTES: armed at boot, outside the render budget.
 ESP32_EMERGENCY_RESERVE_BYTES = 1024 * 1024
+# FOS_SYSTEM_HEAP_BYTES: the arena the frame's own screens run in, reserved at
+# boot (docs/system-apps.md). No scene gets any of it.
+ESP32_SYSTEM_HEAP_BYTES = 256 * 1024
 # fos_pixel_format_t: the panel formats a luma canvas serves, the sixteen-grey
 # one that has a 4-bit canvas, and the RGB565 LCD whose canvas is its own frame
 # buffer.
@@ -121,7 +124,8 @@ def esp32_device_limits(
     size: the device's heap (PSRAM less the panel buffers — an e-paper panel's
     packed 4 bpp buffer, none of its own where the canvas is that buffer
     (esp32_canvas_is_panel_buffer), an RGB565 LCD's packed buffer and its three
-    frame buffers — and the emergency reserve), plus what the renderer spends
+    frame buffers — the emergency reserve and the arena of the frame's own
+    screens), plus what the renderer spends
     on its RGBX canvas that a 565- or luma-canvas device does not."""
     pixels = max(1, width) * max(1, height)
     canvas_bytes_per_pixel = esp32_canvas_bytes_per_pixel(width, height, psram_bytes, pixel_format)
@@ -131,7 +135,9 @@ def esp32_device_limits(
         packed_bytes = pixels * 2 * 4
     else:
         packed_bytes = -(-pixels // 2)
-    device_heap = max(512 * 1024, psram_bytes - packed_bytes - ESP32_EMERGENCY_RESERVE_BYTES)
+    device_heap = max(
+        512 * 1024, psram_bytes - packed_bytes - ESP32_EMERGENCY_RESERVE_BYTES - ESP32_SYSTEM_HEAP_BYTES
+    )
     preview_overhead = pixels * 4 - math.ceil(pixels * canvas_bytes_per_pixel)
     return {
         "memoryBytes": device_heap + preview_overhead,

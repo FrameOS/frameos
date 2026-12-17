@@ -326,6 +326,46 @@ def unlogged_since(con, t) -> bool:
     return any('"bench:unlogged"' in x for x in con.history_since(t))
 
 
+def lateness_s(points, t) -> float:
+    """How far behind the board a console ran since `t`, in seconds. `points`:
+    (when a line was read here, the uptime it carries) in order. A line is on
+    time at best, so the least difference of a boot is the two clocks'; what a
+    later line has over it is how late it came."""
+    boot, late = [], 0.0
+    for host, uptime in points:
+        if boot and uptime < boot[-1][1]:  # started again
+            boot = []
+        boot.append((host, uptime))
+        if host >= t:
+            late = max(late, host - uptime - min(h - u for h, u in boot))
+    return late
+
+
+def console_late_s(con, t) -> float:
+    """Whether a wait was the console's, not the board's: the AMOLED's lines
+    came 13 s late in the middle of a run over nine boards on one host, and a
+    switch the board drew in 0.5 s read as 13 (2026-12-17). Asked before a
+    slow switch is reported: waits for the next line that says the board's
+    uptime (its metrics after a render)."""
+    uptime = re.compile(r'"uptimeSeconds":(\d+)')
+    if not any(uptime.search(x) for x in con.history_since(t)):
+        con.wait_for(lambda x: uptime.search(x) is not None, 20)
+    points = [(when, int(m.group(1))) for when, x in list(con.history) for m in [uptime.search(x)] if m]
+    return lateness_s(points, t)
+
+
+def slow_wait(con, t, entry, slow, late_issue):
+    """The issue for a switch that waited: `slow`, unless the console was what
+    ran late by about that much (`late_issue`, a note, and no time kept)."""
+    waited_s = (entry['wall_ms'] - entry['done_ms']) / 1000
+    late = console_late_s(con, t)
+    if late < 2 or waited_s - late > SWITCH_SLOW_MS / 1000:
+        return slow
+    entry.update({'wall_ms': None, 'done_ms': None, 'console_late_s': round(late, 1)})
+    late_issue['detail'] = f"the console ran {late:.0f} s behind the board: this switch is not timed"
+    return late_issue
+
+
 def tap(con, frame, x_frac=0.5, y_frac=0.5):
     x, y = int(32767 * x_frac), int(32767 * y_frac)
     con.send('event pointerDown {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":1}' % (x, y))
@@ -401,8 +441,11 @@ def suite_scenes(ctx, frame, scene_filter=None):
         elif entry['switch']['wall_ms'] and entry['switch']['done_ms'] is not None:
             waited = entry['switch']['wall_ms'] - entry['switch']['done_ms']
             if waited > SWITCH_SLOW_MS:
-                issues.append(issue('slow', 'switch_wait', where,
-                                    f"switch took {entry['switch']['wall_ms']} ms of which only {entry['switch']['done_ms']} ms was the render"))
+                issues.append(slow_wait(
+                    con, t_cmd, entry['switch'],
+                    issue('slow', 'switch_wait', where,
+                          f"switch took {entry['switch']['wall_ms']} ms of which only {entry['switch']['done_ms']} ms was the render"),
+                    issue('note', 'console_late', where, '')))
         for f in w['failed']:
             issues.append(issue('fail', 'render_failed', where, f"{f['stage']}: {f['reason']}"))
         # 2. alone for a while: an animation or a fast rhythm shows here.
@@ -483,6 +526,9 @@ def suite_scenes(ctx, frame, scene_filter=None):
                     issues.append(issue('fail', 'render_timeout', where, 'a `render` produced no render within the timeout'))
                     break
         entry['warm'] = warm
+        # Whether the firmware says which render answers the bench's `render`
+        # (wait_requested_render): without it a tick may have been timed instead.
+        entry['asked'] = getattr(con, 'says_asked', None) is True
         entry['warm_stats'] = stats([x['done_ms'] for x in warm])
         drawing = stats([drawing_ms(frame, x) for x in warm])
         if drawing and drawing['median'] > WARM_SLOW_MS:
@@ -1282,7 +1328,10 @@ def suite_desktop(ctx, frame, layouts=None):
                 if not t_done:
                     issues.append(issue('fail', 'desktop_window', where, f"bringing {s.get('name')} forward produced no render"))
                 elif win['wall_ms'] and win['done_ms'] is not None and win['wall_ms'] - win['done_ms'] > SWITCH_SLOW_MS:
-                    issues.append(issue('slow', 'desktop_switch_wait', where, f"{s.get('name')}: {win['wall_ms']} ms for a {win['done_ms']} ms render"))
+                    issues.append(slow_wait(
+                        con, t, win,
+                        issue('slow', 'desktop_switch_wait', where, f"{s.get('name')}: {win['wall_ms']} ms for a {win['done_ms']} ms render"),
+                        issue('note', 'console_late', where, '')))
             # Back to the first window: it should be running already (no load).
             con.drain()
             t = time.time()
@@ -1370,7 +1419,9 @@ def _asked_restart(con, frame, t, where, rotate=None):
     # The notice it drew before going (fos_restart.h): on a board that has the
     # fast waveform or an LCD, `ok` (`ESP_OK` on the firmware that first had
     # it: the image names its reasons since); nothing on firmware before it.
-    notices = [(event(x) or {}).get('status') for x in lines if '"event":"restart:notice"' in x]
+    # (Its last line may be cut by the restart itself, the ROM's banner glued
+    # on: `"sESP-ROM:esp32s3-...`. The notice was drawn; how is not known.)
+    notices = [(event(x) or {'status': 'cut'}).get('status') for x in lines if '"event":"restart:notice"' in x]
     out = {'restart_ms': round((t_boot - t) * 1000), 'to_render_ms': round((t_done - t) * 1000) if t_done else None,
            'wake': causes[-1] if causes else None, 'rotate': turned[-1] if turned else None, 'boots': len(boots),
            'notice': notices[-1] if notices else None}
@@ -1379,7 +1430,7 @@ def _asked_restart(con, frame, t, where, rotate=None):
         out['held_ms'] = round((t_boot - taken) * 1000)
     if linux:
         out['applied_by'] = 'restart' if '"event":"bootup"' in (line or '') else 'reload'
-    if notices and notices[-1] not in ('ok', 'ESP_OK'):
+    if notices and notices[-1] not in ('ok', 'ESP_OK', 'cut'):
         issues.append(issue('note', 'restart_notice', where, f'the restart notice was not drawn: {notices[-1]}'))
     held = out.get('held_ms', out['restart_ms'])
     if held > RESTART_SLOW_MS + frame.get('refresh_s', 0) * 1000:
@@ -1472,8 +1523,20 @@ def _switcher_pages(ctx, frame, rounds=2, pages=3):
                 issues.append(issue('crash', 'render_stuck', where, f'page {p + 2}: {started[-1][:160]} and no end in {render_timeout(frame)} s'))
                 break
             if not t_done:
-                fits = p == 0
+                # A round before this one found every tile on the screen: the
+                # page that "scrolled" was the opening's own `render:burst`
+                # line, read for the drag's (the 2.8", 2026-12-17).
+                fits = p == 0 or any(x.get('fits') for x in out)
                 if not fits:
+                    # At the list's end there is nothing further to scroll to,
+                    # and a drag there draws nothing since the list is a system
+                    # app: it went on if it comes back (cloud-w's 16 scenes are
+                    # a row over a screen, 2026-12-17).
+                    con.drain()
+                    drag(con, 0.2, 0.8, rotate)
+                    t_back, _, _ = con.wait_for(lambda x: bool(RENDER_DONE.match(x)) or '"event":"render:burst"' in x, drag_wait)
+                    steps[-1]['end'] = bool(t_back)
+                if not fits and not steps[-1]['end']:
                     issues.append(issue('fail', 'switcher_drag', where,
                                         f'page {p + 2}: a drag drew nothing in {drag_wait} s after page {p + 1} scrolled'))
                 break

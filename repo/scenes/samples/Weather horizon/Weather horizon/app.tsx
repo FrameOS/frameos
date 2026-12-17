@@ -84,6 +84,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // A tall screen has room for a day and a half, a wide one for two days.
   const wanted = round ? 24 : portrait ? 36 : 48
   const count = Math.min(wanted, hourly.temperature.length - first)
+  // A forecast that ended (the frame's clock is ahead) has no line to draw.
+  if (count < 2) throw new Error('The forecast does not reach this hour')
   const hours = []
   for (let k = 0; k < count; k++) hours.push(first + k)
   const u = Math.min(W, H) / 100

@@ -516,6 +516,15 @@ proc spared(runtime: JsAppRuntime, spare: openArray[FrameScene]): bool =
       return true
   false
 
+proc inSystemArena(runtime: JsAppRuntime): bool =
+  ## A system app's interpreter all of whose memory is the arena reserved for
+  ## it (docs/system-apps.md): no scene, picture or reserve gets a byte of it,
+  ## so memory running short is no reason to let it go. It was one: on the
+  ## Advance 7.0" under a desktop the scene list and the settings lost theirs
+  ## at every open and started again at the next key (2026-12-17).
+  not runtime.host.isNil and runtime.host.jsKind == sjSystem and
+    runtime.keptImageIds.len == 0 and runtime.canvases.len == 0 and not systemJsSpilled()
+
 proc saveGraph(runtime: JsAppRuntime) {.raises: [].}
   ## js_graph.nim, below.
 
@@ -548,8 +557,11 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
   ##
   ## `spare`: scenes whose interpreters stay whatever the reason
   ## (settleIdleJsAppRuntimes: the scene showing and the layout it wears).
+  ## A system app's stays whenever there is a reason (inSystemArena).
   for runtime in liveJsRuntimes:
     if not runtime.ready or runtime.spared(spare):
+      continue
+    if reason.len > 0 and runtime.inSystemArena():
       continue
     let scene = runtime.host
     var held = jsRuntimeStack.contains(runtime) or (keepAnswering and runtime.jsxMemo.handlers > 0)
@@ -3160,9 +3172,9 @@ proc windowLimit*(): int =
   ## where there is no limit (a Pi, the browser preview), else by the memory
   ## the device leaves its scenes once the panel has its canvas and buffers
   ## (memory.sceneMemoryBytes; the preview simulating one counts the same):
-  ## 4 from 9 MB, 2 from 4 MB (an 8 MB board with a panel up to 10.3"), 1
-  ## below (the 13.3" colour E1004 on 8 MB, whose 3.84 MB canvas leaves about
-  ## 2.5 MB: a second scene beside the one in front ran it out of memory,
+  ## 4 from 8.75 MB, 2 from 3.75 MB (an 8 MB board with a panel up to 10.3"),
+  ## 1 below (the 13.3" colour E1004 on 8 MB, whose 3.84 MB canvas leaves about
+  ## 2.3 MB: a second scene beside the one in front ran it out of memory,
   ## the hardware bench, 2026-11-17). Each one is a scene running: its
   ## program, its JS apps' interpreters and its UI, beside the layout and
   ## what the scene in front draws.
@@ -3170,8 +3182,8 @@ proc windowLimit*(): int =
   when not defined(frameosEmbedded):
     if memory <= 0:
       return 0
-  if memory >= 9 * 1024 * 1024: 4
-  elif memory >= 4 * 1024 * 1024: 2
+  if memory >= 35 * 256 * 1024: 4
+  elif memory >= 15 * 256 * 1024: 2
   else: 1
 
 proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.nimcall.} =

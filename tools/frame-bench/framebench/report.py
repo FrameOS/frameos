@@ -146,6 +146,15 @@ def compare(current: dict, baseline: dict) -> list[dict]:
             ct, ot = typical_warm(r, drew_only), typical_warm(o, drew_only)
             if (cm and om and cm > om * REGRESS_RATIO and cm - om >= REGRESS_MIN_MS
                     and ct and ot and ct > ot * REGRESS_RATIO and ct - ot >= REGRESS_MIN_MS):
+                if r.get('asked') and not o.get('asked'):
+                    # The earlier firmware did not say which render was the one
+                    # asked for, and a clock's tick that drew nothing was timed
+                    # in its place: the Advance 7.0" read 71 ms -> 1683 for a
+                    # scene that took 1.7 s in both runs (2026-12-17).
+                    issues.append({'severity': 'note', 'kind': 'not_comparable', 'where': f"{f['name']}: scene {name}",
+                                   'detail': f'fastest warm render {om} ms -> {cm} ms, but the earlier run could not tell '
+                                             'the render it asked for from a tick: compare the raw logs'})
+                    continue
                 bad = cm >= om * REGRESS_FAIL_RATIO and cm - om >= REGRESS_FAIL_MIN_MS
                 issues.append({'severity': 'fail' if bad else 'slow', 'kind': 'regression', 'where': f"{f['name']}: scene {name}",
                                'detail': f'fastest warm render {om} ms -> {cm} ms'})
@@ -159,6 +168,14 @@ def compare(current: dict, baseline: dict) -> list[dict]:
         # scenes: its list is the frame's own.
         cur_bm = ((f.get('suites') or {}).get('benchmark') or {}).get('benchmark') or {}
         old_bm = ((b.get('suites') or {}).get('benchmark') or {}).get('benchmark') or {}
+        # A benchmark drawn in a window of the layout the frame wore (the bench
+        # takes it off now) is a smaller picture than one without.
+        unwrapped = lambda run: any(i.get('kind') == 'frame_layout' for i in  # noqa: E731
+                                    ((run.get('suites') or {}).get('benchmark') or {}).get('issues') or [])
+        if unwrapped(f) and not unwrapped(b) and cur_bm and old_bm:
+            issues.append({'severity': 'note', 'kind': 'not_comparable', 'where': f"{f['name']}: benchmark",
+                           'detail': 'the earlier run drew it inside the layout the frame wears, this one without it'})
+            continue
         for key in ('scroll', 'switcher'):
             cg, og = (cur_bm.get(key) or {}), (old_bm.get(key) or {})
             if key == 'switcher' and cg.get('scenes') != og.get('scenes'):

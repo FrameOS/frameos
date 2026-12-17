@@ -1147,6 +1147,33 @@ free too), the boot's pick of a scene (`activate_from_index`: 2 KB, off
 the main task's 8 KB stack) and a backend set read in pieces (2 KB,
 `fos_cold_calloc`).
 
+## A sideways 13.3" copied its picture (2026-12-17)
+
+Upright, an E1004 packs its picture into its canvas and lends it to the
+display's task (above). Turned, it keeps a 960 KB panel buffer beside the
+3.84 MB canvas, and until 2026-12-17 each refresh copied that buffer too, for
+as long as the glass takes, and once more for a picture waiting. Of 8 MB less
+the canvas, the panel buffer, the emergency reserve and the system apps'
+arena, 2.2 MB is left for everything else, and a scene drawn while the panel
+refreshed had 1.3 of it.
+
+On a board with an E1004's memory (a CrowPanel 4.2" with `set panel
+EPD_13in3e` and a panel bus that drives nothing), each scene switched to and
+asked to render again, sideways:
+
+| scene | free after it, with the copy | the buffer lent |
+|---|---:|---:|
+| Clock | 745 KB | 1730 KB |
+| Weather | 739 KB, the emergency reserve spent | 708 KB, not spent |
+| Kitchen sink | 717 KB | 1280 KB |
+| NASA picture of the day | out of memory, the board restarted | 1121 KB |
+| Map | 840 KB | 804 KB |
+| Hacker News | its feed refused for memory | 376 KB; the reserve spent at the next render |
+
+So the buffer is lent there as well (`panel_takes_most_memory` in `main.c`):
+the next render waits for the glass, as it does upright. The heaviest scenes
+stay close to the edge sideways, by the 960 KB a turned picture needs.
+
 ## An out of memory with no words (2026-12-10)
 
 QuickJS writes an error's message and its stack as strings once the error

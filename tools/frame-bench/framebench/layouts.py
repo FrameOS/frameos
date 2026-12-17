@@ -144,9 +144,12 @@ def suite_layouts(ctx, frame):
                                 'render_stack_free': min(free, default=None), 'errors': [x[:300] for x in errors[:3]]})
                 if not ok:
                     issues.append(issue('fail', 'layouts_switch', where, (line or 'no render within timeout')[:200]))
-                if len(results) == 1 and not any('initInterpretedDone' in x and layout['id'] in x for x in said):
+                if len(results) == 1 and not any('initInterpretedDone' in x and layout['id'] in x
+                                                 for x in con.history_since(t0)):
                     # Drawn without it, the scenes test nothing. The first one
-                    # starts it; the next ones wear the same instance.
+                    # starts it; the next ones wear the same instance. Since
+                    # before the put: a Linux frame shows what is uploaded to
+                    # it, so the layout has started by the switch (2026-12-17).
                     issues.append(issue('fail', 'layouts_not_worn', where, 'the scene was drawn without its layout'))
                 new = incidents_since(con, t0, where)
                 issues += new

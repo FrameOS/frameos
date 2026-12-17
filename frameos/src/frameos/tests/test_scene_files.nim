@@ -10,6 +10,8 @@ import pixie
 import ../interpreter
 import ../types
 import ../js_runtime/app_runtime
+import ../preview_scenes
+import ./repo_scenes
 
 const
   Dir = currentSourcePath().parentDir() / ".." / ".." / ".." / "build" / "test-scene-files"
@@ -86,6 +88,12 @@ proc rerenderReadsAgain(scenes: Table[SceneId, ExportedInterpretedScene], id: st
   check color == Blue
   check runtime.source == ""
 
+var previewReads: seq[int] ## how much text each read of a page's scenes handed over
+proc readPreviewScene(sceneId: SceneId): string {.nimcall, gcsafe.} =
+  {.cast(gcsafe).}:
+    result = previewSceneText(sceneId.string)
+    previewReads.add(result.len)
+
 suite "a loaded scene keeps none of its apps' files":
   test "read from a scenes.json on disk":
     let path = Dir / "scenes.json"
@@ -113,6 +121,61 @@ suite "a loaded scene keeps none of its apps' files":
     check reads == 1
     rerenderReadsAgain(scenes, "slot", proc () = slot = $cardScene("slot", "#0000ff"))
     sceneFileReader = nil
+
+  test "read from a page's scenes, one scene's text at a time, as the preview":
+    # The page's whole payload stands in for a board's flash
+    # (frameos/preview_scenes.nim): an app that starts is handed its own
+    # scene, never the list. The whole list at each start was 2 MB against a
+    # simulated board's 2.5 (the E1004 on its side, 2026-12-17).
+    var first = cardScene("first", "#ff0000")
+    first["name"] = %"A \"name\" with ]} and a \\ in it"
+    let payload = " \n[ 7, " & $first & " ,\"]}\", null,\n" & $cardScene("second", "#ff0000") & ", [1, {\"id\": \"no scene\"}] ]\n"
+    let inputs = previewScenesKeep(payload.cstring)
+    check inputs.len == 2
+    check inputs[0].id.string == "first" and inputs[1].id.string == "second"
+    check inputs[0].name == "A \"name\" with ]} and a \\ in it"
+    check previewSceneText("first") == $first
+    check previewSceneText("second") == $cardScene("second", "#ff0000")
+    check previewSceneText("no scene") == "" and previewSceneText("") == ""
+    previewReads = @[]
+    sceneFileReader = readPreviewScene
+    let scenes = buildInterpretedScenes(inputs)
+    checkKeepsNone(scenes, "second")
+    check previewReads == @[len($cardScene("second", "#ff0000"))]
+    rerenderReadsAgain(scenes, "second", proc () =
+      discard previewScenesKeep(($(%*[cardScene("second", "#0000ff")])).cstring))
+    check previewSceneText("first") == ""
+    # What is no list of scenes is refused, and the scenes before it stay.
+    for refused in ["", "  ", "{\"id\": \"x\"}", "[{\"id\": \"x\", \"nodes\": [}]", "[{\"id\": \"cut"]:
+      expect CatchableError:
+        discard previewScenesKeep(refused.cstring)
+      check previewSceneText("second") == $cardScene("second", "#0000ff")
+    check previewScenesKeep("[]").len == 0 and previewSceneText("second") == ""
+    check previewScenesKeep(" [ } , ] ").len == 0
+    sceneFileReader = nil
+
+  test "every repo sample is found in a page's scenes as the list reader reads it":
+    var all = newJArray()
+    for folder in walkDirs(Dir / ".." / ".." / ".." / "repo" / "scenes" / "samples" / "*"):
+      if fileExists(folder / "scenes.json"):
+        for scene in repoScenes(folder / "scenes.json"):
+          all.add(scene)
+    check all.len > 150
+    # As a page sends them (JSON.stringify) and as a person writes them.
+    for text in [$all, all.pretty()]:
+      let listed = parseInterpretedSceneInputs(text, SceneFiles(kind: sfHost))
+      let kept = previewScenesKeep(text.cstring)
+      check kept.len == listed.len
+      for i, scene in listed:
+        check kept[i].id == scene.id and kept[i].name == scene.name
+        check kept[i].nodes.len == scene.nodes.len and kept[i].edges.len == scene.edges.len
+      # The last scene of an id is the one a runtime builds, and the one read.
+      var last: Table[string, JsonNode]
+      for scene in all:
+        last[scene["id"].getStr()] = scene
+      for id, scene in last:
+        check parseJson(previewSceneText(id)) == scene
+    check previewScenesKeep("[]").len == 0
 
   test "a scene with nowhere to read them again keeps them, as before":
     let scenes = parseInterpretedScenes($(%*[cardScene("resident", "#ff0000")]))

@@ -414,6 +414,12 @@ static bool usb_disk_thin_client(const fos_config_t *config)
  * a render's start to its picture on an E1002 that packed in place). The
  * planes' esp32CanvasIsPanelBuffer / esp32_canvas_is_panel_buffer follow. */
 #define PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR 2 /* more than half the PSRAM */
+static bool panel_takes_most_memory(void)
+{
+    return fos_display_canvas_bytes() + fos_display_buffer_size() >
+           heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;
+}
+
 static bool canvas_holds_panel_picture(const fos_config_t *config)
 {
     fos_pixel_format_t format = fos_display_format();
@@ -421,8 +427,7 @@ static bool canvas_holds_panel_picture(const fos_config_t *config)
             format == FOS_PIXEL_4BPP_SPECTRA6) &&
            fos_display_canvas_bits_per_pixel() == 16 && config->rotate == 0 && !config->auto_rotate &&
            !fos_display_supports_partial() && fos_display_buffer_size() <= fos_display_canvas_bytes() &&
-           fos_display_canvas_bytes() + fos_display_buffer_size() >
-               heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;
+           panel_takes_most_memory();
 }
 
 /* The stored Wi-Fi came back while the provisioning portal was serving.
@@ -777,6 +782,16 @@ void app_main(void)
             fos_display_lend(canvas);
         } else {
             frameos_nim_reserve_canvas(fos_display_canvas_bytes());
+            /* Turned, such a panel keeps a buffer of its own beside the
+             * canvas, and has no room for a refresh's copy of it as well
+             * (960 KB, as much again with a picture waiting): the buffer is
+             * lent, and the next render waits for the glass as it does
+             * upright. With the copy, a Weather scene drawn while a
+             * sideways E1004 refreshed had 1.3 MB to draw in and spent the
+             * emergency reserve (2026-12-17). */
+            if (panel_takes_most_memory() && !fos_display_is_lcd()) {
+                fos_display_lend(fos_framebuffer_reserved_buffer());
+            }
         }
     }
     /* Such a panel with no canvas (rendered on the server from boot, or no

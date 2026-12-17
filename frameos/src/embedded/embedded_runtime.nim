@@ -1300,12 +1300,14 @@ proc displayRenderPsramBytes(): csize_t {.importc: "fos_display_render_psram_byt
 # What the panel takes of the PSRAM before any scene runs, for the window
 # limit (memory.sceneMemoryBytes): the canvas, the packed buffer and an RGB
 # LCD's frame buffers (fos_display_render_psram_bytes, less the 1.5 MiB of
-# render headroom it adds) and the emergency reserve the glue arms at boot
-# (FOS_NIM_EMERGENCY_RESERVE_BYTES). The same sum as devices.ts
+# render headroom it adds), the emergency reserve the glue arms at boot
+# (FOS_NIM_EMERGENCY_RESERVE_BYTES) and the arena the frame's own screens run
+# in (FOS_SYSTEM_HEAP_BYTES, docs/system-apps.md). The same sum as devices.ts
 # esp32DeviceHeapBytes less the canvas, which the preview charges the same way.
+let systemArenaBytes {.importc: "FOS_SYSTEM_HEAP_BYTES", header: "fos_qjs_glue.h", nodecl.}: cint
 panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
   let panel = displayRenderPsramBytes().int
-  if panel <= 0: 0 else: max(0, panel - 1536 * 1024) + 1024 * 1024
+  if panel <= 0: 0 else: max(0, panel - 1536 * 1024) + 1024 * 1024 + systemArenaBytes.int
 
 var sceneCanvas: Image
 

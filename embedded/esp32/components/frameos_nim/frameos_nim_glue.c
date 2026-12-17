@@ -730,7 +730,8 @@ static void press_map_publish(void)
     /* An animation's quiet frame (fos_animation.h) on a scene whose last map
      * held nothing to press (DVD Logo Bounce, a clock's seconds): not built
      * again, frame after frame, for nothing. A frame logged in full and every
-     * other render still build it, and so does every frame of a scene with
+     * other render still build it, a scene's first among them (fos_client.c
+     * never draws that one quietly), and so does every frame of a scene with
      * something in its map (a game's moving buttons). */
     if (s_render_quiet && (state & PRESS_MAP_PUBLISHED) && (state & 0xFF) == 0) return;
     int next = (state & PRESS_MAP_PUBLISHED) ? 1 - (int)((state >> 8) & 1) : 0;

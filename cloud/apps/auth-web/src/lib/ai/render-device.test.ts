@@ -16,7 +16,7 @@ describe("frameRenderDevice on a sixteen-grey panel", () => {
   it("renders an unturned E1003 on firmware that shares in one buffer less", () => {
     const device = frameRenderDevice(e1003(0, "2026.11.6"));
     expect(device?.rotate).toBe(0);
-    expect(renderDeviceLimits(device!, 1872, 1404).memoryBytes).toBe(16_539_040);
+    expect(renderDeviceLimits(device!, 1872, 1404).memoryBytes).toBe(16_276_896);
     expect(renderDeviceLimits(device!, 1872, 1404)).toEqual(esp32DeviceLimits(1872, 1404, 8 * MB, 8, 0));
   });
 
@@ -24,7 +24,7 @@ describe("frameRenderDevice on a sixteen-grey panel", () => {
     for (const frame of [e1003(90, "2026.11.6"), e1003(0, "2026.11.5"), e1003(0, null), e1003(undefined, "2026.11.6")]) {
       const device = frameRenderDevice(frame);
       expect(device?.rotate ?? null).toBe(frame.hardware.rotate === 90 ? 90 : null);
-      expect(renderDeviceLimits(device!, 1872, 1404).memoryBytes).toBe(15_224_896);
+      expect(renderDeviceLimits(device!, 1872, 1404).memoryBytes).toBe(14_962_752);
     }
   });
 });

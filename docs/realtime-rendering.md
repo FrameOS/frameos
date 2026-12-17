@@ -429,6 +429,12 @@ A turned frame writes down the panel's columns and keeps the two apart; a
 panel with a partial waveform (which needs the canvas of the picture shown)
 does too.
 
+Kept apart on such a board, the panel buffer is lent to the display's task all
+the same (since 2026-12-17, `panel_takes_most_memory`): the refresh used to
+copy it, 960 KB for as long as the glass takes and as much again for a picture
+waiting, on an E1004 held sideways that has 2.3 MB for its scenes. The next
+render waits for the glass there too.
+
 What it frees: the 960 KB panel buffer reserved beside the 3.84 MB canvas
 (the E1004 idled at about 676 KB of free PSRAM, 2026-11-15), and the refresh
 copy: the display's task refreshes from the canvas as it is
@@ -845,6 +851,11 @@ What the person sees sooner now (2026-11-24, `fos_press.h`, `lcd_press.h`):
   and the settings' first image as one lit none of seven taps on the
   CrowPanel Advance 7.0" where main's lit each. The map a plane sends a
   board it renders for has no word for an element and is asked without.
+  A scene's first picture is never a burst's quiet frame (`s_loud_next` at a
+  switch): a quiet frame keeps an empty map, so the settings opened within a
+  second or so of a clock's render had the clock's, nothing to press, and
+  their first press neither lit nor clicked. It is logged in full too, which
+  a bench or a deploy waiting for its `render:done` needs (2026-12-17).
   Put away by the render task it gives the buffer's write count back; put
   away from another task the count stays moved, because a render may have
   been copying from that buffer meanwhile (`svg_frames.nim` checks the count

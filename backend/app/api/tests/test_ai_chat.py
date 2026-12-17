@@ -318,7 +318,7 @@ async def test_render_scene_on_an_esp32_renders_in_the_frames_memory(async_clien
     )
     assert response.status_code == 200, response.text
 
-    assert asked[0]["device_limits"]["memoryBytes"] == 10_220_032
+    assert asked[0]["device_limits"]["memoryBytes"] == 9_957_888
     assert asked[0]["device_limits"]["embedded"] is True
     context = openai.requests[0]["input"][0]["content"][0]["text"]
     assert "- Memory: ESP32 with 8 MB PSRAM." in context
@@ -371,7 +371,7 @@ async def test_an_install_that_runs_the_frame_out_of_memory_is_refused(async_cli
     assert refused["installed"] is False
     assert refused["error"].startswith("Out of memory: an allocation of 7.3 MB was refused")
     assert refused["rendered_in"] == "the frame's memory: ESP32 with 8 MB PSRAM"
-    assert rendered[0]["device_limits"]["memoryBytes"] == 10_220_032
+    assert rendered[0]["device_limits"]["memoryBytes"] == 9_957_888
     assert (rendered[0]["width"], rendered[0]["height"]) == (1200, 1600)
     db.expire_all()
     assert db.get(Frame, frame.id).scenes == []

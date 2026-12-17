@@ -7,16 +7,14 @@
 ## scene store's preview): a plane rendering a board or a virtual frame runs a
 ## fresh runtime per render, which has nobody to read code to.
 
-import std/json
 import frameos/scene_code_hooks
 
 var
-  loaded = "" ## the payload the page loaded last, as text
-
-proc codePreviewLoaded*(payload: string) =
-  ## The page's scenes, kept as the text it sent: the page may turn the host
-  ## on after it loaded them.
-  loaded = payload
+  sceneText: proc (sceneId: string): string {.nimcall.}
+    ## One scene as the page sent it, "" for none (frameos/preview_scenes.nim).
+    ## The host keeps no copy of its own: the page's scenes are a frame's
+    ## whole set, and a second copy of them was counted against a simulated
+    ## board's memory.
 
 proc previewCode(asker, op, arg: string): string {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:
@@ -25,13 +23,14 @@ proc previewCode(asker, op, arg: string): string {.nimcall, gcsafe, raises: [].}
       result = """{"busy":"","error":"","done":"","draft":null,"ask":false,"save":false,"previewOnly":true}"""
     of "source":
       try:
-        for scene in parseJson(loaded).getElems():
-          if scene.kind == JObject and scene{"id"}.getStr() == arg:
-            return $scene
+        if not sceneText.isNil:
+          result = sceneText(arg)
       except Exception:
         discard
     of "draft": discard
     else: result = "true"
 
-proc enableCodePreview*() =
+proc enableCodePreview*(reader: proc (sceneId: string): string {.nimcall.}) =
+  ## `reader`: the scene of that id as the page loaded it.
+  sceneText = reader
   sceneCode = previewCode

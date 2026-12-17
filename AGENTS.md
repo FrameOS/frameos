@@ -1084,7 +1084,11 @@
   frame's memory (`esp32DeviceLimits`; `docs/device-limits-fixtures.json`
   pins the TS copy and the Python port), so a scene that would abort the
   device goes back to the model first. `docs/ai-chat.md` "Renders run in the
-  frame's memory".
+  frame's memory". The ceiling counts what a board's PSRAM holds, a scene's
+  JavaScript included, and nothing a board keeps elsewhere: the scenes as
+  sent (`frameos/preview_scenes.nim`, the preview's flash) and the system
+  apps' arena (taken off in `esp32DeviceHeapBytes` and its ports). A new
+  thing the wasm host keeps for itself goes outside the Nim heap.
 - Its tools are its plane's MCP tools, run in-process with the chat request's
   own credential (`ai_chat_tools.py`, `mcp-tools.ts`), plus the editor tools.
   A new MCP tool is automatically a chat tool; keep `EXCLUDED_MCP_TOOLS` in
