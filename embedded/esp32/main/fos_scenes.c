@@ -435,7 +435,7 @@ static bool store_has_room(size_t len)
 /* The old file stays until the new one is whole: a write that finds no room
  * fails and keeps it. (It used to delete the old file and write again, and
  * a second failure left neither: a frame rebooted with no scenes.) The store
- * runs make_room() first. */
+ * runs make_room() once a file is open. */
 static esp_err_t store_write_err(fos_scene_store_err_t err, const char *path, size_t len)
 {
     if (err == FOS_SCENE_STORE_OK) return ESP_OK;

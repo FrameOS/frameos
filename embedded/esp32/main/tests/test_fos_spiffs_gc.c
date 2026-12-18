@@ -21,7 +21,7 @@
  * The workload is the bench board's: five photos written once, then scene
  * uploads the way fos_scenes.c stores them (the combined payload, then one
  * file per scene, each through a temporary name and a rename, room asked
- * for first as make_room does) with scene state written in between. The
+ * for as make_room does) with scene state written in between. The
  * same workload runs twice from the same image, with SPIFFS's collector
  * and with the wrapper.
  */
@@ -485,6 +485,123 @@ static void test_half_deleted_blocks_are_cleaned(void)
           stock / 1024);
 }
 
+/* fos_scene_store.c write_parts: a file to its own name, "wb", 8 KB pieces,
+ * room asked for it before the open or once the open let its old bytes go. */
+static int g_failed_rooms = 0;
+static bool store_write(bool room_after_open, const char *path, const u8_t *data, size_t len)
+{
+    for (int round = 0; !room_after_open && round < 4; round++) {
+        if (__wrap_SPIFFS_gc(&g_fs, (u32_t)len + 4096) == SPIFFS_OK) break;
+        g_failed_rooms++;
+        SPIFFS_clearerr(&g_fs);
+    }
+    spiffs_file f = SPIFFS_open(&g_fs, path, SPIFFS_O_CREAT | SPIFFS_O_TRUNC | SPIFFS_O_WRONLY, 0);
+    if (f < 0) {
+        SPIFFS_clearerr(&g_fs);
+        return false;
+    }
+    for (int round = 0; room_after_open && round < 4; round++) {
+        if (__wrap_SPIFFS_gc(&g_fs, (u32_t)len + 4096) == SPIFFS_OK) break;
+        g_failed_rooms++;
+        SPIFFS_clearerr(&g_fs);
+    }
+    bool ok = true;
+    for (size_t done = 0; ok && done < len;) {
+        size_t chunk = len - done > 8192 ? 8192 : len - done;
+        ok = SPIFFS_write(&g_fs, f, (void *)(data + done), (s32_t)chunk) == (s32_t)chunk;
+        done += chunk;
+    }
+    SPIFFS_close(&g_fs, f);
+    if (!ok) {
+        SPIFFS_clearerr(&g_fs);
+        SPIFFS_remove(&g_fs, path);
+        SPIFFS_clearerr(&g_fs);
+    }
+    return ok;
+}
+
+/* Scenes put one after another, each a slot file and then the index twice
+ * (its copy, then in place), until one does not go in. */
+static int puts_until_full(bool room_after_open, const u8_t *image, int *failed_rooms)
+{
+    memcpy(g_flash, image, sizeof(g_flash));
+    CHECK(mount(), "mount");
+    g_failed_rooms = 0;
+    int n = 0;
+    for (; n < 400; n++) {
+        char path[32];
+        snprintf(path, sizeof(path), "/scene-%d.json", n);
+        size_t index = 12 * 1024 + (size_t)n * 64;
+        if (!store_write(room_after_open, path, g_big, SLOTS[n % (sizeof(SLOTS) / sizeof(SLOTS[0]))]) ||
+            !store_write(room_after_open, "/scene-index.json.tmp", g_data, index) ||
+            !store_write(room_after_open, "/scene-index.json", g_data, index)) {
+            break;
+        }
+    }
+    *failed_rooms = g_failed_rooms;
+    SPIFFS_unmount(&g_fs);
+    return n;
+}
+
+/* The index written again in place on a partition with no room left but
+ * its own bytes: asked for before the open, the room is not there (the old
+ * index is still live) and four collections come up short, each a walk and
+ * ten blocks cleaned for nothing (6 s and four error lines on the SenseCAP
+ * Indicator); asked once the open let the old bytes go, they are deleted
+ * blocks, which the wrapper erases first. Then scenes put until one does not
+ * go in, from the same image both ways (2026-12-18). */
+static void test_a_file_written_again_has_its_own_room(void)
+{
+    const size_t index = 16 * 1024;
+    fresh_image_with_photos();
+    for (size_t i = 0; i < sizeof(g_big); i++) g_big[i] = (u8_t)(i * 7 + 3);
+    CHECK(mount(), "mount");
+    CHECK(store_write(false, "/scene-index.json", g_data, index), "the index");
+    /* Filled until the store's question for the index is no: it would ask
+     * room for its next copy beside this one. */
+    for (int n = 0; n < 1000; n++) {
+        u32_t total = 0, used = 0;
+        SPIFFS_info(&g_fs, &total, &used);
+        if (__wrap_SPIFFS_gc(&g_fs, (u32_t)index + 4096) != SPIFFS_OK) {
+            SPIFFS_clearerr(&g_fs);
+            printf("  filled with %d files: %u of %u used\n", n, used, total);
+            break;
+        }
+        char path[32];
+        snprintf(path, sizeof(path), "/f-%d", n);
+        spiffs_file f = SPIFFS_open(&g_fs, path, SPIFFS_O_CREAT | SPIFFS_O_TRUNC | SPIFFS_O_WRONLY, 0);
+        bool wrote = f >= 0 && SPIFFS_write(&g_fs, f, g_big, 1024) == 1024;
+        SPIFFS_close(&g_fs, f);
+        if (!wrote) {
+            printf("  filler stopped at %d: %u of %u used\n", n, used, total);
+            break;
+        }
+    }
+    SPIFFS_unmount(&g_fs);
+    memcpy(g_image, g_flash, sizeof(g_image));
+    for (int after = 0; after < 2; after++) {
+        memcpy(g_flash, g_image, sizeof(g_flash));
+        CHECK(mount(), "mount");
+        g_failed_rooms = 0;
+        bool ok = store_write(after, "/scene-index.json", g_data, index);
+        printf("  the index written again, room asked %s the open: %s, %d collections short\n",
+               after ? "after" : "before", ok ? "written" : "NOT WRITTEN", g_failed_rooms);
+        CHECK(ok || !after, "the index once the open let it go");
+        CHECK(after ? g_failed_rooms == 0 : g_failed_rooms == 4, "%d collections short", g_failed_rooms);
+        SPIFFS_unmount(&g_fs);
+    }
+
+    fresh_image_with_photos();
+    memcpy(g_image, g_flash, sizeof(g_image));
+    int short_before = 0, short_after = 0;
+    int before = puts_until_full(false, g_image, &short_before);
+    int after = puts_until_full(true, g_image, &short_after);
+    printf("  scenes put beside the photos: %d with room asked before the open (%d collections short), "
+           "%d after (%d short)\n", before, short_before, after, short_after);
+    CHECK(after >= before && short_after < short_before, "%d and %d short, %d and %d scenes", short_before,
+          short_after, before, after);
+}
+
 /* fos_spiffs_footprint.c, against this SPIFFS: what each file adds to the
  * partition's own `used`, at both page sizes the firmware uses (256 on the
  * 8 MB layout's 1 MB /state, 512 on the 32 MB one's). */
@@ -548,6 +665,7 @@ int main(void)
     test_room_is_made_in_one_walk();
     test_too_big_is_still_full();
     test_half_deleted_blocks_are_cleaned();
+    test_a_file_written_again_has_its_own_room();
     test_scene_uploads_beside_photos();
     test_a_big_set_pushed_over_itself_splits();
     test_footprint_is_what_spiffs_counts();

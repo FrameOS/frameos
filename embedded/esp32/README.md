@@ -2350,6 +2350,15 @@ with one deleted page among fourteen live ones. On the SenseCAP Indicator,
 119 KB scene with 222 KB unallocated; with this pass the same partition,
 written back from a dump before each build, takes it in 16 s (2026-12-18).
 
+**Room is asked for once the file is open.** The store's `make_room` runs
+after its `"wb"` open (`write_parts`), so a file written again, the index
+and its copy twice a change, has let its old bytes go by then, and on a full
+`/state` those deleted blocks are the room there is. Asked before, with them
+still in the file, every index write of the SenseCAP Indicator holding 24
+scenes spent four collections that came up short (6 s and four error lines),
+and the dump of its `/state` refused four of the bench's puts where it now
+refuses two, with 430 erases where it took 581 (2026-12-18).
+
 **What still costs.** A slot file's first creation is about a second on a
 24 MB partition (SPIFFS walks it three times inside `open`: for the name,
 and twice for a free object id), so the first set that needs 70 new slots

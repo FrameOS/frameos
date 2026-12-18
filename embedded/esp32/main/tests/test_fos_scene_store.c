@@ -983,6 +983,46 @@ static void test_replace_all(void)
     CHECK(files == 2);
 }
 
+/* Whether a hook was called with the file being written open: one file in
+ * the directory empty, the one "wb" just truncated or made. */
+static int s_rooms = 0;
+static int s_rooms_open = 0;
+static void room_with_the_file_open(size_t bytes)
+{
+    (void)bytes;
+    s_rooms++;
+    DIR *d = opendir(s_dir);
+    struct dirent *item;
+    bool empty = false;
+    while (d != NULL && (item = readdir(d)) != NULL) {
+        if (item->d_name[0] == '.') continue;
+        char path[sizeof(s_dir) + 1 + sizeof(item->d_name)];
+        snprintf(path, sizeof(path), "%s/%s", s_dir, item->d_name);
+        struct stat st;
+        if (stat(path, &st) == 0 && st.st_size == 0) empty = true;
+    }
+    if (d != NULL) closedir(d);
+    if (empty) s_rooms_open++;
+}
+
+static void test_room_is_asked_with_the_file_open(void)
+{
+    /* The index written again lets its old bytes go when it is opened, and on
+     * a full /state that is the room there is for it (test_fos_spiffs_gc.c
+     * "a file written again has its own room"): room is asked after. */
+    fresh_dir();
+    fos_scene_store_result_t result;
+    CHECK(put_one("{\"id\":\"first\"}", &result) == FOS_SCENE_STORE_OK);
+    fos_scene_store_hooks_t hooks = {.make_room = room_with_the_file_open};
+    fos_scene_store_set_hooks(&hooks);
+    s_rooms = s_rooms_open = 0;
+    CHECK(put_one("{\"id\":\"second\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(s_rooms == 3); /* the slot, the index's copy, the index */
+    CHECK(s_rooms_open == s_rooms);
+    fos_scene_store_hooks_t none = {0};
+    fos_scene_store_set_hooks(&none);
+}
+
 static int s_paced = 0;
 static void count_pace(void) { s_paced++; }
 
@@ -1742,6 +1782,7 @@ int main(void)
     test_repoint();
     test_sweep_needs_a_good_index();
     test_a_change_over_an_unreadable_index_is_refused();
+    test_room_is_asked_with_the_file_open();
     test_recover_index_after_power_cut();
     test_the_store_knows_its_slot_files();
     test_old_index_without_bytes();
