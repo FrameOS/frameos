@@ -24,6 +24,17 @@
 ##   progress hook in utils/image.nim): a stalled tarpit stops advancing and
 ##   still trips, a decode that is working gets the time it needs, up to a
 ##   hard ceiling nothing extends (`RenderDeadlineHardCeilingMs`).
+##
+##   A decode of what is already here (a body in memory or spilled to the
+##   card, a photo on the card) has no source to stall at all: its time is
+##   handed back to the deadline when it ends (`startLocalDecode` /
+##   `endLocalDecode`, around utils/image.nim's decoders), up to the same
+##   ceiling. Nothing reads the deadline while it runs (no script, no
+##   request), so this is as good as not counting it. Until 2026.12.6 only a
+##   scene's JavaScript ever stopped at the deadline, and a graph's Download
+##   Image was Nim; run by the graph interpreter it is JavaScript, and an
+##   ESP32's photo that took two minutes to decode was thrown away at 90 s
+##   (2026-12-18).
 ## * The per-run dispatch budget. A dispatch node fires an event; an event
 ##   whose handler dispatches again is an unbounded chain — on the Pi it
 ##   floods the event queue and starves rendering, on the ESP32 it recurses
@@ -63,6 +74,7 @@ var
   dispatchBudgetExhaustedLogged {.threadvar.}: bool
   slowestWaitLabel {.threadvar.}: string ## e.g. "api.unsplash.com", for the trip message
   slowestWaitMs {.threadvar.}: int
+  localDecodeDepth {.threadvar.}: int ## decodes of what is here, nested; only the outermost counts its time
 
 proc armRenderDeadline*(budgetMs: int, hardCeilingMs = RenderDeadlineHardCeilingMs): bool =
   ## Start the wall clock for this run. Returns true when this call armed it
@@ -99,6 +111,28 @@ proc renewRenderDeadline*(graceMs: int): bool =
     renderDeadlineAt = capped
   true
 
+proc startLocalDecode*(): int64 =
+  ## A decode of a picture that is already here (memory, the card) begins:
+  ## the moment, for `endLocalDecode`, or 0 where its time is not given back
+  ## (no run, a deadline already passed, a decode inside another). Every call
+  ## is matched by an `endLocalDecode` (a `defer`). Never around a request or
+  ## a socket's decode: a server that stalls is what the deadline is for.
+  inc localDecodeDepth
+  if localDecodeDepth != 1 or not renderDeadlineArmed:
+    return 0
+  let now = getMonoTime()
+  if now >= renderDeadlineAt: 0 else: now.ticks
+
+proc endLocalDecode*(started: int64) =
+  ## The decode `startLocalDecode` began has ended: the deadline moves on by
+  ## the time it took, never past the hard ceiling.
+  if localDecodeDepth > 0:
+    dec localDecodeDepth
+  if started == 0 or not renderDeadlineArmed:
+    return
+  let moved = renderDeadlineAt + initDuration(nanoseconds = getMonoTime().ticks - started)
+  renderDeadlineAt = if moved < renderDeadlineHardAt: moved else: renderDeadlineHardAt
+
 proc renderDeadlineHardRemainingMs*(): int =
   ## -1 when no deadline is armed; otherwise what is left of the hard ceiling.
   if not renderDeadlineArmed:
@@ -117,6 +151,7 @@ proc resetRunBudgets*() =
   disarmRenderDeadline()
   slowestWaitLabel = ""
   slowestWaitMs = 0
+  localDecodeDepth = 0
   dispatchBudgetTotal = 0
   dispatchBudgetRemaining = 0
   dispatchBudgetExhaustedLogged = false
