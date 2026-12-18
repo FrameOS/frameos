@@ -259,7 +259,8 @@ proc luminanceBin*(r, g, b: uint8): int =
 # compiled at -O2 as the packers are; the histogram is one per worker, added
 # up after. The pixels and the counts are the same as one loop's.
 when defined(frameosEmbedded):
-  {.pragma: hotLoop, codegenDecl: "__attribute__((optimize(\"O2\"))) $# $#$#".}
+  from ../hot_loop import hotLoopDecl
+  {.pragma: hotLoop, codegenDecl: hotLoopDecl.}
 else:
   {.pragma: hotLoop.}
 
