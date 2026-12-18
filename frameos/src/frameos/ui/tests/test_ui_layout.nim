@@ -476,7 +476,9 @@ suite "ui layout":
     # and their labels answer from what they kept. Before: 161 texts looked
     # up or set and 335 layout calls made for this press, 3 and 55 now.
     check textsSetForTest <= 4
-    check layoutsMadeForTest <= 60
+    # Its row, its column and the page take the last layout's answers (the
+    # relayout boundary): the pressed key and its label alone. 55 before it.
+    check layoutsMadeForTest <= 16
     let released = layoutUi(pad(-1), 480, 480, UiInput(), regions, memo)
     proc drawn(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 480))
     let (a, b, c) = (drawn(first), drawn(pressed), drawn(released))
@@ -489,6 +491,47 @@ suite "ui layout":
     check releasedSame
     check pressedDiffers
 
+  test "the relayout boundary: what did not change size lays out nothing around it, and what did lays out as new":
+    # A row of cells in a column of rows (the Calculator's shape), and a
+    # label that grows. A cell whose look changed but not its size takes the
+    # last layout's place for its row, its column and the page
+    # (layout.takesLastAnswers); a label that grows moves what is beside it,
+    # exactly as a layout from nothing places it. Every picture is the one a
+    # fresh layout draws.
+    proc page(lit, grown: int): SvgNode =
+      result = el("div", "flex flex-col gap-2 p-2 bg-black text-white")
+      for r in 0 ..< 4:
+        let row = el("div", "flex gap-2 items-center")
+        for c in 0 ..< 4:
+          let i = r * 4 + c
+          row.children.add el("div", (if i == lit: "bg-green-600" else: "bg-slate-700") &
+            " w-16 h-10 rounded flex items-center justify-center", txt($i))
+        row.children.add el("span", "text-sm", txt(if r == grown: "a label that grew longer" else: "label"))
+        row.children.add el("div", "w-6 h-6 bg-red-500")
+        result.children.add row
+    proc fresh(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 320))
+    proc same(a, b: Image): bool =
+      for y in 0 ..< a.height:
+        for x in 0 ..< a.width:
+          if a[x, y] != b[x, y]: return false
+      true
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    discard layoutUi(page(-1, -1), 480, 320, UiInput(), regions, memo)
+    discard layoutUi(page(-1, -1), 480, 320, UiInput(), regions, memo)
+    var steps = @[(5, -1), (6, -1), (6, 2), (6, -1), (-1, 0), (9, 0), (9, -1)]
+    for (lit, grown) in steps:
+      layoutsMadeForTest = 0
+      let kept = layoutUi(page(lit, grown), 480, 320, UiInput(), regions, memo)
+      let made = layoutsMadeForTest
+      var regionsFresh: seq[UiRegion]
+      let anew = layoutUi(page(lit, grown), 480, 320, UiInput(), regionsFresh, UiMemo())
+      check same(fresh(kept), fresh(anew))
+      check regions == regionsFresh
+      if (lit, grown) in [(5, -1), (6, -1)]:
+        # One cell lit, another put out (and once a label back to its
+        # size): those and their labels, not the 16 cells, rows and page.
+        check made <= 12
   test "a change in a list that scrolls parses that row alone":
     # A box that clips is a nested viewport in the SVG, and a list in one (a
     # to-do list, the switcher's tiles) was parsed whole whenever anything in

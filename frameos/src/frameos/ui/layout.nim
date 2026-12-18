@@ -155,10 +155,12 @@ type
     text*: string
 
   LayoutAnswer = object
-    ## A layout call's question (fixed sides, width, height) and its answer.
+    ## A layout call's question (fixed sides, width, height) and its answer,
+    ## and the layout pass that worked it out.
     fix: int
     w, h: float32
     size: Vec2
+    gen: int
 
   UiMemo* = ref object
     ## What the last layout of a UI set in type, for the next one (one per
@@ -226,6 +228,7 @@ type
     prevW, prevH: float32
     prevFix: int
     prevSize: Vec2
+    prevGen: int
     # And two before those: an item of a grid or a wrapping row is asked
     # three questions a layout (its size in the room offered, then at its
     # width, then at its width and height), so two answers kept missed every
@@ -233,6 +236,18 @@ type
     # the Calculator sample's on a SenseCAP Indicator (2026-11-24).
     older: array[2, LayoutAnswer]
     asked: (int, float32, float32)
+    # The relayout boundary (`takesLastAnswers`). `was`: the node of the last
+    # layout this one was built in place of, until its first layout call,
+    # when what it was built from but its children is the same. `asks`: the
+    # questions it was asked in layout pass `askGen` and what it answered,
+    # MaxAsks at most (`askN` -1: more). `lastGen`: the pass its last answer was
+    # worked out in, the one its children were placed for (`prevGen` and
+    # `older`'s `gen` the passes of the answers before).
+    was: UiNode
+    asks: array[4, LayoutAnswer]
+    moreAsks: seq[LayoutAnswer] ## past four, MaxAsks in all (a key in a row in a column)
+    askN: int8
+    askGen, lastGen: int
     # An item's margins and sizes while its container lays it out.
     margins: array[4, float32]
     autos: set[0 .. 3]
@@ -314,6 +329,7 @@ const
   GripKey = 1 shl 27     ## the frame's keyboard's bar, as a window (KeyboardDock)
   Unbounded = 1e9'f32
   MaxDepth = 64
+  MaxAsks = 16 ## questions a node keeps of a layout pass (`asks`)
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off, raises: [].}
 
@@ -708,6 +724,13 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
   if key == input.focus - 1 or key == input.ring - 1: states.incl usFocus
   result.states = states
   result.box.readClasses(result.text, classes, rootW, rootH, states)
+  if not prev.isNil and prev.kind == ukBox and prev.key == key and not prev.src.isNil and
+      prev.src.tag == n.tag and prev.src.attrs == n.attrs and prev.inherited == inherited and
+      prev.inGroup == groupHover and prev.states == states and prev.box == result.box and
+      prev.text == result.text:
+    # Only what is in it can differ: laid out again, it may take the last
+    # layout's answer (`answer`, the relayout boundary).
+    result.was = prev
   if result.box.overflowX != ovVisible or result.box.overflowY != ovVisible:
     result.pointer = true # a scroll builds it again (samePointer)
     # scrollTop={y}: scrolled there when the app changes it (a code editor
@@ -1102,6 +1125,8 @@ proc intrinsic(n: UiNode): Vec2 =
   vec2(box[2], box[3])
 
 proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 {.raises: [].}
+var layoutPass {.threadvar.}: int
+  ## A layout's number (layoutUi), for what a node was asked in it.
 
 proc alignOf(parent, child: Box): Align {.inline.} =
   if child.self != alAuto: child.self else: parent.items
@@ -1458,9 +1483,84 @@ proc layoutAbsolute(n: UiNode, size: Vec2) =
     c.x = b.border[3] + (if hasLeft: left elif hasRight: pw - right - s.x else: b.pad[3])
     c.y = b.border[0] + (if hasTop: top elif hasBottom: ph - bottom - s.y else: b.pad[0])
 
-proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
-  ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
-  ## at most, sized to its content. Lays its children out on the way.
+proc layoutBoxSame(a, b: Box): bool =
+  ## Whether two boxes lay out alike: the same but for how they are painted
+  ## (a background, a border's color, corners, opacity, the cursor), which a
+  ## parent's layout of them never reads.
+  var x = a
+  var y = b
+  for box in [addr x, addr y]:
+    box.bg = ColorRGBA()
+    box.gradient = 0
+    box.gradFrom = ColorRGBA()
+    box.gradVia = ColorRGBA()
+    box.gradTo = ColorRGBA()
+    box.hasVia = false
+    box.hasTo = false
+    box.borderColor = ColorRGBA()
+    box.radius = [0'f32, 0, 0, 0]
+    box.opacity = 0
+    box.cursor = 0
+    box.cursorBand = 0
+  x == y
+
+proc takesLastAnswers(n, was: UiNode) =
+  ## The relayout boundary. `n` was built in place of `was` from what `was`
+  ## was built from but its children. Each child that is not the same node
+  ## as before stands where it stood when its box lays out as the old one's
+  ## did and it answers every question the old one was asked in the pass
+  ## that placed them (`was.lastGen`) as it did: then every answer `was`
+  ## worked out in that pass is the answer of `n` too, its children placed
+  ## as they were, and nothing above or beside a changed child is laid out
+  ## again (a key pressed in a keypad lays out the key, not its row, its
+  ## column and the page). Otherwise `n` keeps no answer and is laid out.
+  let pass = was.lastGen
+  if n.kind != ukBox or n.children.len != was.children.len or n.holds or pass == 0:
+    return
+  for i in 0 ..< n.children.len:
+    let c = n.children[i]
+    let o = was.children[i]
+    if c == o:
+      continue
+    if c.kind != o.kind or c.key != o.key or o.askN <= 0 or o.askGen != pass or
+        c.holds or not layoutBoxSame(c.box, o.box):
+      return
+    for j in 0 ..< o.askN.int:
+      let a = if j < 4: o.asks[j] else: o.moreAsks[j - 4]
+      if c.layout(a.w, a.h, (a.fix and 1) != 0, (a.fix and 2) != 0) != a.size:
+        return
+  for i in 0 ..< n.children.len:
+    let c = n.children[i]
+    let o = was.children[i]
+    if c != o:
+      c.x = o.x
+      c.y = o.y
+      c.size = o.size
+      c.asked = o.asked # placed for that before it is emitted (`placed`)
+    elif c.askGen == pass:
+      # Kept: what it was asked in that pass it would be asked in this one.
+      c.askGen = layoutPass
+  # The answers of that pass, now this one's: its children are checked for them.
+  n.lastW = was.lastW
+  n.lastH = was.lastH
+  n.lastFix = was.lastFix
+  n.lastSize = was.lastSize
+  n.lastGen = layoutPass
+  if was.prevGen == pass:
+    n.prevW = was.prevW
+    n.prevH = was.prevH
+    n.prevFix = was.prevFix
+    n.prevSize = was.prevSize
+    n.prevGen = layoutPass
+  for k in 0 .. 1:
+    if was.older[k].gen == pass:
+      n.older[k] = was.older[k]
+      n.older[k].gen = layoutPass
+  n.maxX = was.maxX
+  n.maxY = was.maxY
+
+proc answer(n: UiNode, w, h: float32, fixW, fixH: bool, force: bool): Vec2 =
+  ## `layout`'s answer, worked out or kept.
   let key = int(fixW) or (int(fixH) shl 1)
   n.asked = (key, w, h)
   if not force:
@@ -1471,6 +1571,18 @@ proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
     for answer in n.older:
       if answer.fix == key and answer.w == w and answer.h == h:
         return answer.size # likewise
+  if not n.was.isNil:
+    let was = n.was
+    n.was = nil
+    n.takesLastAnswers(was)
+    if not force:
+      if n.lastFix == key and n.lastW == w and n.lastH == h:
+        return n.lastSize
+      if n.prevFix == key and n.prevW == w and n.prevH == h:
+        return n.prevSize
+      for answer in n.older:
+        if answer.fix == key and answer.w == w and answer.h == h:
+          return answer.size
   when defined(testing):
     inc layoutsMadeForTest
   template b: untyped = n.box
@@ -1523,15 +1635,42 @@ proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
       n.maxX = max(right + b.pad[1] + b.border[1] - result.x, 0)
       n.maxY = max(bottom + b.pad[2] + b.border[2] - result.y, 0)
   n.older[1] = n.older[0]
-  n.older[0] = LayoutAnswer(fix: n.prevFix, w: n.prevW, h: n.prevH, size: n.prevSize)
+  n.older[0] = LayoutAnswer(fix: n.prevFix, w: n.prevW, h: n.prevH, size: n.prevSize, gen: n.prevGen)
   n.prevW = n.lastW
   n.prevH = n.lastH
   n.prevFix = n.lastFix
   n.prevSize = n.lastSize
+  n.prevGen = n.lastGen
   n.lastW = w
   n.lastH = h
   n.lastFix = key
   n.lastSize = result
+  n.lastGen = layoutPass
+
+proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
+  ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
+  ## at most, sized to its content. Lays its children out on the way. What
+  ## it was asked in this layout pass and answered is kept, four questions
+  ## at most, for the relayout boundary of the next (`takesLastAnswer`).
+  result = n.answer(w, h, fixW, fixH, force)
+  let key = int(fixW) or (int(fixH) shl 1)
+  if n.askGen != layoutPass:
+    n.askGen = layoutPass
+    n.askN = 0
+    n.moreAsks.setLen(0)
+  if n.askN >= 0:
+    for i in 0 ..< n.askN.int:
+      let a = if i < 4: n.asks[i].addr else: n.moreAsks[i - 4].addr
+      if a.fix == key and a.w == w and a.h == h:
+        return
+    if n.askN < 4:
+      n.asks[n.askN] = LayoutAnswer(fix: key, w: w, h: h, size: result)
+      inc n.askN
+    elif n.askN < MaxAsks:
+      n.moreAsks.add LayoutAnswer(fix: key, w: w, h: h, size: result)
+      inc n.askN
+    else:
+      n.askN = -1
 
 proc placed(n: UiNode) =
   ## The children placed for the call `n` was asked for last: a call the
@@ -2965,6 +3104,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     w = width.float32
     h = float32(kbTop)
   var before: UiNode
+  inc layoutPass
   if not memo.isNil:
     inc memo.gen
     if memo.olderDropped != waitingTextDrops:
