@@ -210,14 +210,27 @@ class LayoutConsole:
 
 def test_a_layout_chosen_on_the_frame_is_seen():
     from framebench.benchmarks import frame_layout
+    clock = 'loadScene: "clock" resident (1 of 11)'
     worn = 'loadScene: "layout-windows-98" resident alongside'
-    assert frame_layout(LayoutConsole(['', '', worn], {'id': 'clock'}), 'clock') == 'layout-windows-98'
+    # Beside the boot's first scene, which does not name it: the frame's.
+    assert frame_layout(LayoutConsole(['', clock, worn], {'id': 'clock'}), 'clock') == 'layout-windows-98'
     # The scene's own (its install's), one from before the boot, and none.
     own = {'id': 'clock', 'layout': {'sceneId': 'layout-windows-98'}}
-    assert frame_layout(LayoutConsole(['', '', worn], own), 'clock') is None
-    assert frame_layout(LayoutConsole([worn, ''], {'id': 'clock'}), 'clock') is None
-    assert frame_layout(LayoutConsole(['', '', worn], None), 'clock') is None
-    assert frame_layout(LayoutConsole(['', 'loadScene: "clock" resident (1 of 11)'], {'id': 'clock'}), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock, worn], own), 'clock') is None
+    assert frame_layout(LayoutConsole([clock, worn, ''], {'id': 'clock'}), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock, worn], None), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock], {'id': 'clock'}), 'clock') is None
+
+
+def test_a_desktop_carried_after_the_boot_is_no_choice():
+    """The SenseCAP, 2026-12-18: booted on Scene store with nothing around it,
+    then Home, whose own Windows 98 was carried into the next scene. Read off
+    that scene, it was the frame's choice, and the suite's restore made it
+    one."""
+    from framebench.benchmarks import frame_layout
+    lines = ['', 'loadScene: "scene-store" resident (1 of 23)', 'loadScene: "home" resident (1 of 23)',
+             'loadScene: "7edb9ece" resident alongside', 'loadScene: "slideshow" resident (1 of 23)']
+    assert frame_layout(LayoutConsole(lines, {'id': 'slideshow'}), 'slideshow') is None
 
 
 # ------------------------------------------------ a console that ran late
