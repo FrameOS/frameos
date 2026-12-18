@@ -825,6 +825,21 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
 {
     memset(result, 0, sizeof(*result));
     cJSON *old = fos_scene_store_read_index(); /* NULL: none yet */
+    /* An index that is there but cannot be read is not "none yet". A change
+     * that keeps the index's other scenes (a put, a removal) would write an
+     * index of its own scenes alone, and the sweep after it would empty every
+     * slot that one does not name: the SenseCAP Indicator lost its 29 scenes
+     * so, its /state 89 % full, the put after one that found no room for the
+     * index (2026-12-18). Such a change is refused and the files stay. A
+     * whole set needs no old index, and with `order` a scene the index no
+     * longer names is missing, refused too. Two lookups by name, only here. */
+    if (old == NULL && !change->replace_all && change->order == NULL && change->staged == 0) {
+        char path[PATH_LEN];
+        char tmp[PATH_LEN];
+        path_of(FOS_SCENE_STORE_INDEX_NAME, path);
+        path_of(FOS_SCENE_STORE_INDEX_TMP_NAME, tmp);
+        if (file_size(path) >= 0 || file_size(tmp) >= 0) return FOS_SCENE_STORE_ERR_IO;
+    }
     const cJSON *old_scenes = cJSON_GetObjectItem(old, "scenes");
 
     /* A slot is free when no entry names it AND no file sits there: a file
