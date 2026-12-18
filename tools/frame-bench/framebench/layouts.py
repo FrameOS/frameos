@@ -95,6 +95,33 @@ def scenes(sample) -> tuple[dict, list[dict]]:
     return layout, [agenda, other, split]
 
 
+def leave_desktop(con, frame, shown, put):
+    """A scene in a window wears no layout of its own, and the layout a scene
+    wears goes along into the next one (docs/scene-layouts.md "Windows"): from
+    a scene on a desktop, the suite's scenes open as its windows. A restart
+    carries nothing, so a scene of no layout, shown and the board restarted,
+    is the way out. The SenseCAP sat on Home and its own Windows 98, and the
+    agenda was "drawn without its layout" (2026-12-18); a full run came to
+    the suite from Scene store, which wears none."""
+    from .suites import recover_after_boot, wait_render
+    scene = con.usb_api_json(f'scene-get {shown}', 60) if shown else None
+    if not (scene or {}).get('layout'):
+        return
+    plain = {'id': f'{PREFIX}-plain', 'name': 'Bench: no layout',
+             'settings': {'execution': 'interpreted', 'refreshInterval': 3600, 'backgroundColor': '#ffffff'},
+             'fields': [], 'nodes': [{'id': 'render', 'type': 'event', 'position': {'x': 0, 'y': 0},
+                                      'data': {'keyword': 'render'}}], 'edges': []}
+    if not put(plain):
+        return
+    con.send(f'scene {plain["id"]}')
+    wait_render(con, 30)
+    t = time.time()
+    con.send('restart')
+    con.wait_for(lambda x: '"event":"bootup"' in x, 90)
+    recover_after_boot(con, frame)
+    con.boots = [b for b in con.boots if b < t]  # asked for
+
+
 def suite_layouts(ctx, frame):
     """The deepest samples in a layout, and in a split in a layout: each drawn,
     none with an error on the panel."""
@@ -127,8 +154,9 @@ def suite_layouts(ctx, frame):
         # A layout chosen on the frame goes around every scene in place of the
         # scene's own: off for the suite, and put back after.
         isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None,
-                frame_layout(con, before))
+                frame_layout(con, before, frame))
         if put(layout):
+            leave_desktop(con, frame, before, put)
             for scene in wrapped[:1] if ctx.quick else wrapped:
                 where, t0 = scene['name'], time.time()
                 if not put(scene):
