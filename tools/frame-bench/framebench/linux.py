@@ -639,6 +639,13 @@ class LinuxConsole:
             return True, json.dumps(self.status_dict())
         if name == 'scene-list':
             return True, json.dumps({'scenes': self.scene_list()})
+        if name == 'scene-state':
+            # The current scene's public state, as the firmware's console says it.
+            try:
+                _, body = self._http('GET', '/state', auth='key', timeout=10)
+                return True, json.dumps(json.loads(body).get('state') or {})
+            except Exception as exc:
+                return False, f'scene-state: {exc!r}'
         if name == 'scene-delete':
             self._bench_scenes.pop(sub.split(' ', 1)[1].strip(), None)
             if not self._bench_scenes:
