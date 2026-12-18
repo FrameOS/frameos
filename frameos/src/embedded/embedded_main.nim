@@ -116,7 +116,8 @@ proc recoverEmergencyReserve(where: string) =
 # pins it against the in-place reference); the gain has to be read off the
 # next "dither+pack" log line, a laptop cannot measure it.
 when defined(frameosEmbedded):
-  {.pragma: hotLoop, codegenDecl: "__attribute__((optimize(\"O2\"))) $# $#$#".}
+  from frameos/hot_loop import hotLoopDecl
+  {.pragma: hotLoop, codegenDecl: hotLoopDecl.}
 else:
   {.pragma: hotLoop.}
 

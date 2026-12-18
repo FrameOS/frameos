@@ -37,7 +37,8 @@ when defined(frameosEmbedded):
 # The firmware is built for size; this loop runs over every pixel of a frame
 # and is compiled at -O2 there, as embedded_main.nim's packers are.
 when defined(frameosEmbedded):
-  {.pragma: hotLoop, codegenDecl: "__attribute__((optimize(\"O2\"))) $# $#$#".}
+  from ../hot_loop import hotLoopDecl
+  {.pragma: hotLoop, codegenDecl: hotLoopDecl.}
 else:
   {.pragma: hotLoop.}
 

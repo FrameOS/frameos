@@ -754,7 +754,9 @@
   says what it cost. The others, and `main`, are built without five -Os
   passes that cost bytes there (`FOS_COLD_OPTIONS`, the project's
   CMakeLists.txt): a new FrameOS component of C that no loop waits on takes
-  them too.
+  them too. A command line's `-fno-` holds inside GCC's `optimize("O2")`, so
+  a proc marked `{.hotLoop.}` names the five again: one constant,
+  `frameos/hot_loop.nim`, for every module that has such a loop.
 - `build_nim.sh` drops the error check Nim writes after a call that cannot
   raise (`drop_nim_dead_checks.py`: a proc that reaches a raise, an indirect
   call or unknown C is never clean) and folds what Nim writes once per C

@@ -2829,6 +2829,19 @@ linker maps): `app_runtime.nim` −1,894, `interpreter.nim`
 calls moved). On ESP-IDF's lwIP, mbedTLS, wpa_supplicant and NimBLE the same
 five were −3,072 more; not taken, as their code is IDF's to tune.
 
+**The loops marked hot keep the five (2026-12-18, +320).** A proc marked
+`{.hotLoop.}` (the panel packers in `embedded_main.nim` and
+`utils/palette_pack.nim`, the colour fit in `utils/asset_colors.nim`,
+`utils/panel_damage.nim`) is compiled at -O2 by GCC's optimize attribute in a
+module built for size, and an explicit `-fno-` on the command line holds
+inside such a function: with the five off, those loops lost loop-invariant
+motion and the dominator optimizations. On the reTerminal E1002, the probe on,
+two passes each in turn: the colour fit of a picture 75 → 82 ms, its dither
+and pack 516 → 538 ms, the base benchmark 126–128 → 133 ms. The attribute
+names the five again now (`frameos/hot_loop.nim`, one constant for the four
+modules; `test_esp32_hot_loops.py` holds it to `FOS_COLD_OPTIONS`): 3,241,296
+→ 3,241,616 bytes, the fit 75 ms and the pack 516 ms again.
+
 ---
 
 # ESP-IDF's calls through island d: −10,400 (2026-12-18)
