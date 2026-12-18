@@ -25,9 +25,15 @@ export type ResponsesToolDefinition = {
   strict?: boolean;
 };
 
+// As OpenAI reports it: `inputTokens` INCLUDES the cached reads and the
+// cache writes, `outputTokens` includes the reasoning. GPT-5.6 and later bill
+// a cache write at 1.25x the input rate (the default 30-minute lifetime);
+// the ledger splits the three apart (packages/ledger/src/pricing.ts
+// splitProviderUsage).
 export type ResponseUsage = {
   inputTokens: number;
   cachedInputTokens: number;
+  cacheWriteTokens: number;
   outputTokens: number;
   reasoningTokens: number;
 };
@@ -58,11 +64,12 @@ export class OpenAiRequestError extends Error {
 }
 
 export function emptyUsage(): ResponseUsage {
-  return { cachedInputTokens: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+  return { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
 }
 
 export function addUsage(total: ResponseUsage, part: ResponseUsage): ResponseUsage {
   return {
+    cacheWriteTokens: total.cacheWriteTokens + part.cacheWriteTokens,
     cachedInputTokens: total.cachedInputTokens + part.cachedInputTokens,
     inputTokens: total.inputTokens + part.inputTokens,
     outputTokens: total.outputTokens + part.outputTokens,
@@ -76,6 +83,7 @@ function usageFrom(raw: unknown): ResponseUsage {
   const inputDetails = usage.input_tokens_details as Record<string, unknown> | undefined;
   const outputDetails = usage.output_tokens_details as Record<string, unknown> | undefined;
   return {
+    cacheWriteTokens: num(inputDetails?.cache_write_tokens),
     cachedInputTokens: num(inputDetails?.cached_tokens),
     inputTokens: num(usage.input_tokens),
     outputTokens: num(usage.output_tokens),
@@ -92,13 +100,27 @@ export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 // lives in the turn runner.
 export const OPENAI_IDLE_TIMEOUT_MS = 120 * 1000;
 
-// gpt-6.1-terra: beat gpt-5.6-terra on every eval metric (23/24 passed vs
-// 21/24, judge 4.82 vs 4.59, half the linter bounces) at ~40% of its cost per
-// case (evals/compare-models.ts --all, 2026-10-29). gpt-5.6-terra had replaced
-// gpt-5.5 the same way on 2026-08-30.
-export const DEFAULT_CHAT_MODEL = "gpt-6.1-terra";
+// gpt-6.3-astra since 2026-12-18 (evals/README.md; the results of the run in
+// the PR that made it the default). Every candidate passed the suite (28/28,
+// the checks made to accept a one-app scene and an app's onEvent), the 1-5
+// judge within 0.15 of 4.9, so the decision is the pairwise judge's
+// (evals/pairwise.ts, both orders): astra won 13-3 against gpt-6.1-terra,
+// 11-5 against gpt-6.2-sol, 10-4 against gpt-6-astra on the suite and 11-7
+// over the hard cases (2-3 against gpt-6-astra there), in 4.8 rounds a turn (terra 5.0, gpt-6-astra 5.2) at
+// about $0.30 a turn, 8x terra's $0.04 (gpt-6-astra: 16x). Medium effort beat
+// low 4-1 on the hard cases at +65% cost and +36% time: an account's setting,
+// not the default. gpt-6.1-terra had replaced gpt-5.6-terra on 2026-10-29,
+// and that gpt-5.5 on 2026-08-30.
+export const DEFAULT_CHAT_MODEL = "gpt-6.3-astra";
 export const DEFAULT_REASONING_EFFORT = "low";
-const REASONING_EFFORTS = new Set(["minimal", "low", "medium", "high"]);
+// What an account may set (Settings → OpenAI, the effort select): the
+// efforts every current reasoning model takes (the model pages, 2026-12-18:
+// the astras and gpt-6.1-sol take low to max, the terras, lunas and gpt-6-sol
+// none to max, gpt-5.5 none to xhigh). "minimal", which the settings offered
+// until then, no current model accepts: a stored one reads as "low", the
+// nearest every model takes. The backend reads the same
+// (app/utils/ai_chat_agent.py normalize_reasoning_effort).
+const REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
 export function resolveChatModel(settings: Record<string, unknown>): string {
   const configured = settings.chatModel ?? settings.model;
@@ -111,17 +133,39 @@ export function resolveChatModel(settings: Record<string, unknown>): string {
 export function resolveReasoningEffort(
   settings: Record<string, unknown>,
 ): string {
-  const configured = settings.chatReasoningEffort;
-  if (typeof configured === "string" && REASONING_EFFORTS.has(configured.trim())) {
-    return configured.trim();
+  return normalizeReasoningEffort(settings.chatReasoningEffort);
+}
+
+export function normalizeReasoningEffort(configured: unknown): string {
+  const effort = typeof configured === "string" ? configured.trim() : "";
+  if (effort === "minimal") {
+    return "low";
   }
-  return DEFAULT_REASONING_EFFORT;
+  return REASONING_EFFORTS.has(effort) ? effort : DEFAULT_REASONING_EFFORT;
 }
 
 // The gpt-5 and gpt-6 families and the o-series accept the reasoning
 // parameter; anything else (gpt-4.1, custom deployments) must not receive it.
 export function modelSupportsReasoning(model: string): boolean {
   return /^(gpt-[5-9]|o[0-9])/.test(model);
+}
+
+// The instructions as the input's first item, a developer message, never the
+// `instructions` parameter: from GPT-6.2 on (Astra and Sol) OpenAI appends
+// that parameter AFTER the input, beyond every cache breakpoint, so each
+// round of a turn paid the whole scene guide at the full input price (a
+// gpt-6.2-sol eval turn read 18% of its input from the cache, gpt-6.1-terra's
+// 94%; 2026-12-18). A developer message at the head is part of the prefix the
+// implicit breakpoints cache (the last tool response, the user message), on
+// every model.
+export function withInstructions(instructions: string, input: ResponseInputItem[]): ResponseInputItem[] {
+  if (!instructions) {
+    return input;
+  }
+  return [
+    { content: [{ text: instructions, type: "input_text" }], role: "developer", type: "message" },
+    ...input,
+  ];
 }
 
 function parseSseChunks(buffer: string): { events: string[]; rest: string } {
@@ -183,8 +227,7 @@ export async function streamResponse({
 }): Promise<StreamedResponse> {
   const useReasoning = modelSupportsReasoning(model);
   const body: Record<string, unknown> = {
-    input,
-    instructions,
+    input: withInstructions(instructions, input),
     model,
     store: false,
     stream: true,

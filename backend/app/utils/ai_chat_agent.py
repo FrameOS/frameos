@@ -87,6 +87,33 @@ class OpenAiRequestError(Exception):
         self.status = status
 
 
+def with_instructions(instructions: str, input_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The instructions as the input's first item, a developer message, never
+    the `instructions` parameter: from GPT-6.2 on (Astra and Sol) OpenAI
+    appends that parameter AFTER the input, beyond every cache breakpoint, so
+    each round paid the whole scene guide at the full input price. The
+    cloud's withInstructions (src/lib/ai/openai.ts) is the same."""
+    if not instructions:
+        return input_items
+    return [
+        {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": instructions}]},
+        *input_items,
+    ]
+
+
+# The efforts every current reasoning model takes; "minimal", which the
+# settings offered until 2026-12-18, none does and reads as "low". The cloud
+# reads the same (src/lib/ai/openai.ts normalizeReasoningEffort).
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+def normalize_reasoning_effort(configured: Any) -> str:
+    effort = configured.strip() if isinstance(configured, str) else ""
+    if effort == "minimal":
+        return "low"
+    return effort if effort in REASONING_EFFORTS else DEFAULT_REASONING_EFFORT
+
+
 def model_supports_reasoning(model: str) -> bool:
     return re.match(r"^(gpt-[5-9]|o[0-9])", model) is not None
 
@@ -146,8 +173,7 @@ async def stream_response(
 ) -> StreamedResponse:
     body: dict[str, Any] = {
         "model": model,
-        "instructions": instructions,
-        "input": input_items,
+        "input": with_instructions(instructions, input_items),
         "tools": tools,
         "store": False,
         "stream": True,
@@ -157,7 +183,7 @@ async def stream_response(
         # model's earlier calls to them).
         body["tool_choice"] = tool_choice
     if model_supports_reasoning(model):
-        body["reasoning"] = {"effort": reasoning_effort or DEFAULT_REASONING_EFFORT}
+        body["reasoning"] = {"effort": normalize_reasoning_effort(reasoning_effort)}
         # store:false tool loops must round-trip the reasoning items.
         body["include"] = ["reasoning.encrypted_content"]
 

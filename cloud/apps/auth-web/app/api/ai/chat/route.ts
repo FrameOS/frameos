@@ -21,6 +21,7 @@ import { aiRefusalResponse } from "../../../../src/lib/ai/access";
 import { resolveAiAccess } from "../../../../src/lib/ai/api-key";
 import { meterAiUsageInBackground } from "../../../../src/lib/billing";
 import { buildInitialInput, runAgentLoop } from "../../../../src/lib/ai/loop";
+import { addUsage, emptyUsage } from "../../../../src/lib/ai/openai";
 import { formatAiException, type JsonObject } from "../../../../src/lib/ai/scene-utils";
 import { captureAiGeneration, captureAiTurn } from "../../../../src/lib/ai/telemetry";
 import {
@@ -537,7 +538,7 @@ export async function POST(request: NextRequest) {
 
   const turnId = crypto.randomUUID();
   let roundsSeen = 0;
-  let usageSeen = { cachedInputTokens: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+  let usageSeen = emptyUsage();
   // The turn's emit, once it is running; emitScenes forwards through it.
   let turnEmit: (event: ScenesEvent | ListingEvent | InstallProposalEvent) => void = () => {};
   const toolContext: ToolContext = {
@@ -677,12 +678,7 @@ export async function POST(request: NextRequest) {
             roundsSeen = report.round;
             roundToolCalls.push(...report.toolCalls);
             if (report.usage) {
-              usageSeen = {
-                cachedInputTokens: usageSeen.cachedInputTokens + report.usage.cachedInputTokens,
-                inputTokens: usageSeen.inputTokens + report.usage.inputTokens,
-                outputTokens: usageSeen.outputTokens + report.usage.outputTokens,
-                reasoningTokens: usageSeen.reasoningTokens + report.usage.reasoningTokens,
-              };
+              usageSeen = addUsage(usageSeen, report.usage);
               if (budget && !signal.aborted) {
                 const soFar = priceUsage({
                   billable: true,

@@ -23,7 +23,9 @@ export async function resetLedger() {
   await db.execute(sql`DELETE FROM accounts`);
   // Prices the tests added on top of the seeded opening ones.
   await db.execute(
-    sql`DELETE FROM ai_model_prices WHERE effective_from > '1970-01-01T00:00:00Z'`,
+    // A seeded row has a note; one a test inserts has none (0092 seeds a
+    // dated row of its own, the list price after a promotion).
+    sql`DELETE FROM ai_model_prices WHERE effective_from > '1970-01-01T00:00:00Z' AND note IS NULL`,
   );
   // Settings are seeded by the migration too, but unlike the chart they are
   // knobs the tests turn: put them back where 0043 left them.

@@ -12,12 +12,13 @@ from app.utils.scene_guide_gen import SCENE_GUIDE
 from app.utils.posthog import get_posthog_client, llm_analytics_enabled
 from app.utils.scene_app import scene_app_key, scene_edges, scene_nodes
 
-# The cloud's default too (cloud/apps/auth-web/src/lib/ai/openai.ts): the chat
-# loop is one on both planes, and gpt-6.1-terra beat gpt-5.5 and gpt-5.6-terra
-# on the cloud's scene evals at a fraction of the price (2026-10-29).
-SCENE_MODEL = "gpt-6.1-terra"
-CHAT_MODEL = "gpt-6.1-terra"
-SCENE_REVIEW_MODEL = "gpt-6.1-terra"
+# The cloud's default too (cloud/apps/auth-web/src/lib/ai/openai.ts, where the
+# evals that chose it are summed up): the chat loop is one on both planes, and
+# gpt-6.3-astra won the cloud's pairwise scene evals against gpt-6.1-terra,
+# gpt-6.2-sol and gpt-6-astra in the fewest rounds (2026-12-18).
+SCENE_MODEL = "gpt-6.3-astra"
+CHAT_MODEL = "gpt-6.3-astra"
+SCENE_REVIEW_MODEL = "gpt-6.3-astra"
 AI_REQUEST_TIMEOUT = 600
 
 

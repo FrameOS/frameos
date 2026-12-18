@@ -57,6 +57,7 @@ describe("classifyStoreScene", () => {
     });
     // The counts the caller meters the call with; this stub reports none.
     expect(result?.usage).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 0,
       inputTokens: 0,
       outputTokens: 0,

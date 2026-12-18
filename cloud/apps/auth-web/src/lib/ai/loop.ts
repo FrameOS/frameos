@@ -113,6 +113,7 @@ export function estimatedUsage(
   });
   const inputChars = instructions.length + inputJson.length;
   return {
+    cacheWriteTokens: 0,
     cachedInputTokens: 0,
     inputTokens: Math.ceil(inputChars / 4) + images * estimatedImageTokens,
     outputTokens: Math.ceil(Math.max(0, replyNow.length - replyBefore) / 4),

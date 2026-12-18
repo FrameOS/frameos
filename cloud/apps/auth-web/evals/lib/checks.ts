@@ -141,6 +141,27 @@ function flowStateWriters(scenes: unknown[], event: string): { found: boolean; w
       .filter((node) => node.type === "event" && obj(node.data)?.keyword === event)
       .map((node) => String(node.id));
     found ||= stack.length > 0;
+    // A JS app hears an event without a node: its config.json subscribes
+    // (`events`, "*" for all) and its onEvent answers (docs/events.md).
+    // That is the request done as surely as an event node's flow.
+    for (const [keyword, app] of Object.entries(apps)) {
+      const sources = obj(obj(app)?.sources) ?? {};
+      const main = Object.entries(sources).find(([file]) => /^app\.(ts|tsx|js|jsx)$/.test(file))?.[1];
+      let events: unknown;
+      try {
+        events = (JSON.parse(String(sources["config.json"] ?? "{}")) as { events?: unknown }).events;
+      } catch {
+        events = undefined;
+      }
+      const hears = Array.isArray(events) && (events.includes(event) || events.includes("*"));
+      if (!hears || typeof main !== "string" || !/\bonEvent\b/.test(main)) {
+        continue;
+      }
+      found = true;
+      if (/frameos\.setState\s*\(|setSceneState/.test(main)) {
+        writers.push(`scene app ${keyword} (onEvent)`);
+      }
+    }
     const seen = new Set<string>();
     while (stack.length > 0) {
       const id = stack.pop()!;
@@ -281,7 +302,7 @@ export function runCheck(check: Check, input: CheckInput): CheckResult {
     case "flow_sets_state": {
       const { found, inert, writers } = flowStateWriters(scenes, check.event);
       if (!found) {
-        return fail(`no "${check.event}" event node`);
+        return fail(`no "${check.event}" event node, and no app subscribed to it with an onEvent`);
       }
       if (inert.length > 0) {
         return fail(`the ${check.event} flow runs apps that do nothing there: ${inert.join(", ")}`);

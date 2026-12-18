@@ -287,7 +287,7 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
                   { key: "surface", label: "Surface" },
                   { key: "model", label: "Model" },
                   { key: "key", label: "Key" },
-                  { key: "tokens", label: "Tokens (in / cached / out)" },
+                  { key: "tokens", label: "Tokens (in / cached / written / out)" },
                   { align: "right", key: "cost", label: "Cost" },
                   { align: "right", key: "price", label: "Price" },
                   { key: "posted", label: "Posted" },
@@ -300,7 +300,7 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
                     <span className="copy">{record.credentialSource}</span>,
                     <span className="copy">
                       {record.inputTokens} / {record.cachedInputTokens} /{" "}
-                      {record.outputTokens}
+                      {record.cacheWriteTokens} / {record.outputTokens}
                     </span>,
                     formatMicrosUsd(record.costMicros),
                     formatMicrosUsd(record.priceMicros),
@@ -320,6 +320,7 @@ export default async function AdminBillingCustomersPage({ searchParams }: PagePr
                     record.credentialSource,
                     Number(record.inputTokens) +
                       Number(record.cachedInputTokens) +
+                      Number(record.cacheWriteTokens) +
                       Number(record.outputTokens),
                     Number(record.costMicros),
                     Number(record.priceMicros),

@@ -29,12 +29,17 @@ export type ModelResult = {
 
 export type ModelPort = (request: ModelRequest, signal?: AbortSignal) => Promise<ModelResult>;
 
-// Not the chat's gpt-6.1-terra: ported the twelve retired Nim apps, gpt-5.5
-// converted 11 of 12, while gpt-6.1-terra (0) and gpt-6.1-sol (2) took the
-// prompt's "no faithful port" exit over details the hand ports dropped (debug
-// logging, response byte limits, decode hints) — 2026-10-29. A newer model
-// needs that exit re-tuned first.
-export const DEFAULT_CONVERT_MODEL = "gpt-5.5";
+// gpt-6.3-astra since 2026-12-18 (cloud/apps/auth-web/evals/convert-models.ts:
+// every retired Nim app converted from its last Nim, held to its hand port's
+// own tests and a judge). With the prompt's stale rules fixed the same day
+// (`Date` is the frame's local time, `app.frame.debug` exists, the runtime's
+// decode targets and byte limits are dropped, not "unsupported"), it ported
+// 15 of 16, whose ports passed 32 of 81 hand-port tests, judge 3.87, for
+// $2.78; gpt-5.5 ported all 16, passing 22 of 88, judge 3.50, $3.15;
+// gpt-6-astra 12, gpt-6.2-sol 13. Before the fix the GPT-6 models took the
+// "no faithful port" exit on half the apps over those stale rules (gpt-5.5,
+// which reads them loosely, had been kept for that on 2026-10-29).
+export const DEFAULT_CONVERT_MODEL = "gpt-6.3-astra";
 export const DEFAULT_CONVERT_REASONING_EFFORT = "medium";
 export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const defaultTimeoutMs = 240_000;
@@ -49,10 +54,12 @@ export class ModelRequestError extends Error {
   }
 }
 
-// gpt-5 family and o-series accept the reasoning parameter; anything else
-// must not receive it (mirrors modelSupportsReasoning in the cloud app).
-function supportsReasoning(model: string): boolean {
-  return /^(gpt-5|o[0-9])/.test(model);
+// The gpt-5 and gpt-6 families and the o-series accept the reasoning
+// parameter; anything else must not receive it (modelSupportsReasoning in
+// the cloud app is the same test: before 2026-12-18 this one stopped at
+// gpt-5, so a gpt-6 model converted with no effort at all).
+export function supportsReasoning(model: string): boolean {
+  return /^(gpt-[5-9]|o[0-9])/.test(model);
 }
 
 export function openAiModelPort(options: {
@@ -68,9 +75,15 @@ export function openAiModelPort(options: {
   const url = options.baseUrl ?? OPENAI_RESPONSES_URL;
   const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
   return async (request, signal) => {
+    // The instructions as the first developer message, never the
+    // `instructions` parameter, which GPT-6.2 and later append after the
+    // input, outside the prompt cache (withInstructions in the cloud app's
+    // ai/openai.ts): every app and every attempt shares this prefix.
     const body: Record<string, unknown> = {
-      input: [{ content: request.input, role: "user", type: "message" }],
-      instructions: request.instructions,
+      input: [
+        { content: [{ text: request.instructions, type: "input_text" }], role: "developer", type: "message" },
+        { content: request.input, role: "user", type: "message" },
+      ],
       model,
       store: false,
       tool_choice: { name: request.tool.name, type: "function" },
@@ -113,6 +126,7 @@ export function openAiModelPort(options: {
       output?: { type?: string; name?: string; arguments?: string; content?: { type?: string; text?: string }[] }[];
       usage?: {
         input_tokens?: number;
+        input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
         output_tokens?: number;
         output_tokens_details?: { reasoning_tokens?: number };
       };
@@ -140,6 +154,8 @@ export function openAiModelPort(options: {
       model: payload.model ?? model,
       text,
       usage: {
+        cacheWriteTokens: num(payload.usage?.input_tokens_details?.cache_write_tokens),
+        cachedInputTokens: num(payload.usage?.input_tokens_details?.cached_tokens),
         inputTokens: num(payload.usage?.input_tokens),
         outputTokens: num(payload.usage?.output_tokens),
         reasoningTokens: num(payload.usage?.output_tokens_details?.reasoning_tokens),

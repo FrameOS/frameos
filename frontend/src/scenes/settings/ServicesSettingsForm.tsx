@@ -113,7 +113,7 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
                         label="Chat model"
                         tooltip="OpenAI model the workspace chat runs on. Leave empty for the default."
                       >
-                        <TextInput name="chatModel" placeholder="gpt-6.1-terra" />
+                        <TextInput name="chatModel" placeholder="gpt-6.3-astra" />
                       </Field>
                       <Field
                         name="chatReasoningEffort"
@@ -126,10 +126,11 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
                             onChange={onChange}
                             options={[
                               { value: '', label: 'Default (low)' },
-                              { value: 'minimal', label: 'Minimal' },
                               { value: 'low', label: 'Low' },
                               { value: 'medium', label: 'Medium' },
                               { value: 'high', label: 'High' },
+                              { value: 'xhigh', label: 'Extra high' },
+                              { value: 'max', label: 'Max' },
                             ]}
                           />
                         )}
@@ -148,7 +149,7 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
                     <TextInput name="backendApiKey" />
                   </Field>
                   <Field name="model" label="Model">
-                    <TextInput name="model" placeholder="gpt-6.1-terra" />
+                    <TextInput name="model" placeholder="gpt-6.3-astra" />
                   </Field>
                   <div className="pt-1">
                     <Button size="small" color="secondary" onClick={toggleOpenAiModelOverrides}>
@@ -173,10 +174,11 @@ export function ServicesSettingsForm({ divider = true }: { divider?: boolean }):
                         onChange={onChange}
                         options={[
                           { value: '', label: 'Default (low)' },
-                          { value: 'minimal', label: 'Minimal' },
                           { value: 'low', label: 'Low' },
                           { value: 'medium', label: 'Medium' },
                           { value: 'high', label: 'High' },
+                          { value: 'xhigh', label: 'Extra high' },
+                          { value: 'max', label: 'Max' },
                         ]}
                       />
                     )}

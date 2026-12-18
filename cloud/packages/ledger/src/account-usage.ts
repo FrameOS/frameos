@@ -28,9 +28,13 @@ import type { LedgerExecutor } from "./types";
 // whoever actually paid for them. Own-key turns have `cost_micros = 0` (we
 // paid nothing) but still burned real tokens, and the account page shows
 // them — "you used $3 of AI on your own key" is a true and useful sentence.
+// A snapshot from before cache writes were priced has no write price and no
+// write tokens either; one with writes and no price of its own is a model
+// that charges a write as input.
 export const listCostExpression = sql`round(
   (input_tokens::numeric * coalesce(pricing->>'inputMicrosPerMtok', '0')::numeric
    + cached_input_tokens::numeric * coalesce(pricing->>'cachedInputMicrosPerMtok', '0')::numeric
+   + cache_write_tokens::numeric * coalesce(pricing->>'cacheWriteMicrosPerMtok', pricing->>'inputMicrosPerMtok', '0')::numeric
    + output_tokens::numeric * coalesce(pricing->>'outputMicrosPerMtok', '0')::numeric)
   / 1000000)`;
 

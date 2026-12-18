@@ -31,6 +31,7 @@ export type SceneClassification = {
 };
 
 export type ClassificationUsage = {
+  cacheWriteTokens: number;
   cachedInputTokens: number;
   inputTokens: number;
   outputTokens: number;
@@ -46,6 +47,7 @@ function usageFrom(raw: unknown): ClassificationUsage {
   const num = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
   return {
+    cacheWriteTokens: num(details?.cache_write_tokens),
     cachedInputTokens: num(details?.cached_tokens),
     inputTokens: num(usage.prompt_tokens),
     outputTokens: num(usage.completion_tokens),
