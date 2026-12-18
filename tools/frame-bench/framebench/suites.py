@@ -373,6 +373,51 @@ def tap(con, frame, x_frac=0.5, y_frac=0.5):
     con.send('event pointerUp {"x":%d,"y":%d,"pointerId":1,"pointerType":"touch","button":0,"buttons":0}' % (x, y))
 
 
+def settle_input(con, frame):
+    """What an input set off, to its end: the renders it started finished, or
+    the next scene's switch measures them (a 28 s Slideshow render on the
+    E1003). Returns the lines."""
+    got = con.idle(4 if frame['lcd'] else 3 + frame.get('refresh_s', 4))
+    w = summarize(got)
+    open_renders = {r['n'] for r in w['started']} - {d['n'] for d in w['done']} - {f['n'] for f in w['failed']}
+    if open_renders:
+        _, _, more = wait_render(con, render_timeout(frame))
+        got += more
+    return got
+
+
+def scene_state(con):
+    """The current scene's public state (`usb_api scene-state`), or None where
+    the console cannot read it."""
+    value = con.usb_api_json('scene-state', 10)
+    if not isinstance(value, dict) or value == {'busy': True}:
+        return None
+    return value
+
+
+def put_state_back(con, frame, scene_id, kept):
+    """What a tap changed in a scene's public state, set back as it was.
+
+    A tap is a press like any other, and what it changes a scene keeps on
+    disk: Pixel toys moves on to its next effect, Tap counter counts. So the
+    next run benched another effect: the SenseCAP's Pixel toys drew 29.8 fps
+    on 2026.12.3 and 19.0 on 2026.12.6, the firmware no slower, its effect the
+    one the taps of the runs between had left (2026-12-18). A tap that left
+    the scene changed no state of it here. Returns the keys set back."""
+    if kept is None:
+        return []
+    now = scene_state(con)
+    if now is None:
+        return []
+    keys = [k for k in kept if now.get(k) != kept[k]]
+    if not keys or (status(con).get('scenes') or {}).get('currentSceneId') != scene_id:
+        return []
+    con.drain()
+    con.send('event setSceneState ' + json.dumps({'state': {k: kept[k] for k in keys}}, separators=(',', ':')))
+    settle_input(con, frame)
+    return keys
+
+
 # --------------------------------------------------------------- suites
 def suite_status(ctx, frame):
     con = ctx.console(frame)
@@ -545,22 +590,18 @@ def suite_scenes(ctx, frame, scene_filter=None):
             issues.append(issue('note', 'low_memory', where, f'free PSRAM {min(psram)} after a render'))
         # 4. a tap.
         if ok and frame['touch']:
+            kept = scene_state(con)
             con.drain()
             t_cmd = time.time()
             tap(con, frame)
-            got = con.idle(4 if frame['lcd'] else 3 + frame.get('refresh_s', 4))
-            w = summarize(got)
-            # A render the tap started and has not finished: wait for it, or the
-            # next scene's switch measures it (a 28 s Slideshow render on the E1003).
-            open_renders = {r['n'] for r in w['started']} - {d['n'] for d in w['done']} - {f['n'] for f in w['failed']}
-            if open_renders:
-                _, _, more = wait_render(con, render_timeout(frame))
-                got += more
-                w = summarize(got)
+            w = summarize(settle_input(con, frame))
             first = min([d['t'] for d in w['done']] + [b['t'] for b in w['burst']], default=None)
             entry['tap'] = {'first_ms': round((first - t_cmd) * 1000) if first else None,
                             'renders': [d['ms'] for d in w['done']],
                             'burst': [{k: b.get(k) for k in ('frames', 'avgMs', 'maxMs')} for b in w['burst']]}
+            restored = put_state_back(con, frame, sc['id'], kept)
+            if restored:
+                entry['tap']['state_put_back'] = restored
         new = incidents_since(con, t_start, where)
         issues += new
         entry['incidents'] = len(new)
@@ -586,6 +627,12 @@ def suite_builtin(ctx, frame):
     t0 = time.time()
     builtin = {'sceneSwitcher': ('system/sceneSwitcher', 'Scene switcher'),
                'sceneSettings': ('system/sceneSettings', 'Scene settings')}
+    # The open is a score's input (resp.switcher.open_ms): timed on a frame
+    # that is done with the suite before. The Sticky's opened while its store
+    # still applied the layouts suite's deletes (241 -> 552 ms), Cloud-W's
+    # on a runtime that suite's restore had just restarted (188 -> 552 ms),
+    # and each board's Responsiveness fell a fifth to two fifths (2026-12-18).
+    settle_quiet(con)
     for name in ('sceneSwitcher', 'sceneSettings'):
         res = {}
         for step in ('open', 'close'):
@@ -906,6 +953,22 @@ def settle_renders(con, quiet=2.0, cap=30.0):
     end = time.time() + cap
     while time.time() < end:
         t, _, _ = con.wait_for(lambda x: x.startswith('render #') or '"event":"render:' in x, quiet)
+        if not t:
+            return
+
+
+# What a scene's own renders say each time (a clock's tick logs them every
+# second): not what settle_quiet waits out.
+RENDER_LOOP = re.compile(r'^(render #|display: |it8951: )|"event":"(render:|metrics"|power"|event:render")')
+
+
+def settle_quiet(con, quiet=2.0, cap=15.0):
+    """Until the frame has said nothing but its renders' own lines for `quiet`
+    seconds (at most `cap`): what the suite before left going (a store
+    applying deletes, a runtime just restarted, its hub and clock checks)."""
+    end = time.time() + cap
+    while time.time() < end:
+        t, _, _ = con.wait_for(lambda x: not RENDER_LOOP.search(x), quiet)
         if not t:
             return
 
