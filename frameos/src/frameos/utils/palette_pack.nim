@@ -26,9 +26,21 @@
 ## canvas rows not read yet. A turned pack, which visits a byte's pixels in
 ## another order, clears its buffer first as before.
 
-import std/atomics
 import pixie
 import dither
+
+# The rows' slots are read and written with GCC's atomic builtins, not
+# std/atomics: Nim follows every call to a proc of its own with a check of its
+# error flag, and in the pixel loop below those checks cost the reTerminal
+# E1002's pack 44 ms, 481 -> 525 ms (the flag a word since #1397: its address
+# loaded again at every check). A call to an imported C function gets none,
+# and the row job raises nothing.
+proc slotLoad(slot: ptr int; order: cint): int {.importc: "__atomic_load_n", nodecl.}
+proc slotStore(slot: ptr int; value: int; order: cint) {.importc: "__atomic_store_n", nodecl.}
+const
+  slotRelaxed = 0.cint ## __ATOMIC_RELAXED
+  slotAcquire = 2.cint ## __ATOMIC_ACQUIRE
+  slotRelease = 3.cint ## __ATOMIC_RELEASE
 
 when defined(frameosEmbedded):
   proc fosNimInternalAlloc(size: csize_t): pointer {.importc: "fos_nim_internal_alloc", cdecl.}
@@ -156,7 +168,7 @@ type PaletteRowsJob = object
   rows: ptr UncheckedArray[uint8] ## `paletteRing` adjusted rows, 3 bytes a pixel
   buf: ptr UncheckedArray[uint8]
   rowBytes, bits, pixelsPerByte: int
-  slots: array[paletteRing, Atomic[int]]
+  slots: array[paletteRing, int] ## slotLoad / slotStore alone
 
 template paletteClip(value: int): uint8 =
   (let v = value; if v < 0: 0'u8 elif v > 255: 255'u8 else: v.uint8)
@@ -237,7 +249,7 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
   for xx in 0 ..< width:
     let need = min(xx + 3, width)
     while ready < need:
-      ready = above[].load(moAcquire) - aboveBase
+      ready = slotLoad(above, slotAcquire) - aboveBase
       when not defined(frameosEmbedded) and not defined(emscripten):
         if ready < need:
           paletteWaitedOnce(spins)
@@ -281,9 +293,9 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
       if xx + 1 < width:
         push(next, xx + 1, errorR, errorG, errorB, 1)
     if (xx + 1) mod palettePublishEvery == 0 and xx + 1 < width:
-      mine[].store(rowIndex + xx + 1, moRelease)
+      slotStore(mine, rowIndex + xx + 1, slotRelease)
   # The row's end, and its last store into the slot (see above).
-  mine[].store(rowIndex + width, moRelease)
+  slotStore(mine, rowIndex + width, slotRelease)
 
 proc paletteRowsJob(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
   ## Rows [first, last), in order, on either core: plain pointers, nothing
@@ -337,7 +349,7 @@ proc packPaletteRows(
            else: cast[ptr UncheckedArray[uint8]](rowsInternal)),
     buf: buf, rowBytes: rowBytes, bits: bits, pixelsPerByte: 8 div bits)
   for i in 0 ..< paletteRing:
-    job.slots[i].store(low(int) div 2, moRelaxed)
+    slotStore(job.slots[i].addr, low(int) div 2, slotRelaxed)
   runRows(paletteRowsJob, job.addr, height, 1, width * height >= paletteRowsSharedPixels)
 
 proc turnPacked(
