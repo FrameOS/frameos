@@ -40,3 +40,17 @@ suite "renderDeadline renewal":
   test "nothing armed, nothing renewed":
     check not renewRenderDeadline(1_000)
     check renderDeadlineHardRemainingMs() == -1
+
+suite "the deadline's clock":
+  test "moments are compared across the clock's wrap":
+    # 32-bit milliseconds wrap every 49 days, which a frame that stays on
+    # reaches: a moment just past the wrap still lies after one just before.
+    check msFrom(5'u32, 0xFFFF_FFF0'u32) == 21
+    check msFrom(0xFFFF_FFF0'u32, 5'u32) == -21
+    check msFrom(1_000'u32, 1_000'u32) == 0
+
+  test "a deadline of a year is a long one, not one already passed":
+    check armRenderDeadline(365 * 24 * 3600 * 1000)
+    defer: disarmRenderDeadline()
+    check not renderDeadlinePassed()
+    check renderDeadlineRemainingMs() > 10 * 24 * 3600 * 1000
