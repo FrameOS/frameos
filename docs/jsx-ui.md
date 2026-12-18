@@ -255,8 +255,22 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   every run): `useState` (a value or a function that makes it; the setter
   takes a value or `(previous) => next`, and setting what it holds already
   does nothing), `useReducer(reducer, initial, init?)`, `useMemo(make, deps)`,
-  `useCallback(fn, deps)`, `useRef(initial)`. No `useEffect` yet: what a
-  component starts (a timer, a fetch) it starts in a handler or in `init()`.
+  `useCallback(fn, deps)`, `useRef(initial)`, `useEffect(effect, deps?)` and
+  `useContext(Ctx)` with `createContext(default)`.
+- **Effects run once the tree is read, before it is drawn**: a component's
+  after its children's, each after the cleanup it returned the time before,
+  when it is new, when a dep is another, or every run without deps. What an
+  effect sets runs before the draw too, so it is drawn by the render that ran
+  the effect (no second refresh of a slow panel); an effect that sets `get()`'s
+  own state runs `get()` again first, three times at most, and one that sets
+  state at every run is left after eight rounds. `useLayoutEffect` is the same
+  hook. A component that leaves the tree runs its effects' cleanups after the
+  reading; an interpreter that goes (a deep sleeper, memory short) runs none.
+  An effect that throws fails the render as a throwing `get()` does.
+- **Context**: `const Theme = createContext('light')`, `<Theme.Provider
+  value={v}>` around what reads it, `useContext(Theme)` the nearest Provider's
+  value (the default under none). A Provider whose value is another runs what
+  read it again, `memo()`'d or not.
 - **What runs again.** A component whose state was set, or that read a
   `signal()` that was set (any component, `memo()` or not), runs again
   alone, with the props it has. A component its parent made a new element
@@ -335,9 +349,9 @@ free. The ux-bench draws the same
 pictures with the tree off and with it forced on for every app (four
 panels, 3014 pictures that two runs of main agree on).
 
-Not there yet: `useEffect`, context, refs to nodes; relayout boundaries (the
-layout still builds from the root and takes back what `sameTree` knows,
-"Repainting what changed"); no sample has the switch. The host tests are
+Not there yet: refs to nodes; relayout boundaries (the layout still builds
+from the root and takes back what `sameTree` knows, "Repainting what
+changed"); no sample has the switch. The host tests are
 `js_runtime/tests/test_jsx_tree.nim`, and every test that draws JSX is run
 with the tree forced on for every app (`FRAMEOS_JSX_TREE=1`): they pass but
 for the four in `test_jsx_events.nim` that count when the classic `memo()`

@@ -6493,9 +6493,10 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
     element: JSValueConst): int =
   ## `element` read into the tree the app keeps (what get() returned;
-  ## undefined: only the components marked since), and the nodes of what
-  ## changed into `lastJsx`. 0 done, 1 get() is to run (its own state was
-  ## set), -1 a component threw, its exception pending.
+  ## undefined: only the components marked since), its effects run, and the
+  ## nodes of what changed into `lastJsx`. 0 done, 1 get() is to run (its own
+  ## state was set), 2 get() is to run again before anything is drawn (an
+  ## effect set its state), -1 a component threw, its exception pending.
   let
     ctx = runtime.js.context
     entry = runtime.appEntry()
@@ -6504,7 +6505,7 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
       result = treeRender(ctx, tree, element)
-  if result == 0:
+  if result in [0, 2]:
     probe(phWalk):
       runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
   JS_FreeValue(ctx, tree)
@@ -6520,6 +6521,9 @@ proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     context.decodeTargetImage = runtime.boxCanvas
     context.decodeTargetNodeId = owner.nodeId
     context.wholeFrame = false
+
+proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
+    raiseOnError = false): JSValue
 
 proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
     expectedType: string, spent: ptr bool = nil): T =
@@ -6540,11 +6544,20 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
       # it, each component run where it stands, and the nodes of what changed
       # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
       # let go as ever.
-      if runtime.readTree(owner, runtime.liveConfig, context, payload) < 0:
-        runtime.raiseJsFailure(owner, "get")
+      var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
         spent[] = true
+      # An effect set get()'s own state: get() again before anything is
+      # drawn, as React renders again before a layout effect's paint.
+      var again = 0
+      while state == 2 and again < 3:
+        inc again
+        let next = runtime.invoke(owner, runtime.liveConfig, context, "get", raiseOnError = true)
+        state = runtime.readTree(owner, runtime.liveConfig, context, next)
+        JS_FreeValue(ctx, next)
+      if state < 0:
+        runtime.raiseJsFailure(owner, "get")
       runtime.overOwnCanvas(owner, context)
       gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
@@ -6605,7 +6618,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
 proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
-    raiseOnError = false): JSValue =
+    raiseOnError: bool): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
   let ctx = runtime.js.context
   var args: array[16, JSValue]

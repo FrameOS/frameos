@@ -762,8 +762,9 @@ switched on per scene until it carries every sample, then the old path goes.
   the classic `memo()` slots and splices go when the tree carries every
   sample. No sample and no system app has the switch; every JSX test passes
   with it forced on (`FRAMEOS_JSX_TREE=1`), but for four that count when the
-  classic `memo()` ran. Not there: `useEffect`, context, refs to nodes,
-  relayout boundaries.
+  classic `memo()` ran. `useEffect` and context came after (2026-12-19:
+  effects run before the draw, docs/jsx-ui.md "The retained tree"). Not
+  there: refs to nodes, relayout boundaries.
 
   SenseCAP, one tap's render in ms (debug 0; two rounds, n = 16), a 10 × 10
   grid of cells a tap toggles, written four ways:

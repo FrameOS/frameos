@@ -47,6 +47,8 @@ typedef struct {
   JSAtom children, type, props, key, length; /* the names every element is read by */
   uint8_t busy;   /* being read: no second reading inside the first */
   uint8_t broken; /* a reading stopped half way: the next one starts over */
+  JSValue *cleanups; /* the effects' cleanups of components that left, run once the reading is done */
+  int32_t ncleanups, cleanupCap;
 } FosTree;
 #endif
 """
@@ -157,6 +159,10 @@ typedef struct {
   FosFiber *fiber; /* where it stands, NULL once it left the tree */
   JSValue *hooks;  /* its hooks' values, in the order it calls them */
   int32_t nhooks, cursor;
+  int32_t *effects; /* where its useEffect hooks are among them */
+  int32_t neffects;
+  uint8_t readsContext; /* it read a context a Provider above it gives: a new value runs it again */
+  uint8_t provider;     /* it is a context's Provider */
 } FosMemoRec;
 
 typedef struct { JSValue key, props, element, rec; } FosMemoSlot;
@@ -192,6 +198,7 @@ static void frameos_rec_finalizer(JSRuntime *rt, JSValue val) {
   JS_FreeValueRT(rt, r->deps);
   for (int32_t i = 0; i < r->nhooks; i++) JS_FreeValueRT(rt, r->hooks[i]);
   js_free_rt(rt, r->hooks);
+  js_free_rt(rt, r->effects);
   js_free_rt(rt, r);
 }
 
@@ -628,6 +635,7 @@ enum { FOS_HOST = 0, FOS_TEXT = 1, FOS_COMP = 2, FOS_LIST = 3 };
 #define FOS_BELOW 2       /* its children, or a node under it, changed */
 #define FOS_DIRTY_BELOW 4 /* a component at or under it is to run again */
 #define FOS_MEMO 8        /* a memo()'d component: new props, or it stays */
+#define FOS_EFFECT_BELOW 128 /* a component at or under it has an effect to run */
 /* 16: jsx.nim's (its node is boxes around the element, a theme's look) */
 #define FOS_MAX_FIBERS 20000 /* jsx.nim MaxNodes */
 #define FOS_MAX_DEPTH 64     /* jsx.nim MaxDepth */
@@ -661,6 +669,18 @@ static void fos_mark(FosMemoRec *r) {
   if (!frameos_cur && !fos_reading && frameos_tree_wake) frameos_tree_wake();
 }
 
+/* A cleanup to run once the reading is done; lost when there is no room. */
+static void fos_queue_cleanup(JSContext *ctx, FosTree *t, JSValue fn) {
+  if (t->ncleanups == t->cleanupCap) {
+    int32_t cap = t->cleanupCap ? t->cleanupCap * 2 : 8;
+    JSValue *grown = js_realloc(ctx, t->cleanups, sizeof(JSValue) * cap);
+    if (!grown) { JS_FreeValue(ctx, fn); return; }
+    t->cleanups = grown;
+    t->cleanupCap = cap;
+  }
+  t->cleanups[t->ncleanups++] = fn;
+}
+
 /* `f` and what is under it, out of the tree already. With `ctx` its
    components leave their signals, which runs code: each is gone from the
    tree (no fiber, no hooks) before it does. Without (the tree's finalizer)
@@ -673,6 +693,15 @@ static void fos_free(JSRuntime *rt, JSContext *ctx, FosTree *t, FosFiber *f) {
   if (f->kind == FOS_COMP) {
     FosMemoRec *r = frameos_rec(f->u.rec);
     if (r) {
+      /* Its effects' cleanups run once the reading is done; with no `ctx` (the
+         tree goes with its interpreter) none can. */
+      for (int32_t i = 0; ctx && i < r->neffects; i++) {
+        int32_t e = r->effects[i] + 1;
+        if (e < r->nhooks && JS_IsFunction(ctx, r->hooks[e])) fos_queue_cleanup(ctx, t, JS_DupValue(ctx, r->hooks[e]));
+      }
+      js_free_rt(rt, r->effects);
+      r->effects = NULL;
+      r->neffects = 0;
       r->fiber = NULL;
       JSValue *hooks = r->hooks;
       int32_t n = r->nhooks;
@@ -711,6 +740,8 @@ static void fos_tree_finalizer(JSRuntime *rt, JSValue val) {
   FosTree *t = fos_tree(val);
   if (!t) return;
   if (t->root) fos_free(rt, NULL, t, t->root);
+  for (int32_t i = 0; i < t->ncleanups; i++) JS_FreeValueRT(rt, t->cleanups[i]);
+  js_free_rt(rt, t->cleanups);
   js_free_rt(rt, t->blocks);
   js_free_rt(rt, t->dead);
   JS_FreeAtomRT(rt, t->children);
@@ -766,6 +797,11 @@ static FosFiber *fos_new(JSContext *ctx, FosTree *t, FosFiber *parent, int kind,
     FosMemoRec *r = frameos_rec(f->u.rec);
     r->tree = 1;
     r->fiber = f;
+    if (JS_IsObject(type)) {
+      JSValue mark = JS_GetPropertyStr(ctx, type, "__frameosContext");
+      r->provider = JS_ToBool(ctx, mark) > 0;
+      JS_FreeValue(ctx, mark);
+    }
   } else {
     f->u.host.block = -1;
   }
@@ -783,6 +819,17 @@ static int fos_same(JSContext *ctx, JSValueConst a, JSValueConst b) {
 }
 
 static int fos_children(JSContext *ctx, FosTree *t, FosFiber *parent, JSValueConst value, int depth);
+
+/* The components under a Provider that read a context, marked to run again. */
+static void fos_mark_readers(FosFiber *f) {
+  for (; f; f = f->sibling) {
+    if (f->kind == FOS_COMP) {
+      FosMemoRec *r = frameos_rec(f->u.rec);
+      if (r && r->readsContext) fos_mark(r);
+    }
+    fos_mark_readers(f->child);
+  }
+}
 
 /* The component at `f` again, and what it returns read under it. */
 static int fos_run(JSContext *ctx, FosTree *t, FosFiber *f, int depth) {
@@ -830,8 +877,18 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
       if (same) return 0;
       if ((f->flags & FOS_MEMO) && frameos_same_props(ctx, f->props, props)) return 0;
     }
+    /* A Provider whose value is another: what reads it under it runs again. */
+    int another = 0;
+    if (!fresh && r->provider) {
+      JSValue was = JS_GetPropertyStr(ctx, f->props, "value"), now = JS_GetPropertyStr(ctx, props, "value");
+      another = !JS_SameValue(ctx, was, now);
+      JS_FreeValue(ctx, was);
+      JS_FreeValue(ctx, now);
+    }
     fos_set(ctx, &f->props, JS_DupValue(ctx, props));
-    return fos_run(ctx, t, f, depth);
+    int err = fos_run(ctx, t, f, depth);
+    if (!err && another) fos_mark_readers(f->child);
+    return err;
   }
   if (same) return 0;
   JSPropertyEnum *tab = NULL;
@@ -983,6 +1040,68 @@ static int fos_children(JSContext *ctx, FosTree *t, FosFiber *parent, JSValueCon
   return 0;
 }
 
+/* The cleanups of the components that left, in the order they left. */
+static int fos_run_cleanups(JSContext *ctx, FosTree *t, int *ran) {
+  int err = 0;
+  while (t->ncleanups > 0) {
+    JSValue *list = t->cleanups;
+    int32_t n = t->ncleanups;
+    t->cleanups = NULL;
+    t->ncleanups = 0;
+    t->cleanupCap = 0;
+    for (int32_t i = 0; i < n; i++) {
+      if (!err) {
+        JSValue done = JS_Call(ctx, list[i], JS_UNDEFINED, 0, NULL);
+        if (JS_IsException(done)) err = -1;
+        JS_FreeValue(ctx, done);
+        (*ran)++;
+      }
+      JS_FreeValue(ctx, list[i]);
+    }
+    js_free(ctx, list);
+  }
+  return err;
+}
+
+/* The effects to run at and under `f`: a component's after its children's,
+   as React runs them, each after the cleanup the effect returned last time. */
+static int fos_run_effects(JSContext *ctx, FosTree *t, FosFiber *f, int *ran) {
+  if (!(f->flags & FOS_EFFECT_BELOW)) return 0;
+  f->flags &= (uint8_t)~FOS_EFFECT_BELOW;
+  for (FosFiber *c = f->child; c; c = c->sibling)
+    if (fos_run_effects(ctx, t, c, ran) < 0) return -1;
+  if (f->kind != FOS_COMP) return 0;
+  JSValue rec = JS_DupValue(ctx, f->u.rec);
+  FosMemoRec *r = frameos_rec(rec);
+  int err = 0;
+  for (int32_t i = 0; r && i < r->neffects && !err; i++) {
+    int32_t e = r->effects[i];
+    if (!r->fiber || e + 2 >= r->nhooks || !JS_IsFunction(ctx, r->hooks[e + 2])) continue;
+    JSValue fn = r->hooks[e + 2], cleanup = r->hooks[e + 1];
+    r->hooks[e + 2] = JS_UNDEFINED;
+    r->hooks[e + 1] = JS_UNDEFINED;
+    (*ran)++;
+    if (JS_IsFunction(ctx, cleanup)) {
+      JSValue done = JS_Call(ctx, cleanup, JS_UNDEFINED, 0, NULL);
+      if (JS_IsException(done)) err = -1;
+      JS_FreeValue(ctx, done);
+    }
+    JS_FreeValue(ctx, cleanup);
+    if (!err) {
+      JSValue got = JS_Call(ctx, fn, JS_UNDEFINED, 0, NULL);
+      if (JS_IsException(got)) err = -1;
+      else if (r->fiber && e + 1 < r->nhooks && JS_IsFunction(ctx, got)) {
+        fos_set(ctx, &r->hooks[e + 1], got);
+        got = JS_UNDEFINED;
+      }
+      JS_FreeValue(ctx, got);
+    }
+    JS_FreeValue(ctx, fn);
+  }
+  JS_FreeValue(ctx, rec);
+  return err;
+}
+
 /* The components at and under `f` that were marked, parents first. 1: the
    root is one, which is the app's get(): the caller's to run. */
 static int fos_flush(JSContext *ctx, FosTree *t, FosFiber *f, int depth) {
@@ -1101,7 +1220,23 @@ static int frameos_tree_render(JSContext *ctx, JSValueConst tree, JSValueConst e
     state = 1;
   }
   if (!state) state = fos_settle(ctx, t);
-  if (!JS_IsUndefined(element) && state == 1) state = 0; /* get() set its own state: its next run's */
+  /* The effects, once what the reading marked has run: before the tree is
+     drawn, so what they set is drawn with it (no second refresh of a slow
+     panel), and what that runs has its effects too, a few times over. */
+  int byEffect = 0;
+  for (int pass = 0; state == 0 && pass < 8; pass++) {
+    int ran = 0;
+    if (fos_run_cleanups(ctx, t, &ran) < 0 || fos_run_effects(ctx, t, t->root, &ran) < 0) {
+      state = -1;
+      break;
+    }
+    if (!ran && !(t->root->flags & FOS_DIRTY_BELOW)) break;
+    state = fos_settle(ctx, t);
+    if (state == 1) byEffect = 1;
+  }
+  /* get() set its own state as it ran: its next run's; an effect set it: get()
+     runs again before this render draws (2). */
+  if (!JS_IsUndefined(element) && state == 1) state = byEffect ? 2 : 0;
   t->busy = 0;
   fos_reading--;
   frameos_cur = up;
@@ -1216,8 +1351,9 @@ static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSV
   FosMemoRec *r = frameos_rec(rec);
   JSValueConst a0 = argc > 0 ? argv[0] : JS_UNDEFINED, a1 = argc > 1 ? argv[1] : JS_UNDEFINED;
   /* Its slots: 0 useState [value, set], 1 useReducer [value, dispatch, reducer],
-     2 useMemo and 3 useCallback [value, deps], 4 useRef [the object]. */
-  static const uint8_t slots[5] = { 2, 3, 2, 2, 1 };
+     2 useMemo and 3 useCallback [value, deps], 4 useRef [the object],
+     5 useEffect [deps, the cleanup it returned, the effect to run]. */
+  static const uint8_t slots[6] = { 2, 3, 2, 2, 1, 3 };
   int32_t at = r->cursor, n = slots[magic];
   int fresh = at + n > r->nhooks;
   if (fresh) {
@@ -1259,7 +1395,7 @@ static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSV
       }
     }
     if (!JS_IsException(made) && at + n <= r->nhooks) made = JS_DupValue(ctx, r->hooks[at]);
-  } else {
+  } else if (magic == 4) {
     if (fresh) {
       made = JS_NewObject(ctx);
       if (!JS_IsException(made)) {
@@ -1268,6 +1404,24 @@ static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSV
       }
     }
     if (!JS_IsException(made)) made = JS_DupValue(ctx, r->hooks[at]);
+  } else if (frameos_cur && at + n <= r->nhooks) {
+    /* useEffect(effect, deps): run once the tree is read (frameos_tree_render),
+       when it is new or a dep is another (no deps: every run). Where no tree
+       runs the component nothing is: an effect has nowhere to be kept. */
+    if (fresh) {
+      int32_t *grown = js_realloc(ctx, r->effects, sizeof(int32_t) * (size_t)(r->neffects + 1));
+      if (!grown) made = JS_EXCEPTION;
+      else {
+        r->effects = grown;
+        r->effects[r->neffects++] = at;
+      }
+    }
+    if (!JS_IsException(made) && JS_IsFunction(ctx, a0) &&
+        (fresh || JS_IsUndefined(a1) || !fos_same_deps(ctx, r->hooks[at], a1))) {
+      fos_set(ctx, &r->hooks[at], JS_DupValue(ctx, a1));
+      fos_set(ctx, &r->hooks[at + 2], JS_DupValue(ctx, a0));
+      for (FosFiber *f = frameos_cur; f && !(f->flags & FOS_EFFECT_BELOW); f = f->parent) f->flags |= FOS_EFFECT_BELOW;
+    }
   }
   /* A hook that threw as it was made is not one: its next call makes it. */
   if (JS_IsException(made) && fresh && r->nhooks >= at) {
@@ -1276,6 +1430,51 @@ static JSValue frameos_hook(JSContext *ctx, JSValueConst this_val, int argc, JSV
   }
   JS_FreeValue(ctx, own);
   return made;
+}
+
+/* createContext(defaultValue): {Provider}. <Ctx.Provider value={v}> gives `v`
+   to every component under it that asks useContext(Ctx); one under no
+   Provider gets the default. A Provider is a component that is its children. */
+static JSValue frameos_provider(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv,
+                                int magic, JSValue *data) {
+  (void)this_val; (void)magic; (void)data;
+  if (argc < 1 || !JS_IsObject(argv[0])) return JS_NULL;
+  JSValue children = JS_GetPropertyStr(ctx, argv[0], "children");
+  if (JS_IsUndefined(children)) return JS_NULL;
+  return children;
+}
+
+static JSValue frameos_create_context(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  (void)this_val;
+  JSValue c = JS_NewObject(ctx);
+  if (JS_IsException(c)) return c;
+  JSValue p = JS_NewCFunctionData(ctx, frameos_provider, 1, 0, 0, NULL);
+  if (JS_IsException(p)) { JS_FreeValue(ctx, c); return p; }
+  JS_DefinePropertyValueStr(ctx, p, "__frameosContext", JS_TRUE, 0);
+  JS_DefinePropertyValueStr(ctx, c, "Provider", p, JS_PROP_C_W_E);
+  JS_DefinePropertyValueStr(ctx, c, "__frameosDefault", JS_DupValue(ctx, argc > 0 ? argv[0] : JS_UNDEFINED), 0);
+  return c;
+}
+
+/* useContext(Ctx): the value of the nearest Ctx.Provider above the component
+   running, which runs it again when that value is another; the default
+   with none (or with no tree running the component). */
+static JSValue frameos_use_context(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+  (void)this_val;
+  if (argc < 1 || !JS_IsObject(argv[0])) return JS_UNDEFINED;
+  JSValue provider = JS_GetPropertyStr(ctx, argv[0], "Provider");
+  if (frameos_cur && JS_IsObject(provider)) {
+    for (FosFiber *f = frameos_cur->parent; f; f = f->parent) {
+      if (f->kind == FOS_COMP && JS_IsObject(f->type) && JS_VALUE_GET_PTR(f->type) == JS_VALUE_GET_PTR(provider)) {
+        FosMemoRec *me = frameos_rec(frameos_cur->u.rec);
+        if (me) me->readsContext = 1;
+        JS_FreeValue(ctx, provider);
+        return JS_GetPropertyStr(ctx, f->props, "value");
+      }
+    }
+  }
+  JS_FreeValue(ctx, provider);
+  return JS_GetPropertyStr(ctx, argv[0], "__frameosDefault");
 }
 
 static int frameos_install_native_jsx(JSContext *ctx) {
@@ -1298,9 +1497,13 @@ static int frameos_install_native_jsx(JSContext *ctx) {
     /* What the prelude's signal() needs of the records (docs/jsx-ui.md "Signals"). */
     JS_SetPropertyStr(ctx, global, "__frameosSignal", JS_NewCFunction(ctx, frameos_signal_op, "__frameosSignal", 3));
     /* The hooks of a tree's components (above). */
-    static const char *const hooks[5] = { "useState", "useReducer", "useMemo", "useCallback", "useRef" };
-    for (int i = 0; i < 5; i++)
-      JS_SetPropertyStr(ctx, global, hooks[i], JS_NewCFunctionMagic(ctx, frameos_hook, hooks[i], 2, JS_CFUNC_generic_magic, i));
+    static const char *const hooks[7] = { "useState", "useReducer", "useMemo", "useCallback", "useRef", "useEffect",
+                                          "useLayoutEffect" };
+    for (int i = 0; i < 7; i++)
+      JS_SetPropertyStr(ctx, global, hooks[i], JS_NewCFunctionMagic(ctx, frameos_hook, hooks[i], 2, JS_CFUNC_generic_magic,
+                                                                     i < 6 ? i : 5));
+    JS_SetPropertyStr(ctx, global, "createContext", JS_NewCFunction(ctx, frameos_create_context, "createContext", 1));
+    JS_SetPropertyStr(ctx, global, "useContext", JS_NewCFunction(ctx, frameos_use_context, "useContext", 1));
   }
   JS_FreeValue(ctx, fragment);
   JS_FreeValue(ctx, global);
