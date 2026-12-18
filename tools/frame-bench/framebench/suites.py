@@ -814,20 +814,52 @@ def key_presses(con, frame, issues, walkable=True):
     emap = known.get('eventMap') or []
 
     def edges(key, hold_ms):
+        """The down now and a function that lets go `hold_ms` after the
+        board read the down (its `event:gpio` line). A console `gpio` edge
+        carries no time of its own: the board times a hold from when its
+        render task reads the down, which can be most of a second after it
+        was sent (the E1003 uploading its last picture: a 1.5 s hold read as
+        643 ms, a press and no long press, 2026-12-18). A key held by a
+        person is timed from its edge, so the bench holds from the board's.
+        Without the line (an older firmware) it lets go `hold_ms` plus a
+        second after sending."""
         # Compact JSON: the console splits a command on spaces.
         down = json.dumps({'label': key['label'], 'pin': key.get('pin', -1), 'action': 'down', 'level': 0}, separators=(',', ':'))
         up = json.dumps({'label': key['label'], 'pin': key.get('pin', -1), 'action': 'up', 'level': 1}, separators=(',', ':'))
+        lock = threading.Lock()
+        sent = {'up': False}
+
+        def let_go():
+            with lock:
+                if sent['up']:
+                    return
+                sent['up'] = True
+            con.send(f'event gpio {up}')
+
         con.send(f'event gpio {down}')
-        threading.Timer(hold_ms / 1000, lambda: con.send(f'event gpio {up}')).start()
+        fallback = threading.Timer(hold_ms / 1000 + 1.0, let_go)
+        fallback.start()
+        read = {'seen': False}
+
+        def heard(x):
+            if read['seen'] or not x.startswith('{"event":"event:gpio"') or '"action":"down"' not in x:
+                return
+            if f'"label":{json.dumps(key["label"])}' not in x:
+                return
+            read['seen'] = True
+            fallback.cancel()
+            threading.Timer(hold_ms / 1000, let_go).start()
+        return heard
 
     def timed(name, key, hold_ms, sid=None, title=None):
         settle_renders(con)
         con.drain()
         t = time.time()
-        edges(key, hold_ms)
+        heard = edges(key, hold_ms)
         state = {'n': None, 'open': False, 'last': None}
 
         def shown(x):
+            heard(x)
             # The scene the key opens (`sid`, by the name its render starts
             # with), or the scene that opens after it: a switch logs the new
             # scene's render as started before its `open` (fos_scenes.c).
