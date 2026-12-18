@@ -426,8 +426,11 @@ describe.skipIf(!rendererAvailable())("renderScenes", () => {
 
   it("fails a render that does not fit the device's memory as render_out_of_memory", async () => {
     // A full-panel SVG drawn with an offset is rasterized into an image of
-    // its own: 7.68 MB at 1200x1600, which the E1004 (8 MB PSRAM, RGB565
-    // canvas) does not have beside everything else.
+    // its own, which the E1004 (8 MB PSRAM, RGB565 canvas) does not have
+    // beside everything else. Which allocation is the one refused is the
+    // runtime's to decide: 7.3 MB up to 2026.11, 4.0 MB with the graph
+    // interpreter of 2026.12.6. The refusal and its code are what the test
+    // holds to.
     const svg =
       '<svg viewBox="0 0 1200 1600" width="1200" height="1600"><rect width="1200" height="1600" fill="#efe7d7"/></svg>';
     const attempt = renderScenes({
@@ -460,7 +463,7 @@ describe.skipIf(!rendererAvailable())("renderScenes", () => {
     });
     await expect(attempt).rejects.toMatchObject({
       code: "render_out_of_memory",
-      message: expect.stringMatching(/^Out of memory: an allocation of 7\.3 MB was refused/),
+      message: expect.stringMatching(/^Out of memory: an allocation of \d+(?:\.\d+)? MB was refused/),
     });
   }, 60_000);
 
