@@ -257,7 +257,6 @@ static fos_scene_store_err_t write_parts(const char *path, const fos_scene_store
 {
     size_t len = array ? (size_t)(count > 1 ? count + 1 : 2) : 0;
     for (int i = 0; i < count; i++) len += parts[i].len;
-    if (s_hooks.make_room) s_hooks.make_room(len);
     errno = 0;
     FILE *f = fopen(path, "wb");
     if (f == NULL) {
@@ -266,6 +265,13 @@ static fos_scene_store_err_t write_parts(const char *path, const fos_scene_store
         errno = err_no;
         return err_no == ENOSPC ? FOS_SCENE_STORE_ERR_NO_SPACE : FOS_SCENE_STORE_ERR_IO;
     }
+    /* Room once the file is open: a file written again (the index and its
+     * copy, twice a change) has let its old bytes go by then, and on a full
+     * /state they are the room there is. Asked before, with them still in
+     * the file, four collections came up short for every index write of a
+     * SenseCAP Indicator holding 24 scenes, 6 s each, and SPIFFS's own pick
+     * inside the write at times found none (2026-12-18). */
+    if (s_hooks.make_room) s_hooks.make_room(len);
     /* Without one the file is written as before, a call for each 2 KB. */
     char *buffer = write_buffer_new();
     if (buffer != NULL) setvbuf(f, buffer, _IOFBF, WRITE_BUFFER_BYTES);
