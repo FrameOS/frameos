@@ -1938,3 +1938,69 @@ suite "a quick tap's press":
     check target.input.pressed.len == 0 and not uiTimersPending()
     forgetUiTarget(id, 4)
     quickTapLingers = false
+
+suite "motion":
+  proc box(classes: string): SvgNode =
+    el("div", "relative w-full h-full bg-white", el("div", "absolute left-10 top-10 w-10 h-10 bg-red-500 " & classes))
+  proc picture(classes: string, input = UiInput(), memo = UiMemo()): Image =
+    var regions: seq[UiRegion]
+    newImage(parseSvg(layoutUi(box(classes), 200, 120, input, regions, memo), 200, 120))
+  proc firstGroup(n: SvgNode): SvgNode =
+    if n.tag == "g": return n
+    for c in n.children:
+      result = firstGroup(c)
+      if not result.isNil: return
+
+  test "translate, scale and rotate move a box about its center":
+    let plain = picture("")
+    check plain[45, 45] == rgbx(0xef, 0x44, 0x44, 255)
+    let moved = picture("translate-x-4 -translate-y-1/2")
+    check moved[45, 45] == rgbx(255, 255, 255, 255) # it left x 40..56 ...
+    check moved[90, 25] == rgbx(0xef, 0x44, 0x44, 255) # ... for 56..96, and up by half its height
+    let grown = picture("scale-150")
+    check grown[32, 32] == rgbx(0xef, 0x44, 0x44, 255) # 30..90 about its center 60
+    var regions: seq[UiRegion]
+    let turned = layoutUi(box("rotate-90"), 200, 120, UiInput(), regions, UiMemo())
+    let g = firstGroup(turned)
+    check not g.isNil and g.attr("transform").startsWith("matrix(0 1 -1 0 ")
+
+  test "a transition eases from what was shown to its new value, without another tree":
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    motionNow = 10
+    discard layoutUi(box("opacity-0 transition-opacity duration-1000 ease-linear"), 200, 120, UiInput(), regions, memo)
+    check not layoutMotionLive()
+    let tree = box("opacity-100 transition-opacity duration-1000 ease-linear")
+    discard layoutUi(tree, 200, 120, UiInput(), regions, memo)
+    check layoutMotionLive() # began at 10
+    motionNow = 10.5
+    let half = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(), regions, memo), 200, 120))
+    check layoutMotionLive()
+    check half[50, 50].g.int in 150 .. 175 # red over white at half
+    motionNow = 11.2
+    let done = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(), regions, memo), 200, 120))
+    check not layoutMotionLive()
+    check done[50, 50] == rgbx(0xef, 0x44, 0x44, 255)
+    # A slow panel draws where it goes at once.
+    motionNow = 20
+    let paper = UiMemo()
+    discard layoutUi(box("opacity-0 transition-opacity duration-1000"), 200, 120, UiInput(slow: true), regions, paper)
+    let jumped = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(slow: true), regions, paper), 200, 120))
+    check not layoutMotionLive()
+    check jumped[50, 50] == rgbx(0xef, 0x44, 0x44, 255)
+
+  test "an animation runs on the clock from when its node came, and not on a slow panel":
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    motionNow = 3
+    let tree = box("animate-spin")
+    discard layoutUi(tree, 200, 120, UiInput(), regions, memo)
+    check layoutMotionLive()
+    motionNow = 3.25
+    let quarter = firstGroup(layoutUi(tree, 200, 120, UiInput(), regions, memo))
+    check not quarter.isNil and quarter.attr("transform").startsWith("matrix(0 1 -1 0 ")
+    motionNow = 3.5
+    let half = firstGroup(layoutUi(tree, 200, 120, UiInput(), regions, memo))
+    check not half.isNil and half.attr("transform").startsWith("matrix(-1 0 0 -1 ")
+    discard layoutUi(tree, 200, 120, UiInput(slow: true), regions, UiMemo())
+    check not layoutMotionLive()

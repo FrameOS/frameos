@@ -1018,6 +1018,13 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   around the letters, [Text and fonts](#text-and-fonts)).
 - **Overflow**: `overflow-{hidden,clip,auto,scroll,visible}` and per axis
   (`overflow-y-auto`, `overflow-x-hidden`).
+- **Transforms and motion** ([Motion](#motion)): `translate-x-*`,
+  `translate-y-*` (the spacing scale, `1/2`, `full`, `[3px]`, negatives),
+  `scale-*`, `scale-x-*`, `scale-y-*`, `scale-[1.7]`, `rotate-*`,
+  `-rotate-*`, `rotate-[17deg]`, about the box's center;
+  `transition`, `transition-{all,colors,opacity,transform,none}`,
+  `duration-*`, `delay-*` (ms, or `[2s]`), `ease-{linear,in,out,in-out}`;
+  `animate-{spin,ping,pulse,bounce,none}`.
 - **Variants**: `sm:`, `md:`, `lg:`, `xl:`, `2xl:` test the image's width
   (640, 768, 1024, 1280, 1536 px), `portrait:` and `landscape:` its shape;
   `hover:`, `active:` and `group-hover:` the pointer ([Events](#events));
@@ -2021,10 +2028,43 @@ glyphs 1.3 KB, `fillText`'s glyph runs 0.75 KB, the LRU and its lookups
 1.3 KB, glyph paths and their boxes 0.7 KB, the probe 0.3 KB, less the
 layout's own glyph table.
 
+## Motion
+
+*2026-12-19, greenfield step 4.6.* Motion is declared with Tailwind's classes
+and run by the runtime: no `get()` and no JavaScript a frame.
+
+- **Transforms**: `translate-*`, `scale-*` and `rotate-*` move a box and what
+  is in it about its center (one `<g transform>` around what it draws, so
+  what is in it keeps the nodes it emitted). A box's pointer region is
+  where the transform puts its bounds.
+- **Transitions**: a box whose classes say `transition` (colours, opacity
+  and transform; or `transition-colors`, `-opacity`, `-transform`, `-all`)
+  eases from what it showed to its new value when its classes change: a
+  tap, a state, a `hover:`. `duration-*` (150 ms by itself), `delay-*` and
+  `ease-*` are CSS's, `ease-*` its cubic curves. Colours are the box's
+  background and border.
+- **Animations**: `animate-spin`, `animate-ping`, `animate-pulse` and
+  `animate-bounce`, Tailwind's keyframes and timings, on the runtime's clock
+  from when the box first came.
+- **Frames**: a render that drew motion under way asks for the next frame a
+  thirtieth of a second away (`MotionFrameSeconds`), and that render lays the
+  last tree out again with the clock moved, as the pointer's render does: no
+  `get()`, the damage the moved box's bounds. The app's own interval still
+  runs `get()` when it comes round. A Pi paces it by the next sleep; an
+  ESP32 and the browser preview by the scene's interval, which a UI in
+  motion reports as a frame's (`embedded_runtime.sceneRefreshSeconds`), so an
+  LCD's animation mode carries it.
+- **A panel that is not fast** (`app.frame.fast` false: e-paper) draws the end
+  of a transition at once and no animation: a still frame where nothing
+  waits for a frame that will not come.
+- Not yet: layers (a moved box is drawn again where it is, not blitted:
+  greenfield 4.5), `origin-*`, transitions of text colour and of a box's
+  size, `@keyframes` of an app's own.
+
 ## Not supported (yet)
 
 Rounded clipping (a picture in a `rounded-full` box keeping its corners;
-`overflow-hidden` clips to a rectangle), shadows, transforms, `z-*` (the
+`overflow-hidden` clips to a rectangle), shadows, `z-*` (the
 order is the tree's, absolute children last), group opacity (an element's opacity multiplies into each of
 its paints instead of compositing the group once), letter spacing, inline
 boxes with their own background or padding inside a line of text, `min-content`

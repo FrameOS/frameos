@@ -77,6 +77,15 @@ type
     # or `CursorEdges` for `cursor-resize`, `cursorBand` wide at its edges).
     cursor*: uint8
     cursorBand*: float32
+    # Motion (docs/jsx-ui.md "Motion"): a transform about its center, which
+    # of its values ease into a new one and how, and what it does by itself.
+    translate*: array[2, Len] ## x, y: px, or % of its own size
+    scale*: array[2, float32] ## x, y: 1 none
+    rotate*: float32          ## degrees, clockwise
+    transition*: uint8        ## TransitionOpacity, TransitionTransform, TransitionColors bits
+    ease*: uint8              ## EaseDefault ...
+    animate*: uint8           ## AnimateNone ...
+    duration*, delay*: uint16 ## ms
 
   Text* = object
     ## The text style. Inherited: a child starts from its parent's.
@@ -129,6 +138,21 @@ macro sameInC(T: typed, inC: static string): untyped =
     result.add nnkPragma.newTree(nnkExprColonExpr.newTree(ident"emit", nnkBracket.newTree(
       newLit("_Static_assert(" & left), T,
       newLit(right & ", \"ui/tailwind.nim and ui/fos_style.h say different things\");"))))
+
+const
+  TransitionOpacity* = 1'u8
+  TransitionTransform* = 2'u8
+  TransitionColors* = 4'u8
+  EaseDefault* = 0'u8
+  EaseLinear* = 1'u8
+  EaseIn* = 2'u8
+  EaseOut* = 3'u8
+  EaseInOut* = 4'u8
+  AnimateNone* = 0'u8
+  AnimateSpin* = 1'u8
+  AnimatePing* = 2'u8
+  AnimatePulse* = 3'u8
+  AnimateBounce* = 4'u8
 
 sameInC(Len, "fos_len_t")
 sameInC(Box, "fos_box_t")

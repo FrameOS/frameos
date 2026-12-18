@@ -134,6 +134,8 @@ type
                                 ## (FrameScene.canvasX), for the reports in the frame's pixels
     memo*: UiMemo               ## the last layout's type, for the next one
     partial*, full*: bool       ## since the last render: a handler set signals (and only that) / did not
+    motion*: bool               ## the last render drew motion under way (docs/jsx-ui.md "Motion"): the
+                                ## next one is its next frame, the last tree laid out again (app_runtime.get)
     heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
 
   UiTarget* = ref UiTargetObj

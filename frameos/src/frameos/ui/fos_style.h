@@ -51,7 +51,19 @@ typedef struct {
     uint8_t fit, overflow_x, overflow_y; /* tailwind.nim Fit, Overflow */
     uint8_t cursor;                      /* cursor_shape.nim cursorCode, or CursorEdges */
     float cursor_band;
+    /* Motion (docs/jsx-ui.md "Motion"): a transform about its center, which
+     * of its values ease into a new one and how, and what it does by itself. */
+    fos_len_t translate[2];  /* x, y: px, or % of its own size */
+    float scale[2];          /* x, y: 1 none */
+    float rotate;            /* degrees, clockwise */
+    uint8_t transition;      /* FOS_TRANSITION_* bits */
+    uint8_t ease;            /* FOS_EASE_* */
+    uint8_t animate;         /* FOS_ANIMATE_* */
+    uint16_t duration, delay; /* ms */
 } fos_box_t;
+enum { FOS_TRANSITION_OPACITY = 1, FOS_TRANSITION_TRANSFORM = 2, FOS_TRANSITION_COLORS = 4 };
+enum { FOS_EASE_DEFAULT, FOS_EASE_LINEAR, FOS_EASE_IN, FOS_EASE_OUT, FOS_EASE_IN_OUT };
+enum { FOS_ANIMATE_NONE, FOS_ANIMATE_SPIN, FOS_ANIMATE_PING, FOS_ANIMATE_PULSE, FOS_ANIMATE_BOUNCE };
 
 /* The text style. Inherited: a child starts from its parent's. */
 typedef struct {

@@ -85,7 +85,7 @@ static const struct {
 enum {
     SET, CHOICE, LENGTH, ONE,
     FLEX, GRID, GAP, SPACE, MIN, MAX, INSET, COL, ROUNDED, BORDER, BG, FROM, VIA, TO, OPACITY, TEXT, FONT, LEADING, LINE,
-    NO, TRUNCATE, ASPECT, OVERFLOWS, CURSOR, STROKE,
+    NO, TRUNCATE, ASPECT, OVERFLOWS, CURSOR, STROKE, TRANSLATE, SCALE, ROTATE, TRANSITION, MS, EASE, ANIMATE,
 };
 enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
 #define OF_TEXT 0x8000             /* `at` is in the text style */
@@ -146,7 +146,15 @@ enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
     H("aspect", ASPECT) \
     H("overflow", OVERFLOWS) \
     H("cursor", CURSOR, CURSORS, IN_BOX(cursor)) \
-    H("stroke", STROKE)
+    H("stroke", STROKE) \
+    H("translate", TRANSLATE) \
+    H("scale", SCALE) \
+    H("rotate", ROTATE) \
+    H("transition", TRANSITION) \
+    H("duration", MS, 0, IN_BOX(duration)) \
+    H("delay", MS, 0, IN_BOX(delay)) \
+    H("ease", EASE) \
+    H("animate", ANIMATE)
 
 #define WORD(name, ...) name " "
 static const char k_heads[] = HEADS(WORD);
@@ -558,6 +566,70 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
         if (fos_style_number(r, end, &v) || px_bracketed(c, r, end, &v)) text->stroke = v;
         else color(r, end, &text->stroke_color);
         return;
+    case TRANSLATE:
+        /* translate-x-4, -translate-y-1/2, translate-x-full, translate-y-[3px]:
+           a percentage is of its own size, as CSS's. */
+        if ((i = pick(r, r_end, "x y ")) < 0 || !length(c, sub, end, i == 1, &l)) return;
+        if (negative) l.v = -l.v;
+        box->translate[i] = l;
+        return;
+    case SCALE: {
+        /* scale-95, scale-x-110, scale-[1.7] */
+        i = r_end - r == 1 ? pick(r, r_end, "x y ") : -1;
+        const char *val = i < 0 ? r : sub;
+        if (bracketed(val, end)) {
+            if (!fos_style_number(val + 1, end - 1, &v)) return;
+        } else if (fos_style_number(val, end, &v)) {
+            v /= 100;
+        } else {
+            return;
+        }
+        if (negative) v = -v;
+        if (i != 1) box->scale[0] = v;
+        if (i != 0) box->scale[1] = v;
+        return;
+    }
+    case ROTATE: {
+        /* rotate-45, -rotate-90, rotate-[17deg] */
+        const char *e = end;
+        if (bracketed(r, end)) {
+            r++, e--;
+            if (e - r > 3 && !memcmp(e - 3, "deg", 3)) e -= 3;
+        }
+        if (!fos_style_number(r, e, &v)) return;
+        box->rotate = negative ? -v : v;
+        return;
+    }
+    case TRANSITION:
+        /* transition: colors, opacity and transform; 150 ms unless a
+           duration says otherwise; -none stops easing. */
+        i = r < end ? pick(r, end, "all colors opacity transform none ") : 0;
+        if (r < end && i < 0) return;
+        if (r >= end) i = 0;
+        else i++;
+        box->transition = "\7\7\4\1\2\0"[i];
+        if (box->transition && !box->duration) box->duration = 150;
+        return;
+    case MS: {
+        /* duration-300, delay-[2s]: in milliseconds, a minute at most. */
+        const char *e = end;
+        float unit = 1;
+        if (bracketed(r, end)) {
+            r++, e--;
+            if (e - r > 2 && !memcmp(e - 2, "ms", 2)) e -= 2;
+            else if (e - r > 1 && e[-1] == 's') e--, unit = 1000;
+        }
+        if (!fos_style_number(r, e, &v) || v < 0) return;
+        v *= unit;
+        *(uint16_t *)at = (uint16_t)(v > 60000 ? 60000 : v);
+        return;
+    }
+    case EASE:
+        if ((i = pick(r, end, "linear in out in-out ")) >= 0) box->ease = (uint8_t)(i + 1);
+        return;
+    case ANIMATE:
+        if ((i = pick(r, end, "none spin ping pulse bounce ")) >= 0) box->animate = (uint8_t)i;
+        return;
     }
 }
 
@@ -634,6 +706,8 @@ void fos_style_init_box(fos_box_t *box)
     memset(box, 0, sizeof *box);
     for (int i = 0; i < 4; i++) box->margin[i].kind = FOS_LEN_PX; /* auto only when m-auto says so */
     box->shrink = box->opacity = 1;
+    box->scale[0] = box->scale[1] = 1;
+    box->translate[0].kind = box->translate[1].kind = FOS_LEN_PX;
     box->items = FOS_ALIGN_STRETCH;
     box->border_color = (fos_rgba_t){0xe5, 0xe7, 0xeb, 255}; /* gray-200, Tailwind's default */
 }

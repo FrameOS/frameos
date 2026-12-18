@@ -26,7 +26,7 @@ from frameos/ui/events as uiEvents import uiTimersPending, lastingUiInput, resto
   uiElementsReport, uiTextsReport
 from frameos/ui/layout import uiClipboard, setUiClipboard, uiClipboardChanges, textsSeenOn
 from frameos/js_runtime/app_runtime import keepAppMemoryAcrossProcesses, keptAppMemory, restoreKeptAppMemory,
-  urlImagesOneARender
+  urlImagesOneARender, motionFramesAsked, MotionFrameSeconds
 import frameos/interpreter
 from frameos/layout_choice import chooseLayout
 import frameos/utils/image as frameos_image
@@ -1054,6 +1054,7 @@ proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
     # it) dispatched. A `render` dispatched from inside a render is dropped by
     # the interpreter, so this does not loop the preview; one that a handler
     # dispatched is one more pass, as on a frame.
+    motionFramesAsked = false
     let image = host.renderScene(context)
     if image.isNil:
       setLastError("render returned no image")
@@ -1235,11 +1236,16 @@ proc frameos_wasm_next_sleep(): cdouble {.exportc, cdecl.} =
   lastNextSleep.cdouble
 
 proc frameos_wasm_scene_interval(): cdouble {.exportc, cdecl.} =
+  ## A UI with motion under way asks for a frame's interval while it lasts
+  ## (docs/jsx-ui.md "Motion"), as on an ESP32 (embedded_runtime.nim).
+  var interval = 0.0
   if not host.scene.isNil and host.scene.refreshInterval > 0:
-    return host.scene.refreshInterval.cdouble
-  if not host.exported.isNil and host.exported.refreshInterval > 0:
-    return host.exported.refreshInterval.cdouble
-  0.0
+    interval = host.scene.refreshInterval
+  elif not host.exported.isNil and host.exported.refreshInterval > 0:
+    interval = host.exported.refreshInterval
+  if motionFramesAsked and (interval <= 0 or interval > MotionFrameSeconds):
+    interval = MotionFrameSeconds
+  interval.cdouble
 
 var uiElementsBuffer: string
 

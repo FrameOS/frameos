@@ -206,6 +206,26 @@ type
     svg*: SvgNode               ## what its UI laid out: the keys and a held key's accents
     accents*: array[4, float32] ## ... that row on the frame's canvas: x, y, w, h (w 0: none)
 
+  MotionValues = object
+    ## What a node shows of what moves (docs/jsx-ui.md "Motion"): its
+    ## opacity, its transform about its center (translate x, y in pixels,
+    ## scale x, y, degrees) and its background's and border's colours.
+    opacity: float32
+    tf: array[5, float32]
+    bg, line: ColorRGBA
+
+  Motion = ref object
+    ## A node's motion: its `animate-*` since `begun`, and a transition under
+    ## way (`easing`) from `start` at `at` (its delay counted) for `dur`
+    ## seconds, of the values `mask` says (Transition* bits). Seconds are
+    ## `motionNow`'s.
+    animate: uint8
+    begun: float64
+    easing: bool
+    at, dur: float64
+    ease, mask: uint8
+    start: MotionValues
+
   UiNode {.acyclic.} = ref object
     kind: UiKind
     box: Box
@@ -243,6 +263,10 @@ type
     # MaxAsks at most (`askN` -1: more). `lastGen`: the pass its last answer was
     # worked out in, the one its children were placed for (`prevGen` and
     # `older`'s `gen` the passes of the answers before).
+    motion: Motion       ## what moves of it by itself, nil when nothing does
+    shown: MotionValues  ## what its last emit showed of that, where a transition starts from ...
+    shownSet: bool       ## ... once it was emitted
+    moving: bool         ## it, or a node in it, has motion: its emit is never taken back whole
     was: UiNode
     asks: array[4, LayoutAnswer]
     moreAsks: seq[LayoutAnswer] ## past four, MaxAsks in all (a key in a row in a column)
@@ -510,6 +534,59 @@ proc samePointer(n: UiNode, input: UiInput, groupHover: bool): bool =
   true
 
 var
+  motionNow* {.threadvar.}: float64
+    ## The clock motion is drawn at, in seconds (app_runtime.nim sets it to
+    ## the monotonic clock before a layout; a test sets it by hand).
+  motionLive {.threadvar.}: bool ## the last layout drew something that still moves
+
+proc layoutMotionLive*(): bool =
+  ## Whether the last layout drew a transition under way or an animation: on
+  ## a fast panel its next frame is due without the app's get().
+  motionLive
+
+proc targetOf(b: Box, size: Vec2): MotionValues =
+  ## What a box shows when nothing moves it.
+  result.opacity = b.opacity
+  result.tf = [b.translate[0].resolve(size.x), b.translate[1].resolve(size.y), b.scale[0], b.scale[1], b.rotate]
+  for i in 0 .. 1:
+    if b.translate[i].kind == lkAuto: result.tf[i] = 0
+  result.bg = b.bg
+  result.line = b.borderColor
+
+proc startMotion(n, prev: UiNode, slow: bool) =
+  ## `n`'s motion as it is built: its animation (its phase kept from the node
+  ## it replaces), and a transition when what its classes ease differs from
+  ## what the node it replaces showed last. A panel that is not fast draws
+  ## the end of a transition and no animation (docs/jsx-ui.md "Motion").
+  let b = n.box
+  let pm = if prev.isNil or prev.key != n.key: nil else: prev.motion
+  var m: Motion
+  if b.animate != AnimateNone and not slow:
+    m = Motion(animate: b.animate, begun: (if not pm.isNil and pm.animate == b.animate: pm.begun else: motionNow))
+  if b.transition != 0 and not slow and not prev.isNil and prev.key == n.key and prev.shownSet:
+    let
+      was = prev.shown
+      to = targetOf(b, prev.size)
+    var mask = 0'u8
+    if (b.transition and TransitionOpacity) != 0 and was.opacity != to.opacity:
+      mask = mask or TransitionOpacity
+    if (b.transition and TransitionTransform) != 0 and was.tf != to.tf:
+      mask = mask or TransitionTransform
+    if (b.transition and TransitionColors) != 0 and (was.bg != to.bg or was.line != to.line):
+      mask = mask or TransitionColors
+    if mask != 0:
+      if m.isNil:
+        m = Motion()
+      m.easing = true
+      m.at = motionNow + b.delay.float64 / 1000
+      m.dur = max(b.duration.float64 / 1000, 0.001)
+      m.ease = b.ease
+      m.mask = mask
+      m.start = was
+  n.motion = m
+  n.moving = not m.isNil
+
+var
   memo {.threadvar.}: UiMemo ## the layout's, while layoutUi runs
   ui {.threadvar.}: ptr UiInput ## and the input it was asked for
   focusSeen {.threadvar.}: bool ## the focused field was laid out
@@ -659,6 +736,10 @@ type
 # the 80 KB of internal RAM a frame has.
 var classReads {.threadvar.}: seq[ClassRead]
 
+proc b2motion(b: Box): bool {.inline.} =
+  ## Whether a box's classes ask for motion of any kind.
+  b.animate != AnimateNone or b.transition != 0
+
 proc readClasses(box: var Box, text: var Text, classes: string, w, h: float32, states: set[UiState]) =
   if classReads.len == 0:
     classReads = newSeq[ClassRead](128)
@@ -731,6 +812,8 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
     # Only what is in it can differ: laid out again, it may take the last
     # layout's answer (`answer`, the relayout boundary).
     result.was = prev
+  if b2motion(result.box) or (not prev.isNil and not prev.motion.isNil):
+    result.startMotion(prev, input.slow)
   if result.box.overflowX != ovVisible or result.box.overflowY != ovVisible:
     result.pointer = true # a scroll builds it again (samePointer)
     # scrollTop={y}: scrolled there when the app changes it (a code editor
@@ -814,6 +897,8 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
         n.children[i] = built.src
       if built.pointer:
         result.pointer = true
+      if built.moving:
+        result.moving = true
       result.holds = result.holds or built.holds
       result.children.add built
 
@@ -1901,6 +1986,119 @@ proc boxShape(w, h: float32, r: array[4, float32], bw: array[4, float32], ring: 
   result.share() # never changed again: bounds, flattened shapes, coverage kept
   boxShapes[key] = result
 
+proc bezier(t, x1, y1, x2, y2: float32): float32 =
+  ## CSS's cubic-bezier(x1, y1, x2, y2) at `t`: the curve's y where its x is t.
+  if t <= 0: return 0
+  if t >= 1: return 1
+  var s = t
+  for _ in 0 ..< 8:
+    let
+      u = 1 - s
+      x = 3 * x1 * u * u * s + 3 * x2 * u * s * s + s * s * s - t
+      dx = 3 * x1 * u * u + 6 * (x2 - x1) * u * s + 3 * (1 - x2) * s * s
+    if abs(x) < 1e-5'f32: break
+    if abs(dx) < 1e-6'f32: break
+    s = clamp(s - x / dx, 0, 1)
+  let u = 1 - s
+  3 * y1 * u * u * s + 3 * y2 * u * s * s + s * s * s
+
+proc eased(kind: uint8, p: float32): float32 =
+  case kind
+  of EaseLinear: p
+  of EaseIn: bezier(p, 0.4, 0, 1, 1)
+  of EaseOut: bezier(p, 0, 0, 0.2, 1)
+  else: bezier(p, 0.4, 0, 0.2, 1) # Tailwind's transition, and ease-in-out
+
+proc mixed(a, b: ColorRGBA, e: float32): ColorRGBA =
+  template ch(x, y: uint8): uint8 = uint8(clamp(x.float32 + (y.float32 - x.float32) * e + 0.5, 0, 255))
+  rgba(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), ch(a.a, b.a))
+
+proc motionValues(n: UiNode, now: float64): MotionValues =
+  ## What `n` shows at `now`: its classes' values, eased from where a
+  ## transition began, moved by its animation (Tailwind's four, keyframe for
+  ## keyframe). Notes in `motionLive` when it still moves.
+  result = targetOf(n.box, n.size)
+  let m = n.motion
+  if m.isNil:
+    return
+  if m.easing:
+    let p = float32(clamp((now - m.at) / m.dur, 0, 1))
+    if p >= 1:
+      m.easing = false
+    else:
+      motionLive = true
+      let e = eased(m.ease, p)
+      if (m.mask and TransitionOpacity) != 0:
+        result.opacity = m.start.opacity + (result.opacity - m.start.opacity) * e
+      if (m.mask and TransitionTransform) != 0:
+        for i in 0 .. 4:
+          result.tf[i] = m.start.tf[i] + (result.tf[i] - m.start.tf[i]) * e
+      if (m.mask and TransitionColors) != 0:
+        result.bg = mixed(m.start.bg, result.bg, e)
+        result.line = mixed(m.start.line, result.line, e)
+  if m.animate != AnimateNone:
+    motionLive = true
+    let t = max(now - m.begun, 0)
+    case m.animate
+    of AnimateSpin: # rotate(360deg), 1s linear
+      result.tf[4] += float32(360 * (t - floor(t)))
+    of AnimatePing: # 75%, 100%: scale(2), opacity 0; 1s cubic-bezier(0, 0, 0.2, 1)
+      let e = bezier(min(float32(t - floor(t)) / 0.75, 1), 0, 0, 0.2, 1)
+      result.tf[2] *= 1 + e
+      result.tf[3] *= 1 + e
+      result.opacity *= 1 - e
+    of AnimatePulse: # 50%: opacity .5; 2s cubic-bezier(0.4, 0, 0.6, 1)
+      let f = float32(t / 2 - floor(t / 2))
+      result.opacity *= (if f < 0.5: 1 - 0.5 * bezier(f * 2, 0.4, 0, 0.6, 1)
+                         else: 0.5 + 0.5 * bezier(f * 2 - 1, 0.4, 0, 0.6, 1))
+    of AnimateBounce: # 0%, 100%: translateY(-25%), cubic-bezier(0.8, 0, 1, 1); 50%: none, (0, 0, 0.2, 1)
+      let f = float32(t - floor(t))
+      let up = -0.25'f32 * n.size.y
+      result.tf[1] += (if f < 0.5: up * (1 - bezier(f * 2, 0.8, 0, 1, 1))
+                       else: up * bezier(f * 2 - 1, 0, 0, 0.2, 1))
+    else: discard
+
+proc moves(v: MotionValues): bool {.inline.} =
+  v.tf != [0'f32, 0, 1, 1, 0]
+
+proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], firstRegion: int,
+    v: MotionValues, x, y, w, h: float32) =
+  ## What a node emitted from `first` on, in a group its transform moves
+  ## about its center, and its regions where that puts them (their bounds).
+  if not v.moves or drawn.len <= first:
+    return
+  let
+    rad = v.tf[4] * PI.float32 / 180
+    (cs, sn) = (cos(rad), sin(rad))
+    a = cs * v.tf[2]
+    bb = sn * v.tf[2]
+    c = -sn * v.tf[3]
+    d = cs * v.tf[3]
+    cx = x + w / 2
+    cy = y + h / 2
+    e = v.tf[0] + cx - (a * cx + c * cy)
+    f = v.tf[1] + cy - (bb * cx + d * cy)
+  let g = SvgNode(tag: "g", attrs: @[("transform", "matrix(" & nums([a, bb, c, d, e, f]) & ")")])
+  for i in first ..< drawn.len:
+    g.children.add drawn[i]
+  drawn.setLen(first)
+  drawn.add g
+  template map(px, py: float32): (float32, float32) = (a * px + c * py + e, bb * px + d * py + f)
+  for i in firstRegion ..< regions.len:
+    template r: untyped = regions[i]
+    var lo = [Inf.float32, Inf.float32]
+    var hi = [-Inf.float32, -Inf.float32]
+    for (px, py) in [(r.x, r.y), (r.x + r.w, r.y), (r.x, r.y + r.h), (r.x + r.w, r.y + r.h)]:
+      let (mx, my) = map(px, py)
+      lo = [min(lo[0], mx), min(lo[1], my)]
+      hi = [max(hi[0], mx), max(hi[1], my)]
+    let (dx, dy) = (lo[0] - r.x, lo[1] - r.y)
+    r.x = lo[0]
+    r.y = lo[1]
+    r.w = hi[0] - lo[0]
+    r.h = hi[1] - lo[1]
+    r.visible = [r.visible[0] + dx, r.visible[1] + dy, r.visible[0] + dx + r.w, r.visible[1] + dy + r.h]
+
 proc emitPaint(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[SvgNode], gradients: var int) =
   ## The box's background and border.
   template b: untyped = n.box
@@ -2335,9 +2533,21 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
 proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
     regions: var seq[UiRegion]) =
   template b: untyped = n.box
-  let op = opacity * b.opacity
+  let mv = n.motionValues(motionNow)
+  n.shown = mv
+  n.shownSet = true
+  let op = opacity * mv.opacity
   if b.display == diNone or op <= 0:
     return
+  # A background or border easing to its colour: drawn in this one's, for
+  # as long as the node is emitted (what is in it is painted over it).
+  let painted = (b.bg, b.borderColor)
+  if mv.bg != b.bg or mv.line != b.borderColor:
+    n.box.bg = mv.bg
+    n.box.borderColor = mv.line
+  defer:
+    n.box.bg = painted[0]
+    n.box.borderColor = painted[1]
   let
     # Whole pixels: boxes that touch share an edge, and fills stay crisp.
     x = round(ox + n.x)
@@ -2372,7 +2582,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     at = [x, y, w, h, op, sx, sy]
     call = (n.lastFix, n.lastW, n.lastH)
   if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
-      n.emittedOver == emitBackdrop:
+      n.emittedOver == emitBackdrop and not n.moving:
     # Taken back unchanged (build), laid out by the same call and placed
     # where it was: what it emitted then, the same nodes for pixie to keep.
     for node in n.emitted:
@@ -2550,12 +2760,15 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       if only >= 0:
         regions.insert(UiRegion(x: x, y: y, w: w, h: h, visible: [x, y, x + w, y + h], key: n.key,
           labelFor: regions[only].key + 1), firstRegion)
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
     n.emitted = drawn[first .. ^1]
     n.emittedRegions = regions[firstRegion .. ^1]
     n.emittedAt = at
     n.emittedOver = emitBackdrop
     n.emittedFor = call
     n.emittedGradients = (firstGradient, gradients - firstGradient)
+  if n.kind != ukBox:
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
 
 proc reveal(n: UiNode, key: int, r: var array[4, float32]): bool =
   ## Whether the field at `key` is in `n`: then `r` is its box from n's
@@ -3105,6 +3318,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     h = float32(kbTop)
   var before: UiNode
   inc layoutPass
+  motionLive = false
   if not memo.isNil:
     inc memo.gen
     if memo.olderDropped != waitingTextDrops:

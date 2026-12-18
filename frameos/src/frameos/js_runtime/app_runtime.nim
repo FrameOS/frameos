@@ -220,6 +220,7 @@ type
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
     lastJsxTyping: bool
+    motionDue: bool ## the render under way drew motion under way: it asks for the next frame
       ## Whether a field of the UI had the keyboard up at the render before: a
       ## system app lays its page out around the keys (a round panel's
       ## settings), so their coming or going asks its get() again.
@@ -341,6 +342,20 @@ template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
       # The call this one ran inside may read what this one changed.
       try: syncAppViews(previousEnv)
       except CatchableError: discard
+
+const MotionFrameSeconds* = 1.0 / 30
+  ## How soon a UI with motion under way asks to be drawn again (docs/jsx-ui.md
+  ## "Motion"): its next frame, the last tree laid out again, no get().
+
+proc monoSeconds(): float64 {.nimcall, raises: [].} = getMonoTime().ticks.float64 / 1e9
+
+var motionClock*: proc(): float64 {.nimcall, raises: [].} = monoSeconds
+  ## The clock a UI's motion is drawn at; a test sets its own.
+
+var motionFramesAsked* = false
+  ## The scene's last render drew motion under way (an ESP32 reports a frame's
+  ## interval for it, embedded_runtime.sceneRefreshSeconds, so its animation
+  ## mode paces the frames). The render's to set; the host's to clear first.
 
 var treeForAll* =
   when defined(frameosJsxTreeAll): true
@@ -6136,8 +6151,14 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
+      motionNow = motionClock()
       svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
         regionScale, target.offsetX, target.offsetY)
+      if layoutMotionLive() and not target.input.slow:
+        # A transition under way, an animation: the next frame is due, drawn
+        # from this tree (gets), on a fast panel only (a slow one drew the end).
+        runtime.motionDue = true
+        target.motion = true
       when defined(frameosWasm):
         if textsSeenOn:
           target.texts = takeTextsSeen()
@@ -6802,8 +6823,11 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
           gotPicture(T, image)
-    if not target.isNil and target.inputOnly:
+    if not target.isNil and (target.inputOnly or target.motion):
+      # A frame of motion under way is laid out from the last tree like the
+      # pointer's render: no get(), the same rules.
       target.inputOnly = false
+      target.motion = false
       # Only the pointer asked for this render: the last tree with the new
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
@@ -6844,10 +6868,19 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
   finally:
     runtime.clearTransientImages()
 
+proc askMotionFrame(runtime: JsAppRuntime, context: ExecutionContext) =
+  ## The render drew motion under way: its next frame is a frame away.
+  if runtime.motionDue:
+    motionFramesAsked = true
+    if not context.isNil:
+      context.nextSleep = if context.nextSleep < 0: MotionFrameSeconds else: min(context.nextSleep, MotionFrameSeconds)
+
 proc picture*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
   ## The picture the app's `get()` returns: what a frame asks of a scene's
   ## app. One that returns anything else raises.
-  gets[Image](runtime, owner, configJson, context)
+  runtime.motionDue = false
+  result = gets[Image](runtime, owner, configJson, context)
+  runtime.askMotionFrame(context)
 
 proc onEvent*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): bool =
   ## The app's `onEvent` (true: it asks to be drawn again).
@@ -6865,7 +6898,9 @@ when defined(testing):
   # are called by the graph interpreter, in JavaScript.
   proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Value =
     ## The app's `get()`, whatever kind of value it returns.
-    gets[Value](runtime, owner, configJson, context)
+    runtime.motionDue = false
+    result = gets[Value](runtime, owner, configJson, context)
+    runtime.askMotionFrame(context)
 
   proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
       isEvent = false): bool {.discardable.} =
