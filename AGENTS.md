@@ -16,6 +16,11 @@
   line-by-line translation, and may stay where its checks are what keep code
   safe (a reader of bytes the frame did not make). **Binary size is still the
   first objective**: a step is judged by the ESP32 image first.
+  **A port from Nim to C is made for what it gains** (owner, 2026-12-19):
+  where it makes the image smaller or the frame faster, never only to change
+  the language. At 90 % of the slot that is enough: no port starts for its
+  own sake (pixie in C, for one), and when room is needed the more obvious
+  wins come first. Looked at again if the image reaches 95 % of the slot.
 - **The freeze** (step 0.2): nothing the end state removes gets a new user.
   No new UI in Nim (a built-in scene's UI is JSX); no new JSON text across
   the C↔Nim boundary or into a new native (read the JS object or pass

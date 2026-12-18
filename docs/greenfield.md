@@ -617,6 +617,13 @@ behind a required upgrade stop (`docs/upgrade-stops.md`).
     stands in its place (a retained tree, components with state). "A UI is
     an SVG" stands for now: the tree of step 4.2 and 4.3 changes what is
     read from an app, not what is drawn, and 4.4 is where it is revised.
+  - **Taken 2026-12-19** (owner): a port from Nim to C is worth knowing
+    how to make, and is made where it makes the image smaller or the frame
+    faster, never only to change the language. At 90 % of the slot the
+    image is where it should be: no port starts for its own sake (pixie in
+    C, for one), and if room is needed the more obvious wins come first.
+    This is looked at again if the image reaches 95 % of the slot. Step 5
+    is read that way.
   - Still open: "A UI is an SVG" at step 4.4, and the open decisions below
     as their steps come.
 - [x] **0.2 The freeze** above, written into AGENTS.md beside the rules it
@@ -1478,6 +1485,11 @@ switched on per scene until it carries every sample, then the old path goes.
 
 ## Step 5: one engine shape, one native language (decisions 1, 7 and 9)
 
+Since 2026-12-19 (0.1) a port in this step is made for what it gains: a
+smaller image or a faster frame, measured, and not to have one native
+language. At 90 % of the slot nothing here is started for its own sake;
+it is looked at again if the image reaches 95 %.
+
 What this step translates is what steps 1 to 4 left. Of today's Nim, the UI
 layer (108 KB), the built-in scenes (80 KB) and the C↔Nim boundary (75 KB)
 are replaced or gone by then, and the graph's runtime (180 KB) too if 1.7
@@ -1756,7 +1768,7 @@ The last column is where each stands on 2026-12-18.
 
 | Decision | Step | What it weighs | Where it stands |
 |---|---|---|---|
-| C as the native language | 0.1 | 150–250 KB (the low end) and one codebase against a port that takes most of a year | **taken** (2026-12-04): C, reached gradually, Nim shrinking by replacement |
+| C as the native language | 0.1 | 150–250 KB (the low end) and one codebase against a port that takes most of a year | **taken** (2026-12-04): C, reached gradually, Nim shrinking by replacement; since 2026-12-19 a port only where it gains space or speed, looked at again at 95 % of the slot |
 | What stands in for a caught Defect | 0.1, with the one above | a wrong index in native code is a crash, not a failed window: app code in JS, checked readers and fuzzers, regions, against the containment the owner kept on 2026-11-18 | **taken** (2026-12-04): for now the Defect; a part moved to C answers it when it moves |
 | Retained tree and hooks replace "A UI is an SVG" / "no reconciler" | 0.1 | the reasons for both (one rasterizer, one damage model) are kept by the display list | **half**: "no reconciler" taken back (2026-12-08); "A UI is an SVG" open until 4.4 |
 | Fields declared once | 1.2 | one declaration a field against a rule in three languages, lowering on both planes and a changed meaning for scenes already on frames (#1241, closed) | open |
@@ -1783,6 +1795,9 @@ The last column is where each stands on 2026-12-18.
 - The image back under the 90 % line with every feature it has today,
   uncompressed and executed in place, in whichever layout decision 8 ends
   on.
+
+One native language is no longer a goal by itself: since 2026-12-19 a port
+is made for space or speed (0.1).
 
 At v2026.12.6 (2026-12-18) two of these hold: the system UI is bytecode in
 its own runtime (3.2 to 3.5), and the image is under the 90 % line, by
