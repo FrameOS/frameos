@@ -2408,7 +2408,12 @@ straight to its own name (the index switch is the commit), and the index is
 written as a copy (`scene-index.tmp`, kept) and then in place, readers taking
 the copy when the index is torn; `fos_scenes.c` tracks whether a combined
 payload is there instead of asking. Index and slots are removed only through
-the store: a bare unlink of the index leaves its copy to come back.
+the store: a bare unlink of the index leaves its copy to come back. An index
+that is there but cannot be read (neither file whole) is never taken for no
+index: a put or a removal over it is refused, because it would write an index
+of its own scenes alone and the sweep would empty the rest (the SenseCAP
+Indicator lost 29 scenes so, its `/state` 89 % full, 2026-12-18); a whole set
+is taken, as it names every scene.
 
 **How much room there is.** `usb_api scene-list` and `GET .../scenes` report
 `storage`: `stateTotalBytes` and `stateUsedBytes` (the SPIFFS partition,

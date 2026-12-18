@@ -420,6 +420,45 @@ static void test_sweep_needs_a_good_index(void)
     CHECK(slot_file_exists(slot));
 }
 
+/* An index that is there and cannot be read: a put or a removal over it
+ * would write an index of its own scenes alone, and the sweep would empty
+ * the rest (the SenseCAP Indicator, 2026-12-18). Refused; a whole set is
+ * not, and no index at all is a first set. */
+static void test_a_change_over_an_unreadable_index_is_refused(void)
+{
+    fresh_dir();
+    fos_scene_store_result_t result;
+    put_one("{\"id\":\"a\"}", &result);
+    put_one("{\"id\":\"b\"}", &result);
+    int slot_a = slot_of("a");
+    int slot_b = slot_of("b");
+    write_text(FOS_SCENE_STORE_INDEX_NAME, "{\"scenes\":[{\"id\":\"a\",\"sl");
+    write_text(FOS_SCENE_STORE_INDEX_TMP_NAME, "");
+    CHECK(read_entries((entry_t[2]){0}, 2) == -1);
+    CHECK(put_one("{\"id\":\"c\"}", &result) == FOS_SCENE_STORE_ERR_IO);
+    fos_scene_store_change_t removal = {.remove_id = "a"};
+    CHECK(fos_scene_store_apply(&removal, &result, NULL, NULL) == FOS_SCENE_STORE_ERR_IO);
+    /* Nothing written over it, nothing swept. */
+    CHECK(read_entries((entry_t[2]){0}, 2) == -1);
+    fos_scene_store_sweep();
+    CHECK(slot_file_exists(slot_a) && slot_file_exists(slot_b));
+    /* Only the copy, unreadable: the same. */
+    char path[160];
+    snprintf(path, sizeof(path), "%s/%s", s_dir, FOS_SCENE_STORE_INDEX_NAME);
+    remove(path);
+    CHECK(put_one("{\"id\":\"c\"}", &result) == FOS_SCENE_STORE_ERR_IO);
+    /* A whole set is taken: it names every scene. */
+    const char *payload = "[{\"id\":\"x\"}]";
+    fos_scene_store_put_t puts[] = {{payload + 1, 10}};
+    fos_scene_store_change_t all = {.puts = puts, .put_count = 1, .replace_all = true};
+    CHECK(fos_scene_store_apply(&all, &result, NULL, NULL) == FOS_SCENE_STORE_OK);
+    CHECK(slot_of("x") != -1);
+    /* No index at all: a first set. */
+    fos_scene_store_remove_index();
+    CHECK(put_one("{\"id\":\"d\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(slot_of("d") != -1);
+}
+
 static void test_recover_index_after_power_cut(void)
 {
     fresh_dir();
@@ -1702,6 +1741,7 @@ int main(void)
     test_slots_run_out();
     test_repoint();
     test_sweep_needs_a_good_index();
+    test_a_change_over_an_unreadable_index_is_refused();
     test_recover_index_after_power_cut();
     test_the_store_knows_its_slot_files();
     test_old_index_without_bytes();
