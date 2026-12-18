@@ -627,6 +627,12 @@ def suite_builtin(ctx, frame):
     t0 = time.time()
     builtin = {'sceneSwitcher': ('system/sceneSwitcher', 'Scene switcher'),
                'sceneSettings': ('system/sceneSettings', 'Scene settings')}
+    # The open is a score's input (resp.switcher.open_ms): timed on a frame
+    # that is done with the suite before. The Sticky's opened while its store
+    # still applied the layouts suite's deletes (241 -> 552 ms), Cloud-W's
+    # on a runtime that suite's restore had just restarted (188 -> 552 ms),
+    # and each board's Responsiveness fell a fifth to two fifths (2026-12-18).
+    settle_quiet(con)
     for name in ('sceneSwitcher', 'sceneSettings'):
         res = {}
         for step in ('open', 'close'):
@@ -947,6 +953,22 @@ def settle_renders(con, quiet=2.0, cap=30.0):
     end = time.time() + cap
     while time.time() < end:
         t, _, _ = con.wait_for(lambda x: x.startswith('render #') or '"event":"render:' in x, quiet)
+        if not t:
+            return
+
+
+# What a scene's own renders say each time (a clock's tick logs them every
+# second): not what settle_quiet waits out.
+RENDER_LOOP = re.compile(r'^(render #|display: |it8951: )|"event":"(render:|metrics"|power"|event:render")')
+
+
+def settle_quiet(con, quiet=2.0, cap=15.0):
+    """Until the frame has said nothing but its renders' own lines for `quiet`
+    seconds (at most `cap`): what the suite before left going (a store
+    applying deletes, a runtime just restarted, its hub and clock checks)."""
+    end = time.time() + cap
+    while time.time() < end:
+        t, _, _ = con.wait_for(lambda x: not RENDER_LOOP.search(x), quiet)
         if not t:
             return
 
