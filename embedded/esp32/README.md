@@ -2340,6 +2340,16 @@ in the host test's thirty uploads the most-erased block went from 52 erases
 to 18. A file is written through an 8 KB buffer, because SPIFFS rewrites its
 index header page at the end of every write call.
 
+**Then the blocks mostly deleted.** When those blocks are not enough, the
+blocks at least half of whose written pages are deleted are cleaned, the most
+deleted first: their live pages moved and the block erased, never more pages
+moved than freed. SPIFFS's own collector picks by erase age (50 points an
+erase against 5 a deleted page) and on a `/state` of scenes that is a block
+with one deleted page among fourteen live ones. On the SenseCAP Indicator,
+77 % allocated, four of its collections could not make room for the bench's
+119 KB scene with 222 KB unallocated; with this pass the same partition,
+written back from a dump before each build, takes it in 16 s (2026-12-18).
+
 **What still costs.** A slot file's first creation is about a second on a
 24 MB partition (SPIFFS walks it three times inside `open`: for the name,
 and twice for a free object id), so the first set that needs 70 new slots

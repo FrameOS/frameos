@@ -873,7 +873,8 @@
   set is many screenfuls.
 - Flash is erased before it is written, and finding what to erase must not
   cost a walk of the partition per block: `fos_spiffs_gc.c` walks once, from
-  where it stopped. Emptying files is a write a page too: the store task does
+  where it stopped, and cleans the blocks at least half deleted before
+  SPIFFS's own collector (which picks by erase age) gets the rest. Emptying files is a write a page too: the store task does
   it (`store_sweep_behind`), and every long hold of the store lock lets go
   between files or 16 KB pieces (`between`), because a render reads its scene
   file under that lock.

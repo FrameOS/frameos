@@ -420,6 +420,71 @@ static void test_too_big_is_still_full(void)
     SPIFFS_unmount(&g_fs);
 }
 
+/* Blocks half of whose pages are deleted, none of them all: pairs of small
+ * files written one after the other, then one of each pair removed (a scene
+ * rewritten beside one that stays). SPIFFS's own pick is the photos' blocks,
+ * erased longest ago, with nothing deleted in them; the wrapper cleans the
+ * half-deleted ones (the SenseCAP Indicator's /state, 2026-12-18). */
+static size_t half_deleted_write(gc_fn gc, const u8_t *image)
+{
+    memcpy(g_flash, image, sizeof(g_flash));
+    CHECK(mount(), "mount");
+    size_t lo = 0, hi = 256 * 1024;
+    u8_t *saved = malloc(FLASH_SIZE);
+    memcpy(saved, g_flash, FLASH_SIZE);
+    SPIFFS_unmount(&g_fs);
+    /* The biggest file that goes in, each try from the same image. */
+    while (hi - lo > 1024) {
+        size_t mid = (lo + hi) / 2;
+        memcpy(g_flash, saved, FLASH_SIZE);
+        CHECK(mount(), "mount");
+        bool ok = write_file(gc, "/s/big", "/s/big.tmp", g_big, mid);
+        SPIFFS_unmount(&g_fs);
+        if (ok) lo = mid; else hi = mid;
+    }
+    free(saved);
+    return lo;
+}
+
+static void test_half_deleted_blocks_are_cleaned(void)
+{
+    fresh_image_with_photos();
+    CHECK(mount(), "mount");
+    /* Months of scenes coming and going: the blocks beside the photos erased
+     * again and again, the photos' not, so SPIFFS's pick (erase age first)
+     * is a photo's block. */
+    for (int round = 0; round < 40; round++) {
+        CHECK(write_file(__wrap_SPIFFS_gc, "/s/churn", "/s/churn.tmp", g_big, 64 * 1024), "churn %d", round);
+        CHECK(SPIFFS_remove(&g_fs, "/s/churn") == SPIFFS_OK, "remove churn %d", round);
+    }
+    int pairs = 0;
+    for (; pairs < 200; pairs++) {
+        u32_t total = 0, used = 0;
+        SPIFFS_info(&g_fs, &total, &used);
+        if (used > total * 85 / 100) break;
+        char path[32];
+        snprintf(path, sizeof(path), "/s/a-%d", pairs);
+        CHECK(write_file(__wrap_SPIFFS_gc, path, "/s/a.tmp", g_data, 1800), "a %d", pairs);
+        snprintf(path, sizeof(path), "/s/b-%d", pairs);
+        CHECK(write_file(__wrap_SPIFFS_gc, path, "/s/b.tmp", g_data, 1800), "b %d", pairs);
+    }
+    for (int i = 0; i < pairs; i++) {
+        char path[32];
+        snprintf(path, sizeof(path), "/s/a-%d", i);
+        CHECK(SPIFFS_remove(&g_fs, path) == SPIFFS_OK, "remove a %d", i);
+    }
+    SPIFFS_unmount(&g_fs);
+    memcpy(g_image, g_flash, sizeof(g_image));
+    for (size_t i = 0; i < sizeof(g_big); i++) g_big[i] = (u8_t)(i * 13 + 5);
+
+    size_t stock = half_deleted_write(SPIFFS_gc, g_image);
+    size_t wrapped = half_deleted_write(__wrap_SPIFFS_gc, g_image);
+    printf("  half-deleted blocks: the biggest write %zu KB with SPIFFS's collector, %zu KB with the wrapper\n",
+           stock / 1024, wrapped / 1024);
+    CHECK(wrapped >= stock + 64 * 1024, "the wrapper wrote %zu KB, SPIFFS alone %zu KB", wrapped / 1024,
+          stock / 1024);
+}
+
 /* fos_spiffs_footprint.c, against this SPIFFS: what each file adds to the
  * partition's own `used`, at both page sizes the firmware uses (256 on the
  * 8 MB layout's 1 MB /state, 512 on the 32 MB one's). */
@@ -482,6 +547,7 @@ int main(void)
     test_nothing_erased_when_the_write_fits();
     test_room_is_made_in_one_walk();
     test_too_big_is_still_full();
+    test_half_deleted_blocks_are_cleaned();
     test_scene_uploads_beside_photos();
     test_a_big_set_pushed_over_itself_splits();
     test_footprint_is_what_spiffs_counts();
