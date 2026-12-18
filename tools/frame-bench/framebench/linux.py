@@ -719,6 +719,9 @@ class LinuxConsole:
             return False
         cmd = (f'cat > {INSTALL}/state/uploaded.json.bench && mv {INSTALL}/state/uploaded.json.bench {INSTALL}/state/uploaded.json'
                if data.strip() else f'rm -f {INSTALL}/state/uploaded.json')
+        # And what the bench's scenes kept: their state stays on the frame
+        # after them (the Word guess's game, Cloud-5, 2026-12-18).
+        cmd += f' && rm -f {INSTALL}/state/scene-frame-bench-*.json'
         ssh(self.target, cmd + ' && systemctl --no-block restart frameos', 60, data=data if data.strip() else None)
         self._bench_scenes.clear()
         self._upload_backup = None
