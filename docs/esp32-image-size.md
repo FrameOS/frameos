@@ -2881,3 +2881,11 @@ it and some of what it calls (its long calls 4,282 → 4,586), which the next
 beside QuickJS, was +496 more: not done. Every call through a veneer is one
 taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
 interrupt handlers and what they call, has one.
+
+## The link order written again after the three: −2,896 (2026-12-18)
+
+The error flag, the five passes and island d moved most of the image's code,
+ESP-IDF's included, and left 4,798 calls between functions in flash long
+(3,982 of them FrameOS's). `link_order.py optimize` on a build of main
+fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
+generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.
