@@ -3,7 +3,7 @@
 ## sound kept together (`fos_av_look`), the volume commands, and the mixer
 ## itself on a device that is no device (fos_audio_test_mode).
 
-import std/[json, math, os, osproc, strutils, unittest]
+import std/[json, math, os, osproc, strutils, times, unittest]
 import frameos/sound
 import frameos/types
 import frameos/config
@@ -318,6 +318,151 @@ suite "the mixer, on no device":
     player.shift(-0.5)
     sleep(100)
     check player.heard > 0.5
+    player.stop()
+
+  test "each source at the owner's level by its key, kept in state/sound_sources.json":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    let kept = getTempDir() / "frameos-sound-levels-" & $getCurrentProcessId() & ".json"
+    setSourceLevelsPathForTest(kept)
+    var error = ""
+    var player = startSound("/bin/sh", @["-c", "head -c 384000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/radio", sourceKind = sourceAudio)
+    player.setLabel("Groove Salad", background = true)
+    for i in 0 ..< 100:
+      if player.state == spPlaying: break
+      sleep(10)
+    sleep(100)
+    discard soundTestPeak()
+    sleep(150)
+    let loud = soundTestPeak()
+    check loud > 8000
+    let sources = soundSources()
+    check sources[0].source == FeedbackSource
+    check sources.len == 2
+    check sources[1].source == "tests/radio"
+    check sources[1].kind == sourceAudio
+    check sources[1].label == "Groove Salad"
+    check sources[1].background
+    check sources[1].level == 100
+    setSourceLevel("tests/radio", 50, false, "test")
+    sleep(100)
+    discard soundTestPeak()
+    sleep(150)
+    check abs(soundTestPeak().float / loud.float - 0.125) < 0.05
+    setSourceLevel("tests/radio", 50, true, "test")
+    sleep(100)
+    discard soundTestPeak()
+    sleep(150)
+    check soundTestPeak() == 0
+    check sourceLevel("tests/radio") == (50, true)
+    let saved = parseFile(kept)
+    check saved["levels"][0] == %*{"source": "tests/radio", "volume": 50, "muted": true}
+    let json = soundSourcesJson()
+    check json[1]["scene"].getStr() == "tests"
+    check json[1]["key"].getStr() == "radio"
+    check json[1]["muted"].getBool()
+    check json[1]["label"].getStr() == "Groove Salad"
+    player.stop()
+    # Read again at the next start: the level is the owner's until changed.
+    setSourceLevelsPathForTest(kept)
+    check sourceLevel("tests/radio") == (50, true)
+    setSourceLevel("tests/radio", 100, false, "test")
+    removeFile(kept)
+
+  test "one sound a key: the same key again takes the place of the first":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    var error = ""
+    var first = startSound("/bin/sh", @["-c", "head -c 384000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/again")
+    var second = startSound("/bin/sh", @["-c", "head -c 384000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/again")
+    sleep(100)
+    var named = 0
+    for source in soundSources():
+      if source.source == "tests/again": inc named
+    check named == 1
+    first.stop()
+    second.stop()
+
+  test "a stop time: faded out over the seconds before, then stopped, whatever its scene does":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    var error = ""
+    var player = startSound("/bin/sh", @["-c", "head -c 960000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/sleep")
+    for i in 0 ..< 100:
+      if player.state == spPlaying: break
+      sleep(10)
+    sleep(100)
+    discard soundTestPeak()
+    sleep(150)
+    let loud = soundTestPeak()
+    check loud > 8000
+    let at = int64(epochTime() * 1000) + 600
+    player.stopAt(at)
+    var listed = false
+    for source in soundSources():
+      if source.source == "tests/sleep":
+        listed = source.stopAt == at
+    check listed
+    sleep(100)
+    discard soundTestPeak()
+    sleep(100)
+    # A quarter of the 2 s fade is left at most: far quieter already.
+    check soundTestPeak().float < loud.float * 0.3
+    for i in 0 ..< 100:
+      if player.state == spStopped: break
+      sleep(10)
+    check player.state == spStopped
+    sleep(50)
+    discard soundTestPeak()
+    sleep(100)
+    check soundTestPeak() == 0
+    player.stop()
+    # Cleared (0), it plays on.
+    var kept = startSound("/bin/sh", @["-c", "head -c 192000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/kept")
+    kept.stopAt(int64(epochTime() * 1000) + 100)
+    kept.stopAt(0)
+    sleep(300)
+    check kept.state != spStopped
+    kept.stop()
+
+  test "the frame page's Stop ends a source by its key":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    var error = ""
+    var player = startSound("/bin/sh", @["-c", "head -c 960000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/stop")
+    sleep(100)
+    check stopSource("tests/stop", "test", fadeMs = 100)
+    check not stopSource("tests/nothing", "test")
+    for i in 0 ..< 100:
+      if player.state == spStopped: break
+      sleep(10)
+    check player.state == spStopped
+    player.stop()
+
+  test "what is heard of a player: its bars, its wave and its peak":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    var error = ""
+    var player = startSound("/bin/sh", @["-c", "head -c 384000 /dev/urandom"], skMedia, 1.0, false, error,
+      source = "tests/heard")
+    for i in 0 ..< 100:
+      if player.state == spPlaying: break
+      sleep(10)
+    sleep(200)
+    let heard = player.heardNow(20, 64)
+    check heard.bars.len == 20
+    check heard.wave.len == 64
+    check heard.peak[0] > 0.2 and heard.peak[1] > 0.2
+    var some = 0
+    for bar in heard.bars:
+      if bar > 0.1: inc some
+    check some > 10 # noise is everywhere
     player.stop()
 
 # ------------------------------------------------------------ the core mixer
