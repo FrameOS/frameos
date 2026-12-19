@@ -686,7 +686,8 @@ suite "js app runtime":
     # Every key up to sceneId is there on every frame; the scene list's only
     # where the frame lists its scenes.
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
-      "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,batteryCharging,wifiRssi," &
+      "fast,paper,color,round,cornerRadius,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent," &
+      "batteryCharging,wifiRssi," &
       "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
@@ -695,8 +696,8 @@ suite "js app runtime":
     check payload["payloadCopies"].getBool()
     check payload["x"].getInt() == 1
     check payload["sleep"].getFloat() == 3.0 # setNextSleep shows in the same call
-    # (What the canvas and the target say is there when they are; repainting always is.)
-    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting"
+    # (What the canvas and the target say is there when they are; repainting and cornerRadius always are.)
+    check payload["keys"].getStr() == "event,hasImage,payload,loopIndex,loopKey,nextSleep,round,repainting,cornerRadius"
     # Nothing moved (the state the last call set was shown in it): all stay.
     payload = runtime.get(owner, configJson, context).asJson()
     check payload["same"]["config"].getBool()
