@@ -10,7 +10,7 @@
 ## nothing else, and the scene's next render is when the next frame is due.
 ##
 ## Only a Linux frame plays (a Raspberry Pi with ffmpeg, Buildroot's images
-## have it). An ESP32 and the browser preview answer every call with
+## have it). An ESP32 and the browser preview answer every video call with
 ## `NoVideoHere` and draw nothing.
 ##
 ## Sound (docs/audio.md): a video's soundtrack plays with it at the frame's
@@ -20,6 +20,9 @@
 ## scene is switched away from or its interpreter goes, unless it says
 ## `background: false` (`pauseSceneSounds`), until it is released, ends, is
 ## stopped or its scene leaves the frame. Neither where there is no ffmpeg.
+## The browser preview has `frameos.audio` too, played by the page
+## (docs/audio.md "The browser"; sound_remote.nim): the same sounds, keys
+## and levels, a player the page plays in ffmpeg's place.
 
 const
   MaxVideos = 4
@@ -32,44 +35,46 @@ elif defined(frameosWasm):
     ## The browser preview, and a board or virtual frame its plane renders.
 
 when defined(frameosEmbedded) or defined(frameosWasm):
-  proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
+  proc noVideoHere(what: string): string =
     ## No ffmpeg here: every answer says so, and a video draws nothing.
-    ## Constant text, no JSON built: bytes of an ESP32's image. An ESP32's
-    ## sound is its firmware's (frameos/sound_embedded.nim): frameos.audio,
-    ## frameos.record and seek and release on a sound's ref.
-    let what = toNimString(ctx, op)
-    when defined(frameosEmbedded):
-      if what in ["audio", "record", "stopRecord", "seek", "release"]:
-        let e = env(ctx)
-        if e == nil:
-          return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
-        let arg = optionsArg(ctx, argJson)
-        try:
-          case what
-          of "audio":
-            return nimStringToJS(ctx, embeddedAudio(e.runtime.sceneId, arg))
-          of "record", "stopRecord":
-            return nimStringToJS(ctx, embeddedRecord(e.runtime.sceneId, what == "stopRecord",
-                                                      e.runtime.microphoneGrant,
-                                                      e.runtime.assetGrant == agReadWrite, arg))
-          of "seek":
-            return nimStringToJS(ctx, if embeddedSeek(arg{"id"}.getInt(0), arg{"at"}.getFloat(0)): "true" else: "false")
-          else:
-            return nimStringToJS(ctx, if embeddedRelease(arg{"id"}.getInt(0)): "true" else: "false")
-        except CatchableError as err:
-          frameos_apps.logError(e.owner, "frameos." & what & " failed: " & err.msg)
-          return nimStringToJS(ctx, $(%*{"error": err.msg}))
-    nimStringToJS(ctx,
-      if what == "seek" or what == "release": "false"
-      elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
-        NoVideoHere & """"}"""
-      elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
-      elif what == "record" or what == "stopRecord":
-        """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
-      elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
-      else: """{"error":"""" & NoVideoHere & """"}""")
+    ## Constant text, no JSON built: bytes of an ESP32's image.
+    if what == "seek" or what == "release": "false"
+    elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
+      NoVideoHere & """"}"""
+    elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
+    elif what == "record" or what == "stopRecord":
+      """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
+    elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
+    else: """{"error":"""" & NoVideoHere & """"}"""
 
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} = discard
+
+when defined(frameosEmbedded):
+  proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
+    ## An ESP32's sound is its firmware's (frameos/sound_embedded.nim):
+    ## frameos.audio, frameos.record and seek and release on a sound's ref.
+    let what = toNimString(ctx, op)
+    if what in ["audio", "record", "stopRecord", "seek", "release"]:
+      let e = env(ctx)
+      if e == nil:
+        return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
+      let arg = optionsArg(ctx, argJson)
+      try:
+        case what
+        of "audio":
+          return nimStringToJS(ctx, embeddedAudio(e.runtime.sceneId, arg))
+        of "record", "stopRecord":
+          return nimStringToJS(ctx, embeddedRecord(e.runtime.sceneId, what == "stopRecord",
+                                                    e.runtime.microphoneGrant,
+                                                    e.runtime.assetGrant == agReadWrite, arg))
+        of "seek":
+          return nimStringToJS(ctx, if embeddedSeek(arg{"id"}.getInt(0), arg{"at"}.getFloat(0)): "true" else: "false")
+        else:
+          return nimStringToJS(ctx, if embeddedRelease(arg{"id"}.getInt(0)): "true" else: "false")
+      except CatchableError as err:
+        frameos_apps.logError(e.owner, "frameos." & what & " failed: " & err.msg)
+        return nimStringToJS(ctx, $(%*{"error": err.msg}))
+    nimStringToJS(ctx, noVideoHere(what))
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) = discard
 
@@ -77,7 +82,30 @@ when defined(frameosEmbedded) or defined(frameosWasm):
 
   proc stopAllSceneSounds*() = discard
 
-else:
+when not defined(frameosEmbedded):
+  proc shareArg(arg: JsonNode): float =
+    ## `volume`: the app's share of the frame's, 0 to 1 (1 unless said).
+    let volume = arg{"volume"}
+    if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
+    else: clamp(volume.getFloat(), 0.0, 1.0)
+
+  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
+    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
+    preamp = 0
+    for b in bands.mitems: b = 0
+    let eq = arg{"eq"}
+    if eq.isNil or eq.kind != JObject:
+      return
+    let pre = eq{"preamp"}
+    if not pre.isNil and pre.kind in {JInt, JFloat}:
+      preamp = clamp(pre.getFloat(), -12.0, 12.0)
+    let given = eq{"bands"}
+    if not given.isNil and given.kind == JArray:
+      for i in 0 ..< min(10, given.len):
+        if given[i].kind in {JInt, JFloat}:
+          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
+
+when not defined(frameosEmbedded) and not defined(frameosWasm):
   proc videoArg(ctx: ptr JSContext, arg: JSValue): JsonNode =
     ## The call's options, read off the object the prelude passes.
     optionsArg(ctx, arg)
@@ -219,28 +247,6 @@ else:
       result["meta"] = meta
     if status.error.len > 0:
       result["error"] = %status.error
-
-  proc shareArg(arg: JsonNode): float =
-    ## `volume`: the app's share of the frame's, 0 to 1 (1 unless said).
-    let volume = arg{"volume"}
-    if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
-    else: clamp(volume.getFloat(), 0.0, 1.0)
-
-  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
-    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
-    preamp = 0
-    for b in bands.mitems: b = 0
-    let eq = arg{"eq"}
-    if eq.isNil or eq.kind != JObject:
-      return
-    let pre = eq{"preamp"}
-    if not pre.isNil and pre.kind in {JInt, JFloat}:
-      preamp = clamp(pre.getFloat(), -12.0, 12.0)
-    let given = eq{"bands"}
-    if not given.isNil and given.kind == JArray:
-      for i in 0 ..< min(10, given.len):
-        if given[i].kind in {JInt, JFloat}:
-          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
 
   proc nameSound(owner: AppRoot, video: var JsVideo) =
     ## Its key in the frame's mixer: "<scene id>/<video key>".
@@ -395,6 +401,40 @@ else:
     if probe.fps > 0:
       result["fps"] = %(round(probe.fps * 100) / 100)
 
+when defined(frameosWasm):
+  var browserSoundRefusal*: proc (url: string): string {.nimcall, gcsafe.}
+    ## Why the page may not play `url` ("" it may): the browser's own rules
+    ## for what a scene may reach from it (the app's own server, the
+    ## viewer's network from a public page, a cloud frame's local network
+    ## access), as its requests keep them (wasm_main.nim, frameos_library.js).
+
+  proc audioSourceFor(e: JsAppEvalEnv, arg: JsonNode, error: var string): string =
+    ## What the page plays for `arg.src`: an http(s) URL it may reach, or the
+    ## path of a file in the app's assets, whose bytes it is handed.
+    let src = arg{"src"}.getStr().strip()
+    if src.len == 0:
+      error = "no src"
+      return
+    if src.contains("://"):
+      let scheme = src.toLowerAscii()
+      if not (scheme.startsWith("http://") or scheme.startsWith("https://")):
+        error = "the preview plays http and https sources only"
+        return
+      if not browserSoundRefusal.isNil:
+        error = browserSoundRefusal(src)
+        if error.len > 0:
+          return
+      return src
+    let full = resolveAssetPath(e, src, storage = arg{"storage"}.getStr())
+    if full.len == 0:
+      error = "not a file this app may read: " & src
+      return
+    if not fileExists(full):
+      error = "no such file: " & src
+      return
+    full
+
+when not defined(frameosEmbedded):
   # ------------------------------------------------- frameos.audio
 
   const
@@ -450,14 +490,19 @@ else:
     sound.player.stopAt(sound.stopAtMs)
 
   proc startAudio(sound: var JsAudio, at: float) =
-    ## Its ffmpeg again from `at` seconds.
+    ## Its ffmpeg again from `at` seconds (the page's player, in the preview).
     sound.player.stop()
     sound.startAt = max(at, 0)
     sound.stopped = false
     var error = ""
-    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
-      skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
-      source = sound.mixKey, sourceKind = sourceAudio)
+    when defined(frameosWasm):
+      sound.player = startRemoteSound(sound.source, sound.startAt, sound.loopFile, sound.share,
+        paused = sound.paused or (sound.away and not sound.background), error, source = sound.mixKey,
+        sourceKind = sourceAudio)
+    else:
+      sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
+        skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
+        source = sound.mixKey, sourceKind = sourceAudio)
     sound.error = error
     sound.shapeAudio()
 
@@ -525,8 +570,18 @@ else:
       result["peak"] = %[heard.peak[0], heard.peak[1]]
     if state == spFailed:
       let said = sound.player.error
-      result["error"] = %(if soundless(said): "no sound in it" elif said.len > 0: said
-                          else: "the sound could not be played")
+      when defined(frameosWasm):
+        result["error"] = %(if said.len > 0: said else: "the sound could not be played")
+      else:
+        result["error"] = %(if soundless(said): "no sound in it" elif said.len > 0: said
+                            else: "the sound could not be played")
+    when defined(frameosWasm):
+      # What the page says a person may want to know (docs/audio.md "The
+      # browser"): that nothing is heard until a click, that a stream plays
+      # without its equalizer, balance and meters.
+      let note = sound.player.note
+      if note.len > 0:
+        result["note"] = %note
 
   proc noSoundJson(key, sceneId: string): JsonNode =
     ## `frameos.audio(key)` when nothing plays under the key.
@@ -593,9 +648,14 @@ else:
       var stopAt: int64
       if stopAtArg(arg, stopAt): sound.stopAtMs = stopAt
       var error = ""
-      let source = videoSourceFor(e, arg, error)
-      if error.len == 0 and not videoAvailable():
-        error = "ffmpeg is not installed on this frame"
+      when defined(frameosWasm):
+        let source = if remoteSoundOn(): audioSourceFor(e, arg, error) else: ""
+        if not remoteSoundOn():
+          error = "No sound here"
+      else:
+        let source = videoSourceFor(e, arg, error)
+        if error.len == 0 and not videoAvailable():
+          error = "ffmpeg is not installed on this frame"
       if error.len > 0:
         sound.error = error
         sound.id = 0
@@ -603,7 +663,10 @@ else:
         # Said, and not kept: the next call tries again.
         return sound.audioJson()
       sound.source = source
-      sound.loopFile = sound.loop and source.scheme.len == 0
+      when defined(frameosWasm):
+        sound.loopFile = sound.loop and not source.contains("://")
+      else:
+        sound.loopFile = sound.loop and source.scheme.len == 0
       if not sound.muted:
         sound.startAudio(max(arg{"start"}.getFloat(0), 0))
       if e.owner.frameConfig != nil and e.owner.frameConfig.debug:
@@ -655,8 +718,9 @@ else:
       dropSound(i)
     true
 
-  proc endSceneRecordings(sceneId: string)
-  proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
+  when not defined(frameosWasm):
+    proc endSceneRecordings(sceneId: string)
+    proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) =
     ## The scene `sceneId` was switched away from (paused) or opened again
@@ -668,14 +732,15 @@ else:
         continue
       sound.away = paused
       sound.shapeAudio()
-    if paused:
-      endSceneRecordings(sceneId)
-    if paused:
-      for runtime in liveJsRuntimes:
-        if runtime.sceneId != sceneId:
-          continue
-        for video in runtime.videos.mitems:
-          video.sound.pause()
+    when not defined(frameosWasm):
+      if paused:
+        endSceneRecordings(sceneId)
+      if paused:
+        for runtime in liveJsRuntimes:
+          if runtime.sceneId != sceneId:
+            continue
+          for video in runtime.videos.mitems:
+            video.sound.pause()
 
   proc stopSceneSoundsUnless*(isScene: proc (sceneId: string): bool) =
     ## The scenes were read again (a deploy, a push): the sounds of a scene
@@ -686,13 +751,34 @@ else:
         inc i
       else:
         dropSound(i)
-    endRecordingsUnless(isScene)
+    when not defined(frameosWasm):
+      endRecordingsUnless(isScene)
 
   proc stopAllSceneSounds*() =
     while sceneSounds.len > 0:
       dropSound(sceneSounds.high)
-    endRecordingsUnless(proc (sceneId: string): bool = false)
+    when not defined(frameosWasm):
+      endRecordingsUnless(proc (sceneId: string): bool = false)
 
+when defined(frameosWasm):
+  proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
+    ## The preview: `frameos.audio` and a seek or a release of one, played
+    ## by the page; no video and no microphone (`noVideoHere`).
+    let e = env(ctx)
+    let what = toNimString(ctx, op)
+    if e == nil or what notin ["audio", "seek", "release"]:
+      return nimStringToJS(ctx, if e == nil and what in ["seek", "release"]: "false"
+                                elif e == nil: "null" else: noVideoHere(what))
+    let arg = optionsArg(ctx, argJson)
+    try:
+      if what == "audio":
+        return nimStringToJS(ctx, $playAudio(e, arg))
+      return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
+    except CatchableError as err:
+      frameos_apps.logError(e.owner, "frameos.audio " & what & " failed: " & err.msg)
+      return nimStringToJS(ctx, $(%*{"error": err.msg}))
+
+when not defined(frameosEmbedded) and not defined(frameosWasm):
   # ------------------------------------------------- frameos.record
 
   type JsRecording = object

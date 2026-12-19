@@ -1225,6 +1225,9 @@ const clock = (ms) => {
   return `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
 }
 
+// The sources one hears: neither the frame's own signals nor a recording.
+const heard = (read) => arr(read.soundSources).filter((source) => isObj(source) && source.kind !== 'feedback' && source.kind !== 'record')
+
 function sourcesCard(sources) {
   const rows = [<span className="font-bold">Playing now</span>]
   for (const source of sources) {
@@ -1510,6 +1513,8 @@ function frameList(read, fields, width, height) {
         const clicks = str(read.clickSounds)
         const words = []
         if (typeof read.volume === 'number') words.push(read.muted === true ? 'Muted' : `${Math.trunc(read.volume)}%`)
+        // A host with no volume of its own (the browser's preview) says what plays.
+        else if (heard(read).length) words.push(`${heard(read).length} playing`)
         if (clicks) words.push(CLICK_SOUNDS.find(([value]) => value === clicks)?.[1] ?? clicks)
         if (arr(read.soundSources).some((source) => isObj(source) && source.kind === 'record')) words.push('Recording')
         else if (read.microphoneOff === true) words.push('Microphone off')
@@ -1601,6 +1606,14 @@ function frameList(read, fields, width, height) {
   const bluetooth = read.bluetooth
   if (sect === S_BLUETOOTH && isObj(bluetooth) && bluetooth.on === true && bluetooth.devices != null) page.push(bluetoothCard(bluetooth))
   if (playing) page.push(playing)
+  if (sect === S_SOUNDS && typeof read.volume !== 'number')
+    page.push(
+      note(
+        heard(read).length
+          ? "There is no frame volume here: each sound plays at its own level, and your device's volume is what you hear."
+          : 'Nothing is playing.'
+      )
+    )
   return list(page)
 }
 
@@ -1653,6 +1666,17 @@ export function get(app, context) {
   const fields = frame ? frameFields(read) : []
   const sect = section()
   const keys = onKeys()
+  // A sound that stops soon (its stop time, or Stop here) leaves the list
+  // then: drawn again just after.
+  if (frame && sect === S_SOUNDS && S().away !== true) {
+    const now = Date.now()
+    let soonest = 0
+    for (const source of arr(read.soundSources)) {
+      const at = isObj(source) && typeof source.stopAt === 'number' ? source.stopAt : 0
+      if (at > now && at - now < IDLE * 1000 && (!soonest || at < soonest)) soonest = at
+    }
+    if (soonest) frameos.setNextSleep(Math.max((soonest - now) / 1000 + 0.5, 0.5))
+  }
   // Connecting a control plane, asking to unlink, a section: its own title.
   const title =
     frame && read.link != null ? 'Connect'

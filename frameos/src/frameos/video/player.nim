@@ -31,6 +31,7 @@ import pixie
 import frameos/utils/process
 import frameos/utils/canvas_log
 import frameos/utils/redacted_url
+export shownName # a source as a message names it (redacted_url.nim)
 import frameos/video/args
 import frameos/video/planes
 import frameos/video/turn
@@ -2835,6 +2836,3 @@ proc videoStill*(source: VideoSource, shownSource: string, at: float, width, hei
     error = e.msg
     result = nil
 
-proc shownName*(input: string): string =
-  ## A source as a message may name it: a URL by its origin.
-  if input.contains("://"): redactedUrl(input) else: input.extractFilename()

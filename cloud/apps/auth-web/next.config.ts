@@ -108,6 +108,10 @@ function createNextConfig(phase: string): NextConfig {
       // can open a linked FrameOS backend (user-chosen origin) in a frame.
       "frame-src 'self' https: http:",
       "img-src 'self' data: https:",
+      // The preview's frameos.audio (frameos/wasm/src/sound.ts): a stream
+      // from any https station, and a file of the preview's own assets as a
+      // blob: URL. An http stream never plays on an https page anyway.
+      "media-src 'self' blob: https:",
       "object-src 'none'",
       `${scriptSrc}${scriptSrcElem}`,
       "style-src 'self' 'unsafe-inline'",

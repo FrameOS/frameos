@@ -96,6 +96,11 @@ else:
     if port.len > 0:
       result.add(":" & port)
 
+proc shownName*(input: string): string =
+  ## A sound's or a video's src as a message or the frame page names it: a
+  ## URL by its origin, a file by its name.
+  if input.contains("://"): redactedUrl(input) else: input.substr(input.rfind('/') + 1)
+
 const
   UrlStop = Whitespace + {'"', '\'', '<', '>', '`'}
   TrailingPunctuation = {')', '.', ',', ';', ':', '!', '?'}

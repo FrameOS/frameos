@@ -340,6 +340,12 @@ static uint32_t pull(const fos_mix_t *mix, fos_mix_source_t *s, float *out, uint
     return made;
 }
 
+/* A balance as each side's gain: the other side turned down, never panned. */
+static void sides(float balance, float *left, float *right) {
+    *left = balance > 0 ? 1.0f - balance : 1.0f;
+    *right = balance < 0 ? 1.0f + balance : 1.0f;
+}
+
 static void shape(fos_mix_source_t *s, float *buf, uint32_t n) {
     if (s->eq_on) {
         for (uint32_t i = 0; i < n; i++) {
@@ -359,8 +365,8 @@ static void shape(fos_mix_source_t *s, float *buf, uint32_t n) {
         }
     }
     if (s->balance != 0.0f) {
-        float left = s->balance > 0 ? 1.0f - s->balance : 1.0f;
-        float right = s->balance < 0 ? 1.0f + s->balance : 1.0f;
+        float left, right;
+        sides(s->balance, &left, &right);
         for (uint32_t i = 0; i < n; i++) {
             buf[i * 2] *= left;
             buf[i * 2 + 1] *= right;
@@ -564,6 +570,26 @@ void fos_mix_analyse(const fos_mix_t *mix, int slot, uint32_t delay, float *bars
             bars[b] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
         }
     }
+}
+
+int fos_mix_shape_of(const fos_mix_t *mix, int slot, fos_mix_shape_t *out) {
+    if (!out) return 0;
+    memset(out, 0, sizeof(*out));
+    out->preamp = 1.0f;
+    out->left = out->right = 1.0f;
+    if (!slot_ok(mix, slot)) return 0;
+    const fos_mix_source_t *s = &mix->source[slot];
+    out->gain = gain_of(mix, s);
+    out->preamp = s->preamp;
+    sides(s->balance, &out->left, &out->right);
+    for (int b = 0; b < FOS_MIX_BANDS; b++) {
+        if (!((s->bands_on >> b) & 1u)) continue;
+        out->hz[out->bands] = fos_mix_band_hz[b];
+        out->q[out->bands] = MIX_BAND_Q;
+        out->db[out->bands] = s->eq.band_db[b];
+        out->bands++;
+    }
+    return out->bands;
 }
 
 uint32_t fos_input_gain_q16(int db) {

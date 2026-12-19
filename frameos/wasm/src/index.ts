@@ -34,6 +34,27 @@ export {
 } from './devices'
 export { parseTones, playTones } from './tones'
 export {
+  PageSound,
+  SOUND_WORDS,
+  icecastMeta,
+  icecastStatusUrl,
+  icyMeta,
+  icyStreamTitle,
+  id3Meta,
+  interleaveSamples,
+  soundErrorWords,
+  soundForPage,
+  soundMime,
+  type SoundEnvironment,
+  type SoundFile,
+  type SoundHeard,
+  type SoundMeta,
+  type SoundOwner,
+  type SoundPlay,
+  type SoundReport,
+  type SoundSamples,
+} from './sound'
+export {
   PreviewCursor,
   composeCursor,
   cssCursor,
