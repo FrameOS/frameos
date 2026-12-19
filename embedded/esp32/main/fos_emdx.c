@@ -616,7 +616,8 @@ static bool push(conn_t *c, const picture_t *p, serve_t *s, const char **why)
     hex_token(token, 8);
     snprintf(s->content_path, sizeof(s->content_path), "/%s/content.json", token);
     snprintf(s->picture_path, sizeof(s->picture_path), "/%s/%s", token, v->name);
-    char base[64], picture_url[160], content_url[96];
+    // "http://" + an IPv4 address + ":" + a port.
+    char base[40], picture_url[sizeof(base) + sizeof(s->picture_path)], content_url[sizeof(base) + sizeof(s->content_path)];
     snprintf(base, sizeof(base), "http://%s:%u", c->local_ip, (unsigned)ntohs(addr.sin_port));
     snprintf(picture_url, sizeof(picture_url), "%s%s", base, s->picture_path);
     snprintf(content_url, sizeof(content_url), "%s%s", base, s->content_path);
