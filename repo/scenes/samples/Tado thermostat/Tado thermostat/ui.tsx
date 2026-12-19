@@ -387,6 +387,7 @@ export type DialProps = {
   set: number | null
   now: number | null
   u: Units
+  held?: boolean
 }
 
 // Where on the dial a tap landed, as a temperature, or null for its middle
@@ -408,14 +409,17 @@ export function tempAt(x: number, y: number, D: number, lo: number, hi: number, 
 // The ring: a track, the part up to the setting in the temperatures'
 // colors, a tick a degree, a dot where the room is and the knob where it is
 // set. Drawn as an SVG under the numbers.
-export function DialRing({ t, D, lo, hi, set, now, u }: DialProps) {
+export function DialRing({ t, D, lo, hi, set, now, u, held }: DialProps) {
   const c = D / 2
   const sw = Math.max(6, D * 0.068)
   const R = c - sw * 0.78
   const angleOf = (temp: number) => START + (SPAN * (Math.max(lo, Math.min(hi, temp)) - lo)) / (hi - lo)
   const parts: any[] = []
 
-  if (t.glow > 0 && set !== null) {
+  // The glow is most of what a step of a drag draws (its gradient under the
+  // whole dial, every pixel of it worked out again): not while a finger is
+  // on the ring, so the dial follows it; it is back once the finger lifts.
+  if (t.glow > 0 && set !== null && !held) {
     parts.push(
       <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx={c} cy={c} r={R}>
         <stop offset="0" stopColor={t.accent(set)} stopOpacity={String(Math.min(0.6, 0.26 * t.glow))} />

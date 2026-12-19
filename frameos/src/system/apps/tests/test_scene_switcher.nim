@@ -21,6 +21,8 @@ from frameos/js_runtime/app_runtime import DynamicJsApp, windowSceneListing
 import system/apps
 from system/builtInUi import takesNoTaps
 import frameos/utils/asset_colors
+import frameos/scene_store_hooks
+from frameos/layout_choice import savedLayoutState, saveLayoutState
 
 var listed: seq[SwitcherEntry]
 proc testListing(): seq[SwitcherEntry] {.nimcall, gcsafe.} =
@@ -1283,6 +1285,158 @@ block an_opening_keeps_the_last_ones_layout:
   doAssert not kept.isNil and kept.memo == memo and kept.regions.len == 0 and kept.owner.isNil
   discard newSwitcher(config(480, 480)).draw(newImage(480, 480))
   doAssert target().memo == memo and target().regions.len > 0
+
+var storeText = "" ## frameos.store()'s facts as the host says them ("" none)
+var storeAsked: seq[(string, JsonNode)] ## what frameos.storeAction asked of the host
+
+lcdBoard = false
+block a_held_tile_opens_its_menu_and_favourites_come_first:
+  # A long press opens a tile's menu (docs/scene-switcher.md "A tile's menu"):
+  # Add to favourites puts the scene in a group of its own at the top, kept
+  # for the next opening; Update, Show in store, Edit code and Remove go to
+  # the frame's store, the Scene store and the Code editor.
+  sceneStoreRead = proc(asker: string): string {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: storeText
+  sceneStoreAction = proc(asker, action, args: string) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      try: storeAsked.add((action, parseJson(args)))
+      except CatchableError: discard
+  const WeatherStore = "00000001-0000-4000-8000-000000000001"
+  let facts = %*{"url": "https://store.test", "version": "2026.12.6", "busy": "", "error": "", "done": "",
+    "installed": [{"id": "weather", "store": WeatherStore, "v": 2}], "preview": nil, "removeAny": false,
+    "updates": [{"store": WeatherStore, "name": "Weather", "from": 2, "to": 3}]}
+  storeText = $facts
+  listed = @[
+    SwitcherEntry(id: "clock", name: "Clock", category: "Clocks & time"),
+    SwitcherEntry(id: "scene-store", name: "Scene store", category: "System"),
+    SwitcherEntry(id: "weather", name: "Weather", category: "Weather"),
+    SwitcherEntry(id: "code-editor", name: "Code editor", category: "System")]
+  saveLayoutState("frame-favourites", %*{"ids": []})
+  let grid = switcherGrid(800, 480)
+  let itemH = clamp(grid.headerH * 3 div 4, 24, 48)
+  var scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  discard scene.draw(newImage(800, 480))
+  # Shown: System (the store, the editor), Clocks, Weather.
+  doAssert order().mapIt(it.id) == @["scene-store", "code-editor", "clock", "weather"]
+  let weather = target().regions[tileRegion(3, grid)]
+  sent.setLen(0)
+  scene.send("longPress", touchAt(weather.x + weather.w / 2, weather.y + weather.h / 2))
+  doAssert scene.state{"menu"}{"id"}.getStr() == "weather" and sent.len == 0, $scene.state & " " & $sent
+  preview("switcher-menu-800x480-lcd", scene.draw(newImage(800, 480)))
+  # The keys walk it: Open, Add to favourites, Update, Show in store, Edit code, Remove from frame.
+  for _ in 1 .. 2: scene.send("button", %*{"label": "DOWN", "role": "next", "action": "press"})
+  scene.send("button", %*{"label": "OK", "role": "primary", "action": "press"})
+  doAssert savedLayoutState("frame-favourites"){"ids"} == %*["weather"], $savedLayoutState("frame-favourites")
+  doAssert scene.state{"menu"}.kind == JNull and sent.len == 0, $sent
+  preview("switcher-favourites-800x480-lcd", scene.draw(newImage(800, 480)))
+  # The favourites first, in a group of their own.
+  var shown = @[SwitcherEntry(id: "weather", name: "Weather", category: "Favourites")] & order()
+  scene.tapRegion(target().regions[tileRegion(0, grid, shown)])
+  doAssert sent.len == 1 and sent[0][1]["sceneId"].getStr() == "weather", $sent
+
+  # Opened again: still first. Held, its menu says Remove from favourites
+  # and offers the store's update.
+  scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  discard scene.draw(newImage(800, 480))
+  let first = target().regions[tileRegion(0, grid, shown)]
+  sent.setLen(0)
+  scene.send("tap", touchAt(first.x + first.w / 2, first.y + first.h / 2))
+  doAssert sent.len == 1 and sent[0][1]["sceneId"].getStr() == "weather", $sent
+  scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  discard scene.draw(newImage(800, 480))
+  sent.setLen(0)
+  scene.send("longPress", touchAt(first.x + first.w / 2, first.y + first.h / 2))
+  doAssert scene.state{"menu"} == %*{"id": "weather", "fav": true}, $scene.state{"menu"}
+  for _ in 1 .. 3: scene.send("button", %*{"label": "DOWN", "role": "next", "action": "press"})
+  storeAsked.setLen(0)
+  scene.send("button", %*{"label": "OK", "role": "primary", "action": "press"})
+  doAssert storeAsked.len == 1 and storeAsked[0][0] == "update" and storeAsked[0][1]["store"].getStr() == WeatherStore,
+    $storeAsked
+  facts["busy"] = %"update"
+  storeText = $facts
+  discard scene.draw(newImage(800, 480))
+  doAssert scene.state{"menu"}{"id"}.getStr() == "weather", "it stays, saying how it goes"
+  facts["busy"] = %""
+  facts["done"] = %"update"
+  facts["updates"] = %*[]
+  storeText = $facts
+  preview("switcher-menu-updated-800x480-lcd", scene.draw(newImage(800, 480)))
+  # Show in store: the Scene store, on the scene's page.
+  scene.send("button", %*{"label": "DOWN", "role": "next", "action": "press"})
+  scene.send("button", %*{"label": "OK", "role": "primary", "action": "press"})
+  doAssert sent.len == 1 and sent[0][0] == evSetCurrentScene and sent[0][1]["sceneId"].getStr() == "scene-store" and
+    sent[0][1]["state"] == %*{"open": WeatherStore}, $sent
+
+  # Back closes a menu and leaves the list where it is; a tap outside too.
+  scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  discard scene.draw(newImage(800, 480))
+  sent.setLen(0)
+  scene.send("longPress", touchAt(first.x + first.w / 2, first.y + first.h / 2))
+  scene.send("back", %*{})
+  doAssert scene.state{"menu"}.kind == JNull and sent.len == 0, $sent
+  scene.send("longPress", touchAt(first.x + first.w / 2, first.y + first.h / 2))
+  discard scene.draw(newImage(800, 480))
+  scene.send("tap", touchAt(790, 470))
+  doAssert scene.state{"menu"}.kind == JNull and sent.len == 0, $sent
+
+  # A tap on Open in the menu of a scene the store did not bring: Open, Add
+  # to favourites, Edit code, nothing to update or remove.
+  shown = @[SwitcherEntry(id: "weather", name: "Weather", category: "Favourites")] & order()
+  discard scene.draw(newImage(800, 480))
+  let clock = target().regions[tileRegion(3, grid, shown)]
+  scene.send("longPress", touchAt(clock.x + clock.w / 2, clock.y + clock.h / 2))
+  discard scene.draw(newImage(800, 480))
+  doAssert scene.state{"menu"}{"id"}.getStr() == "clock"
+  let menuTop = clock.y + grid.tileH.float32 + grid.gap.float32 + grid.inner.float32
+  scene.send("tap", touchAt(clock.x + 12, menuTop + 2.5 * itemH.float32))
+  doAssert sent.len == 1 and sent[0][1]["sceneId"].getStr() == "code-editor" and sent[0][1]["state"] == %*{"open": "clock"},
+    $sent
+
+  # Remove from frame asks twice, and the scene leaves the favourites.
+  scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  discard scene.draw(newImage(800, 480))
+  scene.send("longPress", touchAt(first.x + first.w / 2, first.y + first.h / 2))
+  # Open, Remove from favourites, Show in store, Edit code, Remove from frame.
+  for _ in 1 .. 5: scene.send("button", %*{"label": "DOWN", "role": "next", "action": "press"})
+  storeAsked.setLen(0)
+  scene.send("button", %*{"label": "OK", "role": "primary", "action": "press"})
+  doAssert storeAsked.len == 0 and scene.state{"confirm"}.getStr() == "weather", $scene.state
+  discard scene.draw(newImage(800, 480))
+  scene.send("button", %*{"label": "OK", "role": "primary", "action": "press"})
+  doAssert storeAsked.len == 1 and storeAsked[0][0] == "remove" and storeAsked[0][1] == %*{"store": WeatherStore},
+    $storeAsked
+  facts["done"] = %"remove"
+  facts["installed"] = %*[]
+  storeText = $facts
+  listed = listed.filterIt(it.id != "weather")
+  discard scene.draw(newImage(800, 480))
+  doAssert savedLayoutState("frame-favourites"){"ids"} == %*[], $savedLayoutState("frame-favourites")
+  discard scene.draw(newImage(800, 480))
+  doAssert scene.state{"menu"}.kind == JNull
+
+  # A search lists each scene once.
+  saveLayoutState("frame-favourites", %*{"ids": ["clock"]})
+  scene = newSwitcher(config(800, 480, "framebuffer"), opener = "clock")
+  scene.state["query"] = %"clo"
+  discard scene.draw(newImage(800, 480))
+  doAssert tiles().len == 1, $tiles().len
+
+  # On e-paper, on a round panel and in a tall room the menu stays inside what
+  # shows; held near the bottom, it opens beside or over its tile.
+  for (w, h, device) in [(800, 480, "waveshare.EPD_7in5_V2"), (480, 480, "pimoroni.hyperpixel2r"),
+      (480, 800, "framebuffer")]:
+    scene = newSwitcher(config(w, h, device), opener = "clock")
+    discard scene.draw(newImage(w, h))
+    let r = tiles()[^1]
+    scene.send("longPress", touchAt(r.x + r.w / 2, r.y + r.h / 2))
+    doAssert scene.state{"menu"}.kind == JObject, device
+    preview("switcher-menu-" & $w & "x" & $h & "-" & device, scene.draw(newImage(w, h)))
+    scene.send("back", %*{})
+
+  saveLayoutState("frame-favourites", %*{"ids": []})
+  sceneStoreRead = nil
+  sceneStoreAction = nil
+  storeText = ""
 
 localEventSink = nil
 echo "  the system runtime holds ", systemJsBytesForTest() div 1024, " KB at the end"

@@ -511,7 +511,12 @@
   desktop of windows opens it as its window of every scene, in its theme;
   fast panels get a dark grid, e-paper
   black on white with the keys walking an inverted highlight that the list
-  scrolls to.
+  scrolls to. A tile held opens its menu (doc section "A tile's menu"): the
+  favourites, the list's first group, are the frame's own like its layout
+  choice (state `frame-favourites`, `frameos.frame('favourites')` in
+  `frame_page.nim`, told to no plane), and Update / Remove go through the
+  store's host (`frameos.storeAction`), Show in store through the Scene
+  store's public field `open`.
 - Both built-in scenes are drawn in the layout of the scene they were opened
   from (`state.layout` from the dispatcher, `ownRun` / `builtInRunner` into
   `interpreter.runEvent`; `docs/scene-layouts.md`). A new one goes the same way.
