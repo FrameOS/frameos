@@ -429,7 +429,8 @@ proc frontendFramePayloadToRuntimeConfig*(payload: JsonNode, existing: JsonNode)
       result{"deviceConfig"}, %*{"epaperWaveformOptions": payload["epaper_waveform_options"]})
   # The frame's sound (docs/audio.md): kept where a backend keeps it, applied
   # on the reload (sound.nim).
-  for (wire, key) in [("volume", "volume"), ("muted", "muted"), ("sound_route", "soundRoute")]:
+  for (wire, key) in [("volume", "volume"), ("muted", "muted"), ("sound_route", "soundRoute"),
+                      ("microphone_off", "microphoneOff"), ("input_gain", "inputGain")]:
     if payload.hasKey(wire):
       result["deviceConfig"] = mergeDeviceConfig(result{"deviceConfig"}, %*{key: payload[wire]})
 
@@ -757,7 +758,7 @@ proc canonicalDeviceConfig(node: JsonNode): JsonNode =
         pins[key] = value
     if pins.len > 0: result["pins"] = pins else: result.delete("pins")
 
-const ReloadedDeviceKeys = ["cpuMode", "volume", "muted", "soundRoute"]
+const ReloadedDeviceKeys = ["cpuMode", "volume", "muted", "soundRoute", "microphoneOff", "inputGain"]
   ## deviceConfig's keys the runtime applies on a reload, never a restart:
   ## the processor speed (cpu_mode_linux.nim) and the sound (sound.nim).
 

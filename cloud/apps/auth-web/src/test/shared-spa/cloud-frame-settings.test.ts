@@ -568,12 +568,14 @@ describe("cloud settings push", () => {
   });
 
   it("gates the frame's volume and mute on both profiles and where sounds go on a Pi (docs/audio.md)", () => {
-    expect([...soundCloudFrameSettingKeys]).toEqual(["volume", "muted", "sound_route"]);
-    expect([...esp32SoundCloudFrameSettingKeys]).toEqual(["volume", "muted"]);
+    expect([...soundCloudFrameSettingKeys].sort()).toEqual(
+      ["volume", "muted", "sound_route", "microphone_off", "input_gain"].sort(),
+    );
+    expect([...esp32SoundCloudFrameSettingKeys].sort()).toEqual(["volume", "muted", "microphone_off", "input_gain"].sort());
     expect(soundCloudFrameSettingsMinVersion).toBe("2026.12.7");
     expect(cloudFrameSupportsSound("2026.12.6")).toBe(false);
     expect(cloudFrameSupportsSound("2026.12.7")).toBe(true);
-    for (const key of ["volume", "muted", "sound_route"]) {
+    for (const key of ["volume", "muted", "sound_route", "microphone_off", "input_gain"]) {
       expect(cloudFrameSettingKeysForVersion("2026.12.6")).not.toContain(key);
       expect(cloudFrameSettingKeysForVersion("2026.12.7")).toContain(key);
       expect((allCloudFrameSettingKeys as readonly string[]).includes(key)).toBe(true);
@@ -587,10 +589,22 @@ describe("cloud settings push", () => {
 
     // The form holds the slider's number (or text) and the switch's boolean.
     const payload = cloudFrameSettingsPayload(
-      { volume: "40", muted: false, sound_route: { media: "alsa:vc4hdmi0", feedback: "", junk: 1 } },
+      {
+        volume: "40",
+        muted: false,
+        sound_route: { media: "alsa:vc4hdmi0", feedback: "", record: "alsa:Device", junk: 1 },
+        microphone_off: true,
+        input_gain: "-6",
+      },
       soundCloudFrameSettingKeys,
     );
-    expect(payload).toEqual({ volume: 40, muted: false, sound_route: { media: "alsa:vc4hdmi0", feedback: "" } });
+    expect(payload).toEqual({
+      volume: 40,
+      muted: false,
+      sound_route: { media: "alsa:vc4hdmi0", feedback: "", record: "alsa:Device" },
+      microphone_off: true,
+      input_gain: -6,
+    });
     for (const [key, value] of Object.entries(payload)) {
       expect(allowedFrameSettings.get(key)?.(value), key).toBe(true);
     }

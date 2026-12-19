@@ -613,78 +613,27 @@ struct AddBindingSheet: View {
         Binding { settings[field.name] ?? field.defaultValue ?? .null } set: { settings[field.name] = $0 }
     }
 
+    /// The actions a row may do on this frame, in the order the SPA lists them.
+    var actionKinds: [String] {
+        var kinds = ButtonBindings.actionKinds
+        if light { kinds.append("toggleLight") }
+        if sound { kinds.append(contentsOf: ButtonBindings.soundActionKinds) }
+        kinds.append("showScene")
+        if voice { kinds.append("voiceChat") }
+        return kinds
+    }
+
+    var canAdd: Bool {
+        if input == 0 && label.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+        return !(kind == "showScene" && sceneId.isEmpty)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                Section("When") {
-                    Picker("Input", selection: $input) {
-                        Text("A button").tag(0)
-                        Text("A swipe").tag(1)
-                        if motion { Text("A motion").tag(2) }
-                    }
-                    .pickerStyle(.segmented)
-                    if input == 2 {
-                        Picker("Motion", selection: $motionIndex) {
-                            ForEach(Array(ButtonBindings.motionGestures().enumerated()), id: \.offset) { index, gesture in
-                                Text(ButtonBindings.gestureTitle(gesture)).tag(index)
-                            }
-                        }
-                    } else if isSwipe {
-                        Picker("Swipe", selection: $edge) {
-                            ForEach(ButtonBindings.screenEdges, id: \.self) { Text(ButtonBindings.gestureTitle(.edge($0))).tag($0) }
-                        }
-                    } else {
-                        TextField("Button label, as the frame names it (LEFT, KEY1…)", text: $label).plainInput()
-                        Picker("Press", selection: $press) {
-                            Text("Press").tag("press")
-                            Text("Double press").tag("doublePress")
-                            if triple { Text("Triple press").tag("triplePress") }
-                            Text("Long press").tag("longPress")
-                        }
-                    }
-                }
-                Section("Do") {
-                    Picker("Action", selection: $kind) {
-                        ForEach(ButtonBindings.actionKinds + (light ? ["toggleLight"] : [])
-                            + (sound ? ButtonBindings.soundActionKinds : []) + ["showScene"] + (voice ? ["voiceChat"] : []), id: \.self) {
-                            Text(ButtonBindings.actionTitles[$0] ?? $0).tag($0)
-                        }
-                    }
-                    if kind == "setVolume" {
-                        LabeledContent("Volume") {
-                            HStack {
-                                Slider(value: $setVolume, in: 0...100, step: 5)
-                                Text("\(Int(setVolume))%").monospacedDigit().frame(minWidth: 44, alignment: .trailing)
-                            }
-                        }
-                    }
-                    if kind == "showScene" {
-                        Picker("Scene", selection: $sceneId) {
-                            Text("Choose").tag("")
-                            ForEach(scenes) { Text($0.name).tag($0.id) }
-                        }
-                    }
-                    if kind == "screenLock" && lockLook {
-                        Picker("Lock screen", selection: $lockScene) {
-                            Text("The scene it was locked on, faded").tag("")
-                            ForEach(scenes.filter { !$0.isLayout }) { Text($0.name).tag($0.id) }
-                        }
-                    }
-                }
-                if !sceneFields.isEmpty {
-                    Section {
-                        ForEach(sceneFields) { field in
-                            SceneFieldEditor(field: field, value: setting(field))
-                        }
-                        if !settings.isEmpty {
-                            Button("Keep the scene's own values") { settings = [:] }
-                        }
-                    } header: {
-                        Text("Show it with")
-                    } footer: {
-                        Text("A field left alone keeps the scene's own value.")
-                    }
-                }
+                whenSection
+                doSection
+                fieldsSection
             }
             .onChange(of: sceneId) { _, _ in settings = [:] }
             .navigationTitle("Add")
@@ -692,21 +641,131 @@ struct AddBindingSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
-                        let gesture: ButtonBinding.Gesture = input == 2
-                            ? ButtonBindings.motionGestures()[motionIndex]
-                            : isSwipe ? .edge(edge) : .button(label: label.trimmingCharacters(in: .whitespaces), action: press)
-                        let state = kind == "showScene" ? SceneForm.applyState(sceneFields, values: settings) : [:]
-                        let locks = kind == "screenLock" && lockLook
-                        add(ButtonBinding(gesture: gesture, kind: kind, sceneId: kind == "showScene" ? sceneId : nil, state: state,
-                                          lockScene: locks && !lockScene.isEmpty ? lockScene : nil,
-                                          volume: kind == "setVolume" ? Int(setVolume.rounded()) : nil))
-                        dismiss()
-                    }
-                    .disabled((input == 0 && label.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == "showScene" && sceneId.isEmpty))
+                    Button("Add") { addBinding() }.disabled(!canAdd)
                 }
             }
         }
+    }
+
+    private var whenSection: some View {
+        Section("When") {
+            Picker("Input", selection: $input) {
+                Text("A button").tag(0)
+                Text("A swipe").tag(1)
+                if motion { Text("A motion").tag(2) }
+            }
+            .pickerStyle(.segmented)
+            if input == 2 {
+                motionPicker
+            } else if isSwipe {
+                swipePicker
+            } else {
+                buttonFields
+            }
+        }
+    }
+
+    private var motionPicker: some View {
+        Picker("Motion", selection: $motionIndex) {
+            ForEach(Array(ButtonBindings.motionGestures().enumerated()), id: \.offset) { index, gesture in
+                Text(ButtonBindings.gestureTitle(gesture)).tag(index)
+            }
+        }
+    }
+
+    private var swipePicker: some View {
+        Picker("Swipe", selection: $edge) {
+            ForEach(ButtonBindings.screenEdges, id: \.self) { Text(ButtonBindings.gestureTitle(.edge($0))).tag($0) }
+        }
+    }
+
+    @ViewBuilder
+    private var buttonFields: some View {
+        TextField("Button label, as the frame names it (LEFT, KEY1…)", text: $label).plainInput()
+        Picker("Press", selection: $press) {
+            Text("Press").tag("press")
+            Text("Double press").tag("doublePress")
+            if triple { Text("Triple press").tag("triplePress") }
+            Text("Long press").tag("longPress")
+        }
+    }
+
+    private var doSection: some View {
+        Section("Do") {
+            Picker("Action", selection: $kind) {
+                ForEach(actionKinds, id: \.self) { action in
+                    Text(ButtonBindings.actionTitles[action] ?? action).tag(action)
+                }
+            }
+            if kind == "setVolume" {
+                volumeSlider
+            }
+            if kind == "showScene" {
+                scenePicker
+            }
+            if kind == "screenLock" && lockLook {
+                lockScenePicker
+            }
+        }
+    }
+
+    private var volumeSlider: some View {
+        LabeledContent("Volume") {
+            HStack {
+                Slider(value: $setVolume, in: 0...100, step: 5)
+                Text("\(Int(setVolume))%").monospacedDigit().frame(minWidth: 44, alignment: .trailing)
+            }
+        }
+    }
+
+    private var scenePicker: some View {
+        Picker("Scene", selection: $sceneId) {
+            Text("Choose").tag("")
+            ForEach(scenes) { Text($0.name).tag($0.id) }
+        }
+    }
+
+    private var lockScenePicker: some View {
+        Picker("Lock screen", selection: $lockScene) {
+            Text("The scene it was locked on, faded").tag("")
+            ForEach(scenes.filter { !$0.isLayout }) { Text($0.name).tag($0.id) }
+        }
+    }
+
+    @ViewBuilder
+    private var fieldsSection: some View {
+        if !sceneFields.isEmpty {
+            Section {
+                ForEach(sceneFields) { field in
+                    SceneFieldEditor(field: field, value: setting(field))
+                }
+                if !settings.isEmpty {
+                    Button("Keep the scene's own values") { settings = [:] }
+                }
+            } header: {
+                Text("Show it with")
+            } footer: {
+                Text("A field left alone keeps the scene's own value.")
+            }
+        }
+    }
+
+    private func addBinding() {
+        let gesture: ButtonBinding.Gesture
+        if input == 2 {
+            gesture = ButtonBindings.motionGestures()[motionIndex]
+        } else if isSwipe {
+            gesture = .edge(edge)
+        } else {
+            gesture = .button(label: label.trimmingCharacters(in: .whitespaces), action: press)
+        }
+        let state = kind == "showScene" ? SceneForm.applyState(sceneFields, values: settings) : [:]
+        let locks = kind == "screenLock" && lockLook
+        let binding = ButtonBinding(gesture: gesture, kind: kind, sceneId: kind == "showScene" ? sceneId : nil, state: state,
+                                    lockScene: locks && !lockScene.isEmpty ? lockScene : nil,
+                                    volume: kind == "setVolume" ? Int(setVolume.rounded()) : nil)
+        add(binding)
+        dismiss()
     }
 }
 

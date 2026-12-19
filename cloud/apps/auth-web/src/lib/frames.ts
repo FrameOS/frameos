@@ -741,11 +741,11 @@ export const esp32EmdxFrameSettingKeys = new Set<string>(
   ),
 );
 // 2026.12.7: the frame's volume and mute (docs/audio.md), live: the next
-// sound is at the new level.
+// sound is at the new level; and the microphone's switch and gain.
 export const esp32SoundFrameSettingsMinVersion = "2026.12.7";
 export const esp32SoundFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32SoundFrameSettingsMinVersion)].filter(
-    (key) => key === "volume" || key === "muted",
+    (key) => key === "volume" || key === "muted" || key === "microphone_off" || key === "input_gain",
   ),
 );
 
@@ -882,6 +882,10 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   ["volume", "volume", 100],
   ["muted", "muted", false],
   ["soundRoute", "sound_route", { media: "", feedback: "" }],
+  // The microphone's switch and gain (2026.12.7, docs/audio.md "Inputs"),
+  // set on the frame page too.
+  ["microphoneOff", "microphone_off", false],
+  ["inputGain", "input_gain", 0],
 ];
 
 // Two values of a setting are the same: a number, a word or a bool as they

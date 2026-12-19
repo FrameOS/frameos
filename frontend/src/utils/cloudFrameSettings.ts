@@ -230,13 +230,15 @@ export function cloudFrameSupportsEpaperWaveform(frameosVersion: string | null |
 /** Firmware from here on takes the frame's volume, its mute and, on a Pi, where each kind of sound goes. */
 export const soundCloudFrameSettingsMinVersion = '2026.12.7'
 
-const soundKeys: ReadonlySet<string> = new Set(['volume', 'muted', 'sound_route'])
+const soundKeys: ReadonlySet<string> = new Set(['volume', 'muted', 'sound_route', 'microphone_off', 'input_gain'])
 
 /**
  * `volume` (0..100) and `muted`, the frame's one volume and mute that every
  * sound obeys (docs/audio.md "One volume, one mute"), on both profiles, and
- * `sound_route` ({media, feedback}: an output id each, "" automatic), a Pi's
- * alone (an ESP32 has one output). All live. A backend keeps them in
+ * `sound_route` ({media, feedback, record, voice}: an output's or an input's
+ * id each, "" automatic), a Pi's alone (an ESP32 has one output). And the
+ * microphone's switch and gain (`microphone_off`, `input_gain`, docs/audio.md
+ * "Inputs"), both profiles. All live. A backend keeps them in
  * device_config (`volume`, `muted`, `soundRoute`). Callers gate on
  * cloudFrameSupportsSound; below the floor the fields render disabled.
  */
@@ -687,6 +689,7 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'usb_width',
   'usb_height',
   'volume',
+  'input_gain',
 ]
 const numericSettingKeys = numericCloudFrameSettingKeys
 
@@ -931,7 +934,7 @@ export function cloudSoundRoutePayload(value: unknown): Record<string, string> |
   }
   const form = value as Record<string, unknown>
   const out: Record<string, string> = {}
-  for (const key of ['media', 'feedback'] as const) {
+  for (const key of ['media', 'feedback', 'record', 'voice'] as const) {
     if (typeof form[key] === 'string' && (form[key] as string).length <= 64) {
       out[key] = form[key] as string
     }
