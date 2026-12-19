@@ -860,20 +860,22 @@ export function get(app, context) {
   `onSwipe` (`direction`, `startX`/`startY` to `x`/`y`) and two fingers as
   `onPinch` (`scale`, below 1 drawn together; `startX`/`startY` the point
   between them at the start, `x`/`y` at the end): one event, one refresh.
-- Every render builds the whole tree again, and what did not change is
-  taken back laid out and drawn: an LCD repaints only what changed. For a
-  card repeated in a list, `memo(Card)` (as React's) skips running it while
-  its props are the same; pass it values (`<Card i={i} on={on[i]} />`) and
-  make its `onClick` inside it, since a function made anew each render is
-  never equal.
-- What a tap changes can be a `signal(v)` (FrameOS 2026.11.14+): a `memo()`'d
-  component that reads `x.value` is subscribed, and a handler that only sets
-  signals redraws just those components, without running `get()`. A grid
-  holds one signal per cell (`const lit = cells.map(() => signal(false))`,
-  `<Cell i={i} />` reading `lit[i].value`), the status line one of its own.
-  The rule: a handler that sets a signal changes nothing else the picture
-  reads (a module variable it changes there shows only at the next whole
-  render); keep a value that must last through `frameos.remember` as before.
+- Components are React's (FrameOS 2026.12.7+): the frame keeps the tree it
+  drew, matched by `key` (else place and type), and `get()` is its root
+  component. A component's own state is `useState` / `useReducer`, with
+  `useMemo`, `useCallback`, `useRef`, `useEffect` and `createContext` /
+  `useContext`, React's rules (the same hooks in the same order every run).
+  Setting a component's state redraws that component alone, without
+  `get()`: give each card of a list its own (`<Card key={id} id={id} />`
+  with `const [on, setOn] = useState(false)` inside). `useEffect` runs before
+  the picture is drawn, and what it sets is drawn by the same render. State
+  lives with the app's interpreter, which a deep sleeper or a frame short of
+  memory lets go between renders: what must last goes in `app.state`
+  (`frameos.setState`) or `frameos.remember`. `memo(Card)` skips a component
+  whose props are the same.
+- A `signal(v)` (FrameOS 2026.11.14+) is a value several components share:
+  one that reads `x.value` is subscribed, and setting it redraws just those
+  components, without running `get()`.
 - Fields: `<input value={v} onChange={(e) => { v = e.target.value }} />`
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`
@@ -1705,23 +1707,45 @@ declare namespace JSX {
   interface IntrinsicElements { [tag: string]: FrameOSElementProps; }
 }
 /**
- * memo(Component), as React's: called with props shallow-equal to its last
- * call at the same place (its turn among this render's calls, or its key),
- * the component does not run and the frame takes that element's layout and
- * drawing back as they were. A function made anew each render
- * (onClick={() => ...}) is never equal: pass values, make handlers inside.
+ * memo(Component), as React's: called with props shallow-equal to the call
+ * before at its place (its key, else its place and type), the component does
+ * not run and the frame takes its layout and drawing back as they were.
  */
 declare function memo<P extends Record<string, any>>(component: (props: P) => any): (props: P & { key?: string | number }) => any;
 /**
- * signal(value): a value a memo()'d component reads through .value, which
- * subscribes it. A handler that sets signals and nothing else the picture
- * reads redraws only the components that read them, without running get()
- * (docs/jsx-ui.md "Signals"). .peek() reads without subscribing. One
- * signal per list item, not one every item compares with.
+ * signal(value): a value a component reads through .value, which subscribes
+ * it. Setting it redraws only the components that read it, without running
+ * get() (docs/jsx-ui.md "Signals"). .peek() reads without subscribing.
  * FrameOS 2026.11.14+.
  */
 interface Signal<T> { value: T; peek(): T; }
 declare function signal<T>(value: T): Signal<T>;
+/**
+ * React's hooks, for a component (get() is the root one) of the tree the
+ * frame keeps (FrameOS 2026.12.7+, docs/jsx-ui.md "Components and their state"): the
+ * same hooks in the same order at every run. Setting a component's state
+ * redraws that component alone, without get(). The state lives with the
+ * app's interpreter, which a frame may let go between renders: what must
+ * outlive it goes in app.state (setState) or frameos.remember.
+ */
+declare function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void];
+declare function useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, (action: A) => void];
+declare function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initial: I, init: (initial: I) => S): [S, (action: A) => void];
+declare function useMemo<T>(make: () => T, deps: readonly any[]): T;
+declare function useCallback<T extends (...args: any[]) => any>(fn: T, deps: readonly any[]): T;
+declare function useRef<T>(initial: T): { current: T };
+/**
+ * Runs once the tree is read and before it is drawn, when the component is
+ * new, when a dep changed, or at every run without deps; what it sets is
+ * drawn by the same render. Return a cleanup: it runs before the effect runs
+ * again and when the component leaves.
+ */
+declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+declare function useLayoutEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+interface Context<T> { Provider: (props: { value: T; children?: any }) => any; }
+/** A value components read with useContext, from the nearest <Ctx.Provider value={...}> above them. */
+declare function createContext<T>(defaultValue: T): Context<T>;
+declare function useContext<T>(context: Context<T>): T;
 
 interface FrameOSApp {
   nodeId: number;
