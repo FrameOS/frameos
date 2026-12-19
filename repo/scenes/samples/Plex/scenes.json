@@ -130,6 +130,35 @@
         "persist": "disk"
       },
       {
+        "name": "play",
+        "label": "Do once: play on this frame",
+        "type": "string",
+        "value": "",
+        "placeholder": "A movie, or \"next episode of\" a show",
+        "hint": "A Raspberry Pi frame with a screen plays it, without sound, from where it was left: a movie's or an episode's name, a show's name for its next episode, or \"next episode of\" and the show. The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "stop",
+        "label": "Do once: stop playing on this frame",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "stop",
+            "label": "Stop the video, and tell the server where it was"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "server",
         "label": "Server",
         "type": "string",
@@ -220,6 +249,15 @@
         "value": "",
         "access": "private",
         "persist": "disk"
+      },
+      {
+        "name": "fullScreen",
+        "label": "The whole panel while a video plays",
+        "type": "boolean",
+        "value": "false",
+        "role": "fullScreen",
+        "access": "private",
+        "persist": "disk"
       }
     ],
     "settings": {
@@ -228,14 +266,19 @@
       "refreshInterval": 300,
       "backgroundColor": "#111318",
       "windowSize": "800x480",
-      "icon": "M18,4L20,8H17L15,4H13L15,8H12L10,4H8L10,8H7L5,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V4H18Z"
+      "icon": "M18,4L20,8H17L15,4H13L15,8H12L10,4H8L10,8H7L5,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V4H18Z",
+      "needs": [
+        "touch",
+        "keys",
+        "buttons"
+      ]
     },
     "app": "plex",
     "apps": {
       "plex": {
         "name": "Plex",
         "category": "data",
-        "description": "A Plex Media Server's library to browse on the frame: what is playing now, continue watching and recently added as shelves of posters, every library as a grid, and a title's own page with its seasons and episodes. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with a code entered at plex.tv/link.",
+        "description": "A Plex Media Server's library to browse on the frame: what is playing now, continue watching and recently added as shelves of posters, every library as a grid, and a title's own page with its seasons and episodes. A Raspberry Pi frame with a screen plays movies and episodes itself, without sound. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with a code entered at plex.tv/link.",
         "version": "1.0.0",
         "fields": [],
         "output": [
@@ -248,8 +291,10 @@
           "config.json": "./Plex/config.json",
           "app.tsx": "./Plex/app.tsx",
           "plex.ts": "./Plex/plex.ts",
+          "watch.ts": "./Plex/watch.ts",
           "nav.ts": "./Plex/nav.ts",
           "views.tsx": "./Plex/views.tsx",
+          "player.tsx": "./Plex/player.tsx",
           "ui.tsx": "./Plex/ui.tsx",
           "app.test.ts": "./Plex/app.test.ts"
         }

@@ -28,6 +28,9 @@ export type Model = {
   targets: Target[]
   problem: Problem | null
   note: string
+  // Playing on the frame: why not (empty when it can), and a show's next
+  // episode.
+  play: { why: string; next: Item | null }
 }
 
 // ---------------------------------------------------------------- pieces
@@ -570,6 +573,47 @@ export function LibrariesView(model: Model, data: { libraries: Library[]; server
 
 // ---------------------------------------------------------------- a title's page
 
+// What plays on the frame from a title's page: a movie or an episode from
+// where it was left or from the start, a show or a season its next episode.
+const playable = (type: string) => type === 'movie' || type === 'episode' || type === 'clip'
+function PlayRow(model: Model, d: Details, width: number) {
+  const { look, m } = model
+  const video = playable(d.type)
+  const series = d.type === 'show' || d.type === 'season'
+  if (!video && !series) return null
+  if (model.play.why) return <span className={`text-[${m.fs(13)}px] ${look.muted}`}>{model.play.why}</span>
+  const pills: { icon: string; words: string; key: string; at: number }[] = []
+  if (video) {
+    if (d.offset > 0 && !d.watched) {
+      pills.push({ icon: 'play', words: `Resume from ${timeOf(d.offset)}`, key: d.key, at: d.offset })
+      pills.push({ icon: 'refresh', words: 'Start over', key: d.key, at: 0 })
+    } else pills.push({ icon: 'play', words: 'Play', key: d.key, at: 0 })
+  } else if (model.play.next) {
+    const e = model.play.next
+    const which = e.sub.split(' · ').slice(1).join(' · ') || e.title
+    pills.push({ icon: 'play', words: `${e.offset > 0 && !e.watched ? 'Resume' : 'Play'} ${which}`, key: e.key, at: e.offset > 0 && !e.watched ? e.offset : 0 })
+  }
+  if (!pills.length) return null
+  const shown = model.round ? pills.slice(0, 1) : pills
+  return (
+    <div className={`flex flex-col gap-[${m.px(6)}px] w-[${width}px]`}>
+      <div className={`flex flex-wrap gap-[${m.px(8)}px]`}>
+        {shown.map((p, i) => {
+          const index = add(model, { a: 'play', key: p.key, at: p.at })
+          return (
+            <div onClick={() => act({ a: 'play', key: p.key, at: p.at })}
+              className={`flex items-center gap-[${m.px(7)}px] rounded-full px-[${m.px(16)}px] py-[${m.px(8)}px] ${i === 0 ? look.primary : look.button} ${on(model, index) ? `border-[${m.px(3)}px] ${look.ring}` : ''}`}>
+              <Icon name={p.icon} size={m.px(17)} />
+              <span className={`text-[${m.fs(15)}px] font-semibold`}>{p.words}</span>
+            </div>
+          )
+        })}
+      </div>
+      {model.round ? null : <span className={`text-[${m.fs(12)}px] ${look.muted}`}>Plays on this frame without sound.</span>}
+    </div>
+  )
+}
+
 function facts(d: Details) {
   const parts: string[] = []
   if (d.type === 'episode' && d.sub) parts.push(d.sub.split(' · ').slice(1).join(' · '))
@@ -684,6 +728,7 @@ export function DetailsView(model: Model, d: Details | null, loading: string) {
       {d.genres.length ? <span className={`text-[${m.fs(13)}px] truncate ${look.muted}`}>{d.genres.join(', ')}</span> : null}
       {status ? <span className={`text-[${m.fs(14)}px] font-semibold ${look.accent}`}>{status}</span> : null}
       {d.offset > 0 && d.duration && !d.watched ? <Progress look={look} width={Math.min(width, m.px(260))} height={m.px(6)} part={partOf(d)} /> : null}
+      {PlayRow(model, d, width)}
       {lines > 0 && d.summary ? <span className={`text-[${m.fs(lines > 4 ? 16 : 14)}px] leading-snug line-clamp-${lines}`}>{d.summary}</span> : null}
       {lines > 2 && d.cast.length ? <span className={`text-[${m.fs(13)}px] line-clamp-2 ${look.muted}`}>{`With ${d.cast.join(', ')}`}</span> : null}
       {lines > 2 && d.directors.length ? <span className={`text-[${m.fs(13)}px] truncate ${look.muted}`}>{`Directed by ${d.directors.join(', ')}`}</span> : null}

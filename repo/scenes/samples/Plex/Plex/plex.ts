@@ -31,7 +31,7 @@ export const query = (values: Record<string, string | number>) =>
 // Who the frame is to Plex. `client` is the scene's own identifier, made once
 // and kept privately: the sign-in code is tied to it, and Plex lists the
 // frame under it.
-function plexHeaders(client: string, token?: string): Record<string, string> {
+export function plexHeaders(client: string, token?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
     'X-Plex-Product': PRODUCT,
@@ -56,7 +56,7 @@ export function newClientId() {
 
 export type Reply = { status: number; data?: any; error?: string; headers?: Record<string, string> }
 
-function ask(url: string, options: { method?: string; headers: Record<string, string>; timeoutMs?: number }): Reply {
+export function ask(url: string, options: { method?: string; headers: Record<string, string>; timeoutMs?: number }): Reply {
   const reply = frameos.httpRequest(url, {
     method: options.method || 'GET',
     headers: options.headers,
@@ -74,7 +74,7 @@ function ask(url: string, options: { method?: string; headers: Record<string, st
 
 // A request the frame's network refused before it left: a cloud-managed
 // frame keeps scenes off the home network unless its owner allows it.
-export const lanBlocked = (error: string | undefined) => String(error || '').startsWith('Local network access is off')
+export const lanBlocked = (error: string | undefined) => /local network access is off/i.test(String(error || ''))
 
 // ---------------------------------------------------------------- the sign-in
 
@@ -290,7 +290,7 @@ export function pageOf(reply: Reply, start: number, now: number): Page {
 }
 
 // Lists leave out what a poster does not need (Plex treats this as a wish).
-const SLIM = `excludeFields=summary,tagline&excludeElements=${['Media', 'Genre', 'Country', 'Director', 'Writer', 'Role', 'Guid', 'Rating', 'Image', 'Collection', 'Label'].join(',')}`
+export const SLIM = `excludeFields=summary,tagline&excludeElements=${['Media', 'Genre', 'Country', 'Director', 'Writer', 'Role', 'Guid', 'Rating', 'Image', 'Collection', 'Label'].join(',')}`
 
 // ---------------------------------------------------------------- the reads
 
@@ -300,7 +300,9 @@ export type Playing = Item & { show: string; episode: string; player: string; pr
 export function readPlaying(client: string, server: Server, now: number): { playing?: Playing[]; reply: Reply } {
   const reply = pms(client, server, '/status/sessions')
   if (reply.status !== 200) return { reply }
-  const playing = metadataOf(reply.data).slice(0, 6).map((m: any) => {
+  // The frame's own playback is in the list too: not shown on the frame.
+  const others = metadataOf(reply.data).filter((m: any) => String((m.Player || {}).machineIdentifier || '') !== client)
+  const playing = others.slice(0, 6).map((m: any) => {
     const item = itemOf(m)
     const player = m.Player || {}
     const episode = item.type === 'episode'

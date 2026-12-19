@@ -26,7 +26,7 @@ from frameos/ui/events as uiEvents import uiTimersPending, lastingUiInput, resto
   uiElementsReport, uiTextsReport
 from frameos/ui/layout import uiClipboard, setUiClipboard, uiClipboardChanges, textsSeenOn
 from frameos/js_runtime/app_runtime import keepAppMemoryAcrossProcesses, keptAppMemory, restoreKeptAppMemory,
-  urlImagesOneARender
+  urlImagesOneARender, wasmPicturesCame
 import frameos/interpreter
 from frameos/layout_choice import chooseLayout
 import frameos/utils/image as frameos_image
@@ -1053,7 +1053,10 @@ proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
     # Renders, then delivers what the render (and an `init` or `open` before
     # it) dispatched. A `render` dispatched from inside a render is dropped by
     # the interpreter, so this does not loop the preview; one that a handler
-    # dispatched is one more pass, as on a frame.
+    # dispatched is one more pass, as on a frame. A scene whose `<img>`
+    # pictures came since the render that left them runs again, in a window
+    # of a desktop too (js_async.nim `wasmPicturesCame`).
+    wasmPicturesCame()
     let image = host.renderScene(context)
     if image.isNil:
       setLastError("render returned no image")

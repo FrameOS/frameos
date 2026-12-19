@@ -1,8 +1,8 @@
 ## What the scene settings (system/apps/sceneSettings, docs/scene-settings.md)
 ## read and do that is the runtime's own and no host's: where a built-in scene
 ## stays open, the layouts on the frame and the one chosen, a layout's own
-## settings, the service keys typed on the frame, a scene's settings set from
-## its window. A system app's alone, through the door the frame page's facts
+## settings (or another scene's, picked on the scene's form), the service
+## keys typed on the frame, a scene's settings set from its window. A system app's alone, through the door the frame page's facts
 ## come through (`frameos.frame`, app_runtime.nim `jsFrame`): operations of
 ## that call, no native of their own. Facts and powers only: every word is
 ## the app's.
@@ -163,7 +163,9 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
       sendEvent(some(SceneId(ask{"sceneId"}.getStr())), evSetSceneState, payload, eoScene)
     of "layout":
       # The settings of a layout with what they hold: the one the frame wears
-      # as it runs, another as it would be put on (types.layoutToWear).
+      # as it runs, another as it would be put on (types.layoutToWear). Any
+      # other scene's the same way, as it would start: the scene's form asks
+      # for the one picked in its select.
       var layout = frameLayout(scene)
       if layout.isNil or layout.id.string != text:
         layout = if layoutToWear.isNil: nil else: layoutToWear(text)

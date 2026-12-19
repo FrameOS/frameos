@@ -1,6 +1,6 @@
 {
   "name": "Calculator",
-  "description": "A pocket calculator for touch screens.",
+  "description": "A pocket calculator for touch screens and keyboards.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,

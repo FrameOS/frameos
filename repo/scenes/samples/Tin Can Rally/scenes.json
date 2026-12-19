@@ -1,0 +1,183 @@
+[
+  {
+    "id": "tin-can-rally",
+    "name": "Tin Can Rally",
+    "settings": {
+      "execution": "interpreted",
+      "refreshInterval": 0.03,
+      "renderScale": 1,
+      "backgroundColor": "#1e2a4a",
+      "windowSize": "640x480",
+      "icon": "M3,15V13L6,10H11L13,7H17L21,12V15H19.9A3,3 0 0,0 14.1,15H9.9A3,3 0 0,0 4.1,15H3M7,18A2,2 0 1,1 7,14A2,2 0 1,1 7,18M17,18A2,2 0 1,1 17,14A2,2 0 1,1 17,18M14.5,4A2,2 0 1,1 14.5,8A2,2 0 1,1 14.5,4Z",
+      "category": "Games"
+    },
+    "fields": [
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "laps",
+        "label": "Laps a race",
+        "type": "select",
+        "value": "3",
+        "options": [
+          {
+            "value": "1",
+            "label": "1"
+          },
+          {
+            "value": "2",
+            "label": "2"
+          },
+          {
+            "value": "3",
+            "label": "3"
+          },
+          {
+            "value": "4",
+            "label": "4"
+          },
+          {
+            "value": "5",
+            "label": "5"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "steering",
+        "label": "Steering assist",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: on with a frame's buttons"
+          },
+          {
+            "value": "on",
+            "label": "Always on: the arrows pick a lane"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "controls",
+        "label": "On-screen controls",
+        "type": "select",
+        "value": "on",
+        "options": [
+          {
+            "value": "on",
+            "label": "On"
+          },
+          {
+            "value": "off",
+            "label": "Off: keys, buttons or touching the road"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "pixelSize",
+        "label": "Pixel size",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: about 100 pixels across"
+          },
+          {
+            "value": "2",
+            "label": "2"
+          },
+          {
+            "value": "3",
+            "label": "3"
+          },
+          {
+            "value": "4",
+            "label": "4"
+          },
+          {
+            "value": "5",
+            "label": "5"
+          },
+          {
+            "value": "6",
+            "label": "6"
+          },
+          {
+            "value": "8",
+            "label": "8"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "progress",
+        "label": "Progress",
+        "type": "json",
+        "value": "{}",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "app": "tinCanRally",
+    "apps": {
+      "tinCanRally": {
+        "name": "Tin Can Rally",
+        "category": "data",
+        "description": "A kart racer drawn in the 8-bit palette mode: eight drivers, three cups of four tracks, time trials and challenges, items, drifts and boost pads, for touch, keys and a frame's buttons.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Tin Can Rally/config.json",
+          "app.tsx": "./Tin Can Rally/app.tsx",
+          "data.ts": "./Tin Can Rally/data.ts",
+          "art.ts": "./Tin Can Rally/art.ts",
+          "draw.ts": "./Tin Can Rally/draw.ts",
+          "world.ts": "./Tin Can Rally/world.ts",
+          "race.ts": "./Tin Can Rally/race.ts",
+          "screens.ts": "./Tin Can Rally/screens.ts",
+          "input.ts": "./Tin Can Rally/input.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

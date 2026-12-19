@@ -131,8 +131,9 @@ no scene's to read:
   network's name, passphrase and page). No other app has the key.
 - More operations of `frameos.frame` (`frame_page.nim`, through the one
   native the Terminal has, `jsFrame`): `page` (where a built-in scene stays
-  open, the layouts on the frame, the panel), `name`, `state`, `layout` /
-  `setLayout`, `keys` / `setKeys` (the service keys typed on the frame),
+  open, the layouts on the frame, the panel), `name`, `state`, `layout`
+  (a layout's settings, or any scene's as it would start) / `setLayout`,
+  `keys` / `setKeys` (the service keys typed on the frame),
   `app`. For a system app `read` keeps the frame's `link` and `action`
   takes `unlink`, which the Terminal's never do.
 
