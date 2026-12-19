@@ -77,6 +77,16 @@ proc readersOf(name: string): int =
     if parts.len == 2 and parts[0] == me and ("-i " & name) in parts[1]:
       inc result
 
+proc playsWithSound(ui: Ui, since = -1.0): bool =
+  ## The film's video plays with its sound: its launch carries the sound
+  ## (`audio`, true from the moment ffmpeg starts, while the sound is still
+  ## held), and its picture shows and has moved on from `since` (a new
+  ## launch's frames). Only then does the frame let the sound out
+  ## (video/soundtrack.nim): a picture still loading holds it, and on a
+  ## loaded machine that is more than a second.
+  let video = ui.scene.state{"video"}
+  video{"audio"}.getBool() and video{"state"}.getStr() == "playing" and video{"time"}.getFloat(-1) != since
+
 proc quietFor(seconds: float): int =
   ## The loudest sample the mixer wrote over the next `seconds`.
   discard soundTestPeak()
@@ -97,7 +107,7 @@ export function get(app) {
     volume: app.state.volume ?? 1, bars: 6, eq: { preamp: -3 }, balance: 0.5 })
   frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null,
     title: video.meta?.title ?? null, source: video.source ?? null, mixer: video.mixer ?? null,
-    bars: video.bars ?? null })
+    bars: video.bars ?? null, time: video.time ?? null })
   frameos.setState('sources', app.frame.sound.sources)
   return (
     <div className="w-full h-full">
@@ -157,8 +167,8 @@ suite "sound in a JS app":
       skip()
     else:
       let ui = newUi(film, "tests/sound-film", config)
-      ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
-      check ui.scene.state{"video"}{"audio"}.getBool()
+      ui.playFor(20, proc(): bool = ui.playsWithSound())
+      check ui.playsWithSound()
       check ui.scene.state{"video"}{"title"}.getStr() == "Red"
       # A source of the frame's mixer like frameos.audio's: its key, its
       # level, what is heard of it, and its name on the frame page.
@@ -182,10 +192,14 @@ suite "sound in a JS app":
       check ui.scene.state{"video"}{"state"}.getStr() == "playing"
       ui.playFor(0.3)
       check quietFor(0.3) == 0
-      # Unmuted while it plays: again where it is, with its sound.
+      # Unmuted while it plays: again where it is, with its sound. The render
+      # that unmutes starts a launch that carries it from where the picture
+      # shows, and the picture stays there until that launch's frames come.
       ui.scene.state["muted"] = %*false
-      ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
-      check ui.scene.state{"video"}{"audio"}.getBool()
+      discard ui.render()
+      let unmutedAt = ui.scene.state{"video"}{"time"}.getFloat()
+      ui.playFor(20, proc(): bool = ui.playsWithSound(since = unmutedAt))
+      check ui.playsWithSound(since = unmutedAt)
       ui.playFor(0.5)
       check soundTestPeak() > 0
       check readersOf(assets / "media" / "tone.mp4") == 1
@@ -365,13 +379,16 @@ suite "recording in a JS app":
     pauseSceneSounds("tests/memo-away", false)
     discard ui.render()
     check recording()
-    sleep(100)
+    # It has heard something: one that ends with nothing heard is an error.
+    ui.playFor(20, proc(): bool = ui.scene.state{"rec"}{"time"}.getFloat() > 0)
+    check ui.scene.state{"rec"}{"state"}.getStr() == "recording"
+    # The microphone off ends it on its own thread (fos_audio_configure_input):
+    # the file made whole (an fsync, seconds on a busy disk), then the mark goes.
     config.deviceConfig.microphoneOff = true
     applySound(config)
-    sleep(100)
-    check not recording()
-    discard ui.render()
+    ui.playFor(20, proc(): bool = ui.scene.state{"rec"}{"state"}.getStr() != "recording")
     check ui.scene.state{"rec"}{"state"}.getStr() == "done"
+    check not recording()
     check ui.scene.state{"sound"}{"microphoneOff"}.getBool()
     ui.scene.state["stop"] = %*true
     discard ui.render()
