@@ -6,7 +6,10 @@
  * Two things go over it:
  * - What the display says of itself: its battery, whether it is on its
  *   charger, its name, serial and software, and whether its network stays up
- *   while it sleeps (network standby, which the frame can set: `emdx_standby`).
+ *   while it sleeps (network standby, which the frame can set: `emdx_standby`)
+ *   and which source it plays (its Content source in Samsung's app: the
+ *   board makes it Phone after each picture it sends, USB when it is the
+ *   display's stick).
  *   Read once the board has Wi-Fi and again with every picture, logged as
  *   `emdx:status`, and the battery goes into the frame's metrics as the
  *   frame's own (a USB disk board has none of its own: it is the display's).
@@ -32,6 +35,7 @@ typedef struct {
     int battery;           /* percent, -1 not known */
     bool plugged_in;       /* on its charger */
     int network_standby;   /* 0 off, 1 on, -1 not known */
+    int content_source;    /* FOS_MDC_SOURCE_* (fos_mdc.h), -1 not known */
     char name[40];
     char serial[24];
     char software[24];

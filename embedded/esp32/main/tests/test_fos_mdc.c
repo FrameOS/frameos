@@ -68,6 +68,14 @@ int main(void)
     n = fos_mdc_command(FOS_MDC_NETWORK_STANDBY, &off, 1, buf, sizeof(buf));
     hex(buf, n, text);
     CHECK(strcmp(text, "aab5000100b6") == 0, "network standby, set off");
+    static const uint8_t source_query = FOS_MDC_CONTENT_SOURCE;
+    n = fos_mdc_command(FOS_MDC_CONTENT_DOWNLOAD, &source_query, 1, buf, sizeof(buf));
+    hex(buf, n, text);
+    CHECK(strcmp(text, "aac700018149") == 0, "the content source, asked");
+    static const uint8_t source_phone[] = {FOS_MDC_CONTENT_SOURCE, FOS_MDC_SOURCE_PHONE};
+    n = fos_mdc_command(FOS_MDC_CONTENT_DOWNLOAD, source_phone, 2, buf, sizeof(buf));
+    hex(buf, n, text);
+    CHECK(strcmp(text, "aac7000281044e") == 0, "the content source, set to Phone");
     CHECK(fos_mdc_command(FOS_MDC_SERIAL, NULL, 0, buf, 4) == 0, "no room: nothing");
     n = fos_mdc_content_download("http://10.4.0.9:8123/ab12/content.json", buf, sizeof(buf));
     hex(buf, n, text);
@@ -113,6 +121,20 @@ int main(void)
     CHECK(reply_of(wire, n, &r) && fos_mdc_network_standby(&r) == 0, "network standby off");
     n = make_reply('N', FOS_MDC_NETWORK_STANDBY, nak, 1, wire);
     CHECK(reply_of(wire, n, &r) && fos_mdc_network_standby(&r) == -1, "network standby refused: not known");
+
+    /* What the EM32DX answered on USB, then on Phone. */
+    static const uint8_t source_usb[] = {0x81, 0x03};
+    n = make_reply('A', FOS_MDC_CONTENT_DOWNLOAD, source_usb, 2, wire);
+    CHECK(reply_of(wire, n, &r) && fos_mdc_content_source(&r) == FOS_MDC_SOURCE_USB, "content source USB");
+    n = make_reply('A', FOS_MDC_CONTENT_DOWNLOAD, source_phone, 2, wire);
+    CHECK(reply_of(wire, n, &r) && fos_mdc_content_source(&r) == FOS_MDC_SOURCE_PHONE, "content source Phone");
+    static const uint8_t download_ack[] = {0x53, 0x01, 0x01};
+    n = make_reply('A', FOS_MDC_CONTENT_DOWNLOAD, download_ack, 3, wire);
+    CHECK(reply_of(wire, n, &r) && fos_mdc_content_source(&r) == -1, "the content download's answer is no source");
+    n = make_reply('N', FOS_MDC_CONTENT_DOWNLOAD, source_usb, 2, wire);
+    CHECK(reply_of(wire, n, &r) && fos_mdc_content_source(&r) == -1, "a NAK: no source");
+    n = make_reply('A', FOS_MDC_CONTENT_DOWNLOAD, source_usb, 1, wire);
+    CHECK(reply_of(wire, n, &r) && fos_mdc_content_source(&r) == -1, "cut short: no source");
 
     static const char software[] = "S-RSEDWWC-1130.7";
     n = make_reply('A', FOS_MDC_SOFTWARE, (const uint8_t *)software, (uint8_t)strlen(software), wire);

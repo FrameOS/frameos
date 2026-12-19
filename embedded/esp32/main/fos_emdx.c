@@ -76,8 +76,9 @@ static TaskHandle_t s_task;
 static char s_host[64];
 static char s_pin[17];
 static uint8_t s_standby_wanted = FOS_MDC_STANDBY_KEEP;
+static bool s_via_network;
 static bool s_check_wanted;
-static fos_emdx_status_t s_status = {.battery = -1, .network_standby = -1};
+static fos_emdx_status_t s_status = {.battery = -1, .network_standby = -1, .content_source = -1};
 
 /* A picture: what the panel handed in, its strings copied. */
 typedef struct {
@@ -385,12 +386,50 @@ static void ask_text(conn_t *c, uint8_t command, char *out, size_t out_len)
     if (ask(c, command, NULL, 0, rest, &reply)) fos_mdc_text(&reply, out, out_len);
 }
 
+static const char *source_name(int source, char out[8])
+{
+    if (source == FOS_MDC_SOURCE_PHONE) return "phone";
+    if (source == FOS_MDC_SOURCE_USB) return "usb";
+    if (source < 0) return "unknown";
+    snprintf(out, 8, "%u", (unsigned)source % 256u); /* a byte */
+    return out;
+}
+
+/* The display's content source set to `want`: what it reads afterwards, -1
+ * when the display did not answer. */
+static int set_source(conn_t *c, uint8_t want)
+{
+    uint8_t rest[FOS_MDC_COMMAND_MAX];
+    fos_mdc_reply_t reply;
+    const uint8_t set[2] = {FOS_MDC_CONTENT_SOURCE, want};
+    static const uint8_t query = FOS_MDC_CONTENT_SOURCE;
+    if (!ask(c, FOS_MDC_CONTENT_DOWNLOAD, set, 2, rest, &reply) || !reply.ack ||
+        !ask(c, FOS_MDC_CONTENT_DOWNLOAD, &query, 1, rest, &reply)) {
+        return -1;
+    }
+    int now = fos_mdc_content_source(&reply);
+    lock();
+    s_status.content_source = now;
+    unlock();
+    return now;
+}
+
+static void log_source(int from, int to, int want)
+{
+    char a[8], b[8], w[8], line[160];
+    snprintf(line, sizeof(line), "{\"event\":\"emdx:source\",\"source\":\"esp32\",\"from\":\"%s\",\"to\":\"%s\",\"wanted\":\"%s\"}",
+             source_name(from, a), source_name(to, b), source_name(want, w));
+    log_line(line);
+}
+
 /* What the display says of itself, and its network standby set as the frame
- * says. Logged as `emdx:status`. */
-static void read_status(conn_t *c, uint8_t standby_wanted)
+ * says. Its content source too, when `source_now` is one (the stick: the
+ * display has the picture to show at once); a picture over the network sets
+ * it after the download (emdx_task). Logged as `emdx:status`. */
+static void read_status(conn_t *c, uint8_t standby_wanted, int source_now)
 {
     int64_t start = now_ms();
-    fos_emdx_status_t s = {.known = true, .battery = -1, .network_standby = -1};
+    fos_emdx_status_t s = {.known = true, .battery = -1, .network_standby = -1, .content_source = -1};
     ask_text(c, FOS_MDC_DEVICE_NAME, s.name, sizeof(s.name));
     ask_text(c, FOS_MDC_SERIAL, s.serial, sizeof(s.serial));
     ask_text(c, FOS_MDC_SOFTWARE, s.software, sizeof(s.software));
@@ -417,22 +456,31 @@ static void read_status(conn_t *c, uint8_t standby_wanted)
             log_line(line);
         }
     }
+    static const uint8_t source_query = FOS_MDC_CONTENT_SOURCE;
+    if (ask(c, FOS_MDC_CONTENT_DOWNLOAD, &source_query, 1, rest, &reply)) {
+        s.content_source = fos_mdc_content_source(&reply);
+    }
     s.read_at_s = (uint32_t)(esp_timer_get_time() / 1000000);
     lock();
     s_status = s;
     unlock();
-    char line[400];
-    char battery[48] = "";
+    if (source_now >= 0 && s.content_source >= 0 && s.content_source != source_now) {
+        int now = set_source(c, (uint8_t)source_now);
+        log_source(s.content_source, now, source_now);
+        if (now >= 0) s.content_source = now;
+    }
+    char line[440];
+    char battery[48] = "", source[8];
     if (s.battery >= 0) {
         snprintf(battery, sizeof(battery), ",\"battery\":%d,\"pluggedIn\":%s", s.battery,
                  s.plugged_in ? "true" : "false");
     }
     snprintf(line, sizeof(line),
              "{\"event\":\"emdx:status\",\"source\":\"esp32\",\"name\":\"%s\",\"serial\":\"%s\",\"software\":\"%s\""
-             "%s,\"networkStandby\":%s,\"ms\":%lld}",
+             "%s,\"networkStandby\":%s,\"contentSource\":\"%s\",\"ms\":%lld}",
              s.name, s.serial, s.software, battery,
              s.network_standby == 1 ? "true" : s.network_standby == 0 ? "false" : "null",
-             (long long)(now_ms() - start));
+             source_name(s.content_source, source), (long long)(now_ms() - start));
     log_line(line);
     /* A sample now carries the battery: on the display the board has power
      * only while the display is awake, a few minutes, and the next render's
@@ -770,6 +818,7 @@ static void emdx_task(void *arg)
         memcpy(host, s_host, sizeof(host));
         memcpy(pin, s_pin, sizeof(pin));
         uint8_t standby = s_standby_wanted;
+        bool via_network = s_via_network;
         if (!picture && !check && check_tries == 0) {
             s_task = NULL;
             unlock();
@@ -826,7 +875,7 @@ static void emdx_task(void *arg)
             continue;
         }
         check_tries = 0;
-        read_status(c, standby);
+        read_status(c, standby, via_network ? -1 : FOS_MDC_SOURCE_USB);
         if (picture) {
             memset(s, 0, sizeof(*s));
             int64_t start = now_ms();
@@ -848,6 +897,22 @@ static void emdx_task(void *arg)
                          s->display_status, s->display_error);
                 log_line(line);
                 finish_active();
+                /* The display plays its content source alone and kept the
+                 * picture whatever that is: on Phone it shows. Set after
+                 * the download, so the switch shows this picture and not
+                 * the one before it. The display may have closed MDC by
+                 * now: then once more on a new connection. */
+                lock();
+                int had = s_status.content_source;
+                unlock();
+                if (had >= 0 && had != FOS_MDC_SOURCE_PHONE) {
+                    int now = set_source(c, FOS_MDC_SOURCE_PHONE);
+                    if (now < 0) {
+                        conn_close(c);
+                        if (conn_open(c, host, pin, &why) == OPEN_OK) now = set_source(c, FOS_MDC_SOURCE_PHONE);
+                    }
+                    log_source(had, now, FOS_MDC_SOURCE_PHONE);
+                }
             } else {
                 snprintf(line, sizeof(line),
                          "{\"event\":\"emdx:error\",\"source\":\"esp32\",\"step\":\"push\",\"picture\":%lu,"
@@ -909,6 +974,7 @@ void fos_emdx_config_changed(void)
     snprintf(s_host, sizeof(s_host), "%s", named ? config->emdx_host : "");
     snprintf(s_pin, sizeof(s_pin), "%s", named ? config->emdx_pin : "");
     s_standby_wanted = config->emdx_standby;
+    s_via_network = config->picture_via == FOS_PICTURE_VIA_NETWORK;
     s_check_wanted = named;
     unlock();
     if (named) wake_task();

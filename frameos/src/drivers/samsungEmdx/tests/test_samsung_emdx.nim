@@ -1,7 +1,7 @@
 ## The Samsung EMDX driver against a fake display: MDC on a local port with
 ## the display's TLS-after-greeting and PIN, the content download command,
 ## then the display's own downloads of content.json and the picture.
-import std/[httpclient, json, net, options, os, posix, strutils, unittest]
+import std/[httpclient, json, nativesockets, net, options, os, posix, strutils, unittest]
 import pixie
 
 import ../samsungEmdx
@@ -46,11 +46,14 @@ type
     port: int
     mode: DisplayMode
     battery: BatteryAnswer
+    source: int ## its content source; -1 refuses the question
     certFile, keyFile: string
 
   DisplayReport = object
     pin: string
     batteryAsked: bool
+    sourceAsked: bool
+    sourceSet: int ## what a second connection set the source to, -1 none
     command: string
     contentUrl: string
     content: string
@@ -93,7 +96,7 @@ proc download(report: var DisplayReport) =
     client.close()
 
 proc fakeDisplay(args: DisplayArgs) {.thread.} =
-  var report: DisplayReport
+  var report = DisplayReport(sourceSet: -1)
   let listener = newSocket()
   listener.setSockOpt(OptReuseAddr, true)
   listener.bindAddr(Port(args.port), "127.0.0.1")
@@ -101,6 +104,7 @@ proc fakeDisplay(args: DisplayArgs) {.thread.} =
   ready.send(true)
   var client: Socket
   listener.accept(client)
+  var open = true
   try:
     # A driver that goes away must not hang the display (and the test).
     var tv = Timeval(tv_sec: posix.Time(5), tv_usec: Suseconds(0))
@@ -116,9 +120,14 @@ proc fakeDisplay(args: DisplayArgs) {.thread.} =
     let batteryAnswer = mdcReply(true, 0x1B, "\x73\x00\x01\x01\x1D\x02\x02")
     var header = client.recv(4, timeout = 5000)
     report.command = header & client.recv(ord(header[3]) + 1, timeout = 5000)
-    if ord(report.command[1]) == 0x1B:
-      report.batteryAsked = report.command == batteryCommand()
-      client.send(if args.battery == batteryUnknown: mdcReply(false, 0x1B, "\x73") else: batteryAnswer)
+    while ord(report.command[1]) == 0x1B or report.command == contentSourceCommand():
+      if ord(report.command[1]) == 0x1B:
+        report.batteryAsked = report.command == batteryCommand()
+        client.send(if args.battery == batteryUnknown: mdcReply(false, 0x1B, "\x73") else: batteryAnswer)
+      else:
+        report.sourceAsked = true
+        client.send(if args.source < 0: mdcReply(false, 0xC7, "\x81")
+                    else: mdcReply(true, 0xC7, "\x81" & chr(args.source)))
       header = client.recv(4, timeout = 5000)
       report.command = header & client.recv(ord(header[3]) + 1, timeout = 5000)
     report.contentUrl = report.command[7 ..< 7 + ord(report.command[6])]
@@ -135,10 +144,34 @@ proc fakeDisplay(args: DisplayArgs) {.thread.} =
       client.send(mdcReply(true, 0xC7))
     of noDownload:
       client.send(mdcReply(true, 0xC7))
+    # Not on Phone: the driver comes back once the picture is in, to set it.
+    if args.source >= 0 and args.source != MdcSourcePhone and args.mode in {ackFirst, downloadFirst}:
+      client.close()
+      open = false
+      var waiting = @[listener.getFd()]
+      if selectRead(waiting, 5000) > 0:
+        # A socket of its own: accept reuses the one it is given, TLS and all.
+        client = nil
+        listener.accept(client)
+        open = true
+        discard setsockopt(client.getFd(), SOL_SOCKET, SO_RCVTIMEO, addr tv, SockLen(sizeof(tv)))
+        client.send("MDCSTART<<TLS>>")
+        ctx.wrapConnectedSocket(client, handshakeAsServer)
+        discard client.recv(6, timeout = 5000)
+        client.send("MDCAUTH<<PASS>>")
+        header = client.recv(4, timeout = 5000)
+        let set = header & client.recv(ord(header[3]) + 1, timeout = 5000)
+        if set == contentSourceCommand(ord(set[5])):
+          report.sourceSet = ord(set[5])
+          client.send(mdcReply(true, 0xC7, "\x81" & set[5]))
+          header = client.recv(4, timeout = 5000)
+          discard client.recv(ord(header[3]) + 1, timeout = 5000)
+          client.send(mdcReply(true, 0xC7, "\x81" & set[5]))
   except CatchableError as e:
     report.imageStatus = "error: " & e.msg
   finally:
-    client.close()
+    if open:
+      client.close()
     listener.close()
     reports.send(report)
 
@@ -158,11 +191,11 @@ var nextPort = 19560
 
 proc runAgainstDisplay(mode: DisplayMode, pin: string, image: Image,
                        sink: LogSink, driver: var Driver,
-                       battery = batteryOnCharger): DisplayReport =
+                       battery = batteryOnCharger, source = MdcSourcePhone): DisplayReport =
   inc nextPort
   var thread: Thread[DisplayArgs]
   createThread(thread, fakeDisplay, DisplayArgs(port: nextPort, mode: mode,
-    battery: battery, certFile: certFile, keyFile: keyFile))
+    battery: battery, source: source, certFile: certFile, keyFile: keyFile))
   discard ready.recv()
   driver = Driver(name: "samsungEmdx", logger: makeLogger(sink), host: "127.0.0.1",
     port: nextPort, pin: pin, serveWindowSeconds: 5.0)
@@ -303,6 +336,10 @@ suite "samsungEmdx against a display":
     check sink.entries[0]["battery"].getInt() == 29
     check sink.entries[0]["pluggedIn"].getBool()
     check takeDisplayBattery() == some((percent: 29, onBattery: false))
+    check report.sourceAsked
+    check sink.entries[0]["contentSource"].getStr() == "phone"
+    check not sink.entries[0].hasKey("contentSourceAfter")
+    check report.sourceSet == -1
 
     # The same picture again is not pushed: there is no display to ask.
     driver.render(picture())
@@ -351,6 +388,27 @@ suite "samsungEmdx against a display":
     check sink.entries.len == 1
     check "Could not reach the display" in sink.entries[0]["error"].getStr()
     discard takeEarlierRenderRequest()
+
+  test "a display on USB is put on Phone once it has the picture":
+    let sink = LogSink()
+    var driver: Driver
+    let report = runAgainstDisplay(ackFirst, displayPin, picture(), sink, driver, source = MdcSourceUsb)
+    check report.imageStatus.startsWith("200")
+    check report.sourceSet == MdcSourcePhone
+    check sink.entries.len == 1
+    check sink.entries[0]["event"].getStr() == "driver:samsungEmdx"
+    check sink.entries[0]["contentSource"].getStr() == "usb"
+    check sink.entries[0]["contentSourceAfter"].getStr() == "phone"
+
+  test "a display that does not say its source gets the picture and is left as it is":
+    let sink = LogSink()
+    var driver: Driver
+    let report = runAgainstDisplay(ackFirst, displayPin, picture(), sink, driver, source = -1)
+    check report.imageStatus.startsWith("200")
+    check report.sourceAsked
+    check report.sourceSet == -1
+    check sink.entries.len == 1
+    check not sink.entries[0].hasKey("contentSource")
 
   test "a display that does not know its battery still gets the picture":
     discard takeDisplayBattery()

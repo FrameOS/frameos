@@ -97,6 +97,15 @@ int fos_mdc_network_standby(const fos_mdc_reply_t *reply)
     return reply->payload[0] == 0 ? 0 : reply->payload[0] == 1 ? 1 : -1;
 }
 
+int fos_mdc_content_source(const fos_mdc_reply_t *reply)
+{
+    if (!reply || !reply->ack || reply->command != FOS_MDC_CONTENT_DOWNLOAD || reply->payload_len < 2 ||
+        reply->payload[0] != FOS_MDC_CONTENT_SOURCE) {
+        return -1;
+    }
+    return reply->payload[1];
+}
+
 fos_mdc_auth_t fos_mdc_auth_answer(const char *answer, size_t len)
 {
     static const char fail[] = "MDCAUTH<<FAIL";

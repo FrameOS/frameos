@@ -9,8 +9,10 @@ import pytest
 
 from app.utils.samsung_mdc import (
     MdcReply,
+    SOURCE_PHONE,
     battery_command,
     content_download_command,
+    content_source_command,
     content_json,
     mdc_command,
     parse_battery,
@@ -68,6 +70,8 @@ def test_the_c_test_expects_the_python_ports_bytes():
     assert battery_command().hex() in hexes
     assert mdc_command(0xB5, b"").hex() in hexes
     assert mdc_command(0xB5, b"\x00").hex() in hexes
+    assert content_source_command().hex() in hexes
+    assert content_source_command(SOURCE_PHONE).hex() in hexes
 
 
 def test_the_battery_reads_as_the_ports():

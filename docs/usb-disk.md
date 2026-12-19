@@ -42,10 +42,19 @@ and PIN: its battery, then, is in the frame's metrics.
 
 ## Setting up an EM32DX
 
-1. **Remove the display from Samsung's E-Paper app.** While it is registered
-   there, it copies a stick's pictures and never shows them, whatever its
-   schedule says (`embedded/emdx-stick/README.md` has what was tried). Once it
-   is removed, a picture shows the moment a stick with one is put in.
+1. **Mind the display's content source.** It plays one source at a time,
+   its **Content source** in Samsung's E-Paper app: Phone (what the app, the
+   LAN driver and a board over the network send), USB, Samsung VXT or
+   Custom. A stick's pictures show on USB, a picture sent over the network on
+   Phone. On any other source the display copies or downloads a picture,
+   keeps it and says so (`Successful`), and shows it only once its source is
+   switched to that one. A board told the display's address and PIN sets the
+   source itself ("The display on the network" below). Without them, pick
+   USB in the app for a stick. The display that copied a stick's pictures
+   and never showed them while it was in the app (2026-12-06,
+   `embedded/emdx-stick/README.md`) was on Phone, and the owner's, set to USB
+   in the app later, downloaded network pictures and never showed them
+   (2026-12-19).
 2. Flash an ESP32-S3 board with the device you want and plug it into the
    display's USB port with a cable that carries data. The board needs power of
    its own if the display cuts its port's power while it sleeps (to be
@@ -172,9 +181,11 @@ host-tested by `main/tests/test_fos_mdc.c`):
    TLS keeps the PIN off the air, nothing more) and sends the PIN. A wrong PIN
    is `MDCAUTH<<FAIL:0x01>>`, and the display blocks the address after too
    many (`0x02`).
-2. It reads the display's name, serial, software and battery, and sets its
-   network standby as `emdx_standby` says (logged as `emdx:standby` when it
-   changed). Each read is an `emdx:status` line in the frame's log.
+2. It reads the display's name, serial, software, battery and content
+   source, and sets its network standby as `emdx_standby` says (logged as
+   `emdx:standby` when it changed). Each read is an `emdx:status` line in the
+   frame's log. A board that is the stick (`picture_via` `usb`) puts the
+   display on USB here: the stick holds the picture to show.
 3. Over the network (`picture_via` `network`), it then hands it the picture:
    a listener on a free port for this one picture, a `content.json` naming
    the file under a path of random letters, and the content download command
@@ -185,6 +196,10 @@ host-tested by `main/tests/test_fos_mdc.c`):
    stick would have held, served a piece at a time out of the board's memory
    (`fos_usb_volume_file`): no copy. `emdx:pushed` says it went, with the
    display's own word on it.
+4. A display on any source but Phone is then put on Phone, and shows the
+   picture it has just downloaded (`emdx:source`, from and to). After the
+   download, not before: a switch first would show the picture before it,
+   and the new one a refresh later.
 
 When it does this:
 
@@ -212,6 +227,18 @@ awake, and the next render's sample would come after it. `status` on the console
 the board last read (`emdx_status:`) and its settings (`emdx:`, the PIN only
 as `set`).
 
+**Content source.** MDC `0xC7` with the subcommand `0x81` (Samsung's
+"launcher play via") is the app's Content source: read and set on an EM32DX,
+software 1130.7 (2026-12-19), USB is 3 and Phone 4 (Samsung VXT and Custom
+not seen yet: the board logs them as their numbers and leaves a display on
+them only if it is not told where to put it). Switched from USB to Phone,
+the display shows the last picture it was sent over the network at once, or,
+when it is still drawing (a display woken by its button first redraws its
+source's picture), once that refresh is done: the old picture comes first
+and the new one a refresh later, seen on the owner's EM32DX.
+The board sets it with no setting of its own: on a display a board serves,
+the source it does not serve shows nothing new.
+
 **Network standby.** The display powers its USB port only while it is awake
 (about three minutes after a button press, by the owner's count), so the
 board, which runs from that port, only ever reaches it then. A display whose
@@ -237,10 +264,14 @@ hub's log keeps it out of its lines. On a backend they are `device_config`
 picked, sent on USB provisioning and on every settings pull
 (`embedded_emdx_settings` in `embedded_firmware.py`).
 
-The MDC bytes are written twice, in `backend/app/utils/samsung_mdc.py` (a
-backend's virtual frame on an EMDX, `app/tasks/virtual_display.py`) and in
-`fos_mdc.c`: `test_esp32_mdc.py` runs the C test and holds its bytes to the
-Python's. Change one and the other together.
+The MDC bytes are written three times, in `backend/app/utils/samsung_mdc.py`
+(a backend's virtual frame on an EMDX, `app/tasks/virtual_display.py`), in
+the LAN driver and in `fos_mdc.c`: `test_esp32_mdc.py` runs the C test and
+holds its bytes to the Python's. Change them together. The LAN driver and
+the virtual frame put the display on Phone after a picture too, on a second
+connection (the first is closed by then), and log the source as
+`contentSource` (and `contentSourceAfter` when they switched it) on
+`driver:samsungEmdx`.
 
 ## Colors
 

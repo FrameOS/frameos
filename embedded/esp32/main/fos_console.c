@@ -31,6 +31,7 @@
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
 #include "fos_emdx.h"
+#include "fos_mdc.h"
 #include "fos_frontlight.h"
 #include "fos_battery.h"
 #include "fos_board.h"
@@ -282,9 +283,12 @@ static int cmd_status(int argc, char **argv)
                config->emdx_pin[0] ? "set" : "(none)", standby[config->emdx_standby < 3 ? config->emdx_standby : 0],
                config->picture_via == FOS_PICTURE_VIA_NETWORK ? "network" : "usb");
         if (fos_emdx_status(&display)) {
-            printf("emdx_status: %s %s %s battery=%d%%%s network_standby=%s (%lus ago)\n", display.name,
+            printf("emdx_status: %s %s %s battery=%d%%%s network_standby=%s source=%s (%lus ago)\n", display.name,
                    display.serial, display.software, display.battery, display.plugged_in ? " charging" : "",
                    display.network_standby == 1 ? "on" : display.network_standby == 0 ? "off" : "?",
+                   display.content_source == FOS_MDC_SOURCE_PHONE ? "phone"
+                   : display.content_source == FOS_MDC_SOURCE_USB ? "usb"
+                                                                   : "?",
                    (unsigned long)(esp_timer_get_time() / 1000000 - display.read_at_s));
         }
     }

@@ -31,6 +31,15 @@
 #define FOS_MDC_DEVICE_NAME 0x67
 #define FOS_MDC_NETWORK_STANDBY 0xB5
 #define FOS_MDC_CONTENT_DOWNLOAD 0xC7
+/* The display's content source, a subcommand of 0xC7 (Samsung's "launcher
+ * play via"): what the E-Paper app calls Content source, Phone, USB, Samsung
+ * VXT or Custom. The display plays that source alone. A picture sent over
+ * the network to a display on USB is downloaded, said `Successful` and kept,
+ * and shows once the source is Phone. Read and set on an EM32DX, software
+ * 1130.7 (2026-12-19): USB is 3, Phone 4. */
+#define FOS_MDC_CONTENT_SOURCE 0x81
+#define FOS_MDC_SOURCE_USB 3
+#define FOS_MDC_SOURCE_PHONE 4
 
 /* A command is 5 bytes and its data; a reply's data is 255 bytes at most. */
 #define FOS_MDC_COMMAND_MAX (5 + 255)
@@ -82,6 +91,8 @@ bool fos_mdc_battery(const fos_mdc_reply_t *reply, int *percent, bool *plugged_i
 void fos_mdc_text(const fos_mdc_reply_t *reply, char *out, size_t out_len);
 /* Network standby's answer: 0 off, 1 on, -1 not known. */
 int fos_mdc_network_standby(const fos_mdc_reply_t *reply);
+/* The content source's answer (`81 <source>`), -1 when it is not one. */
+int fos_mdc_content_source(const fos_mdc_reply_t *reply);
 
 /* What the answer to the PIN means: `answer` as read, the 15-byte banner
  * and whatever came after it. */
