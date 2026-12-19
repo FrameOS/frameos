@@ -212,7 +212,9 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Tado thermostat",
   # Bluesky's, Formula 1's and Energy-Charts' public APIs, Plex's sign-in,
   # Philips' bridge discovery
-  "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue"])
+  "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue",
+  # Radio Browser's station directory, read at the first render
+  "Internet radio"])
 
 # What draws the frame's error picture until it is given a key, an album, a
 # server, a folder of photos or a camera, and the two that fetch a

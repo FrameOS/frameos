@@ -519,6 +519,34 @@ suite "the canvas of the render":
       ExecutionContext(scene: ui.scene, image: expected.view(20, 10, 200, 100), hasImage: true))
     check same(canvas, expected)
 
+  test "a part placed pixelated is blocks of its pixels, and smooth without":
+    # A classic skin's sprites enlarged three times onto the panel (the
+    # Mixtape sample): each pixel of the box is the one under its centre.
+    var ui = newUi("""
+      export function get() {
+        const p = frameos.picture({ width: 4, height: 2, color: '#000000' })
+        frameos.clear(p, { color: '#ff0000', box: [1, 0, 1, 1] })
+        frameos.clear(p, { color: '#00ff00', box: [2, 1, 2, 1] })
+        frameos.placeImage(null, p, { part: [0, 0, 4, 2], box: [0, 0, 12, 6], pixelated: true, autoFit: false })
+        return frameos.placeImage(null, p, { part: [0, 0, 4, 2], box: [0, 10, 12, 6], autoFit: false })
+      }
+    """, "tests/natives-pixelated")
+    let canvas = newImage(W, H)
+    discard ui.render(canvas)
+    let red = rgbx(255, 0, 0, 255)
+    let green = rgbx(0, 255, 0, 255)
+    let black = rgbx(0, 0, 0, 255)
+    for y in 0 ..< 6:
+      for x in 0 ..< 12:
+        let want = if y < 3: (if x div 3 == 1: red else: black) else: (if x >= 6: green else: black)
+        check canvas[x, y] == want
+    # Without it the same part is the bilinear stretch: colors between.
+    var mixed = false
+    for x in 0 ..< 12:
+      let c = canvas[x, 11]
+      if c != red and c != black and c != green: mixed = true
+    check mixed
+
   test "frameos.text with the options alone is the Text app's value: a picture cropped to its letters":
     var ui = newUi("""
       export function get() {

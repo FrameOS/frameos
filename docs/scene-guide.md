@@ -39,7 +39,7 @@ fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-
   desktop layout groups its list of scenes by. Pick one of the store's:
   `"Photos"` (the owner's photos or a photo service), `"AI sample images"` (the
   FrameOS gallery's AI pictures, to try a frame with), `"Video"` (films and video clips
-  it plays), `"Clocks & time"` (clocks, timers,
+  it plays), `"Audio"` (music, radio or voice memos it plays or records), `"Clocks & time"` (clocks, timers,
   the year at a glance), `"Calendars & agendas"`, `"Weather"` (real
   forecasts), `"Transit"` (departures from public transport stops),
   `"Home & dashboards"` (a smart home, data, charts, maps, stats
@@ -2239,6 +2239,9 @@ declare const frameos: {
       offsetY?: number;
       blend?: string;
       autoFit?: boolean;
+      // Without a fit: each pixel of the box is the one pixel of the part under its centre, unmixed, so pixel art
+      // or a skin's sprites enlarged by a whole number stay sharp blocks (FrameOS 2026.12.7+; smooth before).
+      pixelated?: boolean;
     }
   ): FrameOSImageRef | null;
   /**

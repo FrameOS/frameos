@@ -412,6 +412,9 @@ export const frameosDeclarations = `declare const frameos: {
       offsetY?: number;
       blend?: string;
       autoFit?: boolean;
+      // Without a fit: each pixel of the box is the one pixel of the part under its centre, unmixed, so pixel art
+      // or a skin's sprites enlarged by a whole number stay sharp blocks (FrameOS 2026.12.7+; smooth before).
+      pixelated?: boolean;
     }
   ): FrameOSImageRef | null;
   /**

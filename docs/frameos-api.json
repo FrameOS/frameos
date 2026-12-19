@@ -1098,7 +1098,17 @@
                   {"name": "offsetX", "kind": "number", "ts": "number", "optional": true},
                   {"name": "offsetY", "kind": "number", "ts": "number", "optional": true},
                   {"name": "blend", "kind": "string", "ts": "string", "optional": true},
-                  {"name": "autoFit", "kind": "boolean", "ts": "boolean", "optional": true}
+                  {"name": "autoFit", "kind": "boolean", "ts": "boolean", "optional": true},
+                  {
+                    "name": "pixelated",
+                    "kind": "boolean",
+                    "ts": "boolean",
+                    "optional": true,
+                    "comment": [
+                      "Without a fit: each pixel of the box is the one pixel of the part under its centre, unmixed, so pixel art",
+                      "or a skin's sprites enlarged by a whole number stay sharp blocks (FrameOS 2026.12.7+; smooth before)."
+                    ]
+                  }
                 ]
               }
           ],
