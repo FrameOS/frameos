@@ -1643,11 +1643,11 @@ interface FrameOSApp {
      * whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS
      * 2026.11.15+; undefined before, so treat undefined as square). */
     round?: boolean;
-    /** How round the glass's corners are, in the app's pixels: 0 where they are square, half the shorter side on a
-     * round panel, and in between where the glass cuts its corners off (the ESP-Mosaico, a watch). An app that
-     * draws the whole panel keeps text and buttons clear of them: a box at a corner sits
-     * Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch the edges (FrameOS 2026.12.7+;
-     * undefined before, so treat undefined as 0). */
+    /** How round the glass's corners are, in the app's pixels, where it cuts them off (the ESP-Mosaico, a watch):
+     * 0 where they are square, and on a round panel, which is round. An app that draws the whole panel keeps
+     * text and buttons clear of them: a bar along the top or bottom pads its ends by Math.ceil(cornerRadius *
+     * 0.6), anything else at a corner sits Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch
+     * the edges (FrameOS 2026.12.7+; undefined before, so treat undefined as 0). */
     cornerRadius?: number;
     /** The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;
      * undefined before). */
@@ -1847,7 +1847,7 @@ interface FrameOSContext {
   round?: boolean;
   /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
   repainting?: boolean;
-  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), half the shorter side on a round panel, else 0. Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
   cornerRadius?: number;
   [key: string]: any;
 }
