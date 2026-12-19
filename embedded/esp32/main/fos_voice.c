@@ -22,7 +22,9 @@
 #include "fos_config.h"
 #include "fos_mem.h"
 #include "fos_codec.h"
+#include "fos_audio_pcm.h"
 #include "fos_mic.h"
+#include "fos_mix.h"
 #include "fos_voice_binding.h"
 #include "fos_wifi.h"
 #include "frameos_nim.h"
@@ -269,6 +271,9 @@ static void capture_task(void *arg)
             break;
         }
         if (got == 0) continue;
+        /* The owner's input gain (the contract's `input_gain`), as a
+         * recording hears it. */
+        fos_pcm_gain((int16_t *)(void *)block, got / 2, fos_input_gain_q16(fos_config()->input_gain));
         if (discard > 0) {
             size_t skip = got < discard ? got : discard;
             discard -= skip;
@@ -668,9 +673,12 @@ void fos_voice_init(void)
     }
 }
 
+/* A microphone, and the owner's switch over every microphone (the contract's
+ * `microphone_off`) not off: off, a hold is refused as on a board with none. */
 static bool mic_configured(void)
 {
     const fos_config_t *config = fos_config();
+    if (config->microphone_off) return false;
     return (config->mic_pins.clk >= 0 && config->mic_pins.data >= 0) || fos_codec_has_mic();
 }
 
@@ -679,7 +687,10 @@ bool fos_voice_available(void)
     if (!s_lock) return false;
     const fos_config_t *config = fos_config();
     if (!config->voice_chat || !mic_configured()) return false;
-    if (fos_mic_active()) return false; /* the console's `mic` check holds it */
+    /* The console's `mic` check holds it, or a scene records
+     * (fos_record.c): the hold is refused (the dull cue), and the recording
+     * goes on. */
+    if (fos_mic_active()) return false;
     if (!config->wifi_ssid[0] || !plane_configured()) return false;
     return s_state == VOICE_IDLE;
 }

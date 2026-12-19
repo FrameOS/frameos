@@ -52,7 +52,9 @@
 #include "fos_rtc.h"
 #include "fos_cloud.h"
 #include "fos_checkin.h"
+#include "fos_audio_player.h"
 #include "fos_config.h"
+#include "fos_record.h"
 #include "fos_rotation.h"
 #include "fos_emdx.h"
 #include "fos_events.h"
@@ -5114,7 +5116,17 @@ static void client_task(void *arg)
             /* A frame someone is using is an awake frame, its interpreters
              * and its partial updates too. A cell that is nearly flat still
              * goes to sleep. */
-            bool deep_sleep_now = power.deep_sleep && (power.critical || !input_keeps_awake());
+            /* A sound playing or a recording keeps it awake too
+             * (docs/audio.md "ESP32"): a deep sleep would end them. Said
+             * once when it starts holding and once when it lets go. */
+            static bool s_sound_held = false;
+            bool sounding = fos_player_keeps_awake() || fos_record_active();
+            if (sounding != s_sound_held && power.deep_sleep) {
+                frameos_nim_log_hook(sounding ? "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":true}"
+                                              : "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":false}");
+                s_sound_held = sounding;
+            }
+            bool deep_sleep_now = power.deep_sleep && (power.critical || (!input_keeps_awake() && !sounding));
             /* (A locked screen has no input that keeps it awake: it sleeps
              * the moment its lock's picture is drawn.) */
             /* Say what this pass decided and from what: the one line that tells
