@@ -9,14 +9,20 @@ import { blendOf, colorOf, ctToXy, rgbOf } from './color'
 // and [{"success": ...}] for a change. Philips' bridge finder answers a list
 // of {id, internalipaddress, port}.
 const NOW = new Date(2026, 11, 19, 19, 30, 0).getTime()
+// The test's clock, held for the whole test: a press between two at()
+// calls is stamped on it too, never on today's clock.
+let clockAt = NOW
+const realNow = Date.now
+beforeEach(() => {
+  clockAt = NOW
+  Date.now = () => clockAt
+})
+afterEach(() => {
+  Date.now = realNow
+})
 function at<T>(when: number, run: () => T): T {
-  const real = Date.now
-  Date.now = () => when
-  try {
-    return run()
-  } finally {
-    Date.now = real
-  }
+  clockAt = when
+  return run()
 }
 
 // Every text in a drawn tree, joined (function components run as JSX is made).

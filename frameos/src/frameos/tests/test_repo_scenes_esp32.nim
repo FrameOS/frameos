@@ -52,7 +52,9 @@ let networkApps = toHashSet([
   # The integration samples that read the network with no settings: Bluesky's,
   # Formula 1's and Energy-Charts' public APIs, Plex's sign-in code, Philips'
   # bridge discovery
-  "bluesky", "formula1", "electricityPrices", "plex", "philipsHue"
+  "bluesky", "formula1", "electricityPrices", "plex", "philipsHue",
+  # the Internet radio sample's own JS app: Radio Browser's station directory
+  "internetRadio"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([

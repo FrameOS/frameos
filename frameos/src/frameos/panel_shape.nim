@@ -87,6 +87,18 @@ proc insideRound*(width, height, x, y: int, inset = 0): bool =
   let dy = 2 * y + 1 - height
   dx * dx + dy * dy <= diameter * diameter
 
+proc recordingMarkAt*(width, height: int, round: bool): tuple[x, y, r: float32] =
+  ## Where the recording mark's dot goes and its radius (docs/audio.md
+  ## "Privacy"; runner.nim `drawRecordingMark`): the picture's top right, or
+  ## on a round panel, whose corner is off the glass, on the diagonal toward
+  ## it with the ring (1.4 times the dot) a dot's radius in from the rim. The
+  ## ESP32's copy is fos_panel_draw.c `record_mark_place`.
+  let r = max(6'f32, min(width, height).float32 / 48'f32)
+  if round:
+    let d = (min(width, height).float32 / 2 - r * 1.4'f32 - r) * 0.7071'f32
+    return (width.float32 / 2 + d, height.float32 / 2 - d, r)
+  (width.float32 - r * 2.4'f32, r * 2.4'f32, r)
+
 proc chordHalf*(radius, dy: int): int =
   ## Half the width of a circle of `radius` at `dy` from its centre: how far
   ## either way a row there may reach.

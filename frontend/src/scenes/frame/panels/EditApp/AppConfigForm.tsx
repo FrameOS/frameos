@@ -67,6 +67,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   frame: "Change the frame's settings",
   code: "Read and change the frame's scenes",
   store: 'Install and remove scenes from the store',
+  microphone: 'Record sound',
 }
 
 function Section({

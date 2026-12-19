@@ -48,6 +48,7 @@ from app.utils.frame_http import _fetch_frame_http_bytes
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import CPU_MODES
 from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, device_config_epaper_waveform_options
+from app.utils.sound import device_config_input_gain, normalize_volume
 from app.utils.token import secure_token
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -3054,6 +3055,20 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
     click_sounds = _embedded_device_config_value(frame, "clickSounds", "click_sounds")
     if isinstance(click_sounds, str) and click_sounds in EMBEDDED_CLICK_SOUNDS:
         settings.append(_provisioning_setting("click_sounds", click_sounds))
+    # The frame's volume and mute (docs/audio.md), present-only.
+    volume = normalize_volume(_embedded_device_config_value(frame, "volume"))
+    if volume is not None:
+        settings.append(_provisioning_setting("volume", volume))
+    muted = _embedded_device_config_value(frame, "muted")
+    if isinstance(muted, bool):
+        settings.append(_provisioning_setting("muted", 1 if muted else 0))
+    # The microphone's switch and gain (docs/audio.md "Inputs"), present-only.
+    microphone_off = _embedded_device_config_value(frame, "microphoneOff", "microphone_off")
+    if isinstance(microphone_off, bool):
+        settings.append(_provisioning_setting("microphone_off", 1 if microphone_off else 0))
+    input_gain = device_config_input_gain(embedded_device_config(frame))
+    if input_gain is not None:
+        settings.append(_provisioning_setting("input_gain", input_gain))
     auto_rotate = _embedded_device_config_value(frame, "autoRotate", "auto_rotate")
     if isinstance(auto_rotate, bool):
         settings.append(_provisioning_setting("auto_rotate", 1 if auto_rotate else 0))

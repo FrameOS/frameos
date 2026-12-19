@@ -324,6 +324,13 @@ proc lifecycle*(host: SingleSceneHost, event: string, payload: JsonNode) =
   ## scene becomes the current one, "close" when the host switches away from
   ## it. ("init" is the interpreter's own, fired by its init.) What a listener
   ## dispatches is queued, like from any other run.
+  when not defined(frameosEmbedded):
+    # The preview's `frameos.audio` (docs/audio.md "The browser"): a scene's
+    # sounds of `background: false` stop and go on with it, as runner.nim's.
+    if event == "close" and host.sceneId.isSome:
+      pauseSceneSounds(host.sceneId.get().string, true)
+    elif event == "open" and payload{"sceneId"}.getStr().len > 0:
+      pauseSceneSounds(payload{"sceneId"}.getStr(), false)
   if not host.events.isNil:
     host.events.deliverLifecycle(host.scene, event, payload)
 

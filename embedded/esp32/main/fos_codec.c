@@ -14,6 +14,7 @@
 #include "fos_config.h"
 #include "fos_i2c.h"
 #include "fos_i2s.h"
+#include "fos_volume.h"
 
 static const char *TAG = "fos_codec";
 
@@ -28,6 +29,8 @@ static const char *TAG = "fos_codec";
 #endif
 
 #if FOS_CODEC_I2S
+#include "esp_attr.h"
+#include "esp_rom_sys.h"
 #include "esp_heap_caps.h"
 #include "esp_private/gdma.h"
 #include "esp_private/gpio.h"
@@ -56,6 +59,14 @@ static gdma_channel_handle_t s_tx_dma = NULL;
 static lldesc_t *s_tx_desc = NULL;
 static int16_t *s_tone = NULL;
 static bool s_tx_running = false;
+
+/* The sound's stream (fos_codec_stream_begin). */
+static int16_t *s_stream = NULL;
+static lldesc_t *s_stream_desc = NULL;
+static volatile uint32_t s_stream_played = 0;
+static volatile bool s_streaming = false;
+static TaskHandle_t s_feeder = NULL;
+static fos_codec_tone_hook_t s_tone_hook = NULL;
 #endif
 
 static bool s_ready = false;
@@ -255,6 +266,9 @@ static void i2s_setup(const fos_codec_pins_t *pins)
     }
 }
 
+/* The stream's buffer played (below): the player's cue. */
+static bool on_tx_eof(gdma_channel_handle_t chan, gdma_event_data_t *event, void *user);
+
 static esp_err_t tone_ring_setup(void)
 {
     s_tone = heap_caps_calloc(1, TONE_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -270,7 +284,10 @@ static esp_err_t tone_ring_setup(void)
     }
     esp_err_t err = FOS_I2S_NEW_DMA(GDMA_CHANNEL_DIRECTION_TX, &s_tx_dma);
     if (err != ESP_OK) return err;
-    return gdma_connect(s_tx_dma, FOS_I2S_DMA_TRIGGER);
+    err = gdma_connect(s_tx_dma, FOS_I2S_DMA_TRIGGER);
+    if (err != ESP_OK) return err;
+    gdma_tx_event_callbacks_t callbacks = {.on_trans_eof = on_tx_eof};
+    return gdma_register_tx_event_callbacks(s_tx_dma, &callbacks, NULL);
 }
 
 /* The transmitter runs whenever anything needs the clocks: a tone, or the
@@ -283,7 +300,7 @@ static void tx_run_locked(bool run)
         i2s_ll_tx_reset(hw);
         gdma_reset(s_tx_dma);
         i2s_ll_tx_reset_fifo(hw);
-        gdma_start(s_tx_dma, (intptr_t)&s_tx_desc[0]);
+        gdma_start(s_tx_dma, (intptr_t)(s_streaming ? &s_stream_desc[0] : &s_tx_desc[0]));
         i2s_ll_tx_start(hw);
     } else {
         i2s_ll_tx_stop(hw);
@@ -292,9 +309,96 @@ static void tx_run_locked(bool run)
     s_tx_running = run;
 }
 
-static void fill_tone(uint32_t freq_hz)
+/* A played stream buffer: silence in it, so a feeder that fell a whole ring
+ * behind is heard as a gap and not as the ring again, and the feeder told.
+ * In IRAM: it runs while the flash is busy, which is when a feeder falls
+ * behind. */
+static bool IRAM_ATTR on_tx_eof(gdma_channel_handle_t chan, gdma_event_data_t *event, void *user)
 {
-    if (freq_hz == 0) {
+    (void)chan;
+    (void)user;
+    if (!s_streaming) return false;
+    uint32_t *words = (uint32_t *)((lldesc_t *)event->tx_eof_desc_addr)->buf;
+    for (int i = 0; i < FOS_CODEC_STREAM_SAMPLES / 2; i++) words[i] = 0;
+    s_stream_played = s_stream_played + 1;
+    BaseType_t woke = pdFALSE;
+    if (s_feeder) vTaskNotifyGiveFromISR(s_feeder, &woke);
+    return woke == pdTRUE;
+}
+
+/* The transmitter's MCLK for `rate`: 256 fs, exact at 16 kHz, as close as
+ * the fractional divider goes elsewhere (44.1 kHz: 160 MHz / 14.17). */
+static bool set_rate_locked(uint32_t rate)
+{
+    hal_utils_clk_div_t div = FOS_I2S_CODEC_MCLK_DIV;
+    if (rate != FOS_CODEC_SAMPLE_RATE) {
+        const hal_utils_clk_info_t info = {
+            .src_freq_hz = FOS_I2S_CLK_SRC_HZ,
+            .exp_freq_hz = rate * 256,
+            .max_integ = I2S_LL_CLK_FRAC_DIV_N_MAX,
+            .min_integ = 1,
+            .max_fract = I2S_LL_CLK_FRAC_DIV_AB_MAX,
+        };
+        if (hal_utils_calc_clk_div_frac_accurate(&info, &div) == 0) return false;
+    }
+    i2s_ll_tx_set_mclk(CODEC_HW, &div);
+    return true;
+}
+
+static esp_err_t stream_setup(void)
+{
+    if (s_stream) return ESP_OK;
+    s_stream = heap_caps_calloc(FOS_CODEC_STREAM_BUFS, FOS_CODEC_STREAM_SAMPLES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    s_stream_desc = heap_caps_calloc(FOS_CODEC_STREAM_BUFS, sizeof(lldesc_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!s_stream || !s_stream_desc) {
+        heap_caps_free(s_stream);
+        heap_caps_free(s_stream_desc);
+        s_stream = NULL;
+        s_stream_desc = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    for (int i = 0; i < FOS_CODEC_STREAM_BUFS; i++) {
+        s_stream_desc[i].owner = 1;
+        s_stream_desc[i].eof = 1;
+        s_stream_desc[i].size = FOS_CODEC_STREAM_SAMPLES * 2;
+        s_stream_desc[i].length = FOS_CODEC_STREAM_SAMPLES * 2;
+        s_stream_desc[i].buf = (uint8_t *)(s_stream + (size_t)i * FOS_CODEC_STREAM_SAMPLES);
+        s_stream_desc[i].empty = (uint32_t)&s_stream_desc[(i + 1) % FOS_CODEC_STREAM_BUFS];
+    }
+    return ESP_OK;
+}
+
+/* Back to the tone ring at 16 kHz, running if a tone or the microphone
+ * wants the clocks. */
+static void stream_stop_locked(void)
+{
+    if (!s_streaming) return;
+    tx_run_locked(false);
+    s_streaming = false;
+    s_feeder = NULL;
+    set_rate_locked(FOS_CODEC_SAMPLE_RATE);
+    if (s_pa_pin >= 0) gpio_set_level((gpio_num_t)s_pa_pin, s_tone_on ? 1 : 0);
+    tx_run_locked(s_tone_on || s_rx_on);
+}
+
+/* The stream's 8 KB of internal RAM back until the next sound, once its
+ * feeder said it is done (fos_codec_stream_end: a stream the microphone
+ * stopped keeps them, its feeder may still be writing). The DMA is off them,
+ * and an interrupt on the other core past its s_streaming look has had a
+ * millisecond to finish its buffer. */
+static void stream_free_locked(void)
+{
+    if (s_streaming || !s_stream) return;
+    esp_rom_delay_us(1000);
+    heap_caps_free(s_stream);
+    heap_caps_free(s_stream_desc);
+    s_stream = NULL;
+    s_stream_desc = NULL;
+}
+
+static void fill_tone(uint32_t freq_hz, int16_t amplitude)
+{
+    if (freq_hz == 0 || amplitude == 0) {
         memset(s_tone, 0, TONE_BYTES);
         return;
     }
@@ -305,7 +409,7 @@ static void fill_tone(uint32_t freq_hz)
     if (periods > TONE_SAMPLES / 2) periods = TONE_SAMPLES / 2;
     uint32_t half = TONE_SAMPLES / (2 * periods);
     for (uint32_t i = 0; i < TONE_SAMPLES; i++) {
-        s_tone[i] = ((i / half) & 1) ? (int16_t)-TONE_AMPLITUDE : (int16_t)TONE_AMPLITUDE;
+        s_tone[i] = ((i / half) & 1) ? (int16_t)-amplitude : amplitude;
     }
 }
 #endif /* FOS_CODEC_I2S */
@@ -402,6 +506,9 @@ esp_err_t fos_codec_rx_begin(size_t eof_bytes)
     esp_err_t err = fos_i2c_present(FOS_I2C_ES7210) ? es7210_setup() : ESP_OK;
     if (err != ESP_OK) return err;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    /* The microphone hears at 16 kHz on the transmitter's clocks: a sound
+     * that plays waits (fos_audio_player.c sees the stream gone). */
+    stream_stop_locked();
     i2s_ll_rx_set_eof_num(CODEC_HW, (int)eof_bytes);
     s_rx_on = true;
     tx_run_locked(true);
@@ -416,7 +523,7 @@ void fos_codec_rx_end(void)
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_rx_on = false;
-    if (!s_tone_on) tx_run_locked(false);
+    if (!s_tone_on && !s_streaming) tx_run_locked(false);
     xSemaphoreGive(s_lock);
     if (fos_i2c_present(FOS_I2C_ES7210)) es7210_power_down();
 #endif
@@ -428,8 +535,22 @@ void fos_codec_tone(uint32_t freq_hz)
     (void)freq_hz;
 #else
     if (!fos_codec_has_speaker()) return;
+    /* The frame's volume and mute (docs/audio.md), read at every note; muted
+     * or at 0 the amplifier stays off, as for a rest. */
+    const fos_config_t *config = fos_config();
+    const fos_volume_t level = {config->volume, config->muted};
+    const int16_t amplitude = fos_volume_scale(TONE_AMPLITUDE, fos_volume_effective_q16(level, FOS_GAIN_ONE));
+    if (amplitude == 0) freq_hz = 0;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    fill_tone(freq_hz);
+    if (s_streaming) {
+        /* A sound plays: the note joins its mix, at the mixer's level for
+         * the feedback (the volume is applied there). */
+        fos_codec_tone_hook_t hook = s_tone_hook;
+        xSemaphoreGive(s_lock);
+        if (hook) hook(freq_hz);
+        return;
+    }
+    fill_tone(freq_hz, amplitude);
     s_tone_on = freq_hz != 0;
     if (s_pa_pin >= 0) gpio_set_level((gpio_num_t)s_pa_pin, s_tone_on ? 1 : 0);
     tx_run_locked(s_tone_on || s_rx_on);
@@ -437,9 +558,92 @@ void fos_codec_tone(uint32_t freq_hz)
 #endif
 }
 
+esp_err_t fos_codec_stream_begin(uint32_t rate, void *feeder_task, fos_codec_tone_hook_t tone)
+{
+#if !FOS_CODEC_I2S
+    (void)rate;
+    (void)feeder_task;
+    (void)tone;
+    return ESP_ERR_NOT_SUPPORTED;
+#else
+    if (!fos_codec_has_speaker()) return ESP_ERR_NOT_FOUND;
+    if (rate < 8000 || rate > 48000) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    esp_err_t err = s_rx_on ? ESP_ERR_INVALID_STATE : stream_setup();
+    if (err == ESP_OK) {
+        tx_run_locked(false);
+        s_streaming = false;
+        if (!set_rate_locked(rate)) {
+            set_rate_locked(FOS_CODEC_SAMPLE_RATE);
+            err = ESP_ERR_INVALID_ARG;
+        }
+    }
+    if (err == ESP_OK) {
+        memset(s_stream, 0, FOS_CODEC_STREAM_BUFS * FOS_CODEC_STREAM_SAMPLES * 2);
+        s_stream_played = 0;
+        s_feeder = (TaskHandle_t)feeder_task;
+        s_tone_hook = tone;
+        s_streaming = true;
+        if (s_pa_pin >= 0) gpio_set_level((gpio_num_t)s_pa_pin, 1);
+        tx_run_locked(true);
+    } else {
+        tx_run_locked(s_tone_on || s_rx_on);
+    }
+    xSemaphoreGive(s_lock);
+    return err;
+#endif
+}
+
+void fos_codec_stream_end(void)
+{
+#if FOS_CODEC_I2S
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    /* A note that sounded in the mix is not carried over into the ring. */
+    s_tone_on = false;
+    stream_stop_locked();
+    stream_free_locked();
+    xSemaphoreGive(s_lock);
+#endif
+}
+
+bool fos_codec_streaming(void)
+{
+#if FOS_CODEC_I2S
+    return s_streaming;
+#else
+    return false;
+#endif
+}
+
+uint32_t fos_codec_stream_played(void)
+{
+#if FOS_CODEC_I2S
+    return s_stream_played;
+#else
+    return 0;
+#endif
+}
+
+int16_t *fos_codec_stream_buffer(uint32_t n)
+{
+#if FOS_CODEC_I2S
+    return s_stream ? s_stream + (size_t)(n % FOS_CODEC_STREAM_BUFS) * FOS_CODEC_STREAM_SAMPLES : NULL;
+#else
+    (void)n;
+    return NULL;
+#endif
+}
+
+bool fos_codec_rx_on(void)
+{
+    return s_rx_on;
+}
+
 void fos_codec_sleep(void)
 {
     if (!s_ready) return;
+    fos_codec_stream_end();
     if (fos_i2c_present(FOS_I2C_ES8311) && es8311_power_down() != ESP_OK) ESP_LOGW(TAG, "ES8311 did not power down");
     if (fos_i2c_present(FOS_I2C_ES7210) && es7210_power_down() != ESP_OK) ESP_LOGW(TAG, "ES7210 did not power down");
     /* The amplifier's enable floats once the chip sleeps, and an amplifier

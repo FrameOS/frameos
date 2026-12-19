@@ -167,3 +167,118 @@ fos_voice_page_way_t fos_voice_binding_page_way(const char *event_map_json, char
     cJSON_Delete(rules);
     return way;
 }
+
+/* A match value in its string form (values.nim eventFilterValue): a
+ * string trimmed, a whole number spelled, true and false; false for a kind
+ * the board does not compare (a fraction, an object). */
+static bool filter_text(const cJSON *value, char *out, size_t out_len)
+{
+    if (cJSON_IsString(value)) {
+        const char *at = value->valuestring;
+        while (*at == ' ' || *at == '\t' || *at == '\n' || *at == '\r') at++;
+        size_t len = strlen(at);
+        while (len > 0 && (at[len - 1] == ' ' || at[len - 1] == '\t' || at[len - 1] == '\n' || at[len - 1] == '\r')) len--;
+        if (len >= out_len) return false;
+        memcpy(out, at, len);
+        out[len] = '\0';
+        return true;
+    }
+    if (cJSON_IsBool(value)) {
+        snprintf(out, out_len, "%s", cJSON_IsTrue(value) ? "true" : "false");
+        return true;
+    }
+    if (cJSON_IsNumber(value) && value->valuedouble == (double)(long long)value->valuedouble) {
+        snprintf(out, out_len, "%lld", (long long)value->valuedouble);
+        return true;
+    }
+    return false;
+}
+
+typedef enum { MATCH_NO, MATCH_YES, MATCH_UNKNOWN } match_t;
+
+/* Does the `button` {label, role, pin, action} carry every value `match`
+ * names? NO when one it can say differs, else UNKNOWN when it names what
+ * the board cannot say. */
+static match_t button_matches(const cJSON *match, const char *label, const char *role, int pin, const char *action)
+{
+    if (match == NULL) return MATCH_YES;
+    if (!cJSON_IsObject(match)) return MATCH_NO;
+    match_t result = MATCH_YES;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, match) {
+        char expected[48];
+        if (!filter_text(item, expected, sizeof(expected))) {
+            result = MATCH_UNKNOWN;
+            continue;
+        }
+        if (!expected[0]) continue; /* an empty filter matches anything */
+        const char *key = item->string;
+        char said[16];
+        const char *value;
+        if (strcmp(key, "label") == 0) {
+            value = label;
+        } else if (strcmp(key, "action") == 0) {
+            value = action;
+        } else if (strcmp(key, "role") == 0) {
+            /* A key the board gives no role gets the label's default on the
+             * plane (docs/buttons.md): not the board's to say. */
+            if (!role || !role[0]) {
+                result = MATCH_UNKNOWN;
+                continue;
+            }
+            value = role;
+        } else if (strcmp(key, "pin") == 0 && pin >= 0) {
+            snprintf(said, sizeof(said), "%d", pin);
+            value = said;
+        } else {
+            result = MATCH_UNKNOWN;
+            continue;
+        }
+        if (strcmp(value, expected) != 0) return MATCH_NO;
+    }
+    return result;
+}
+
+bool fos_voice_binding_volume(const char *event_map_json, const char *label, const char *role, int pin,
+                              const char *action, fos_volume_binding_t *out)
+{
+    if (!event_map_json || !event_map_json[0] || !label || !action || !out) return false;
+    cJSON *rules = cJSON_Parse(event_map_json);
+    if (!cJSON_IsArray(rules)) {
+        cJSON_Delete(rules);
+        return false;
+    }
+    bool taken = false;
+    int index = 0;
+    const cJSON *rule;
+    cJSON_ArrayForEach(rule, rules) {
+        int at = index++;
+        /* What is not a rule never matches (event_map.nim): an event name,
+         * and an `as` object or an `emit`. */
+        if (!cJSON_IsObject(rule) || strcmp(text_of(rule, "event"), FOS_EVENT_BUTTON) != 0) continue;
+        const cJSON *as = cJSON_GetObjectItem(rule, "as");
+        const char *emit = text_of(rule, "emit");
+        if (!cJSON_IsObject(as) && !emit[0]) continue;
+        match_t matched = button_matches(cJSON_GetObjectItem(rule, "match"), label, role, pin, action);
+        if (matched == MATCH_NO) continue;
+        /* The first rule that matches, or one that may: the plane's call. */
+        if (matched == MATCH_UNKNOWN) break;
+        static const char *const commands[] = {FOS_EVENT_VOLUME_UP, FOS_EVENT_VOLUME_DOWN, FOS_EVENT_SET_VOLUME,
+                                               FOS_EVENT_TOGGLE_MUTE};
+        for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]) && !taken; i++) {
+            if (strcmp(emit, commands[i]) != 0) continue;
+            char *printed = cJSON_IsObject(as) ? cJSON_PrintUnformatted(as) : NULL;
+            const char *payload = printed ? printed : "{}";
+            if (strlen(payload) < sizeof(out->as)) {
+                snprintf(out->emit, sizeof(out->emit), "%s", emit);
+                snprintf(out->as, sizeof(out->as), "%s", payload);
+                out->rule = at;
+                taken = true;
+            }
+            cJSON_free(printed);
+        }
+        break;
+    }
+    cJSON_Delete(rules);
+    return taken;
+}

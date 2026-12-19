@@ -533,6 +533,32 @@ proc feeds(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
     if body.len == 0: raise newException(IOError, "Could not resolve the host")
     (200, body)
 
+suite "a value with a component in it":
+  test "is made again when its interpreter comes back, never read back from text":
+    # An app's tree leaves its components as elements, and a
+    # function has no word in text: a node's value kept through the text
+    # that M is handed on in (a board short of memory lets the interpreter
+    # go) lost them, and an <svg> drew without the parts a component drew
+    # (Visited world map's title on the E1004, the UX bench, 2026-12-19).
+    const drawing = "function Mark({ fill }) {\n  return <rect x=\"0\" y=\"0\" width=\"32\" height=\"24\" fill={fill} />\n}\n" &
+      "export function get(app) {\n  return (\n    <svg viewBox=\"0 0 64 48\" width={64} height={48}>\n" &
+      "      <rect x=\"0\" y=\"0\" width=\"64\" height=\"48\" fill=\"#ffffff\" />\n      <Mark fill=\"#000000\" />\n    </svg>\n  )\n}\n"
+    let scene = %*{"id": "tests/graph/component", "name": "component",
+      "apps": {"mark": {"sources": {"app.tsx": drawing, "config.json": $(%*{"name": "Mark", "category": "data",
+        "fields": [], "output": [{"name": "image", "type": "image"}]})}}},
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+        {"id": "a", "type": "app", "data": {"keyword": "mark", "config": {},
+          "cache": {"enabled": true, "durationEnabled": true, "duration": "3600"}}}],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "i", "targetHandle": "prev"},
+        {"id": "2", "source": "a", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"}]}
+    let render = %*{"event": "render"}
+    let now = run(scene, testConfig(64, 48), %*[render, render, render], @[],
+      proc() = releaseIdleJsAppRuntimes("low memory"))
+    for image in now.images:
+      check image[4, 4] == rgba(0, 0, 0, 255)
+      check image[60, 40] == rgba(255, 255, 255, 255)
+
 suite "data that could not be made anew":
   # A kitchen calendar: a feed downloaded and read by an app that caches by its
   # input, an app that fetches by itself and caches by time, and a code node

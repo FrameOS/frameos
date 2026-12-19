@@ -114,6 +114,12 @@ static bool s_enabled[FOS_GPIO_BUTTONS_MAX];
  * clicks nothing and carries `claimed`. */
 static bool s_voice_key[FOS_GPIO_BUTTONS_MAX];
 static fos_voice_hold_t s_hold[FOS_GPIO_BUTTONS_MAX];
+/* The volume keys on a board rendered on the server (docs/audio.md "Volume
+ * keys on a board rendered on the server", fos_voice_binding_volume): the
+ * keys whose press or long press the frame's map binds to the frame's
+ * volume, on a key whose press is a press at its `up` (no rule binds its
+ * double press). Read with the voice keys. */
+static bool s_volume_key[FOS_GPIO_BUTTONS_MAX];
 /* The screen lock (docs/buttons.md "The screen lock"): a voice key held on a
  * locked screen is declined like any other refused start. */
 bool fos_screen_locked;
@@ -224,6 +230,19 @@ static void refresh_voice_keys(const fos_config_t *config)
             pair = strcasecmp(config->gpio_buttons[i].label, labels[j]) == 0;
         }
         s_timing[i].pair = pair;
+    }
+    /* Not on this task's 3 KB stack: what a binding says is read again at
+     * the key's up, on the render task. */
+    static fos_volume_binding_t binding;
+    for (size_t i = 0; i < s_button_count; i++) {
+        char role[16];
+        if (!fos_board_key_role(config->hardware_preset, s_buttons[i].label, role, sizeof(role))) role[0] = '\0';
+        s_volume_key[i] =
+            s_enabled[i] && !s_timing[i].pair &&
+            (fos_voice_binding_volume(config->event_map, s_buttons[i].label, role, s_buttons[i].pin,
+                                      FOS_BUTTON_ACTION_PRESS, &binding) ||
+             fos_voice_binding_volume(config->event_map, s_buttons[i].label, role, s_buttons[i].pin,
+                                      FOS_BUTTON_ACTION_LONG_PRESS, &binding));
     }
 }
 
@@ -732,6 +751,119 @@ int64_t fos_buttons_last_edge_us(void)
     return s_last_edge_ms * 1000;
 }
 
+/* One key's `gpio` edge to the dispatcher (the render task's). */
+static void dispatch_edge(size_t index, int level, bool wake, bool claimed, int64_t at_ms)
+{
+    const fos_gpio_button_t *button = &s_buttons[index];
+    char label[FOS_GPIO_BUTTON_LABEL_LEN * 2];
+    json_escape(button->label, label, sizeof(label));
+    /* A `gpio` edge and when it was seen, nothing more: `action` is
+     * `down` or `up` (the line's level), `wake` whether it booted the
+     * chip, `atMs` the button task's clock (esp_timer, the
+     * CLOCK_MONOTONIC the Nim side reads too), and the role the board
+     * gives the key. The `up`'s `durationMs` and the `button` the edges
+     * add up to (`press`, `longPress`, two keys held together) are the Nim
+     * dispatcher's (input_state.nim), timed from `atMs`. */
+    fos_input_t input;
+    key_input(&input, FOS_EVENT_ID_GPIO, button->pin, button->label, level == 0 ? 0 : 1);
+    input.flags = FOS_INPUT_LEVEL | FOS_INPUT_STAMPED | (wake ? FOS_INPUT_WAKE : 0) |
+                  /* A voice hold took this press: the dispatcher makes no
+                   * `button` of it (docs/voice-chat.md). */
+                  (claimed ? FOS_INPUT_CLAIMED : 0);
+    input.at_ms = at_ms;
+    /* `driver`: a press is hardware talking, and the contract lets it say
+     * input and nothing else. fos_events.c hands it to the scene and asks
+     * for the render when a listener took it; this is the render task, so
+     * the runtime lock is free. */
+    bool dispatched = fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input) == FOS_EVENT_DONE;
+    /* Into the frame log, not just the serial console: a press used to
+     * leave no trace anywhere a user can see. When a scene ignores it the
+     * interpreter says so (runEvent:noListenerMatched), but that only
+     * helps if you can first tell the press was registered at all. */
+    char line[256];
+    snprintf(line, sizeof(line),
+             "{\"event\":\"gpio\",\"source\":\"esp32\",\"pin\":%d,"
+             "\"label\":\"%s\",\"level\":%d,\"action\":\"%s\",\"dispatched\":%s,\"wake\":%s}",
+             button->pin, label, level,
+             level == 0 ? FOS_GPIO_ACTION_DOWN : FOS_GPIO_ACTION_UP,
+             dispatched ? "true" : "false", wake ? "true" : "false");
+    frameos_nim_log_hook(line);
+    /* `dispatched` is whether a listener heard the edge or the `button`
+     * it made: a scene that listens only for presses hears nothing on a
+     * first `down`. A runtime that is not up says so itself. */
+    if (!dispatched) {
+        ESP_LOGD(TAG, "gpio edge: no listener heard it");
+    }
+}
+
+/* ------------------------------------- volume keys rendered on the server */
+
+/* The render task's view of the keys: which are down, as the edges it
+ * handed on say, and the volume key whose down waits for its up to say
+ * whether the press is the board's (-1 none). */
+static bool s_edge_down[FOS_GPIO_BUTTONS_MAX];
+static int s_volume_held = -1;
+static int64_t s_volume_down_at = 0;
+static bool s_volume_down_wake = false;
+
+/* The held down goes on as it came: the press is the plane's after all. */
+static void volume_let_go(void)
+{
+    if (s_volume_held < 0) return;
+    size_t index = (size_t)s_volume_held;
+    s_volume_held = -1;
+    dispatch_edge(index, 0, s_volume_down_wake, false, s_volume_down_at);
+}
+
+/* A down the board may keep: a volume key on a board rendered on the server,
+ * with no other key down (two together are the plane's: Back, the lock) and
+ * the screen not locked. Its edges are stamped, so held back to its up they
+ * make the same press on the plane as they would have. */
+static bool volume_hold_down(size_t index, int64_t at_ms, bool wake)
+{
+    if (!s_volume_key[index] || fos_client_renders_locally() || fos_screen_locked) return false;
+    for (size_t j = 0; j < s_button_count; j++) {
+        if (j != index && s_edge_down[j]) return false;
+    }
+    s_volume_held = (int)index;
+    s_volume_down_at = at_ms;
+    s_volume_down_wake = wake;
+    return true;
+}
+
+/* The up of the held key: its press or long press, run here when the map's
+ * first rule for it is a volume command. */
+static bool volume_take_up(size_t index, int64_t at_ms)
+{
+    const fos_config_t *config = fos_config();
+    const fos_gpio_button_t *button = &s_buttons[index];
+    char role[16];
+    if (!fos_board_key_role(config->hardware_preset, button->label, role, sizeof(role))) role[0] = '\0';
+    const char *action =
+        at_ms - s_volume_down_at >= FOS_BUTTON_LONG_PRESS_MS ? FOS_BUTTON_ACTION_LONG_PRESS : FOS_BUTTON_ACTION_PRESS;
+    fos_volume_binding_t binding;
+    if (!fos_voice_binding_volume(config->event_map, button->label, role, button->pin, action, &binding)) return false;
+    s_volume_held = -1;
+    fos_events_dispatch_mapped(FOS_EVENT_BUTTON, binding.rule, binding.emit, binding.as);
+    return true;
+}
+
+/* A press the crown or the toggle key makes whole (NEXT, PREV, HOME). */
+static void dispatch_press(int pin, const char *label)
+{
+    fos_input_t input;
+    key_input(&input, FOS_EVENT_ID_BUTTON, pin, label, 0 /* press */);
+    if (!fos_client_renders_locally() && !fos_screen_locked) {
+        fos_volume_binding_t binding;
+        if (fos_voice_binding_volume(fos_config()->event_map, label, input.role, pin, FOS_BUTTON_ACTION_PRESS,
+                                     &binding)) {
+            fos_events_dispatch_mapped(FOS_EVENT_BUTTON, binding.rule, binding.emit, binding.as);
+            return;
+        }
+    }
+    fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
+}
+
 void fos_buttons_process_events(void)
 {
     if (!s_queue) return;
@@ -741,64 +873,35 @@ void fos_buttons_process_events(void)
     }
     /* The crown's detents, one press each (encoder_isr). */
     for (int n = __atomic_exchange_n(&s_enc_detents, 0, __ATOMIC_RELAXED); n != 0; n += n > 0 ? -1 : 1) {
-        fos_input_t input;
-        key_input(&input, FOS_EVENT_ID_BUTTON, s_enc_pin[n > 0 ? 0 : 1], n > 0 ? "NEXT" : "PREV", 0 /* press */);
-        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
+        dispatch_press(s_enc_pin[n > 0 ? 0 : 1], n > 0 ? "NEXT" : "PREV");
     }
     for (int n = __atomic_exchange_n(&s_toggle_presses, 0, __ATOMIC_RELAXED); n > 0; n--) {
-        fos_input_t input;
-        key_input(&input, FOS_EVENT_ID_BUTTON, s_toggle_pin, "HOME", 0 /* press */);
-        fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input);
+        dispatch_press(s_toggle_pin, "HOME");
     }
 
     fos_button_event_t event;
     while (xQueueReceive(s_queue, &event, 0) == pdTRUE) {
         if (event.index >= s_button_count) continue;
-        const fos_gpio_button_t *button = &s_buttons[event.index];
-        char label[FOS_GPIO_BUTTON_LABEL_LEN * 2];
-        json_escape(button->label, label, sizeof(label));
-        /* A `gpio` edge and when it was seen, nothing more: `action` is
-         * `down` or `up` (the line's level), `wake` whether it booted the
-         * chip, `atMs` the button task's clock (esp_timer, the
-         * CLOCK_MONOTONIC the Nim side reads too), and the role the board
-         * gives the key. The `up`'s `durationMs` and the `button` the edges
-         * add up to (`press`, `longPress`, two keys held together) are the Nim
-         * dispatcher's (input_state.nim), timed from `atMs`. */
+        size_t index = event.index;
         int64_t at_ms = fos_wake_edge_at_ms(event.at_ms, now_ms());
         if (at_ms > s_last_edge_ms) s_last_edge_ms = at_ms;
-        fos_input_t input;
-        key_input(&input, FOS_EVENT_ID_GPIO, button->pin, button->label, event.level == 0 ? 0 : 1);
-        input.flags = FOS_INPUT_LEVEL | FOS_INPUT_STAMPED | (event.wake ? FOS_INPUT_WAKE : 0) |
-                      /* A voice hold took this press: the dispatcher makes no
-                       * `button` of it (docs/voice-chat.md). */
-                      (event.claimed ? FOS_INPUT_CLAIMED : 0);
-        input.at_ms = at_ms;
-        /* `driver`: a press is hardware talking, and the contract lets it say
-         * input and nothing else. fos_events.c hands it to the scene and asks
-         * for the render when a listener took it; this is the render task, so
-         * the runtime lock is free. */
-        bool dispatched = fos_events_dispatch_input(FOS_ORIGIN_DRIVER, &input) == FOS_EVENT_DONE;
-        /* A key takes the voice chat's notice off too, and still does
-         * what it does (docs/voice-chat.md). */
-        if (event.level == 0) fos_client_notice_dismiss();
-        /* Into the frame log, not just the serial console: a press used to
-         * leave no trace anywhere a user can see. When a scene ignores it the
-         * interpreter says so (runEvent:noListenerMatched), but that only
-         * helps if you can first tell the press was registered at all. */
-        char line[256];
-        snprintf(line, sizeof(line),
-                 "{\"event\":\"gpio\",\"source\":\"esp32\",\"pin\":%d,"
-                 "\"label\":\"%s\",\"level\":%d,\"action\":\"%s\",\"dispatched\":%s,\"wake\":%s}",
-                 button->pin, label, event.level,
-                 event.level == 0 ? FOS_GPIO_ACTION_DOWN : FOS_GPIO_ACTION_UP,
-                 dispatched ? "true" : "false", event.wake ? "true" : "false");
-        frameos_nim_log_hook(line);
-        /* `dispatched` is whether a listener heard the edge or the `button`
-         * it made: a scene that listens only for presses hears nothing on a
-         * first `down`. A runtime that is not up says so itself. */
-        if (!dispatched) {
-            ESP_LOGD(TAG, "gpio edge: no listener heard it");
+        /* Another key's edge while a volume key's down waits: that down
+         * goes on first, and the two are the plane's. */
+        if (s_volume_held >= 0 && (size_t)s_volume_held != index) volume_let_go();
+        if (event.level == 0) {
+            s_edge_down[index] = true;
+            /* A key takes the voice chat's notice off too, and still does
+             * what it does (docs/voice-chat.md). */
+            fos_client_notice_dismiss();
+            if (!event.claimed && volume_hold_down(index, at_ms, event.wake)) continue;
+        } else {
+            s_edge_down[index] = false;
+            if (s_volume_held == (int)index) {
+                if (!event.claimed && volume_take_up(index, at_ms)) continue;
+                volume_let_go();
+            }
         }
+        dispatch_edge(index, event.level, event.wake, event.claimed, at_ms);
     }
     /* Time passing (a key still held is a `longPress` each second, a short
      * press whose double-press window closed a `press`) is the caller's

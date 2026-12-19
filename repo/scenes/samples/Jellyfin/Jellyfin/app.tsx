@@ -340,7 +340,7 @@ export function get(app: any, context: any) {
 
   if (!base) {
     model.banner = ''
-    return done(<SetupScreen model={model} W={W} H={H} typed={String(frameos.recall('typedServer') || '')} onType={(v: string) => frameos.remember('typedServer', v)} touch={!m.round && !m.small} />)
+    return done(SetupScreen({ model, W, H, typed: String(frameos.recall('typedServer') || ''), onType: (v: string) => frameos.remember('typedServer', v), touch: !m.round && !m.small }))
   }
 
   let token = s.token
@@ -379,7 +379,7 @@ export function get(app: any, context: any) {
     if ('refused' in who) return refused(app, model, base, W, H, pending0?.how || 'key')
     if ('problem' in who) {
       const pr = problemOf(who.problem, base)
-      return done(<TroubleScreen model={model} problem={pr} W={W} H={H} />, MINUTE)
+      return done(TroubleScreen({ model, problem: pr, W, H }), MINUTE)
     }
     if (!who.id) {
       const pr: Problem = {
@@ -392,7 +392,7 @@ export function get(app: any, context: any) {
         icon: 'person',
         short: 'Which user?',
       }
-      return done(<TroubleScreen model={model} problem={pr} W={W} H={H} />, 10 * MINUTE)
+      return done(TroubleScreen({ model, problem: pr, W, H }), 10 * MINUTE)
     }
     const facts = jf.serverFacts(conn).facts
     place = { base, mark: markOf(token), userId: who.id, userName: who.name, name: facts?.name || hostOf(base), version: facts?.version || '', how: who.key ? 'key' : 'token', want: s.user, at: now }
@@ -618,7 +618,7 @@ export function get(app: any, context: any) {
     if (v === 'home') {
       model.players = players(false)
       const rows = homeRows()
-      return m.round ? <RoundHome model={model} rows={rows} W={Wc} H={Hc} /> : <HomeScreen model={model} rows={rows} W={Wc} H={Hc} />
+      return m.round ? RoundHome({ model, rows, W: Wc, H: Hc }) : HomeScreen({ model, rows, W: Wc, H: Hc })
     }
     if (v === 'remote') {
       model.players = players(true)
@@ -626,15 +626,15 @@ export function get(app: any, context: any) {
       const chosen = frameos.recall('playerAt')
       const named = s.player ? playing.findIndex((p) => lower(p.device) === lower(s.player) || lower(p.client) === lower(s.player)) : -1
       const at = chosen !== undefined && chosen !== null ? Number(chosen) : named >= 0 ? named : 0
-      return <RemoteScreen model={model} at={at} W={Wc} H={Hc} />
+      return RemoteScreen({ model, at, W: Wc, H: Hc })
     }
-    if (v === 'libraries') return <LibrariesScreen model={model} libraries={views()} W={Wc} H={Hc} />
+    if (v === 'libraries') return LibrariesScreen({ model, libraries: views(), W: Wc, H: Hc })
     if (v === 'library') {
       const libs = views()
       const lib = libs.find((l) => l.id === top.id) || libs.find((l) => lower(l.name) === lower(top.name || ''))
       if (!lib) {
         if (!libs.length) return null
-        return <GridScreen model={model} title={top.name || 'Library'} page={{ items: [], total: 0, start: 0 }} W={Wc} H={Hc} square={false} chips={[]} />
+        return GridScreen({ model, title: top.name || 'Library', page: { items: [], total: 0, start: 0 }, W: Wc, H: Hc, square: false, chips: [] })
       }
       top.id = lib.id
       const music = lib.kind === 'music'
@@ -658,7 +658,7 @@ export function get(app: any, context: any) {
       ]
       if (music) chips.push({ label: top.artists ? 'Albums' : 'Artists', on: false, go: { a: 'artists', on: !top.artists } as any })
       shownGrid = { page: at, pages: page ? Math.max(1, Math.ceil(page.total / fit.size)) : 1 }
-      return <GridScreen model={model} title={lib.name} page={page} W={Wc} H={Hc} square={music} chips={chips} />
+      return GridScreen({ model, title: lib.name, page, W: Wc, H: Hc, square: music, chips })
     }
     if (v === 'list') {
       const name = top.list || 'resume'
@@ -679,17 +679,17 @@ export function get(app: any, context: any) {
       const page: Page | null = all ? { items: all.slice(at * fit.size, at * fit.size + fit.size), total: all.length, start: at * fit.size } : null
       const title = name === 'nextup' ? 'Next up' : name === 'latest' ? (lib ? `Recently added in ${lib.name}` : 'Recently added') : 'Continue watching'
       shownGrid = { page: at, pages: all ? Math.max(1, Math.ceil(all.length / fit.size)) : 1 }
-      return <GridScreen model={model} title={title} page={page} W={Wc} H={Hc} square={square} chips={[]} />
+      return GridScreen({ model, title, page, W: Wc, H: Hc, square, chips: [] })
     }
     if (v === 'item') {
       if (!top.id && top.name) top.id = findId(top.name)
       if (!top.id) {
         if (!trouble && !refusedNow && top.name) model.banner = `Nothing called "${top.name}" on ${model.server}`
-        return <ItemScreen model={model} item={null} children={null} actions={[]} W={Wc} H={Hc} />
+        return ItemScreen({ model, item: null, children: null, actions: [], W: Wc, H: Hc })
       }
       const entry = entryOf(top.id)
       const actions = entry ? actionsOf(entry, model, players(false), s.player) : []
-      return <ItemScreen model={model} item={entry?.d || null} children={entry?.kids || null} actions={actions} W={Wc} H={Hc} />
+      return ItemScreen({ model, item: entry?.d || null, children: entry?.kids || null, actions, W: Wc, H: Hc })
     }
     return null
   }
@@ -704,7 +704,7 @@ export function get(app: any, context: any) {
   const inner = m.round && top.v !== 'home' ? insideCircle(W, H) : 0
   if (inner) model.m = sizeOf(inner, inner, false)
   const draw = () => {
-    if (nav.rail && m.round) return <RoundTabs model={model} W={W} H={H} />
+    if (nav.rail && m.round) return RoundTabs({ model, W, H })
     if (!inner) return content(Wc, Hc)
     return (
       <div className={`flex items-center justify-center w-[${W}px] h-[${H}px] bg-[${look.page}]`}>
@@ -727,7 +727,7 @@ export function get(app: any, context: any) {
     if (empty) {
       model.stops = []
       model.main = -1
-      el = <TroubleScreen model={model} problem={pr} W={W} H={H} />
+      el = TroubleScreen({ model, problem: pr, W, H })
       remember(model, nav, 1)
       keepNav(nav)
       frameos.remember('data', data)
@@ -900,7 +900,7 @@ function signIn(app: any, model: Model, conn: Conn, asks: any[], now: number, fa
     frameos.setNextSleep(sleep / 1000)
     return { el }
   }
-  const trouble = (r: Reply) => show(<TroubleScreen model={model} problem={problemOf(r, conn.base)} W={W} H={H} />, MINUTE)
+  const trouble = (r: Reply) => show(TroubleScreen({ model, problem: problemOf(r, conn.base), W, H }), MINUTE)
 
   // A password typed on the frame: only the token it gets is kept.
   if (has('password')) frameos.remember('password', true)
@@ -919,15 +919,7 @@ function signIn(app: any, model: Model, conn: Conn, asks: any[], now: number, fa
     }
     {
       return show(
-        <PasswordScreen
-          model={model}
-          W={W}
-          H={H}
-          name={String(frameos.recall('pwName') || '')}
-          word={String(frameos.recall('pwWord') || '')}
-          onName={(v: string) => frameos.remember('pwName', v)}
-          onWord={(v: string) => frameos.remember('pwWord', v)}
-        />,
+        PasswordScreen({ model, W, H, name: String(frameos.recall('pwName') || ''), word: String(frameos.recall('pwWord') || ''), onName: (v: string) => frameos.remember('pwName', v), onWord: (v: string) => frameos.remember('pwWord', v) }),
         10 * MINUTE
       )
     }
@@ -965,7 +957,7 @@ function signIn(app: any, model: Model, conn: Conn, asks: any[], now: number, fa
   }
   const minutes = p.until ? Math.max(1, Math.ceil((p.until - now) / MINUTE)) : 0
   const waiting = p.code && !p.ended
-  const el = <SignInScreen model={model} W={W} H={H} code={p.code || ''} ended={p.ended || ''} off={!!p.off} touch={fast} minutes={minutes} />
+  const el = SignInScreen({ model, W, H, code: p.code || '', ended: p.ended || '', off: !!p.off, touch: fast, minutes })
   return show(el, waiting ? Math.min(every, p.until - now + 500) : 6 * HOUR)
 }
 
@@ -992,7 +984,7 @@ function refused(app: any, model: Model, base: string, W: number, H: number, how
     keep('cache', null)
     const pending = { base, name: model.server, ended: 'signedOut', at: Date.now() }
     keep('pending', pending)
-    const el = <SignInScreen model={model} W={W} H={H} code="" ended="signedOut" off={false} touch={false} minutes={0} />
+    const el = SignInScreen({ model, W, H, code: "", ended: "signedOut", off: false, touch: false, minutes: 0 })
     remember(model, null, 1)
     setFull(app, false)
     return el
@@ -1003,7 +995,7 @@ function refused(app: any, model: Model, base: string, W: number, H: number, how
     icon: 'key',
     short: 'The access token was refused',
   }
-  const el = <TroubleScreen model={model} problem={pr} W={W} H={H} />
+  const el = TroubleScreen({ model, problem: pr, W, H })
   remember(model, null, 1)
   setFull(app, false)
   return el

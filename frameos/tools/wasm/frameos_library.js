@@ -167,6 +167,33 @@ addToLibrary({
     return 'The preview cannot reach ' + host + ': its server does not connect to that address.'
   },
 
+  // Why the page may not play the sound at `url` itself (docs/audio.md "The
+  // browser"), in words a scene can show, written into `outPtr` ("" when it
+  // may); the words' length. No proxy carries a sound, so only where a
+  // request may go straight from the browser (frameosRoute), and never to a
+  // private host on a cloud frame with its local network access off.
+  frameos_wasm_js_media_refusal__deps: ['$frameosRoute', '$frameosIsPrivateHost', '$frameosProxyRefusal'],
+  frameos_wasm_js_media_refusal: function (urlPtr, outPtr, cap) {
+    var route = frameosRoute(UTF8ToString(urlPtr))
+    var host = route.target ? route.target.hostname : ''
+    var words = ''
+    if (Module['frameosLanAccess'] === false && route.target && frameosIsPrivateHost(host)) {
+      words = frameosProxyRefusal('local-network', host)
+    } else if (route.refusedDirect === 'same-origin') {
+      words = 'The preview plays no sound from its own server.'
+    } else if (route.refusedDirect === 'private-network') {
+      words = 'The preview cannot play ' + host + ' from this page: it is on your network, and the page is not.'
+    } else if (route.refusedDirect) {
+      words = 'not an address the preview can play'
+    }
+    var bytes = new TextEncoder().encode(words)
+    if (cap <= 0) return bytes.length
+    var fit = Math.min(bytes.length, cap - 1)
+    HEAPU8.set(bytes.subarray(0, fit), outPtr)
+    HEAPU8[outPtr + fit] = 0
+    return bytes.length
+  },
+
   // Where a scene's request to `url` may go from here. Scene code is
   // untrusted (it may come from the public store). This worker shares the
   // app's origin, so a direct request to the app's own API would carry the

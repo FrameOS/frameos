@@ -103,8 +103,17 @@ const CLICK_SOUNDS = [['silent', 'Silent'], ['normal', 'Normal']]
 const AWAKE = [['0', 'Sleep as soon as it can'], ['60', '1 minute'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]
 // What the Display page sets with a bar, live and with no Save, by the host's
 // own names, each only where the host hands its percent over: the glass's
-// brightness (never under 5 %), a frontlit e-paper's lamp and its warmth.
-const BARS = [['brightness', 'Brightness '], ['frontlight', 'Light '], ['frontlightWarmth', 'Light color ']]
+// brightness (never under 5 %), a frontlit e-paper's lamp and its warmth; and
+// the Sounds page's, the frame's volume (docs/audio.md).
+const BARS = [['brightness', 'Brightness '], ['frontlight', 'Light '], ['frontlightWarmth', 'Light color '], ['volume', 'Volume ']]
+const VOLUME_BAR = 3
+// Where each kind of sound goes, on a frame that lists its outputs: the field,
+// its words, and the flag an output has while that kind goes to it.
+const ROUTES = [['soundMedia', 'Media plays on', 'media'], ['soundFeedback', 'Signals sound on', 'feedback']]
+// Which input hears what (the host's `soundInputs`), the same way.
+const INPUT_ROUTES = [['soundRecord', 'Records with', 'record'], ['soundVoice', 'Voice chat hears with', 'voice']]
+// The microphone's gain, in dB (sound.nim microphoneSettings: -12 to 24).
+const GAINS = [-12, -6, 0, 6, 12, 18, 24]
 // What to do, by plane (cloud, backend) and whether a QR code shows.
 const LINK_HINTS = [
   'Open the page above and enter the code.',
@@ -317,6 +326,7 @@ function current(edits, read, name) {
   if (name === 'wifiSsid') return read.wifi?.ssid
   if (name === 'cloudUrl') return read.link?.server
   if (name === 'bluetooth') return read.bluetooth?.on
+  if (name === 'microphone') return typeof read.microphoneOff === 'boolean' ? !read.microphoneOff : undefined
   return read[name]
 }
 
@@ -493,12 +503,49 @@ function frameFields(read) {
     scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
     fields.push(scale)
   }
+  // The frame's mute, under its volume's bar, where the host hands it over
+  // (what plays now goes under it: frameList).
+  if (sect === S_SOUNDS && typeof read.muted === 'boolean') fields.push(field('muted', 'Mute', 'boolean'))
   // Only a frame that makes them (a buzzer, a speaker, an LED that follows
   // them): the host says so by handing the mode over.
   if (sect === S_SOUNDS && read.clickSounds != null) {
     const sounds = field('clickSounds', 'Tap and click sounds', 'string')
     sounds.options = options(CLICK_SOUNDS)
     fields.push(sounds)
+  }
+  // Where media and signals go, on a frame with outputs to choose from (a
+  // Pi's HDMI, its jack, a USB card, a HAT): the one going now as Automatic's
+  // words, a chosen one not there now said so.
+  if (sect === S_SOUNDS && typeof read.soundMedia === 'string') {
+    const outputs = arr(read.soundOutputs).filter(isObj)
+    for (const [name, label, flag] of ROUTES) {
+      const route = field(name, label, 'string')
+      const now = outputs.find((output) => output[flag] === true)
+      route.options = [option('', now ? `Automatic (now ${str(now.name)})` : 'Automatic')]
+      for (const output of outputs)
+        route.options.push(option(str(output.id), `${str(output.name)}${output.present === true ? '' : ' (not connected)'}`))
+      fields.push(route)
+    }
+  }
+  // The microphone, where there is one or was (docs/audio.md "Inputs"), a
+  // group of its own: its switch (on: it works; the host's `microphoneOff`
+  // the other way round), its gain and which one hears what.
+  if (sect === S_SOUNDS && typeof read.microphoneOff === 'boolean') {
+    fields.push(field('microphone', 'Microphone', 'boolean'))
+    if (typeof read.inputGain === 'number') {
+      const gain = field('inputGain', 'Microphone gain', 'integer')
+      gain.options = GAINS.map((db) => option(String(db), `${db > 0 ? '+' : ''}${db} dB`))
+      fields.push(gain)
+    }
+    const inputs = arr(read.soundInputs).filter(isObj)
+    for (const [name, label, flag] of INPUT_ROUTES) {
+      if (typeof read[name] !== 'string' || inputs.length < 2) continue
+      const route = field(name, label, 'string')
+      const now = inputs.find((input) => input[flag] === true)
+      route.options = [option('', now ? `Automatic (now ${str(now.name)})` : 'Automatic')]
+      for (const input of inputs) route.options.push(option(str(input.id), `${str(input.name)}${input.present === true ? '' : ' (not connected)'}`))
+      fields.push(route)
+    }
   }
   // Only a frame that deep-sleeps: the host says so by handing it over.
   if (sect === S_POWER && read.awakeAfterInputSeconds != null) {
@@ -625,6 +672,10 @@ function save() {
 // The page stays up so what it did shows.
 function saveFrame(fields) {
   const changes = collect(fields, obj('frameValues'))
+  if (changes.microphone !== undefined) {
+    changes.microphoneOff = !changes.microphone
+    delete changes.microphone
+  }
   const layout = pickedLayout()
   set('frameValues', {})
   set('address', false)
@@ -1126,14 +1177,20 @@ function menuRow(label, summary, onClick) {
 // reach those): set as it moves, no Save.
 function barRow(index, pct) {
   const words = BARS[index][1] + (index === 1 && pct === 0 ? 'off' : `${pct}${index === 2 ? '% warm' : '%'}`)
+  return slider(words, pct, (to, live) => setBar(index, to, live), () => int(info()[BARS[index][0]], 100))
+}
+
+// A bar to drag: `setTo(percent, live)` as it moves (live) and when it lifts,
+// `nowOf()` what the host has for a step.
+function slider(words, pct, setTo, nowOf) {
   // Set as the finger moves, so the glass shows it; saved when it lifts.
-  const drag = handler((e) => setBar(index, Math.trunc((e.width > 0 ? e.localX / e.width : 0) * 20 + 0.5) * 5, e.type !== 'pointerUp'))
+  const drag = handler((e) => setTo(Math.trunc((e.width > 0 ? e.localX / e.width : 0) * 20 + 0.5) * 5, e.type !== 'pointerUp'))
   // 10 % steps, 5 from 10 % down, saved at each.
   const step = (up) =>
     press(() => {
-      const now = int(info()[BARS[index][0]], 100)
+      const now = nowOf()
       const by = now + up <= 10 ? 5 : 10
-      setBar(index, div(up ? now + by : now - 1, by) * by, false)
+      setTo(div(up ? now + by : now - 1, by) * by, false)
     })
   // The fill is a pill of its own, a little inside: overflow-hidden clips to a
   // rectangle, and its square corners stood out of the round end.
@@ -1155,6 +1212,75 @@ function barRow(index, pct) {
         </div>
         {iconButton(false, PLUS, step(1))}
       </div>
+    </div>
+  )
+}
+
+// The frame's sources of sound (docs/audio.md "The mixer"; the host's
+// `soundSources`): each by its name, what it plays, its own bar and mute, and
+// Stop for one that plays on in the background, with when it stops by itself.
+// A recording is listed with no bar: the microphone's switch ends it.
+// A source by its scene's name, and its key only where that scene plays more
+// than one (`sources`, all of them).
+function sourceName(source, sources) {
+  if (source.kind === 'feedback') return 'Taps, keys and tones'
+  const scene = scenes().find((s) => str(s.id) === str(source.scene))
+  const named = (scene && str(scene.name)) || str(source.scene) || str(source.source)
+  const several = sources.filter((s) => str(s.scene) === str(source.scene)).length > 1
+  return several && str(source.key) ? `${named}: ${str(source.key)}` : named
+}
+
+const clock = (ms) => {
+  const at = new Date(ms)
+  return `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+}
+
+// The sources one hears: neither the frame's own signals nor a recording.
+const heard = (read) => arr(read.soundSources).filter((source) => isObj(source) && source.kind !== 'feedback' && source.kind !== 'record')
+
+function sourcesCard(sources) {
+  const rows = [<span className="font-bold">Playing now</span>]
+  for (const source of sources) {
+    const key = str(source.source)
+    const quiet = source.muted === true
+    const pct = clamp(int(source.volume, 100), 0, 100)
+    const level = (to, live, mute) => host('apply', { sourceLevel: { source: key, volume: clamp(to, 0, 100), muted: mute, live } })
+    // A radio's song as it changes, else a file's artist and title, else its name.
+    const meta = source.meta && typeof source.meta === 'object' ? source.meta : {}
+    const tagged = [str(meta.artist), str(meta.title)].filter((part) => part).join(' - ')
+    let about = source.kind === 'record' ? 'Recording' : str(meta.stream) || tagged || str(source.label)
+    if (source.state === 'paused' && source.kind !== 'feedback') about = about ? `${about}, paused` : 'Paused'
+    const stops = typeof source.stopAt === 'number' && source.stopAt > 0 ? `Stops at ${clock(source.stopAt)}` : ''
+    rows.push(
+      <div className="flex items-center gap-3">
+        <div className="grow min-w-0 flex flex-col">
+          <span className="truncate">{sourceName(source, sources)}</span>
+          {about ? (
+            <span className={`truncate ${grey()}`} look="muted">
+              {about}
+            </span>
+          ) : null}
+          {stops ? (
+            <span className={grey()} look="muted">
+              {stops}
+            </span>
+          ) : null}
+        </div>
+        {source.kind === 'record' ? null : pressButton(quiet ? 'Unmute' : 'Mute', () => level(pct, false, !quiet))}
+        {source.background === true ? pressButton('Stop', () => host('apply', { stopSource: key })) : null}
+      </div>
+    )
+    if (source.kind !== 'record')
+      rows.push(
+        slider(`Volume ${quiet ? 'muted' : `${pct}%`}`, pct, (to, live) => level(to, live, quiet), () => {
+          const now = arr(info()?.soundSources).find((s) => isObj(s) && s.source === key)
+          return int(now?.volume, 100)
+        })
+      )
+  }
+  return (
+    <div className={cardClass()} look="card">
+      {rows}
     </div>
   )
 }
@@ -1394,9 +1520,16 @@ function frameList(read, fields, width, height) {
         s = layoutName()
         shown = !!s
       } else if (i === S_SOUNDS) {
-        s = str(read.clickSounds)
+        const clicks = str(read.clickSounds)
+        const words = []
+        if (typeof read.volume === 'number') words.push(read.muted === true ? 'Muted' : `${Math.trunc(read.volume)}%`)
+        // A host with no volume of its own (the browser's preview) says what plays.
+        else if (heard(read).length) words.push(`${heard(read).length} playing`)
+        if (clicks) words.push(CLICK_SOUNDS.find(([value]) => value === clicks)?.[1] ?? clicks)
+        if (arr(read.soundSources).some((source) => isObj(source) && source.kind === 'record')) words.push('Recording')
+        else if (read.microphoneOff === true) words.push('Microphone off')
+        s = words.join(' · ')
         shown = !!s
-        s = CLICK_SOUNDS.find(([value]) => value === s)?.[1] ?? s
       } else if (i === S_POWER) {
         const awake = read.awakeAfterInputSeconds
         const held = String(int(awake, 300))
@@ -1431,11 +1564,24 @@ function frameList(read, fields, width, height) {
   }
   // The glass's brightness and its light, where the host can set them: live, no
   // Save, and first, where no list has to scroll to them.
-  if (sect === S_DISPLAY) BARS.forEach(([name], index) => typeof read[name] === 'number' && page.push(barRow(index, Math.trunc(read[name]))))
+  if (sect === S_DISPLAY)
+    BARS.forEach(([name], index) => index !== VOLUME_BAR && typeof read[name] === 'number' && page.push(barRow(index, Math.trunc(read[name]))))
+  // The volume, the same way: heard as it moves, one note at it when it lifts.
+  if (sect === S_SOUNDS && typeof read.volume === 'number') page.push(barRow(VOLUME_BAR, Math.trunc(read.volume)))
   const typing = edits.typing === true
+  // What sounds now, each at its own level, right under the frame's Mute (what
+  // the page is opened for), shown once anything but the frame's own signals
+  // plays.
+  const sources = arr(read.soundSources).filter(isObj)
+  let playing = sect === S_SOUNDS && sources.some((source) => source.kind !== 'feedback') ? sourcesCard(sources) : null
   for (const f of fields) {
     const name = str(f.name)
     page.push(row(f, current(edits, read, name), true, typing && name === 'wifiSsid'))
+    if (name === 'muted' && playing) {
+      page.push(playing)
+      playing = null
+    }
+    if (name === 'microphone') page.push(note('When it is off, nothing on the frame listens: no recording and no voice chat.'))
     const picked = name === 'epaperWaveform' || name === 'epaperWaveformOptions' ? str(current(edits, read, 'epaperWaveform')) : ''
     // At the owner's own risk, said where it is picked and before anything else
     // about it: right under the choice, where no scroll hides it. Bold, and red
@@ -1469,6 +1615,15 @@ function frameList(read, fields, width, height) {
   // The keyboards and mice, under their switch while it is on.
   const bluetooth = read.bluetooth
   if (sect === S_BLUETOOTH && isObj(bluetooth) && bluetooth.on === true && bluetooth.devices != null) page.push(bluetoothCard(bluetooth))
+  if (playing) page.push(playing)
+  if (sect === S_SOUNDS && typeof read.volume !== 'number')
+    page.push(
+      note(
+        heard(read).length
+          ? "There is no frame volume here: each sound plays at its own level, and your device's volume is what you hear."
+          : 'Nothing is playing.'
+      )
+    )
   return list(page)
 }
 
@@ -1529,6 +1684,17 @@ export function get(app, context) {
   const fields = frame ? frameFields(read) : []
   const sect = section()
   const keys = onKeys()
+  // A sound that stops soon (its stop time, or Stop here) leaves the list
+  // then: drawn again just after.
+  if (frame && sect === S_SOUNDS && S().away !== true) {
+    const now = Date.now()
+    let soonest = 0
+    for (const source of arr(read.soundSources)) {
+      const at = isObj(source) && typeof source.stopAt === 'number' ? source.stopAt : 0
+      if (at > now && at - now < IDLE * 1000 && (!soonest || at < soonest)) soonest = at
+    }
+    if (soonest) frameos.setNextSleep(Math.max((soonest - now) / 1000 + 0.5, 0.5))
+  }
   // Connecting a control plane, asking to unlink, a section: its own title.
   const title =
     frame && read.link != null ? 'Connect'

@@ -292,6 +292,9 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   if (needs.includes("video")) {
     tags.push("video");
   }
+  // A scene that plays sound (frameos.audio) or records it (frameos.record)
+  // does it on a Pi and on an ESP32 with a codec or a microphone
+  // (docs/audio.md "ESP32"): no Pi's tag, and e-paper with a codec plays it.
   if (needs.includes("linux") || needs.includes("video")) {
     tags.push("raspberry-pi");
   }

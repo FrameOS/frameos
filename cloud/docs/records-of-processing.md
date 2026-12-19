@@ -23,7 +23,8 @@ authority: the Belgian Data Protection Authority.
 ## Activities
 
 Data subjects are account holders throughout, plus, where noted, people who
-appear in what they upload and visitors without an account.
+appear in what they upload and visitors without an account (who send files to
+a frame, for one).
 
 | Activity | Purpose and legal basis | Personal data | Recipients | Kept |
 |---|---|---|---|---|
@@ -31,6 +32,7 @@ appear in what they upload and visitors without an account.
 | Frames, scenes and files | The service; contract | Frame names, settings, schedules, logs and metrics, snapshots of what a frame shows, scenes and their files, backups of linked installations, saved keys for other services | Hetzner, Cloudflare (R2). A scene rendered on our servers calls the services it names | Until deleted; frame logs and metrics 30 days |
 | Photos | The photo library and its share links; contract. The abuse check: legitimate interest (6(1)(f)) and legal obligation (6(1)(c)) | Photos (with the people in them and what the camera recorded), share links, a match record: fingerprint, time, email, IP address | Hetzner (rows, backups), Cloudflare (R2); Microsoft only when PhotoDNA is on | Until deleted; a deleted photo up to 30 days in the object backup; a match record as long as it may have to be answered for |
 | AI chat and voice chat | Building scenes and steering a frame on request; contract | What is typed, the scene, renders of it, the frame's name, panel and scene list; a voice recording for one request; the chat's text; a reply the person reported, with their reason (legitimate interest: looking into what the AI wrote) | OpenAI (on the account's own key or the operator's); the operator reads a reported reply | Chats until the account is deleted; recordings are not stored; reported replies 90 days |
+| Files sent to a frame (upload.frameos.net) | Carrying files from a phone to the frame showing the Upload to frame scene, without an account; contract. The per-address counts: legitimate interest | The files and their names (with whoever is in them), the frame's name and folder; IP addresses as rate-limit counters | Hetzner (the server's memory), Cloudflare (in transit) | Not stored: in memory until the frame has the file, 30 minutes at most; counters an hour at most |
 | Paid plans | Selling and billing a plan; contract. Books and VAT: legal obligation | At Stripe: email, name, billing address, VAT number, card. Here: the plan, amounts, VAT, country, an account identifier, invoices by reference; a withdrawal statement (name, email, plan, time) | Stripe (processor and controller in its own right) | Ledger and payment records up to ten years, without name or email; the rest with the account |
 | Scene Store | Publishing, moderating and listing scenes; contract. Moderation: legitimate interest and legal obligation (Digital Services Act) | Publisher's display name, scene content, reports and their reasons, moderation decisions | OpenAI (moderation and categories of what is submitted), Cloudflare (delivery); the public for a published scene, which is also announced by its name and store link in the FrameOS Discord's public #new-scenes channel (PostHog, then Discord); Postmark for the decision mail | Until unpublished or deleted; copies already downloaded are out of our hands; an announcement until removed, on request |
 | Security and abuse prevention | Keeping accounts from being taken over and the service from being flooded; legitimate interest | Audit trail with IP address and browser, consent events of linked installations, rate-limit counters by IP, the signup challenge | Hetzner, Cloudflare (proxy, Turnstile) | With the account; what a deleted account leaves, two years |
@@ -98,4 +100,5 @@ between a visitor and the origin.
 | Date | What changed |
 |---|---|
 | 2026-12-08 | First written. Corrected the Cloudflare and OpenAI rows of the privacy policy, added Discord, the photo library, voice chat and the notices; orphaned consent events now pruned with the audit trail; names and email addresses taken out of every notice. |
+| 2026-12-19 | upload.frameos.net (the upload relay, `cloud/apps/upload`): files from a phone to a frame, in memory until the frame has them. Its activity row, the Hetzner and Cloudflare rows of the privacy page, its paragraph and retention line there. |
 | 2026-12-19 | A scene that goes public is announced in the FrameOS Discord's public #new-scenes channel (the "New store scenes" PostHog workflow): its name and store link, nobody named. Scene Store, notices and Discord rows, the privacy page's "Public by your choice" and its Discord row. |

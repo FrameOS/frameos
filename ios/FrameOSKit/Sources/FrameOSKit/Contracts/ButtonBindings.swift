@@ -25,7 +25,8 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
     public var gesture: Gesture
     /// nextScene, prevScene, back, forward, showScene, sceneSwitcher,
     /// home, sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
-    /// toggleLight, screenLock, voiceChat.
+    /// toggleLight, screenLock, voiceChat, volumeUp, volumeDown, setVolume,
+    /// toggleMute.
     public var kind: String
     /// For `showScene` alone.
     public var sceneId: String?
@@ -44,11 +45,14 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
     /// show (the payload's `icons`, one of `ButtonBindings.lockIcons`); nil,
     /// always.
     public var icons: String?
+    /// For `setVolume` alone: the volume the press sets, 0...100 (the
+    /// payload's `volume`, docs/audio.md "Commands").
+    public var volume: Int?
 
     public let id = UUID()
 
     public init(gesture: Gesture, kind: String, sceneId: String? = nil, state: [String: JSONValue] = [:],
-                keys: [JSONValue]? = nil, lockScene: String? = nil, icons: String? = nil)
+                keys: [JSONValue]? = nil, lockScene: String? = nil, icons: String? = nil, volume: Int? = nil)
     {
         self.gesture = gesture
         self.kind = kind
@@ -57,11 +61,12 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
         self.keys = keys
         self.lockScene = lockScene
         self.icons = icons
+        self.volume = volume
     }
 
     public static func == (lhs: ButtonBinding, rhs: ButtonBinding) -> Bool {
         lhs.gesture == rhs.gesture && lhs.kind == rhs.kind && lhs.sceneId == rhs.sceneId && lhs.state == rhs.state
-            && lhs.keys == rhs.keys && lhs.lockScene == rhs.lockScene && lhs.icons == rhs.icons
+            && lhs.keys == rhs.keys && lhs.lockScene == rhs.lockScene && lhs.icons == rhs.icons && lhs.volume == rhs.volume
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -72,6 +77,7 @@ public struct ButtonBinding: Hashable, Sendable, Identifiable {
         hasher.combine(keys)
         hasher.combine(lockScene)
         hasher.combine(icons)
+        hasher.combine(volume)
     }
 }
 
@@ -82,6 +88,7 @@ public enum ButtonBindings {
         "home": "Scene switcher (stays open)",
         "frameSettings": "Frame settings", "render": "Refresh", "turnOn": "Display on", "turnOff": "Display off",
         "toggleScreen": "Display on/off", "toggleLight": "Light on/off", "screenLock": "Screen lock", "voiceChat": "Voice chat",
+        "volumeUp": "Volume up", "volumeDown": "Volume down", "setVolume": "Set volume", "toggleMute": "Mute on/off",
     ]
 
     /// The scene-less actions offered (voice chat only where there is a
@@ -89,8 +96,26 @@ public enum ButtonBindings {
     public static let actionKinds = ["nextScene", "prevScene", "back", "forward", "sceneSwitcher", "home", "sceneSettings",
                                      "frameSettings", "render", "turnOn", "turnOff", "toggleScreen", "screenLock"]
 
+    /// The volume commands (docs/audio.md "Commands"), offered where the
+    /// frame makes sounds (FrameSound.present) on a FrameOS that takes them.
+    public static let soundActionKinds = ["volumeUp", "volumeDown", "setVolume", "toggleMute"]
+
     static let sceneLessEmits: Set<String> = ["back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn",
-                                              "turnOff", "toggleScreen", "toggleLight", "voiceChat"]
+                                              "turnOff", "toggleScreen", "toggleLight", "voiceChat", "volumeUp",
+                                              "volumeDown", "toggleMute"]
+
+    /// The first FrameOS that takes the volume commands from its map (the
+    /// events contract's `volumeUp.since`; the SPA's volumeActionsMinVersion).
+    public static let volumeActionsMinVersion = "2026.12.7"
+
+    /// The volume a new Set volume row sets (the SPA's defaultSetVolume).
+    public static let defaultSetVolume = 50
+
+    /// The SPA's frameSupportsVolumeActions.
+    public static func supportsVolumeActions(_ frame: Frame, cloud: Bool) -> Bool {
+        if !cloud && (frame.frameosVersion ?? "").trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        return CloudSettingsContract.supports(from: volumeActionsMinVersion, frameosVersion: frame.frameosVersion)
+    }
 
     /// The first FrameOS that makes a `triplePress` (the events contract's
     /// `buttons.triplePressSince`; the SPA's triplePressMinVersion). The same
@@ -201,6 +226,7 @@ public enum ButtonBindings {
         if binding.kind == "screenLock", let scene = binding.lockScene, !scene.isEmpty {
             return "Screen lock: \(sceneName(scene) ?? scene)"
         }
+        if binding.kind == "setVolume", let volume = binding.volume { return "Set volume: \(volume)%" }
         guard binding.kind == "showScene" else { return actionTitles[binding.kind] ?? binding.kind }
         let id = binding.sceneId ?? ""
         let settings = binding.state.count
@@ -249,6 +275,9 @@ public enum ButtonBindings {
             if let icons = binding.icons, !icons.isEmpty { values["icons"] = .string(icons) }
             rule["emit"] = "screenLock"
             rule["as"] = .object(values)
+        case "setVolume":
+            rule["emit"] = "setVolume"
+            rule["as"] = ["volume": .number(Double(binding.volume ?? defaultSetVolume))]
         case "frameSettings":
             // The frame page, its first row the current scene's settings.
             rule["emit"] = "sceneSettings"
@@ -311,6 +340,13 @@ public enum ButtonBindings {
         }
         if emit == "sceneSwitcher", asValues.count == 1, asValues["stay"] == .bool(true) {
             return ButtonBinding(gesture: gesture, kind: "home")
+        }
+        // A volume to set, a whole percent 0...100; with a mute or a step
+        // beside it, it is the owner's own rule.
+        if emit == "setVolume", asValues.count == 1, case .number(let volume)? = asValues["volume"],
+           volume == volume.rounded(), volume >= 0, volume <= 100
+        {
+            return ButtonBinding(gesture: gesture, kind: emit, volume: Int(volume))
         }
         if sceneLessEmits.contains(emit) && asValues.isEmpty {
             return ButtonBinding(gesture: gesture, kind: emit)

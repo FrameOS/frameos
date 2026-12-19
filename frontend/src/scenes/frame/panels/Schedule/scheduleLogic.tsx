@@ -6,10 +6,13 @@ import { ScheduledEvent, StateField, FrameId } from '../../../../types'
 import { frameLogic } from '../../frameLogic'
 import {
   isScheduledCustomEvent,
+  isScheduledSettingEvent,
   isScheduledSystemEvent,
   schedulableCustomEventGroups,
   scheduledEventIsSceneChange,
+  scheduledVolumePayload,
   ScheduledCustomEventGroup,
+  ScheduledSettingEventName,
   ScheduledSystemEventName,
 } from '../../../../utils/scheduleEvents'
 import type { FrameType } from '../../../../types'
@@ -59,7 +62,7 @@ export interface scheduleLogicActions {
     event: ScheduledEvent
     insertIndex: number | null | undefined
   }
-  addSystemEvent: (systemEvent: ScheduledSystemEventName) => {
+  addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => {
     event: ScheduledEvent
   }
   closeEvent: (id: string) => {
@@ -135,8 +138,8 @@ export const scheduleLogic = kea<scheduleLogicType>([
       event: newScheduledEvent(sceneId),
       insertIndex,
     }),
-    /** A restart / reboot entry: no scene, no state — see utils/scheduleEvents.ts. */
-    addSystemEvent: (systemEvent: ScheduledSystemEventName) => ({
+    /** A restart / reboot entry (no scene, no state), or a setting's (Set the volume) — see utils/scheduleEvents.ts. */
+    addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => ({
       event: newSystemScheduledEvent(systemEvent),
     }),
     /** Switch an existing entry between showing a scene, a system action and a scene's custom event. */
@@ -429,7 +432,11 @@ function newScheduledEvent(sceneId = ''): ScheduledEvent {
   }
 }
 
-function newSystemScheduledEvent(systemEvent: ScheduledSystemEventName): ScheduledEvent {
+function newSystemScheduledEvent(systemEvent: ScheduledSystemEventName | ScheduledSettingEventName): ScheduledEvent {
+  if (systemEvent === 'setVolume') {
+    // Quiet hours start here: mute at 22:00, and a second entry unmutes.
+    return { id: uuidv4(), hour: 22, minute: 0, weekday: 0, event: systemEvent, payload: scheduledVolumePayload('mute') }
+  }
   // 04:00 — the hour a nightly restart is least likely to be noticed; the
   // cron the self-hosted backend installs for the same job defaults there too.
   return {
@@ -449,6 +456,9 @@ export function withEventType(event: ScheduledEvent, eventType: string): Schedul
   }
   if (isScheduledSystemEvent(eventType) || isScheduledCustomEvent(eventType)) {
     return { ...event, event: eventType, payload: {} }
+  }
+  if (isScheduledSettingEvent(eventType)) {
+    return { ...event, event: eventType, payload: scheduledVolumePayload('mute') }
   }
   return {
     ...event,

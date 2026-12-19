@@ -1023,6 +1023,81 @@ static void test_room_is_asked_with_the_file_open(void)
     fos_scene_store_set_hooks(&none);
 }
 
+/* Every file in the directory, in bytes: what /state holds. */
+static long dir_bytes(void)
+{
+    long total = 0;
+    DIR *d = opendir(s_dir);
+    struct dirent *item;
+    while (d != NULL && (item = readdir(d)) != NULL) {
+        if (item->d_name[0] == '.') continue;
+        char path[sizeof(s_dir) + 1 + sizeof(item->d_name)];
+        snprintf(path, sizeof(path), "%s/%s", s_dir, item->d_name);
+        struct stat st;
+        if (stat(path, &st) == 0) total += (long)st.st_size;
+    }
+    if (d != NULL) closedir(d);
+    return total;
+}
+
+/* A partition of s_capacity bytes: what the store's files hold, the one
+ * just opened at nothing, and the write asked for. */
+static long s_capacity = 0;
+
+static bool partition_full(size_t bytes)
+{
+    return dir_bytes() + (long)bytes > s_capacity;
+}
+
+static void test_a_full_store_still_removes_a_big_scene(void)
+{
+    /* On a /state too full for the index's two copies, a removal empties the
+     * scene that goes first and writes the index again: that scene's file is
+     * the room there is (a SenseCAP Indicator 88 % full refused every
+     * scene-delete, 2026-12-19). One too small to give that room is refused
+     * as before, its file whole. */
+    fresh_dir();
+    fos_scene_store_result_t result;
+    char big[24 * 1024];
+    int at = snprintf(big, sizeof(big), "{\"id\":\"big\",\"pad\":\"");
+    memset(big + at, 'x', sizeof(big) - at - 3);
+    memcpy(big + sizeof(big) - 3, "\"}", 3);
+    CHECK(put_one("{\"id\":\"a\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(put_one(big, &result) == FOS_SCENE_STORE_OK);
+    CHECK(put_one("{\"id\":\"b\",\"name\":\"Bee\"}", &result) == FOS_SCENE_STORE_OK);
+    int big_slot = slot_of("big");
+    int a_slot = slot_of("a");
+    long a_bytes = slot_file_size(a_slot);
+    /* Full: not even the index's copy fits once it is opened again. */
+    s_capacity = dir_bytes() - named_file_size(FOS_SCENE_STORE_INDEX_TMP_NAME);
+    fos_scene_store_hooks_t hooks = {.no_room = partition_full};
+    fos_scene_store_set_hooks(&hooks);
+
+    fos_scene_store_change_t remove_a = {.remove_id = "a"};
+    CHECK(fos_scene_store_apply(&remove_a, &result, NULL, NULL) == FOS_SCENE_STORE_ERR_NO_SPACE);
+    CHECK(slot_of("a") == a_slot);
+    CHECK(slot_file_size(a_slot) == a_bytes);
+
+    fos_scene_store_change_t remove_big = {.remove_id = "big"};
+    CHECK(fos_scene_store_apply(&remove_big, &result, NULL, NULL) == FOS_SCENE_STORE_OK);
+    CHECK(result.scene_count == 2);
+    CHECK(slot_of("big") < 0);
+    CHECK(slot_file_size(big_slot) <= 0);
+    CHECK(fos_scene_store_slots_has(&result.freed, big_slot));
+    size_t len = 0;
+    char *a = fos_scene_store_read_scene("a", &len);
+    CHECK(a != NULL && strstr(a, "\"a\"") != NULL);
+    free(a);
+    char *b = fos_scene_store_read_scene("b", &len);
+    CHECK(b != NULL && strstr(b, "Bee") != NULL);
+    free(b);
+    /* With that room, the small one goes the usual way. */
+    CHECK(fos_scene_store_apply(&remove_a, &result, NULL, NULL) == FOS_SCENE_STORE_OK);
+    CHECK(slot_of("a") < 0);
+    fos_scene_store_hooks_t none = {0};
+    fos_scene_store_set_hooks(&none);
+}
+
 static int s_paced = 0;
 static void count_pace(void) { s_paced++; }
 
@@ -1070,23 +1145,6 @@ static void test_a_set_file_from_its_scenes(void)
         CHECK(text != NULL && len == strlen(want[count]) && strcmp(text, want[count]) == 0);
         free(text);
     }
-}
-
-/* Every file in the directory, in bytes: what /state holds. */
-static long dir_bytes(void)
-{
-    long total = 0;
-    DIR *d = opendir(s_dir);
-    struct dirent *item;
-    while (d != NULL && (item = readdir(d)) != NULL) {
-        if (item->d_name[0] == '.') continue;
-        char path[sizeof(s_dir) + 1 + sizeof(item->d_name)];
-        snprintf(path, sizeof(path), "%s/%s", s_dir, item->d_name);
-        struct stat st;
-        if (stat(path, &st) == 0) total += (long)st.st_size;
-    }
-    if (d != NULL) closedir(d);
-    return total;
 }
 
 /* The most /state held, a write's bytes counted before it starts (the store
@@ -1783,6 +1841,7 @@ int main(void)
     test_sweep_needs_a_good_index();
     test_a_change_over_an_unreadable_index_is_refused();
     test_room_is_asked_with_the_file_open();
+    test_a_full_store_still_removes_a_big_scene();
     test_recover_index_after_power_cut();
     test_the_store_knows_its_slot_files();
     test_old_index_without_bytes();

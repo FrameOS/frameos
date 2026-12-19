@@ -791,8 +791,18 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
     asItIs = true
     hostWindow = true
   else:
-    if sceneId == owner.id.string:
-      return nil
+    # A scene's own id: a copy of it, given props, is a part of the scene drawn
+    # on its own rhythm (Internet radio's levels, 30 times a second in a hole
+    # while the rest of its UI runs once in ten seconds). It has the scene's
+    # id, so what the frame keeps by that id is the copy's too (the scene's
+    # sounds); its state, interpreter and remembered values are its own. It
+    # holds no copy of itself. Without props it is the scene itself, which is
+    # drawn already.
+    let own = sceneId == owner.id.string
+    if own:
+      var quiet = false
+      if owner.selfCopy or parseEmbedProps(props, quiet).len == 0:
+        return nil
     let key = NodeId(-((hash(sceneId) !& nodeId.int !& index) and 0x3fff_ffff) - 2)
     child = parent.sceneNodes.getOrDefault(key, nil)
     if child.isNil:
@@ -802,6 +812,7 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
         return nil
       var quiet = false
       child = exported.init(SceneId(sceneId), owner.frameConfig, owner.logger, parseEmbedProps(props, quiet))
+      child.selfCopy = own
       parent.sceneNodes[key] = child
   if child.rhythm.isNil:
     child.rhythm = SceneRhythm()
@@ -1670,6 +1681,12 @@ proc renderChrome(host: FrameScene, context: ExecutionContext) =
   runEventInner(host, context)
   if rhythmChromeHasHoles(host):
     rhythmChromeRan(host, decision, context.nextSleep)
+    # What the UI asked is the chrome's own wait; the frame comes back for
+    # the first of its holes due before that (every host takes a nextSleep
+    # over the interval its holes set: Internet radio's levels waited ten
+    # seconds for the UI around them on an ESP32).
+    if context.nextSleep >= 0:
+      context.nextSleep = min(context.nextSleep, rhythmHolesWait(host))
 
 {.pop.}
 

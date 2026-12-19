@@ -41,6 +41,8 @@ type
     codec*: string
     rotation*: int       ## degrees clockwise the picture is turned to be shown (0, 90, 180, 270), as
                          ## ffmpeg's autorotate turns it
+    audio*: bool         ## it has a sound stream (docs/audio.md "One read": its launch carries it)
+    title*, artist*: string ## its tags, where the file says them (docs/audio.md "What a sound says of itself")
 
   DecodeCaps* = object
     ## What this machine's ffmpeg can decode in hardware (docs/video.md
@@ -85,6 +87,14 @@ const
     ## it, may use: none that reads a list of further sources (hls, dash,
     ## concat), which ffmpeg would open without the guard seeing them (a
     ## playlist in the assets naming another file, a LAN address).
+
+const
+  SoundFormats* = PlaylistFreeFormats & ",mp3,flac,wav,aac,aiff,caf,w64,au,wv,ape,amr,dsf,mpc"
+    ## ... and for a sound alone (`frameos.audio`, docs/audio.md), the
+    ## containers of sound that read no further sources either.
+  SoundRate* = 48000
+    ## What every sound becomes for the frame's mixer: 48 kHz, 16-bit,
+    ## stereo (audio/fos_audio_linux.c).
 
 proc bytesPerPixel*(pixels: VideoPixels): int =
   case pixels
@@ -173,7 +183,7 @@ proc stillWaitMs*(seconds: float): int =
   if seconds.classify in {fcNan, fcInf, fcNegInf} or seconds <= 0: 0
   else: int(clamp(seconds, 1.0, MaxStillWaitSeconds.float) * 1000)
 
-proc inputArgs*(source: VideoSource, waitMs = 0): seq[string] =
+proc inputArgs*(source: VideoSource, waitMs = 0, formats = PlaylistFreeFormats): seq[string] =
   ## The options before `-i`: what may be opened, the headers, the timeouts
   ## (`waitMs` of silence when the caller states a wait, else 15 s).
   let silence = if waitMs > 0: waitMs * 1000 else: NetworkTimeoutMicros
@@ -190,7 +200,7 @@ proc inputArgs*(source: VideoSource, waitMs = 0): seq[string] =
   else:
     discard
   if source.denyActive or source.scheme.len == 0:
-    result.add @["-format_whitelist", PlaylistFreeFormats]
+    result.add @["-format_whitelist", formats]
 
 proc frameSize*(width, height: int, fit: VideoFit, srcWidth, srcHeight: int): (int, int) =
   ## The size of the frames ffmpeg makes for a `width` x `height` box: the
@@ -313,7 +323,7 @@ proc planeFrameSize*(srcWidth, srcHeight: int): (int, int) =
 
 proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels: VideoPixels,
     startAt, fps: float, loopFile: bool, threads: int, decode = VideoDecode(),
-    srcWidth = 0, srcHeight = 0, plane = false): seq[string] =
+    srcWidth = 0, srcHeight = 0, plane = false, fromPipe = false): seq[string] =
   ## ffmpeg playing `source` from `startAt` seconds as raw frames on stdout:
   ## for a `width` x `height` box (frameSize: a contained picture of a known
   ## `srcWidth` x `srcHeight` comes at its own size), `pixels`, `fps` a
@@ -322,11 +332,19 @@ proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels:
   ## `decode`: a hardware decoder, and the shortcuts of a decoder that is
   ## behind (pickDecode). `plane`: for a display plane, YUV420 at the
   ## source's own size (planeFrameSize), no scaler, no colour conversion: the
-  ## display does both as it shows it.
-  result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
+  ## display does both as it shows it. `fromPipe`: the picture's packets
+  ## come on stdin from the ffmpeg that read the source (relayDemuxArgs: one
+  ## read, docs/audio.md), their times the source's, so the start is cut
+  ## here (the fps filter's `start_time`) and the loop is that one's.
+  result = @["-hide_banner", "-loglevel", "error", "-nostats"]
+  if not fromPipe:
+    result.add "-nostdin"
   if threads > 0 and decode.decoder.len == 0:
     result.add @["-threads", $threads]
-  result.add source.inputArgs()
+  if fromPipe:
+    result.add @["-protocol_whitelist", "pipe", "-copyts", "-f", "nut"]
+  else:
+    result.add source.inputArgs()
   if decode.hwaccel.len > 0:
     # Frames come back to memory for the scaler: no -hwaccel_output_format.
     result.add @["-hwaccel", decode.hwaccel]
@@ -338,20 +356,71 @@ proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels:
     # No deblocking filter (a tenth of a Pi Zero's 720p frame, 2026-11-24):
     # what it smooths is hardly seen on a frame's panel.
     result.add @["-skip_loop_filter", "all", "-flags2", "fast"]
+  if not fromPipe and startAt > 0.001:
+    result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
+  if not fromPipe and loopFile and source.scheme.len == 0:
+    result.add @["-stream_loop", "-1"]
+  let input = if fromPipe: "pipe:0" else: source.input
+  # From the pipe the frames before the start are dropped (and a picture
+  # that starts after its sound is padded to it): frame 0 is `startAt`.
+  let rate = "fps=" & fpsText(fps) & (if fromPipe: ":start_time=" & formatFloat(max(startAt, 0), ffDecimal, 3) else: "")
+  if plane and srcWidth > 0 and srcHeight > 0:
+    let (w, h) = planeFrameSize(srcWidth, srcHeight)
+    let size = if w == srcWidth and h == srcHeight: "" else: "scale=" & $w & ":" & $h & ":flags=neighbor,"
+    result.add @["-i", input, "-an", "-sn", "-dn",
+      "-vf", rate & "," & size & "setsar=1",
+      "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
+    return
+  result.add @["-i", input, "-an", "-sn", "-dn",
+    "-vf", rate & "," & fitFilter(width, height, fit, decode.fast, srcWidth, srcHeight),
+    "-f", "rawvideo", "-pix_fmt", pixels.pixFmt, "pipe:1"]
+
+proc soundOutputArgs*(fd: cint): seq[string] =
+  ## A second output of the ffmpeg that reads a video: its sound as the
+  ## frame's mixer takes it (SoundRate, s16le, stereo) into the pipe `fd`
+  ## the runtime gave it (process.nim childPipe; docs/audio.md "One read").
+  @["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", $SoundRate, "-f", "s16le", "pipe:" & $fd]
+
+proc relayDemuxArgs*(source: VideoSource, startAt: float, loopFile: bool, soundFd: cint): seq[string] =
+  ## The ffmpeg that reads a video with a sound for a decode (docs/audio.md
+  ## "One read"): the picture's packets as they are, in NUT with the
+  ## source's own times (from 0: `-start_at_zero`), on stdout for the
+  ## decoding ffmpeg (decodeArgs `fromPipe`), and the sound into `soundFd`,
+  ## from `startAt` exactly. The picture's packets start at the keyframe
+  ## before it; the decode drops what comes before.
+  result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-nostats"]
+  result.add source.inputArgs()
   if startAt > 0.001:
     result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
   if loopFile and source.scheme.len == 0:
     result.add @["-stream_loop", "-1"]
-  if plane and srcWidth > 0 and srcHeight > 0:
-    let (w, h) = planeFrameSize(srcWidth, srcHeight)
-    let size = if w == srcWidth and h == srcHeight: "" else: "scale=" & $w & ":" & $h & ":flags=neighbor,"
-    result.add @["-i", source.input, "-an", "-sn", "-dn",
-      "-vf", "fps=" & fpsText(fps) & "," & size & "setsar=1",
-      "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
-    return
-  result.add @["-i", source.input, "-an", "-sn", "-dn",
-    "-vf", "fps=" & fpsText(fps) & "," & fitFilter(width, height, fit, decode.fast, srcWidth, srcHeight),
-    "-f", "rawvideo", "-pix_fmt", pixels.pixFmt, "pipe:1"]
+  result.add @["-copyts", "-start_at_zero", "-i", source.input, "-map", "0:v:0", "-an", "-sn", "-dn",
+    "-c:v", "copy", "-f", "nut", "pipe:1"]
+  result.add soundOutputArgs(soundFd)
+
+proc soundArgs*(source: VideoSource, startAt: float, loopFile: bool): seq[string] =
+  ## ffmpeg playing a sound alone (`frameos.audio`: any container of sound)
+  ## from `startAt` seconds as PCM on stdout, as the frame's mixer takes it
+  ## (SoundRate, s16le, stereo); the mixer reads its length off ffmpeg's
+  ## `Duration:` line. A video's sound is its picture's ffmpeg's
+  ## (soundOutputArgs). `loopFile` as for a picture: a file plays again from
+  ## its start for ever. A source with no sound fails at once: "matches no
+  ## streams".
+  # Every line tagged with its level: its tags and a radio's song are read
+  # off the "[info]" dump and the http reader's "[verbose]" updates, its
+  # reason off "[error]" (audio/fos_sound_rules.c fos_sound_log_line).
+  result = @["-hide_banner", "-loglevel", "level+verbose", "-nostdin", "-nostats"]
+  result.add source.inputArgs(formats = SoundFormats)
+  if startAt > 0.001:
+    result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
+  if loopFile and source.scheme.len == 0:
+    result.add @["-stream_loop", "-1"]
+  result.add @["-i", source.input, "-map", "0:a:0", "-vn", "-sn", "-dn",
+    "-ac", "2", "-ar", $SoundRate, "-f", "s16le", "pipe:1"]
+
+proc soundless*(error: string): bool =
+  ## What ffmpeg says of a source that has no sound to play.
+  "matches no streams" in error or "does not contain any stream" in error
 
 proc stillArgs*(source: VideoSource, at: float, width, height: int, fit: VideoFit,
     pixels: VideoPixels, waitMs = 0): seq[string] =
@@ -382,7 +451,7 @@ const
   V4l2MaxEdge* = 1920
     ## ... and its decoder takes none bigger (bcm2835-codec).
 
-proc demuxArgs*(source: VideoSource, startAt: float, loopFile: bool): seq[string] =
+proc demuxArgs*(source: VideoSource, startAt: float, loopFile: bool, soundFd: cint = -1): seq[string] =
   ## ffmpeg only taking the video's H.264 out of its container, as an Annex
   ## B stream on stdout, for the VideoCore's decoder (video/isp.nim): what
   ## may be opened is the same as for a decode (inputArgs). A start that is
@@ -396,6 +465,10 @@ proc demuxArgs*(source: VideoSource, startAt: float, loopFile: bool): seq[string
     result.add @["-stream_loop", "-1"]
   result.add @["-i", source.input, "-map", "0:v:0", "-an", "-sn", "-dn",
     "-c:v", "copy", "-bsf:v", "h264_mp4toannexb", "-f", "h264", "pipe:1"]
+  # With `soundFd` its sound too, from `startAt` exactly (docs/audio.md "One
+  # read"): the picture's frames before it are dropped (startSkip).
+  if soundFd >= 0:
+    result.add soundOutputArgs(soundFd)
 
 proc ispFits*(caps: DecodeCaps, decode: VideoDecode, fit: VideoFit, width, height: int,
     probe: ProbeResult): bool =
@@ -525,10 +598,11 @@ proc startSkip*(keyframeAt, startAt, srcFps: float): int =
   int(round((startAt - keyframeAt) * srcFps))
 
 proc probeArgs*(source: VideoSource): seq[string] =
+  ## Every stream (the picture's, and whether there is a sound: one read).
   result = @["-v", "error", "-print_format", "json",
-    "-show_entries", "format=duration:stream=codec_name,width,height,avg_frame_rate,r_frame_rate" &
-      ":stream_tags=rotate:stream_side_data=rotation",
-    "-select_streams", "v:0"]
+    "-show_entries", "format=duration:format_tags=title,artist" &
+      ":stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate" &
+      ":stream_tags=rotate:stream_side_data=rotation"]
   result.add source.inputArgs()
   result.add source.input
 
@@ -573,10 +647,23 @@ proc parseProbe*(text: string): ProbeResult =
     result.error = "the video could not be read"
     return
   let streams = root{"streams"}
-  if streams.isNil or streams.kind != JArray or streams.len == 0 or streams[0].kind != JObject:
+  if streams.isNil or streams.kind != JArray:
     result.error = "no video in it"
     return
-  let stream = streams[0]
+  # The first picture (an older answer names no type: its first stream), and
+  # whether a sound is there.
+  var stream: JsonNode
+  for item in streams:
+    if item.kind != JObject:
+      continue
+    let kind = item{"codec_type"}.getStr()
+    if kind == "audio":
+      result.audio = true
+    elif stream.isNil and kind in ["video", ""]:
+      stream = item
+  if stream.isNil:
+    result.error = "no video in it"
+    return
   result.codec = stream{"codec_name"}.getStr()
   result.width = stream{"width"}.getInt()
   result.height = stream{"height"}.getInt()
@@ -601,6 +688,15 @@ proc parseProbe*(text: string): ProbeResult =
   let duration = jsonFloat(root{"format"}{"duration"})
   if duration > 0 and duration.classify notin {fcNan, fcInf}:
     result.duration = duration
+  # Its tags, whatever their case (an MKV's TITLE).
+  let formatTags = root{"format"}{"tags"}
+  if not formatTags.isNil and formatTags.kind == JObject:
+    for key, value in formatTags.pairs:
+      if value.kind == JString and value.getStr().len > 0:
+        case key.toLowerAscii()
+        of "title": result.title = value.getStr()[0 ..< min(value.getStr().len, 95)]
+        of "artist": result.artist = value.getStr()[0 ..< min(value.getStr().len, 95)]
+        else: discard
   result.ok = result.width > 0 and result.height > 0
   if not result.ok:
     result.error = "no video in it"

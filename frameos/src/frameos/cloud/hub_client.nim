@@ -79,6 +79,7 @@ import frameos/upgrade
 import frameos/utils/http_client
 import ./device_flow
 import ./enrollment
+from frameos/sound import soundLooks
 import ./identity
 import ./link_state
 import ./contract
@@ -2305,7 +2306,9 @@ proc runHubSession(link: HubLinkSnapshot): Future[SessionEndReason] {.async.} =
         # A rotation or scale set on the frame's own screen: the provider's
         # mirror follows the report (hardwarePayload). A new processor speed
         # reports its governor and clock the same way.
-        let looks = $frameConfig.rotate & "/" & $frameConfig.renderScale & "/" & hubCpuMode(frameConfig)
+        # And the sound: a volume key, the frame page's Sounds, a monitor plugged in.
+        let looks = $frameConfig.rotate & "/" & $frameConfig.renderScale & "/" & hubCpuMode(frameConfig) & "/" &
+          soundLooks(frameConfig)
         if sceneId.string != lastActiveScene or display != lastReportedDisplay or
             lanAccess != lastReportedLanAccess or looks != lastReportedLooks:
           lastActiveScene = sceneId.string

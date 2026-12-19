@@ -83,5 +83,5 @@ def test_the_panel_is_fast_everywhere_by_its_names():
     assert persists[: persists.index("\n}\n")].strip().endswith(
         "return !fos_display_fast() && !fos_display_usb_disk();"
     )
-    assert "fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now)" in client
+    assert "fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now)" in client
     assert "if (fos_display_fast() || fos_display_supports_partial()) return;" in client

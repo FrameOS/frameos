@@ -3,7 +3,7 @@
 ## behind, and how a push puts it away. The clock is the caller's, so the
 ## steps run here without a thread; the last test runs the real one.
 
-import std/[os, unittest]
+import std/[math, os, unittest]
 import frameos/loading_mark
 import frameos/loading_mark_panel
 import frameos/panel_shape
@@ -334,3 +334,19 @@ suite "the loading mark on a panel":
     check snapshot() == last
     check takeLoadingMarkShown() > LoadingMarkDelayMs
     check takeLoadingMarkShown() == -1
+
+suite "the recording mark's place":
+  test "a square panel's top right; on a round one inside the circle":
+    let (x, y, r) = recordingMarkAt(800, 480, round = false)
+    check r == 10'f32
+    check x == 776'f32 and y == 24'f32
+    for size in [466, 480]:
+      let (cx, cy, rr) = recordingMarkAt(size, size, round = true)
+      check cx > size.float32 / 2 and cy < size.float32 / 2
+      # The ring's far edge is a dot's radius in from the rim.
+      let fromMiddle = sqrt((cx - size.float32 / 2) ^ 2 + (cy - size.float32 / 2) ^ 2)
+      check fromMiddle + rr * 1.4'f32 <= size.float32 / 2 - rr + 0.5'f32
+      check insideRound(size, size, cx.int, cy.int, inset = rr.int)
+      # Square, the same panel's corner is off the circle.
+      let (sx, sy, _) = recordingMarkAt(size, size, round = false)
+      check not insideRound(size, size, sx.int, sy.int)

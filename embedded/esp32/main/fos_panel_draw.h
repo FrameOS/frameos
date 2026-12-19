@@ -32,6 +32,7 @@ typedef struct {
     int height;
     fos_pixel_format_t format;
     int rotate; /* 0 / 90 / 180 / 270 */
+    bool round; /* only the inscribed circle shows (fos_display_round) */
 } fos_panel_surface_t;
 
 int fos_panel_scene_width(const fos_panel_surface_t *s);
@@ -107,6 +108,34 @@ bool fos_panel_draw_wake_mark(const fos_panel_surface_t *s, int frame, fos_panel
 /* Where those marks go, without drawing: the tile's box, `px`..`ph` its
  * rectangle on the panel (for fos_panel_box_copy and a partial update). */
 bool fos_panel_mark_box(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
+
+/* The recording mark (docs/audio.md "Privacy"): while a scene records, a red
+ * dot in a white ring in the scene's top right, as a Pi draws it (the dot's
+ * radius a 48th of the shorter side, 6 px at least; its centre 2.4 radii
+ * from both edges). Red where the panel has a red (RGB565, the 7-color and
+ * Spectra 6 palettes, BWYR, a red accent plane), black elsewhere. Drawn over
+ * a finished render for the panel only (fos_client.c), and `box` is the
+ * ring's square, for fos_panel_box_copy. False when it does not fit. */
+bool fos_panel_draw_record_mark(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
+/* Its box without drawing it (for the copy of what lies under it). */
+bool fos_panel_record_mark_box(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
+
+/* What the panel does when the microphone opens or shuts (a recording, the
+ * voice chat): the mark is drawn over every render while it hears, and
+ * besides that only where putting it on the glass is cheap. */
+typedef enum {
+    FOS_MARK_KEEP = 0,     /* nothing now: the glass is right, or the next render brings it */
+    FOS_MARK_SHOW,         /* the last image again with the mark (an LCD, a partial e-paper) */
+    FOS_MARK_CLEAR_REPAINT, /* the last image again without it */
+    FOS_MARK_CLEAR_RENDER, /* a render: it is on a glass that refreshes whole */
+} fos_mark_step_t;
+/* `hearing`: the microphone is open. `on_glass`: the panel shows the mark.
+ * `cheap`: the panel puts a picture up quickly (fos_display_fast, or an
+ * e-paper with a partial update). A glass that refreshes whole and slowly
+ * gets no refresh for the mark alone (it comes with the scene's next render,
+ * the LED says the microphone is on meanwhile), but once it shows it, one
+ * render takes it away: never left up after the microphone shuts. */
+fos_mark_step_t fos_record_mark_step(bool hearing, bool on_glass, bool cheap);
 
 #ifdef __cplusplus
 }

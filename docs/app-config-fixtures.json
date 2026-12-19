@@ -8,7 +8,8 @@
     "assets-write",
     "frame",
     "code",
-    "store"
+    "store",
+    "microphone"
   ],
   "cases": [
     {
@@ -41,7 +42,7 @@
     },
     {
       "name": "every permission a JavaScript app can ask for",
-      "text": "{\"permissions\": [\"files\", \"assets\", \"assets-write\", \"frame\", \"code\", \"store\"]}",
+      "text": "{\"permissions\": [\"files\", \"assets\", \"assets-write\", \"frame\", \"code\", \"store\", \"microphone\"]}",
       "config": true,
       "permissions": [
         "files",
@@ -49,7 +50,8 @@
         "assets-write",
         "frame",
         "code",
-        "store"
+        "store",
+        "microphone"
       ],
       "settings": []
     },

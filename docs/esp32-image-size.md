@@ -1597,6 +1597,85 @@ What it costs in PSRAM and time is in docs/system-apps.md "What it costs":
 the settings fill the 256 KB arena and reach 47 to 57 KB past it while they
 show, and a form opens about 0.1 s later than the Nim one did on the E1002.
 
+## Sound on the codec boards: +64,368 (2026-12-19)
+
+MP3 and WAV through a codec's speaker and recording on every microphone
+(docs/audio.md "ESP32"), against the same tree without them (frame-sound at
+a737097e7, both built here with `ci_build_image.sh`): 3,261,120 to 3,325,488
+bytes, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3 (`components/minimp3`, CC0, -Os) | 19,105 |
+| the player (`fos_audio_player.c`) | 8,864 |
+| the Nim bridge (`frameos/sound_embedded.nim`) | 8,413 |
+| the mixer core (`audio/fos_mix.c`) | 5,411 |
+| the stream reader (ICY, playlists: `fos_audio_stream.c`) | 4,354 |
+| libm: `powf`, `expf`, `logf`, `log10f` | 3,435 |
+| string literals | 2,641 |
+| the recorder (`fos_record.c`) | 2,415 |
+| ID3, the WAV reader and writer, the connection, PCM, the ring | 5,282 |
+| `fos_codec.c`'s stream, the console, the report, the rest | about 4,400 |
+
+Two found on the way: newlib's `strftime` for a recording's name brought
+newlib's own formatter with it (13,889 bytes: `sniprintf`, `svfiprintf`),
+so the name is written with the wrapped `snprintf`; and the bridge's
+answers built as a JsonNode tree only to become text were 12.2 KB, written
+as text from the C's values 8.4 KB. Not done: `link_order.txt` has none of
+the new objects (539 more long calls, about 1.6 KB at 3 bytes each: run
+`tools/link_order.py optimize` before the release), and PV AAC (about 98 KB
+with SBR and PS): the owner said no (2026-12-19), MP3 only.
+
+Then the frame page's Sounds section (each source's bar, mute and Stop, the
+microphone's switch and gain), a sound's stop time and the recording mark on
+the panel, with frame-sound's later commits merged: 3,331,920, +6,240. Of
+it the frame page's settings 997, the player 752, the mark's drawing 726
+(`fos_panel_draw.c`), the recorder's source 367, the overlay 363, the
+runtime's splice of the sources 211, and the system apps' bytecode 1,472
+(the settings app's Sounds section, frame-sound's).
+
+Then a recording's cap of half the free flash (+128), and the mark for the
+voice chat's listening as for a recording, put on and taken off the glass by
+one rule (`fos_record_mark_step`: the last image again with or without it on
+an LCD or a partial e-paper, a render to take it off a glass that refreshes
+whole): 3,332,720, +800 in all, 92.5% of the slot (271,760 bytes free).
+
+Then the sound made smaller, against the same tree with #1424 merged
+(3,334,688): 3,327,920, −6,768, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3: Layer III alone and `-fno-inline-functions-called-once` (its object alone: −1,470 and −2,057) | −3,423 |
+| the mixer's `powf`, `expf`, `logf`, `log10f` and their kernels (3,085 of code, the rest their literal pools) | −3,439 |
+| the mixer's own code for it (`fos_mix.c`) | +94 |
+
+- **minimp3 is the smallest MP3 decoder there is to take.** Helix (fixed
+  point, ESP8266Audio's) and libmad are bigger, and their licences are
+  RealNetworks' and the GPL; PDMP3 is smaller but computes in doubles, which
+  the S3 does in software; Espressif's codecs are a closed binary; dr_mp3 is
+  minimp3; the ROM has none. What it can lose is what it was built with:
+  in the image 19,109 bytes, now 15,686.
+- **Layer III alone.** Not one of Radio Browser's 69,686 stations sends MP1
+  or MP2 (its codec counts, 2026-12-19), and the docs said Layer III already.
+  The player refuses such a stream at its first frame, by the layer the
+  header gives (`an MP2 stream: this frame plays MP3 and WAV`), and a `.mp2`
+  is not taken for an MP3 by its name.
+- **Not inlining what is called once** is no slower: under QEMU (the
+  instructions counted, `rsr.ccount` × 25 with `-icount shift=0`) 1.5 s of
+  128 kbps stereo decodes to the same samples, bit for bit, in 27.36 million
+  instructions against 28.01 with both changes, 2.4% fewer. Inlined, the one
+  function that decodes a frame was 8.5 KB; GCC copied its helpers into it
+  and spilled more around them.
+- **The mixer's float libm was a second copy**: QuickJS links libm's double
+  `pow`, `exp`, `log` and `log10` for `Math`, and nothing but `fos_mix.c`
+  wanted the float ones. A gain from decibels (an equalizer band, the
+  preamp, the microphone's gain) is set, not run per sample, so it is the
+  double `pow`. A visualizer's bars run at every picture: their edges are
+  one ratio multiplied along, and a bar's decibels a log10 from the float's
+  exponent and a quadratic on its mantissa, 0.03 dB at worst. 32 bars are
+  1,675 instructions under QEMU where `expf` and `log10f` were 16,300 (the
+  doubles would have been 67,100).
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim

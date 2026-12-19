@@ -106,6 +106,11 @@ frame has no key hold and no microphone path (yet).
   set of cues; the LED never ends up in the recording. The reTerminal
   E1001/E1002 have one on GPIO6 (lit low), the E1003 on GPIO16 (lit low), the
   E1004 on GPIO48 (lit high).
+- **The recording mark** (docs/audio.md "Privacy"): while the microphone is
+  open the panel shows the red dot a recording shows, by the same rule: at
+  once on an LCD or a partially updating e-paper, with the next render on one
+  that refreshes whole (the LED says it meanwhile), and off again when the
+  microphone shuts (one render where it reached such a glass).
 - **Sounds** (`fos_buzzer.c`, all relative to `buzzer_tone_hz`):
   listening = four rising notes and a held top (the "sparkle", about 300 ms);
   sent = two quick rising notes; then, every two seconds until the answer, a

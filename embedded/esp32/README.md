@@ -518,6 +518,19 @@ for the two Spectra boards most of the bench work runs on:
   boards above too. A speaker-only `beep` sounded until a restart on IDF 6,
   whose `esp_timer_is_active` is true inside the timer's own callback
   (`fos_buzzer.c` ends a note by its end time).
+- **The codec boards play sound and every microphone records**
+  (docs/audio.md "Playing on a codec board", "Recording on an ESP32"):
+  `fos_audio_player.c` decodes MP3 (minimp3, `components/minimp3`) and WAV
+  from the assets or an http(s) stream into the shared mixer
+  (`frameos/src/frameos/audio/fos_mix.c`) and hands the codec a stream of
+  eight 512-sample DMA buffers at the sound's own rate
+  (`fos_codec_stream_*`, the MCLK's fractional divider); `fos_record.c`
+  writes IMA ADPCM WAV from `fos_mic.c` into `recordings/`. The pure parts
+  have host tests (`test_esp32_audio_player.py`: the ring, the stream and
+  playlist readers, ID3, the WAV reader, the PCM helpers and pacing). On
+  the console, `audio` says what plays (read ahead, late buffers, the
+  decoder's time a frame) and `audio play <url|path>` / `audio stop` /
+  `audio level <source> <0..100>` are the bench's.
 
 - **Seeed reTerminal E1003, and the IT8951** — the E1003's 10.3" 1872×1404
   sixteen-grey ED103TC2 sits behind an ITE IT8951 controller on the E-series
@@ -2243,6 +2256,15 @@ behind. On a small partition a set that replaces most of the one before has
 no room beside it (a 1 MB `/state` holding 680 KB takes 120 KB more): where
 `/state` could hold it and memory has twice its size, it is read once more,
 held, and stored a scene at a time, the scenes it drops first.
+
+**A full `/state` still removes a scene.** A removal writes the index (its
+copy, then in place) before the scene's file goes, and on a `/state` too
+full for that (a SenseCAP Indicator at 88 %, 2026-12-19) every removal was
+refused, a plane's and the bench's cleanup alike, so nothing could make the
+room. Such a removal empties the scene's own file first and writes the
+index again, where that file is at least the index's two copies; a smaller
+one is refused as before, its file whole. Between the two, a load of that
+scene fails as a missing slot does (`slot-read-failed`).
 
 **One index write for a set, where there is room.** A whole set held in
 memory goes into a per-scene store as changes (above). With room on `/state`

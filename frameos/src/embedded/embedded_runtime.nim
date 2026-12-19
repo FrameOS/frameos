@@ -35,6 +35,7 @@ import frameos/scene_code_hooks
 import frameos/scene_icon
 import frameos/tones
 from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
+from frameos/sound_embedded import embeddedSoundSources
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
 import frameos/values
@@ -1139,7 +1140,16 @@ proc frameSettingsJson(): JsonNode {.nimcall, gcsafe, raises: [].} =
   if raw.isNil:
     return nil
   try:
-    result = parseJsonBounded($raw)
+    var text = $raw
+    # The mixer's sources (the Sounds section), written once for this page
+    # and app.frame.sound (sound_embedded.nim), into the one parse.
+    let sources = embeddedSoundSources()
+    if sources.len > 0 and text.len > 2 and text[^1] == '}':
+      text.setLen(text.len - 1)
+      text.add ",\"soundSources\":"
+      text.add sources
+      text.add '}'
+    result = parseJsonBounded(text)
   except Exception:
     result = nil
   cFree(raw)
@@ -1490,11 +1500,16 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
 proc sceneRefreshSeconds*(): float =
+  ## A UI with motion under way (docs/jsx-ui.md "Motion") asks for a frame's
+  ## interval while it lasts, which is what turns the firmware's animation
+  ## mode on (fos_animation_wanted reads the interval, not the next sleep).
+  result = 0.0
   if not host.scene.isNil and host.scene.refreshInterval > 0:
-    return host.scene.refreshInterval
-  if not host.exported.isNil and host.exported.refreshInterval > 0:
-    return host.exported.refreshInterval
-  0.0
+    result = host.scene.refreshInterval
+  elif not host.exported.isNil and host.exported.refreshInterval > 0:
+    result = host.exported.refreshInterval
+  if motionFramesAsked and (result <= 0 or result > MotionFrameSeconds):
+    result = MotionFrameSeconds
 
 proc sceneAwaited*(): bool =
   ## May the next pass show the loading mark (scene_rhythm.nim)?
@@ -1513,6 +1528,7 @@ proc renderCurrentScene*(): Option[Image] =
   ## Render the active interpreted scene; none() when no scenes are loaded
   ## (the caller falls back to the baked demo scene).
   lastNextSleep = -1
+  motionFramesAsked = false
   if not host.lockedOnOwnScene() and not host.ensureScene():
     return none(Image)
   # The persistent canvas goes in with the event; the interpreter's "render"

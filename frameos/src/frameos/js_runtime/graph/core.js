@@ -1106,11 +1106,18 @@ K.app = (graph, mods, saved) => {
   }
   return app
 }
-// (A picture of one render is no more: its node makes it again, the same one.)
+// Whether a value holds a component, as an app that keeps a tree leaves it
+// in an element: a function, which text has no word for.
+var component = (v) => {
+  if (Array.isArray(v)) return v.some(component)
+  return v !== null && typeof v == "object" && typeof v.props == "object" && (typeof v.type == "function" || component(v.props.children))
+}
+// (A picture of one render is no more, nor a value with a component in it:
+// its node makes it again, the same one.)
 var save = () => {
   for (var id in M.kept) {
     var k = M.kept[id]
-    if (k.pass) {
+    if (k.pass || component(k.value)) {
       k.pass = -1
       k.value = undefined
     }

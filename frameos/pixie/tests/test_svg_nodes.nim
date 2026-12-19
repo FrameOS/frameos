@@ -48,9 +48,8 @@ block: # A fill drawn around its place and not at it (`stamp`): a line around a 
     let outline = newPath()
     outline.rect(20, 20, 10, 6)
     let
-      line = SvgNode(tag: "path", path: outline, filled: true, fill: rgba(255, 0, 0, 255), opacity: 1,
-        stamp: stamp, offset: at)
-      shape = SvgNode(tag: "path", path: outline, filled: true, fill: rgba(0, 0, 255, 255), opacity: 1, offset: at)
+      line = filledNode("path", outline, rgba(255, 0, 0, 255), stamp = stamp, offset = at)
+      shape = filledNode("path", outline, rgba(0, 0, 255, 255), offset = at)
       root = el("svg", {"width": "50", "height": "46"})
     if ground:
       root.children.add el("rect", {"width": "50", "height": "46", "fill": "#ffffff"})
@@ -99,8 +98,8 @@ block: # A fill drawn around its place and not at it (`stamp`): a line around a 
     outline.rect(20, 20, 10, 1) # a hairline: two pixels thick at 2x
     let root = el("svg", {"width": "50", "height": "46", "viewBox": "0 0 50 46"},
       el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
-    root.children.add SvgNode(tag: "path", path: outline, filled: true, fill: rgba(255, 0, 0, 255), opacity: 1, stamp: 3)
-    root.children.add SvgNode(tag: "path", path: outline, filled: true, fill: rgba(0, 0, 255, 255), opacity: 1)
+    root.children.add filledNode("path", outline, rgba(255, 0, 0, 255), stamp = 3)
+    root.children.add filledNode("path", outline, rgba(0, 0, 255, 255))
     let image = newImage(parseSvg(root, 100, 92))
     for y in 34 .. 47: # 6 px above the hairline's 40..41 and 6 below
       doAssert image[50, y] == (if y in 40 .. 41: rgbx(0, 0, 255, 255) else: rgbx(255, 0, 0, 255)), $y
@@ -115,7 +114,7 @@ block: # A fill drawn around its place and not at it (`stamp`): a line around a 
     proc tree(fill: ColorRGBA): SvgNode =
       result = el("svg", {"width": "50", "height": "46"},
         el("rect", {"width": "50", "height": "46", "fill": "#ffffff"}))
-      result.children.add SvgNode(tag: "path", path: outline, filled: true, fill: fill, opacity: 1, stamp: 4)
+      result.children.add filledNode("path", outline, fill, stamp = 4)
     let
       before = parseSvg(tree(rgba(255, 0, 0, 255)), 50, 46)
       after = parseSvg(tree(rgba(0, 128, 0, 255)), 50, 46)

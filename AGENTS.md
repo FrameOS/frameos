@@ -16,6 +16,11 @@
   line-by-line translation, and may stay where its checks are what keep code
   safe (a reader of bytes the frame did not make). **Binary size is still the
   first objective**: a step is judged by the ESP32 image first.
+  **A port from Nim to C is made for what it gains** (owner, 2026-12-19):
+  where it makes the image smaller or the frame faster, never only to change
+  the language. At 90 % of the slot that is enough: no port starts for its
+  own sake (pixie in C, for one), and when room is needed the more obvious
+  wins come first. Looked at again if the image reaches 95 % of the slot.
 - **The freeze** (step 0.2): nothing the end state removes gets a new user.
   No new UI in Nim (a built-in scene's UI is JSX); no new JSON text across
   the C↔Nim boundary or into a new native (read the JS object or pass
@@ -185,7 +190,9 @@
   under a render" counts the functions.
 - What a node keeps between renders is data in `M`: a board short of memory
   lets the interpreter go before a render and hands `M` to the next one as
-  text. A module variable there is lost.
+  text. A module variable there is lost, and so is what text has no word
+  for: a value with a function in it (a tree app's component element) is
+  let go at `save` and made again, as a picture is.
 - The files are global scripts whose value is a function, with whole-line
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
@@ -830,6 +837,10 @@
   task's copy (`s_slots`) stays valid until it re-reads the index and sweeps.
   A reader that is not the render task reads the index on flash under the store
   lock. Never overwrite a slot in place, never unlink one from another task.
+  The one exception: a removal on a `/state` too full for the index's two
+  copies empties the removed scene's file first (`fos_scene_store_apply`,
+  where that file is at least both copies' size), or a full board could
+  never remove a scene; a load of it meanwhile fails as a missing slot does.
   A whole payload is split by the same `fos_scene_store_apply` (`replace_all`),
   so what the index keeps of a scene (`isLayout`, the `default` mark) is decided
   in one place, `make_entry`.
@@ -988,8 +999,8 @@
   queue (`frameos_wasm_tones`: the browser preview plays it with Web Audio,
   `frameos/wasm/src/tones.ts`; a plane hands it to a board it renders for as
   `X-FrameOS-Tone`, once, the backend's kept pre-render and the cloud's
-  `prerender_tones` included). A Pi has none: it answers false. A new host
-  sets `toneSink`; a new limit changes `tones.nim`, `fos_tone.c` and both
+  `prerender_tones` included), and a Pi's mixer (`sound.nim` `playTone`, on
+  the feedback output: docs/audio.md). A new host sets `toneSink`; a new limit changes `tones.nim`, `fos_tone.c` and both
   tests together.
 - A scene's tone is not behind Tap and click sounds, and a deep sleep waits
   for it (`fos_buzzer_wait_quiet`). A reminder rings once and remembers it
@@ -997,6 +1008,38 @@
 - A JSX render that runs no `get()` (a tap's signals, the pointer) carries on
   the sleep the last whole `get()` asked for, and once that has run out the
   next render is a whole `get()` (`keepOwnSleep` in `app_runtime.nim`).
+
+## Sound: `docs/audio.md` is the model
+
+- A frame's sound is one model on every host: its outputs are a LIST
+  (`{id, kind, name, present}`), each kind of sound (`feedback`: taps, keys,
+  tones; `media`: a soundtrack, `frameos.audio`) goes to the output chosen
+  for it or, when that is not there, the first present one in an order
+  (`fos_sound_route` in `frameos/audio/fos_sound_rules.c`, the ONE place
+  that rule lives: a new kind of output, Bluetooth included, is a case
+  there and a row in the doc), and ONE volume and ONE mute that every sound
+  obeys (`fos_volume.c`, the curve for every host). The settings are
+  contract rows (`volume`, `muted` on both profiles, `sound_route` on
+  Linux), set wherever the volume is; the outputs reach the planes as a
+  hardware fact (`hardware.soundOutputs`, a backend's `frame.sound`), never
+  as a setting. A change made at the frame says `sound:volume` /
+  `sound:route`, which a backend adopts.
+- The commands (`volumeUp`, `volumeDown`, `setVolume`, `toggleMute`) are
+  device commands with no `scene` and no cloud origin: no scene may move the
+  frame's volume (a scene sets its own share, `volume` 0 to 1), and a plane
+  changes the settings instead. No preset's map binds them.
+- On a Pi the runtime is the mixer (`audio/fos_audio_linux.c`: ALSA opened
+  with dlopen, a thread an output in use, PCM from ffmpeg children; no
+  `dmix`, no PulseAudio). A video's soundtrack is a second ffmpeg moved to
+  the picture's clock after each take (`video/soundtrack.nim`, the rule
+  `fos_av_look`): the picture's paths stay as they were. A new sound
+  source plays through `startSound` (`sound.nim`); a new rule of timing or
+  routing is C with a case in `tests/test_sound.nim`.
+- `frameos.audio` (a sound with no picture) needs `sound` in the store
+  (`utils/sceneNeeds.ts`, `_scenes_use_ffmpeg`, an ESP32's store asks
+  `without=sound`): keep the three alike, as `video`'s. `app.frame.sound`
+  says the volume and where each kind goes, `app.frame.video` whether
+  `frameos.video` plays at all: a scene asks them, never an error's words.
 
 ## Home Assistant: `docs/home-assistant.md`
 
@@ -1396,11 +1439,11 @@
   `frameos/tools/generate_font_catalog.py` (every file checked there, never
   converted on a frame), downloaded straight from where the files are in
   ranges by the scene's own JS, no firmware for it and no plane in the way.
-- Handlers (`onClick`, …) and `hover:` / `active:` classes: the walker keeps
-  each render's handler functions in the app's interpreter, the layout hands
+- Handlers (`onClick`, …) and `hover:` / `active:` classes: the reader keeps
+  the handler functions in the app's interpreter, by component, the layout hands
   back the regions, and `ui/events.nim` hit-tests the scene's pointer events
   in `runEventInner` (every host) and dispatches `render` when something
-  changed. A new handler is a `UiEvent` and a walker attribute, never a
+  changed. A new handler is a `UiEvent` and a reader attribute, never a
   `case event` in a host.
 - **What an event does to a UI is C: `ui/fos_ui_events.c`**, one file for
   every host (docs/jsx-ui.md "Events", "Where a rule lives"; greenfield step
@@ -1464,29 +1507,41 @@
   plane's `set_frame` panel name), so never key a speed decision on paper.
   In the firmware, `fos_display_fast` is the speed (every LCD, that one
   too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
-- **The retained tree** (`docs/jsx-ui.md` of that name; `docs/greenfield.md`
-  step 4.2 and 4.3; experimental, off by default): an app whose config.json
-  says `"jsx": "tree"` keeps the tree it rendered, in C
-  (`js_runtime/jsx_native.nim`: fibers matched by key, else place and type;
-  hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`;
-  `get()` its root component), and `jsx.nim` `treeSync` reads only what
-  changed into nodes, every other node the object it was. Both readers read
-  an element through `jsx.nim` `element`: a new attribute goes there once.
-  A kept node says what its element's props say and nothing else, so what a
-  node takes from anywhere else (a picture by its ref, a theme's look) is
-  marked to be read again (`FosVolatile`, `JsxMemo.themed`): a new one of
-  those gets a mark, or a kept node shows the old one. A handler is found
-  through its element at the call (`treeHandler`), never kept by number.
-  Scene code runs wherever the tree reads props, keys and components: the C
-  holds what it walks, and `test_jsx_tree.nim` has the hostile cases, run
-  under ASan when the C changes (`-d:useMalloc
-  --passC:-fsanitize=address --passL:-fsanitize=address`). Every test that draws JSX
-  must also pass with `FRAMEOS_JSX_TREE=1`, which forces the tree on for
-  every app (but for the four in `test_jsx_events.nim` that count the
-  classic `memo()`'s calls), and `-d:frameosJsxTreeAll` does it for a bench
-  image. The prelude's `__frameosJsx` is a property of the global object,
-  never a `const`: a global lexical binding hides the C factory that is
-  installed as that property (it did until 2026-12-08).
+- **Every app keeps the tree it rendered** (`docs/jsx-ui.md` "Components
+  and their state"; `docs/greenfield.md` step 4): its components, in C
+  (`js_runtime/jsx_native.nim`: fibers matched by key, else place and
+  function; hooks `useState` / `useReducer` / `useMemo` / `useCallback` /
+  `useRef`, `useEffect` run before the tree is drawn, `createContext` /
+  `useContext`; `get()` its root component; a component's record made at
+  its first hook, signal or context read). `memo(Component)` is the tree's
+  props comparison and `signal()` marks the components that read it: a
+  handler that set states and signals alone runs the marked components
+  where they stand, no `get()`. An element is no fiber: it is the node it
+  is read into, matched by its place and what it says (its tag and props
+  hashed in C as they are read, `frameos_tree_props`, kept as the node's
+  `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
+  placeholder where a component of its own stands and put together
+  (`assemble`), so a node is the object it was unless something under it
+  changed. A handler is numbered by its component (blocks of 32 of the
+  tree's table, `frameos_tree_block`), never by the render. A component
+  runs after `get()` returns, as in React (2026-12-19: the owner's choice,
+  for one model; what the UX bench found first is in `docs/greenfield.md`
+  4.7). An `<svg>` an app returns, `frameos.draw` and `frameos.measure`
+  are drawings, read once by the same reader with no tree (`jsxDrawing`),
+  and so are an app's own tests' calls of `get()` (`treeKept`). One reader,
+  no second walker: a new attribute goes in `jsx.nim` `element` once, a new
+  way into the reader is a drawing or the tree. A kept node says what its
+  element said and nothing else, so what a node takes from anywhere else (a
+  picture by its ref, a theme's look) runs its component again
+  (`CompOut.volatile`, `JsxMemo.themed`): a new one of those gets a mark,
+  or a kept node shows the old one. A handler is found through its
+  component at the call (`treeHandler`). Scene code runs wherever the tree
+  reads props and components: the C holds what it walks, and
+  `test_jsx_tree.nim` has the hostile cases, run under ASan when the C
+  changes (`-d:useMalloc --passC:-fsanitize=address
+  --passL:-fsanitize=address`). The prelude's `__frameosJsx` is a property
+  of the global object, never a `const`: a global lexical binding hides the
+  C factory that is installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
   class goes in `ui/fos_style.c` (a row of its table where it sets one field),
   an element in `layout.nim`, and either in `docs/jsx-ui.md`
@@ -1831,7 +1886,7 @@
   player's image is a registered canvas, so a frame repaints the video's box
   alone, and the scene's `nextSleep` is the next frame's time
   (`js_runtime/js_video.nim` `fillVideos`, after the layout).
-- JS: `frameos.video(key, {src, loop, paused, start, fps, fit, headers})`
+- JS: `frameos.video(key, {src, loop, paused, start, fps, fit, headers, volume, muted})`
   drawn with `<img src={video}>`, `seekVideo`, `releaseVideo`, `videoInfo`,
   `videoFrame`; one native, `jsVideo(op, json)`. An ESP32 and the preview
   answer "cannot play it" (`id` 0, `state` `error`) and draw nothing: keep the
@@ -1840,7 +1895,8 @@
   plays it. A new source of frames goes through the same guard.
 - Scenes that call these need `video` (`utils/sceneNeeds.ts` `VIDEO_CALL`,
   the backend's `_scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
-  ESP32's store asks `without=video`): keep the three alike. A scene that
+  ESP32's store asks `without=video`; `frameos.audio` the same with
+  `sound`): keep the three alike. A scene that
   states `settings.needs` is taken at its word, `video` included: Files plays
   video on a Pi, lists none on an ESP32 and states its needs without it, and
   so do Plex and Jellyfin (their players). The samples are Video player,
@@ -2106,6 +2162,30 @@
   claim token (`scene_ids`, `starterScenes.ts`, installed by
   `frame-provisioning.ts` as the frame enrolls; docs/cloud-frames.md "A3").
 
+## Upload to frame: `docs/upload-to-frame.md`
+
+- **Upload to frame** is a scene (`repo/scenes/samples/Upload to frame`, one
+  JSX app) and **upload.frameos.net** its relay (`cloud/apps/upload`, a third
+  process on the cloud's host, no part of either control plane: a frame
+  reaches it whoever manages it, so it is one-sided by nature, and the
+  scene's Upload service field points at another). The frame shows a QR code
+  and a six-letter code; a phone opens the page, sends files; the frame takes
+  each a range at a time into a folder of its assets.
+- **The relay keeps everything in its memory and nothing anywhere else**: no
+  database, disk, object store or log of names, codes, tokens or addresses.
+  A file is held until its frame settles it, 30 minutes at most. Never give
+  it storage to "help" (the page and the privacy policy promise this, and
+  nginx must not buffer bodies to disk: cloud/docs/deployment.md "Upload
+  relay"). It restarts only when its bundle changed (`frameos-cloud-update`).
+- Every limit (file size, kinds, queue, memory, wrong codes, per-address
+  budgets) is the relay's model in `src/relay.ts` and `src/server.ts`, held by
+  their tests; a new one goes there and in the doc's table. A file goes out
+  as `application/octet-stream`, attachment, never as a page of the relay.
+- The frame never takes the relay's word for a name, a folder or a kind: it
+  cleans and checks them in `uploads.ts`. `test_upload_to_frame_scene.nim`
+  plays the relay through the HTTP hook; a change to the wire changes the
+  doc, both sides and that test together.
+
 ## Publishers: `cloud/docs/operational-runbooks.md` "Publisher Badges"
 
 - A publisher's name links to `/publishers/<account id>` wherever the store
@@ -2204,7 +2284,7 @@
 - `embedded/` – The ESP32 firmware (`embedded/esp32`, ESP-IDF + the Nim runtime compiled to C) and the Pico W / Pico 2 W thin client (`embedded/pico`, pico-sdk C; Pimoroni Inky Frames). Neither control plane builds firmware: both flash signed release images (a Pico's is a `.uf2` dragged onto the BOOTSEL drive, then provisioned over the same `usb_api` console as an ESP32). The Pico is a thin client by hardware — its PSRAM cannot be memory-mapped — so a plane renders for it. The cloud renders for thin clients (an ESP32-C3 links to it), but the Pico's firmware has no cloud client yet, so the self-hosted backend is its only plane for now (`embedded/pico/README.md` "Limitations", `docs/embedded-todo.md`). The IDF-free ESP32 modules have host tests (`embedded/esp32/main/tests`, see that README's Layout); the Pico's SDK-free modules have theirs in `embedded/pico/tests` (`make -C embedded/pico/tests`). The ESP32-S31 (the Espressif ESP-Mosaico, image `esp32-s31-generic`) is the one chip on ESP-IDF 6.1.1, a preview target built in Espressif's own image with a component lock of its own (README "Toolchain"), and its USB-C is the chip's OTG port: FrameOS's console and the ROM's download mode are two USB devices, so every browser flasher asks for the port again at each change (`s31DownloadPort.ts`, `askForPortAgain`, `PortAgainPrompt.tsx`). `'esp32-s31'` starts with `'esp32-s3'`: tell chips apart with `releaseChip` / `releasePlatformChip`, never a prefix.
 - `android-frame/` – The Android frame: an app (`net.frameos.frame`, "FrameOS Frame"; "FrameOS" alone is the phone app's, `android/`) that runs the bionic FrameOS runtime as its child and is the panel, touch and accelerometer for it (`docs/android-frame.md`). Every release publishes one APK per ABI (`ci-build.sh`, the release's `build-android-frame` job) and builds Google Play's App Bundle from the same runtimes (`build-android-bundle`: signed with the upload key, a workflow artifact the owner uploads, `continue-on-error` so Play never holds a release; docs "Google Play"); its runtime is the Linux one built for `--os:android`, so frame-facing work reaches it with no plane of its own. A new FrameOS is a new APK: neither plane offers it an update (`isAndroidFrame`); the release's APK updates itself from its settings, asking the runtime inside it which release is next (`upgrade --check`), and that code and its permission stay out of Play's bundle (`github/` and `play/`, docs "Updating itself"). A backend reaches it over its admin API alone, though its row says `rpios` (`frame_has_shell_access`, `is_android_frame`), and never writes its `rotate`, which is the app's. Its first start is the app's too ("The first start" there): the store's scenes to tick and Link to cloud, through the runtime's admin API, with `SceneStore.java`'s starters the flasher's (`starterScenes.ts`).
 - `ios/`, `android/` – The native phone apps (SwiftUI; Kotlin and Compose) for both control planes; `docs/mobile-apps.md` is how they stay in step with the SPA, `ios/README.md` and `android/README.md` how to build them. Every release attaches the Android app's APK (`frameos-<version>-app.apk`, the release's `build-android-app` job, signed in `github-release` with the app's own key, never the Android frame's) and keeps its Play App Bundle as a workflow artifact (`build-android-app-bundle`, `continue-on-error`): `docs/android-play.md`, as `docs/ios-app-store.md` is the iOS app's.
-- `cloud/` – FrameOS Cloud: the hosted service (Next.js + Drizzle/Postgres) behind `cloud.frameos.net` and `scenes.frameos.net` (legacy `account.frameos.net` redirects) — accounts, device/backend linking, and the scene store. Part of the monorepo's single pnpm workspace (one root lockfile, Turborepo builds); run pnpm commands from `cloud/`, see `cloud/README.md` and `cloud/docs/cloud-frames.md`. CI runs via `.github/workflows/cloud-ci.yml`.
+- `cloud/` – FrameOS Cloud: the hosted service (Next.js + Drizzle/Postgres) behind `cloud.frameos.net` and `scenes.frameos.net` (legacy `account.frameos.net` redirects) — accounts, device/backend linking, and the scene store — plus the frame hub (`apps/frame-hub`) and the upload relay behind `upload.frameos.net` (`apps/upload`, docs/upload-to-frame.md). Part of the monorepo's single pnpm workspace (one root lockfile, Turborepo builds); run pnpm commands from `cloud/`, see `cloud/README.md` and `cloud/docs/cloud-frames.md`. CI runs via `.github/workflows/cloud-ci.yml`.
 - Supporting files at the root include the Docker configuration (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`), the install/setup scripts under `scripts/`, and the version metadata (`versions.json`, `project-folders.json`, `buildroot-images.json`, `cross-toolchain-images.json`) for packaging and deployment. There is no Procfile any more.
 
 ## Backend notes
