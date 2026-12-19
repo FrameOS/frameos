@@ -13,6 +13,7 @@ object StoreCategories {
         Shelf("photos", "Photos"),
         Shelf("art", "AI sample images"),
         Shelf("video", "Video"),
+        Shelf("audio", "Audio"),
         Shelf("clocks", "Clocks & time"),
         Shelf("calendar", "Calendars & agendas"),
         Shelf("weather", "Weather"),

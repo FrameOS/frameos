@@ -215,7 +215,9 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue",
   # upload.frameos.net, asked for a session at the first render
   # (test_upload_to_frame_scene.nim plays the relay)
-  "Upload to frame"])
+  "Upload to frame",
+  # Radio Browser's station directory, read at the first render
+  "Internet radio"])
 
 # What draws the frame's error picture until it is given a key, an album, a
 # server, a folder of photos or a camera, and the two that fetch a

@@ -1,0 +1,10 @@
+{
+  "name": "Internet radio",
+  "description": "An internet radio for a frame with a speaker: tens of thousands of stations from Radio Browser, the free and open radio directory, by top votes, most listened, genre and country, or found by name. Tap a station to play it; it goes on playing while other scenes show. Now playing shows the station, the song its stream names and the sound's levels, with a heart for favorites, a sleep timer and the radio's own volume. A rotary knob or the frame's keys tune through the favorites. A station by name, a stream address and a \"Do once\" command in the settings run it on a frame with no touch and no keys. Plays on a frame with a speaker; other frames browse and keep favorites.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}
