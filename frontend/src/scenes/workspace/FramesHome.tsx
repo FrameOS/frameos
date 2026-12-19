@@ -466,19 +466,19 @@ function SidebarAddFrameButton(): JSX.Element | null {
 /**
  * "Update all", between the Active title and the "+": shown while one or
  * more active frames are a FrameOS release behind with nothing queued for
- * them yet, it asks each of them to update in turn (fleetUpdateLogic)
- * and spins until the last request went out. A click while it spins does
- * nothing.
+ * them yet, it asks each of them to update in turn, their scene updates
+ * along (fleetUpdateLogic), and spins until the last request went out. A
+ * click while it spins does nothing.
  */
 function SidebarUpdateAllButton(): JSX.Element | null {
-  const { framesNeedingUpdate, updatingAll, updateAllTitle } = useValues(fleetUpdateLogic)
+  const { framesNeedingUpdate, updatingAll, updateAllButtonTitle } = useValues(fleetUpdateLogic)
   const { updateAllFrames } = useActions(fleetUpdateLogic)
 
   if (workspaceMode() === 'frameAdmin' || (framesNeedingUpdate.length === 0 && !updatingAll)) {
     return null
   }
 
-  const title = updatingAll ? 'Starting the updates, one frame at a time' : updateAllTitle
+  const title = updatingAll ? 'Starting the updates, one frame at a time' : updateAllButtonTitle
   return (
     <button
       type="button"
