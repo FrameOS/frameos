@@ -10,7 +10,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 16,
-  "memoryBytes": 5957632,
+  "memoryBytes": 5695488,
   "embedded": true,
   "keys": [
    {
@@ -92,7 +92,7 @@
   "round": true,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 6037096,
+  "memoryBytes": 5774952,
   "embedded": true,
   "keys": [
    {
@@ -211,7 +211,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 31123456,
+  "memoryBytes": 30861312,
   "embedded": true,
   "keys": [
    {
@@ -330,7 +330,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 6913792,
+  "memoryBytes": 6651648,
   "embedded": true,
   "keys": [
    {
@@ -491,7 +491,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 16,
-  "memoryBytes": 5036032,
+  "memoryBytes": 4773888,
   "embedded": true,
   "keys": [
    {
@@ -573,7 +573,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 6879232,
+  "memoryBytes": 6617088,
   "embedded": true,
   "keys": [
    {
@@ -655,7 +655,7 @@
   "round": true,
   "mic": false,
   "canvasBits": 16,
-  "memoryBytes": 6562432,
+  "memoryBytes": 6300288,
   "embedded": true,
   "keys": [
    {
@@ -796,7 +796,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 8,
-  "memoryBytes": 7878592,
+  "memoryBytes": 7616448,
   "embedded": true,
   "keys": [
    {
@@ -924,7 +924,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 8,
-  "memoryBytes": 7640032,
+  "memoryBytes": 7377888,
   "embedded": true,
   "keys": [
    {
@@ -1052,7 +1052,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 8,
-  "memoryBytes": 8300032,
+  "memoryBytes": 8037888,
   "embedded": true,
   "keys": [
    {
@@ -1187,7 +1187,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 8,
-  "memoryBytes": 8300032,
+  "memoryBytes": 8037888,
   "embedded": true,
   "keys": [
    {
@@ -1322,7 +1322,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 8,
-  "memoryBytes": 8300032,
+  "memoryBytes": 8037888,
   "embedded": true,
   "keys": [
    {
@@ -1376,7 +1376,9 @@
      "action": "press"
     },
     "emit": "sceneSwitcher",
-    "as": {}
+    "as": {
+     "stay": true
+    }
    },
    {
     "event": "button",
@@ -1463,7 +1465,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 8,
-  "memoryBytes": 8300032,
+  "memoryBytes": 8037888,
   "embedded": true,
   "keys": [
    {
@@ -1517,7 +1519,9 @@
      "action": "press"
     },
     "emit": "sceneSwitcher",
-    "as": {}
+    "as": {
+     "stay": true
+    }
    },
    {
     "event": "button",
@@ -1604,7 +1608,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 7916032,
+  "memoryBytes": 7653888,
   "embedded": true,
   "keys": [
    {
@@ -1703,7 +1707,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 16,
-  "memoryBytes": 7916032,
+  "memoryBytes": 7653888,
   "embedded": true,
   "keys": [
    {
@@ -1802,7 +1806,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 4,
-  "memoryBytes": 16539040,
+  "memoryBytes": 16276896,
   "embedded": true,
   "keys": [
    {
@@ -1935,7 +1939,7 @@
   "round": false,
   "mic": true,
   "canvasBits": 4,
-  "memoryBytes": 15224896,
+  "memoryBytes": 14962752,
   "embedded": true,
   "keys": [
    {
@@ -2068,7 +2072,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 16,
-  "memoryBytes": 11180032,
+  "memoryBytes": 10917888,
   "embedded": true,
   "keys": [
    {
@@ -2167,7 +2171,7 @@
   "round": false,
   "mic": false,
   "canvasBits": 16,
-  "memoryBytes": 10220032,
+  "memoryBytes": 10917888,
   "embedded": true,
   "keys": [
    {

@@ -93,10 +93,13 @@ var systemJsGeneration = 1
   ## Moves when the system runtime is dropped (an out-of-memory abort out of
   ## a system app): a system scene whose `jsGeneration` is older sets up again.
 
-const SystemJsHeapBytes* {.intdefine: "frameosSystemJsHeapBytes".} = 1024 * 1024
+const SystemJsHeapBytes* {.intdefine: "frameosSystemJsHeapBytes".} = 4 * 1024 * 1024
   ## The system runtime's ceiling where it is no arena (a Pi, the preview):
   ## the ESP32's arena is FOS_SYSTEM_HEAP_BYTES (fos_qjs_glue.h). A test
-  ## build sets it lower to find what the system apps need.
+  ## build sets it lower to find what the system apps need. Room for a
+  ## desktop's windows: there every scene's settings are a context of their
+  ## own beside the frame page and the scene list, and where the apps are
+  ## compiled from their source one holds some 400 KB.
 
 initLock(sceneJsLock)
 
@@ -128,31 +131,19 @@ globalThis.__frameosFragment = __frameosFragment;
 // <Scene id="..." /> (docs/scene-layouts.md): a plain tag, read by name in
 // js_runtime/jsx.nim, as <yield /> is.
 globalThis.Scene = "Scene";
-// memo(Component), as React's: called with props shallow-equal to its last
-// call at the same place (its turn among this render's calls, or its key), it
-// returns the element it made then, the same object, and the walker takes
-// that element's nodes back without reading it (js_runtime/jsx.nim).
-const __frameosSameProps = (a, b) => {
-  var keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  for (var k of keys) if (!Object.is(a[k], b[k])) return false;
-  return true;
+// memo(Component), as React's: in an app's tree its element runs again only
+// with props that are not shallow-equal to the last ones (the C memo() over
+// this one, js_runtime/jsx_native.nim); called as a function, it is the
+// component.
+globalThis.memo = (component) => {
+  var fn = (props) => component(props);
+  fn.__frameosMemo = component;
+  return fn;
 };
-// Two maps, swapped each render: what the last render used is what this one
-// may take back, and a slot not used again (a keyed row that left the list)
-// is gone with the swap. One map that only grew reached the interpreter's
-// 4 MB heap cap after about a thousand renders of a list with changing keys
-// (2026-11-07), on every host that keeps the interpreter between renders.
-// The same two Map objects, cleared, not a new one a render: an animation
-// renders thirty times a second.
-// signal(v) (docs/jsx-ui.md "Signals"): a value a memo()'d component reads
-// through .value subscribes that component's call (the C memo's record,
-// js_runtime/jsx_native.nim); setting it marks those calls dirty. A handler
-// that set signals and nothing else re-runs those components alone
-// (__frameosPartial) and the walker splices their elements into the tree it
-// read last (jsx.nim jsxSplice), with no get(). Outside a memo()'d component
-// a read subscribes nothing.
-globalThis.__frameosDirty = [];
+// signal(v) (docs/jsx-ui.md "Signals"): a value a component reads through
+// .value subscribes that component; setting it runs the components that read
+// it again, alone (jsx_native.nim frameos_signal_op). Outside a component a
+// read subscribes nothing.
 globalThis.signal = (v) => {
   var subs = new Set();
   return {
@@ -164,40 +155,9 @@ globalThis.signal = (v) => {
     set value(n) {
       if (Object.is(n, v)) return;
       v = n;
-      for (var r of subs) if (__frameosSignal(2, r)) globalThis.__frameosDirty.push(r);
+      for (var r of subs) __frameosSignal(2, r);
     },
     peek() { return v; },
-  };
-};
-// The dirty calls again, alone: [the walker's number of the element each
-// made last, its new element, ...], or null when one cannot be spliced.
-globalThis.__frameosPartial = () => {
-  var out = [], list = globalThis.__frameosDirty;
-  globalThis.__frameosDirty = [];
-  __frameosSignal(4);
-  for (var r of list) {
-    var pair = __frameosSignal(3, r);
-    if (pair === undefined) continue;
-    if (pair === null) return null;
-    out.push(pair[0], pair[1]);
-  }
-  return out;
-};
-globalThis.memo = (component) => {
-  var render = -1, turn = 0;
-  var last = new Map(), used = new Map();
-  return (props) => {
-    if (render !== globalThis.__frameosRender) {
-      render = globalThis.__frameosRender; turn = 0;
-      var spare = last; last = used; used = spare; used.clear();
-    }
-    var slot = props.key !== undefined ? "k" + props.key : turn++;
-    var before = last.get(slot);
-    if (before !== undefined && __frameosSameProps(before[0], props)) { used.set(slot, before); return before[1]; }
-    var element = component(props);
-    if (element !== null && typeof element === "object" && !Array.isArray(element)) element.__frameosNode = 0;
-    used.set(slot, [props, element]);
-    return element;
   };
 };
 """)
@@ -714,6 +674,25 @@ proc systemJsBytesForTest*(): int =
     var usage: JSMemoryUsage
     JS_ComputeMemoryUsage(systemJs.runtime, addr usage)
     result = usage.malloc_size.int
+
+when defined(testing):
+  var systemJsSpilledForTest* = false ## the arena ran over into the scenes' memory
+
+proc systemJsSpilled*(): bool =
+  ## Whether the system runtime holds memory a scene could use: what ran over
+  ## its arena (fos_qjs_glue.c), or all it has on a board that reserved none.
+  ## Without it, letting a system app's interpreter go frees nothing a
+  ## picture can be made in.
+  when defined(frameosEmbedded):
+    type SystemHeapInfo {.importc: "fos_system_heap_info_t", header: "fos_qjs_glue.h".} = object
+      spilled: csize_t
+    proc fos_system_heap_info(info: ptr SystemHeapInfo): bool {.importc, header: "fos_qjs_glue.h".}
+    var info: SystemHeapInfo
+    not fos_system_heap_info(addr info) or info.spilled > 0
+  elif defined(testing):
+    systemJsSpilledForTest
+  else:
+    false
 
 proc takeSystemContext(scene: InterpretedFrameScene): QuickJS =
   ## A context of its own in the system runtime, which is made with the first

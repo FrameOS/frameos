@@ -48,7 +48,11 @@ import {
   showSceneStaleSettings,
   toggleLightMinVersion,
   triplePressMinVersion,
+  defaultSetVolume,
+  frameSupportsVolumeActions,
+  volumeActionsMinVersion,
   withLockScreenLook,
+  withSetVolume,
   withShowSceneSetting,
 } from "../../../../../../frontend/src/utils/frameEventMap";
 import { frameHasFrontlight } from "../../../../../../frontend/src/utils/frontlight";
@@ -94,7 +98,7 @@ describe("bindings and rules", () => {
     const doublePress = { label: "REFRESH", action: "doublePress" };
     const all = {
       voiceChat: true, displayPower: true, sceneSwitcher: true, sceneSettings: true, backForward: true, screenLock: true,
-      light: true,
+      light: true, sound: true,
     };
     expect(frameActionKindsFor(refreshHeld, all)).toEqual([...frameActionKinds, "voiceChat"]);
     expect(frameActionKindsFor(refreshHeld, { ...all, voiceChat: false })).toEqual(frameActionKinds);
@@ -144,6 +148,53 @@ describe("bindings and rules", () => {
       light,
       { gesture: { label: "LEFT+RIGHT", action: "longPress" }, action: { kind: "screenLock", keys: [[0.32, 1], [0.32, 0]] } },
     ]);
+  });
+
+  it("offers the volume where the frame makes sounds, on a FrameOS that takes it (docs/audio.md)", () => {
+    const press = { label: "UP", action: "press" };
+    const offer = { voiceChat: false, displayPower: false };
+    const volumeKinds = ["volumeUp", "volumeDown", "setVolume", "toggleMute"];
+    for (const kind of volumeKinds) {
+      expect(frameActionKindsFor(press, offer)).not.toContain(kind);
+      expect(frameActionKindsFor(press, { ...offer, sound: true })).toContain(kind);
+      expect(frameActionKinds).toContain(kind);
+    }
+    expect(volumeActionsMinVersion).toBe("2026.12.7");
+    expect(frameSupportsVolumeActions("2026.12.6", true)).toBe(false);
+    expect(frameSupportsVolumeActions("2026.12.7", true)).toBe(true);
+    expect(frameSupportsVolumeActions("", false)).toBe(true);
+    const up = { gesture: press, action: { kind: "volumeUp" as const } };
+    expect(frameActionUnavailableReason(up, offer)).toBe(`needs a frame that makes sounds, on FrameOS ${volumeActionsMinVersion}`);
+    expect(frameActionUnavailableReason(up, { ...offer, sound: true })).toBeNull();
+    expect(volumeKinds.map((kind) => frameActionTitle({ kind } as never))).toEqual([
+      "Volume up", "Volume down", "Set volume", "Mute on/off",
+    ]);
+
+    // Up, down and the mute switch carry nothing: the frame's own step.
+    for (const kind of ["volumeUp", "volumeDown", "toggleMute"] as const) {
+      const rule = bindingRule({ gesture: press, action: { kind } });
+      expect(rule).toEqual({ event: "button", match: press, emit: kind, as: {} });
+      expect(bindingOfRule(rule)).toEqual({ gesture: press, action: { kind } });
+    }
+    // Set volume always writes its level: picked from the list, it starts at the default.
+    const picked = parseFrameActionValue(frameActionValue({ kind: "setVolume" }))!;
+    expect(picked).toEqual({ kind: "setVolume", volume: defaultSetVolume });
+    const quiet = withSetVolume(picked, 22.4);
+    expect(quiet).toEqual({ kind: "setVolume", volume: 22 });
+    expect(withSetVolume(picked, 250).volume).toBe(100);
+    expect(withSetVolume(picked, -3).volume).toBe(0);
+    expect(frameActionTitle(quiet)).toBe("Set volume: 22%");
+    const rule = bindingRule({ gesture: press, action: quiet });
+    expect(rule).toEqual({ event: "button", match: press, emit: "setVolume", as: { volume: 22 } });
+    expect(bindingOfRule(rule)).toEqual({ gesture: press, action: quiet });
+    // A step, a mute or a volume off the scale is the owner's own rule, kept as it is.
+    expect(bindingOfRule({ event: "button", match: press, emit: "volumeUp", as: { step: 5 } })).toBeNull();
+    expect(bindingOfRule({ event: "button", match: press, emit: "setVolume", as: { muted: true } })).toBeNull();
+    expect(bindingOfRule({ event: "button", match: press, emit: "setVolume", as: { volume: 30, muted: false } })).toBeNull();
+    expect(bindingOfRule({ event: "button", match: press, emit: "setVolume", as: { volume: 101 } })).toBeNull();
+    expect(bindingOfRule({ event: "button", match: press, emit: "setVolume", as: {} })).toBeNull();
+    // What the rows write is what a push may carry.
+    expect(cloudEventMapPayload([rule])).toEqual([rule]);
   });
 
   it("a Screen lock row says its lock screen scene and when its marks show", () => {
@@ -406,9 +457,9 @@ describe("the rules a device or a push carries", () => {
     expect(isEventMapRule("nonsense")).toBe(false);
     // The emits are the contract's: what the eventMap origin may say.
     expect([...eventMapEmits].sort()).toEqual([
-      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "screenLock", "setCurrentScene", "setSceneState", "toggleLight",
-      "toggleScreen",
-      "turnOff", "turnOn", "voiceChat",
+      "back", "forward", "render", "sceneSettings", "sceneSwitcher", "screenLock", "setCurrentScene", "setSceneState",
+      "setVolume", "toggleLight", "toggleMute", "toggleScreen",
+      "turnOff", "turnOn", "voiceChat", "volumeDown", "volumeUp",
     ]);
   });
 

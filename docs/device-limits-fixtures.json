@@ -1,12 +1,12 @@
 {
-  "description": "esp32DeviceLimits (frameos/wasm/src/devices.ts, its copy frontend/src/utils/deviceLimits.ts) and esp32_device_limits (backend/app/utils/device_limits.py): the wasm renderer ceiling for an ESP32 frame. `pixelFormat` (fos_pixel_format_t, default unknown): the panel's format, which decides its canvas — half a byte on a sixteen-grey panel (8), one byte of luma on another grey or black-and-white panel (1, 4) and RGB565 on any other (an RGB565 LCD, 9; a colour e-paper) whatever the PSRAM (a colour e-paper got RGBX while two of it fitted PSRAM until 2026.11.13). `canvasBytesPerPixel` is that canvas, which the wasm runtime draws in while it runs as the ESP32 (src/wasm/wasm_main.nim previewCanvas). `rotate` (default unknown): the frame's rotation, given only where its firmware draws a sixteen-grey scene in the panel buffer (`canvasRotation`: from ESP32_SHARED_CANVAS_FIRMWARE); at 0 on a sixteen-grey panel the canvas IS the panel buffer (the firmware's main.c canvas_is_panel_picture), and on a colour panel (5, 6, 7) with a 565 canvas the picture is packed into the canvas's first bytes where the canvas and a panel buffer apart (frameos_display.c panel_buffer_size: two pixels a byte, four for the four colours of 5) would take more than half the PSRAM (main.c canvas_holds_panel_picture, from ESP32_PACK_IN_CANVAS_FIRMWARE: the E1004 on 8 MB, not an 800x480 board nor a 1200x1600 panel on 16 MB); then no separate packed buffer is charged. Replayed by cloud/apps/auth-web/src/lib/device-limits.test.ts and backend/app/utils/tests/test_device_limits.py.",
+  "description": "esp32DeviceLimits (frameos/wasm/src/devices.ts, its copy frontend/src/utils/deviceLimits.ts) and esp32_device_limits (backend/app/utils/device_limits.py): the wasm renderer ceiling for an ESP32 frame. `pixelFormat` (fos_pixel_format_t, default unknown): the panel's format, which decides its canvas — half a byte on a sixteen-grey panel (8), one byte of luma on another grey or black-and-white panel (1, 4) and RGB565 on any other (an RGB565 LCD, 9; a colour e-paper) whatever the PSRAM (a colour e-paper got RGBX while two of it fitted PSRAM until 2026.11.13). The heap is the PSRAM less the panel's buffers, the emergency reserve and the 256 KB arena of the frame's own screens (docs/system-apps.md). `canvasBytesPerPixel` is that canvas, which the wasm runtime draws in while it runs as the ESP32 (src/wasm/wasm_main.nim previewCanvas). `rotate` (default unknown): the frame's rotation, given only where its firmware draws a sixteen-grey scene in the panel buffer (`canvasRotation`: from ESP32_SHARED_CANVAS_FIRMWARE); at 0 on a sixteen-grey panel the canvas IS the panel buffer (the firmware's main.c canvas_is_panel_picture), and on a colour panel (5, 6, 7) with a 565 canvas the picture is packed into the canvas's own bytes, turned or not, where the canvas and a panel buffer apart (frameos_display.c panel_buffer_size: two pixels a byte, four for the four colours of 5) would take more than half the PSRAM (main.c canvas_holds_panel_picture, from ESP32_PACK_IN_CANVAS_FIRMWARE: the E1004 on 8 MB, not an 800x480 board nor a 1200x1600 panel on 16 MB); then no separate packed buffer is charged. Replayed by cloud/apps/auth-web/src/lib/device-limits.test.ts and backend/app/utils/tests/test_device_limits.py.",
   "cases": [
     {
       "name": "7.3 inch on an 8 MB board: a 565 canvas (RGBX until 2026.11.13)",
       "width": 800,
       "height": 480,
       "psramBytes": 8388608,
-      "memoryBytes": 7916032,
+      "memoryBytes": 7653888,
       "previewOverheadBytes": 768000,
       "canvasBytesPerPixel": 2
     },
@@ -16,7 +16,7 @@
       "height": 480,
       "psramBytes": 8388608,
       "pixelFormat": 1,
-      "memoryBytes": 8300032,
+      "memoryBytes": 8037888,
       "previewOverheadBytes": 1152000,
       "canvasBytesPerPixel": 1
     },
@@ -25,7 +25,7 @@
       "width": 1200,
       "height": 1600,
       "psramBytes": 8388608,
-      "memoryBytes": 10220032,
+      "memoryBytes": 9957888,
       "previewOverheadBytes": 3840000,
       "canvasBytesPerPixel": 2
     },
@@ -34,18 +34,18 @@
       "width": 1200,
       "height": 1600,
       "psramBytes": 8388608,
-      "memoryBytes": 11180032,
+      "memoryBytes": 10917888,
       "previewOverheadBytes": 3840000,
       "canvasBytesPerPixel": 2,
       "pixelFormat": 7,
       "rotate": 0
     },
     {
-      "name": "the E1004 turned 90 degrees: a turned pack, so a canvas and a panel buffer",
+      "name": "the E1004 turned 90 degrees on firmware that turns the pack inside the canvas: no panel buffer either",
       "width": 1200,
       "height": 1600,
       "psramBytes": 8388608,
-      "memoryBytes": 10220032,
+      "memoryBytes": 10917888,
       "previewOverheadBytes": 3840000,
       "canvasBytesPerPixel": 2,
       "pixelFormat": 7,
@@ -58,7 +58,7 @@
       "psramBytes": 8388608,
       "pixelFormat": 7,
       "rotate": 0,
-      "memoryBytes": 7916032,
+      "memoryBytes": 7653888,
       "previewOverheadBytes": 768000,
       "canvasBytesPerPixel": 2
     },
@@ -69,7 +69,7 @@
       "psramBytes": 8388608,
       "pixelFormat": 5,
       "rotate": 0,
-      "memoryBytes": 7916032,
+      "memoryBytes": 7653888,
       "previewOverheadBytes": 768000,
       "canvasBytesPerPixel": 2
     },
@@ -80,7 +80,7 @@
       "psramBytes": 16777216,
       "pixelFormat": 7,
       "rotate": 0,
-      "memoryBytes": 18608640,
+      "memoryBytes": 18346496,
       "previewOverheadBytes": 3840000,
       "canvasBytesPerPixel": 2
     },
@@ -90,7 +90,7 @@
       "height": 1404,
       "psramBytes": 8388608,
       "pixelFormat": 8,
-      "memoryBytes": 15224896,
+      "memoryBytes": 14962752,
       "previewOverheadBytes": 9199008,
       "canvasBytesPerPixel": 0.5
     },
@@ -101,7 +101,7 @@
       "psramBytes": 8388608,
       "pixelFormat": 8,
       "rotate": 0,
-      "memoryBytes": 16539040,
+      "memoryBytes": 16276896,
       "previewOverheadBytes": 9199008,
       "canvasBytesPerPixel": 0.5
     },
@@ -112,7 +112,7 @@
       "psramBytes": 8388608,
       "pixelFormat": 8,
       "rotate": 90,
-      "memoryBytes": 15224896,
+      "memoryBytes": 14962752,
       "previewOverheadBytes": 9199008,
       "canvasBytesPerPixel": 0.5
     },
@@ -121,7 +121,7 @@
       "width": 1872,
       "height": 1404,
       "psramBytes": 8388608,
-      "memoryBytes": 11282464,
+      "memoryBytes": 11020320,
       "previewOverheadBytes": 5256576,
       "canvasBytesPerPixel": 2
     },
@@ -130,7 +130,7 @@
       "width": 1200,
       "height": 1600,
       "psramBytes": 16777216,
-      "memoryBytes": 18608640,
+      "memoryBytes": 18346496,
       "previewOverheadBytes": 3840000,
       "canvasBytesPerPixel": 2
     },
@@ -139,7 +139,7 @@
       "width": 800,
       "height": 480,
       "psramBytes": 2097152,
-      "memoryBytes": 1624576,
+      "memoryBytes": 1362432,
       "previewOverheadBytes": 768000,
       "canvasBytesPerPixel": 2
     },
@@ -149,7 +149,7 @@
       "height": 480,
       "psramBytes": 8388608,
       "pixelFormat": 9,
-      "memoryBytes": 5957632,
+      "memoryBytes": 5695488,
       "previewOverheadBytes": 460800,
       "canvasBytesPerPixel": 2
     },
@@ -160,7 +160,7 @@
       "psramBytes": 8388608,
       "pixelFormat": 1,
       "rotate": 0,
-      "memoryBytes": 8300032,
+      "memoryBytes": 8037888,
       "previewOverheadBytes": 1152000,
       "canvasBytesPerPixel": 1
     },
@@ -170,7 +170,7 @@
       "height": 480,
       "psramBytes": 8388608,
       "pixelFormat": 9,
-      "memoryBytes": 5036032,
+      "memoryBytes": 4773888,
       "previewOverheadBytes": 768000,
       "canvasBytesPerPixel": 2
     },
@@ -181,13 +181,13 @@
       "psramBytes": 8388608,
       "pixelFormat": 9,
       "rotate": 0,
-      "memoryBytes": 5957632,
+      "memoryBytes": 5695488,
       "previewOverheadBytes": 460800,
       "canvasBytesPerPixel": 2
     }
   ],
   "canvasRotation": {
-    "description": "esp32CanvasRotation / esp32_canvas_rotation: the rotation the limits are given for a frame reporting `rotate` and running `firmwareVersion`; null (two buffers, the safe direction) on firmware older than ESP32_SHARED_CANVAS_FIRMWARE (ESP32_PACK_IN_CANVAS_FIRMWARE for a colour panel, `pixelFormat` 5 to 7) or one that does not say.",
+    "description": "esp32CanvasRotation / esp32_canvas_rotation: the rotation the limits are given for a frame reporting `rotate` and running `firmwareVersion`; null (two buffers, the safe direction) on firmware older than ESP32_SHARED_CANVAS_FIRMWARE (ESP32_PACK_IN_CANVAS_FIRMWARE for a colour panel, `pixelFormat` 5 to 7, ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE for one that is turned) or one that does not say.",
     "cases": [
       {
         "rotate": 0,
@@ -240,6 +240,18 @@
         "firmwareVersion": "2026.11.10",
         "pixelFormat": 7,
         "expected": 0
+      },
+      {
+        "rotate": 90,
+        "firmwareVersion": "2026.12.5",
+        "pixelFormat": 7,
+        "expected": null
+      },
+      {
+        "rotate": 90,
+        "firmwareVersion": "2026.12.6",
+        "pixelFormat": 7,
+        "expected": 90
       },
       {
         "rotate": 0,

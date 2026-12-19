@@ -1,0 +1,20 @@
+{
+  "name": "Internet radio",
+  "category": "data",
+  "description": "An internet radio over the Radio Browser directory: top voted, most listened, genres, countries and search; favorites, a sleep timer, the song the stream names and its levels. Plays in the background on a frame with a speaker.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

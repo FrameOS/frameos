@@ -24,6 +24,9 @@ import {
   usbDiskDevices,
   usbDiskInksOptions,
   usbDiskThinDevices,
+  usbDiskEmdxDevices,
+  usbDiskNetworkDevices,
+  emdxStandbyOptions,
   virtualColorModes,
   virtualDisplayOptions,
   virtualDisplaySizes,
@@ -256,7 +259,7 @@ export function DeviceSettingsSection(): JSX.Element {
                     // the board: keep renderMode in step for the SPA's own readers.
                     const nextRenderMode = usbDiskThinDevices.has(nextDevice)
                       ? 'remote'
-                      : usbDiskThinDevices.has(previousDevice) && nextDevice === 'samsung.em32dx_usb'
+                      : usbDiskThinDevices.has(previousDevice) && usbDiskDevices.has(nextDevice)
                         ? 'local'
                         : undefined
                     if (nextRenderMode) {
@@ -331,7 +334,56 @@ export function DeviceSettingsSection(): JSX.Element {
             </Field>
           </Group>
         ) : null}
-        {usbDiskDevices.has(frameForm.device ?? '') ? (
+        {/* A USB disk board's EMDX on the network (fos_emdx.h): read for its
+            battery and set to a network standby, and over the network the
+            way its pictures go. */}
+        {usbDiskEmdxDevices.has(frameForm.device ?? '') ? (
+          <Group name="device_config">
+            <Field
+              name="emdxHost"
+              label="Display address"
+              tooltip={
+                usbDiskNetworkDevices.has(frameForm.device ?? '')
+                  ? "The Samsung display's IP address on your network. The board on its USB port connects to it on port 1515 (MDC), hands it each new picture and reads its battery."
+                  : "Optional: the Samsung display's IP address on your network. The board connects to it on port 1515 (MDC) to read its battery and set its network standby. The pictures still go on the stick."
+              }
+            >
+              <TextInput
+                name="emdxHost"
+                placeholder="192.168.1.50"
+                required={usbDiskNetworkDevices.has(frameForm.device ?? '')}
+              />
+            </Field>
+            <Field
+              name="emdxPin"
+              label="Display PIN"
+              tooltip="The PIN set on the display for network control (MDC), in Samsung's E-Paper app. 000000 until it is changed."
+            >
+              <TextInput
+                name="emdxPin"
+                type="password"
+                placeholder="000000"
+                autoComplete="off"
+                required={usbDiskNetworkDevices.has(frameForm.device ?? '')}
+              />
+            </Field>
+            <Field
+              name="emdxStandby"
+              label="Display network standby"
+              tooltip="Whether the display keeps its Wi-Fi on while it sleeps. The board reaches it while it is awake, so off is enough, and a display that keeps its Wi-Fi on spends its battery on it while it sleeps. The board sets it each time it connects."
+            >
+              {({ value, onChange }) => (
+                <Select
+                  name="emdxStandby"
+                  value={typeof value === 'string' && value ? value : 'off'}
+                  onChange={onChange}
+                  options={emdxStandbyOptions}
+                />
+              )}
+            </Field>
+          </Group>
+        ) : null}
+        {usbDiskDevices.has(frameForm.device ?? '') && !usbDiskNetworkDevices.has(frameForm.device ?? '') ? (
           <Group name="device_config">
             <Field
               name="usbFolder"

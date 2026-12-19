@@ -388,6 +388,10 @@ proc looksLikeSvg(data: string): bool =
 proc decodeImageWithDisplayBounds*(data: var string,
     maxEdge = DisplayDecodeMaxEdge,
     maxPixels = DisplayDecodeMaxPixels): Image =
+  # What is here decodes off the render's clock (run_budget.nim), as do the
+  # decoders below that read memory or the card.
+  let local = startLocalDecode()
+  defer: endLocalDecode(local)
   refreshDecodeBudget()
   # SVG has no compressed-dimensions probe, but its DECLARED size is right
   # there in the document, and rasterizing at that size is an unbounded
@@ -639,7 +643,9 @@ proc bmpIsProvablyOpaque*(header: string): bool =
   ## Bit depths up to 24 have no alpha channel at all. 32-bit BMPs usually
   ## carry an ignored padding byte rather than real alpha, but BI_ALPHABITFIELDS
   ## and the V4/V5 headers can declare a genuine alpha mask — and "usually" is
-  ## not a basis for overwriting a canvas, so 32-bit is simply not proven.
+  ## not a basis for overwriting a canvas, so 32-bit is simply not proven. An
+  ## RLE bitmap (BI_RLE8/4) may skip pixels, which pixie leaves transparent as
+  ## Windows leaves them undrawn, so it is not proven either.
   if not isBmpHeader(header) or header.len < 34:
     return false
   var bitCount = 0
@@ -648,9 +654,9 @@ proc bmpIsProvablyOpaque*(header: string): bool =
   var compression = 0
   for i in 0 .. 3:
     compression = compression or (header[30 + i].uint8.int shl (8 * i))
-  # BI_RGB (0) and BI_RLE8/4 (1/2) carry no alpha mask; BI_BITFIELDS (3) and
-  # BI_ALPHABITFIELDS (6) can.
-  if compression != 0 and compression != 1 and compression != 2:
+  # BI_RGB (0) carries no alpha mask and draws every pixel. BI_BITFIELDS (3)
+  # and BI_ALPHABITFIELDS (6) can carry alpha; BI_RLE8/4 (1/2) can skip pixels.
+  if compression != 0:
     return false
   bitCount in [1, 4, 8, 16, 24]
 
@@ -721,6 +727,8 @@ proc readImageWithDisplayBounds*(path: string,
     boundWidth = 0, boundHeight = 0): Image =
   ## `boundWidth` x `boundHeight`: a consumer's requestedBounds, which a JPEG
   ## is streamed down to (boundedDecodeDims); other formats keep the budget.
+  let local = startLocalDecode()
+  defer: endLocalDecode(local)
   refreshDecodeBudget()
   let fileSize = getFileSize(path)
 
@@ -924,7 +932,7 @@ proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
     when compiles(decodeBmpStreamScaledInto(source, totalLen, target, fit)):
       # Uncompressed fixed-stride rows: one source row in RAM at a time, and
       # rows outside the fitted rect are skipped without being converted.
-      # RLE bitmaps raise.
+      # An RLE bitmap is read on a row at a time too.
       restart()
       decodeBmpStreamScaledInto(source, totalLen, target, fit)
       return true
@@ -965,6 +973,8 @@ proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): boo
   if fitOption.isNone:
     return false
   let fit = fitOption.get()
+  let local = startLocalDecode()
+  defer: endLocalDecode(local)
 
   # Into-target decode: the output is the pre-allocated canvas, so the
   # decode plan may use the whole headroom (see refreshDecodeBudgetInto).
@@ -1025,8 +1035,7 @@ proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): boo
         proc() = file.setFilePos(0), seekable = true):
       return true
   except PixieError:
-    # Interlaced/16-bit PNGs and RLE BMPs cannot stream; retry buffered
-    # below.
+    # Interlaced/16-bit PNGs cannot stream; retry buffered below.
     discard
   finally:
     file.close()
@@ -1199,6 +1208,8 @@ proc decodeImageBounded*(content: string, boundWidth, boundHeight: int): Image =
   ## an upper limit on what resolution can matter downstream.
   if looksLikeSvg(content):
     return decodeImageWithFallback(content)
+  let local = startLocalDecode()
+  defer: endLocalDecode(local)
   let dims = decodeImageDimensions(content)
   let target = budgetedBoundedDims(dims.width, dims.height, boundWidth, boundHeight)
   if target.width >= dims.width and target.height >= dims.height:
@@ -1227,8 +1238,8 @@ when defined(frameosEmbedded):
     let got = file.readBuffer(addr header[0], header.len)
     header.setLen(max(0, got))
     let format = embeddedImageFormat(header.cstring, header.len)
-    # Errors surface rather than retrying buffered: interlaced/16-bit PNGs,
-    # RLE BMPs and ASCII PPMs raise out of the streaming decoders, and the
+    # Errors surface rather than retrying buffered: interlaced/16-bit PNGs
+    # and ASCII PPMs raise out of the streaming decoders, and the
     # buffered retry other paths use is exactly the allocation that could
     # not be made. Budget refusals degrade to a reduced-resolution decode
     # instead. A progressive JPEG reads the file once per strip.
@@ -1424,7 +1435,11 @@ when defined(frameosEmbedded):
     ## A buffered body decoded, and the buffer freed: the second half of a
     ## buffered download, and the whole of an answer the async I/O task
     ## brought (js_runtime/js_async.nim). `targetFor` sizes the target from
-    ## the source's dimensions, as on the streamed path.
+    ## the source's dimensions, as on the streamed path. The body is all here,
+    ## in memory or on the card, so its decode is off the render's clock
+    ## (run_budget.nim): minutes of it are honest work.
+    let local = startLocalDecode()
+    defer: endLocalDecode(local)
     var target = target
     var fit = fit
     if target.isNil and targetFor.isNil and response.code < 400 and response.spillPath.len > 0:
@@ -1591,6 +1606,8 @@ when defined(frameosWasm):
         var content = newString(len)
         copyMem(addr content[0], data, len)
         return decodeImageWithFallback(content)
+      let local = startLocalDecode()
+      defer: endLocalDecode(local)
       refreshDecodeBudgetInto()
       result = decodeIntoTargetWithDegrade(target, fit, proc(dst: Image) =
         discard decodeImageScaledInto(data, len, dst, fit))
@@ -1714,6 +1731,8 @@ when not defined(frameosEmbedded):
     ## `targetFor` has no room.
     if looksLikeSvg(content):
       return decodeImageWithFallback(content)
+    let local = startLocalDecode()
+    defer: endLocalDecode(local)
     var dimensions: ImageDimensions
     try:
       dimensions = decodeImageDimensions(content)

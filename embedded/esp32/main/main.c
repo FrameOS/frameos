@@ -56,11 +56,13 @@
 #include "fos_touch.h"
 #include "fos_usb_pads.h"
 #include "usb_disk_panel.h"
+#include "fos_emdx.h"
 #include "fos_bt.h"
 #include "fos_voice.h"
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_sound.h"
 #include "fos_rotation.h"
 #include "fos_console.h"
 #include "fos_frame_settings.h"
@@ -396,9 +398,10 @@ static bool usb_disk_thin_client(const fos_config_t *config)
 }
 
 /* A colour panel's packed picture (palette indices, 2 or 4 bits) is packed
- * into the first bytes of its own 565 canvas when nothing turns it and memory
- * needs it: the dither has read every canvas row it writes over
- * (utils/palette_pack.nim), so the panel buffer is the head of the canvas and
+ * into the first bytes of its own 565 canvas when memory needs it: the dither
+ * has read every canvas row it writes over (utils/palette_pack.nim), so the
+ * panel buffer is the head of the canvas (a turned frame's the tail: packed
+ * at the head and turned into it, canvas_picture_offset) and
  * the 960 KB a reTerminal E1004 reserved beside its 3.84 MB canvas goes back
  * to the renders, and the display's task refreshes from it without a copy
  * (fos_display_lend). The canvas no longer holds the scene after a pack, so
@@ -414,15 +417,28 @@ static bool usb_disk_thin_client(const fos_config_t *config)
  * a render's start to its picture on an E1002 that packed in place). The
  * planes' esp32CanvasIsPanelBuffer / esp32_canvas_is_panel_buffer follow. */
 #define PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR 2 /* more than half the PSRAM */
+static bool panel_takes_most_memory(void)
+{
+    return fos_display_canvas_bytes() + fos_display_buffer_size() >
+           heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;
+}
+
 static bool canvas_holds_panel_picture(const fos_config_t *config)
 {
     fos_pixel_format_t format = fos_display_format();
     return (format == FOS_PIXEL_2BPP_BWYR || format == FOS_PIXEL_4BPP_7COLOR ||
             format == FOS_PIXEL_4BPP_SPECTRA6) &&
-           fos_display_canvas_bits_per_pixel() == 16 && config->rotate == 0 && !config->auto_rotate &&
-           !fos_display_supports_partial() && fos_display_buffer_size() <= fos_display_canvas_bytes() &&
-           fos_display_canvas_bytes() + fos_display_buffer_size() >
-               heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR;
+           fos_display_canvas_bits_per_pixel() == 16 && !config->auto_rotate &&
+           !fos_display_supports_partial() &&
+           (config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes() &&
+           panel_takes_most_memory();
+}
+
+/* Where in the canvas that picture is. The tail starts past the unturned
+ * picture at the head, a quarter of the canvas as it is itself. */
+static size_t canvas_picture_offset(const fos_config_t *config)
+{
+    return config->rotate == 0 ? 0 : (fos_display_canvas_bytes() - fos_display_buffer_size()) & ~(size_t)63;
 }
 
 /* The stored Wi-Fi came back while the provisioning portal was serving.
@@ -485,6 +501,17 @@ static void log_bootup_event(bool online)
              config->render_mode == FOS_RENDER_LOCAL ? "local" : "remote",
              app->version, config->panel, fos_wifi_ip(), online ? "connected" : "offline");
     frameos_nim_log_hook(log_line);
+    /* Where it sounds and what hears (docs/audio.md "Outputs", "Inputs"): a
+     * backend keeps what a `sound:outputs` line says, as it does a Pi's. */
+    if (fos_sound_present() || fos_sound_record_input()[0] || fos_config()->microphone_off) {
+        char outputs[256], inputs[128];
+        if (fos_sound_outputs_json(outputs, sizeof(outputs)) > 0 && fos_sound_inputs_json(inputs, sizeof(inputs)) > 0) {
+            char line[512];
+            snprintf(line, sizeof(line), "{\"event\":\"sound:outputs\",\"source\":\"esp32\",\"outputs\":%s,\"inputs\":%s}",
+                     outputs, inputs);
+            frameos_nim_log_hook(line);
+        }
+    }
     frameos_nim_flush_logs();
 }
 
@@ -634,7 +661,12 @@ void app_main(void)
         fos_usb_disk_config_changed();
         /* Its console is the UART's: what the stick does goes to the plane. */
         fos_usb_disk_set_log(frameos_nim_log_hook);
-        if (fos_usb_disk_available()) fos_usb_pads_claim(19, 20);
+        /* Over the network (fos_emdx.h) the USB port is only the board's
+         * power, and its console stays. */
+        if (fos_usb_disk_available() && config->picture_via != FOS_PICTURE_VIA_NETWORK) fos_usb_pads_claim(19, 20);
+        /* The display named on the network is read once Wi-Fi is up: its
+         * battery, and its network standby set as the frame says. */
+        fos_emdx_config_changed();
     }
     BOOTMEM("after-config");
     /* An LCD's boot mark is drawn the way up the frame's pictures are. */
@@ -772,11 +804,19 @@ void app_main(void)
             if (fos_display_usb_disk()) fos_display_lend(fos_framebuffer_reserved_buffer());
         } else if (canvas_holds_panel_picture(config) && frameos_nim_reserve_canvas(fos_display_canvas_bytes())) {
             uint8_t *canvas = frameos_nim_canvas_buffer(fos_display_canvas_bytes());
-            fos_framebuffer_adopt(canvas, fos_display_buffer_size());
+            uint8_t *picture = canvas + canvas_picture_offset(config);
+            fos_framebuffer_adopt(picture, fos_display_buffer_size());
             frameos_nim_share_canvas(canvas, fos_display_canvas_bytes());
-            fos_display_lend(canvas);
+            fos_display_lend(picture);
         } else {
             frameos_nim_reserve_canvas(fos_display_canvas_bytes());
+            /* Such a panel with a buffer of its own all the same (auto-rotate
+             * asked for) has no room for a refresh's copy of it as well: lent,
+             * and the next render waits for the glass. With the copy, a
+             * sideways E1004 ran out and restarted itself (2026-12-17). */
+            if (panel_takes_most_memory() && !fos_display_is_lcd()) {
+                fos_display_lend(fos_framebuffer_reserved_buffer());
+            }
         }
     }
     /* Such a panel with no canvas (rendered on the server from boot, or no

@@ -69,6 +69,7 @@ import {
   pickedScenes,
   pickedScenesProblem,
   presetPicks,
+  samplesForBoard,
   sceneUploadSeconds,
   scenesForRelease,
   standaloneBoard,
@@ -180,6 +181,8 @@ export interface flasherLogicValues {
   sceneRoom: StandaloneSceneRoom
   chosenLayout: FlasherLayout | null
   layoutGroups: FlasherLayoutGroup[]
+  /** The samples this board is offered (`samplesForBoard`). */
+  boardSamples: FlasherSample[] | null
   chosenScenes: PickedScenes
   scenesIssue: string | null
   uploadSeconds: number
@@ -389,13 +392,21 @@ export const flasherLogic = kea<flasherLogicType>([
       (s) => [s.layouts, s.board],
       (layouts: FlasherLayout[], board: string): FlasherLayoutGroup[] => flasherLayoutGroups(board, layouts),
     ],
+    // The samples this board is offered: a scene that records goes only on a
+    // board with a microphone. The list, the presets and what is sent all read
+    // these, so a pick kept from another board does not go to this one.
+    boardSamples: [
+      (s) => [s.samples, s.boardKind],
+      (samples: FlasherSample[] | null, kind: StandaloneBoardKind): FlasherSample[] | null =>
+        samples ? samplesForBoard(samples, kind) : null,
+    ],
     chosenScenes: [
-      (s) => [s.samples, s.picked, s.chosenLayout],
+      (s) => [s.boardSamples, s.picked, s.chosenLayout],
       (samples: FlasherSample[] | null, picked: string[], layout: FlasherLayout | null): PickedScenes =>
         pickedScenes(samples ?? [], picked, layout),
     ],
     scenesIssue: [
-      (s) => [s.chosenScenes, s.boardKind, s.samples, s.maxScenes],
+      (s) => [s.chosenScenes, s.boardKind, s.boardSamples, s.maxScenes],
       (
         chosen: PickedScenes,
         kind: StandaloneBoardKind,
@@ -409,7 +420,7 @@ export const flasherLogic = kea<flasherLogicType>([
         sceneUploadSeconds(chosen.bytes, pickedSceneCount(chosen), room.flashSize),
     ],
     sampleGroups: [
-      (s) => [s.samples, s.picked, s.storeCovers, s.query],
+      (s) => [s.boardSamples, s.picked, s.storeCovers, s.query],
       (samples: FlasherSample[] | null, picked: string[], covers: Record<string, StoreCover>, query: string) =>
         flasherSampleGroups(samples, picked, covers, query),
     ],
@@ -612,7 +623,7 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       applyPreset: ({ preset }) => {
-        const { picked, noRoom } = presetPicks(preset, values.samples ?? [], values.boardKind, values.maxScenes)
+        const { picked, noRoom } = presetPicks(preset, values.boardSamples ?? [], values.boardKind, values.maxScenes)
         actions.setPicks(picked, preset, noRoom)
       },
       runSetup: async () => {

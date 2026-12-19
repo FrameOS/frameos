@@ -30,7 +30,7 @@ const link = `https://cloud.frameos.net/api/photos/shared/${token}`;
 const redactedLink = "https://cloud.frameos.net/api/photos/shared/pk_photo_link_1";
 const otherToken = `pk_${"m2N4b6V8".repeat(4)}`;
 
-const usage = { cachedInputTokens: 0, inputTokens: 1, outputTokens: 1, reasoningTokens: 0 };
+const usage = { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 1, outputTokens: 1, reasoningTokens: 0 };
 
 function round(calls: { name: string; args: unknown }[]): StreamedResponse {
   const functionCalls = calls.map((call, index) => ({

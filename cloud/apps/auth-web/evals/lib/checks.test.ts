@@ -163,12 +163,38 @@ describe("flow_sets_state", () => {
 
   it("fails without a button event node or without a state change", () => {
     expect(run({ event: "button", type: "flow_sets_state" }, [{ nodes: [event, renderImage] }]).detail).toBe(
-      'no "button" event node',
+      'no "button" event node, and no app subscribed to it with an onEvent',
     );
     const redrawOnly = run({ event: "button", type: "flow_sets_state" }, [
       buttonScene([{ data: { config: {}, keyword: "render" }, id: "act", type: "dispatch" }]),
     ]);
     expect(redrawOnly.passed).toBe(false);
+  });
+
+  // An app that subscribes in its config.json and answers in onEvent does
+  // what an event node's flow does (docs/events.md): the check is about the
+  // request, not one way of doing it.
+  it("passes an app that hears the event in onEvent and sets state", () => {
+    const app = (main: string, events: string[]) => ({
+      apps: {
+        weather: {
+          sources: {
+            "app.ts": main,
+            "config.json": JSON.stringify({ category: "data", events, name: "Weather" }),
+          },
+        },
+      },
+      nodes: [event, renderImage],
+    });
+    const toggles = 'export function onEvent(app, context) { frameos.setState("unit", "f"); return true }';
+    expect(run({ event: "button", type: "flow_sets_state" }, [app(toggles, ["button"])]).passed).toBe(true);
+    expect(run({ event: "button", type: "flow_sets_state" }, [app(toggles, ["*"])]).passed).toBe(true);
+    // Subscribed to something else: it never hears a button.
+    expect(run({ event: "button", type: "flow_sets_state" }, [app(toggles, ["keyDown"])]).passed).toBe(false);
+    // Hears it and changes nothing.
+    expect(
+      run({ event: "button", type: "flow_sets_state" }, [app("export function onEvent() { return true }", ["button"])]).passed,
+    ).toBe(false);
   });
 });
 

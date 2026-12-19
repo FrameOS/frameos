@@ -1,0 +1,15 @@
+{
+  "name": "Mixtape",
+  "category": "data",
+  "description": "A music player in the shape of the classic skinned players: main window, equalizer and playlist. Plays the music of the frame's assets or a stream through the frame's sound, and wears classic Winamp 2 skins (.wsz) from the assets or the Winamp Skin Museum.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": ["button", "back", "keyDown", "wheel"],
+  "permissions": ["assets", "assets-write"]
+}

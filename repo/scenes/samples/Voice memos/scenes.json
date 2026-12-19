@@ -1,0 +1,253 @@
+[
+  {
+    "id": "voice-memos",
+    "name": "Voice memos",
+    "settings": {
+      "category": "Audio",
+      "execution": "interpreted",
+      "refreshInterval": 3600,
+      "backgroundColor": "#111214",
+      "windowSize": "800x480",
+      "needs": [
+        "touch",
+        "keys",
+        "buttons",
+        "microphone"
+      ],
+      "icon": "M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z"
+    },
+    "app": "voiceMemos",
+    "apps": {
+      "voiceMemos": {
+        "name": "Voice memos",
+        "category": "data",
+        "description": "Voice memos recorded with the frame's microphone and played on its speaker: a big red button (a tap to start and stop, or hold and talk on a fast screen, or the Action key), a level meter while it records, a limit you set, and the memos listed newest first by day, each with a page to play, pause, go 10 seconds back or on, set how loud, name, star or delete it. The memos are files in the frame's assets, under recordings/.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Voice memos/config.json",
+          "app.tsx": "./Voice memos/app.tsx",
+          "memos.ts": "./Voice memos/memos.ts",
+          "sound.ts": "./Voice memos/sound.ts",
+          "ui.tsx": "./Voice memos/ui.tsx",
+          "app.test.ts": "./Voice memos/app.test.ts"
+        }
+      }
+    },
+    "fields": [
+      {
+        "name": "show",
+        "label": "Show",
+        "type": "select",
+        "value": "list",
+        "options": [
+          {
+            "value": "list",
+            "label": "Every memo"
+          },
+          {
+            "value": "newest",
+            "label": "The newest memo"
+          },
+          {
+            "value": "favorites",
+            "label": "The favorites"
+          }
+        ],
+        "hint": "What the frame shows when this changes: the list of memos, the newest memo open (to play it with a tap or the Action key), or the starred memos alone. What you open on the frame stays until it is changed here again.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "limit",
+        "label": "A recording stops after",
+        "type": "select",
+        "value": "5",
+        "options": [
+          {
+            "value": "0.5",
+            "label": "30 seconds"
+          },
+          {
+            "value": "1",
+            "label": "1 minute"
+          },
+          {
+            "value": "2",
+            "label": "2 minutes"
+          },
+          {
+            "value": "5",
+            "label": "5 minutes"
+          },
+          {
+            "value": "10",
+            "label": "10 minutes"
+          },
+          {
+            "value": "15",
+            "label": "15 minutes"
+          },
+          {
+            "value": "30",
+            "label": "30 minutes"
+          },
+          {
+            "value": "60",
+            "label": "1 hour"
+          }
+        ],
+        "hint": "The longest a memo may be: the recording stops by itself and is kept. A minute of a memo is about 2 MB on a Raspberry Pi (16-bit WAV) and half a MB on an ESP32.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "format",
+        "label": "Files",
+        "type": "select",
+        "value": "wav",
+        "options": [
+          {
+            "value": "wav",
+            "label": "WAV: plays everywhere"
+          },
+          {
+            "value": "m4a",
+            "label": "M4A: smaller, a Raspberry Pi's"
+          }
+        ],
+        "hint": "What a new memo is saved as. A frame that cannot make M4A saves WAV.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "volume",
+        "label": "Volume (%)",
+        "type": "integer",
+        "value": "100",
+        "hint": "How loud memos play, as a share of the frame's own volume (0 to 100): never louder than the frame. The - and + on a memo's page change it too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "action",
+        "label": "Do once",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "playNewest",
+            "label": "Play the newest memo"
+          },
+          {
+            "value": "playFavorite",
+            "label": "Play the newest favorite"
+          },
+          {
+            "value": "stop",
+            "label": "Stop what plays or records"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "hours",
+        "label": "Clock",
+        "type": "select",
+        "value": "24",
+        "options": [
+          {
+            "value": "24",
+            "label": "24 hours (18:04)"
+          },
+          {
+            "value": "12",
+            "label": "12 hours (6:04 pm)"
+          }
+        ],
+        "hint": "How the times of the memos are written.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "theme",
+        "label": "Theme",
+        "type": "select",
+        "value": "dark",
+        "options": [
+          {
+            "value": "dark",
+            "label": "Dark"
+          },
+          {
+            "value": "light",
+            "label": "Light"
+          }
+        ],
+        "hint": "On a screen; e-paper is black on white.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Automatic"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High: black and white"
+          }
+        ],
+        "hint": "Automatic is black and white on a panel without color.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "memoInfo",
+        "label": "The memos' names, stars and lengths",
+        "type": "json",
+        "value": "{}",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "taking",
+        "label": "The recording under way",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seenShow",
+        "label": "What Show last said",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "customEvents": []
+  }
+]

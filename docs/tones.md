@@ -35,7 +35,7 @@ with the same bounds (`embedded/esp32/main/fos_tone.c`, host-tested by
 | ESP32 with its own runtime | the buzzer, the codec's speaker (PhotoPainter, ESP-Mosaico), and the status LED lights with the notes (`fos_buzzer_scene_tone`) | true when it has any of them |
 | ESP32 or Pico rendered on its control plane | the board, from the render's `X-FrameOS-Tone` | true (the plane cannot tell) |
 | the browser preview | Web Audio, a soft triangle wave at the same pitches (`frameos/wasm/src/tones.ts`); a page may take them itself (`onTone`) | true |
-| Raspberry Pi | nothing | undefined |
+| Raspberry Pi | its sound output (HDMI, the jack, a USB card, a HAT), the same triangle wave mixed at the frame's volume (`fos_tone_synth`, `audio/fos_audio_linux.c`; docs/audio.md "Tones on a Pi"), from FrameOS 2026.12.7 | true when signals have an output |
 
 - **A scene's tone is the scene's.** It is not behind the frame's Tap and click
   sounds (`click_sounds`), which mute the press sounds only, as the voice

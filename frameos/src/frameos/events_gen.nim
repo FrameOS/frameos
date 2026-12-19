@@ -85,6 +85,10 @@ type
     eiVoiceChat
     eiScreenLock
     eiToggleLight
+    eiVolumeUp
+    eiVolumeDown
+    eiSetVolume
+    eiToggleMute
     eiCustom
   RuntimeCommand* = enum
     ## The device commands: handled by the host before scene dispatch, never
@@ -96,6 +100,10 @@ type
     rcUploadScenes = "uploadScenes"
     rcVoiceChat = "voiceChat"
     rcToggleLight = "toggleLight"
+    rcVolumeUp = "volumeUp"
+    rcVolumeDown = "volumeDown"
+    rcSetVolume = "setVolume"
+    rcToggleMute = "toggleMute"
   EventPolicy* = object
     ## No strings and no refs: a policy is read on every thread that sends or
     ## drains events, once per event.
@@ -206,8 +214,12 @@ const
   evVoiceChat* = "voiceChat"
   evScreenLock* = "screenLock"
   evToggleLight* = "toggleLight"
+  evVolumeUp* = "volumeUp"
+  evVolumeDown* = "volumeDown"
+  evSetVolume* = "setVolume"
+  evToggleMute* = "toggleMute"
 
-  ContractEventNames*: array[45, string] = [
+  ContractEventNames*: array[49, string] = [
     evInit,
     evRender,
     evOpen,
@@ -253,9 +265,13 @@ const
     evVoiceChat,
     evScreenLock,
     evToggleLight,
+    evVolumeUp,
+    evVolumeDown,
+    evSetVolume,
+    evToggleMute,
   ]
 
-  ContractEventPolicies*: array[45, EventPolicy] = [
+  ContractEventPolicies*: array[49, EventPolicy] = [
     EventPolicy( # init
       class: ecLifecycle, device: edNone, listen: true, dispatch: false,
       origins: {eoSystem, eoHttpAdmin},
@@ -560,6 +576,30 @@ const
       renderAfter: raNever, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: false, esp32: true, wasm: false),
+    EventPolicy( # volumeUp
+      class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
+      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel},
+      renderAfter: raNever, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: false),
+    EventPolicy( # volumeDown
+      class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
+      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel},
+      renderAfter: raNever, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: false),
+    EventPolicy( # setVolume
+      class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
+      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel, eoDriver},
+      renderAfter: raNever, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: false),
+    EventPolicy( # toggleMute
+      class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
+      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel},
+      renderAfter: raNever, coalesceLatest: false, log: elFull,
+      aliasOfIndex: -1,
+      linux: true, esp32: true, wasm: false),
   ]
 
   CustomEventPolicy* = EventPolicy(
@@ -572,7 +612,7 @@ const
   SceneChangedLogEvents*: array[3, string] = ["render:scene", "render:sceneChange", "event:setCurrentScene"]
   SceneStateChangedLogEvents*: array[3, string] = ["event:setSceneState", "event:setCurrentScene", "event:uploadScenes"]
 
-  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\ntoggleLight\n"
+  ContractEventNamesText = "init\nrender\nopen\nclose\nkeyDown\nkeyUp\ntextInput\npointerMove\npointerDown\npointerUp\npointerCancel\nuiTimer\nmouseMove\nmouseDown\nmouseUp\ntap\ndoubleTap\nlongPress\nswipe\npinch\nedgeSwipe\nwheel\ntilt\nflick\nshake\norientation\nturnOn\nturnOff\ntoggleScreen\ngpio\nbutton\nsetSceneState\nsetCurrentScene\nsceneSwitcher\nsceneSettings\nback\nforward\nmetrics\nreload\nrestart\nreboot\nuploadScenes\nvoiceChat\nscreenLock\ntoggleLight\nvolumeUp\nvolumeDown\nsetVolume\ntoggleMute\n"
 
 proc contractEventIndex*(name: string): int {.raises: [].} =
   ## Index into the tables above, -1 for a custom event: where `name` stands

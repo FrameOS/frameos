@@ -93,6 +93,10 @@ for abi in "${ABIS[@]}"; do
   cp "out/frameos-android-$RT.libcrypto.so" "$B/base/lib/$abi/libcrypto.so"
   "$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 \
     -Wl,-z,max-page-size=16384 -o "$B/base/lib/$abi/libframeosshm.so" jni/frameosshm.c
+  "$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 \
+    -Wl,-z,max-page-size=16384 -Wl,--no-undefined -I ../frameos/src/frameos/audio \
+    -o "$B/base/lib/$abi/libframeossound.so" jni/frameossound.c \
+    ../frameos/src/frameos/audio/fos_mix.c ../frameos/src/frameos/audio/fos_volume.c -lm
 done
 
 # bundletool takes the module's files at the root of the zip (python3, as in

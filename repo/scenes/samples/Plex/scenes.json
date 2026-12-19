@@ -1,0 +1,305 @@
+[
+  {
+    "id": "plex",
+    "name": "Plex",
+    "fields": [
+      {
+        "name": "view",
+        "label": "What to show",
+        "type": "select",
+        "value": "home",
+        "options": [
+          {
+            "value": "home",
+            "label": "Home: now playing, continue watching, recently added"
+          },
+          {
+            "value": "playing",
+            "label": "Now playing"
+          },
+          {
+            "value": "continue",
+            "label": "Continue watching"
+          },
+          {
+            "value": "recent",
+            "label": "Recently added"
+          },
+          {
+            "value": "libraries",
+            "label": "Libraries"
+          },
+          {
+            "value": "library",
+            "label": "The library named below"
+          },
+          {
+            "value": "title",
+            "label": "The title named below"
+          }
+        ],
+        "hint": "The screen the frame starts on, and goes back to whenever this changes. What is picked on the frame stays until then. Back on the frame goes up a level from here.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "library",
+        "label": "Library",
+        "type": "string",
+        "value": "",
+        "placeholder": "Movies",
+        "hint": "For \"The library named below\": a library's name as Plex shows it. Its posters show a page at a time.",
+        "access": "public",
+        "persist": "disk",
+        "showIf": [
+          {
+            "field": "view",
+            "operator": "eq",
+            "value": "library"
+          }
+        ]
+      },
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "string",
+        "value": "",
+        "placeholder": "The name of a movie or a show",
+        "hint": "For \"The title named below\": a movie, show or album, found by its name on the server. Its page shows, with a show's seasons.",
+        "access": "public",
+        "persist": "disk",
+        "showIf": [
+          {
+            "field": "view",
+            "operator": "eq",
+            "value": "title"
+          }
+        ]
+      },
+      {
+        "name": "cycle",
+        "label": "Cycle through the titles every (minutes)",
+        "type": "float",
+        "value": 0,
+        "hint": "For a frame nobody touches: every so many minutes the next title's own page, from what the screen above shows (continue watching and recently added at Home, a page of a library and then the next page). 0 is off. A press or a tap stops it for 10 minutes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "showPlaying",
+        "label": "Show what is playing when it starts",
+        "type": "boolean",
+        "value": true,
+        "hint": "When something plays on the server, Now playing takes over the screen until it stops. A press or a tap goes back to browsing for 10 minutes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "action",
+        "label": "Do once",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "refresh",
+            "label": "Read everything again"
+          },
+          {
+            "value": "next",
+            "label": "Show the next title"
+          },
+          {
+            "value": "reset",
+            "label": "Go back to what the settings say"
+          },
+          {
+            "value": "findServer",
+            "label": "Look for the server again"
+          },
+          {
+            "value": "signIn",
+            "label": "Sign out, and show a new sign-in code"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "play",
+        "label": "Do once: play on this frame",
+        "type": "string",
+        "value": "",
+        "placeholder": "A movie, or \"next episode of\" a show",
+        "hint": "A Raspberry Pi frame with a screen plays it, without sound, from where it was left: a movie's or an episode's name, a show's name for its next episode, or \"next episode of\" and the show. The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "stop",
+        "label": "Do once: stop playing on this frame",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "stop",
+            "label": "Stop the video, and tell the server where it was"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "server",
+        "label": "Server",
+        "type": "string",
+        "value": "",
+        "placeholder": "Living room NAS",
+        "hint": "Only for an account with more than one Plex Media Server, or with libraries shared by a friend: the server's name. Empty: the first server the account owns.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "signIn",
+        "label": "Plex sign-in",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "Filled in by the frame once you enter its code at plex.tv/link: the account's Plex token. It stays in this scene's settings on the frame, like a password. Plex lists the frame under Authorized Devices, where it can be removed. Empty it to sign out, or to sign in to another account.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read the server every (seconds)",
+        "type": "float",
+        "value": 300,
+        "hint": "How often the frame asks what is playing. Shelves are read every 15 minutes and the libraries every 6 hours. A screen reads every 30 seconds while something plays.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "client",
+        "label": "The frame's name at Plex",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "auth",
+        "label": "Sign-in code waiting",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "place",
+        "label": "The server and its addresses",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "cache",
+        "label": "What was read last",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "nav",
+        "label": "Where the frame is",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "fullScreen",
+        "label": "The whole panel while a video plays",
+        "type": "boolean",
+        "value": "false",
+        "role": "fullScreen",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 300,
+      "backgroundColor": "#111318",
+      "windowSize": "800x480",
+      "icon": "M18,4L20,8H17L15,4H13L15,8H12L10,4H8L10,8H7L5,4H4A2,2 0 0,0 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V4H18Z",
+      "needs": [
+        "touch",
+        "keys",
+        "buttons"
+      ]
+    },
+    "app": "plex",
+    "apps": {
+      "plex": {
+        "name": "Plex",
+        "category": "data",
+        "description": "A Plex Media Server's library to browse on the frame: what is playing now, continue watching and recently added as shelves of posters, every library as a grid, and a title's own page with its seasons and episodes. A Raspberry Pi frame with a screen plays movies and episodes itself, without sound. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with a code entered at plex.tv/link.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Plex/config.json",
+          "app.tsx": "./Plex/app.tsx",
+          "plex.ts": "./Plex/plex.ts",
+          "watch.ts": "./Plex/watch.ts",
+          "nav.ts": "./Plex/nav.ts",
+          "views.tsx": "./Plex/views.tsx",
+          "player.tsx": "./Plex/player.tsx",
+          "ui.tsx": "./Plex/ui.tsx",
+          "app.test.ts": "./Plex/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

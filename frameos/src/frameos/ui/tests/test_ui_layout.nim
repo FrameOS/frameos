@@ -476,7 +476,9 @@ suite "ui layout":
     # and their labels answer from what they kept. Before: 161 texts looked
     # up or set and 335 layout calls made for this press, 3 and 55 now.
     check textsSetForTest <= 4
-    check layoutsMadeForTest <= 60
+    # Its row, its column and the page take the last layout's answers (the
+    # relayout boundary): the pressed key and its label alone. 55 before it.
+    check layoutsMadeForTest <= 17
     let released = layoutUi(pad(-1), 480, 480, UiInput(), regions, memo)
     proc drawn(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 480))
     let (a, b, c) = (drawn(first), drawn(pressed), drawn(released))
@@ -489,6 +491,47 @@ suite "ui layout":
     check releasedSame
     check pressedDiffers
 
+  test "the relayout boundary: what did not change size lays out nothing around it, and what did lays out as new":
+    # A row of cells in a column of rows (the Calculator's shape), and a
+    # label that grows. A cell whose look changed but not its size takes the
+    # last layout's place for its row, its column and the page
+    # (layout.takesLastAnswers); a label that grows moves what is beside it,
+    # exactly as a layout from nothing places it. Every picture is the one a
+    # fresh layout draws.
+    proc page(lit, grown: int): SvgNode =
+      result = el("div", "flex flex-col gap-2 p-2 bg-black text-white")
+      for r in 0 ..< 4:
+        let row = el("div", "flex gap-2 items-center")
+        for c in 0 ..< 4:
+          let i = r * 4 + c
+          row.children.add el("div", (if i == lit: "bg-green-600" else: "bg-slate-700") &
+            " w-16 h-10 rounded flex items-center justify-center", txt($i))
+        row.children.add el("span", "text-sm", txt(if r == grown: "a label that grew longer" else: "label"))
+        row.children.add el("div", "w-6 h-6 bg-red-500")
+        result.children.add row
+    proc fresh(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 320))
+    proc same(a, b: Image): bool =
+      for y in 0 ..< a.height:
+        for x in 0 ..< a.width:
+          if a[x, y] != b[x, y]: return false
+      true
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    discard layoutUi(page(-1, -1), 480, 320, UiInput(), regions, memo)
+    discard layoutUi(page(-1, -1), 480, 320, UiInput(), regions, memo)
+    var steps = @[(5, -1), (6, -1), (6, 2), (6, -1), (-1, 0), (9, 0), (9, -1)]
+    for (lit, grown) in steps:
+      layoutsMadeForTest = 0
+      let kept = layoutUi(page(lit, grown), 480, 320, UiInput(), regions, memo)
+      let made = layoutsMadeForTest
+      var regionsFresh: seq[UiRegion]
+      let anew = layoutUi(page(lit, grown), 480, 320, UiInput(), regionsFresh, UiMemo())
+      check same(fresh(kept), fresh(anew))
+      check regions == regionsFresh
+      if (lit, grown) in [(5, -1), (6, -1)]:
+        # One cell lit, another put out (and once a label back to its
+        # size): those and their labels, not the 16 cells, rows and page.
+        check made <= 12
   test "a change in a list that scrolls parses that row alone":
     # A box that clips is a nested viewport in the SVG, and a list in one (a
     # to-do list, the switcher's tiles) was parsed whole whenever anything in
@@ -1895,3 +1938,69 @@ suite "a quick tap's press":
     check target.input.pressed.len == 0 and not uiTimersPending()
     forgetUiTarget(id, 4)
     quickTapLingers = false
+
+suite "motion":
+  proc box(classes: string): SvgNode =
+    el("div", "relative w-full h-full bg-white", el("div", "absolute left-10 top-10 w-10 h-10 bg-red-500 " & classes))
+  proc picture(classes: string, input = UiInput(), memo = UiMemo()): Image =
+    var regions: seq[UiRegion]
+    newImage(parseSvg(layoutUi(box(classes), 200, 120, input, regions, memo), 200, 120))
+  proc firstGroup(n: SvgNode): SvgNode =
+    if n.tag == "g": return n
+    for c in n.children:
+      result = firstGroup(c)
+      if not result.isNil: return
+
+  test "translate, scale and rotate move a box about its center":
+    let plain = picture("")
+    check plain[45, 45] == rgbx(0xef, 0x44, 0x44, 255)
+    let moved = picture("translate-x-4 -translate-y-1/2")
+    check moved[45, 45] == rgbx(255, 255, 255, 255) # it left x 40..56 ...
+    check moved[90, 25] == rgbx(0xef, 0x44, 0x44, 255) # ... for 56..96, and up by half its height
+    let grown = picture("scale-150")
+    check grown[32, 32] == rgbx(0xef, 0x44, 0x44, 255) # 30..90 about its center 60
+    var regions: seq[UiRegion]
+    let turned = layoutUi(box("rotate-90"), 200, 120, UiInput(), regions, UiMemo())
+    let g = firstGroup(turned)
+    check not g.isNil and g.attr("transform").startsWith("matrix(0 1 -1 0 ")
+
+  test "a transition eases from what was shown to its new value, without another tree":
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    motionNow = 10
+    discard layoutUi(box("opacity-0 transition-opacity duration-1000 ease-linear"), 200, 120, UiInput(), regions, memo)
+    check not layoutMotionLive()
+    let tree = box("opacity-100 transition-opacity duration-1000 ease-linear")
+    discard layoutUi(tree, 200, 120, UiInput(), regions, memo)
+    check layoutMotionLive() # began at 10
+    motionNow = 10.5
+    let half = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(), regions, memo), 200, 120))
+    check layoutMotionLive()
+    check half[50, 50].g.int in 150 .. 175 # red over white at half
+    motionNow = 11.2
+    let done = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(), regions, memo), 200, 120))
+    check not layoutMotionLive()
+    check done[50, 50] == rgbx(0xef, 0x44, 0x44, 255)
+    # A slow panel draws where it goes at once.
+    motionNow = 20
+    let paper = UiMemo()
+    discard layoutUi(box("opacity-0 transition-opacity duration-1000"), 200, 120, UiInput(slow: true), regions, paper)
+    let jumped = newImage(parseSvg(layoutUi(tree, 200, 120, UiInput(slow: true), regions, paper), 200, 120))
+    check not layoutMotionLive()
+    check jumped[50, 50] == rgbx(0xef, 0x44, 0x44, 255)
+
+  test "an animation runs on the clock from when its node came, and not on a slow panel":
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    motionNow = 3
+    let tree = box("animate-spin")
+    discard layoutUi(tree, 200, 120, UiInput(), regions, memo)
+    check layoutMotionLive()
+    motionNow = 3.25
+    let quarter = firstGroup(layoutUi(tree, 200, 120, UiInput(), regions, memo))
+    check not quarter.isNil and quarter.attr("transform").startsWith("matrix(0 1 -1 0 ")
+    motionNow = 3.5
+    let half = firstGroup(layoutUi(tree, 200, 120, UiInput(), regions, memo))
+    check not half.isNil and half.attr("transform").startsWith("matrix(-1 0 0 -1 ")
+    discard layoutUi(tree, 200, 120, UiInput(slow: true), regions, UiMemo())
+    check not layoutMotionLive()

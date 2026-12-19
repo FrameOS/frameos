@@ -10,6 +10,8 @@
 static const char *const k_fos_setting_names_scaling_mode[] = {"contain", "cover", "stretch", "center"};
 static const char *const k_fos_setting_names_render_mode[] = {"local", "remote"};
 static const char *const k_fos_setting_names_usb_inks[] = {"rgb", "spectra6"};
+static const char *const k_fos_setting_names_picture_via[] = {"usb", "network"};
+static const char *const k_fos_setting_names_emdx_standby[] = {"keep", "off", "on"};
 static const char *const k_fos_setting_names_click_sounds[] = {"silent", "normal"};
 static const char *const k_fos_setting_names_cpu_mode[] = {"auto", "battery", "performance"};
 static const char *const k_fos_setting_names_epaper_waveform[] = {"stock", "fastwave", "spectra6-fast", "pulse"};
@@ -81,7 +83,15 @@ const fos_setting_t k_fos_settings[] = {
     {"\000usb_w\000usb_width\000usbWidth\000usb_width", offsetof(fos_config_t, usb_width), sizeof(((fos_config_t *)0)->usb_width), FOS_ST_U16, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_CUSTOM_APPLY | FOS_SF_DESCRIBE, 0, 65535, {.i = 0}, NULL},
     {"\000usb_h\000usb_height\000usbHeight\000usb_height", offsetof(fos_config_t, usb_height), sizeof(((fos_config_t *)0)->usb_height), FOS_ST_U16, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_CUSTOM_APPLY | FOS_SF_DESCRIBE, 0, 65535, {.i = 0}, NULL},
     {"usb_inks\000usb_inks\000usb_inks\000usbInks\000usb_inks", offsetof(fos_config_t, usb_inks), sizeof(((fos_config_t *)0)->usb_inks), FOS_ST_ENUM, FOS_SH_USB_DISK, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 1, {.i = 0}, k_fos_setting_names_usb_inks},
+    {"picture_via\000picture_via\000picture_via\000pictureVia\000picture_via", offsetof(fos_config_t, picture_via), sizeof(((fos_config_t *)0)->picture_via), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 1, {.i = 0}, k_fos_setting_names_picture_via},
+    {"emdx_host\000emdx_host\000emdx_host\000emdxHost\000emdx_host", offsetof(fos_config_t, emdx_host), sizeof(((fos_config_t *)0)->emdx_host), FOS_ST_STR, FOS_SH_EMDX, FOS_SF_DASH_CLEARS | FOS_SF_ERASE_EMPTY | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 0, {.s = ""}, NULL},
+    {"emdx_pin\000emdx_pin\000emdx_pin\000emdxPin\000emdx_pin", offsetof(fos_config_t, emdx_pin), sizeof(((fos_config_t *)0)->emdx_pin), FOS_ST_STR, FOS_SH_EMDX, FOS_SF_DASH_CLEARS | FOS_SF_ERASE_EMPTY, 0, 0, {.s = ""}, NULL},
+    {"emdx_standby\000emdx_standby\000emdx_standby\000emdxStandby\000emdx_standby", offsetof(fos_config_t, emdx_standby), sizeof(((fos_config_t *)0)->emdx_standby), FOS_ST_ENUM, FOS_SH_EMDX, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = 0}, k_fos_setting_names_emdx_standby},
     {"click_sounds\000click_sounds\000click_sounds\000clickSounds\000click_sounds", offsetof(fos_config_t, click_sounds), sizeof(((fos_config_t *)0)->click_sounds), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT | FOS_SF_ENUM_FALLBACK, 0, 1, {.i = FOS_CLICK_SOUNDS_NORMAL}, k_fos_setting_names_click_sounds},
+    {"volume\000vol\000volume\000volume\000volume", offsetof(fos_config_t, volume), sizeof(((fos_config_t *)0)->volume), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 100, {.i = 100}, NULL},
+    {"muted\000muted\000muted\000muted\000muted", offsetof(fos_config_t, muted), sizeof(((fos_config_t *)0)->muted), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 1, {.i = 0}, NULL},
+    {"microphone_off\000mic_off\000microphone_off\000microphoneOff\000microphone_off", offsetof(fos_config_t, microphone_off), sizeof(((fos_config_t *)0)->microphone_off), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 1, {.i = 0}, NULL},
+    {"input_gain\000in_gain\000input_gain\000inputGain\000input_gain", offsetof(fos_config_t, input_gain), sizeof(((fos_config_t *)0)->input_gain), FOS_ST_I8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, -12, 24, {.i = 0}, NULL},
     {"cpu_mode\000cpu_mode\000cpu_mode\000cpuMode\000cpu_mode", offsetof(fos_config_t, cpu_mode), sizeof(((fos_config_t *)0)->cpu_mode), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_CPU_AUTO}, k_fos_setting_names_cpu_mode},
     {"epaper_waveform\000epd_waveform\000epaper_waveform\000epaperWaveform\000epaper_waveform", offsetof(fos_config_t, epaper_waveform), sizeof(((fos_config_t *)0)->epaper_waveform), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 3, {.i = 0}, k_fos_setting_names_epaper_waveform},
     {"epaper_waveform_options\000epd_wave_opt\000epaper_waveform_options\000epaperWaveformOptions\000epaper_waveform_options", offsetof(fos_config_t, epaper_waveform_options), sizeof(((fos_config_t *)0)->epaper_waveform_options), FOS_ST_STR, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 0, {.s = ""}, NULL},
@@ -94,4 +104,4 @@ const fos_setting_t k_fos_settings[] = {
     {"led_pin\000led\000led_pin\000ledPin\000led_pin", offsetof(fos_config_t, led_pin), sizeof(((fos_config_t *)0)->led_pin), FOS_ST_I8, FOS_SH_NONE, FOS_SF_PIN | FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, -1, FOS_GPIO_PIN_MAX, {.i = -1}, NULL},
     {"led_type\000led_type\000led_type\000ledType\000led_type", offsetof(fos_config_t, led_type), sizeof(((fos_config_t *)0)->led_type), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_LED_GPIO}, k_fos_setting_names_led_type},
 };
-#define FOS_SETTINGS_COUNT 77
+#define FOS_SETTINGS_COUNT 85

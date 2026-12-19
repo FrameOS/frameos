@@ -11,8 +11,10 @@ send them and what a host does with one. Three files, one job each:
 
 The history — what was wrong, and where this is going — is
 [`event-system-analysis.md`](event-system-analysis.md). This file describes the
-tree as it is. Everything under [The model](#the-model) is one piece of Nim,
-`frameos/src/frameos/event_loop.nim`, which the Linux runner, the ESP32 runtime
+tree as it is. Everything under [The model](#the-model) is one dispatcher,
+`frameos/src/frameos/event_loop.nim` and the C its rules are in
+(`frameos/src/frameos/dispatch/fos_dispatch.c`, [where a rule
+lives](#where-a-rule-lives)), which the Linux runner, the ESP32 runtime
 and the wasm preview all compile; what is left that differs per host is in
 [Known host differences](#known-host-differences).
 
@@ -104,6 +106,34 @@ The queue has two lanes: **input** (what a person did, arriving in bursts from
 a driver) waits behind everything else, so a reboot or a scene switch is never
 stuck behind a drag. Within a lane, order of arrival. A full lane drops the
 newest event and counts it (`events:dropped`).
+
+#### Where a rule lives
+
+The dispatcher is two files, and every host compiles both.
+
+`frameos/src/frameos/dispatch/fos_dispatch.c` has the rules that go by an
+event's name (its number in the contract, `EventId`), its origin and plain
+numbers: the two lanes and their order, what a full lane drops and what a
+`pointerUp` may push out, which queued event a newer one replaces
+(`coalesce: latest`), what a caller that waits for an event hears of it,
+which events a render dispatched, the one render a drain owes, a key or a
+touch on a [dark](#input) or a [locked](buttons.md) screen, and the pulls
+from the top that add up to [safe mode](scene-layouts.md). It reads no JSON,
+keeps its state in one struct and allocates nothing: a queued event is a
+small header the Nim envelope begins with, and what a rule needs of a payload
+(a key's label, a pointer's id) it asks for by field number. A new rule of
+that kind is a case there.
+
+`event_loop.nim` has what reads a payload or asks the host: the routing of
+step 3, the allow-list's refusal and the log lines, the [event
+maps](#event-map-what-a-button-does), the built-in scenes, scene selection,
+and delivery to a scene under its names. A rule about what a payload says,
+or about a scene, goes there.
+
+Both are held to the `dispatcher` cases of the fixtures by
+`test_event_loop.nim`; `test_event_loop_threads.nim` sends from four threads
+while the loop's own delivers. The loop belongs to one thread: an event
+waiting in a lane is a reference the lane holds, never a second thread's.
 
 **Filters** are string equality on top-level payload keys: an event node's
 `data.config` maps a payload key to the text it must equal (`{"pin": "6"}`
@@ -315,7 +345,7 @@ glass reported them, on the clock of a button's `atMs` (below), and the
 gestures are timed from those, never from the delivery; a scene's
 `pointerDown`, `pointerMove` and `pointerUp` pass it on (one that came with
 none says when the frame took it), so a box let go glides by how fast the
-finger went, not by how fast its reports came (`ui/glide.nim`: a flick
+finger went, not by how fast its reports came (`ui/fos_ui_glide.h`: a flick
 delivered in one go after a render read as no speed, cloud-w and the
 SenseCAP, 2026-12-02); the render task
 hands the glass's reports over before it ticks the dispatcher. Before
@@ -454,6 +484,13 @@ console) says: an e-paper's front light goes off, and on again at the level it
 had (docs/buttons.md "The light"). Nothing is drawn and no scene hears of it;
 a host with no light logs it as unsupported.
 
+**The volume.** `volumeUp`, `volumeDown`, `setVolume` and `toggleMute` are
+device commands that change the frame's one volume and mute
+(docs/audio.md "Commands"): from a frame-map rule, a schedule, the HTTP API,
+the frame page or the system, never from a scene, whose sound is a share of
+the frame's. No preset binds them; a frame-map rule that does takes its key
+from every scene. A plane sets `volume` and `muted` as settings instead.
+
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A
@@ -464,7 +501,9 @@ back until it was a swipe: it wakes the screen and opens nothing. And a key
 pressed at the frame (origin `driver`): its down wakes the screen, and its up,
 its press, its hold and any pair it makes go nowhere, so the Screen key does
 not turn the screen straight off again and a key held opens no scene list in
-the dark. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
+the dark. The dispatcher keeps eight such keys and twelve such touches until
+they lift, as many as the input state follows; one more takes the place of the
+oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
 answer drawn across the bottom of an ESP32's panel: the touch driver keeps
 that finger from the dispatcher and the answer comes off
 ([voice-chat.md](voice-chat.md) "Taking the notice off").
@@ -724,7 +763,10 @@ on an S3, Bluetooth LE keyboards and mice (`embedded/esp32/main/fos_bt.c`:
 HID over GATT, "Just Works" pairing with a device picked from those found
 (`bt pair`, then `bt connect <address>`, or the frame page), bonds in NVS; off by
 default, and not a Bluetooth-qualified product: `embedded/esp32/README.md`
-"Qualification and licences"). It compiles
+"Qualification and licences"). A Linux frame pairs Bluetooth keyboards and
+mice on the same frame page through BlueZ (`frameos/bluetooth_linux.nim`,
+docs/scene-settings.md "The frame page"); the kernel makes each an input
+device and the evdev driver reads it like a USB one. The ESP32 compiles
 the whole input state but the Linux driver struct: a key
 arrives as `keyDown` / `keyUp` with its Linux number (`linuxCode`, from the
 HID usage) and the dispatcher's keyboard tables name it under the frame's
@@ -968,7 +1010,12 @@ the dispatcher could (which leaves that key's long press to its `up`:
 (`gpio.claimed`), so the rule never fires for it; a
 `voiceChat` that does reach a dispatcher (a `button` said over HTTP, a Pi) is
 a device command its host logs as unsupported. Only the `eventMap` origin may
-emit it, and only the ESP32 host has it.
+emit it, and only the ESP32 host has it. The other keys an ESP32 acts on
+itself are the volume keys of a board rendered on the server: a key whose
+press or long press the frame's map binds to `volumeUp`, `volumeDown`,
+`setVolume` or `toggleMute` changes the board's volume there, logged
+`event:mapped` as the dispatcher logs a rule, and is not relayed to the
+plane (docs/audio.md "Volume keys on a board rendered on the server").
 
 **Motion** (docs/accelerometer.md) is bound the same way on a frame with an
 accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED: the board's
@@ -1031,7 +1078,7 @@ an event means:
 | When a queued event is delivered | the runner thread's message loop | on the task that sent it, before `frameos_nim_send_event` returns; what a render dispatched, right after the render | before `frameos_wasm_event` returns; right after a render |
 | An event aimed at a scene that is not the current one (`target`) | delivered if that scene is in memory | dropped: one resident scene | dropped |
 | An event before the current scene is built | not a state the runner has: scenes are built when selected | the event builds it (`single_scene_host.send`), so a boot's replayed button press reaches the scene it woke; a scene switch is served without building the scene being left | same as the ESP32 |
-| Input devices | pointers and keyboards (evdev), GPIO buttons | GPIO buttons, a touch panel (`fos_touch.c`) and, on an S3 with Bluetooth on, LE keyboards and mice (`fos_bt.c`): `keyDown` / `keyUp` with `linuxCode`, the mouse as pointer 0 with `movementX` / `movementY`, its buttons and `wheel`; US keys, or the frame's `keyboard.json` | the browser's pointer and keyboard |
+| Input devices | pointers and keyboards (evdev: USB, and Bluetooth paired on the frame page through BlueZ), GPIO buttons | GPIO buttons, a touch panel (`fos_touch.c`) and, on an S3 with Bluetooth on, LE keyboards and mice (`fos_bt.c`): `keyDown` / `keyUp` with `linuxCode`, the mouse as pointer 0 with `movementX` / `movementY`, its buttons and `wheel`; US keys, or the frame's `keyboard.json` | the browser's pointer and keyboard |
 | The old pointer names (`mouseMove`, `mouseDown`, `mouseUp`) | delivered to a scene that listens for them | delivered to a scene that listens for them (since 2026-10-25: store scenes are immutable, and the Touch test listens for the old names) | delivered |
 | `close` on `reload` / `uploadScenes` | not sent | not sent | — |
 | The scene switcher (`sceneSwitcher`) | each tile the scene's last snapshot (`scene_images/`) | names only; selected without a slot (`fos_scenes.c`), the frame kept awake its idle time, never `last_scene` | names only |

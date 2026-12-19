@@ -1,0 +1,22 @@
+{
+  "name": "WLED",
+  "category": "data",
+  "description": "A remote for WLED LED controllers on the home network: the strip as it shows now, the brightness on a dial, on and off, and the effect, palette, preset, colors, speed and intensity, with grids to pick another. A knob, the frame's keys or a tap set it. No account: WLED's JSON API is open on the local network.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "forward",
+    "keyDown",
+    "wheel",
+    "swipe"
+  ],
+  "permissions": []
+}

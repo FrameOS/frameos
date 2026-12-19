@@ -1969,7 +1969,7 @@ proc ensureNetworkBackendReady*(frameOS: FrameOS) {.gcsafe.} =
   pinNetworkBackend(frameOS)
   joinSavedNetwork(effectiveWifiCountry(frameOS.frameConfig))
 
-# Link watchdog (supplicant backend; network/supplicant.nim decides, this runs it)
+# Link watchdog (network/supplicant.nim decides, this runs it)
 # ---------------------------------------------------------------------------
 
 var linkWatchdogThread: Thread[RuntimeHandle]
@@ -2003,6 +2003,46 @@ proc observeLink(frameOS: FrameOS, ctx: NetworkContext, device: string,
   if not result.stationUp:
     result.noWifiConfig = not wpa.anyWifiConfigured(ctx, device)
 
+proc isWirelessInterface(device: string): bool {.gcsafe.} =
+  if not validInterfaceName(device):
+    return false
+  let path = "/sys/class/net/" & device
+  dirExists(path / "wireless") or symlinkExists(path / "phy80211") or dirExists(path / "phy80211")
+
+proc observeNmLink(frameOS: FrameOS, ctx: NetworkContext): tuple[device: string, seen: wpa.LinkObservation] {.gcsafe.} =
+  ## Under NetworkManager, from the routing table alone: no nmcli, no sudo
+  ## and no door once a minute. Its default route goes when the link does, so
+  ## one that is there is a station NetworkManager takes for up.
+  result.seen.rejoins = true
+  if frameOS.network.hotspotStatus in {HotspotStatus.enabled, HotspotStatus.starting, HotspotStatus.stopping}:
+    result.seen.hotspot = true
+    return
+  let (output, _) = ctx.run("ip -4 route show default 2>/dev/null || true", "")
+  let (device, router) = wpa.wirelessDefaultRoute(output, isWirelessInterface)
+  result.device = device
+  result.seen.router = router
+  result.seen.stationUp = router.len > 0
+  result.seen.routerAnswered = routerAnswers(router)
+
+proc nmReconnect*(device: string): wpa.SupplicantOpResult {.gcsafe.} =
+  ## Associate and ask for a lease again, on the connection that is up.
+  ## `connection up` and never `device disconnect`, which keeps NetworkManager
+  ## from connecting by itself until somebody does. A join slower than
+  ## `--wait` goes on without us, and the next checks see how it went.
+  if not validInterfaceName(device):
+    return wpa.SupplicantOpResult(ok: false, message: "no Wi-Fi interface")
+  var output: string
+  var rc: int
+  if privilegedDoorAvailable():
+    (output, rc) = door(pvNmReconnect, %*{"device": device})
+  else:
+    let (shown, _) = run("sudo -n nmcli -t -f GENERAL.CON-UUID device show " & shQuote(device) & " 2>/dev/null || true")
+    let uuid = parseNmConnectionUuid(shown)
+    if uuid.len == 0:
+      return wpa.SupplicantOpResult(ok: false, message: "no connection is up on " & device)
+    (output, rc) = run("sudo -n nmcli --wait 15 connection up uuid " & uuid & " ifname " & shQuote(device))
+  wpa.SupplicantOpResult(ok: rc == 0, message: output.strip())
+
 proc linkWatchdogLoop(handle: RuntimeHandle) {.thread.} =
   ## Its own thread for the life of the runtime. It gets the FrameOS as a
   ## raw handle (see RuntimeHandle) and reads one enum through it; the
@@ -2010,11 +2050,17 @@ proc linkWatchdogLoop(handle: RuntimeHandle) {.thread.} =
   ## changed since boot is the one a restart applies.
   let frameOS {.cursor.} = frameOSOf(handle)
   let started = getMonoTime()
+  let supplicant = activeNetworkBackend() == nbSupplicant
   var state = wpa.LinkWatchdog()
   while true:
-    let device = supplicantWifiDevice()
     let probe = networkToolProbe()
-    let seen = observeLink(frameOS, quietNetworkContext(), device, probe)
+    var device: string
+    var seen: wpa.LinkObservation
+    if supplicant:
+      device = supplicantWifiDevice()
+      seen = observeLink(frameOS, quietNetworkContext(), device, probe)
+    else:
+      (device, seen) = observeNmLink(frameOS, quietNetworkContext())
     let now = float((getMonoTime() - started).inMilliseconds) / 1000.0
     case wpa.linkWatchdogStep(state, seen, now)
     of wpa.lwaNone:
@@ -2027,15 +2073,19 @@ proc linkWatchdogLoop(handle: RuntimeHandle) {.thread.} =
     of wpa.lwaRecovered:
       pLog("portal:linkWatchdog:recovered", %*{"device": device, "router": seen.router})
     of wpa.lwaRepair:
-      var country = ""
-      # A parse of frame.json this thread owns, never the runtime's config.
-      {.gcsafe.}:
-        country = effectiveWifiCountry(requestConfig(nil))
-      let ctx = networkContext()
-      # Up but cut off needs a fresh join; down gets repairStation, which
-      # asks for a lease first when the association is still there.
-      let res = if seen.stationUp: wpa.restartStation(ctx, device, probe, country)
-                else: wpa.repairStation(ctx, device, probe, country)
+      var res: wpa.SupplicantOpResult
+      if supplicant:
+        var country = ""
+        # A parse of frame.json this thread owns, never the runtime's config.
+        {.gcsafe.}:
+          country = effectiveWifiCountry(requestConfig(nil))
+        let ctx = networkContext()
+        # Up but cut off needs a fresh join; down gets repairStation, which
+        # asks for a lease first when the association is still there.
+        res = if seen.stationUp: wpa.restartStation(ctx, device, probe, country)
+              else: wpa.repairStation(ctx, device, probe, country)
+      else:
+        res = nmReconnect(device)
       let failedChecks = state.failures
       wpa.noteLinkRepair(state, now)
       pLog("portal:linkWatchdog:repair", %*{
@@ -2053,10 +2103,14 @@ proc startLinkWatchdog*(frameOS: FrameOS) =
   when defined(android):
     # No supplicant to repair, and the link is the app's.
     return
-  if linkWatchdogStarted or activeNetworkBackend() != nbSupplicant:
+  if linkWatchdogStarted:
+    return
+  # (No network tool at all is taken for NetworkManager: nothing to repair with.)
+  if activeNetworkBackend() != nbSupplicant and not networkToolProbe().hasNmcli:
     return
   linkWatchdogStarted = true
-  pLog("portal:linkWatchdog:start", %*{"intervalSeconds": wpa.linkWatchdogIntervalMs div 1000,
+  pLog("portal:linkWatchdog:start", %*{"backend": $activeNetworkBackend(),
+                                        "intervalSeconds": wpa.linkWatchdogIntervalMs div 1000,
                                         "failuresBeforeRepair": wpa.linkWatchdogFailuresBeforeRepair})
   createThread(linkWatchdogThread, linkWatchdogLoop, runtimeHandle(frameOS))
 

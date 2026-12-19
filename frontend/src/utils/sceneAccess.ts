@@ -44,8 +44,10 @@ import { sceneNodes } from './sceneApp'
  * "code" is `frameos.code`: every scene's source on the frame, saving scenes to it and asking its control plane's AI
  * for one, under the same condition (docs/code-editor.md). "store" is `frameos.storeAction`: installing, previewing,
  * updating and removing scenes on the frame and choosing its layout, as the Scene store does (docs/scene-store.md).
+ * "microphone" is `frameos.record`: recording what the frame hears into a file in its assets (docs/audio.md
+ * "Recording"), with the frame's recording mark on the screen while it does.
  */
-export type ScenePermission = 'shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store'
+export type ScenePermission = 'shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store' | 'microphone'
 export const SCENE_PERMISSIONS: readonly ScenePermission[] = [
   'shell',
   'files',
@@ -54,6 +56,7 @@ export const SCENE_PERMISSIONS: readonly ScenePermission[] = [
   'frame',
   'code',
   'store',
+  'microphone',
 ]
 
 /** "Uses your <service> key": a settings namespace an app reads with getSetting. */
@@ -68,6 +71,7 @@ const permissionLabels: Record<ScenePermission, string> = {
   frame: 'changes frame settings',
   code: "reads and changes this frame's scenes",
   store: 'installs and removes scenes',
+  microphone: 'records sound',
 }
 
 const permissionDescriptions: Record<ScenePermission, string> = {
@@ -81,6 +85,8 @@ const permissionDescriptions: Record<ScenePermission, string> = {
   code: "This scene can read the code and the settings of every scene on the frame (API keys set in their apps included), change them and add scenes, and ask the frame's control plane's AI to write scenes.",
   store:
     "This scene can install, preview, update and remove scenes from the scene store on the frame, and choose the frame's layout, as the Scene store does.",
+  microphone:
+    "This scene can record what the frame's microphone hears into a file on the frame, which shows its recording mark while it does.",
 }
 
 /** The services behind the settings namespaces apps declare (secretSettings.ts takes its titles from here). */
@@ -180,7 +186,8 @@ export function sceneAccessFlagIsRisky(flag: SceneAccessFlag): boolean {
     flag === 'assets-write' ||
     flag === 'frame' ||
     flag === 'code' ||
-    flag === 'store'
+    flag === 'store' ||
+    flag === 'microphone'
   )
 }
 
@@ -229,6 +236,7 @@ const frameCallPattern = /\bframeos\s*\.\s*frame\s*\(/
 const codeCallPattern = /\bframeos\s*\.\s*code\s*\(/
 // `frameos.storeAction(...)`: the scenes on the frame and its layout.
 const storeCallPattern = /\bframeos\s*\.\s*storeAction\s*\(/
+const microphoneCallPattern = /\bframeos\s*\.\s*(record|stopRecord)\s*\(/
 // `storage: "files"` on listAssets or loadAssetImage: a folder anywhere on the frame, by its whole path. The frame
 // gives it only to a call that says so, so the code is where it is read from, like every other permission.
 const filesStoragePattern = /\bstorage\s*:\s*(["'`])files\1/
@@ -386,6 +394,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   let frame = false
   let codeCall = false
   let storeCall = false
+  let microphoneCall = false
   let anyFile = false
   for (const [name, text] of Object.entries(sources)) {
     if (name.endsWith('.nim')) {
@@ -398,6 +407,7 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
     frame = frame || frameCallPattern.test(text)
     codeCall = codeCall || codeCallPattern.test(text)
     storeCall = storeCall || storeCallPattern.test(text)
+    microphoneCall = microphoneCall || microphoneCallPattern.test(text)
     anyFile = anyFile || filesStoragePattern.test(text)
     readCall = readCall ?? assetReadCallPattern.exec(text)?.[1] ?? null
     writeCall = writeCall ?? assetWriteCallPattern.exec(text)?.[1] ?? null
@@ -440,6 +450,10 @@ function detectSources(sources: Record<string, string>, cacheKey: object | null)
   if (storeCall) {
     found.push('store')
     reasons.push('calls frameos.storeAction')
+  }
+  if (microphoneCall) {
+    found.push('microphone')
+    reasons.push('calls frameos.record')
   }
   const detection = { detected: orderedPermissions(found), reasons }
   if (cacheKey) {

@@ -8,8 +8,8 @@ NIM_VERSION="${NIM_VERSION:-2.2.4}"
 # quickts (https://github.com/FrameOS/quickts): QuickJS with TypeScript and
 # JSX parsed natively. The tarball is mirrored at
 # archive.frameos.net/source/vendor/quickjs-<version>.tar.xz.
-QUICKJS_VERSION="${QUICKJS_VERSION:-2026-06-04-quickts.2}"
-QUICKJS_SHA256="${QUICKJS_SHA256:-9d6435424992bd710b28b67e6de10fac57813da8b37ce26913c78343c83d463e}"
+QUICKJS_VERSION="${QUICKJS_VERSION:-2026-06-04-quickts.5}"
+QUICKJS_SHA256="${QUICKJS_SHA256:-39c058cf3cd0998c522328328d0b918cf814ce971a8fee1ceefc53f4526323b5}"
 
 declare -a COMPONENTS=("nim" "quickjs")
 

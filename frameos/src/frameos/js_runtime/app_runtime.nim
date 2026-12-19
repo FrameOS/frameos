@@ -49,8 +49,19 @@ when not defined(frameosEmbedded):
 when not defined(frameosEmbedded) and not defined(frameosWasm):
   from std/httpcore import pairs # a Pi's response headers
   import frameos/video/player # docs/video.md: ffmpeg on a Linux frame
+  import frameos/video/soundtrack # docs/audio.md: its sound
+  import frameos/sound
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  from frameos/utils/process import runProcessPiped
+  when defined(android):
+    import frameos/sound_remote # docs/audio.md "The Android frame": the app plays
+when defined(frameosWasm):
+  import frameos/sound # docs/audio.md "The browser": the page plays
+  import frameos/sound_remote
+  from frameos/utils/redacted_url import shownName
+when defined(frameosEmbedded):
+  import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -65,6 +76,7 @@ import frameos/panel_gravity
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/frame_settings_hooks
+import frameos/frame_page
 import frameos/tones
 when not defined(frameosEmbedded):
   import frameos/file_transfer_hooks
@@ -108,6 +120,38 @@ type
       toldFallbacks: int ## the player's fallbacks to ffmpeg's own already logged
       playbackLogged: float ## when its last `video:playback` line was (js_video.nim logPlayback)
       spotAt: tuple[x, y, w, h: int] ## where its <img> was on the panel the last render (a plane's)
+      source: VideoSource ## where it plays from, for its sound
+      sound: Soundtrack ## its sound (docs/audio.md "A video's soundtrack")
+      share: float ## the app's `volume`, 0 to 1 of the frame's
+      muted: bool ## the app's `muted`: no sound at all
+      toldSound: bool ## its `video:sound` line said
+
+  JsAudio = object
+    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): a scene's
+    ## sound called `key`, a player with no picture, the host's (it outlives
+    ## the interpreter that started it). `id` 0: it failed.
+    key, src, storage, headers: string
+    id: int
+    error: string
+    when not defined(frameosEmbedded):
+      sceneId: string ## the scene it is of
+      mixKey: string ## its source in the frame's mixer, "<scene id>/<key>"
+      player: SoundPlayer
+      when defined(frameosWasm):
+        source: string ## what the page plays: a URL, or a path in the runtime's files
+      else:
+        source: VideoSource
+      startAt: float ## the source's time its ffmpeg started at
+      loop, loopFile: bool
+      paused: bool ## the app's
+      away: bool ## its scene is not shown (runner.nim: closed, opened again)
+      background: bool ## plays on without its scene (the default)
+      stopped: bool ## stopped by its stop time or on the frame page: not again for the same src
+      stopAtMs: int64 ## it ends then (epoch ms), 0 never
+      share: float
+      muted: bool
+      preamp, balance: float
+      bands: array[10, float] ## its equalizer, dB
 
   JsonView = object
     ## What a plain object an app reads (`app.config`, `app.state`) was built
@@ -134,7 +178,7 @@ type
 
   FrameViewFlag = enum
     fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
-    fvWentBack, fvTone, fvListing
+    fvWentBack, fvTone, fvVideo, fvListing
 
   GraphOwnApp* = object
     ## One of a scene's own apps in its graph: its node, the folder its files
@@ -192,17 +236,15 @@ type
       ## config.json `permissions` asks for "store": `frameos.storeAction`,
       ## installing, updating and removing the frame's scenes and choosing its
       ## layout (docs/scene-store.md).
+    microphoneGrant*: bool
+      ## config.json `permissions` asks for "microphone": `frameos.record`,
+      ## recordings of what the frame hears (docs/audio.md "Privacy").
     js*: QuickJS
     ready*: bool
     initialized*: bool
     nextImageId*: int
     images*: Table[int, Image]
-    jsxMemo*: JsxMemo ## the nodes of memo()'s elements (js_runtime/jsx.nim)
-    tree*: bool
-      ## config.json says `"jsx": "tree"`: the app keeps the tree it rendered
-      ## (jsx_native.nim "The retained tree", docs/jsx-ui.md): its components
-      ## run where they stand, keep state (the hooks) and run again alone.
-      ## A switch for as long as the tree does not carry every app.
+    jsxMemo*: JsxMemo ## what its tree read (js_runtime/jsx.nim)
     sceneId: string ## the scene it draws for, to say so when it is discarded
     appKey: int ## its entry in the prelude's `__frameosApps`
     modulePrefix: string
@@ -218,6 +260,11 @@ type
     lastJsx: SvgNode
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
+    lastJsxTyping: bool
+    motionDue: bool ## the render under way drew motion under way: it asks for the next frame
+      ## Whether a field of the UI had the keyboard up at the render before: a
+      ## system app lays its page out around the keys (a round panel's
+      ## settings), so their coming or going asks its get() again.
     ownSleep: float
       ## The `frameos.setNextSleep` the last whole get() asked for (-1: none),
       ## and when: a render that only runs the components a handler's signals
@@ -337,22 +384,30 @@ template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
       try: syncAppViews(previousEnv)
       except CatchableError: discard
 
-var treeForAll* =
-  when defined(frameosJsxTreeAll): true
-  elif defined(testing): getEnv("FRAMEOS_JSX_TREE") == "1"
-  else: false
-  ## Every app keeps a tree, whatever its config.json says: for the tests,
-  ## which run the classic walker's cases through the tree with it
-  ## (FRAMEOS_JSX_TREE=1), and for a bench build (-d:frameosJsxTreeAll).
+const MotionFrameSeconds* = 1.0 / 30
+  ## How soon a UI with motion under way asks to be drawn again (docs/jsx-ui.md
+  ## "Motion"): its next frame, the last tree laid out again, no get().
+
+proc monoSeconds(): float64 {.nimcall, raises: [].} = getMonoTime().ticks.float64 / 1e9
+
+var motionClock*: proc(): float64 {.nimcall, raises: [].} = monoSeconds
+  ## The clock a UI's motion is drawn at; a test sets its own.
+
+var motionFramesAsked* = false
+  ## The scene's last render drew motion under way (an ESP32 reports a frame's
+  ## interval for it, embedded_runtime.sceneRefreshSeconds, so its animation
+  ## mode paces the frames). The render's to set; the host's to clear first.
+
 var handlerRunning = false
   ## A UI's handler is running: the render that follows it comes anyway.
 
 proc treeKept(): cint {.cdecl.} =
-  ## For the JSX factory and the hooks (jsx_native.nim frameos_tree_hook).
-  ## Not under an app's own tests (app_tests.nim), which call get() and look
-  ## at what it returns: there a component runs where it is written, with its
-  ## first state.
-  if not currentEnv.isNil and currentEnv.runtime.tree and currentEnv.runtime.extraPrelude.len == 0: 1 else: 0
+  ## For the JSX factory and the hooks (jsx_native.nim frameos_tree_hook):
+  ## every app keeps the tree it rendered (docs/jsx-ui.md "The retained
+  ## tree"). Not under an app's own tests (app_tests.nim), which call get()
+  ## and look at what it returns: there a component runs where it is
+  ## written, with its first state.
+  if not currentEnv.isNil and currentEnv.runtime.extraPrelude.len == 0: 1 else: 0
 
 proc treeWake() {.cdecl.}
 
@@ -511,6 +566,15 @@ proc spared(runtime: JsAppRuntime, spare: openArray[FrameScene]): bool =
       return true
   false
 
+proc inSystemArena(runtime: JsAppRuntime): bool =
+  ## A system app's interpreter all of whose memory is the arena reserved for
+  ## it (docs/system-apps.md): no scene, picture or reserve gets a byte of it,
+  ## so memory running short is no reason to let it go. It was one: on the
+  ## Advance 7.0" under a desktop the scene list and the settings lost theirs
+  ## at every open and started again at the next key (2026-12-17).
+  not runtime.host.isNil and runtime.host.jsKind == sjSystem and
+    runtime.keptImageIds.len == 0 and runtime.canvases.len == 0 and not systemJsSpilled()
+
 proc saveGraph(runtime: JsAppRuntime) {.raises: [].}
   ## js_graph.nim, below.
 
@@ -543,8 +607,11 @@ proc releaseIdleJsAppRuntimes*(reason = "", keepAnswering = false,
   ##
   ## `spare`: scenes whose interpreters stay whatever the reason
   ## (settleIdleJsAppRuntimes: the scene showing and the layout it wears).
+  ## A system app's stays whenever there is a reason (inSystemArena).
   for runtime in liveJsRuntimes:
     if not runtime.ready or runtime.spared(spare):
+      continue
+    if reason.len > 0 and runtime.inSystemArena():
       continue
     let scene = runtime.host
     var held = jsRuntimeStack.contains(runtime) or (keepAnswering and runtime.jsxMemo.handlers > 0)
@@ -946,25 +1013,34 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## `arg` is JSON text for "apply", the plain string otherwise. JSON text
   ## back: "" is null, "!" and a reason is what the prelude throws. "action"
   ## sends what the page's buttons send, from the origin `panel`.
+  ##
+  ## The frame page itself (system/apps/sceneSettings) comes through here too,
+  ## a system app: it alone reads the link code it draws, unlinks, and has the
+  ## runtime's own side of the page (frame_page.nim), the frame's page being
+  ## offered or not.
   let e = env(ctx)
   var answer = "!this app's permissions do not include frame"
   if e != nil and e.runtime.frameGrant:
     let
       what = toNimString(ctx, op)
       text = toNimString(ctx, arg)
-      facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
+      page = e.owner.scene.systemApp
     answer = "true"
+    if page and framePage(e.owner.scene, e.owner.nodeId.int, what, text, answer):
+      return nimStringToJS(ctx, answer)
+    let facts = if frameSettingsRead.isNil: nil else: frameSettingsRead()
     if facts.isNil:
       answer = if what == "read": "" else: SettingsOffCode
     elif what == "read":
       # A link code is a presence code (docs/scene-settings.md "Connecting
       # the frame"): read off the panel, never by an app that could send it on.
-      facts.fields.del("link")
+      if not page:
+        facts.fields.del("link")
       answer = $facts
     elif what == "action":
       if text in [evRender, evRestart, evReboot]:
         sendEvent(text, newJObject(), eoPanel)
-      elif text == "unlink":
+      elif text == "unlink" and not page:
         # Leaving the plane is decided at the panel, twice (docs/scene-settings.md
         # "Unlinking"): no app takes a frame out of its owner's hands.
         answer = "!unlink is the frame page's alone"
@@ -1010,10 +1086,7 @@ proc jsMeasure(ctx: ptr JSContext, content: JSValue, width: JSValue): JSValue {.
   let e = env(ctx)
   var answer = "0 0"
   if e != nil and jsIsObject(content):
-    let entry = e.runtime.appEntry()
-    let size = measureUi(jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true),
-      toNimFloat(ctx, width).float32)
-    JS_FreeValue(ctx, entry)
+    let size = measureUi(jsxDrawing(ctx, content, addr e.runtime.images), toNimFloat(ctx, width).float32)
     answer = $int(size.x + 0.5) & " " & $int(size.y + 0.5)
   nimStringToJS(ctx, answer)
 
@@ -2923,6 +2996,22 @@ proc streamCreate(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSVal
     return jsNull(ctx)
   jsonToJS(ctx, registerJsStream(e.runtime.sceneId, newStringStream(bytes)))
 
+const
+  EmbeddedDefaultResponseBytes = 4 * 1024 * 1024
+    ## An ESP32's max_http_response_bytes while nobody chose one
+    ## (FRAMEOS_DEFAULT_MAX_HTTP_RESPONSE_BYTES, fos_defaults.h).
+  CardStreamBytes = 16 * 1024 * 1024
+    ## What a body read as a stream may be instead where a card takes it:
+    ## about what comes down in the 90 s a render has (4.4 MB took 24 s).
+
+proc streamMaxBytes(e: JsAppEvalEnv): int =
+  ## The most a fetchStream body may be. With a card it never has to fit in
+  ## memory, so the default is the card's; a limit the owner set is kept.
+  ## Never for the internal storage, which takes ~50 KB a second.
+  result = e.owner.maxHttpResponseBytes()
+  if storageCardMounted and result == EmbeddedDefaultResponseBytes:
+    result = CardStreamBytes
+
 proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValue =
   ## `frameos.fetchStream(url, {headers})`: a GET whose body is never a
   ## string of the app's. It lands in a spool as the Download URL app's did
@@ -2931,11 +3020,13 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
   ## feed longer than memory, `streamRead` for its bytes. The stream is the
   ## scene's until it is closed, so a body can be read again
   ## (`streamRewind`) the next render. null for a request that failed,
-  ## logged as fetchText's is.
+  ## logged as fetchText's is. A body in a file, or one over the threshold
+  ## that found no storage, is said in the log (`spool`).
   let url = options{"url"}.getStr("")
   if url.len == 0:
     return jsNull(ctx)
   let headers = requestHeaders(options)
+  let threshold = spoolThreshold()
   try:
     var body: Spool
     when defined(testing):
@@ -2946,11 +3037,13 @@ proc streamFetch(ctx: ptr JSContext, e: JsAppEvalEnv, options: JsonNode): JSValu
         body = newMemorySpool(text)
     if body.isNil:
       body = boundedGetSpool(url,
-        maxBytes = e.owner.maxHttpResponseBytes(),
+        maxBytes = e.streamMaxBytes(),
         headers = headers,
-        spoolThresholdBytes = spoolThreshold(),
+        spoolThresholdBytes = threshold,
         spoolDir = e.owner.spoolDir(),
         spoolName = "fetchStream-" & $(jsNextStreamId + 1) & ".tmp")
+    if body.isFileBacked() or (threshold > 0 and body.len > threshold):
+      e.owner.log(%*{"event": "spool", "bytes": body.len, "tier": (if body.isFileBacked(): "storage" else: "memory")})
     # The oldest goes for the newest: closed already or not, it is this app's no more.
     while e.runtime.fetchedStreamIds.len >= MaxFetchedStreams:
       discard closeJsStream(e.runtime.sceneId, e.runtime.fetchedStreamIds[0])
@@ -3135,6 +3228,10 @@ var
     ## single_scene_host.nim): the scenes a layout can open in windows,
     ## `[{id, name}]` in the frame's order (`app.frame.scenes`). Unset, a
     ## layout shows one scene.
+  frameStatus*: proc (): JsonNode {.nimcall.}
+    ## Set by a host that draws the status screen (system/apps/statusScreen;
+    ## an ESP32, embedded_scene.nim): what the frame says of itself there,
+    ## `app.frame.status`, for a system app alone. Unset, no app has the key.
 
 proc windowLimit*(): int =
   ## How many of the frame's scenes may run as windows at once, the one in
@@ -3142,9 +3239,9 @@ proc windowLimit*(): int =
   ## where there is no limit (a Pi, the browser preview), else by the memory
   ## the device leaves its scenes once the panel has its canvas and buffers
   ## (memory.sceneMemoryBytes; the preview simulating one counts the same):
-  ## 4 from 9 MB, 2 from 4 MB (an 8 MB board with a panel up to 10.3"), 1
-  ## below (the 13.3" colour E1004 on 8 MB, whose 3.84 MB canvas leaves about
-  ## 2.5 MB: a second scene beside the one in front ran it out of memory,
+  ## 4 from 8.75 MB, 2 from 3.75 MB (an 8 MB board with a panel up to 10.3"),
+  ## 1 below (the 13.3" colour E1004 on 8 MB, whose 3.84 MB canvas leaves about
+  ## 2.3 MB: a second scene beside the one in front ran it out of memory,
   ## the hardware bench, 2026-11-17). Each one is a scene running: its
   ## program, its JS apps' interpreters and its UI, beside the layout and
   ## what the scene in front draws.
@@ -3152,8 +3249,8 @@ proc windowLimit*(): int =
   when not defined(frameosEmbedded):
     if memory <= 0:
       return 0
-  if memory >= 9 * 1024 * 1024: 4
-  elif memory >= 4 * 1024 * 1024: 2
+  if memory >= 35 * 256 * 1024: 4
+  elif memory >= 15 * 256 * 1024: 2
   else: 1
 
 proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.nimcall.} =
@@ -3223,6 +3320,32 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = jsonToJS(ctx, listing())
       else:
         undef = true
+    of "sound":
+      # `{volume, muted, feedback, media}` (docs/audio.md "A scene's API"):
+      # the frame's level, and the kind of output each kind of sound goes to.
+      when defined(frameosWasm):
+        # The page plays (docs/audio.md "The browser"); a runtime nobody
+        # plays for (a plane's render) says nothing of it.
+        if remoteSoundOn():
+          result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+        else:
+          undef = true
+      elif not defined(frameosEmbedded):
+        result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+      elif defined(frameosEmbedded):
+        let view = embeddedSoundView()
+        if view.len == 0: undef = true
+        else: result = JS_ParseJSON(ctx, view.cstring, view.len.csize_t, "<sound>")
+      else:
+        undef = true
+    of "status":
+      # What the frame says of itself where it has no scene to show: a
+      # system app's alone (the status screen), its setup hotspot's
+      # passphrase among it.
+      if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+        result = jsonToJS(ctx, frameStatus())
+      else:
+        undef = true
     of "arrowless":
       # Its keys are listed and none moves anything (frame_keys.frameHasNoArrows):
       # a list there walks on a press and opens on the hold.
@@ -3275,6 +3398,21 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
 
   if undef:
     result = jsUndefined(ctx)
+
+
+when defined(frameosEmbedded) or defined(frameosWasm):
+  template videoPlaysHere(): bool = false
+else:
+  var videoLooked {.threadvar.}: bool
+  var videoFound {.threadvar.}: bool
+
+  proc videoPlaysHere(): bool =
+    ## `app.frame.video`: an ffmpeg to play with, looked for once a thread
+    ## (a deploy that installs it restarts the runtime).
+    if not videoLooked:
+      videoLooked = true
+      videoFound = videoAvailable()
+    videoFound
 
 proc frameShown(e: JsAppEvalEnv): FrameView =
   ## `app.frame`'s plain values for the app in `e` (FrameView).
@@ -3335,6 +3473,9 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
   # Something plays frameos.tone() (docs/tones.md): a buzzer, a speaker or
   # the status LED, the browser preview, a board rendered on its plane.
   flag(fvTone, canPlayTones(), false)
+  # Whether frameos.video plays here (docs/video.md): a Linux frame with
+  # ffmpeg; never an ESP32, the preview or an Android frame without it.
+  flag(fvVideo, videoPlaysHere())
   # The scenes a layout can open side by side, and how many of them may run
   # at once where there is a limit (windowLimit): not on every host.
   flag(fvListing, not windowSceneListing.isNil, false)
@@ -3344,11 +3485,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
-    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows"
+    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 32
+  FrameKeyCount = 35
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3370,7 +3511,7 @@ const
     ## no value for them; the rest only where they have one.
   FrameFlagSlots: array[FrameViewFlag, int] = [slot("debug"), slot("embedded"), slot("fast"), slot("paper"),
     slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
-    slot("tone"), slot("scenes")]
+    slot("tone"), slot("video"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
   FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi accelerometer theme eventMap arrowless " &
     "inWindow framePage")
@@ -3517,6 +3658,13 @@ proc buildFrameView(e: JsAppEvalEnv) =
     if shown.windows > 0: put(slot("windows"), nimIntToJS(ctx, shown.windows.int32))
   elif not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("scenes")
+  if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
+    live.incl slot("status")
+  # The frame's sound (docs/audio.md), read when read: a volume key moves it,
+  # and in the preview the page's players come and go. Every host has the
+  # slot (an ESP32's is `embeddedSoundView`); one with nothing to say answers
+  # undefined (`of "sound"`).
+  live.incl slot("sound")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:
@@ -3607,8 +3755,7 @@ proc newJsAppRuntime*(category: string, outputType: string, source: string,
     nextImageId: 0,
     images: initTable[int, Image](),
     transientImageIds: @[],
-    ownSleep: -1,
-    tree: treeForAll
+    ownSleep: -1
   )
 
 type
@@ -4269,9 +4416,7 @@ proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst
         else: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" & $image.width &
           "\" height=\"" & $image.height & "\">" & markup & "</svg>")
     else:
-      let entry = e.runtime.appEntry()
-      node = jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true)
-      JS_FreeValue(ctx, entry)
+      node = jsxDrawing(ctx, content, addr e.runtime.images)
       if node.tag == "div":
         # A UI (a photo's caption): laid out over the whole picture as the
         # app's own UI is over the canvas, in the app's pixels (the render
@@ -4415,6 +4560,9 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   ## mode. Either way it is fitted into the panel's range where it landed
   ## (`autoFit: false` leaves it as drawn: a picture made to be placed
   ## again, which is fitted there, and the view the Zoom & Pan app drew).
+  ## `pixelated` (without a fit) takes each pixel of the box from the one
+  ## pixel of the part under its centre, unmixed: pixel art and a skin's
+  ## sprites enlarged by a whole number stay sharp blocks.
   ## The target comes back (the canvas of this render as the app's picture,
   ## as a boxed fetch gives it); null with no such picture, no target, or the
   ## target itself for a picture.
@@ -4445,6 +4593,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   readWords(ctx, o, Words, w)
   readNums(ctx, o, Nums, n)
   let autoFit = optFlag(ctx, o, "autoFit", true)
+  let pixelated = optFlag(ctx, o, "pixelated", false)
   if w[0].len > 0:
     try:
       if not given:
@@ -4461,7 +4610,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
       r[1] = 0
       r[2] = source.width.float32
       r[3] = source.height.float32
-    drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float)
+    drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float, pixelated)
     if not given and autoFit and not isImageGraded(source): e.fitPlaced(into)
   if given:
     target.drewIn(0, 0, into.width, into.height)
@@ -4824,10 +4973,11 @@ proc settingsKeysFromConfig*(config: JsonNode): seq[string] =
       if key.kind == JString and key.getStr().len > 0:
         result.add(key.getStr())
 
-proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store: bool] =
+proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store, microphone: bool] =
   ## config.json `permissions`: exactly what the app asks for. No list, or a
   ## value that is not one, asks for nothing. "frame" is `frameos.frame`,
-  ## "code" `frameos.code`, "store" `frameos.storeAction`.
+  ## "code" `frameos.code`, "store" `frameos.storeAction`, "microphone"
+  ## `frameos.record`.
   ## One pass for them all: a second walk of the list cost 0.5 KB of ESP32 flash.
   result.assets = agOwnFolder
   let declared = config{"permissions"}
@@ -4839,6 +4989,7 @@ proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, cod
       of "frame": result.frame = true
       of "code": result.code = true
       of "store": result.store = true
+      of "microphone": result.microphone = true
       else: discard
 
 template assetGrantFromConfig*(config: JsonNode): JsAssetGrant = grantsFromConfig(config).assets
@@ -4854,6 +5005,7 @@ when not defined(frameosEmbedded):
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
+template microphoneGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).microphone
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
     reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =
@@ -4874,8 +5026,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
-  if config{"jsx"}.getStr() == "tree":
-    runtime.tree = true
+  runtime.microphoneGrant = grants.microphone
   runtime.reload = reload
   var byteIterFields: seq[string] = @[]
   let fields = config{"fields"}
@@ -5056,6 +5207,9 @@ const appJsPrelude* = compactJs("""
     text: jsPaint.bind(null, 3),
     splitBox: jsPaint.bind(null, 4),
     video: (key, o) => __frameosVideo("play", { ...o, key: String(key || "video") }),
+    audio: (key, o) => __frameosVideo("audio", { ...o, key: String(key || "audio") }),
+    record: (key, o) => __frameosVideo("record", { ...o, key: String(key || "record") }),
+    stopRecord: (key) => __frameosVideo("stopRecord", { key: String(key || "record") }),
     seekVideo: (v, at) => __frameosVideo("seek", { id: (v && v.id) || 0, at: Number(at || 0) }) === true,
     releaseVideo: (v) => __frameosVideo("release", { id: (v && v.id) || 0 }) === true,
     videoInfo: (src, o) => __frameosVideo("info", { ...o, src: String(src || "") }),
@@ -5347,12 +5501,6 @@ const appJsPrelude* = compactJs("""
     });
     var mod = (a.module && a.module.default) || a.module || {};
     var fn = mod[name];
-    if (name === "get") {
-      globalThis.__frameosRender = (globalThis.__frameosRender | 0) + 1;
-      if (typeof __frameosNextRender === "function") __frameosNextRender();
-      // A whole render runs whatever is dirty (memo() runs a dirty call again).
-      globalThis.__frameosDirty = [];
-    }
     if (typeof fn === "function") {
       var r = fn(a.app, a.context);
       // An async init() goes on between renders (docs/async-js.md): a throw
@@ -5832,11 +5980,8 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
     # In a tree the node names its element, whose handler is the function it
     # has now (jsx_native.nim frameos_tree_handler).
     let entry = runtime.appEntry()
-    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, if runtime.jsxMemo.viaTree: "tree" else: "handlers")
-      else: jsUndefined(ctx)
-    let fn = if runtime.jsxMemo.viaTree: treeHandler(ctx, handlers, handler)
-      elif jsIsObject(handlers): JS_GetPropertyUint32(ctx, handlers, handler.uint32)
-      else: jsUndefined(ctx)
+    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, "tree") else: jsUndefined(ctx)
+    let fn = treeHandler(ctx, handlers, handler)
     JS_FreeValue(ctx, handlers)
     JS_FreeValue(ctx, entry)
     if JS_IsFunction(ctx, fn) == 0:
@@ -6076,8 +6221,14 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
+      motionNow = motionClock()
       svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
         regionScale, target.offsetX, target.offsetY)
+      if layoutMotionLive() and not target.input.slow:
+        # A transition under way, an animation: the next frame is due, drawn
+        # from this tree (gets), on a fast panel only (a slow one drew the end).
+        runtime.motionDue = true
+        target.motion = true
       when defined(frameosWasm):
         if textsSeenOn:
           target.texts = takeTextsSeen()
@@ -6433,20 +6584,23 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
     element: JSValueConst): int =
   ## `element` read into the tree the app keeps (what get() returned;
-  ## undefined: only the components marked since), and the nodes of what
-  ## changed into `lastJsx`. 0 done, 1 get() is to run (its own state was
-  ## set), -1 a component threw, its exception pending.
+  ## undefined: only the components marked since), its effects run, and the
+  ## nodes of what changed into `lastJsx`. 0 done, 1 get() is to run (its own
+  ## state was set), 2 get() is to run again before anything is drawn (an
+  ## effect set its state), -1 a component threw, its exception pending.
   let
     ctx = runtime.js.context
     entry = runtime.appEntry()
     tree = treeValue(ctx, entry)
   JS_FreeValue(ctx, entry)
+  # The components run where they stand and their outputs read in one go
+  # (jsx.nim treeRead): what get() and the reading take, one phase.
+  var root: SvgNode
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
-      result = treeRender(ctx, tree, element)
-  if result == 0:
-    probe(phWalk):
-      runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
+      result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root)
+  if result in [0, 2]:
+    runtime.lastJsx = root
   JS_FreeValue(ctx, tree)
 
 proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext) =
@@ -6460,6 +6614,9 @@ proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     context.decodeTargetImage = runtime.boxCanvas
     context.decodeTargetNodeId = owner.nodeId
     context.wholeFrame = false
+
+proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
+    raiseOnError = false): JSValue
 
 proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
     expectedType: string, spent: ptr bool = nil): T =
@@ -6475,24 +6632,36 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     # the prelude's __frameosJsx made. `<image>` is the plain canvas spec it
     # has always been.
     let tag = jsxTag(ctx, payload)
-    if runtime.tree and tag != "svg" and tag != "image" and treeElement(ctx, payload):
-      # A UI of an app that keeps its tree: what get() returned is read into
-      # it, each component run where it stands, and the nodes of what changed
-      # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
-      # let go as ever.
-      if runtime.readTree(owner, runtime.liveConfig, context, payload) < 0:
-        runtime.raiseJsFailure(owner, "get")
+    if tag != "image" and tag != "svg" and treeElement(ctx, payload):
+      # A UI: what get() returned read into the tree the app keeps, each
+      # component run where it stands (an app without the tree ran them where
+      # they are written, and get() is its one component), and the nodes of
+      # what changed are read again (jsx.nim treeRead). An `<svg>` is a
+      # drawing, read and let go as ever.
+      var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
         spent[] = true
+      # An effect set get()'s own state: get() again before anything is
+      # drawn, as React renders again before a layout effect's paint.
+      var again = 0
+      while state == 2 and again < 3:
+        inc again
+        let next = runtime.invoke(owner, runtime.liveConfig, context, "get", raiseOnError = true)
+        state = runtime.readTree(owner, runtime.liveConfig, context, next)
+        JS_FreeValue(ctx, next)
+      if state < 0:
+        runtime.raiseJsFailure(owner, "get")
       runtime.overOwnCanvas(owner, context)
       gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
       when defined(memProbe): memProbe("    jsx walk BEFORE")
       probe(phWalk):
-        let entry = runtime.appEntry()
-        runtime.lastJsx = jsxNode(ctx, payload, addr runtime.images, entry, addr runtime.jsxMemo)
-        JS_FreeValue(ctx, entry)
+        # An <svg>: a drawing (jsx.nim jsxDrawing), its components' hooks
+        # their first state, and no UI read before stays to be spliced into.
+        runtime.lastJsx = jsxDrawing(ctx, payload, addr runtime.images)
+        treeDrawn(addr runtime.jsxMemo)
+        runtime.jsxMemo.handlers = 0
       when defined(memProbe): memProbe("    jsx walk AFTER")
       if not spent.isNil:
         # What get() returned goes before its tree is drawn: the tree is the
@@ -6545,7 +6714,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
 proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
-    raiseOnError = false): JSValue =
+    raiseOnError: bool): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
   let ctx = runtime.js.context
   var args: array[16, JSValue]
@@ -6565,7 +6734,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
   var
     tree = jsUndefined(ctx)
     above: pointer
-  let asRoot = runtime.tree and fnName == "get"
+  let asRoot = fnName == "get"
   if asRoot:
     let entry = runtime.appEntry()
     tree = treeValue(ctx, entry)
@@ -6646,38 +6815,20 @@ proc init*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode) =
   runtime.initialized = true
 
 proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
-  ## Only the memo()'d components the handlers' signals dirtied run again,
-  ## their elements spliced into the tree read last (jsx.nim jsxSplice): no
-  ## get(), no walk of what did not change. nil when a whole get() is needed.
+  ## Only the components a handler marked (their state, a signal they read)
+  ## run again, where they stand: no get(), no walk of what did not change.
+  ## nil when a whole get() is needed (get() is one of them).
   let ctx = runtime.js.context
-  var root = runtime.lastJsx
-  if runtime.jsxMemo.viaTree:
-    # The tree's components a handler marked (their state, a signal they
-    # read), where they stand; get() being one of them is a whole get().
-    var state: int
-    runtime.midCall:
-      state = runtime.readTree(owner, configJson, context, jsUndefined(ctx))
-      if state < 0:
-        # What threw throws again in the whole get() this falls back to,
-        # which fails the node with it.
-        JS_FreeValue(ctx, JS_GetException(ctx))
-    if state != 0:
-      return nil
-    return runtime.imageFromJsx(owner, context, runtime.lastJsx)
+  var state: int
   runtime.midCall:
-    var pairs: JSValue
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
-      probe(phGet):
-        pairs = callGlobalFunction(ctx, "__frameosPartial", [])
-    probe(phWalk):
-      let entry = runtime.appEntry()
-      root = jsxSplicePairs(ctx, root, pairs, addr runtime.images, entry, addr runtime.jsxMemo)
-      JS_FreeValue(ctx, entry)
-    JS_FreeValue(ctx, pairs)
-  if root.isNil:
+    state = runtime.readTree(owner, configJson, context, jsUndefined(ctx))
+    if state < 0:
+      # What threw throws again in the whole get() this falls back to,
+      # which fails the node with it.
+      JS_FreeValue(ctx, JS_GetException(ctx))
+  if state != 0:
     return nil
-  runtime.lastJsx = root
-  result = runtime.imageFromJsx(owner, context, root)
+  runtime.imageFromJsx(owner, context, runtime.lastJsx)
 
 when defined(testing):
   proc lastJsxForTests*(runtime: JsAppRuntime): SvgNode = runtime.lastJsx
@@ -6711,6 +6862,9 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
     # A handler ran since the last render and changed what get() reads: no
     # pointer's render after it may lay the old tree out again.
     let handled = not target.isNil and target.full
+    let typing = not target.isNil and target.input.keyboard and target.input.focus > 0
+    let keysMoved = owner.scene.systemApp and typing != runtime.lastJsxTyping
+    runtime.lastJsxTyping = typing
     if not target.isNil and (target.partial or target.full):
       # Handlers ran since the last render: when every one set signals and
       # nothing else asks for a new tree (the same config, a render sooner
@@ -6718,19 +6872,23 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       let partial = target.partial and not target.full
       target.partial = false
       target.full = false
-      if partial and not target.inputOnly and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
+          runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
           gotPicture(T, image)
-    if not target.isNil and target.inputOnly:
+    if not target.isNil and (target.inputOnly or target.motion):
+      # A frame of motion under way is laid out from the last tree like the
+      # pointer's render: no get(), the same rules.
       target.inputOnly = false
+      target.motion = false
       # Only the pointer asked for this render: the last tree with the new
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
-      if not handled and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
+      if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
           inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
           runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
@@ -6767,10 +6925,19 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
   finally:
     runtime.clearTransientImages()
 
+proc askMotionFrame(runtime: JsAppRuntime, context: ExecutionContext) =
+  ## The render drew motion under way: its next frame is a frame away.
+  if runtime.motionDue:
+    motionFramesAsked = true
+    if not context.isNil:
+      context.nextSleep = if context.nextSleep < 0: MotionFrameSeconds else: min(context.nextSleep, MotionFrameSeconds)
+
 proc picture*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
   ## The picture the app's `get()` returns: what a frame asks of a scene's
   ## app. One that returns anything else raises.
-  gets[Image](runtime, owner, configJson, context)
+  runtime.motionDue = false
+  result = gets[Image](runtime, owner, configJson, context)
+  runtime.askMotionFrame(context)
 
 proc onEvent*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): bool =
   ## The app's `onEvent` (true: it asks to be drawn again).
@@ -6788,7 +6955,9 @@ when defined(testing):
   # are called by the graph interpreter, in JavaScript.
   proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Value =
     ## The app's `get()`, whatever kind of value it returns.
-    gets[Value](runtime, owner, configJson, context)
+    runtime.motionDue = false
+    result = gets[Value](runtime, owner, configJson, context)
+    runtime.askMotionFrame(context)
 
   proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
       isEvent = false): bool {.discardable.} =

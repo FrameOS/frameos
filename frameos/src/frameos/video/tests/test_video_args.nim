@@ -138,6 +138,51 @@ suite "video args":
     check not parseProbe("""{"streams": [], "format": {"duration": "3"}}""").ok
     check not parseProbe("not json").ok
 
+  test "one read: the probe says whether there is a sound, and its first picture whatever comes first":
+    let film = parseProbe("""{"streams": [{"codec_type": "audio", "codec_name": "aac"},
+      {"codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720,
+      "avg_frame_rate": "25/1", "r_frame_rate": "25/1"}], "format": {"duration": "60"}}""")
+    check film.ok and film.audio and film.codec == "h264" and film.width == 1280
+    let tagged = parseProbe("""{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 64,
+      "height": 64, "avg_frame_rate": "25/1"}], "format": {"duration": "1", "tags": {"TITLE": "A film",
+      "artist": "Somebody", "encoder": "x"}}}""")
+    check tagged.title == "A film" and tagged.artist == "Somebody"
+    let silent = parseProbe("""{"streams": [{"codec_type": "video", "codec_name": "vp9", "width": 640,
+      "height": 360, "avg_frame_rate": "30/1", "r_frame_rate": "30/1"}], "format": {"duration": "4"}}""")
+    check silent.ok and not silent.audio
+    check not parseProbe("""{"streams": [{"codec_type": "audio", "codec_name": "mp3"}], "format": {}}""").ok
+    check "codec_type" in probeArgs(VideoSource(input: "/a.mp4")).join(" ")
+    check "-select_streams" notin probeArgs(VideoSource(input: "/a.mp4"))
+
+  test "one read: the sound is a second output of the ffmpeg that reads the video":
+    let file = VideoSource(input: "/srv/assets/videos/a.mp4")
+    check soundOutputArgs(7) == @["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "2", "-ar", "48000",
+      "-f", "s16le", "pipe:7"]
+    # The VideoCore's paths: the packets as before, the sound beside them.
+    let isp = demuxArgs(file, 12.5, loopFile = false, soundFd = 5)
+    check isp.has("-f", "h264") and isp[isp.find("-f") + 2] == "pipe:1"
+    check isp[^1] == "pipe:5" and isp.has("-map", "0:a:0")
+    check "pipe:5" notin demuxArgs(file, 12.5, loopFile = false).join(" ")
+    # A decode: one ffmpeg reads (its picture's packets as NUT, the source's
+    # own times from 0), the other decodes them from its stdin and starts the
+    # picture where the sound starts.
+    let reads = relayDemuxArgs(file, 12.5, loopFile = true, soundFd = 6)
+    check reads.has("-ss", "12.500") and reads.has("-stream_loop", "-1")
+    check reads.find("-copyts") < reads.find("-i") and reads.find("-start_at_zero") < reads.find("-i")
+    check reads.has("-c:v", "copy") and reads.has("-f", "nut") and reads.has("-map", "0:v:0")
+    check reads[reads.find("-f") + 2] == "pipe:1" and reads[^1] == "pipe:6"
+    check reads.has("-protocol_whitelist", "file")
+    let decodes = decodeArgs(file, 800, 480, vfContain, vpRgb565, 12.5, 25, loopFile = true, threads = 3,
+      fromPipe = true)
+    check decodes.has("-f", "nut") and decodes.has("-i", "pipe:0") and "-copyts" in decodes
+    check "-ss" notin decodes and "-stream_loop" notin decodes and "-nostdin" notin decodes
+    check decodes.has("-protocol_whitelist", "pipe") and decodes.has("-an", "-sn")
+    check decodes[decodes.find("-vf") + 1].startsWith("fps=25:start_time=12.500,scale=800:480")
+    let plane = decodeArgs(file, 800, 480, vfContain, vpRgb565, 0, 25, loopFile = false, threads = 3,
+      srcWidth = 1920, srcHeight = 1080, plane = true, fromPipe = true)
+    check plane[plane.find("-vf") + 1].startsWith("fps=25:start_time=0.000,")
+    check plane.has("-pix_fmt", "yuv420p")
+
   test "the next render: on time for a decoded frame, a frame away while the decoder is behind":
     # A frame in the ring due in 20 ms, renders coming 5 ms late: asked for in 15.
     check abs(renderWait(0.020, 1 / 30, 0.005, decoded = true) - 0.015) < 1e-9

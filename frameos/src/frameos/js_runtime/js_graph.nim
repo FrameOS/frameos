@@ -175,8 +175,6 @@ proc initGraphApp*(scene: InterpretedFrameScene, graph: GraphApp, node: DiagramN
       for node in graph.nodes:
         if node.data{"keyword"}.getStr() == "data/localImage": all.add %"files"
     if all.len > 0: config[name] = all
-  for own in graph.own:
-    if own.config{"jsx"}.getStr() == "tree": config["jsx"] = own.config["jsx"]
   result = initDynamicJsApp(node.data{"keyword"}.getStr("graph"), node, scene, sources, reload, config)
   let runtime = DynamicJsApp(result).runtime
   runtime.category = "data"

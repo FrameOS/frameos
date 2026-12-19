@@ -1,0 +1,239 @@
+[
+  {
+    "id": "budget-for-ynab",
+    "name": "Budget for YNAB",
+    "fields": [
+      {
+        "name": "token",
+        "label": "YNAB access token",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "placeholder": "Paste a personal access token",
+        "hint": "Make one in YNAB: Account Settings, Developer Settings, New Token (app.ynab.com/settings/developer), and paste it here. The frame uses it only to read this account's plans from api.ynab.com, and keeps it in this scene's settings on the frame, like a password. Revoke it in YNAB, or empty this field, to stop.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "plan",
+        "label": "Plan",
+        "type": "string",
+        "value": "",
+        "placeholder": "My Plan",
+        "hint": "The YNAB plan (budget) to show, by its name in YNAB. Empty: the one used last in YNAB. With more than one plan, a tap on the plan's name on the frame picks another until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "view",
+        "label": "Show",
+        "type": "select",
+        "value": "overview",
+        "options": [
+          {
+            "value": "overview",
+            "label": "The month: Ready to Assign and every group"
+          },
+          {
+            "value": "group",
+            "label": "The group or category named below"
+          },
+          {
+            "value": "accounts",
+            "label": "The accounts and their balances"
+          }
+        ],
+        "hint": "What the frame shows. On a frame you can tap or turn a knob on, it opens other views from there, and what is picked on the frame holds until this changes again.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "group",
+        "label": "Group or category",
+        "type": "string",
+        "value": "",
+        "placeholder": "Bills",
+        "hint": "For Show: the group or category named here, by its name in YNAB, any case. A group shows its categories and their targets; a category its transactions this month.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "month",
+        "label": "Month",
+        "type": "select",
+        "value": "current",
+        "options": [
+          {
+            "value": "current",
+            "label": "This month"
+          },
+          {
+            "value": "previous",
+            "label": "Last month"
+          },
+          {
+            "value": "next",
+            "label": "Next month"
+          }
+        ],
+        "hint": "Which month the frame shows. The arrows at the top go to the others.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "cycle",
+        "label": "Walk through the views every (minutes)",
+        "type": "float",
+        "value": 0,
+        "hint": "0: off. Otherwise the frame shows the month, then each group, then the accounts, one after another, so a frame nobody touches shows all of it. What someone opens on the frame stays for one turn.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "amounts",
+        "label": "Show amounts",
+        "type": "boolean",
+        "value": true,
+        "hint": "Off: no amounts anywhere, only bars, percentages and colors, for a frame in a shared room.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read YNAB every (seconds)",
+        "type": "float",
+        "value": 900,
+        "hint": "How often the frame asks YNAB what changed (two or three requests, at least every 2 minutes). YNAB allows a token 200 requests an hour; the frame counts its own and keeps some back for what you open on it.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "plans",
+        "label": "YNAB plans",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "book",
+        "label": "The plan as last read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "other",
+        "label": "Another month as last read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "txs",
+        "label": "A category's transactions as last read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "budget",
+        "label": "YNAB requests this hour",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "refused",
+        "label": "A token YNAB refused",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "spot",
+        "label": "What is open on the frame",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seen",
+        "label": "The settings last applied",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "turn",
+        "label": "The walk through the views",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 900,
+      "backgroundColor": "#f4efe6",
+      "windowSize": "800x480",
+      "icon": "M21,18V19A2,2 0 0,1 19,21H5C3.89,21 3,20.1 3,19V5A2,2 0 0,1 5,3H19A2,2 0 0,1 21,5V6H12C10.89,6 10,6.9 10,8V16A2,2 0 0,0 12,18M12,16H22V8H12M16,13.5A1.5,1.5 0 0,1 14.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,12A1.5,1.5 0 0,1 16,13.5Z"
+    },
+    "app": "ynabBudget",
+    "apps": {
+      "ynabBudget": {
+        "name": "Budget for YNAB",
+        "category": "data",
+        "description": "A YNAB plan (budget) to look through on the frame: Ready to Assign, Age of Money, the month's assigned, spent and available, every category group with a bar of its money, a group's categories and their targets, a category's transactions, the accounts, and month by month. Read only. Reads with a personal access token and keeps to YNAB's 200 requests an hour.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Budget for YNAB/config.json",
+          "app.tsx": "./Budget for YNAB/app.tsx",
+          "ynab.ts": "./Budget for YNAB/ynab.ts",
+          "ui.tsx": "./Budget for YNAB/ui.tsx",
+          "app.test.ts": "./Budget for YNAB/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

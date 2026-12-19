@@ -248,6 +248,10 @@ async def run_display_cycle(db: Session, redis, frame: Frame, *, push: Any = Non
     }
     if state.get("waiting_since"):
         entry["waitedSeconds"] = int(time.time() - float(state["waiting_since"]))
+    if result.content_source is not None:
+        entry["contentSource"] = samsung_mdc.source_name(result.content_source)
+        if result.content_source != samsung_mdc.SOURCE_PHONE:
+            entry["contentSourceAfter"] = samsung_mdc.source_name(result.content_source_after)
     if result.battery is not None:
         entry["battery"] = result.battery.percent
         entry["pluggedIn"] = result.battery.plugged_in

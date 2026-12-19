@@ -17,6 +17,7 @@
 #include "fos_input.h"
 #include "fos_json_guard.h"
 #include "fos_scenes.h"
+#include "fos_sound.h"
 #include "frameos_nim.h"
 
 /* Deliberately IDF-light: FreeRTOS for the restart task and esp_restart() are
@@ -256,6 +257,17 @@ static bool run_runtime_command(fos_event_origin_t origin, const char *command,
         char line[48];
         snprintf(line, sizeof(line), "{\"event\":\"frontlight\",\"level\":%d}", level);
         frameos_nim_log_hook(line);
+        return true;
+    }
+    /* The frame's volume and mute (docs/audio.md "Commands": volumeUp,
+     * volumeDown, setVolume, toggleMute): the rule is fos_volume.c's, the
+     * keeping fos_sound.c's, which answers false for any other command. What
+     * the runtime's hook
+     * hands over comes as `scene` (runtime_command below), and a scene may
+     * not say these (the dispatcher refused it there): it is a frame-map
+     * rule's, whose own event line has the origin. */
+    if (fos_sound_command(origin == FOS_ORIGIN_SCENE ? "eventMap" : fos_event_origin_name(origin), command,
+                          payload)) {
         return true;
     }
     /* `metrics` (hosts.esp32: false): this firmware samples on its own clock
@@ -501,6 +513,22 @@ fos_event_result_t fos_events_dispatch(fos_event_origin_t origin, const char *na
                                        const char *payload_json)
 {
     return dispatch_event(origin, name, payload_json, false);
+}
+
+fos_event_result_t fos_events_dispatch_mapped(const char *name, int rule, const char *emit, const char *as_json)
+{
+    char escaped_name[2 * FOS_CUSTOM_EVENT_MAX_NAME_LENGTH + 8];
+    char escaped_emit[2 * FOS_CUSTOM_EVENT_MAX_NAME_LENGTH + 8];
+    json_escape_into(escaped_name, sizeof(escaped_name), name);
+    json_escape_into(escaped_emit, sizeof(escaped_emit), emit);
+    const char *as = as_json && as_json[0] ? as_json : "{}";
+    char line[384];
+    int used = snprintf(line, sizeof(line),
+                        "{\"event\":\"event:mapped\",\"source\":\"esp32\",\"name\":\"%s\",\"scope\":\"frame\","
+                        "\"rule\":%d,\"as\":%s,\"emit\":\"%s\"}",
+                        escaped_name, rule, as, escaped_emit);
+    if (used > 0 && (size_t)used < sizeof(line)) frameos_nim_log_hook(line);
+    return dispatch_event(FOS_ORIGIN_EVENT_MAP, emit, as, false);
 }
 
 fos_event_result_t fos_events_dispatch_from_plane(fos_event_origin_t origin, const char *name,

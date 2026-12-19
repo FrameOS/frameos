@@ -52,8 +52,7 @@ import { declaredServiceSettingGroups, pinnedSceneVersion } from "./frames";
 import { reportError } from "./log";
 import { restoreAppsInScenes, retireAppsInScenes } from "./retired-apps";
 import { extractScenesFromZip } from "./scene-title";
-import { maxScenesPerAccount } from "./store";
-import { newSceneDailyLimit } from "./store-publish-limit";
+import { newSceneDailyLimit, sceneCountLimit } from "./store-publish-limit";
 import type { PublishActor } from "./store-publish";
 
 type Database = ReturnType<typeof createDb>;
@@ -410,7 +409,9 @@ export async function importDeviceScenes(
     const dailyLimit = await newSceneDailyLimit(accountId);
     const dailyLeft =
       dailyLimit === null ? Infinity : dailyLimit - (counts?.recent ?? 0);
-    const accountLeft = maxScenesPerAccount - (counts?.total ?? 0);
+    const sceneLimit = await sceneCountLimit(accountId);
+    const accountLeft =
+      sceneLimit === null ? Infinity : sceneLimit - (counts?.total ?? 0);
     let budget = Math.max(0, Math.min(dailyLeft, accountLeft));
     const overBudget =
       accountLeft <= dailyLeft ? "scene_quota_exceeded" : "daily_scene_limit_exceeded";

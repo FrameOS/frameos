@@ -282,9 +282,12 @@ later, to touch only what changed), not to make each pass a little faster.
 
 ### Animation mode (ESP32, `main/fos_animation.c`)
 
-A scene whose `refreshInterval` is below 1 s, on a display that shows a frame
-the moment it is drawn (an LCD, `fos_display_is_lcd`), on a frame that does
-not deep-sleep, animates:
+A scene whose `refreshInterval` is below 1 s, or whose last render asked for
+the next one within the second (`nextSleep`, as the Internet radio's levels
+and Mixtape's spectrum do while they move: paced by it, as on a Pi, where the
+whole-second loop held them to 1 fps until 2026-12-19), on a display that
+shows a frame the moment it is drawn (an LCD, `fos_display_is_lcd`), on a
+frame that does not deep-sleep, animates:
 
 - Frames are paced by the interval in microseconds (an `esp_timer` sets
   `FRAME_DUE_BIT`), from the start of one frame to the next; a frame slower
@@ -425,9 +428,18 @@ canvas byte below `C*(y+2)` has been read (C the canvas's bytes a row), and
 `R <= C`. Nothing is cleared first: in scan order the first pixel of a byte
 stores it and the rest OR in, the same bytes a clear and an OR give. The
 bytes are those of a pack into a buffer of its own (`test_palette_pack.nim`).
-A turned frame writes down the panel's columns and keeps the two apart; a
-panel with a partial waveform (which needs the canvas of the picture shown)
-does too.
+A panel with a partial waveform (which needs the canvas of the picture shown)
+keeps the two apart.
+
+A turned frame's picture is written down the panel's columns, which never
+trails the reads. But the dither runs in the canvas's order whichever way the
+frame hangs, so the turned picture is the unturned one with its pixels moved:
+it is packed in place at the canvas's head, on both cores, and turned into the
+canvas's tail, whose colours have been read by then (`packsInTail`,
+`canvas_picture_offset` in `main.c`; a 565 canvas has room for four such
+pictures). The bytes are again those of a pack into a buffer of its own
+(from 2026.12.6; before, a sideways E1004 kept a panel buffer, and a refresh
+copied it: docs/esp32-memory.md "A sideways 13.3" copied its picture").
 
 What it frees: the 960 KB panel buffer reserved beside the 3.84 MB canvas
 (the E1004 idled at about 676 KB of free PSRAM, 2026-11-15), and the refresh
@@ -835,7 +847,21 @@ What the person sees sooner now (2026-11-24, `fos_press.h`, `lcd_press.h`):
   its own `active:` look or the result), and so does the lift when no picture
   follows within `FOS_PRESS_LINGER_MS` (250 ms, the mark's task), a move past
   `FOS_PRESS_SLOP_PX` (a drag) or a second finger. A box over a quarter of
-  the panel is no button (a scene that takes every press: nothing is lit).
+  the panel is no button, and nothing is lit. A scene that hears every press
+  itself takes the whole canvas, and the map a board keeps for its touch
+  task says the elements of that scene's UI before it (`interpreter.pressMap`
+  `elements`; cut short, the map loses elements' boxes first): the settings
+  and the scene list hear every press, to know somebody is there, and a
+  button of theirs is lit like any other. Until 2026-12-17 such a scene's
+  map was the one rectangle: the scene list's since it became a system app,
+  and the settings' first image as one lit none of seven taps on the
+  CrowPanel Advance 7.0" where main's lit each. The map a plane sends a
+  board it renders for has no word for an element and is asked without.
+  A scene's first picture is never a burst's quiet frame (`s_loud_next` at a
+  switch): a quiet frame keeps an empty map, so the settings opened within a
+  second or so of a clock's render had the clock's, nothing to press, and
+  their first press neither lit nor clicked. It is logged in full too, which
+  a bench or a deploy waiting for its `render:done` needs (2026-12-17).
   Put away by the render task it gives the buffer's write count back; put
   away from another task the count stays moved, because a render may have
   been copying from that buffer meanwhile (`svg_frames.nim` checks the count

@@ -2308,7 +2308,10 @@ describe("store publish and distribution", () => {
     expect((await proxied({ url: "ftp://example.com/x" })).status).toBe(400);
     expect((await proxied({ url: "not a url" })).status).toBe(400);
     expect(
-      (await proxied({ method: "DELETE", url: "https://example.com/" })).status,
+      (await proxied({ method: "TRACE", url: "https://example.com/" })).status,
+    ).toBe(400);
+    expect(
+      (await proxied({ method: "CONNECT", url: "https://example.com/" })).status,
     ).toBe(400);
 
     // Upstream success is mirrored: bytes, status, content type.
@@ -2351,6 +2354,20 @@ describe("store publish and distribution", () => {
       // US never does.
       expect(sentHeaders.get("authorization")).toBe("Bearer app-key");
       expect(sentHeaders.get("cookie")).toBeNull();
+
+      // An API changed with PUT (a thermostat's setting) is reached as on a
+      // frame: the method and the body go through.
+      const put = await proxied({
+        bodyBase64: Buffer.from('{"set":21}').toString("base64"),
+        method: "PUT",
+        url: "https://example.com/zones/1/overlay",
+      });
+      expect(put.status).toBe(201);
+      const [, putInit] = fetchMock.mock.calls[1] as [unknown, RequestInit];
+      expect(putInit.method).toBe("PUT");
+      expect(Buffer.from(putInit.body as Uint8Array).toString()).toBe(
+        '{"set":21}',
+      );
     } finally {
       vi.unstubAllGlobals();
     }

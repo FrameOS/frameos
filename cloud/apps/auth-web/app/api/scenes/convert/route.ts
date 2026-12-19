@@ -1,6 +1,8 @@
 import {
+  addUsage,
   convertScenes,
   DEFAULT_CONVERT_MODEL,
+  emptyModelUsage,
   ModelBudgetExceededError,
   ModelRequestError,
   openAiModelPort,
@@ -109,8 +111,7 @@ export async function POST(request: NextRequest) {
   // --- whose OpenAI key ------------------------------------------------------
   let apiKey: string | undefined;
   let keySource: "request" | "account" | "shared" | "none" = "none";
-  let model = DEFAULT_CONVERT_MODEL;
-  let reasoningEffort: string | undefined;
+  const model = DEFAULT_CONVERT_MODEL;
   let distinctId = "anonymous";
   let accountId: string | null = null;
   if (!dryRun) {
@@ -135,12 +136,15 @@ export async function POST(request: NextRequest) {
         // surface, so it is billed to nobody, capped for nobody, and works
         // without an account at all. Neither the daily cap nor the AI switch
         // may turn a free migration tool we asked people to run into a 402.
+        // The account's key pays; the converter's own model and effort do
+        // the work (DEFAULT_CONVERT_MODEL says why), never the account's chat
+        // model: the conversion prompt is tuned to its model, and the chat's
+        // default took the "no faithful port" exit on all twelve retired
+        // apps when it was tried here (2026-10-29).
         const credentials = await resolveAiCredentials(createDb(), session.accountId);
         if (credentials?.source === "account") {
           apiKey = credentials.apiKey;
           keySource = "account";
-          model = credentials.model;
-          reasoningEffort = credentials.reasoningEffort;
         }
       }
     }
@@ -172,7 +176,7 @@ export async function POST(request: NextRequest) {
 
   // --- convert --------------------------------------------------------------
   let port: ModelPort | undefined = apiKey
-    ? openAiModelPort({ apiKey, model, reasoningEffort })
+    ? openAiModelPort({ apiKey, model })
     : undefined;
   if (port && keySource === "shared") {
     port = meteredSharedPort(port, request);
@@ -259,14 +263,9 @@ export async function POST(request: NextRequest) {
     }),
   );
 
-  const usage = reports.reduce(
-    (total, report) => ({
-      inputTokens: total.inputTokens + report.usage.inputTokens,
-      outputTokens: total.outputTokens + report.usage.outputTokens,
-      reasoningTokens: total.reasoningTokens + report.usage.reasoningTokens,
-    }),
-    { inputTokens: 0, outputTokens: 0, reasoningTokens: 0 },
-  );
+  // With the cached reads and the cache writes: without them every cached
+  // token metered at the full input price.
+  const usage = reports.reduce((total, report) => addUsage(total, report.usage), emptyModelUsage());
   const modelCalls = reports.reduce((n, report) => n + report.modelCalls, 0);
   if (modelCalls > 0) {
     // The request id is the turn: one conversion, however many scenes and

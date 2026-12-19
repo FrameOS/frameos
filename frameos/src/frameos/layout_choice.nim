@@ -6,7 +6,7 @@
 ## wears this one, or none. It is the frame's to keep and no plane is told, like
 ## its Wi-Fi network. Hosts keep it where they keep scene state.
 
-import std/[algorithm, json, strutils]
+import std/[json, strutils]
 when not defined(frameosEmbedded):
   import std/locks
 
@@ -18,13 +18,6 @@ type LayoutEntry* = object
 const
   NoLayout* = "none" ## the choice that takes every layout away
   ChoiceStateId = "frame-layout"
-  # The store's two shelves for layouts (docs/scene-layouts.md "In the
-  # store"): a layout without a category goes on the one its kind is on.
-  DesktopLayouts = "Multi app layouts"
-  FullScreenLayouts = "Single app layouts"
-  # What the two were called before 2026-11-19: a layout installed then
-  # still says it, and goes under the shelf's name of today.
-  FormerTitles = [("Desktop layouts", DesktopLayouts), ("Full screen layouts", FullScreenLayouts)]
 
 var
   layoutListing*: proc(): seq[LayoutEntry] {.nimcall, gcsafe.}
@@ -40,27 +33,6 @@ var
     ## Bumped by every new scene set, on whichever thread takes it; each
     ## thread's `missing` is good for one generation. A plain int: a racy read
     ## costs one more lookup, never a wrong layout.
-
-proc layoutGroup*(entry: LayoutEntry): string =
-  ## The heading a layout is listed under on the frame page: its category
-  ## (trimmed, as the desktops' `grouped` reads a scene's), else the store's
-  ## shelf for its kind, so a layout without one joins those that name it.
-  result = entry.category.strip()
-  if result.len == 0:
-    return if entry.desktop: DesktopLayouts else: FullScreenLayouts
-  for (former, title) in FormerTitles:
-    if cmpIgnoreCase(result, former) == 0:
-      return title
-
-proc layoutsInOrder*(layouts: seq[LayoutEntry]): seq[LayoutEntry] =
-  ## The frame page's order: by group (`layoutGroup`), the groups by name, and
-  ## in each the layouts by name, whatever the case. A host lists them as it
-  ## holds them (a table's order on a Pi).
-  result = layouts
-  result.sort(proc (a, b: LayoutEntry): int =
-    result = cmpIgnoreCase(a.layoutGroup, b.layoutGroup)
-    if result == 0: result = cmpIgnoreCase(a.name, b.name)
-    if result == 0: result = cmp(a.id, b.id))
 
 proc savedLayoutState*(id: string): JsonNode =
   ## What was set on the frame for this layout; nil for nothing.

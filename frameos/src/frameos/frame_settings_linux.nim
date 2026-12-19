@@ -10,6 +10,9 @@
 ##   needs. One `settings:frame` line says what was set, for a backend to
 ##   adopt (app/utils/frame_settings_adopt.py); the cloud follows the hello's
 ##   hardware report (cloud/enrollment.nim hardwarePayload).
+## - Bluetooth keyboards and mice go through BlueZ on a worker of their own
+##   (bluetooth_linux.nim), offered where the evdev driver reads what they
+##   type: the ESP32's facts and actions, so the page is one page.
 ## - The page is offered while the frame's control plane leaves
 ##   `frameSettingsOnScreen` on, or an unlock file is on the boot partition
 ##   (frame_settings_lock.nim).
@@ -38,7 +41,12 @@ from frameos/utils/system import readFileNoFollow, writePrivateFile
 from frameos/upgrade import installedFrameOSVersion
 import frameos/about_linux
 import frameos/epaper_waveforms
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
+import frameos/sound
+from frameos/tones import playTones
+import frameos/input_sources
+when not defined(android):
+  import frameos/bluetooth_linux
 
 const
   MaxNetworks = 64 ## as many as the ESP32 lists
@@ -353,6 +361,29 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
       let bright = backlightPercent()
       if bright >= 0:
         result["brightness"] = %bright
+      # The sound (docs/audio.md): the level as the runtime has it now (a bar
+      # being dragged is not in frame.json yet), the outputs and the route.
+      # Only where there is something to hear it on, or one was chosen.
+      let live {.cursor.} = if liveConfig.isNil: config else: cast[FrameConfig](liveConfig)
+      let outputs = soundOutputsJson()
+      if outputs.len > 0:
+        let sound = live.soundSettings()
+        result["volume"] = %sound.volume
+        result["muted"] = %sound.muted
+        result["soundOutputs"] = outputs
+        result["soundMedia"] = %sound.media
+        result["soundFeedback"] = %sound.feedback
+        # The mixer: every source by its key at its own level.
+        result["soundSources"] = soundSourcesJson()
+      # The microphones (docs/audio.md "Microphones"): where there is one, or
+      # one was chosen. A Pi has no voice chat: no `soundVoice`.
+      let inputs = soundInputsJson(live)
+      if inputs.len > 0:
+        let microphone = live.microphoneSettings()
+        result["soundInputs"] = inputs
+        result["microphoneOff"] = %microphone.off
+        result["inputGain"] = %microphone.gain
+        result["soundRecord"] = %microphone.record
       # A panel with an experimental waveform (docs/epaper-waveforms.md)
       # offers the ones it has; the page has the words and the credits.
       let
@@ -389,6 +420,15 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
           if f.connected and f.ip.len > 0:
             wifi["ip"] = %f.ip
           result["wifi"] = wifi
+        # Bluetooth keyboards and mice, where the evdev driver opens them as
+        # they connect (an e-paper Pi's image loads none: nothing would read
+        # what they type). Absent with no BlueZ or no adapter.
+        if "evdev" in inputSourceNames():
+          let bluetooth = bluetoothFacts()
+          if bluetooth != nil:
+            result["bluetooth"] = bluetooth
+          if f.note.len == 0 and bluetoothNote().len > 0:
+            result["note"] = %bluetoothNote()
       # What the frame is (about_linux.nim), and where the plane that
       # manages it is.
       var about = linuxAboutFacts(f.device)
@@ -431,6 +471,9 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
           if not fresh:
             facts.scanning = true
         queue(Job(kind: if fresh: jkStatus else: jkScan))
+        when not defined(android):
+          if "evdev" in inputSourceNames():
+            bluetoothPageOpen(true)
       of "scan":
         withLock factsLock:
           facts.scanning = true
@@ -438,6 +481,8 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
       of "close":
         withLock factsLock:
           pageOpen = false
+        when not defined(android):
+          bluetoothPageOpen(false)
         # Left the page, however (Back, the scene's settings, another scene,
         # a window beside it): a pairing code lives only while its page is up
         # (docs/scene-settings.md "Connecting the frame").
@@ -464,7 +509,9 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
           log(%*{"event": "settings:frame:" & action, "origin": "panel"})
         sendEvent(evRender, newJObject(), eoSystem)
       else:
-        discard
+        # The Bluetooth card's buttons (bluetooth_linux.nim).
+        when not defined(android):
+          discard bluetoothAction(action)
     except Exception:
       discard
 
@@ -514,6 +561,58 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
       if not bright.isNil and bright.kind == JInt and setBacklightPercent(bright.getInt()) and
           not changes{"live"}.getBool():
         writeFile(brightnessPath, $bright.getInt())
+      # The sound (docs/audio.md): the volume as the backlight, heard at once
+      # and kept when the finger lifts, with one note at it then; the mute;
+      # where each kind of sound goes. Each said in its own line.
+      if not liveConfig.isNil:
+        let live {.cursor.} = cast[FrameConfig](liveConfig)
+        let volume = changes{"volume"}
+        let muted = changes{"muted"}
+        if (not volume.isNil and volume.kind in {JInt, JFloat}) or (not muted.isNil and muted.kind == JBool):
+          let now = live.soundSettings()
+          let level = if volume.isNil or volume.kind notin {JInt, JFloat}: now.volume
+                      else: clamp(int(volume.getFloat()), 0, 100)
+          let mute = if muted.isNil or muted.kind != JBool: now.muted else: muted.getBool()
+          let lifted = not changes{"live"}.getBool()
+          if level != now.volume or mute != now.muted or lifted:
+            live.setFrameSound(level, mute, "panel", save = lifted)
+          if lifted and not mute and level > 0 and not volume.isNil:
+            discard playTones("1760:40")
+        let media = changes{"soundMedia"}
+        let feedback = changes{"soundFeedback"}
+        if (not media.isNil and media.kind == JString) or (not feedback.isNil and feedback.kind == JString):
+          let now = live.soundSettings()
+          let toMedia = if media.isNil or media.kind != JString: now.media else: media.getStr()
+          let toFeedback = if feedback.isNil or feedback.kind != JString: now.feedback else: feedback.getStr()
+          if (toMedia != now.media or toFeedback != now.feedback) and toMedia.len <= 64 and toFeedback.len <= 64:
+            live.setSoundRoute(toMedia, toFeedback, "panel")
+        # One source's level (the mixer's bar and mute: kept when the finger
+        # lifts) and its Stop.
+        let level = changes{"sourceLevel"}
+        if not level.isNil and level.kind == JObject and level{"source"}.getStr().len > 0:
+          let source = level{"source"}.getStr()
+          let now = sourceLevel(source)
+          let to = if level{"volume"}.kind in {JInt, JFloat}: clamp(int(level{"volume"}.getFloat()), 0, 100)
+                   else: now.level
+          let mute = if level{"muted"}.kind == JBool: level{"muted"}.getBool() else: now.muted
+          setSourceLevel(source, to, mute, "panel", save = not level{"live"}.getBool())
+        let stop = changes{"stopSource"}
+        if not stop.isNil and stop.kind == JString:
+          discard stopSource(stop.getStr(), "panel")
+        # The microphone's switch and gain, and which input records.
+        let off = changes{"microphoneOff"}
+        let gain = changes{"inputGain"}
+        if (not off.isNil and off.kind == JBool) or (not gain.isNil and gain.kind in {JInt, JFloat}):
+          let now = live.microphoneSettings()
+          let toOff = if off.isNil or off.kind != JBool: now.off else: off.getBool()
+          let toGain = if gain.isNil or gain.kind notin {JInt, JFloat}: now.gain else: int(gain.getFloat())
+          if toOff != now.off or toGain != now.gain:
+            live.setMicrophone(toOff, toGain, "panel")
+        let record = changes{"soundRecord"}
+        if not record.isNil and record.kind == JString and record.getStr().len <= 64:
+          let now = live.microphoneSettings()
+          if record.getStr() != now.record:
+            live.setInputRoute(record.getStr(), now.voice, "panel")
       # Android owns the radio (the app joins networks and shows their state).
       when not defined(android):
         if not changes{"wifiSsid"}.isNil or not changes{"wifiPassword"}.isNil:
@@ -531,6 +630,10 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
               facts.note = ""
           if not same:
             queue(Job(kind: jkJoin, ssid: ssid, password: password))
+        # Bluetooth on or off at once, and again at every start.
+        let bluetooth = changes{"bluetooth"}
+        if not bluetooth.isNil and bluetooth.kind == JBool:
+          bluetoothSetOn(bluetooth.getBool())
       # The rotation and the scale that differ from the frame's, through the
       # persist a cloud push takes.
       let config = runnerConfig()
@@ -620,13 +723,21 @@ proc installFrameSettingsHooks*(frameOS: FrameOS) =
   liveConfig = cast[pointer](frameOS.frameConfig)
   # The page is not up after a start: a link it asked for ends here.
   dropPanelLinkAtStart()
+  # Bluetooth as the frame page last left it.
+  when not defined(android):
+    startBluetoothHost()
   # The backlight as the frame page last left it.
   try:
     discard setBacklightPercent(parseInt(readFile(brightnessPath).strip()))
   except CatchableError:
     discard
-  sceneSettings.frameSettingsRead = linuxFrameSettingsRead
-  sceneSettings.frameSettingsApply = linuxFrameSettingsApply
-  sceneSettings.frameSettingsAction = linuxFrameSettingsAction
+  # A volume key or the frame page's Sounds keep their change in frame.json
+  # as a plane's push would (sound.nim).
+  soundSaver = proc (payload: JsonNode) {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}:
+      persistFrameApiUpdate(payload)
+  frameSettingsRead = linuxFrameSettingsRead
+  frameSettingsApply = linuxFrameSettingsApply
+  frameSettingsAction = linuxFrameSettingsAction
   serviceKeysLoad = linuxServiceKeysLoad
   serviceKeysSave = linuxServiceKeysSave

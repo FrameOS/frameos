@@ -29,7 +29,7 @@ typedef enum {
 } fos_setting_type_t;
 
 /* What a change sets going, beyond the config. */
-typedef enum { FOS_SH_NONE = 0, FOS_SH_USB_DISK, FOS_SH_FRONTLIGHT, FOS_SH_AUTO_ROTATE } fos_setting_hook_t;
+typedef enum { FOS_SH_NONE = 0, FOS_SH_USB_DISK, FOS_SH_FRONTLIGHT, FOS_SH_AUTO_ROTATE, FOS_SH_EMDX } fos_setting_hook_t;
 
 #define FOS_SF_RESTART (1u << 0)
 #define FOS_SF_PIN (1u << 1)
@@ -104,6 +104,7 @@ const char *fos_setting_set_text(const fos_setting_t *row, fos_config_t *config,
 #define FOS_APPLY_AUTO_ROTATE_ON (1u << 3)
 #define FOS_APPLY_FRONTLIGHT (1u << 4)
 #define FOS_APPLY_REFUSED (1u << 5)
+#define FOS_APPLY_EMDX (1u << 6)
 unsigned fos_settings_apply_json(const cJSON *obj, fos_config_t *config, fos_setting_name_t which,
                                  const char **refused);
 

@@ -25,7 +25,14 @@ from typing import Any, Optional
 from arq import ArqRedis as Redis
 from sqlalchemy.orm import Session
 
-from app.drivers.devices import USB_DISK_DEVICE_FOLDERS, USB_DISK_DEVICE_INKS, USB_DISK_DEVICES, USB_DISK_THIN_DEVICES
+from app.drivers.devices import (
+    USB_DISK_DEVICE_FOLDERS,
+    USB_DISK_DEVICE_INKS,
+    USB_DISK_DEVICES,
+    USB_DISK_EMDX_DEVICES,
+    USB_DISK_NETWORK_DEVICES,
+    USB_DISK_THIN_DEVICES,
+)
 from app.drivers.waveshare import convert_waveshare_source, get_variant_folder, get_variant_keys
 from app.utils.button_standard import default_event_map
 from app.models.frame import (
@@ -41,6 +48,7 @@ from app.utils.frame_http import _fetch_frame_http_bytes
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import CPU_MODES
 from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, device_config_epaper_waveform_options
+from app.utils.sound import device_config_input_gain, normalize_volume
 from app.utils.token import secure_token
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -1860,6 +1868,8 @@ EMBEDDED_DEVICE_PANELS = {
     "usb.disk": "USB_DISK",
     "samsung.em32dx_usb": "USB_DISK",
     "samsung.em32dx_usb_thin": "USB_DISK",
+    "samsung.em32dx_net": "USB_DISK",
+    "samsung.em32dx_net_thin": "USB_DISK",
 }
 EMBEDDED_SUPPORTED_PANELS = {"none", *EMBEDDED_PANEL_FORMATS.keys()}
 EMBEDDED_FLASH_OFFSET = "0x0"
@@ -2783,6 +2793,8 @@ USB_DISK_FILE_DEFAULT = "frameos-{n}"
 # "rgb" any color, the picture as it is (a TV); "spectra6" the six inks of
 # E Ink's Spectra 6, which FrameOS dithers it to.
 USB_DISK_INKS = ("rgb", "spectra6")
+# The EMDX network standby a board sets (emdx_standby, fos_mdc.h).
+EMDX_STANDBY = ("keep", "off", "on")
 USB_DISK_INKS_DEFAULT = "rgb"
 USB_DISK_REPLUG_MS_DEFAULT = 1500
 USB_DISK_NAME_FORBIDDEN = set('"*/:<>?\\|')
@@ -2845,7 +2857,43 @@ def embedded_usb_disk_settings(frame: Frame) -> dict[str, Any] | None:
         "width": width,
         "height": height,
         "inks": inks.strip(),
+        **embedded_emdx_settings(frame),
     }
+
+
+def emdx_host_ok(host: str) -> bool:
+    """An EMDX's address as the firmware takes it (fos_mdc_host_ok): an IPv4
+    address or a host name, 1 to 63 of letters, digits, dots and dashes, no
+    port."""
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}", host))
+
+
+def emdx_pin_ok(pin: str) -> bool:
+    """An EMDX's PIN as the firmware takes it (fos_mdc_pin_ok): 1 to 16 digits."""
+    return bool(re.fullmatch(r"[0-9]{1,16}", pin))
+
+
+def embedded_emdx_settings(frame: Frame) -> dict[str, Any]:
+    """A USB disk board's Samsung EMDX on the network (docs/usb-disk.md "The
+    display on the network"): how the pictures go (`network` for the
+    em32dx_net devices), and the display it reads for its battery and sets
+    to a network standby, from device_config's emdxHost and emdxPin (the
+    Linux driver's keys) and emdxStandby. An EMDX device's standby is `off`
+    unless it says otherwise: the board reaches the display while it is
+    awake (it powers the board's USB port), and a display whose Wi-Fi stays
+    up as it sleeps spends its battery on it. Empty for any other frame."""
+    if frame.device not in USB_DISK_DEVICES:
+        return {}
+    via = "network" if frame.device in USB_DISK_NETWORK_DEVICES else "usb"
+    host = _embedded_device_config_value(frame, "emdxHost", "emdx_host")
+    host = host.strip() if isinstance(host, str) and emdx_host_ok(host.strip()) else ""
+    pin = _embedded_device_config_value(frame, "emdxPin", "emdx_pin")
+    pin = str(pin).strip() if isinstance(pin, (str, int)) and not isinstance(pin, bool) else ""
+    pin = pin if emdx_pin_ok(pin) else ""
+    standby = _embedded_device_config_value(frame, "emdxStandby", "emdx_standby")
+    if not isinstance(standby, str) or standby.strip() not in EMDX_STANDBY:
+        standby = "off" if frame.device in USB_DISK_EMDX_DEVICES else "keep"
+    return {"pictureVia": via, "emdxHost": host, "emdxPin": pin, "emdxStandby": standby.strip()}
 
 
 def _provisioning_setting(key: str, value: object, secret: bool = False) -> dict[str, Any]:
@@ -3007,6 +3055,20 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
     click_sounds = _embedded_device_config_value(frame, "clickSounds", "click_sounds")
     if isinstance(click_sounds, str) and click_sounds in EMBEDDED_CLICK_SOUNDS:
         settings.append(_provisioning_setting("click_sounds", click_sounds))
+    # The frame's volume and mute (docs/audio.md), present-only.
+    volume = normalize_volume(_embedded_device_config_value(frame, "volume"))
+    if volume is not None:
+        settings.append(_provisioning_setting("volume", volume))
+    muted = _embedded_device_config_value(frame, "muted")
+    if isinstance(muted, bool):
+        settings.append(_provisioning_setting("muted", 1 if muted else 0))
+    # The microphone's switch and gain (docs/audio.md "Inputs"), present-only.
+    microphone_off = _embedded_device_config_value(frame, "microphoneOff", "microphone_off")
+    if isinstance(microphone_off, bool):
+        settings.append(_provisioning_setting("microphone_off", 1 if microphone_off else 0))
+    input_gain = device_config_input_gain(embedded_device_config(frame))
+    if input_gain is not None:
+        settings.append(_provisioning_setting("input_gain", input_gain))
     auto_rotate = _embedded_device_config_value(frame, "autoRotate", "auto_rotate")
     if isinstance(auto_rotate, bool):
         settings.append(_provisioning_setting("auto_rotate", 1 if auto_rotate else 0))
@@ -3019,6 +3081,13 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
         settings.append(_provisioning_setting("usb_width", usb_disk["width"]))
         settings.append(_provisioning_setting("usb_height", usb_disk["height"]))
         settings.append(_provisioning_setting("usb_inks", usb_disk["inks"]))
+        settings.append(_provisioning_setting("picture_via", usb_disk["pictureVia"]))
+        settings.append(_provisioning_setting("emdx_standby", usb_disk["emdxStandby"]))
+        # A `set` takes no empty value: unset is the board's own nothing.
+        if usb_disk["emdxHost"]:
+            settings.append(_provisioning_setting("emdx_host", usb_disk["emdxHost"]))
+        if usb_disk["emdxPin"]:
+            settings.append(_provisioning_setting("emdx_pin", usb_disk["emdxPin"], secret=True))
     cpu_mode = _embedded_device_config_value(frame, "cpuMode", "cpu_mode")
     if isinstance(cpu_mode, str) and cpu_mode in EMBEDDED_CPU_MODES:
         settings.append(_provisioning_setting("cpu_mode", cpu_mode))

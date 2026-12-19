@@ -536,6 +536,7 @@ export async function dailySummary(
 }
 
 export interface AiUsageSummaryRow {
+  cacheWriteTokens: bigint;
   cachedInputTokens: bigint;
   // What we actually paid the provider (zero for turns on the customer's own
   // key) and what customers were priced (zero until Phase 3).
@@ -571,6 +572,7 @@ export async function aiUsageSummary(
   window: { since: Date; until: Date },
 ): Promise<AiUsageSummaryRow[]> {
   const rows = await db.execute<{
+    cache_write_tokens: string;
     cached_input_tokens: string;
     cost_micros: string;
     credential_source: string;
@@ -588,12 +590,14 @@ export async function aiUsageSummary(
            count(*)::text as turns,
            coalesce(sum(input_tokens), 0)::text as input_tokens,
            coalesce(sum(cached_input_tokens), 0)::text as cached_input_tokens,
+           coalesce(sum(cache_write_tokens), 0)::text as cache_write_tokens,
            coalesce(sum(output_tokens), 0)::text as output_tokens,
            coalesce(sum(cost_micros), 0)::text as cost_micros,
            coalesce(sum(price_micros), 0)::text as price_micros,
            coalesce(sum(round(
              (input_tokens::numeric * coalesce(pricing->>'inputMicrosPerMtok', '0')::numeric
               + cached_input_tokens::numeric * coalesce(pricing->>'cachedInputMicrosPerMtok', '0')::numeric
+              + cache_write_tokens::numeric * coalesce(pricing->>'cacheWriteMicrosPerMtok', pricing->>'inputMicrosPerMtok', '0')::numeric
               + output_tokens::numeric * coalesce(pricing->>'outputMicrosPerMtok', '0')::numeric)
              / 1000000)), 0)::text as list_cost_micros
       from ai_usage_records
@@ -603,6 +607,7 @@ export async function aiUsageSummary(
      order by credential_source, metering_mode, surface
   `);
   return rows.map((row) => ({
+    cacheWriteTokens: BigInt(row.cache_write_tokens),
     cachedInputTokens: BigInt(row.cached_input_tokens),
     costMicros: BigInt(row.cost_micros),
     credentialSource: row.credential_source,

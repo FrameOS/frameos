@@ -1,0 +1,20 @@
+{
+  "name": "Philips Hue",
+  "category": "data",
+  "description": "The lights of a Philips Hue Bridge: every room and zone as a tile in its lights' own colors, and a room with a big brightness bar, its scenes, whites, colors and each light. A rotary knob or the frame's next and previous keys dim the room shown, the Action key turns it on or off. Pairs with the bridge by its round button, on the frame's own network.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

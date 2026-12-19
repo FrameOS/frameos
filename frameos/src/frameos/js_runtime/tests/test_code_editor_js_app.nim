@@ -10,6 +10,7 @@ import frameos/channels
 import frameos/interpreter
 import frameos/scene_code_hooks
 import frameos/scene_code_preview
+import frameos/preview_scenes
 import frameos/scene_rhythm
 import frameos/types
 import frameos/js_runtime/app_runtime
@@ -172,8 +173,8 @@ suite "frameos.code":
     check call(%*["code"], "frameos.code('ask', { prompt: 'x' })")["value"].kind == JNull
 
   test "the browser preview's host reads the page's scenes, and saves and asks nothing":
-    codePreviewLoaded($(%*[held]))
-    enableCodePreview()
+    check previewScenesKeep(($(%*[held])).cstring).len == 1
+    enableCodePreview(previewSceneText)
     check call(%*["code"], "frameos.code('read')")["value"]["previewOnly"].getBool()
     check call(%*["code"], "frameos.code('source', 'clock')")["value"]["name"].getStr() == "Clock"
     check call(%*["code"], "frameos.code('source', 'gone')")["value"].kind == JNull

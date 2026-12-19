@@ -37,15 +37,18 @@ type AxisTap = object
   step: int32   ## 1 to its neighbour, 0 on the last pixel
   weight: uint32 ## of the neighbour, 0..255
 
-proc axisTaps(start, size: float, count, limit: int): seq[AxisTap] =
+proc axisTaps(start, size: float, count, limit: int, nearest = false): seq[AxisTap] =
+  ## With `nearest`, each target pixel takes the one source pixel its centre
+  ## falls in, unmixed: a picture enlarged by a whole number is blocks of its
+  ## pixels (pixel art, a skin's sprites), never a blur between them.
   result = newSeq[AxisTap](count)
   if count <= 0 or limit <= 0:
     return
   let stride = size / count.float
   for i in 0 ..< count:
-    let pos = start + (i.float + 0.5) * stride - 0.5
+    let pos = start + (i.float + 0.5) * stride - (if nearest: 0.0 else: 0.5)
     var first = floor(pos)
-    var weight = int((pos - first) * 256.0)
+    var weight = if nearest: 0 else: int((pos - first) * 256.0)
     var index = first.int
     if index < 0:
       index = 0
@@ -245,18 +248,20 @@ const BlockRows = 32 ## a worker's share at a time; each block caches its first 
 when defined(testing):
   var testDrawsFrom*: array[PixelFormat, int] ## draws so far, by the source's format: a test asks which path ran
 
-proc drawRectBilinear*(target, source: Image, sx, sy, sw, sh: float) =
+proc drawRectBilinear*(target, source: Image, sx, sy, sw, sh: float, nearest = false) =
   ## Fills all of `target` with the source rectangle (sx, sy, sw, sh), in
   ## source pixels, from a source of any format onto a target of any format;
-  ## a 565 one dithered when it asks for that.
+  ## a 565 one dithered when it asks for that. `nearest` samples instead of
+  ## mixing (`frameos.placeImage`'s `pixelated`): the same rows, the same
+  ## stores, every weight 0.
   let width = target.width
   let height = target.height
   if width <= 0 or height <= 0 or source.width <= 0 or source.height <= 0:
     return
   when defined(testing):
     inc testDrawsFrom[source.format]
-  let columns = axisTaps(sx, sw, width, source.width)
-  let rows = axisTaps(sy, sh, height, source.height)
+  let columns = axisTaps(sx, sw, width, source.width, nearest)
+  let rows = axisTaps(sy, sh, height, source.height, nearest)
   let workers = rowsWorkers()
   var scratch = newSeq[uint32](2 * workers.int * width)
   var job = RowJob(

@@ -114,6 +114,24 @@ nim c \
 # The generated C includes nimbase.h from the compiler's lib dir
 NIM_LIB="$(nim --hints:off dump --dump.format:json dummy 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["libpath"])')"
 cp "$NIM_LIB/nimbase.h" "$NIMCACHE/"
+# (A Nim from a read-only store, flox's or nix's, copies a read-only file.)
+chmod u+w "$NIMCACHE/nimbase.h"
+# ...and ends with the firmware's own macros over it (~45 KB of flash).
+echo '#include "../fos_nimbase.h"' >> "$NIMCACHE/nimbase.h"
+# They read the error flag as the word src/embedded/patched_excpt.nim makes it,
+# through a macro nothing else may use: a Nim that writes either another way
+# stops the build here.
+if ! grep -qE '^N_LIB_PRIVATE NU32 nimInErrorMode__\w+;' "$NIMCACHE"/*.c; then
+    echo "build_nim.sh: the error flag is not the word fos_nimbase.h reads" >&2
+    exit 1
+fi
+other_uses="$(grep -hoE 'NIM_UNLIKELY\(.{9}' "$NIMCACHE"/*.c | sort -u | grep -vF 'NIM_UNLIKELY(*nimErr_)' || true)"
+if [[ -n "$other_uses" ]]; then
+    # Nim's `unlikely` (std/deques has one) is NIM_UNLIKELY too: the macro
+    # reads its argument's address, which a comparison has not.
+    echo "build_nim.sh: NIM_UNLIKELY is used for more than the error flag, which fos_nimbase.h's macro reads as a word: $other_uses" >&2
+    exit 1
+fi
 
 # Only *.c is compiled; drop the json metadata to keep the component clean
 rm -f "$NIMCACHE"/*.json

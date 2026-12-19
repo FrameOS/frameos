@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import tarfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -10,7 +12,7 @@ from app.models.frame import Frame
 from app.tasks._frame_deployer import FrameDeployer
 from app.tasks.prebuilt_deps import PrebuiltEntry, resolve_prebuilt_target
 from app.utils.build_executor import BuildExecutor, create_build_executor
-from app.utils.cross_compile import CrossCompiler, TargetMetadata
+from app.utils.cross_compile import CrossCompiler, TargetMetadata, pinned_quickjs
 from app.utils.modal_sandbox import ModalSandboxConfig
 
 
@@ -157,7 +159,7 @@ def test_cross_compiler_bakes_target_cross_packages_into_amd64_toolchain_image(
 @pytest.mark.parametrize(
     ("component", "version"),
     [
-        ("quickjs", "2026-06-04-quickts.2"),
+        ("quickjs", "2026-06-04-quickts.5"),
     ],
 )
 async def test_ensure_prebuilt_component_refreshes_incomplete_cached_artifacts(
@@ -194,7 +196,7 @@ async def test_ensure_prebuilt_component_refreshes_incomplete_cached_artifacts(
 async def test_ensure_prebuilt_component_skips_an_archive_it_cannot_verify(tmp_path, monkeypatch: pytest.MonkeyPatch):
     # A multipart R2 ETag ("<hex>-<parts>") is not the file's MD5, so with no
     # SHA-256 published there is nothing to verify the download against.
-    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="2026-06-04-quickts.2")
+    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="2026-06-04-quickts.5")
     assert compiler.prebuilt_entry is not None
     compiler.prebuilt_entry.component_md5s["quickjs"] = "8006fcb15aa0c7a23be4d22c3a0db01e-3"
     downloads = 0
@@ -212,8 +214,8 @@ async def test_ensure_prebuilt_component_skips_an_archive_it_cannot_verify(tmp_p
 
 @pytest.mark.asyncio
 async def test_ensure_prebuilt_component_rejects_invalid_download(tmp_path, monkeypatch: pytest.MonkeyPatch):
-    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="2026-06-04-quickts.2")
-    dest_dir = compiler.prebuilt_dir / "quickjs-2026-06-04-quickts.2"
+    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="2026-06-04-quickts.5")
+    dest_dir = compiler.prebuilt_dir / "quickjs-2026-06-04-quickts.5"
 
     async def fake_download(_url: str, extract_dir, _expected_md5: str | None) -> None:
         write_component_payload("quickjs", extract_dir, valid=False)
@@ -262,7 +264,7 @@ async def test_run_docker_build_prepares_quickjs_archive_before_linking(
     script = captured_script["content"]
     assert result == str(build_dir / "frameos")
     assert "make -C quickjs clean" in script
-    assert "make -C quickjs libquickjs.a" in script
+    assert 'make -C quickjs libquickjs.a ${CC:+CC="$CC"}' in script  # for the target, not the container
     assert "Rebuilding QuickJS archive for target" not in script
     assert "Indexing QuickJS archive" not in script
     assert script.index("make -C quickjs libquickjs.a") < script.index("make -j\"$make_jobs\"")
@@ -383,6 +385,74 @@ async def test_run_docker_build_cross_compiles_armhf_in_the_container_it_is_give
     assert "-fno-dce" in captured["script"]
 
 
+def write_source_tree(tmp_path, *, version: str) -> tuple[Path, Path, bytes]:
+    """A FrameOS tree that pins `version`, a generated build directory that
+    came with another QuickJS, and the source tarball the pin names."""
+    tree = tmp_path / "tarball" / f"quickjs-{version}"
+    tree.mkdir(parents=True)
+    (tree / "VERSION").write_text(version + "\n")
+    (tree / "Makefile").write_text("libquickjs.a:\n")
+    (tree / "quickjs.h").write_text("// pinned\n")
+    archive = tmp_path / "quickjs.tar.xz"
+    with tarfile.open(archive, "w:xz") as tar:
+        tar.add(tree, arcname=tree.name)
+    payload = archive.read_bytes()
+    source_dir, build_dir = tmp_path / "source", tmp_path / "build"
+    for directory in (source_dir, build_dir):
+        (directory / "quickjs").mkdir(parents=True)
+        (directory / "quickjs" / "libquickjs.a").write_bytes(b"another version, for the host")
+    (source_dir / "frameos.nimble").write_text(
+        "const\n"
+        f'  QuickjsVersion = "{version}"\n'
+        f'  QuickjsSha256 = "{hashlib.sha256(payload).hexdigest()}"\n'
+    )
+    return source_dir, build_dir, payload
+
+
+@pytest.mark.asyncio
+async def test_a_prebuilt_quickjs_of_another_version_is_never_linked(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    # The manifest said quickts.2 after the pin had moved to quickts.4, and a
+    # release would have linked quickts.2 without a word (2026-12-17).
+    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="1-old")
+    source_dir, build_dir, payload = write_source_tree(tmp_path, version="2-pinned")
+    fetched: list[str] = []
+
+    async def fake_download(url: str, dest: Path) -> None:
+        fetched.append(url)
+        dest.write_bytes(payload)
+
+    monkeypatch.setattr(compiler, "_download_file", fake_download)
+    compiler.quickjs_pin = pinned_quickjs(source_dir)
+
+    await compiler._prepare_prebuilt_components()
+    await compiler._ensure_quickjs_sources(str(source_dir))
+    await compiler._ensure_quickjs_in_build_dir(str(source_dir), build_dir)
+
+    assert compiler.prebuilt_components == {}
+    assert fetched == ["https://archive.frameos.net/source/vendor/quickjs-2-pinned.tar.xz"]
+    assert (build_dir / "quickjs" / "VERSION").read_text().strip() == "2-pinned"
+    assert not (build_dir / "quickjs" / "libquickjs.a").exists()  # made in the container, for the target
+
+
+@pytest.mark.asyncio
+async def test_quickjs_sources_of_another_checksum_are_refused(tmp_path, monkeypatch: pytest.MonkeyPatch):
+    compiler = make_cross_compiler(tmp_path, monkeypatch, component="quickjs", version="1-old")
+    source_dir, _, payload = write_source_tree(tmp_path, version="2-pinned")
+
+    async def fake_download(_url: str, dest: Path) -> None:
+        dest.write_bytes(payload + b"x")
+
+    monkeypatch.setattr(compiler, "_download_file", fake_download)
+    compiler.quickjs_pin = pinned_quickjs(source_dir)
+    with pytest.raises(RuntimeError, match="frameos.nimble pins"):
+        await compiler._ensure_quickjs_sources(str(source_dir))
+
+
+def test_the_cross_build_reads_the_pin_of_this_checkout():
+    pin = pinned_quickjs(Path(__file__).resolve().parents[4] / "frameos")
+    assert pin is not None and pin[0].startswith("20")
+
+
 @pytest.mark.asyncio
 async def test_quickjs_preparation_is_quiet_on_success(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("FRAMEOS_CROSS_CACHE", str(tmp_path / "cross-cache"))
@@ -401,7 +471,7 @@ async def test_quickjs_preparation_is_quiet_on_success(tmp_path, monkeypatch: py
         prebuilt_entry=None,
         logger=logger,
     )
-    prebuilt_dir = tmp_path / "prebuilt" / "quickjs-2026-06-04-quickts.2"
+    prebuilt_dir = tmp_path / "prebuilt" / "quickjs-2026-06-04-quickts.5"
     source_dir = tmp_path / "source"
     build_dir = tmp_path / "build"
     prebuilt_dir.mkdir(parents=True)

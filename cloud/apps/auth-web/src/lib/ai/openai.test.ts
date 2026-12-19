@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("model resolution", () => {
   it("prefers chatModel, then model, then the default", () => {
-    expect(resolveChatModel({})).toBe("gpt-6.1-terra");
+    expect(resolveChatModel({})).toBe("gpt-6.3-astra");
     expect(resolveChatModel({ model: "gpt-4.1" })).toBe("gpt-4.1");
     expect(resolveChatModel({ chatModel: "gpt-5.5-mini", model: "gpt-4.1" })).toBe(
       "gpt-5.5-mini",
@@ -40,6 +40,11 @@ describe("model resolution", () => {
     expect(resolveReasoningEffort({})).toBe("low");
     expect(resolveReasoningEffort({ chatReasoningEffort: "high" })).toBe("high");
     expect(resolveReasoningEffort({ chatReasoningEffort: "extreme" })).toBe("low");
+    expect(resolveReasoningEffort({ chatReasoningEffort: "xhigh" })).toBe("xhigh");
+    expect(resolveReasoningEffort({ chatReasoningEffort: "max" })).toBe("max");
+    // No current model takes "minimal", which the settings offered until
+    // 2026-12-18: a stored one reads as the nearest every model takes.
+    expect(resolveReasoningEffort({ chatReasoningEffort: "minimal" })).toBe("low");
   });
 
   it("knows which models take a reasoning param", () => {
@@ -106,6 +111,51 @@ describe("streamResponse", () => {
     expect(body.store).toBe(false);
     expect(body.reasoning).toEqual({ effort: "low" });
     expect(body.include).toEqual(["reasoning.encrypted_content"]);
+    // The instructions are the input's first item, never the parameter that
+    // GPT-6.2 and later append after the input, outside the prompt cache.
+    expect(body.instructions).toBeUndefined();
+    expect(body.input[0]).toEqual({
+      content: [{ text: "test", type: "input_text" }],
+      role: "developer",
+      type: "message",
+    });
+  });
+
+  it("reports the cache writes inside the input tokens, as OpenAI does", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      sseResponse([
+        {
+          data: {
+            response: {
+              output: [],
+              status: "completed",
+              usage: {
+                input_tokens: 6815,
+                input_tokens_details: { cache_write_tokens: 9, cached_tokens: 6803 },
+                output_tokens: 8,
+                output_tokens_details: { reasoning_tokens: 0 },
+              },
+            },
+            type: "response.completed",
+          },
+        },
+      ]),
+    );
+    const result = await streamResponse({
+      apiKey: "sk-test",
+      input: [{ content: "hi", role: "user", type: "message" }],
+      instructions: "test",
+      model: "gpt-6.1-terra",
+      onTextDelta: () => {},
+      tools: [],
+    });
+    expect(result.usage).toEqual({
+      cacheWriteTokens: 9,
+      cachedInputTokens: 6803,
+      inputTokens: 6815,
+      outputTokens: 8,
+      reasoningTokens: 0,
+    });
   });
 
   it("omits the reasoning param for non-reasoning models", async () => {

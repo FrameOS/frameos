@@ -37,7 +37,7 @@ pnpm --filter @frameos-cloud/auth-web ai:eval --filter modify # by tag
 pnpm --filter @frameos-cloud/auth-web ai:eval --only create-word-clock --no-judge
 pnpm --filter @frameos-cloud/auth-web ai:eval --compare evals/results/<older>/report.json
 pnpm --filter @frameos-cloud/auth-web ai:eval:models             # QUICK_SET × default models
-pnpm --filter @frameos-cloud/auth-web ai:eval:models --models gpt-5.6-terra,gpt-6.1-terra --all
+pnpm --filter @frameos-cloud/auth-web ai:eval:models --models gpt-6.1-terra,gpt-6.3-astra --all
 pnpm --filter @frameos-cloud/auth-web ai:render weather --out /tmp/weather.png
 pnpm --filter @frameos-cloud/auth-web ai:build-scenes --filter S --limit 5
 ```
@@ -65,11 +65,37 @@ moved.
   scene with the render as preview.
 
 `ai:eval:models` runs the same cases against several models (default:
-gpt-6.1-terra, the gpt-5.6-terra it replaced, gpt-6.1-sol and gpt-6-luna)
+gpt-6.3-astra, the gpt-6.1-terra it replaced, gpt-6.2-sol and gpt-6-astra)
 with the judge pinned to one model, and writes `evals/results/models-<runId>/compare.md` — a metric × model table
 with estimated cost — plus a full per-model report each. It defaults to
 `QUICK_SET` (9 cases, one per capability) to keep a 4-model run affordable;
 `--all` runs the whole suite.
+
+Cost estimates price the plain input, the cached reads and the cache writes
+apart, at the ledger's own table (`packages/ledger/src/pricing.ts`
+`fallbackModelPrices`), so an estimate and what a turn is metered at agree.
+
+The `hard` cases (`--filter hard`) are open-ended and ambitious: a game, a
+generative poster, a habit grid, a departures board, a full redesign. The
+other cases leave every capable model at the ceiling (2026-12-18: five models
+within 0.15 of a judge mean of 4.9), so a model decision reads these.
+
+Two more harnesses compare models for the other AI surfaces:
+
+```
+pnpm --filter @frameos-cloud/auth-web ai:eval:convert --models gpt-5.5,gpt-6.3-astra
+pnpm --filter @frameos-cloud/auth-web ai:eval:classify --models gpt-6-luna,gpt-6.1-terra
+```
+
+- `convert-models.ts` — the Nim → JS converter (`@frameos-cloud/scene-convert`)
+  on every retired built-in app (`docs/retired-apps.json`), from its Nim as it
+  stood before it was deleted, held to its hand port: whether the model
+  ported it at all, how many of the hand port's own `app.test.ts` tests the
+  model's port passes (run in the release wasm runtime, a helper only the hand
+  port exports counted as n/a) and a judge's fidelity score (`--judge`, by
+  default gpt-6.1-sol, no candidate).
+- `classify-models.ts` — the store classifier (`src/lib/store-classify.ts`) on
+  every repo sample that is a scene, held to the category its author named.
 
 ## Reading a report
 

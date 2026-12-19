@@ -22,6 +22,7 @@ export const storeCategoryShelves: StoreCategoryShelf[] = [
   { slug: 'photos', title: 'Photos', kind: 'scene' },
   { slug: 'art', title: 'AI sample images', kind: 'scene' },
   { slug: 'video', title: 'Video', kind: 'scene' },
+  { slug: 'audio', title: 'Audio', kind: 'scene' },
   { slug: 'clocks', title: 'Clocks & time', kind: 'scene' },
   { slug: 'calendar', title: 'Calendars & agendas', kind: 'scene' },
   { slug: 'weather', title: 'Weather', kind: 'scene' },
@@ -47,6 +48,8 @@ export const storeShelfDescriptions: Record<string, string> = {
   art: 'AI-made pictures to try your frame with, a new one on a schedule and nothing to set up. Your own pictures are on Photos.',
   video:
     'Raspberry Pi only, no ESP32. Films and video clips on the frame: your own videos, Immich, old films from the Internet Archive and a film slowed down for e-paper.',
+  audio:
+    'Music, radio and voice memos on a frame with a speaker: your own songs, internet radio, a classic skinned player and the sound around a scene.',
   clocks: 'Clocks of every kind, timers and the year at a glance.',
   calendar: 'Upcoming events and schedules, straight from your calendar.',
   weather: 'Current conditions and forecasts at a glance.',

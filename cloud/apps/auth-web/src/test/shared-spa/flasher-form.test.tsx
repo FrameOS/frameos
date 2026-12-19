@@ -98,3 +98,42 @@ describe("the flasher's time zone", () => {
     expect(flasherLogic.values.choices.timeZone).toBe("UTC");
   });
 });
+
+describe("the flasher's scenes on a board with no microphone", () => {
+  const sample = (name: string, needs: string[] = []) => ({
+    name,
+    title: name,
+    description: "",
+    category: "Notes & tools",
+    needs,
+    bytes: 1024,
+    scenes: 1,
+    file: `${name}.json`,
+    thumb: null,
+    store: name === "Scene store",
+  });
+  const listed = () =>
+    flasherLogic.values.sampleGroups.flatMap((group) => group.rows.map((row) => row.sample.name));
+
+  it("leaves a scene that records out of the list, the presets and what is sent", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    actions.setBoard("seeed_reterminal_e1004");
+    actions.setSamples(
+      [sample("Scene store", ["touch"]), sample("Clock"), sample("Voice memos", ["microphone"])] as never,
+      null,
+    );
+    expect(flasherLogic.values.boardKind.microphone).toBe(false);
+    expect(listed()).toEqual(["Scene store", "Clock"]);
+    actions.applyPreset("everything");
+    expect(flasherLogic.values.picked).not.toContain("Voice memos");
+    // A pick kept from a board that has one does not go to this one.
+    actions.setPicks(["Clock", "Voice memos"], null, []);
+    expect(flasherLogic.values.chosenScenes.samples.map((entry) => entry.name)).toEqual(["Scene store", "Clock"]);
+
+    actions.setBoard("seeed_reterminal_e1002");
+    expect(flasherLogic.values.boardKind.microphone).toBe(true);
+    expect(listed()).toContain("Voice memos");
+    expect(flasherLogic.values.chosenScenes.samples.map((entry) => entry.name)).toContain("Voice memos");
+  });
+});

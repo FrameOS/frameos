@@ -28,6 +28,8 @@ import {
   cloudFrameSupportsEsp32CpuMode,
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingsMinVersion,
+  cloudFrameSupportsSound,
+  soundCloudFrameSettingsMinVersion,
   cloudFrameSupportsEpaperWaveform,
   epaperWaveformCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
@@ -48,6 +50,8 @@ import {
 } from '../../../../utils/cloudFrameApi'
 import {
   cloudFrameSupportsEsp32UsbDisk,
+  cloudFrameSupportsEsp32Emdx,
+  esp32EmdxCloudFrameSettingsMinVersion,
   cloudFrameSupportsFrameSettingsOnScreen,
   cloudFrameSupportsRenderScale,
   esp32UsbDiskCloudFrameSettingsMinVersion,
@@ -73,6 +77,15 @@ import { backendFrameRenderMode, cloudFrameRenderMode, frameCanRenderItself } fr
 import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
+import {
+  frameSoundInputs,
+  frameSoundOutputs,
+  inputGainOf,
+  inputRouteOf,
+  soundRouteOf,
+  volumeOf,
+  wholeSoundRoute,
+} from '../../../../utils/frameSound'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
 import {
   epaperWaveform,
@@ -88,6 +101,8 @@ import type {
   FrameType,
   GPIOButton,
   Palette,
+  SoundInput,
+  SoundOutput,
 } from '../../../../types'
 import type { Option } from '../../../../components/Select'
 import {
@@ -232,6 +247,43 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
   clickSounds: { value: ClickSounds; disabledReason: string | undefined } | null
   setClickSounds: (value: ClickSounds) => void
   /**
+   * The frame's sound (docs/audio.md), null where it makes none: its one
+   * volume (0..100) and mute, which every sound obeys, on any Linux frame and
+   * on an ESP32 board that makes sounds; and on a Linux frame where each kind
+   * of sound goes (`route`: an output id each, "" automatic, with the outputs
+   * the frame reported). The cloud pushes `volume`, `muted`, `sound_route`;
+   * a backend keeps `volume`, `muted`, `soundRoute` in device_config (a Pi's
+   * frame.json deviceConfig, an ESP32's settings poll). Also set on the frame
+   * page and by the volume commands, which the planes adopt.
+   */
+  sound: {
+    volume: number
+    muted: boolean
+    disabledReason: string | undefined
+    appliedNote: string
+    route: { media: string; feedback: string; outputs: SoundOutput[] } | null
+  } | null
+  setSound: (patch: { volume?: number; muted?: boolean; media?: string; feedback?: string }) => void
+  /**
+   * The frame's microphone (docs/audio.md "Inputs"), null where it hears
+   * nothing: a Linux frame that reported an input (`soundInputs`), an ESP32
+   * board with a microphone. Its switch (`microphoneOff`: nothing on the
+   * frame hears, no voice chat and no recording) and its gain in dB, and on a
+   * Linux frame which input a recording and the voice chat hear (`route`: an
+   * input id each, "" automatic, with the inputs the frame reported). The
+   * cloud pushes `microphone_off`, `input_gain` and `sound_route`; a backend
+   * keeps `microphoneOff`, `inputGain` and `soundRoute` in device_config.
+   * Also set on the frame page, which the planes adopt.
+   */
+  soundInput: {
+    microphoneOff: boolean
+    inputGain: number
+    disabledReason: string | undefined
+    appliedNote: string
+    route: { record: string; voice: string; inputs: SoundInput[] } | null
+  } | null
+  setSoundInput: (patch: { microphoneOff?: boolean; inputGain?: number; record?: string; voice?: string }) => void
+  /**
    * ESP32 boards with an accelerometer (utils/accelerometer.ts), null elsewhere:
    * auto-rotate, the picture turned upright as the frame is turned. The cloud
    * pushes `auto_rotate`; the backend keeps `autoRotate` in device_config for
@@ -245,9 +297,12 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    * that shows pictures from one. The form's `usb_folder`, `usb_file`,
    * `usb_replug_ms`, `usb_inks`, `usb_width` and `usb_height`; `disabledReason` the cloud
    * firmware floor. A backend frame keeps its own in device_config, drawn by
-   * the Device section for the USB disk display drivers.
+   * the Device section for the USB disk display drivers. `emdxDisabledReason`
+   * is the floor of the Samsung EMDX on the network (`picture_via`,
+   * `emdx_host`, `emdx_pin`, `emdx_standby`, docs/usb-disk.md "The display on
+   * the network").
    */
-  cloudUsbDisk: { disabledReason: string | undefined } | null
+  cloudUsbDisk: { disabledReason: string | undefined; emdxDisabledReason: string | undefined } | null
   /**
    * The experimental e-paper waveform (docs/epaper-waveforms.md), only for a
    * panel that offers more than its own (utils/epaperWaveform.ts), null
@@ -912,6 +967,71 @@ export function FrameSettingsProvider({
     next.clickSounds = value
     setFrameFormValues({ device_config: next })
   }
+  // The frame's volume and mute (docs/audio.md): any Linux frame, and an
+  // ESP32 board that makes sounds; where each kind of sound goes, a Linux
+  // frame's alone (an ESP32 board has one output).
+  const soundOnCloud = surface === 'cloudLinux' || (esp32CloudProfile && hasSounds)
+  const soundOnDevice =
+    (surface === 'backend' || surface === 'frameAdmin') && (!isEmbeddedMode || (hasSounds && !isVirtualPlatform))
+  const soundOnLinux = surface === 'cloudLinux' || ((surface === 'backend' || surface === 'frameAdmin') && !isEmbeddedMode)
+  const deviceSoundRoute = powerDeviceConfig.soundRoute ?? powerDeviceConfig.sound_route
+  const cloudSoundRoute = frameForm.sound_route ?? frame.hardware?.soundRoute
+  const soundRoute = soundRouteOf(soundOnCloud ? cloudSoundRoute : deviceSoundRoute)
+  // Which input a recording and the voice chat hear: the same `sound_route`,
+  // kept whole when either half changes.
+  const inputRoute = inputRouteOf(surface === 'cloudLinux' ? cloudSoundRoute : deviceSoundRoute)
+  const sound: FrameSettingsContextValue['sound'] =
+    !soundOnCloud && !soundOnDevice
+      ? null
+      : {
+          volume: volumeOf(soundOnCloud ? (frameForm.volume ?? frame.hardware?.volume) : powerDeviceConfig.volume),
+          muted: (soundOnCloud ? (frameForm.muted ?? frame.hardware?.muted) : powerDeviceConfig.muted) === true,
+          disabledReason:
+            !soundOnCloud || cloudFrameSupportsSound(frame.frameos_version)
+              ? undefined
+              : frame.frameos_version
+                ? `The volume needs FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set it here.`
+                : `The volume needs FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame. It unlocks once the frame connects and reports its version.`,
+          appliedNote: soundOnCloud
+            ? 'Applies without a restart.'
+            : surface === 'frameAdmin'
+              ? 'Applied when you save, without a restart.'
+              : isEmbeddedMode
+                ? 'The frame takes it at its next settings check, without a restart.'
+                : `The frame takes it with the next deploy (FrameOS ${soundCloudFrameSettingsMinVersion} or newer), without a restart.`,
+          route: soundOnLinux ? { ...soundRoute, outputs: frameSoundOutputs(frame) } : null,
+        }
+  const setSound = (patch: { volume?: number; muted?: boolean; media?: string; feedback?: string }): void => {
+    const routeChanged = 'media' in patch || 'feedback' in patch
+    const nextRoute = wholeSoundRoute(
+      {
+        media: 'media' in patch ? (patch.media ?? '') : soundRoute.media,
+        feedback: 'feedback' in patch ? (patch.feedback ?? '') : soundRoute.feedback,
+      },
+      inputRoute
+    )
+    if (soundOnCloud) {
+      setFrameFormValues({
+        ...('volume' in patch ? { volume: volumeOf(patch.volume) } : {}),
+        ...('muted' in patch ? { muted: patch.muted === true } : {}),
+        ...(routeChanged ? { sound_route: nextRoute } : {}),
+      })
+      return
+    }
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    if ('volume' in patch) {
+      next.volume = volumeOf(patch.volume)
+    }
+    if ('muted' in patch) {
+      next.muted = patch.muted === true
+    }
+    if (routeChanged) {
+      // The camelCase key wins, as for the power keys: drop a snake_case copy.
+      delete next.sound_route
+      next.soundRoute = nextRoute
+    }
+    setFrameFormValues({ device_config: next })
+  }
   // Auto-rotate: only an ESP32 with an accelerometer.
   const hasAccelerometer =
     (esp32CloudProfile || (!cloudProfile && isEmbeddedMode && !isVirtualPlatform && !isPicoPlatform)) &&
@@ -943,6 +1063,9 @@ export function FrameSettingsProvider({
             : frame.frameos_version
               ? `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set them here.`
               : `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame. They unlock once the frame connects and reports its version.`,
+          emdxDisabledReason: cloudFrameSupportsEsp32Emdx(frame.frameos_version)
+            ? undefined
+            : `The display's network settings need FrameOS ${esp32EmdxCloudFrameSettingsMinVersion} or newer on the frame${frame.frameos_version ? ` (this one reports ${frame.frameos_version})` : ''}. Update the frame to set them here.`,
         }
       : null
   // The experimental e-paper waveform: a panel in the table (a Pi's device, an
@@ -1240,6 +1363,83 @@ export function FrameSettingsProvider({
     next.voiceChat = enabled
     setFrameFormValues({ device_config: next })
   }
+  // The microphone (docs/audio.md "Inputs"): its switch and gain on any
+  // frame that hears (a Linux frame that reported an input, an ESP32 board
+  // with a microphone), which input a recording and the voice chat hear on a
+  // Linux frame alone.
+  const soundInputs = frameSoundInputs(frame)
+  const inputOnLinux = soundOnLinux
+  const inputOnEsp32 =
+    (esp32CloudProfile && (hasMicrophone || frame.hardware?.microphone === true)) ||
+    ((surface === 'backend' || surface === 'frameAdmin') &&
+      isEmbeddedMode &&
+      !isVirtualPlatform &&
+      !isPicoPlatform &&
+      hasMicrophone)
+  const inputOnCloud = cloudProfile && (inputOnEsp32 || (inputOnLinux && soundInputs.length > 0))
+  const soundInput: FrameSettingsContextValue['soundInput'] =
+    !(inputOnLinux && soundInputs.length > 0) && !inputOnEsp32
+      ? null
+      : {
+          microphoneOff:
+            (inputOnCloud
+              ? (frameForm.microphone_off ?? frame.hardware?.microphoneOff)
+              : (powerDeviceConfig.microphoneOff ?? powerDeviceConfig.microphone_off)) === true,
+          inputGain: inputGainOf(
+            inputOnCloud
+              ? (frameForm.input_gain ?? frame.hardware?.inputGain)
+              : (powerDeviceConfig.inputGain ?? powerDeviceConfig.input_gain)
+          ),
+          disabledReason:
+            !inputOnCloud || cloudFrameSupportsSound(frame.frameos_version)
+              ? undefined
+              : frame.frameos_version
+                ? `The microphone's settings need FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set them here.`
+                : `The microphone's settings need FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame. They unlock once the frame connects and reports its version.`,
+          appliedNote: inputOnCloud
+            ? 'Applies without a restart.'
+            : surface === 'frameAdmin'
+              ? 'Applied when you save, without a restart.'
+              : isEmbeddedMode
+                ? 'The frame takes it at its next settings check, without a restart.'
+                : `The frame takes it with the next deploy (FrameOS ${soundCloudFrameSettingsMinVersion} or newer), without a restart.`,
+          route: inputOnLinux ? { ...inputRoute, inputs: soundInputs } : null,
+        }
+  const setSoundInput = (patch: {
+    microphoneOff?: boolean
+    inputGain?: number
+    record?: string
+    voice?: string
+  }): void => {
+    const routeChanged = 'record' in patch || 'voice' in patch
+    const nextRoute = wholeSoundRoute(soundRoute, {
+      record: 'record' in patch ? (patch.record ?? '') : inputRoute.record,
+      voice: 'voice' in patch ? (patch.voice ?? '') : inputRoute.voice,
+    })
+    if (inputOnCloud) {
+      setFrameFormValues({
+        ...('microphoneOff' in patch ? { microphone_off: patch.microphoneOff === true } : {}),
+        ...('inputGain' in patch ? { input_gain: inputGainOf(patch.inputGain) } : {}),
+        ...(routeChanged ? { sound_route: nextRoute } : {}),
+      })
+      return
+    }
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    if ('microphoneOff' in patch) {
+      // The camelCase key wins, as for the power keys: drop a snake_case copy.
+      delete next.microphone_off
+      next.microphoneOff = patch.microphoneOff === true
+    }
+    if ('inputGain' in patch) {
+      delete next.input_gain
+      next.inputGain = inputGainOf(patch.inputGain)
+    }
+    if (routeChanged) {
+      delete next.sound_route
+      next.soundRoute = nextRoute
+    }
+    setFrameFormValues({ device_config: next })
+  }
   // What the voice chat may do (docs/voice-chat.md "What the voice chat may
   // do"): the cloud form's `voice_permissions` object (saved through its own
   // route, like the schedule), the backend's three device_config keys.
@@ -1355,6 +1555,10 @@ export function FrameSettingsProvider({
     setButtonBeep,
     clickSounds,
     setClickSounds,
+    sound,
+    setSound,
+    soundInput,
+    setSoundInput,
     autoRotate,
     setAutoRotate,
     cloudUsbDisk,

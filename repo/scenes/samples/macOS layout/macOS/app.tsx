@@ -22,11 +22,16 @@
 // back), the scene store, Files and the terminal among them when they
 // have one (the mark's menu has the store and the terminal too), and System
 // Settings (the frame's page). The menu bar
-// names the window in front: Scenes opens a scene, Settings the settings of the
+// names the window in front: Scenes opens a scene (a category of them is a row
+// with a chevron whose submenu opens beside it, by a tap, the pointer resting on
+// it, the arrows or a frame's buttons: cascadeKey, menuKeyOf; Ctrl+F2 opens
+// Scenes), Settings the settings of the
 // scene in front, Window lists the windows open, and F11 or Window's "Enter Full
 // Screen" gives the panel to the window in front (Escape takes it back, and the
 // pointer at the top edge brings the menu bar). Alt+Tab goes between windows,
-// Alt+F4 closes the one in front. The gear at the right of a scene's title bar
+// Alt+F4 closes the one in front. Show window off, a window has no title bar,
+// only its rounded edge, and its top edge moves it. The gear at the right of a
+// scene's title bar
 // opens its settings ("Clock Settings", a window a scene, several open at once);
 // the frame's own scenes open in windows of their own over the scene, stay open
 // while another window has the focus, and close when they go back by themselves
@@ -105,6 +110,79 @@ function ownIcon(scene, size) {
     </svg>
   )
 }
+// ------------------------------------------------------------------- submenus
+//
+// A menu of the frame's scenes has a row for each category (grouped()), which
+// opens a submenu of its scenes beside it, as the cascading menus of the day
+// did: a tap or a click opens it, and so does the pointer resting on it where
+// the menu has room for every row. Where no scene has a category, the menu
+// lists the scenes as it always did. These are the same text in every desktop
+// that has such a menu (docs/scene-layouts.md "Submenus"): `cascaded` makes
+// its rows, a category's {title, scenes} or a scene.
+function cascaded(scenes) {
+  const groups = grouped(scenes)
+  return groups.length === 1 && !groups[0].title ? groups[0].scenes : groups
+}
+// The keys in such a menu: `rows` are its rows top to bottom, each {id} or a
+// category's {title, ids}; `pick` is where the keys are ({row, item}: a row,
+// and the item in its submenu or -1), null for nowhere yet; `open` is the row
+// whose submenu shows (-1: none). Down and Up go to the next row and the one
+// before, around past either end (from nowhere the first and the last), Home
+// and End to the first and the last; Right or Enter on a category opens its
+// submenu at its first scene, and Left or Escape closes it again, the keys
+// back on its row; Enter on anything else is that row or scene. What comes back
+// is {pick, open}, {go: id}, or null for a key the menu leaves (Escape with no
+// submenu open, which closes the menu, is the desktop's).
+function cascadeKey(rows, pick, open, key) {
+  const n = rows.length
+  const shown = open >= 0 && open < n && rows[open].ids ? open : -1
+  const row = pick && pick.row >= 0 && pick.row < n ? pick.row : shown
+  const ids = row >= 0 && rows[row].ids ? rows[row].ids : null
+  const item = ids && row === shown && pick && pick.row === row && pick.item >= 0 && pick.item < ids.length ? pick.item : -1
+  const step = (at, all) => ({ ArrowDown: at < all - 1 ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : all - 1, Home: 0, End: all - 1 })[key]
+  if (item >= 0) {
+    const to = step(item, ids.length)
+    if (to !== undefined) return { pick: { row, item: to }, open: row }
+    if (key === 'ArrowLeft' || key === 'Escape') return { pick: { row, item: -1 }, open: -1 }
+    if (key === 'Enter') return { go: ids[item] }
+    return key === 'ArrowRight' ? { pick: { row, item }, open: row } : null
+  }
+  if (shown >= 0 && (key === 'ArrowLeft' || key === 'Escape')) return { pick: { row: shown, item: -1 }, open: -1 }
+  const to = n ? step(row, n) : undefined
+  if (to !== undefined) return { pick: { row: to, item: -1 }, open: -1 }
+  if (row < 0) return null
+  if (ids && (key === 'ArrowRight' || key === 'Enter')) return ids.length ? { pick: { row, item: 0 }, open: row } : null
+  if (key === 'Enter') return { go: rows[row].id }
+  return key === 'ArrowLeft' || key === 'ArrowRight' ? { pick: { row, item: -1 }, open: shown } : null
+}
+// What a key typed or a frame's button pressed is to a menu that is open: the
+// key, or the button by its role (docs/buttons.md): Next and Prev, or a key that
+// points down or up, walk it, Action picks and opens, Back goes back. Nothing
+// ('') for a key with Ctrl, Alt or Cmd, or a long press, which is the frame's.
+function menuKeyOf(context) {
+  const p = context.payload || {}
+  if (context.event === 'keyDown') return p.ctrl === true || p.alt === true || p.meta === true ? '' : String(p.key || '')
+  if (context.event !== 'button' || (p.action && p.action !== 'press')) return ''
+  return { next: 'ArrowDown', down: 'ArrowDown', prev: 'ArrowUp', up: 'ArrowUp', primary: 'Enter', refresh: 'Enter', back: 'Escape' }[p.role] || ''
+}
+// Where a submenu `w` wide and `h` high (all of its rows) goes beside its row
+// (`row`: the menu's left edge and width and the row's top, {x, w, y}) on a
+// screen `W` wide whose menus have from `top` to `bottom` down: right of the
+// menu where it fits, else left of it, else against the screen's right edge;
+// level with its row, moved up as far as it must to end on the screen; and as
+// tall as the room at most, its rows scrolling.
+function subBox(row, w, h, W, top, bottom) {
+  const x = row.x + row.w + w <= W ? row.x + row.w : row.x - w >= 0 ? row.x - w : Math.max(0, W - w)
+  const tall = Math.min(h, bottom - top)
+  return { x: Math.round(x), y: Math.round(Math.max(top, Math.min(row.y, bottom - tall))), h: Math.round(tall) }
+}
+// Where a box that scrolls `boxH` high, now at `at`, goes to show a row `rowH`
+// high at `top` in it: as little further as shows the row whole.
+function inSight(at, top, rowH, boxH) {
+  if (top < at) return Math.round(top)
+  return top + rowH > at + boxH ? Math.round(top + rowH - boxH) : at
+}
+
 const findScene = (app, test) => (Array.isArray(app.frame.scenes) ? app.frame.scenes.find(test) : undefined)
 const storeOf = (app) => findScene(app, isStore)
 const filesOf = (app) => findScene(app, isFiles)
@@ -365,6 +443,13 @@ function Battery({ percent, mono }) {
 }
 
 // A word or an icon in the menu bar, lit while pressed or while its menu is open.
+// A submenu's mark, at the right of its row.
+const Chevron = () => (
+  <svg viewBox="0 0 6 10" className={`shrink-0 w-[${px(6)}] h-[${px(10)}]`}>
+    <path d="M1 1L5 5L1 9" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+)
+
 const Menu = ({ className = '', lit = false, onClick, onPointerMove, children }) => (
   <div
     className={`flex items-center shrink-0 h-[${px(22)}] gap-[${px(9)}] px-[${px(8)}] rounded-[${px(5)}] whitespace-nowrap ${
@@ -1100,15 +1185,26 @@ function desktop(app, now, width, height, mono) {
     }
   }
   const corner = 14 * zoom
+  // "Show window" off, a window has no title bar, only its rounded edge: its top
+  // edge, where the bar was, moves it (a double click there zooms it), its other
+  // edges and its corners size it, and the Dock and the Window menu bring it
+  // forward and put it away.
+  const bars = app.state.showWindow !== false && app.state.showWindow !== 'false'
   const edgeOf = (e) => {
     const x = e.localX < corner ? 'l' : e.localX > e.width - corner ? 'r' : ''
     const y = e.localY < corner ? 't' : e.localY > e.height - corner ? 'b' : ''
+    if (!bars && y === 't' && !x) return 'move'
     return y + x || 'b'
   }
   const sizing = (win) => ({
-    onPointerDown: (e) => startDrag(win, edgeOf(e))(e),
+    onPointerDown: (e) => {
+      const mode = edgeOf(e)
+      if (win.max && mode !== 'move') return false
+      startDrag(win, mode)(e)
+    },
     onPointerMove: dragTo,
     onPointerUp: endDrag,
+    ...(bars ? {} : { onDoubleClick: (e) => (edgeOf(e) === 'move' ? toggleMax(win.id) : false) }),
   })
   const moving = (win) => ({
     onPointerDown: startDrag(win, 'move'),
@@ -1123,23 +1219,27 @@ function desktop(app, now, width, height, mono) {
     return (
       <div
         className={`absolute left-[${box.x}px] top-[${box.y}px] w-[${box.w}px] h-[${box.h}px] flex flex-col${win.max ? '' : ` cursor-resize-[${corner}px]`}`}
-        {...(win.max ? {} : sizing(win))}
+        {...(win.max && bars ? {} : sizing(win))}
       >
         <Lifted>
           <div className={`flex flex-col flex-1 min-h-0 rounded-[${px(11)}] border-[${edge}px] ${t.window}`}>
-            <div className={`flex items-center shrink-0 h-[${px(30)}] px-[${px(8)}]`} {...moving(win)}>
-              <Lights
-                dim={!active}
-                onClose={() => close(win.id)}
-                onMinimize={() => minimize(win.id)}
-                onZoom={() => toggleMax(win.id)}
-              />
-              <span className={`shrink min-w-0 truncate font-semibold ${active ? t.title : t.faint}`}>{names[win.id]}</span>
-              <div className="flex flex-1 basis-0 min-w-0 justify-end">
-                {isSystem(win.id) ? null : <GearButton active={active} onClick={() => sceneSettings(win.id)} />}
+            {bars ? (
+              <div className={`flex items-center shrink-0 h-[${px(30)}] px-[${px(8)}]`} {...moving(win)}>
+                <Lights
+                  dim={!active}
+                  onClose={() => close(win.id)}
+                  onMinimize={() => minimize(win.id)}
+                  onZoom={() => toggleMax(win.id)}
+                />
+                <span className={`shrink min-w-0 truncate font-semibold ${active ? t.title : t.faint}`}>{names[win.id]}</span>
+                <div className="flex flex-1 basis-0 min-w-0 justify-end">
+                  {isSystem(win.id) ? null : <GearButton active={active} onClick={() => sceneSettings(win.id)} />}
+                </div>
               </div>
-            </div>
-            <div className={`shrink-0 h-[${edge}px] ${t.rule}`} />
+            ) : (
+              <div className={`shrink-0 h-[${px(10)}]`} />
+            )}
+            {bars ? <div className={`shrink-0 h-[${edge}px] ${t.rule}`} /> : null}
             <div className="relative flex flex-col flex-1 min-h-0">
               {active ? <yield /> : hidden.has(win.id) ? null : <Scene id={win.id} />}
               {/* A press on a window behind brings it forward, and is only that. */}
@@ -1165,16 +1265,124 @@ function desktop(app, now, width, height, mono) {
     )
   }
 
+  // The Scenes menu: the frame's scenes (a category a row whose scenes open in
+  // a submenu beside it, as a hierarchical menu's), the frame's own apps and
+  // Launchpad. The row the keys are on is lit as the one under the pointer is,
+  // and while it is, the pointer lights none; a category whose submenu shows
+  // stays lit.
+  const scenesDrop = (Item, Rule, Drop, Dot) => {
+    const rows = macRows(app)
+    const dropH = deskH + dockH - Math.round(4 * zoom)
+    const pick = pickOf(app)
+    const sub = openOf(app, rows)
+    const keyRow = pick && pick.item < 0 ? pick.row : -1
+    const rowH = Math.round(24 * zoom * 10) / 10
+    const rule = edge + 2 * Math.round(4 * zoom * 10) / 10
+    const pad = edge + Math.round(5 * zoom * 10) / 10
+    const programs = rows.findIndex((row) => !row.ids && (row.id[0] === '#' || isFrameApp(row.scene)))
+    const whole = Math.round(rows.length * rowH + rule + 2 * pad)
+    if (keyRow >= 0) menuScroll = inSight(menuScroll, keyRow * rowH + (keyRow >= programs ? rule : 0), rowH, Math.min(whole, dropH) - 2 * pad)
+    // The pointer resting on a row opens its submenu, or closes the one open,
+    // where every row shows (a row that takes the pointer's moves would hold a
+    // finger that drags the list) and the panel is quick enough to follow it.
+    const hovers = whole <= dropH && app.frame.fast !== false
+    const rest = (r) =>
+      hovers
+        ? (e) => {
+            if (e.buttons) return false
+            const want = rows[r].ids ? rows[r].title : null
+            if ((app.state.sub || null) === want && pick === null) return false
+            frameos.setState('sub', want)
+            frameos.setState('menuPick', null)
+          }
+        : undefined
+    const isOpen = (id) => wins.some((w) => w.id === id)
+    const row = (r) => {
+      const item = rows[r]
+      const lit = keyRow === r || sub === r
+      if (item.ids)
+        return (
+          <Item
+            onClick={() => (frameos.setState('sub', item.title), frameos.setState('menuPick', null))}
+            onPointerMove={rest(r)}
+            picked={lit}
+            free={pick === null}
+          >
+            <Dot shown={false} />
+            <span className="flex-1 truncate">{item.title}</span>
+            <Chevron />
+          </Item>
+        )
+      if (item.id === LAUNCHPAD_ROW)
+        return (
+          <Item onClick={launchpad} onPointerMove={rest(r)} picked={lit} free={pick === null}>
+            <Dot shown={false} />
+            Launchpad
+          </Item>
+        )
+      return (
+        <Item onClick={() => open(item.id)} onPointerMove={rest(r)} picked={lit} free={pick === null}>
+          <Dot shown={isOpen(item.id)} />
+          {ownIcon(item.scene, px(14))}
+          <span className="flex-1 truncate">{names[item.id]}</span>
+        </Item>
+      )
+    }
+    // The submenu beside its row, right of the menu where the bar leaves room
+    // for it (Scenes starts at most `reach` across, the name before it cut
+    // short), else over the menu's right side.
+    const dropW = Math.round(230 * zoom)
+    const subW = Math.round(220 * zoom)
+    const reach = Math.round((6 + 30 + 176) * zoom)
+    const at = sub >= 0 && sub < programs ? sub : -1
+    let beside = null
+    if (at >= 0) {
+      const group = rows[at]
+      const item = pick && pick.row === at ? pick.item : -1
+      const box = subBox({ x: 0, w: dropW, y: at * rowH - menuScroll }, subW, group.ids.length * rowH + 2 * pad, Infinity, 0, dropH)
+      const x = reach + dropW + subW <= width ? dropW - Math.round(3 * zoom) : Math.max(-Math.round(56 * zoom), width - reach - subW)
+      if (item >= 0) subScroll = inSight(subScroll, item * rowH, rowH, box.h - 2 * pad)
+      beside = (
+        <div className={`absolute left-[${x}px] top-[${box.y}px] w-[${subW}px] flex flex-col`} onPointerDown={() => {}}>
+          <div
+            className={`flex flex-col max-h-[${box.h}px] py-[${px(5)}] rounded-[${px(8)}] border-[${edge}px] overflow-y-auto ${t.drop}`}
+            scrollTop={subScroll}
+            onScroll={(e) => {
+              subScroll = e.scrollTop
+              return false
+            }}
+          >
+            {group.scenes.map((scene, i) => (
+              <Item onClick={() => open(scene.id)} picked={i === item} free={item < 0}>
+                <Dot shown={isOpen(scene.id)} />
+                {ownIcon(scene, px(14))}
+                <span className="flex-1 truncate">{names[scene.id]}</span>
+              </Item>
+            ))}
+          </div>
+        </div>
+      )
+    }
+    return (
+      <Drop w={230} scroll={{ at: menuScroll, to: (y) => (menuScroll = y) }} beside={beside}>
+        {rows.flatMap((_, r) => [...(r === programs ? [<Rule />] : []), row(r)])}
+      </Drop>
+    )
+  }
+
   // The menu bar, over everything: the mark's menu, the name of the window in
   // front, Scenes, Settings and Window, and the status icons with the clock. A
   // menu open goes over to another title the pointer moves onto.
   const menuBar = () => {
-    const toggle = (id) => () => frameos.setState('menu', menu === id ? null : id)
-    const slide = (id) => (menu && menu !== id ? () => frameos.setState('menu', id) : undefined)
-    const Item = ({ onClick, children }) => (
+    const toggle = (id) => () => openMenu(menu === id ? null : id)
+    const slide = (id) => (menu && menu !== id ? () => openMenu(id) : undefined)
+    const Item = ({ onClick, onPointerMove, picked, free = true, children }) => (
       <div
-        className={`flex items-center gap-[${px(8)}] h-[${px(24)}] mx-[${px(5)}] px-[${px(9)}] rounded-[${px(5)}] whitespace-nowrap ${t.pick}`}
+        className={`flex items-center shrink-0 gap-[${px(8)}] h-[${px(24)}] mx-[${px(5)}] px-[${px(9)}] rounded-[${px(5)}] whitespace-nowrap ${
+          picked ? t.pick.replace(/hover:/g, '') : free ? t.pick : ''
+        }`}
         onClick={onClick}
+        onPointerMove={onPointerMove}
       >
         {children}
       </div>
@@ -1190,13 +1398,18 @@ function desktop(app, now, width, height, mono) {
     // and a render before the release would take the item away from the click.
     // Its items scroll where they do not fit, under a finger too; a max-h
     // holds a box only in a column, hence the column around it.
-    const Drop = ({ w, children }) => (
+    // `scroll`: the box's own scroll kept (`at`, `to`), for a menu the keys walk;
+    // `beside`: what goes beside it, a submenu.
+    const dropH = deskH + dockH - Math.round(4 * zoom)
+    const Drop = ({ w, scroll, beside, children }) => (
       <div className={`absolute left-0 top-[${px(24)}] w-[${Math.round(w * zoom)}px] flex flex-col`} onPointerDown={() => {}}>
         <div
-          className={`flex flex-col max-h-[${deskH + dockH - Math.round(4 * zoom)}px] py-[${px(5)}] rounded-[${px(8)}] border-[${edge}px] overflow-y-auto ${t.drop}`}
+          className={`flex flex-col max-h-[${dropH}px] py-[${px(5)}] rounded-[${px(8)}] border-[${edge}px] overflow-y-auto ${t.drop}`}
+          {...(scroll ? { scrollTop: scroll.at, onScroll: (e) => (scroll.to(e.scrollTop), false) } : {})}
         >
           {children}
         </div>
+        {beside}
       </div>
     )
     const Dot = ({ shown }) => (
@@ -1219,35 +1432,10 @@ function desktop(app, now, width, height, mono) {
             </Drop>
           ) : null}
         </Menu>
-        <span className={`shrink min-w-0 truncate font-bold px-[${px(8)}]`}>{names[current] || 'FrameOS'}</span>
+        <span className={`shrink min-w-0 max-w-[${px(176)}] truncate font-bold px-[${px(8)}]`}>{names[current] || 'FrameOS'}</span>
         <Menu lit={menu === 'scenes'} onClick={toggle('scenes')} onPointerMove={slide('scenes')}>
           Scenes
-          {menu === 'scenes' ? (
-            <Drop w={230}>
-              {grouped(programs).flatMap((group) => [
-                ...(group.title ? [<Heading>{group.title}</Heading>] : []),
-                ...group.scenes.map((scene) => (
-                  <Item onClick={() => open(scene.id)}>
-                    <Dot shown={wins.some((w) => w.id === scene.id)} />
-                    {ownIcon(scene, px(14))}
-                    <span className="flex-1 truncate">{names[scene.id]}</span>
-                  </Item>
-                )),
-              ])}
-              <Rule />
-              {[store, files, terminal].filter(Boolean).map((scene) => (
-                <Item onClick={() => open(scene.id)}>
-                  <Dot shown={wins.some((w) => w.id === scene.id)} />
-                  {ownIcon(scene, px(14))}
-                  <span className="flex-1 truncate">{names[scene.id]}</span>
-                </Item>
-              ))}
-              <Item onClick={launchpad}>
-                <Dot shown={false} />
-                Launchpad
-              </Item>
-            </Drop>
-          ) : null}
+          {menu === 'scenes' ? scenesDrop(Item, Rule, Drop, Dot) : null}
         </Menu>
         <Menu onClick={frontSettings} onPointerMove={slide(null)}>
           Settings
@@ -1384,14 +1572,78 @@ function desktop(app, now, width, height, mono) {
   )
 }
 
-// F11 gives the panel to the window in front and takes it back; Escape closes a
-// menu and leaves the full screen; Alt+Tab (or Cmd+Tab) brings the window before
+// The Scenes menu's rows (scenesDrop()), as the keys walk them (cascadeKey): the
+// scenes (a category's {title, ids, scenes}, its submenu, or the scenes
+// themselves where none has a category), the frame's own apps and Launchpad.
+const LAUNCHPAD_ROW = '#launchpad'
+function macRows(app) {
+  const frameApps = [storeOf(app), filesOf(app), terminalOf(app)].filter(Boolean)
+  const programs = cascaded(app.frame.scenes.filter((scene) => !isFrameApp(scene))).map((row) =>
+    row.title ? { title: row.title, ids: row.scenes.map((scene) => scene.id), scenes: row.scenes } : { id: row.id, scene: row },
+  )
+  return [...programs, ...frameApps.map((scene) => ({ id: scene.id, scene })), { id: LAUNCHPAD_ROW }]
+}
+// Where the keys are in the Scenes menu (`menuPick`, {row, item}), and the row
+// whose submenu shows (`sub`, its category's name), -1 for none.
+function pickOf(app) {
+  const pick = app.state.menuPick
+  return pick && typeof pick === 'object' && typeof pick.row === 'number' ? pick : null
+}
+const openOf = (app, rows) => (app.state.sub ? rows.findIndex((row) => row.title === app.state.sub) : -1)
+// Where the Scenes menu and the submenu open are scrolled to, as the boxes last
+// told it.
+let menuScroll = 0
+let subScroll = 0
+// A menu of the bar opened (or none), with no row picked and no submenu open.
+function openMenu(id) {
+  frameos.setState('menuPick', null)
+  frameos.setState('sub', null)
+  frameos.setState('menu', id)
+}
+// In the Scenes menu, the keys and a frame's buttons walk its rows and its
+// submenus (cascadeKey), and Enter opens the row or the scene picked.
+function menuKey(app, key) {
+  const rows = macRows(app)
+  const open = openOf(app, rows)
+  const next = cascadeKey(rows, pickOf(app), open, key)
+  if (!next) return false
+  if (next.pick) {
+    if (next.open !== open) subScroll = 0
+    frameos.setState('menuPick', next.pick)
+    frameos.setState('sub', next.open >= 0 ? rows[next.open].title : null)
+    return true
+  }
+  const a = actions(app)
+  if (next.go === LAUNCHPAD_ROW) a.launchpad()
+  else a.open(next.go)
+  return true
+}
+
+// Ctrl+F2 opens the Scenes menu (a Mac's key to the menu bar) and closes it
+// again, and its arrows walk it and its submenus (menuKey), as a frame's buttons
+// do while it is open (menuKeyOf: Back closes a submenu, then the menu). F11
+// gives the panel to the window in front and takes it back; Escape closes a menu
+// and leaves the full screen; Alt+Tab (or Cmd+Tab) brings the window before
 // forward (Shift: the one at the bottom), Alt+F4 or Cmd+W closes the one in front
 // and Cmd+M puts it away. The scene heard the key first.
 export function onEvent(app, context) {
-  if (context.event !== 'keyDown' || !Array.isArray(app.frame.scenes) || !windowsOn(app)) return false
+  if (!Array.isArray(app.frame.scenes) || !windowsOn(app)) return false
   const payload = context.payload || {}
   const key = payload.key
+  if (context.event === 'button') {
+    if (app.state.menu !== 'scenes') return false
+    const walked = menuKeyOf(context)
+    if (menuKey(app, walked)) return true
+    if (walked !== 'Escape') return false
+    frameos.setState('menu', null)
+    return true
+  }
+  if (context.event !== 'keyDown') return false
+  if (key === 'F2' && payload.ctrl === true && payload.repeat !== true) {
+    openMenu(app.state.menu === 'scenes' ? null : 'scenes')
+    return true
+  }
+  if (app.state.menu === 'scenes' && menuKey(app, menuKeyOf(context))) return true
   if (key === 'F11') {
     frameos.setState('peek', false)
     frameos.setState('full', !on(app.state.full))

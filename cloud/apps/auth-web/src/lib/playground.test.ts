@@ -224,6 +224,15 @@ describe("the playground's scenes", () => {
     expect(leadingTemplates).not.toContain("Asset browser");
   });
 
+  it("keep the scenes whose sound the page plays and records", () => {
+    // frameos.audio plays in the browser and frameos.record records from its
+    // microphone (docs/audio.md "The browser"): a radio, a music player and
+    // a recorder need no Pi there.
+    for (const name of ["Internet radio", "Mixtape", "Voice memos"]) {
+      expect(excludedTemplates.has(name), name).toBe(false);
+    }
+  });
+
   it("leave out what needs a key or a Pi", () => {
     expect(excludedTemplates.has("OpenAI image")).toBe(true);
     expect(excludedTemplates.has("Webcam RSTP")).toBe(true);

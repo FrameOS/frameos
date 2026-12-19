@@ -42,6 +42,9 @@ void fos_client_render_recovery_boot(void);
 bool fos_client_render_paused(void);
 void fos_client_clear_render_pause(void);
 void fos_client_render_now(void);
+/* The microphone opened or shut (a recording, the voice chat): the recording
+ * mark goes on or comes off the glass (docs/audio.md "Privacy"). Any task. */
+void fos_client_hearing_changed(void);
 /* Someone is tapping or pressing (the input hold, fos_animation.h): slow
  * chores on any task wait. */
 bool fos_client_input_held(void);
@@ -128,6 +131,9 @@ typedef struct {
     char *json;
 } fos_metrics_sample_t;
 size_t fos_client_metrics_recent(fos_metrics_sample_t *out, size_t max);
+/* Takes a metrics sample now, from any task: the EMDX task's, once it has
+ * read the display's battery (fos_emdx.h). */
+void fos_client_sample_metrics(void);
 /* Timestamp of the newest sample (0 when none) — what the cloud client
  * compares against its last push to know whether one is still owed. */
 double fos_client_metrics_newest_timestamp(void);

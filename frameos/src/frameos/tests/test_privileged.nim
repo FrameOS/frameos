@@ -63,6 +63,9 @@ block test_argument_validation:
   doAssert validatePrivilegedArgs(pvNmWifiConnect, %*{"ssid": "x\x00y", "psk": "hunter2hunter2"}).len > 0
   doAssert validatePrivilegedArgs(pvNmWifiConnect, %*{"ssid": "Home", "psk": "hunter2hunter2", "device": "wlan0"}) == ""
   doAssert validatePrivilegedArgs(pvNmWifiConnect, %*{"ssid": "Home", "psk": "hunter2hunter2", "device": "--wait"}).len > 0
+  doAssert validatePrivilegedArgs(pvNmReconnect, %*{"device": "wlan0"}) == ""
+  doAssert validatePrivilegedArgs(pvNmReconnect, %*{"device": "--help"}).len > 0
+  doAssert validatePrivilegedArgs(pvNmReconnect, nil).len > 0
   doAssert validatePrivilegedArgs(pvNmHotspotStart, %*{"device": "wlan0", "ssid": "FrameOS-Setup", "psk": "frame1234"}) == ""
   doAssert validatePrivilegedArgs(pvNmHotspotStart, %*{"device": "wlan0", "ssid": "FrameOS-Setup", "psk": ""}).len > 0
   doAssert validatePrivilegedArgs(pvNmDeviceStatus, %*{"device": "wlan0"}).len > 0, "no-arg verbs refuse args"
@@ -565,3 +568,28 @@ block test_user_setup_script_runs:
         "the right name with the wrong ids must not pass validation"
     finally:
       removeDir(root)
+
+block reconnect_raises_the_connection_that_is_up:
+  const uuid = "6b0e0f6c-8f3a-4a52-9c83-0d9f3f1f2a11"
+  doAssert parseNmConnectionUuid("GENERAL.CON-UUID:" & uuid & "\n") == uuid
+  doAssert parseNmConnectionUuid("GENERAL.CON-UUID:--\n") == ""
+  doAssert parseNmConnectionUuid("GENERAL.CON-UUID:$(reboot)\n") == ""
+  doAssert parseNmConnectionUuid("") == ""
+  var calls: seq[seq[string]] = @[]
+  var up = true
+  setPrivilegedExecHookForTest(proc(program: string, args: seq[string], timeoutMs: int): tuple[rc: int, output: string] {.gcsafe.} =
+    {.cast(gcsafe).}:
+      calls.add(@[program] & args)
+      if "show" in args: return (rc: 0, output: "GENERAL.CON-UUID:" & (if up: uuid else: "") & "\n")
+    (rc: 0, output: ""))
+  try:
+    let request = PrivilegedRequest(id: "r", verb: pvNmReconnect, args: %*{"device": "wlan0"})
+    doAssert executePrivilegedRequest(request).ok
+    doAssert calls[^1] == @["nmcli", "--wait", "15", "connection", "up", "uuid", uuid, "ifname", "wlan0"]
+    # With none up there is nothing to raise: no join is made up.
+    up = false
+    calls.setLen(0)
+    doAssert not executePrivilegedRequest(request).ok
+    doAssert calls.len == 1
+  finally:
+    setPrivilegedExecHookForTest(nil)

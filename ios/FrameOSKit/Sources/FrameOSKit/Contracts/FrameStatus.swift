@@ -12,11 +12,16 @@ public enum FrameStatus {
     /// The firmware's own "a cell is present" threshold (FOS_BATTERY_PRESENT_MV).
     static let batteryPresentMillivolts: Double = 2500
     public static let statusesWithSpinner: Set<String> = ["deploying", "preparing", "rendering", "restarting", "starting"]
+    /// How long a board on its display's power counts as asleep with it: the
+    /// firmware's longest sleep.
+    static let displaySleepMaxMs: Double = 7 * 86400 * 1000
 
     public struct Checkin: Equatable, Sendable {
         public enum Kind: String, Sendable { case sleeping, overdue }
         public var kind: Kind
-        public var wakeAt: Double
+        /// nil: a board on its display's power, back when the display wakes
+        /// (reason "display"), which nothing announces; never overdue.
+        public var wakeAt: Double?
         public var renderAt: Double?
         public var announced: Bool
         public var reason: String?
@@ -45,6 +50,13 @@ public enum FrameStatus {
         return min(max(period, 60), 7 * 86400)
     }
 
+    /// The SPA's frameRunsOnDisplayPower: a USB disk board (docs/usb-disk.md),
+    /// which its display's USB port powers only while the display is awake.
+    public static func runsOnDisplayPower(_ frame: Frame) -> Bool {
+        frame.hardware["panel"]?.stringValueIfString == "USB_DISK"
+            || frame["embedded"]?.objectValue?["lastBoot"]?.objectValue?["panel"]?.stringValueIfString == "USB_DISK"
+    }
+
     public static func checkin(_ frame: Frame, now: Double = FrameTime.nowMs()) -> Checkin? {
         if frame.connected == true || frame.activeConnections > 0 { return nil }
         if let announcedWakeAt = FrameTime.parse(frame.nextWakeAt) {
@@ -57,6 +69,11 @@ public enum FrameStatus {
                 reason: frame.sleepReason
             )
         }
+        if runsOnDisplayPower(frame) {
+            guard let lastSeenAt = FrameTime.parse(frame.activityTimestamp), now - lastSeenAt <= displaySleepMaxMs
+            else { return nil }
+            return Checkin(kind: .sleeping, wakeAt: nil, renderAt: nil, announced: false, reason: "display")
+        }
         guard let period = estimatedCheckinPeriodSeconds(frame),
               let lastSeenAt = FrameTime.parse(frame.activityTimestamp)
         else { return nil }
@@ -68,21 +85,25 @@ public enum FrameStatus {
 
     public static func checkinDescription(_ frame: Frame, now: Double = FrameTime.nowMs()) -> String? {
         guard let checkin = checkin(frame, now: now) else { return nil }
+        let lastSeen = FrameTime.relative(frame.activityTimestamp, now: now)
+        guard let wakeAt = checkin.wakeAt else {
+            // On its display's power: back when the display wakes, which may be days.
+            return "asleep with its display" + (lastSeen.map { " · last seen \($0)" } ?? "")
+        }
         let approx = checkin.announced ? "" : "~"
         if checkin.kind == .sleeping && checkin.reason == "checkin" {
             // A board without PSRAM, awake and pulling its pictures: the
             // socket is a check-in after each one.
-            return "next check-in \(FrameTime.relativeFuture(checkin.wakeAt, now: now, approx: approx))"
+            return "next check-in \(FrameTime.relativeFuture(wakeAt, now: now, approx: approx))"
         }
         if checkin.kind == .sleeping {
-            var parts = ["asleep · wakes \(FrameTime.relativeFuture(checkin.wakeAt, now: now, approx: approx))"]
+            var parts = ["asleep · wakes \(FrameTime.relativeFuture(wakeAt, now: now, approx: approx))"]
             if let renderAt = checkin.renderAt {
                 parts.append("renders \(FrameTime.relativeFuture(renderAt, now: now))")
             }
             return parts.joined(separator: " · ")
         }
-        let lastSeen = FrameTime.relative(frame.activityTimestamp, now: now)
-        return "overdue · expected \(approx)\(FrameTime.relative(checkin.wakeAt, now: now) ?? "")"
+        return "overdue · expected \(approx)\(FrameTime.relative(wakeAt, now: now) ?? "")"
             + (lastSeen.map { " · last seen \($0)" } ?? "")
     }
 

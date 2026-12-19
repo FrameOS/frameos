@@ -24,6 +24,8 @@ const target = join(appDir, "public", "playground-assets", "scenes.json");
 export const excludedTemplates = new Set([
   "Archive films",
   "Bird field journal",
+  // A YNAB account's Personal Access Token.
+  "Budget for YNAB",
   // Any page, through the store's anonymous preview proxy: a public web proxy.
   "Browser",
   "Camera wall",
@@ -33,19 +35,31 @@ export const excludedTemplates = new Set([
   "Google Photos",
   "Haiku of the hour",
   "Home Assistant remote",
+  // A Home Assistant's address and access token, like the remote above.
+  "Home Assistant thermostat",
   "Homey remote",
   "Immich",
   "Immich videos",
+  // A Jellyfin server of one's own, signed in on the frame.
+  "Jellyfin",
   "MiniGPT",
   "OpenAI image",
+  // A Hue Bridge on the home network, paired by its button.
+  "Philips Hue",
+  // A Plex account, signed in on the frame, and a Plex Media Server.
+  "Plex",
   // Video plays on a Pi (docs/video.md): the browser's runtime has no ffmpeg.
   "Slow movie",
   // A Spotify account and an app of one's own on developer.spotify.com.
   "Spotify remote",
+  // A tado° account, signed in on the frame.
+  "Tado thermostat",
   "Unsplash image",
   "Video from URL",
   "Video player",
   "Webcam RSTP",
+  // A WLED controller on the home network.
+  "WLED",
 ]);
 
 // The Start menu lists the scenes in this order, then the rest by name. The

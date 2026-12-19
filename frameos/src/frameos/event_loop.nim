@@ -20,12 +20,21 @@
 ##   a scene hears each event under its name and its old names (the contract's
 ##   aliases), only when it listens for it.
 ##
+## **The rules are C** (dispatch/fos_dispatch.c, one file every host compiles;
+## docs/greenfield.md step 5.5): the two lanes and their order, what a full
+## lane lets go of, which queued event a newer one replaces, the fate a waiting
+## caller hears, the render owed, and what input comes to on a dark or a
+## locked screen. A new rule over an event's name, origin and numbers is a
+## case there. This module is its Nim side: the envelopes (a payload is JSON, a
+## target a scene), the event maps, the built-in scenes and everything asked
+## of a host.
+##
 ## What a host supplies is `EventHost` and nothing else. A loop belongs to one
 ## thread — the runner's on Linux, the only one there is elsewhere. On Linux
 ## other threads reach it through `channels.eventChannel`, which the runner
 ## empties into `enqueue`.
 
-import std/[deques, hashes, json, monotimes, options, sequtils, strutils, tables]
+import std/[hashes, json, monotimes, options, os, tables]
 import ./events
 import ./event_log
 import ./types
@@ -46,10 +55,13 @@ export input_state.InputState, input_state.cursorVisible, input_state.takeCursor
   input_state.buttonsBusy, input_state.waitsOnTime
 export uiTimersPending, uiGlideDue
 
+const dispatchDir = currentSourcePath().parentDir / "dispatch"
+{.passC: "-I" & dispatchDir.}
+{.compile: "dispatch/fos_dispatch.c".} # the firmware's CMake has it of its own (components/frameos_nim)
+# `nim c -r` looks for changes in Nim files alone: after one in the C, compile
+# without `-r` (testament does) or it runs the binary it had.
+
 const
-  LockHintMs* = 4000
-    ## How long a locked screen's marks stay after a key or a touch brought
-    ## them (`icons: "touch"`).
   LockedSleepSeconds* = 86400.0
     ## What a locked frame's picture says of its next render: a day away.
     ## Nothing is drawn sooner but what something asks for (screen_lock.nim).
@@ -68,22 +80,41 @@ type
     liTouch  ## for `LockHintMs` after a key or a touch at the frame
     liNever
 
-  EventEnvelope* = object
-    id*: EventId      ## the event's place in the contract, `eiCustom` for a scene's own
-    name*: string     ## its name, for a log line and a custom event
+  CEvent {.importc: "fos_event_t", header: "fos_dispatch.h".} = object
+    next: ptr CEvent
+    seq: uint64
+    pointer_id: int
+    id, origin, flags: uint8
+
+  CLane {.importc: "fos_lane_t", header: "fos_dispatch.h".} = object
+    first: ptr CEvent
+    count: int32
+
+  CDispatch {.importc: "fos_dispatch_t", header: "fos_dispatch.h".} = object
+    lane: array[2, CLane] ## main, then input
+    last_pull: int64
+    capacity, dropped, host_runs: int32
+    lost: ptr bool ## the input state's `pointerInputLost`
+    draining, render_wanted, display_on, locked, lock_stale, hint_wanted: bool
+    lock_icons: uint8 ## `LockIcons`
+
+  EventEnvelope* = ref object
+    ## One event on its way. It begins with what the rules read of it
+    ## (dispatch/fos_dispatch.h): its id (its place in the contract,
+    ## `eiCustom` for a scene's own), the origin its producer's entry point
+    ## stamped on it, its order of arrival, and whether a render dispatched
+    ## it (`id`, `origin`, `seq`, `fromRender` below). A lane holds a
+    ## reference of its own to each event that waits in it.
+    c: CEvent
+    name*: string     ## its name, for a log line and a custom event; "" when `hasInput` (`nameOf`)
     payload*: JsonNode
     target*: Option[SceneId]
-    origin*: EventOrigin
-    seq*: uint64      ## order of arrival at this loop
     tMono*: MonoTime  ## when it arrived
-    fromRender*: bool ## dispatched by a render (or an `init` / `open` / `close`), or by a handler of such an event
-    preprocessed*: bool ## already through input_state (a tick's longPress): deliver as it is
     # What a device of the frame made, as values (input_event.nim): a Linux
     # driver's struct, the ESP32's touch, keys and Bluetooth.
     # No JSON until a listener wants it (input_state.applyInput). A lane holds
-    # what is queued, not its capacity: a drag coalesces into one slot.
-    hasInput*: bool   ## `input` is the message and `payload` nil
-    input*: InputEvent
+    # what is queued, not its capacity: a drag coalesces into one event.
+    input*: InputEvent ## the message when `hasInput`, and `payload` nil
 
   EventHost* = object
     ## The four things a host does for the dispatcher…
@@ -128,52 +159,15 @@ type
   EventLoop* = ref object of RootObj
     host*: EventHost
     frameConfig*: FrameConfig
-    laneCapacity*: int
-    # Two lanes. Input — what a person did, arriving in bursts from a driver —
-    # waits behind everything else, so a reboot or a scene switch is never stuck
-    # behind a drag. Within a lane, order of arrival.
-    main: Deque[EventEnvelope]
-    input: Deque[EventEnvelope]
-    nextSeq: uint64
-    # Pulls down from the top edge in a row: the way out of a bad layout.
-    pulls: int
-    lastPull: int64 ## monotonic ticks, nanoseconds
-    draining: bool
-    renderWanted: bool
-    # The render rule's one exception. `if-state-changed` exists so that what a
-    # person, a schedule or a control plane did shows up without the scene
-    # having to ask. A render that dispatches `setSceneState` to turn its own
-    # page is the scene talking to itself: were that to count, every render
-    # would cause the next one, forever. So an event is marked when it was
-    # dispatched from inside the host's render or lifecycle run (`hostRun`), or
-    # by a handler of an event so marked, and a marked event renders only by
-    # dispatching `render`.
-    hostRunDepth: int
-    handlingFromRender: bool
-    # `dispatchNow`: the envelope whose fate its caller wants to hear.
-    watchSeq: uint64
-    watching, watchedOk: bool
-    dropped*: int ## events refused because a lane was full; the host reports and resets it
+    # The lanes, the fate a caller waits for, the render owed, the display's
+    # power as far as the dispatcher asked for it, the screen lock and the
+    # keys and touches that woke a dark screen: dispatch/fos_dispatch.h.
+    c: CDispatch
     inputState*: InputState
-    # Display power, as far as the dispatcher asked for it: `toggleScreen`
-    # flips it, and a touch on a dark screen turns it back on and is the
-    # screen's, never the scene's, until it lifts (`waking`, by pointer id).
-    displayOn*: bool
-    waking: seq[int]
-    wakingKeys: seq[string]
-      ## Keys that went down on a dark screen and turned it on: nothing of
-      ## them (their up, their press or long press, a pair they make) reaches
-      ## anyone until they come up.
-    locked*: bool
-      ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"):
-      ## what a person does at the frame reaches nothing but the rule that
-      ## unlocks it, the scene asks for no picture, and the host draws the
-      ## lock's own and sleeps under it (screen_lock.nim).
     lockKeys*: JsonNode ## where the keys that unlock it sit: the `screenLock` payload's `keys`
     lockScene*: string
       ## The lock screen: the scene whose picture a locked frame shows (the
       ## payload's `scene`). "": the scene it was locked on, faded.
-    lockIcons*: LockIcons ## when the marks show: the payload's `icons`
     lockRule*: int
       ## Which rule of the frame's map it is locked by, -1 for none (the API,
       ## a scene's map) and while it is not locked: what a host whose sleep
@@ -181,12 +175,114 @@ type
       ## at the wake.
     lockRuleSeen: int ## the rule of the frame's map that last emitted `screenLock` (`mapped`)
     lockSerial*: int ## counts the locks and unlocks: a host's kept lock picture is one lock's
-    lockStale: bool  ## a picture was asked for since the lock's was drawn (`takeLockStale`)
-    hintWanted: bool ## a render for the lock's marks alone (`hintLock`)
-    hintOwed: bool   ## those marks are not on the picture yet (`takeLockMarks`)
-    lockHintUntil: int64
-      ## Until when the marks a key or a touch brought show (monotonic ticks,
-      ## 0 for none): `icons: "touch"`.
+
+  GateCall = object
+    ## What the gate's questions are asked of (fos_dispatch_host.h).
+    loop: EventLoop
+    delivery: ptr InputDelivery
+
+const
+  ## What the gate reads of an event: fos_dispatch_field_t.
+  GateFields = ["label", "code", "key", "action", "pin", "pointerId"]
+
+{.push header: "fos_dispatch.h".}
+var
+  flagFromRender {.importc: "FOS_EVENT_FROM_RENDER", nodecl.}: uint8
+  flagPreprocessed {.importc: "FOS_EVENT_PREPROCESSED", nodecl.}: uint8
+  flagValues {.importc: "FOS_EVENT_VALUES", nodecl.}: uint8
+  flagRelative {.importc: "FOS_EVENT_RELATIVE", nodecl.}: uint8
+  flagPosition {.importc: "FOS_EVENT_POSITION", nodecl.}: uint8
+  gateSkip {.importc: "FOS_GATE_SKIP", nodecl.}: cint
+  gateWake {.importc: "FOS_GATE_WAKE", nodecl.}: cint
+  gateHint {.importc: "FOS_GATE_HINT", nodecl.}: cint
+  LockHintMs* {.importc: "FOS_DISPATCH_LOCK_HINT_MS", nodecl.}: int
+    ## How long a locked screen's marks stay after a key or a touch brought
+    ## them (`icons: "touch"`).
+proc fos_dispatch_init(d: ptr CDispatch, capacity: cint, lost: ptr bool) {.importc.}
+proc fos_dispatch_reset(d: ptr CDispatch) {.importc.}
+proc fos_dispatch_latest(d: ptr CDispatch, input: bool, id, origin, flags: cint, pointerId: int): ptr CEvent {.importc.}
+proc fos_dispatch_stamp(d: ptr CDispatch, event: ptr CEvent) {.importc.}
+proc fos_dispatch_put(d: ptr CDispatch, event: ptr CEvent, input, pointer: bool): ptr CEvent {.importc.}
+proc fos_dispatch_next(d: ptr CDispatch): ptr CEvent {.importc.}
+proc fos_dispatch_done(d: ptr CDispatch, event: ptr CEvent, ok: bool) {.importc.}
+proc fos_dispatch_waits(d: ptr CDispatch, id: cint): bool {.importc.}
+proc fos_dispatch_watch(d: ptr CDispatch): cint {.importc.}
+proc fos_dispatch_watched(d: ptr CDispatch, droppedBefore: cint): bool {.importc.}
+proc fos_dispatch_gate_begin(d: ptr CDispatch) {.importc.}
+proc fos_dispatch_gate(d: ptr CDispatch, call: ptr GateCall, id: cint, atFrame: bool): cint {.importc.}
+proc fos_dispatch_woke(d: ptr CDispatch) {.importc.}
+proc fos_dispatch_gate_end(d: ptr CDispatch) {.importc.}
+proc fos_dispatch_pull(d: ptr CDispatch, top: bool, now: int64): bool {.importc.}
+proc fos_dispatch_take_render(d: ptr CDispatch): bool {.importc.}
+proc fos_dispatch_lock(d: ptr CDispatch, locked: bool, icons: cint) {.importc.}
+proc fos_dispatch_hint(d: ptr CDispatch, now: int64) {.importc.}
+proc fos_dispatch_hint_left(d: ptr CDispatch, now: int64): int64 {.importc.}
+proc fos_dispatch_marks_shown(d: ptr CDispatch, now: int64): bool {.importc.}
+proc fos_dispatch_take_marks(d: ptr CDispatch, now: int64): bool {.importc.}
+{.pop.}
+
+proc taken(event: ptr CEvent): EventEnvelope =
+  ## An event the lanes let go of (nil for none), with the reference they
+  ## held: it is the caller's now.
+  cast[ptr pointer](addr result)[] = event
+
+when not defined(frameosEmbedded):
+  # A loop that goes with events still in its lanes (a test's; a frame's
+  # lives as long as its runtime) lets them go.
+  proc `=destroy`(d: CDispatch) =
+    while not taken(fos_dispatch_next(addr d)).isNil:
+      discard
+
+proc id*(envelope: EventEnvelope): EventId = cast[EventId](envelope.c.id)
+proc origin*(envelope: EventEnvelope): EventOrigin = cast[EventOrigin](envelope.c.origin)
+proc fromRender*(envelope: EventEnvelope): bool = (envelope.c.flags and flagFromRender) != 0
+  ## Dispatched by a render (or an `init` / `open` / `close`), or by a handler of such an event.
+proc preprocessed*(envelope: EventEnvelope): bool = (envelope.c.flags and flagPreprocessed) != 0
+  ## Already through input_state (a tick's longPress): delivered as it is.
+proc hasInput*(envelope: EventEnvelope): bool = (envelope.c.flags and flagValues) != 0
+  ## `input` is the message and `payload` nil.
+
+proc nameOf(envelope: EventEnvelope): string =
+  ## Its name: what a device made as values carries none until a log line
+  ## wants it.
+  if envelope.hasInput: inputEventName(envelope.id) else: envelope.name
+
+proc newEnvelope(id: EventId, name: string, payload: JsonNode, origin: EventOrigin, target: Option[SceneId],
+                 fromRender = false): EventEnvelope =
+  result = EventEnvelope(name: name, payload: payload, target: target)
+  result.c.id = ord(id).uint8
+  result.c.origin = ord(origin).uint8
+  if fromRender:
+    result.c.flags = flagFromRender
+
+proc laneCapacity*(loop: EventLoop): int = loop.c.capacity.int
+  ## How many events each lane holds before it drops one.
+proc `laneCapacity=`*(loop: EventLoop, capacity: int) = loop.c.capacity = cast[int32](capacity)
+proc dropped*(loop: EventLoop): int = loop.c.dropped.int
+  ## Events refused because a lane was full; the host reports and resets it.
+proc `dropped=`*(loop: EventLoop, dropped: int) = loop.c.dropped = cast[int32](dropped)
+proc displayOn*(loop: EventLoop): bool = loop.c.display_on
+  ## Display power, as far as the dispatcher asked for it: `toggleScreen`
+  ## flips it, and a touch or a key on a dark screen turns it back on and is
+  ## the screen's, never the scene's, until it lifts.
+proc `displayOn=`*(loop: EventLoop, on: bool) = loop.c.display_on = on
+proc locked*(loop: EventLoop): bool = loop.c.locked
+  ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"): what
+  ## a person does at the frame reaches nothing but the rule that unlocks it,
+  ## the scene asks for no picture, and the host draws the lock's own and
+  ## sleeps under it (screen_lock.nim).
+
+{.push boundChecks: off, fieldChecks: off.}
+
+proc put(node: JsonNode, key: string, value: JsonNode) =
+  ## `node[key] = value` for an object node, without the assert json's
+  ## inline `[]=` brings into every caller.
+  node.fields[key] = value
+
+{.pop.}
+
+proc put(node: JsonNode, key, value: string) =
+  node.put(key, newJString(value))
 
 proc hasStatePayload*(payload: JsonNode): bool =
   ## Whether an event's payload carries a `state` object. `payload{"state"}` is
@@ -198,6 +294,11 @@ proc hasStatePayload*(payload: JsonNode): bool =
     return false
   let state = payload{"state"}
   not state.isNil and state.kind == JObject
+
+proc shown(loop: EventLoop): FrameScene =
+  ## The scene the frame shows: nil for none yet.
+  if not loop.host.sceneFor.isNil:
+    result = loop.host.sceneFor(none(SceneId))
 
 proc boundIn(rules, probe: JsonNode, action: string, voice: bool): bool =
   ## `bound`'s question of one map: a rule of `action` that fits the key
@@ -228,73 +329,84 @@ proc bound(loop: EventLoop, pin: int, label, role, action: string): bool =
   ## (docs/voice-chat.md).
   if pin == -1 and role.len == 0:
     # input_state's pair probe: a rule that names a pair by its label.
-    let scene = if loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+    let scene = loop.shown
     return (not loop.frameConfig.isNil and namesPair(loop.frameConfig.eventMap)) or
       (not scene.isNil and namesPair(scene.eventMap))
   let voice = action == "longPress"
-  let probe = %*{"pin": pin, "label": label, "role": role, "action": action}
-  let scene = if voice or loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+  let probe = newJObject()
+  probe.put("pin", newJInt(pin))
+  probe.put("label", label)
+  probe.put("role", role)
+  probe.put("action", action)
+  let scene = if voice: nil else: loop.shown
   (not loop.frameConfig.isNil and boundIn(loop.frameConfig.eventMap, probe, action, voice)) or
     (not scene.isNil and boundIn(scene.eventMap, probe, action, voice))
 
-proc newEventLoop*(host: EventHost, frameConfig: FrameConfig,
+proc newEventLoop*(host: sink EventHost, frameConfig: FrameConfig,
                    laneCapacity = DefaultLaneCapacity): EventLoop =
-  let loop = EventLoop(host: host, frameConfig: frameConfig, laneCapacity: laneCapacity,
-    main: initDeque[EventEnvelope](), input: initDeque[EventEnvelope](),
-    inputState: initInputState(frameConfig), displayOn: true, lockRule: -1, lockRuleSeen: -1)
-  loop.inputState.keyboardAt = host.keyboardAt
+  let loop = EventLoop(host: host, frameConfig: frameConfig, inputState: initInputState(frameConfig),
+    lockRule: -1, lockRuleSeen: -1)
+  fos_dispatch_init(addr loop.c, cast[cint](laneCapacity), loop.inputState.pointerInputLostFlag)
+  loop.inputState.keyboardAt = loop.host.keyboardAt
   loop.inputState.bound = proc (pin: int, label, role, action: string): bool = loop.bound(pin, label, role, action)
   loop.inputState.cursorScale = proc (): float =
     # A mouse crosses a scaled UI as fast as an unscaled one: the showing
     # scene's scale, read at each relative move.
-    let current = if loop.host.sceneFor.isNil: nil else: loop.host.sceneFor(none(SceneId))
+    let current = loop.shown
     effectiveRenderScale(current, loop.frameConfig)
   loop
 
 proc pending*(loop: EventLoop): int =
-  loop.main.len + loop.input.len
+  loop.c.lane[0].count.int +% loop.c.lane[1].count.int
 
 when defined(testing):
   proc inputLaneForTest*(loop: EventLoop): seq[EventEnvelope] =
-    for envelope in loop.input:
-      result.add envelope
+    var at = loop.c.lane[1].first
+    while not at.isNil:
+      result.add cast[EventEnvelope](at)
+      at = at.next
 
 proc log(loop: EventLoop, entry: JsonNode) =
   if not loop.host.log.isNil:
     loop.host.log(entry)
 
+proc entryOf(event: string): JsonNode =
+  result = newJObject()
+  result.put("event", event)
+
+proc logEvent(loop: EventLoop, name: string, origin: EventOrigin, payload: JsonNode, scene: FrameScene = nil) =
+  ## An event on its way, with its payload when that may be logged at all.
+  let entry = entryOf("event:" & name)
+  entry.put("origin", $origin)
+  if not scene.isNil:
+    entry.put("sceneId", scene.id.string)
+  loop.log(withEventPayload(entry, name, payload))
+
+proc logError(loop: EventLoop, name: string, e: ref Exception) =
+  ## A scene's handler threw: the frame goes on.
+  let entry = entryOf("event:error")
+  entry.put("name", name)
+  entry.put("error", e.msg)
+  entry.put("stacktrace", e.getStackTrace())
+  loop.log(entry)
+
 # ------------------------------------------------------------------ enqueue
 
-proc isStructInput(envelope: EventEnvelope): bool =
-  envelope.hasInput
+proc number(node: JsonNode, default: int): int =
+  ## A payload's number as the rules take it: `default` for none, and held
+  ## to an `int` where that is narrower than JSON's (an ESP32, wasm32).
+  if node.isNil or node.kind != JInt: default
+  else: cast[int](clamp(node.num, int.low.BiggestInt, int.high.BiggestInt))
 
-proc isPointerMoveEnvelope(envelope: EventEnvelope): bool =
-  envelope.id == eiPointerMove or envelope.id == eiMouseMove
-
-proc laneFull(loop: EventLoop, envelope: EventEnvelope, lane: var Deque[EventEnvelope], policy: EventPolicy) =
-  ## A full lane drops the newest event and counts it — except the end of a
-  ## pointer's life: a `pointerUp` or `pointerCancel` evicts the newest queued
-  ## move to make room, and when there is none to evict, what is down gets a
-  ## `pointerCancel` at the next drain, so a scene is never stuck "pressed".
-  if envelope.id in {eiPointerUp, eiMouseUp, eiPointerCancel}:
-    var evicted = false
-    var kept: seq[EventEnvelope]
-    while lane.len > 0:
-      let last = lane.popLast()
-      if last.isPointerMoveEnvelope:
-        evicted = true
-        break
-      kept.add(last)
-    for index in countdown(kept.len - 1, 0):
-      lane.addLast(kept[index])
-    if evicted:
-      lane.addLast(envelope)
-      inc loop.dropped
-      return
-    loop.inputState.pointerInputLost = true
-  elif policy.device == edPointer:
-    loop.inputState.pointerInputLost = true
-  inc loop.dropped
+proc put(loop: EventLoop, envelope: EventEnvelope, input, pointer: bool): bool =
+  ## An event to the end of its lane (fos_dispatch_put), which takes a
+  ## reference of its own. False when the lane was full and dropped it: a
+  ## full lane drops the newest event and counts it, except the end of a
+  ## pointer's life, which evicts the newest queued move to make room.
+  GC_ref(envelope)
+  let gone = fos_dispatch_put(addr loop.c, addr envelope.c, input, pointer)
+  result = gone != addr envelope.c
+  discard taken(gone)
 
 proc carryPoints(older, newer: JsonNode) =
   ## A move that replaces a queued one (`coalesce: latest`) carries where that
@@ -315,7 +427,11 @@ proc carryPoints(older, newer: JsonNode) =
   flat.add y
   addPoints(newer)
   thinPoints(flat)
-  newer["points"] = %flat
+  newer.put("points", %flat)
+
+# A scene's own event never coalesces: the lanes compare ids alone
+# (fos_dispatch_latest), and every custom event has the one id.
+static: doAssert not CustomEventPolicy.coalesceLatest
 
 proc enqueue*(loop: EventLoop, origin: EventOrigin, name: string, payload: JsonNode,
               target = none(SceneId)) =
@@ -329,26 +445,27 @@ proc enqueue*(loop: EventLoop, origin: EventOrigin, name: string, payload: JsonN
   # hub message held — nothing, a list, a number — reaches the hosts and the
   # scene as {}: `hasKey` on a list is not something to find out about in the
   # field.
-  let envelope = EventEnvelope(id: id, name: name,
-    payload: (if payload.isNil or payload.kind != JObject: newJObject() else: payload),
-    target: target, origin: origin, seq: loop.nextSeq, tMono: getMonoTime(),
-    fromRender: loop.hostRunDepth > 0 or loop.handlingFromRender)
-  inc loop.nextSeq
-  let lane = if policy.class == ecInput: addr loop.input else: addr loop.main
-  if policy.coalesceLatest and lane[].len > 0 and lane[].peekLast.id == id and
-      (id != eiCustom or lane[].peekLast.name == name) and
-      lane[].peekLast.target == target and lane[].peekLast.origin == origin and
-      not lane[].peekLast.isStructInput and
-      lane[].peekLast.payload{"pointerId"}.getInt(0) == envelope.payload{"pointerId"}.getInt(0):
-    # The positions it replaces go on in `points`, oldest first: a drawing
-    # scene keeps every point of a stroke that came while it was busy.
-    carryPoints(lane[].peekLast.payload, envelope.payload)
-    lane[].peekLast = envelope
-    return
-  if lane[].len >= loop.laneCapacity:
-    loop.laneFull(envelope, lane[], policy)
-    return
-  lane[].addLast(envelope)
+  let payload = if payload.isNil or payload.kind != JObject: newJObject() else: payload
+  let input = policy.class == ecInput
+  var pointer = 0
+  if policy.coalesceLatest:
+    pointer = number(payload{"pointerId"}, 0)
+    let last = fos_dispatch_latest(addr loop.c, input, ord(id).cint, ord(origin).cint, 0, pointer)
+    if not last.isNil:
+      let queued {.cursor.} = cast[EventEnvelope](last)
+      if queued.target == target:
+        # The positions it replaces go on in `points`, oldest first: a drawing
+        # scene keeps every point of a stroke that came while it was busy.
+        carryPoints(queued.payload, payload)
+        queued.payload = payload
+        queued.tMono = getMonoTime()
+        last.flags = 0
+        fos_dispatch_stamp(addr loop.c, last)
+        return
+  let envelope = newEnvelope(id, name, payload, origin, target)
+  envelope.tMono = getMonoTime()
+  envelope.c.pointer_id = pointer
+  discard loop.put(envelope, input, policy.device == edPointer)
 
 proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent) =
   ## One input event a device made, as values: no JSON until a listener wants
@@ -356,46 +473,41 @@ proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent)
   ## position and the positions it carried going on in its `trail`, oldest
   ## first; a relative mouse's counts add up, so a drag the panel refresh held
   ## back lands where the hand is and not where it was a slot ago.
-  let name =
-    case event.id
-    of eiPointerMove: evPointerMove
-    of eiPointerDown: evPointerDown
-    of eiPointerUp: evPointerUp
-    of eiPointerCancel: evPointerCancel
-    of eiWheel: evWheel
-    of eiKeyDown: evKeyDown
-    of eiKeyUp: evKeyUp
-    of eiGpio: evGpio
-    of eiButton: evButton
-    else: return # no device makes it as values
-  let isMove = event.id == eiPointerMove
-  if isMove and loop.input.len > 0 and loop.input.peekLast.hasInput and loop.input.peekLast.origin == origin and
-      loop.input.peekLast.input.id == eiPointerMove:
-    let last = addr loop.input.peekLast
-    if ifRelative in event.flags and ifRelative in last.input.flags:
-      last.input.x += event.x
-      last.input.y += event.y
-      return
-    if ifPosition in event.flags and ifPosition in last.input.flags and
-        last.input.pointerId == event.pointerId:
-      var trail = move(last.input.trail)
-      trail.add last.input.x
-      trail.add last.input.y
+  if event.id notin {eiPointerMove, eiPointerDown, eiPointerUp, eiPointerCancel, eiWheel, eiKeyDown, eiKeyUp, eiGpio,
+      eiButton}:
+    return # no device makes it as values
+  var flags = flagValues
+  if ifRelative in event.flags: flags = flags or flagRelative
+  if ifPosition in event.flags: flags = flags or flagPosition
+  if event.id == eiPointerMove:
+    let last = fos_dispatch_latest(addr loop.c, true, ord(eiPointerMove).cint, ord(origin).cint, flags.cint,
+      event.pointerId)
+    if not last.isNil:
+      let queued {.cursor.} = cast[EventEnvelope](last)
+      if (flags and last.flags and flagRelative) != 0:
+        queued.input.x += event.x
+        queued.input.y += event.y
+        return
+      var trail = move(queued.input.trail)
+      trail.add queued.input.x
+      trail.add queued.input.y
       trail.add event.trail
       thinPoints(trail)
       event.trail = move(trail)
-      last.input = event
-      last.seq = loop.nextSeq
-      last.tMono = getMonoTime()
-      inc loop.nextSeq
+      queued.input = event
+      queued.tMono = getMonoTime()
+      # A new place in line; what dispatched the move it stands for stays.
+      let mark = last.flags and flagFromRender
+      fos_dispatch_stamp(addr loop.c, last)
+      last.flags = flags or mark
       return
-  let envelope = EventEnvelope(id: event.id, name: name, hasInput: true, input: event, origin: origin,
-    seq: loop.nextSeq, tMono: getMonoTime(), fromRender: loop.hostRunDepth > 0 or loop.handlingFromRender)
-  inc loop.nextSeq
-  if loop.input.len >= loop.laneCapacity:
-    loop.laneFull(envelope, loop.input, eventPolicy(envelope.id))
-    return
-  loop.input.addLast(envelope)
+  let envelope = newEnvelope(event.id, "", nil, origin, none(SceneId))
+  envelope.tMono = getMonoTime()
+  envelope.c.flags = flags
+  envelope.c.pointer_id = event.pointerId
+  let pointer = eventPolicy(event.id).device == edPointer
+  envelope.input = event
+  discard loop.put(envelope, true, pointer)
 
 proc enqueueInput*(loop: EventLoop, origin: EventOrigin, event: DriverInputEvent) =
   ## A Linux driver's struct (driver_abi.nim).
@@ -434,10 +546,10 @@ proc runOnScene(loop: EventLoop, scene: FrameScene, name: string, payload: JsonN
   if loop.asleepTo(origin):
     return
   case policy.renderAfter
-  of raAlways: loop.renderWanted = true
+  of raAlways: loop.c.render_wanted = true
   of raIfStateChanged:
     if watchState and stateHash(scene) != before:
-      loop.renderWanted = true
+      loop.c.render_wanted = true
   of raNever: discard
 
 proc mapped(loop: EventLoop, rules: JsonNode, scope: string, sceneId: string,
@@ -457,12 +569,16 @@ proc mapped(loop: EventLoop, rules: JsonNode, scope: string, sceneId: string,
   if rule.isNil:
     return true
   let write = rule.eventMapRuleWrites()
-  var entry = %*{"event": "event:mapped", "name": name, "scope": scope, "rule": index, "as": write}
+  let entry = entryOf("event:mapped")
+  entry.put("name", name)
+  entry.put("scope", scope)
+  entry.put("rule", newJInt(index))
+  entry.put("as", write)
   if sceneId.len > 0:
-    entry["sceneId"] = %sceneId
+    entry.put("sceneId", sceneId)
   let emit = rule.eventMapRuleEmits()
   if emit.len > 0:
-    entry["emit"] = %emit
+    entry.put("emit", emit)
     loop.log(entry)
     if emit == evScreenLock:
       # The lock this makes is of this rule (`lockRule`); a scene's map is no
@@ -492,17 +608,19 @@ proc refused(loop: EventLoop, envelope: EventEnvelope, reason: string, sceneId =
   ## Logs `event:refused` (docs/events.md) and is false, so a caller can
   ## `return loop.refused(...)`. One proc: every `%*` call site is its own
   ## copy of the object-building code.
-  var entry = %*{"event": "event:refused", "name": envelope.name, "origin": $envelope.origin}
+  let entry = entryOf("event:refused")
+  entry.put("name", envelope.nameOf)
+  entry.put("origin", $envelope.origin)
   if sceneId.len > 0:
-    entry["sceneId"] = %sceneId
-  entry["reason"] = %reason
+    entry.put("sceneId", sceneId)
+  entry.put("reason", reason)
   loop.log(entry)
   false
 
 when defined(testing):
   proc backdatePullsForTest*(loop: EventLoop, ms: int) =
     ## As if the last pull were `ms` longer ago.
-    loop.lastPull -= ms.int64 * 1_000_000
+    loop.c.last_pull -= ms.int64 * 1_000_000
 
 proc deliver(loop: EventLoop, envelope: EventEnvelope, policy: EventPolicy): bool =
   var payload = envelope.payload
@@ -549,14 +667,13 @@ proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
     if direction.len > 0:
       if direction notin SceneDirections:
         return loop.refused(envelope, "direction")
-      let current = loop.host.sceneFor(none(SceneId))
+      let current = loop.shown
       if not current.isNil and current.id.string == SceneSwitcherId:
         # Said with its direction: a plain `back` there is the way out.
-        var heard = envelope
-        heard.id = if direction == "next": eiForward else: eiBack
-        heard.name = if direction == "next": evForward else: evBack
-        heard.payload = newJObject()
-        heard.payload["direction"] = newJString(direction)
+        let heard = newEnvelope(if direction == "next": eiForward else: eiBack,
+          if direction == "next": evForward else: evBack, newJObject(), envelope.origin, envelope.target,
+          envelope.fromRender)
+        heard.payload.put("direction", direction)
         return loop.deliver(heard, eventPolicy(heard.id))
       let order = loop.sceneOrderOf()
       if order.len == 0:
@@ -578,11 +695,6 @@ proc selectScene(loop: EventLoop, envelope: EventEnvelope): bool =
   loop.host.selectScene(payload)
 
 {.push boundChecks: off, fieldChecks: off.}
-
-proc put(node: JsonNode, key: string, value: JsonNode) =
-  ## `node[key] = value` for an object node, without the assert json's
-  ## inline `[]=` brings into every caller.
-  node.fields[key] = value
 
 proc settingsOf*(scene: FrameScene, state: JsonNode) =
   ## What the settings panel shows of `scene`: its public fields (`fields`)
@@ -677,7 +789,7 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   ## settings get the scene's fields.
   # One way out (no early `return`): on the ESP32 every one repeats the
   # clean-up of what was made so far, in flash.
-  let current = loop.host.sceneFor(none(SceneId))
+  let current = loop.shown
   let payload = newJObject()
   var next = sceneId
   let page = envelope.payload{"page"}.getStr()
@@ -777,7 +889,7 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   ## scene list it opens the settings of the scene the list was opened from,
   ## each in its window.
   let
-    current = loop.host.sceneFor(none(SceneId))
+    current = loop.shown
     page = envelope.payload{"page"}.getStr()
     framePage = page == "frame"
     payload = newJObject()
@@ -829,58 +941,38 @@ proc aliasPayload(alias: string, payload: JsonNode): JsonNode =
   result = newJObject()
   for index in 0 ..< aliasPayloadKeyCount(alias):
     let key = aliasPayloadKey(alias, index)
-    if payload.hasKey(key):
-      result[key] = payload[key]
+    let value = payload{key}
+    if not value.isNil:
+      result.put(key, value)
 
-proc setDisplay(loop: EventLoop, on: bool, envelope: EventEnvelope): bool =
+proc setDisplay(loop: EventLoop, on: bool, origin: EventOrigin, payload: JsonNode, target: Option[SceneId],
+                fromRender: bool) =
   ## `turnOn`, `turnOff` and `toggleScreen`: the host switches the panel, and
   ## the scene hears what it became (a toggle is a `turnOn` or a `turnOff` to
   ## it, so a scene that pauses on `turnOff` needs to know nothing more).
-  loop.displayOn = on
+  loop.c.display_on = on
   loop.host.displayPower(on)
-  var heard = envelope
-  heard.id = if on: eiTurnOn else: eiTurnOff
-  heard.name = if on: evTurnOn else: evTurnOff
-  discard loop.deliver(heard, eventPolicy(heard.id))
-  true
+  let id = if on: eiTurnOn else: eiTurnOff
+  discard loop.deliver(newEnvelope(id, if on: evTurnOn else: evTurnOff, payload, origin, target, fromRender),
+    eventPolicy(id))
 
 proc wake(loop: EventLoop, target: Option[SceneId]) =
   ## A key, an edge swipe or a touch on a dark screen: the screen turns on,
   ## and the scene hears `turnOn` from the frame itself.
-  discard loop.setDisplay(true, EventEnvelope(id: eiTurnOn, name: evTurnOn, payload: newJObject(), origin: eoSystem,
-    target: target))
-
-proc pointerIdOf(delivery: InputDelivery): int =
-  ## The pointer a pointer event or a gesture is about, -1 for anything else.
-  if delivery.payload.isNil or delivery.payload.kind != JObject or not delivery.payload.hasKey("pointerId"):
-    return -1
-  delivery.payload["pointerId"].getInt(-1)
+  loop.setDisplay(true, eoSystem, newJObject(), target, false)
 
 proc notePull(loop: EventLoop, delivery: InputDelivery): bool =
   ## Safe mode (docs/scene-layouts.md): true when this pull is the last of
   ## them, and is the way in and nothing else. Counted before any event map, so
-  ## a frame whose map or layout is the problem still hears it. Nothing is
-  ## changed here: the panel it opens has no layout around it until it closes.
-  if delivery.name != evEdgeSwipe or delivery.payload.isNil:
+  ## a frame whose map or layout is the problem still hears it (the count is
+  ## fos_dispatch_pull's). Nothing is changed here: the panel it opens has no
+  ## layout around it until it closes.
+  if delivery.id != eiEdgeSwipe or delivery.payload.isNil:
     return false
-  if delivery.payload{"edge"}.getStr() != "top":
-    # A swipe in from another edge is somebody finding their way round (the
-    # settings opened, then closed from the bottom), not a frame they cannot
-    # use: ten such openings in a minute were taking them to safe mode.
-    loop.pulls = 0
-    return false
-  let now = getMonoTime().ticks
-  # int64 before the multiply: 5 s in nanoseconds is past a 32-bit int (an
-  # ESP32's, wasm32's), and the second pull from the top overflowed there.
-  if loop.pulls > 0 and now - loop.lastPull > GestureSafeModeGapMs.int64 * 1_000_000:
-    loop.pulls = 0
-  loop.lastPull = now
-  inc loop.pulls
-  if loop.pulls >= GestureSafeModePulls:
-    loop.pulls = 0
-    loop.log(%*{"event": "layout:safeMode"})
+  if fos_dispatch_pull(addr loop.c, delivery.payload{"edge"}.getStr() == "top", getMonoTime().ticks):
+    loop.log(entryOf("layout:safeMode"))
     let open = newJObject()
-    open.put("page", newJString("safe"))
+    open.put("page", "safe")
     loop.enqueue(eoSystem, evSceneSettings, open)
     result = true
 
@@ -889,9 +981,9 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
   ## has (`mouseMove` for `pointerMove`), each only when the scene listens.
   # Logged before the scene is asked for, like every other event: a press
   # nobody could hear is still a press somebody made.
-  if eventIsLogged(delivery.name):
-    loop.log(withEventPayload(%*{"event": "event:" & delivery.name, "origin": $delivery.origin},
-      delivery.name, delivery.payload))
+  let policy = eventPolicy(delivery.id)
+  if policy.log != elNone:
+    loop.logEvent(delivery.name, delivery.origin, delivery.payload)
   if loop.notePull(delivery):
     return true
   var payload = delivery.payload
@@ -901,16 +993,16 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
     return true
   let scene = loop.host.sceneFor(target)
   if scene.isNil:
-    return delivery.name == evTap and not loop.host.tapNoScene.isNil and
+    return delivery.id == eiTap and not loop.host.tapNoScene.isNil and
       loop.host.tapNoScene(payload{"x"}.getInt(), payload{"y"}.getInt())
   # Then the installed scene's: a frame's REFRESH long press is the scene's
   # B, whoever listens.
   if not loop.sceneMapped(delivery.origin, scene, delivery.name, payload):
     return true
   if loop.listens(scene, delivery.name):
-    loop.runOnScene(scene, delivery.name, payload, eventPolicy(delivery.name), fromRender, delivery.origin)
+    loop.runOnScene(scene, delivery.name, payload, policy, fromRender, delivery.origin)
     result = true
-  elif delivery.name == evButton and payload{"action"}.getStr() == "press":
+  elif delivery.id == eiButton and payload{"action"}.getStr() == "press":
     # A scene with nothing to press and no ear for buttons (a photo frame):
     # its next and prev keys are its `forward` and `back`, as the edge
     # swipes are (docs/buttons.md), so a scene written for swipes works
@@ -919,9 +1011,10 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
     if role in ["next", "prev", "down", "up"]:
       # `result =`, not `return`: no alias follows a button, and an early
       # return is every live local's cleanup written out once more.
-      let name = if role in ["next", "down"]: evForward else: evBack
-      result = loop.deliver(EventEnvelope(id: eventIdOf(name), name: name, payload: newJObject(), origin: eoSystem, target: target,
-        fromRender: fromRender), eventPolicy(name))
+      let forward = role in ["next", "down"]
+      let id = if forward: eiForward else: eiBack
+      result = loop.deliver(newEnvelope(id, if forward: evForward else: evBack, newJObject(), eoSystem, target,
+        fromRender), eventPolicy(id))
   # The old names are pointer events' (docs/events-contract.json `aliasOf`),
   # on every host: store scenes are immutable, and a touch scene written for
   # `mouseMove` runs on an ESP32's glass too.
@@ -931,47 +1024,18 @@ proc deliverInput(loop: EventLoop, target: Option[SceneId], delivery: InputDeliv
       loop.runOnScene(scene, alias, aliasPayload(alias, payload), eventPolicy(alias), fromRender, delivery.origin)
       result = true
 
-proc keyOf(delivery: InputDelivery): string =
-  ## Which key a key event is about: its label, else its pin, else a
-  ## keyboard's code.
-  let p = delivery.payload
-  if p.isNil or p.kind != JObject:
-    return ""
-  result = p{"label"}.getStr()
-  if result.len == 0:
-    let pin = p{"pin"}.getInt(-1)
-    result = if pin >= 0: "#" & $pin else: "key:" & p{"code"}.getStr(p{"key"}.getStr())
-
-proc wakesFor(loop: EventLoop, key: string): bool =
-  ## Whether a key event is about a key that woke the screen, or a pair of
-  ## keys one of which did (two keys together: "A+B").
-  for k in loop.wakingKeys:
-    if k == key:
-      return true
-    # A pair: "A+B", this key one of the two.
-    let n = k.len
-    if key.len > n and (key[n] == '+' and key.startsWith(k) or key[^(n + 1)] == '+' and key.endsWith(k)):
-      return true
+proc lockIcons*(loop: EventLoop): LockIcons = LockIcons(loop.c.lock_icons)
+  ## When the marks show: the `screenLock` payload's `icons`.
 
 proc lockHintLeft*(loop: EventLoop, now = getMonoTime()): int64 =
   ## How long the marks a key or a touch brought still show (`icons:
   ## "touch"`), in monotonic ticks: when the lock's picture is to be drawn
   ## again, without them. 0 or less when none are up.
-  if loop.locked and loop.lockIcons == liTouch: loop.lockHintUntil - now.ticks else: 0
+  fos_dispatch_hint_left(addr loop.c, now.ticks)
 
 proc lockMarksShown*(loop: EventLoop, now = getMonoTime()): bool =
   ## Whether a locked screen's picture carries its marks now (screen_lock.nim).
-  loop.locked and (loop.lockIcons == liAlways or loop.lockHintLeft(now) > 0)
-
-proc hintLock(loop: EventLoop) =
-  ## Somebody pressed or touched a locked frame that hides its marks until
-  ## then: they show for a while, so the frame says it is locked and what
-  ## opens it. One more press while they show only keeps them longer.
-  let now = getMonoTime()
-  if not loop.lockMarksShown(now):
-    loop.hintWanted = true
-    loop.hintOwed = true
-  loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
+  fos_dispatch_marks_shown(addr loop.c, now.ticks)
 
 proc takeLockMarks*(loop: EventLoop, now = getMonoTime()): bool =
   ## A locked pass has its picture: whether the marks go on it. The ones a
@@ -979,27 +1043,20 @@ proc takeLockMarks*(loop: EventLoop, now = getMonoTime()): bool =
   ## the pass that brings them may have had the whole picture to draw first
   ## (a frame woken from its sleep, 11 s of a photo on a 13.3" panel), and
   ## marks whose time ran out before they were drawn were never seen.
-  if loop.hintOwed:
-    loop.hintOwed = false
-    loop.lockHintUntil = now.ticks + LockHintMs.int64 * 1_000_000
-  loop.lockMarksShown(now)
+  fos_dispatch_take_marks(addr loop.c, now.ticks)
 
 proc setLock(loop: EventLoop, locked: bool, payload: JsonNode, rule: int) =
   ## Locked as the `screenLock` payload says, by `rule` of the frame's map
   ## (-1: by none), or unlocked: what the hosts read.
   let look = if locked: payload else: nil
-  loop.locked = locked
   inc loop.lockSerial
   loop.lockRule = if locked: rule else: -1
   loop.lockKeys = look{"keys"}
   loop.lockScene = look{"scene"}.getStr()
   # The marks are drawn where the keys are: a lock that does not say has none
   # to show, whatever its `icons`, and nothing at the frame wakes it for them.
-  loop.lockIcons = if loop.lockKeys.isNil: liNever
-    else: LockIcons(max(LockIconNames.find(look{"icons"}.getStr()), 0))
-  loop.lockHintUntil = 0
-  loop.hintOwed = false
-  loop.lockStale = true
+  fos_dispatch_lock(addr loop.c, locked,
+    if loop.lockKeys.isNil: ord(liNever).cint else: max(LockIconNames.find(look{"icons"}.getStr()), 0).cint)
   if not loop.host.screenLocked.isNil:
     loop.host.screenLocked(locked)
 
@@ -1027,10 +1084,10 @@ proc restoreLock*(loop: EventLoop, rule: int, touched = false) =
       return
     payload = by{"as"}
   loop.setLock(true, payload, rule)
-  loop.lockStale = false
+  loop.c.lock_stale = false
   if touched and loop.lockIcons == liTouch:
-    loop.hintLock()
-    loop.hintWanted = false
+    fos_dispatch_hint(addr loop.c, getMonoTime().ticks)
+    loop.c.hint_wanted = false
     loop.host.requestRender()
 
 proc takeLockStale*(loop: EventLoop): bool =
@@ -1038,8 +1095,8 @@ proc takeLockStale*(loop: EventLoop): bool =
   ## lock itself, a `render` from outside, a scene switched to): the pass
   ## draws it again. One that only puts the marks on or takes them off, or
   ## that the frame's own clock brought, finds it as it was.
-  result = loop.lockStale
-  loop.lockStale = false
+  result = loop.c.lock_stale
+  loop.c.lock_stale = false
 
 proc lockWakes*(loop: EventLoop): string =
   ## The keys a locked frame was locked with, as the rule that locked it
@@ -1063,81 +1120,59 @@ proc unlocks(loop: EventLoop, delivery: InputDelivery): bool =
   let rule = matchingEventMapRule(loop.frameConfig.eventMap, delivery.name, delivery.payload, index)
   not rule.isNil and rule.eventMapRuleEmits() == evScreenLock
 
+# What the gate asks of the event before it (dispatch/fos_dispatch_host.h).
+{.push boundChecks: off.}
+
+proc fos_dispatch_text(call: ptr GateCall, field: cint): cstring {.exportc, cdecl.} =
+  let node = call.delivery.payload{GateFields[field]}
+  if node.isNil or node.kind != JString: nil else: node.str.cstring
+
+proc fos_dispatch_number(call: ptr GateCall, field: cint): int {.exportc, cdecl.} =
+  number(call.delivery.payload{GateFields[field]}, -1)
+
+{.pop.}
+
+proc fos_dispatch_unlocks(call: ptr GateCall): bool {.exportc, cdecl.} =
+  call.loop.unlocks(call.delivery[])
+
 proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
   ## What a person did, through the input state: the position every pointer
   ## event carries, the key a code means, the gestures, the button's role and
   ## action. A `preprocessed` envelope (a tick's `longPress`) is already that.
+  ## Then the gate (fos_dispatch_gate): on a dark screen a key, an edge swipe
+  ## or a touch turns it on and goes nowhere else, nor does the rest of that
+  ## press; a locked screen lets through only what unlocks it.
   var deliveries: seq[InputDelivery]
   if envelope.preprocessed:
-    deliveries.add(InputDelivery(name: envelope.name, payload: envelope.payload, origin: envelope.origin))
-  elif envelope.isStructInput:
+    deliveries.add(InputDelivery(id: envelope.id, name: envelope.name, payload: envelope.payload,
+      origin: envelope.origin))
+  elif envelope.hasInput:
     loop.inputState.applyInput(envelope.input, envelope.origin, envelope.tMono, deliveries)
   elif not loop.inputState.applyNamedInput(envelope.name, envelope.payload, envelope.origin,
       envelope.tMono, deliveries):
     return loop.deliver(envelope, eventPolicy(envelope.id))
-  var
-    lifted: seq[int]
-    liftedKeys: seq[string]
-  for delivery in deliveries:
-    if delivery.name in [evGpio, evButton, evKeyDown, evKeyUp]:
-      # A key pressed on a dark screen turns it on and goes nowhere else, as
-      # a touch does: the Screen key's press does not turn it off again, a
-      # Home key held opens no scene list in the dark. Only a key pressed at
-      # the frame (its driver, or the ESP32 console's `event gpio` standing in
-      # for it, origin system): a press sent over the API acts as it always did.
-      let key = keyOf(delivery)
-      let action = delivery.payload{"action"}.getStr()
-      if not loop.displayOn and delivery.origin in {eoDriver, eoSystem} and not loop.wakesFor(key) and
-          (delivery.name == evKeyDown or delivery.name == evGpio and action == "down" or
-           delivery.name == evButton):
-        loop.wake(envelope.target)
-        if delivery.name != evButton:
-          # Its up, press or hold follow; a `button` with no edges (a host
-          # that sends presses) is all there is of it.
-          loop.wakingKeys.add(key)
-        result = true
-        continue
-      if loop.wakesFor(key):
-        if delivery.name == evKeyUp or delivery.name == evGpio and action == "up":
-          liftedKeys.add(key)
-        continue
-    if not loop.displayOn and delivery.name == evEdgeSwipe:
-      # A swipe in from an edge on a dark screen wakes it too, and is no
-      # swipe: its pointerDown was held back for the swipe (input_state), so
-      # this is the first the dispatcher hears of that touch, and the rest of
-      # it never comes. It opened the scene list in the dark (the UX bench,
-      # the CrowPanel 2.8", 2026-11-27).
+  var call = GateCall(loop: loop)
+  fos_dispatch_gate_begin(addr loop.c)
+  for i in 0 ..< deliveries.len:
+    let delivery = addr deliveries[i]
+    call.delivery = delivery
+    # Made at the frame (its driver, or the ESP32 console's `event gpio`
+    # standing in for it, origin system), not sent to it over the API.
+    let gate = fos_dispatch_gate(addr loop.c, addr call, ord(delivery.id).cint,
+      delivery.origin in {eoDriver, eoSystem})
+    if gate == gateWake:
       loop.wake(envelope.target)
+      fos_dispatch_woke(addr loop.c)
       result = true
-      continue
-    if loop.locked and delivery.origin in {eoDriver, eoSystem} and not loop.unlocks(delivery):
-      # Locked: a key, a touch, a swipe or a shake at the frame goes nowhere
-      # (sent over the API it acts as ever), but for the marks it brings up
-      # where they wait for one: a finger down, or a key's press (a `button`,
-      # which the keys let go of after the hold that locked it make none of).
-      if loop.lockIcons == liTouch and delivery.name in [evPointerDown, evKeyDown, evButton]:
-        loop.hintLock()
-      continue
-    let id = pointerIdOf(delivery)
-    if id >= 0:
-      # A touch on a dark screen turns it on, and nothing of that touch (its
-      # moves, its release, the tap it makes) reaches the scene: nobody can
-      # see what they would be pressing.
-      if not loop.displayOn and delivery.name == evPointerDown:
-        loop.wake(envelope.target)
-        loop.waking.add(id)
-        result = true
-        continue
-      if id in loop.waking:
-        if delivery.name in [evPointerUp, evPointerCancel]:
-          lifted.add(id)
-        continue
-    if loop.deliverInput(envelope.target, delivery, envelope.fromRender):
+    elif gate == gateHint:
+      fos_dispatch_hint(addr loop.c, getMonoTime().ticks)
+    elif gate != gateSkip and loop.deliverInput(envelope.target, delivery[], envelope.fromRender):
       result = true
-  for id in lifted:
-    loop.waking.keepItIf(it != id)
-  for key in liftedKeys:
-    loop.wakingKeys.keepItIf(it != key)
+  fos_dispatch_gate_end(addr loop.c)
+
+var commandOrigin* {.threadvar.}: EventOrigin
+  ## Who sent the device command a host's `runtimeCommand` is running: what
+  ## a frame's own log line says of a change it made (`sound:volume`).
 
 proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   ## False when the event came to nothing: refused, or no scene to take it.
@@ -1150,10 +1185,10 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     # a motion report none.
     return loop.processInput(envelope)
   if policy.log != elNone:
-    loop.log(withEventPayload(%*{"event": "event:" & envelope.name, "origin": $envelope.origin},
-      envelope.name, envelope.payload))
+    loop.logEvent(envelope.name, envelope.origin, envelope.payload)
 
   if policy.class == ecDeviceCommand:
+    commandOrigin = envelope.origin
     loop.host.runtimeCommand(runtimeCommandOf(envelope.name).get(), envelope.payload)
     return true
   case envelope.id
@@ -1166,20 +1201,20 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     if envelope.origin notin {eoScene, eoSystem}:
       rhythmRequestFreshPass()
     if not loop.asleepTo(envelope.origin):
-      loop.renderWanted = true
+      loop.c.render_wanted = true
     result = true
   of eiSetCurrentScene:
     sceneWentBackTo = ""
     result = loop.selectScene(envelope)
     if result:
-      loop.renderWanted = true
+      loop.c.render_wanted = true
   of eiSceneSwitcher, eiSceneSettings:
     # Opening one is a choice; going back from one says so (`sceneWentBackTo`).
     sceneWentBackTo = ""
     if envelope.id == eiSceneSwitcher and envelope.payload{"stay"}.getBool():
       # The list is showing: pressed again (a Home pad touched twice), a Home
       # key does nothing, not even draw it again.
-      let showing = loop.host.sceneFor(none(SceneId))
+      let showing = loop.shown
       if not showing.isNil and showing.id.string == SceneSwitcherId:
         return true
     # Where built-in scenes stay open as windows: one a scene, and the frame
@@ -1187,22 +1222,22 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     if envelope.id == eiSceneSettings and builtInScenesStay and envelope.payload{"page"}.getStr() != "safe":
       result = loop.settingsWindows(envelope)
       if result:
-        loop.renderWanted = true
+        loop.c.render_wanted = true
       return
     result = loop.builtInScene(envelope,
       if envelope.id == eiSceneSwitcher: SceneSwitcherId else: SceneSettingsId)
     if result:
-      loop.renderWanted = true
-  of eiTurnOn, eiTurnOff:
-    result = loop.setDisplay(envelope.id == eiTurnOn, envelope)
-  of eiToggleScreen:
-    result = loop.setDisplay(not loop.displayOn, envelope)
+      loop.c.render_wanted = true
+  of eiTurnOn, eiTurnOff, eiToggleScreen:
+    loop.setDisplay(if envelope.id == eiToggleScreen: not loop.c.display_on else: envelope.id == eiTurnOn,
+      envelope.origin, envelope.payload, envelope.target, envelope.fromRender)
+    result = true
   of eiScreenLock:
-    loop.setLock(not loop.locked, envelope.payload,
+    loop.setLock(not loop.c.locked, envelope.payload,
       if envelope.origin == eoEventMap: loop.lockRuleSeen else: -1)
     # Every panel draws again: the lock's picture, or the scene's own back.
     rhythmRequestFreshPass()
-    loop.renderWanted = true
+    loop.c.render_wanted = true
     result = true
   else:
     result = loop.deliver(envelope, policy)
@@ -1214,41 +1249,33 @@ proc drain*(loop: EventLoop, budget = DefaultDrainBudget): int =
   ## call. Then the render rule: one `requestRender` if anything asked for it.
   ## A `drain` from inside a handler is a no-op — the outer one is already
   ## going to get there.
-  if loop.draining:
+  if loop.c.draining:
     return 0
-  loop.draining = true
+  loop.c.draining = true
   try:
-    if loop.inputState.pointerInputLost:
+    if loop.c.lost[]:
       # The lane dropped pointer input: whatever is down lets go, ahead of
       # everything else, so a drag does not resume from a position it never had.
       var cancels: seq[InputDelivery]
       loop.inputState.cancelPointers(eoDriver, cancels)
       for cancel in cancels:
         discard loop.deliverInput(none(SceneId), cancel, false)
-    while result < budget and loop.pending > 0:
-      let envelope = if loop.main.len > 0: loop.main.popFirst() else: loop.input.popFirst()
+    while result < budget:
+      # The lane's reference to it is this one from here on.
+      let envelope = taken(fos_dispatch_next(addr loop.c))
+      if envelope.isNil:
+        break
       inc result
-      loop.handlingFromRender = envelope.fromRender
+      var ok = false
       try:
-        let ok = loop.process(envelope)
-        if loop.watching and envelope.seq == loop.watchSeq:
-          loop.watchedOk = ok
+        ok = loop.process(envelope)
       except Exception as e:
-        if loop.watching and envelope.seq == loop.watchSeq:
-          loop.watchedOk = false
-        loop.log(%*{"event": "event:error", "name": envelope.name, "error": e.msg,
-          "stacktrace": e.getStackTrace()})
+        loop.logError(envelope.nameOf, e)
       finally:
-        loop.handlingFromRender = false
+        fos_dispatch_done(addr loop.c, addr envelope.c, ok)
   finally:
-    loop.draining = false
-  if loop.renderWanted or loop.hintWanted:
-    # Asked for a picture: a locked screen draws its lock's again. Its marks
-    # alone coming up (`hintLock`) leaves that picture as it is.
-    if loop.renderWanted:
-      loop.lockStale = true
-    loop.renderWanted = false
-    loop.hintWanted = false
+    loop.c.draining = false
+  if fos_dispatch_take_render(addr loop.c):
     loop.host.requestRender()
 
 proc tick*(loop: EventLoop, now = getMonoTime()): int =
@@ -1262,49 +1289,52 @@ proc tick*(loop: EventLoop, now = getMonoTime()): int =
   ## hold never reached; the drain applies it, each edge at its own time, and
   ## the next tick goes on from there.
   var made: seq[InputDelivery]
-  if loop.input.len == 0:
+  if loop.c.lane[1].count == 0:
     loop.inputState.tick(now, made)
   if uiTimersPending():
-    let current = loop.host.sceneFor(none(SceneId))
-    if not current.isNil and uiTimerDue(current.id.string, now):
-      var queued = false
-      for envelope in loop.input:
-        if envelope.id == eiUiTimer:
-          queued = true
-          break
-      if not queued:
-        made.add(InputDelivery(name: evUiTimer, payload: newJObject(), origin: eoSystem))
-  for delivery in made:
-    if loop.input.len >= loop.laneCapacity:
-      inc loop.dropped
-      continue
-    loop.input.addLast(EventEnvelope(id: eventIdOf(delivery.name), name: delivery.name, payload: delivery.payload, origin: delivery.origin,
-      seq: loop.nextSeq, tMono: now, preprocessed: true))
-    inc loop.nextSeq
-    inc result
+    let current = loop.shown
+    if not current.isNil and uiTimerDue(current.id.string, now) and
+        not fos_dispatch_waits(addr loop.c, ord(eiUiTimer).cint):
+      made.add(InputDelivery(id: eiUiTimer, name: evUiTimer, payload: newJObject(), origin: eoSystem))
+  for i in 0 ..< made.len:
+    let delivery = addr made[i]
+    let envelope = newEnvelope(delivery.id, delivery.name, delivery.payload, delivery.origin, none(SceneId))
+    envelope.tMono = now
+    envelope.c.pointer_id = number(delivery.payload{"pointerId"}, 0)
+    # The input state made it out of time passing, whatever run it passed in.
+    envelope.c.flags = flagPreprocessed
+    if loop.put(envelope, true, false):
+      inc result
 
 proc resetAfterAbort*(loop: EventLoop) =
   ## After an out-of-memory abort (single_scene_host.recoverAbortedRun): the
   ## longjmp skipped the `finally`s above. Left set, `draining` turned every
-  ## later drain into a no-op, so no event reached a scene again, and
-  ## `hostRunDepth` marked everything dispatched from then on as coming from
-  ## a render. The queue itself is intact; what is still in it is delivered.
-  loop.draining = false
-  loop.handlingFromRender = false
-  loop.hostRunDepth = 0
-  loop.watching = false
+  ## later drain into a no-op, so no event reached a scene again, and the
+  ## count of host runs marked everything dispatched from then on as coming
+  ## from a render. The queue itself is intact; what is still in it is
+  ## delivered.
+  fos_dispatch_reset(addr loop.c)
   # A run on the access key's event that never came back: the frame page's
   # hooks, which `runOnScene` holds for such a run.
   offerFramePage()
 
+# The render rule's one exception. `if-state-changed` exists so that what a
+# person, a schedule or a control plane did shows up without the scene having
+# to ask. A render that dispatches `setSceneState` to turn its own page is the
+# scene talking to itself: were that to count, every render would cause the
+# next one, forever. So an event is marked when it was dispatched from inside
+# the host's render or lifecycle run (`hostRun`), or by a handler of an event
+# so marked (fos_dispatch_stamp), and a marked event renders only by
+# dispatching `render`.
+
 template hostRun*(loop: EventLoop, body: untyped) =
   ## Around the host's own runs of a scene — its render, its init — so that
-  ## what they dispatch is known to come from there (see `hostRunDepth`).
-  inc loop.hostRunDepth
+  ## what they dispatch is known to come from there.
+  loop.c.host_runs = loop.c.host_runs +% 1
   try:
     body
   finally:
-    dec loop.hostRunDepth
+    loop.c.host_runs = loop.c.host_runs -% 1
 
 proc dispatchNow*(loop: EventLoop, origin: EventOrigin, name: string, payload: JsonNode,
                   budget = DefaultDrainBudget): bool =
@@ -1312,26 +1342,18 @@ proc dispatchNow*(loop: EventLoop, origin: EventOrigin, name: string, payload: J
   ## answer (an HTTP request, a console command). False when the event came to
   ## nothing — refused, no such scene; true when it ran, or is still queued
   ## behind a run in progress.
-  loop.watching = true
-  loop.watchSeq = loop.nextSeq
-  loop.watchedOk = true
-  let droppedBefore = loop.dropped
+  let droppedBefore = fos_dispatch_watch(addr loop.c)
   loop.enqueue(origin, name, payload)
   discard loop.drain(budget)
-  loop.watching = false
-  loop.watchedOk and loop.dropped == droppedBefore
+  fos_dispatch_watched(addr loop.c, droppedBefore)
 
 proc dispatchInputNow*(loop: EventLoop, origin: EventOrigin, event: sink InputEvent,
                        budget = DefaultDrainBudget): bool =
   ## `dispatchNow` for an input event a device made (input_event.nim).
-  loop.watching = true
-  loop.watchSeq = loop.nextSeq
-  loop.watchedOk = true
-  let droppedBefore = loop.dropped
+  let droppedBefore = fos_dispatch_watch(addr loop.c)
   loop.enqueueInput(origin, event)
   discard loop.drain(budget)
-  loop.watching = false
-  loop.watchedOk and loop.dropped == droppedBefore
+  fos_dispatch_watched(addr loop.c, droppedBefore)
 
 proc deliverLifecycle*(loop: EventLoop, scene: FrameScene, event: string, payload: JsonNode) =
   ## `open` and `close`: said by the host at the moment they are true, so they
@@ -1341,11 +1363,9 @@ proc deliverLifecycle*(loop: EventLoop, scene: FrameScene, event: string, payloa
   if scene.isNil:
     return
   if eventIsLogged(event):
-    loop.log(withEventPayload(%*{"event": "event:" & event, "origin": $eoSystem,
-      "sceneId": scene.id.string}, event, payload))
+    loop.logEvent(event, eoSystem, payload, scene)
   loop.hostRun:
     try:
       loop.host.runScene(scene, event, payload)
     except Exception as e:
-      loop.log(%*{"event": "event:error", "name": event, "error": e.msg,
-        "stacktrace": e.getStackTrace()})
+      loop.logError(event, e)

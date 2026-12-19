@@ -1,7 +1,7 @@
 // Structured single-line JSON logging. Field values whose key looks like a
 // credential are redacted defensively so no future call site can leak a
 // token, cookie, or secret into the journal.
-const redactedKeyPattern = /token|secret|password|authorization|cookie|signature/i;
+const redactedKeyPattern = /token|secret|password|authorization|cookie|signature|emdx_pin/i;
 
 type LogFields = Record<string, unknown>;
 

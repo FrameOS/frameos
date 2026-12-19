@@ -18,6 +18,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { createDb } from "@frameos-cloud/db";
+import { fallbackModelPrices, splitProviderUsage } from "@frameos-cloud/ledger";
 import { DEFAULT_REASONING_EFFORT } from "../src/lib/ai/openai";
 import { DEFAULT_CLOUD_URL, HeadlessRenderer } from "../src/lib/ai/eval/render-check";
 import { selectCases } from "./cases/scenes";
@@ -27,8 +28,8 @@ import { runCase, type RunnerContext } from "./lib/runner";
 import { evalAccountId } from "./lib/store";
 import type { EvalResult, EvalRun } from "./lib/types";
 
-// The default chat model, the one it replaced, and the tiers either side.
-export const DEFAULT_MODELS = ["gpt-6.1-terra", "gpt-5.6-terra", "gpt-6.1-sol", "gpt-6-luna"];
+// The default chat model, the one it replaced, and the two that came closest.
+export const DEFAULT_MODELS = ["gpt-6.3-astra", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6-astra"];
 
 // One case per capability the chat leans on, instead of the whole suite:
 // simple create, code-heavy create, network/data, svg+portrait, fields,
@@ -45,21 +46,11 @@ export const QUICK_SET = [
   "ask-explain-message-board",
 ];
 
-// USD per 1M tokens (standard tier, non-long-context), from
-// developers.openai.com/api/docs/pricing on 2026-10-14. gpt-5.6-sol is the
-// promotional price ("at least through November 21, 2026"). Models not
-// listed get no cost estimate rather than a wrong one.
-const PRICES: Record<string, { input: number; cached: number; output: number }> = {
-  "gpt-5.5": { cached: 0.5, input: 5, output: 30 },
-  "gpt-5.6-luna": { cached: 0.02, input: 0.2, output: 1.2 },
-  "gpt-5.6-sol": { cached: 0.4, input: 4, output: 20 },
-  "gpt-5.6-terra": { cached: 0.2, input: 2, output: 12 },
-  "gpt-6-astra": { cached: 1, input: 10, output: 50 },
-  "gpt-6-luna": { cached: 0.01, input: 0.1, output: 0.5 },
-  "gpt-6-sol": { cached: 0.2, input: 2, output: 10 },
-  "gpt-6.1-sol": { cached: 0.1, input: 2, output: 10 },
-  "gpt-6.1-terra": { cached: 0.05, input: 1, output: 5 },
-};
+// The ledger's own table (packages/ledger/src/pricing.ts, from OpenAI's
+// pricing page), so the estimate here and what a turn is metered at cannot
+// disagree. Models it does not list get no cost estimate rather than a
+// wrong one.
+const PRICES = fallbackModelPrices;
 
 type Options = {
   models: string[];
@@ -168,9 +159,14 @@ function estimatedCostUsd(run: EvalRun): number | null {
   }
   let cost = 0;
   for (const result of run.results) {
-    const uncached = Math.max(0, result.usage.inputTokens - result.usage.cachedInputTokens);
+    // Disjoint as the ledger counts them: the plain input, the cached reads,
+    // the cache writes (GPT-5.6 and later bill those at 1.25x the input).
+    const usage = splitProviderUsage(result.usage);
     cost +=
-      (uncached * price.input + result.usage.cachedInputTokens * price.cached + result.usage.outputTokens * price.output) /
+      (usage.inputTokens * price.input +
+        usage.cachedInputTokens * price.cached +
+        usage.cacheWriteTokens * (price.cacheWrite ?? price.input) +
+        usage.outputTokens * price.output) /
       1_000_000;
   }
   return cost;

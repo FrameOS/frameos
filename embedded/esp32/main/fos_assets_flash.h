@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -21,6 +22,9 @@ esp_err_t fos_assets_flash_mount(const char *assets_path);
 bool fos_assets_flash_active(void);
 /* Whether the internal storage is mounted (FOS_ASSETS_INTERNAL_PATH). */
 bool fos_assets_internal_active(void);
+/* The longest asset path the flash takes (SPIFFS names are short): longer
+ * is ENAMETOOLONG. */
+size_t fos_assets_flash_path_max(void);
 /* What an asset may still take: the partition's free bytes less the reserve
  * kept for the scene store. -1 when not mounted. */
 int64_t fos_assets_flash_free_bytes(void);

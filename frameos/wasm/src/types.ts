@@ -122,6 +122,9 @@ export interface PreviewRuntimeInfo {
   /** Whether the bundle has Upload and Download in the Files scene
    * (`fileTransfer` option, `FrameOSPreview.answerFileRequest`). */
   fileTransfer: boolean
+  /** Whether the page plays the scenes' `frameos.audio` (the `sound`
+   * option, 2026.12.7; docs/audio.md "The browser"). */
+  sound?: boolean
 }
 
 /** How the runtime's /srv/assets is backed, sent with the worker's `ready` message. */

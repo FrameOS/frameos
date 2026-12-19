@@ -2,8 +2,10 @@
 // (preview-worker.js, frameos/src/frameos/file_transfer_preview.nim): the
 // runtime's request goes to the page, the files the page sends back are
 // written into the folder the runtime named (never one the page names), and
-// the answer goes back into the runtime. The worker runs here against a fake
-// emscripten module with an in-memory file system.
+// the answer goes back into the runtime. And a recording's (docs/audio.md
+// "The browser"): what the page's microphone heard goes into the runtime,
+// and the folder is kept once the recording ends. The worker runs here
+// against a fake emscripten module with an in-memory file system.
 //
 //   node --test tools/wasm/preview_worker_files.test.mjs
 import assert from 'node:assert/strict'
@@ -65,7 +67,7 @@ function fakeFs() {
 
 // The worker, evaluated as a script with the fake runtime in place of
 // `import('./frameos.js')`.
-async function startWorker() {
+async function startWorker(options = {}) {
   let source = readFileSync(new URL('./preview-worker.js', import.meta.url), 'utf8')
   const load = "(await import('./frameos.js')).default"
   assert.ok(source.includes(load), 'the worker loads frameos.js as it did')
@@ -83,7 +85,9 @@ async function startWorker() {
     FS,
     _frameos_wasm_set_file_transfer() {},
     _frameos_wasm_file_transfer_done() {},
+    _frameos_wasm_set_sound() {},
     ccall(name, _ret, _types, args) {
+      if (options.ccall && name in options.ccall) return options.ccall[name](...args)
       switch (name) {
         case 'frameos_wasm_init':
           return true
@@ -123,10 +127,13 @@ async function startWorker() {
     __createFrameOS: async (options) => Object.assign(module, options),
     URL,
     console,
+    // What a page posts arrives as the worker's own: one ArrayBuffer for both.
+    ArrayBuffer,
   }
   vm.runInNewContext(source, context)
   const send = (data) => context.self.onmessage({ data })
-  send({ type: 'init', width: 800, height: 480, scenesJson: '[]', fileTransfer: true, browserAssets: false })
+  send({ type: 'init', width: 800, height: 480, scenesJson: '[]', fileTransfer: true, browserAssets: false,
+    ...options.init })
   const until = async (check) => {
     for (let i = 0; i < 50 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 0))
     assert.ok(check(), 'the worker got there')
@@ -202,4 +209,73 @@ test('a path outside the assets folder is refused without asking the page', asyn
   await until(() => answers.length === 1)
   assert.deepEqual(answers[0], [1, false, 0, 'failed'])
   assert.equal(posted.some((message) => message.type === 'fileRequest'), false)
+})
+
+test("a recording: what the page heard goes into the runtime, and the folder is kept once it ends", async () => {
+  let said = JSON.stringify({ plays: [], records: [{ id: 3, rate: 16000, channels: 2, paused: false }] })
+  const recorded = []
+  const reports = []
+  const { FS, posted, module, send, until } = await startWorker({
+    init: { sound: true, soundRate: 48000, browserAssets: true },
+    ccall: {
+      frameos_wasm_sound: () => {
+        const text = said
+        said = ''
+        return text
+      },
+      frameos_wasm_sound_report: (report) => reports.push(JSON.parse(report)),
+      frameos_wasm_record_samples: (id, ptr, frames) => {
+        recorded.push({ id, frames, bytes: [...module.HEAPU8.slice(ptr, ptr + frames * 4)] })
+      },
+      // A render of 2x2 pixels at the heap's start.
+      frameos_wasm_render: () => 0,
+      frameos_wasm_buffer: () => 4096 - 16,
+      frameos_wasm_buffer_len: () => 16,
+      frameos_wasm_width: () => 2,
+      frameos_wasm_height: () => 2,
+    },
+  })
+  // Enough of emscripten's heap for the samples.
+  module.HEAPU8 = new Uint8Array(4096)
+  let next = 8
+  module._malloc = (bytes) => {
+    const at = next
+    next += bytes
+    return at
+  }
+  module._free = () => {}
+  const changes = () => posted.filter((message) => message.type === 'assetsChanged').length
+  // A render: the runtime says what to play and what to listen for.
+  send({ type: 'render' })
+  await until(() => posted.some((message) => message.type === 'sound'))
+  const sound = posted.find((message) => message.type === 'sound')
+  // Made in the worker's context: compared as JSON.
+  assert.deepEqual(JSON.parse(JSON.stringify(sound.records)), [{ id: 3, rate: 16000, channels: 2, paused: false }])
+  // What the page heard: two frames of two channels.
+  const pcm = new Int16Array([1, 2, 3, 4])
+  send({
+    type: 'soundReport',
+    report: { waiting: false, players: [], microphone: { present: true, name: 'This browser' }, records: [{ id: 3, opened: true }] },
+    samples: [],
+    recorded: [
+      { id: 3, frames: 2, data: pcm.buffer },
+      // Not a recording the runtime listens for, and one too short for its frames: neither goes in.
+      { id: 9, frames: 2, data: pcm.buffer },
+      { id: 3, frames: 4, data: pcm.buffer },
+    ],
+  })
+  await until(() => recorded.length === 1)
+  assert.deepEqual(recorded, [{ id: 3, frames: 2, bytes: [...new Uint8Array(pcm.buffer)] }])
+  assert.equal(reports.at(-1).records[0].opened, true)
+  // While it grows, the folder is not kept (IndexedDB written) at every render.
+  const before = changes()
+  FS.writeFile('/srv/assets/memo.wav', [1, 2, 3])
+  send({ type: 'render' })
+  await until(() => posted.filter((message) => message.type === 'frame').length >= 2)
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(changes(), before)
+  // It ends (the runtime lists it no more): the folder is kept, and the page told.
+  said = JSON.stringify({ plays: [], records: [] })
+  send({ type: 'render' })
+  await until(() => changes() > before)
 })
