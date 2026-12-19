@@ -17,6 +17,7 @@
 #include "fos_restart.h"
 #include "fos_led.h"
 #include "fos_tone.h"
+#include "fos_volume.h"
 
 /* The last LEDC timer and channel (the C3 has six channels, the S3 eight), so
  * a user counting from 0 does not land on the buzzer; a backlit LCD's PWM
@@ -176,13 +177,19 @@ static void start_note_locked(const fos_buzzer_note_t *note)
      * boards, fos_codec.c) plays the same note there. */
     fos_codec_tone(note->freq_hz);
     if (s_pin >= 0) {
-        if (note->freq_hz == 0) {
+        /* The frame's volume and mute (docs/audio.md), read at every note: a
+         * piezo has no sample to scale, so the duty is the one whose
+         * fundamental has the volume's gain, half (the loudest) at 100. */
+        const fos_config_t *config = fos_config();
+        const fos_volume_t level = {config->volume, config->muted};
+        const uint32_t duty = fos_volume_duty(level, BUZZER_HALF_DUTY);
+        if (note->freq_hz == 0 || duty == 0) {
             ledc_stop(BUZZER_MODE, BUZZER_CHANNEL, 0);
         } else {
             if (note->freq_hz != s_freq_hz && ledc_set_freq(BUZZER_MODE, BUZZER_TIMER, note->freq_hz) == ESP_OK) {
                 s_freq_hz = note->freq_hz;
             }
-            ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, BUZZER_HALF_DUTY);
+            ledc_set_duty(BUZZER_MODE, BUZZER_CHANNEL, duty);
             ledc_update_duty(BUZZER_MODE, BUZZER_CHANNEL);
         }
     }

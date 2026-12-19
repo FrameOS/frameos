@@ -296,6 +296,38 @@ const CloudContractSettings* = @[
     Rule(kind: rkString, strEnum: @["silent", "normal"]),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.11.15")]),
+  SettingSpec(key: "volume", rule:
+    Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 100.0),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "muted", rule:
+    Rule(kind: rkBool),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "sound_route", rule:
+    Rule(kind: rkObject, minKeys: 1, keys: @[
+      KeyRule(name: "media", rule:
+        Rule(kind: rkString, maxLen: 64)),
+      KeyRule(name: "feedback", rule:
+        Rule(kind: rkString, maxLen: 64)),
+      KeyRule(name: "record", rule:
+        Rule(kind: rkString, maxLen: 64)),
+      KeyRule(name: "voice", rule:
+        Rule(kind: rkString, maxLen: 64))]),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7")]),
+  SettingSpec(key: "microphone_off", rule:
+    Rule(kind: rkBool),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "input_gain", rule:
+    Rule(kind: rkInt, hasMin: true, min: -12.0, hasMax: true, max: 24.0),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
   SettingSpec(key: "auto_rotate", rule:
     Rule(kind: rkBool),
   profiles: @[

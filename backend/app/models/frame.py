@@ -26,6 +26,7 @@ from app.utils.events_contract_gen import BUTTON_ROLES, DEFAULT_KEYBOARD_LAYOUT,
 from app.utils.render_scale import normalize_render_scale
 from app.utils.cpu_mode import device_config_cpu_mode
 from app.utils.epaper_waveform import device_config_epaper_waveform, device_config_epaper_waveform_options
+from app.utils.sound import frame_json_sound_config
 from app.utils.timezone import frame_timezone, stored_timezone
 from app.utils.frame_secrets import (
     deploy_snapshot,
@@ -100,6 +101,10 @@ def serialize_device_config(cfg: Optional[dict]) -> dict:
         # Present-only: unset or "" is the waveform's own values.
         **({"epaperWaveformOptions": wave_options}
            if (wave_options := device_config_epaper_waveform_options(cfg)) else {}),
+        # The frame's volume, its mute and where each kind of sound goes
+        # (app/utils/sound.py, docs/audio.md): the runtime applies them live.
+        # Present-only: unset is volume 100, not muted, every kind automatic.
+        **frame_json_sound_config(cfg),
         **({"uploadUrl": str(cfg.get('uploadUrl'))} if cfg.get('uploadUrl') else {}),
         # A Samsung EMDX display on the network (drivers/samsungEmdx).
         **({"emdxHost": str(cfg.get('emdxHost')).strip()} if cfg.get('emdxHost') else {}),
@@ -535,6 +540,11 @@ class Frame(Base):
     service_setting_groups = mapped_column(JSON, nullable=True)
     buildroot = mapped_column(JSON, nullable=True)
     embedded = mapped_column(JSON, nullable=True)
+    # What the frame says of its sound (docs/audio.md "Outputs"): the outputs
+    # it has and where each kind of sound goes now, {outputs, route, at}, from
+    # its `sound:outputs` log line (app/utils/frame_settings_adopt.py). A
+    # report, never a setting: no deploy sends it back.
+    sound = mapped_column(JSON, nullable=True)
     rpios = mapped_column(JSON, nullable=True)
     terminal_history = mapped_column(JSON, nullable=True, default=list)
 
@@ -614,6 +624,7 @@ class Frame(Base):
             'service_setting_groups': self.service_setting_groups,
             'buildroot': self.buildroot,
             'embedded': self.embedded,
+            'sound': self.sound,
             'rpios': self.rpios,
             'terminal_history': self.terminal_history,
             # Stored without secrets (app/utils/frame_secrets): fingerprints

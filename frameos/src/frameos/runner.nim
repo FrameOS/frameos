@@ -16,7 +16,9 @@ import frameos/event_loop
 from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/layout_choice import takeAskedLayout
-from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped
+from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped,
+  pauseSceneSounds, stopSceneSoundsUnless
+import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
 import frameos/driver_render_hint
@@ -317,6 +319,24 @@ proc drawLocalAccessCode(self: RunnerThread, image: Image, text: string): bool =
     self.logSignal(%*{"event": "render:localAccessCode:error", "error": e.msg})
     false
 
+proc drawRecordingMark(image: Image): bool =
+  ## While anything hears (a recording), a red dot in a white ring in the
+  ## picture's top right (docs/audio.md "Privacy"): drawn after the render is
+  ## stored and after every scene, so no scene covers or hides it. True when
+  ## it is on the picture.
+  if image.isNil or not recording():
+    return false
+  let r = max(6'f32, min(image.width, image.height).float32 / 48'f32)
+  let at = vec2(image.width.float32 - r * 2.4'f32, r * 2.4'f32)
+  let ctx = newContext(image)
+  ctx.fillStyle = rgba(255, 255, 255, 255)
+  ctx.fillCircle(circle(at, r * 1.4'f32))
+  ctx.fillStyle = rgba(220, 0, 0, 255)
+  ctx.fillCircle(circle(at, r))
+  if image.isPanelCanvas:
+    notePanelCanvasWritten()
+  true
+
 proc configureLinkCodeOverlay(self: RunnerThread) =
   ## Always built, like the presence-code overlay: a device-flow link can be
   ## started at any moment (admin page, setup portal queue) and the code has
@@ -582,6 +602,7 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     # cannot see — and the stored image (`GET /image`, scene snapshots, the
     # cloud's `image_get`) is exactly what that someone-else could see. Drawn
     # last so no scene can paint over it.
+    self.recordingMarkDrawn = drawRecordingMark(outImage)
     self.localAccessShownFor = self.localAccessPanelWanted()
     self.localAccessDrawn = self.drawLocalAccessCode(outImage, self.localAccessShownFor)
     if self.localAccessDrawn and outImage.isPanelCanvas:
@@ -637,6 +658,7 @@ proc dispatchOpen(self: RunnerThread, exportedScene: ExportedScene, scene: Frame
   if alreadyOpened >= 0:
     self.openedByInit.del(alreadyOpened)
     return
+  pauseSceneSounds(scene.id.string, false)
   self.sceneEvents.deliverLifecycle(scene, "open", %*{"sceneId": scene.id.string})
 
 proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.} =
@@ -1191,6 +1213,10 @@ proc selectScene(self: RunnerThread, payload: JsonNode): bool =
     # the one being drawn.
     if self.scenes.hasKey(self.currentSceneId):
       self.sceneEvents.deliverLifecycle(self.scenes[self.currentSceneId], "close", %*{})
+      # Its sounds of `background: false` and its videos' stop with it, and
+      # go on when it opens again; the others play on (docs/audio.md "A
+      # scene's API").
+      pauseSceneSounds(self.currentSceneId.string, true)
     self.carryLayout(self.currentSceneId, sceneId)
     if not self.scenes.hasKey(sceneId):
       var scene: FrameScene
@@ -1237,10 +1263,14 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
         loop.inputState.keyboardAt = keyboardAt
       # A new processor speed (`cpu_mode`) takes effect here, no restart.
       applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
+      # So does the sound: its volume, mute and route (docs/audio.md).
+      applySound(self.frameConfig)
     except Exception as e:
       self.logger.log(%*{"event": "reload:config:error", "error": e.msg, "stacktrace": e.getStackTrace()})
     reloadInterpretedScenes(self.logger)
     applyDeployToUploads()
+    # A sound in the background of a scene the frame no longer has stops.
+    stopSceneSoundsUnless(proc (sceneId: string): bool = hasExportedScene(sceneId.SceneId))
     # The layout a save named with them (`layout_choice`).
     takeAskedLayout()
     # Every scene is read again, the layouts too: what a desktop kept (its
@@ -1275,6 +1305,10 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
   of rcToggleLight:
     # An ESP32 e-paper's front light (docs/buttons.md "The light").
     self.logger.log(%*{"event": "toggleLight:unsupported", "message": "This frame has no light of its own"})
+  of rcVolumeUp, rcVolumeDown, rcSetVolume, rcToggleMute:
+    # The frame's volume (docs/audio.md "Commands"): kept, said in a
+    # `sound:volume` line, and heard at the new level.
+    runVolumeCommand(self.frameConfig, $command, payload, $commandOrigin)
   of rcUploadScenes:
     let (mainSceneId, sceneIds) = updateUploadedScenesFromPayload(payload)
     if mainSceneId.isNone:
@@ -1299,6 +1333,7 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       if self.scenes.hasKey(sceneId):
         cleanupSceneRuntime(self.scenes[sceneId])
         self.scenes.del(sceneId)
+    stopSceneSoundsUnless(proc (sceneId: string): bool = hasExportedScene(sceneId.SceneId))
     self.currentSceneId = mainSceneId.get()
     self.forceSceneReload = true
     self.triggerRenderNext = true
@@ -1345,6 +1380,13 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   panelCanvasGeneration(canvas)
 
 rhythmCanvasGeneration = canvasGenerationForRhythm
+
+const SoundOutputsEverySeconds = 10.0
+var
+  soundOutputsLookedAt: float
+  soundInputsSaid: JsonNode
+    ## The inputs the last `sound:outputs` line said: a microphone plugged in
+    ## says the line again.
 
 proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.async.} =
   var waitTime = 10
@@ -1408,6 +1450,26 @@ proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.a
     let upgradeLine = upgradeWatcher.poll(epochTime())
     if upgradeLine != nil:
       self.logSignal(upgradeLine)
+    # The recording mark comes and goes with what hears: a pass draws it on,
+    # or takes it away once the recording ended between passes.
+    if self.recordingMarkDrawn != recording() and not self.isRendering:
+      self.triggerRenderNext = true
+    # The sound's outputs, looked at now and then: a monitor plugged in, a
+    # USB card pulled. A backend keeps the list a `sound:outputs` line says.
+    let now = epochTime()
+    if now - soundOutputsLookedAt >= SoundOutputsEverySeconds:
+      soundOutputsLookedAt = now
+      let inputs = soundInputsJson(self.frameConfig)
+      if soundOutputsChanged() or inputs != soundInputsSaid:
+        soundInputsSaid = inputs
+        # Each output says whether media and signals go to it now, each input
+        # whether a recording and the voice chat hear with it; `route` is the
+        # frame's choice ("" automatic).
+        let wanted = self.frameConfig.soundSettings()
+        let microphone = self.frameConfig.microphoneSettings()
+        self.logSignal(%*{"event": "sound:outputs", "outputs": soundOutputsJson(), "inputs": inputs,
+          "route": {"media": wanted.media, "feedback": wanted.feedback, "record": microphone.record,
+            "voice": microphone.voice}})
     if self.triggerRenderNext and not self.isRendering:
       await sleepAsync(1)
     else:

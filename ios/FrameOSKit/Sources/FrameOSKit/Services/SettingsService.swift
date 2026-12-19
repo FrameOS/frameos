@@ -313,6 +313,10 @@ extension FrameOSService {
     static let deviceConfigSettings: [(String, String)] = [
         ("render_mode", "renderMode"), ("cpu_mode", "cpuMode"), ("epaper_waveform", "epaperWaveform"),
         ("epaper_waveform_options", "epaperWaveformOptions"),
+        // The frame's sound (docs/audio.md): a Pi's frame.json deviceConfig, an ESP32's settings poll.
+        ("volume", "volume"), ("muted", "muted"), ("sound_route", "soundRoute"),
+        // The microphone's switch and gain (docs/audio.md "Inputs"), the same two ways.
+        ("microphone_off", "microphoneOff"), ("input_gain", "inputGain"),
     ]
 
     // MARK: where the scenes run, and the processor speed (Settings, Power)
@@ -396,6 +400,111 @@ extension FrameOSService {
         }
         let mode = value?.stringValueIfString ?? "auto"
         return CpuModeChoice.options.contains { $0.value == mode } ? mode : "auto"
+    }
+
+    // MARK: the frame's sound (Settings, Sound; docs/audio.md)
+
+    /// "Sound" for this frame (the SPA's SoundSection), or nil where it makes
+    /// none (FrameSound.present). Cloud: gated on the firmware that takes
+    /// `volume`; where each kind of sound goes on a Linux frame alone.
+    public func soundChoice(_ frame: Frame) -> SoundChoice? {
+        guard FrameSound.present(frame, plane: kind) else { return nil }
+        switch kind {
+        case .cloud:
+            let contract = CloudSettingsContract.shared
+            let profile = CloudSettingsContract.profile(for: frame)
+            let since = contract.since("volume", profile: profile) ?? ""
+            return SoundChoice(
+                disabledReason: contract.keys(for: frame).contains("volume")
+                    ? nil : "The volume needs FrameOS \(since) or newer on the frame.",
+                linux: profile != "esp32", outputs: FrameSound.outputs(frame), appliedNote: "Applies without a restart."
+            )
+        case .backend:
+            let linux = frame.mode != "embedded"
+            return SoundChoice(
+                disabledReason: nil, linux: linux, outputs: FrameSound.outputs(frame),
+                appliedNote: linux ? "The frame takes it with the next deploy, without a restart."
+                    : "The frame takes it at its next settings check, without a restart."
+            )
+        }
+    }
+
+    /// The frame's volume, 0...100 (cloud: else what it reports), 100 by default.
+    public func volume(_ frame: Frame) -> Int {
+        switch kind {
+        case .cloud: return FrameSound.volume(frame["volume"].nonNull ?? frame.hardware["volume"])
+        case .backend: return FrameSound.volume(frame.deviceConfig["volume"])
+        }
+    }
+
+    /// Whether the frame is muted (cloud: else what it reports).
+    public func muted(_ frame: Frame) -> Bool {
+        switch kind {
+        case .cloud: return (frame["muted"].nonNull ?? frame.hardware["muted"]) == .bool(true)
+        case .backend: return frame.deviceConfig["muted"] == .bool(true)
+        }
+    }
+
+    /// Where each kind of sound goes, an output id each ("" automatic).
+    public func soundRoute(_ frame: Frame) -> (media: String, feedback: String) {
+        FrameSound.route(soundRouteValue(frame))
+    }
+
+    /// The input a recording and the voice chat hear, an input id each ("" automatic).
+    public func inputRoute(_ frame: Frame) -> (record: String, voice: String) {
+        FrameSound.inputRoute(soundRouteValue(frame))
+    }
+
+    func soundRouteValue(_ frame: Frame) -> JSONValue? {
+        switch kind {
+        case .cloud: return frame["sound_route"].nonNull ?? frame.hardware["soundRoute"]
+        case .backend: return frame.deviceConfig["soundRoute"].nonNull ?? frame.deviceConfig["sound_route"]
+        }
+    }
+
+    // MARK: the microphone (Settings, Sound; docs/audio.md "Inputs")
+
+    /// The microphone for this frame (the SPA's MicrophoneFields), or nil
+    /// where it hears nothing (FrameSound.hears). Cloud: gated on the
+    /// firmware that takes `microphone_off`; which input hears on a Linux
+    /// frame alone.
+    public func microphoneChoice(_ frame: Frame) -> MicrophoneChoice? {
+        guard FrameSound.hears(frame, plane: kind) else { return nil }
+        switch kind {
+        case .cloud:
+            let contract = CloudSettingsContract.shared
+            let profile = CloudSettingsContract.profile(for: frame)
+            let since = contract.since("microphone_off", profile: profile) ?? ""
+            return MicrophoneChoice(
+                disabledReason: contract.keys(for: frame).contains("microphone_off")
+                    ? nil : "The microphone's settings need FrameOS \(since) or newer on the frame.",
+                linux: profile != "esp32", inputs: FrameSound.inputs(frame), appliedNote: "Applies without a restart."
+            )
+        case .backend:
+            let linux = frame.mode != "embedded"
+            return MicrophoneChoice(
+                disabledReason: nil, linux: linux, inputs: FrameSound.inputs(frame),
+                appliedNote: linux ? "The frame takes it with the next deploy, without a restart."
+                    : "The frame takes it at its next settings check, without a restart."
+            )
+        }
+    }
+
+    /// Whether every microphone is off (cloud: else what the frame reports).
+    public func microphoneOff(_ frame: Frame) -> Bool {
+        switch kind {
+        case .cloud: return (frame["microphone_off"].nonNull ?? frame.hardware["microphoneOff"]) == .bool(true)
+        case .backend:
+            return (frame.deviceConfig["microphoneOff"].nonNull ?? frame.deviceConfig["microphone_off"]) == .bool(true)
+        }
+    }
+
+    /// The microphone's gain in dB, -12...24 (cloud: else what the frame reports), 0 by default.
+    public func inputGain(_ frame: Frame) -> Int {
+        switch kind {
+        case .cloud: return FrameSound.gain(frame["input_gain"].nonNull ?? frame.hardware["inputGain"])
+        case .backend: return FrameSound.gain(frame.deviceConfig["inputGain"].nonNull ?? frame.deviceConfig["input_gain"])
+        }
     }
 
     /// "Waveform" for this frame (the SPA's EpaperWaveformField), or nil: only

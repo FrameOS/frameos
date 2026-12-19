@@ -408,6 +408,9 @@ suite "cloud hub verb dispatcher":
       "cpu_mode": "performance",
       "epaper_waveform": "fastwave",
       "epaper_waveform_options": "stock_every=100 stock_quiet_ms=1000",
+      "volume": 70, "muted": true,
+      "sound_route": {"media": "alsa:Headphones", "feedback": "", "record": "alsa:Device", "voice": ""},
+      "microphone_off": true, "input_gain": -6,
     }
     for key in CLOUD_SETTINGS_ALLOWLIST:
       check samples.hasKey(key)

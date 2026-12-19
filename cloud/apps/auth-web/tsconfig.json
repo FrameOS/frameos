@@ -176,6 +176,8 @@
     // which reaches the colour picker and every device-settings component
     // behind it. Vitest still runs it; only tsc leaves it out.
     "src/test/shared-spa/cloud-frame-settings-panel.test.tsx",
+    // Same story: mounts frameLogic and the Settings panel on a backend's frame.
+    "src/test/shared-spa/frame-sound-settings.test.tsx",
     // Same story: builds diagramLogic against the embed shim (workspaceLogic
     // and the legacy components sit behind it), and the export helpers
     // reach frameLogic / duplicateScenes. Vitest still runs both; only tsc

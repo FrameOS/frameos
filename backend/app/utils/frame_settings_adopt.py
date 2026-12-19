@@ -16,11 +16,24 @@ the person chose, and so does the deploy baseline, so the drawer does not offer
 to deploy what the frame already has. The cloud follows the hello's hardware
 report instead (frames.ts `settingsWithReported`).
 
+The frame's volume and mute (docs/audio.md "One volume, one mute") change at
+the frame from more than its page: a key bound to `volumeUp`, a schedule's
+`setVolume`, the frame's own HTTP API. Each says so in one `sound:volume` line
+(`{"event": "sound:volume", "volume": 40, "muted": false, "origin": ...}`),
+whatever its origin, and the row adopts it the same way (`sound_log_changes`).
+So do the microphone's switch and its gain (docs/audio.md "Inputs"), in a
+`sound:input` line (`{"event": "sound:input", "microphoneOff": false,
+"inputGain": 6, "origin": ...}`), and where each kind of sound goes and which
+input hears, chosen on the frame's page, in a `sound:route` line. A
+`sound:outputs` line is what the frame says of its outputs and its inputs and
+is kept on the row's `sound` column, a report and no setting.
+
 The Wi-Fi network is never in the line: no plane is told it.
 """
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from app.models.frame import Frame
@@ -31,6 +44,22 @@ from app.utils.epaper_waveform import (
     epaper_waveform_options_text,
 )
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
+from app.utils.sound import (
+    INPUT_GAIN_DEFAULT,
+    INPUT_ROUTE_KINDS,
+    OUTPUT_ROUTE_KINDS,
+    VOLUME_DEFAULT,
+    device_config_input_gain,
+    device_config_microphone_off,
+    device_config_muted,
+    device_config_volume,
+    normalize_input_gain,
+    normalize_muted,
+    normalize_sound_inputs,
+    normalize_sound_outputs,
+    normalize_sound_route,
+    normalize_volume,
+)
 
 ROTATIONS = (0, 90, 180, 270)
 CLICK_SOUNDS = ("silent", "normal")  # embedded_firmware.EMBEDDED_CLICK_SOUNDS
@@ -118,4 +147,84 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
                 baseline[key] = value
         if baseline != snapshot:
             changes["last_successful_deploy"] = baseline
+    return changes
+
+
+def sound_log_changes(frame: Frame, log: dict[str, Any], timestamp: datetime | None = None) -> dict[str, Any]:
+    """The row changes a `sound:volume`, `sound:input`, `sound:route` or
+    `sound:outputs` line asks for (docs/audio.md): the volume and mute the
+    frame now has, the microphone's switch and gain, and where each kind of
+    sound goes and which input hears as chosen on its page, adopted into
+    device_config and the deploy baseline as the frame page's settings are,
+    and the outputs and inputs it says it has, kept as its report."""
+    event = log.get("event")
+    if event == "sound:outputs":
+        outputs = normalize_sound_outputs(log.get("outputs"))
+        if outputs is None:
+            return {}
+        report: dict[str, Any] = {"outputs": outputs}
+        inputs = normalize_sound_inputs(log.get("inputs"))
+        if inputs is not None:
+            report["inputs"] = inputs
+        route = normalize_sound_route(log.get("route"))
+        if route is not None:
+            report["route"] = route
+        held = frame.sound if isinstance(frame.sound, dict) else {}
+        if {key: held.get(key) for key in report} == report and set(held) - {"at"} == set(report):
+            return {}
+        at = timestamp or datetime.now(timezone.utc)
+        report["at"] = (at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at.astimezone(timezone.utc)).isoformat()
+        return {"sound": report}
+    if event not in ("sound:volume", "sound:route", "sound:input"):
+        return {}
+    device_config = frame.device_config if isinstance(frame.device_config, dict) else {}
+    sound: dict[str, Any] = {}
+    if event == "sound:route":
+        # Where each kind of sound goes, chosen on the frame's page: the whole
+        # choice of outputs, "" for a kind left automatic, and the inputs a
+        # recording and the voice chat hear where the line names them (a
+        # runtime before them names none, which keeps the row's).
+        said = log.get("soundRoute")
+        route = normalize_sound_route(said)
+        if route is None and not (isinstance(said, dict) and not said):
+            return {}
+        held = normalize_sound_route(device_config.get("soundRoute", device_config.get("sound_route"))) or {}
+        chosen = {kind: (route or {}).get(kind, "") for kind in OUTPUT_ROUTE_KINDS}
+        for kind in INPUT_ROUTE_KINDS:
+            if kind in (route or {}) or kind in held:
+                chosen[kind] = (route or {}).get(kind, held.get(kind, ""))
+        if chosen == {kind: held.get(kind, "") for kind in chosen}:
+            return {}
+        sound["soundRoute"] = chosen
+    elif event == "sound:input":
+        # The microphone's switch and its gain (docs/audio.md "Inputs"), from
+        # the frame's page: off and 0 dB are the defaults.
+        microphone_off = normalize_muted(log.get("microphoneOff"))
+        if microphone_off is not None and microphone_off != (device_config_microphone_off(device_config) is True):
+            sound["microphoneOff"] = microphone_off
+        gain = normalize_input_gain(log.get("inputGain"))
+        held_gain = device_config_input_gain(device_config)
+        if gain is not None and gain != (INPUT_GAIN_DEFAULT if held_gain is None else held_gain):
+            sound["inputGain"] = gain
+    else:
+        volume = normalize_volume(log.get("volume"))
+        held_volume = device_config_volume(device_config)
+        if volume is not None and volume != (VOLUME_DEFAULT if held_volume is None else held_volume):
+            sound["volume"] = volume
+        muted = normalize_muted(log.get("muted"))
+        if muted is not None and muted != (device_config_muted(device_config) is True):
+            sound["muted"] = muted
+    if not sound:
+        return {}
+    # The camelCase key wins, as for the power keys: a snake_case copy goes.
+    stale = {"microphoneOff": "microphone_off", "inputGain": "input_gain", "soundRoute": "sound_route"}
+    kept = {key: value for key, value in device_config.items() if key not in {stale[k] for k in sound if k in stale}}
+    changes: dict[str, Any] = {"device_config": {**kept, **sound}}
+    # The baseline takes the sound keys alone: any other change to
+    # device_config the frame has not had yet stays one to deploy.
+    snapshot = frame.last_successful_deploy if isinstance(frame.last_successful_deploy, dict) else None
+    if snapshot and isinstance(snapshot.get("device_config"), dict):
+        baseline_config = {**snapshot["device_config"], **sound}
+        if baseline_config != snapshot["device_config"]:
+            changes["last_successful_deploy"] = {**snapshot, "device_config": baseline_config}
     return changes

@@ -34,6 +34,7 @@ import {
   pickedScenesProblem,
   pinSpecProblem,
   presetPicks,
+  samplesForBoard,
   sceneUploadSeconds,
   standaloneBoardKind,
   standaloneBoards,
@@ -47,6 +48,7 @@ import {
   type StandaloneChoices,
 } from "../../../../../../cloud-frontend/src/flasher/standalone";
 import { storeCoversFromListing } from "../../../../../../cloud-frontend/src/flasher/sampleList";
+import { EMBEDDED_PRESETS_WITH_MICROPHONE } from "../../../../../../frontend/src/utils/voiceChat";
 
 function choices(overrides: Partial<StandaloneChoices> = {}): StandaloneChoices {
   return {
@@ -354,26 +356,57 @@ describe("the boards' screens", () => {
     }
   });
 
-  it("knows a fast screen and the flash of each board", () => {
-    expect(standaloneBoardKind("seeed_sensecap_indicator_d1")).toEqual({ touch: true, fast: true, flashSize: "8MB" });
-    expect(standaloneBoardKind("seeed_reterminal_sticky")).toEqual({ touch: true, fast: false, flashSize: "32MB" });
-    expect(standaloneBoardKind("seeed_reterminal_e1002")).toEqual({ touch: false, fast: false, flashSize: "32MB" });
-    expect(standaloneBoardKind("espressif_esp_mosaico")).toEqual({ touch: true, fast: true, flashSize: "16MB" });
-    expect(standaloneBoardKind(CUSTOM_BOARD)).toEqual({ touch: false, fast: false, flashSize: null });
-    expect(standaloneBoardKind("")).toEqual({ touch: false, fast: null, flashSize: null });
+  it("knows a fast screen, a microphone and the flash of each board", () => {
+    expect(standaloneBoardKind("seeed_sensecap_indicator_d1")).toEqual({
+      touch: true,
+      fast: true,
+      microphone: false,
+      flashSize: "8MB",
+    });
+    expect(standaloneBoardKind("seeed_reterminal_sticky")).toEqual({
+      touch: true,
+      fast: false,
+      microphone: true,
+      flashSize: "32MB",
+    });
+    expect(standaloneBoardKind("seeed_reterminal_e1002")).toEqual({
+      touch: false,
+      fast: false,
+      microphone: true,
+      flashSize: "32MB",
+    });
+    expect(standaloneBoardKind("espressif_esp_mosaico")).toEqual({
+      touch: true,
+      fast: true,
+      microphone: true,
+      flashSize: "16MB",
+    });
+    expect(standaloneBoardKind(CUSTOM_BOARD)).toEqual({ touch: false, fast: false, microphone: false, flashSize: null });
+    expect(standaloneBoardKind("")).toEqual({ touch: false, fast: null, microphone: false, flashSize: null });
+  });
+
+  it("knows a microphone from the one list of them (voiceChat.ts)", () => {
+    for (const board of standaloneBoards) {
+      expect(board.microphone).toBe((EMBEDDED_PRESETS_WITH_MICROPHONE as readonly string[]).includes(board.key));
+    }
+    // A PDM microphone (the reTerminals) and a codec's (the PhotoPainter).
+    expect(standaloneBoardKind("seeed_reterminal_e1003").microphone).toBe(true);
+    expect(standaloneBoardKind("waveshare_esp32_s3_photopainter").microphone).toBe(true);
+    // The 13.3" E1004 has none.
+    expect(standaloneBoardKind("seeed_reterminal_e1004").microphone).toBe(false);
   });
 
   it("keeps a share of /state for scenes, by layout", () => {
-    expect(standaloneSceneRoom({ touch: false, fast: false, flashSize: "32MB" })).toEqual({
+    expect(standaloneSceneRoom({ touch: false, fast: false, microphone: false, flashSize: "32MB" })).toEqual({
       bytes: Math.floor(24 * 1024 * 1024 * 0.7),
       flashSize: "32MB",
       assumed: false,
     });
-    expect(standaloneSceneRoom({ touch: false, fast: false, flashSize: "16MB" }).bytes).toBe(
+    expect(standaloneSceneRoom({ touch: false, fast: false, microphone: false, flashSize: "16MB" }).bytes).toBe(
       Math.floor(8 * 1024 * 1024 * 0.7),
     );
     // Another S3 board: counted as the smallest layout until esptool reads it.
-    expect(standaloneSceneRoom({ touch: false, fast: false, flashSize: null })).toEqual({
+    expect(standaloneSceneRoom({ touch: false, fast: false, microphone: false, flashSize: null })).toEqual({
       bytes: Math.floor(1024 * 1024 * 0.7),
       flashSize: "8MB",
       assumed: true,
@@ -411,10 +444,10 @@ describe("the scenes to start with", () => {
     sample("Touch test", { category: "Demos & examples", needs: ["touch"] }),
     sample("Big photo", { category: "Photos", bytes: 700 * 1024 }),
   ];
-  const paper = { touch: false, fast: false, flashSize: "32MB" };
-  const stickyKind = { touch: true, fast: false, flashSize: "32MB" };
-  const lcd = { touch: true, fast: true, flashSize: "16MB" };
-  const small = { touch: false, fast: false, flashSize: "8MB" };
+  const paper = { touch: false, fast: false, microphone: false, flashSize: "32MB" };
+  const stickyKind = { touch: true, fast: false, microphone: true, flashSize: "32MB" };
+  const lcd = { touch: true, fast: true, microphone: false, flashSize: "16MB" };
+  const small = { touch: false, fast: false, microphone: false, flashSize: "8MB" };
 
   it("starts a board of keys on the store, a clock and a few calm scenes", () => {
     expect(defaultScenePreset()).toBe("starter");
@@ -464,6 +497,23 @@ describe("the scenes to start with", () => {
     expect(presetPicks("everything", samples, paper).picked).toContain("Star shooter");
     expect(presetPicks("everything", samples, lcd).picked).toHaveLength(samples.length);
     expect(presetPicks("store", samples, lcd)).toEqual({ picked: ["Scene store"], noRoom: [] });
+  });
+
+  it("offers a scene that records only to a board with a microphone", () => {
+    const withMemos = [
+      ...samples,
+      sample("Voice memos", { category: "Notes & tools", needs: ["touch", "microphone"] }),
+    ];
+    // The list the person ticks.
+    expect(samplesForBoard(withMemos, paper).map((entry) => entry.name)).not.toContain("Voice memos");
+    expect(samplesForBoard(withMemos, stickyKind)).toEqual(withMemos);
+    // Every preset.
+    for (const preset of ["starter", "interactive", "paper", "everything"] as const) {
+      expect(presetPicks(preset, withMemos, lcd).picked).not.toContain("Voice memos");
+      expect(presetPicks(preset, withMemos, lcd).noRoom).not.toContain("Voice memos");
+    }
+    expect(presetPicks("everything", withMemos, { ...lcd, microphone: true }).picked).toContain("Voice memos");
+    expect(presetPicks("interactive", withMemos, { ...lcd, microphone: true }).picked).toContain("Voice memos");
   });
 
   it("fills a small board while it has room, and says what did not fit", () => {
@@ -519,7 +569,7 @@ describe("the scenes to start with", () => {
         scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
       }));
     const index = flasherSampleIndex(sources);
-    const board = { touch: true, fast: true, flashSize: "32MB" };
+    const board = { touch: true, fast: true, microphone: true, flashSize: "32MB" };
     for (const most of [STANDALONE_MAX_SCENES_BEFORE, STANDALONE_MAX_SCENES]) {
       const { picked, noRoom } = presetPicks("everything", index.samples, board, most);
       const everything = pickedScenes(index.samples, picked, index.layouts[0] ?? null);

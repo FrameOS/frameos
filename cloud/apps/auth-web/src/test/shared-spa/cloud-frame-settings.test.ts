@@ -88,6 +88,11 @@ import {
   cloudFrameSupportsEpaperWaveform,
   epaperWaveformCloudFrameSettingKeys,
   epaperWaveformCloudFrameSettingsMinVersion,
+  cloudFrameSupportsSound,
+  cloudSoundRoutePayload,
+  esp32SoundCloudFrameSettingKeys,
+  soundCloudFrameSettingKeys,
+  soundCloudFrameSettingsMinVersion,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
 import {
   EPAPER_WAVEFORM_OPTIONS_MAX,
@@ -120,6 +125,7 @@ import {
   esp32AutoRotateFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingKeys,
   esp32EmdxFrameSettingKeys,
+  esp32SoundFrameSettingKeys,
   esp32EmdxFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingsMinVersion,
   esp32UsbDiskFrameSettingKeys,
@@ -244,6 +250,7 @@ describe("cloud settings push", () => {
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
         !esp32EmdxFrameSettingKeys.has(key) &&
+        !esp32SoundFrameSettingKeys.has(key) &&
         !esp32EpaperWaveformFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
@@ -557,6 +564,65 @@ describe("cloud settings push", () => {
     expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.11.15" }, { cpu_mode: "performance" })).toBeNull();
     expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.11.15" }, { cpu_mode: "ondemand" })).toEqual({
       error: "invalid_settings",
+    });
+  });
+
+  it("gates the frame's volume and mute on both profiles and where sounds go on a Pi (docs/audio.md)", () => {
+    expect([...soundCloudFrameSettingKeys].sort()).toEqual(
+      ["volume", "muted", "sound_route", "microphone_off", "input_gain"].sort(),
+    );
+    expect([...esp32SoundCloudFrameSettingKeys].sort()).toEqual(["volume", "muted", "microphone_off", "input_gain"].sort());
+    expect(soundCloudFrameSettingsMinVersion).toBe("2026.12.7");
+    expect(cloudFrameSupportsSound("2026.12.6")).toBe(false);
+    expect(cloudFrameSupportsSound("2026.12.7")).toBe(true);
+    for (const key of ["volume", "muted", "sound_route", "microphone_off", "input_gain"]) {
+      expect(cloudFrameSettingKeysForVersion("2026.12.6")).not.toContain(key);
+      expect(cloudFrameSettingKeysForVersion("2026.12.7")).toContain(key);
+      expect((allCloudFrameSettingKeys as readonly string[]).includes(key)).toBe(true);
+      expect(cloudFrameFormDiffKeys()).toContain(key);
+    }
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).toContain("volume");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).toContain("muted");
+    // A board has one output: nothing to choose.
+    expect(esp32CloudFrameSettingKeysForVersion("9999.0.0")).not.toContain("sound_route");
+    expect((esp32PowerSettingKeys as readonly string[]).includes("volume")).toBe(false);
+
+    // The form holds the slider's number (or text) and the switch's boolean.
+    const payload = cloudFrameSettingsPayload(
+      {
+        volume: "40",
+        muted: false,
+        sound_route: { media: "alsa:vc4hdmi0", feedback: "", record: "alsa:Device", junk: 1 },
+        microphone_off: true,
+        input_gain: "-6",
+      },
+      soundCloudFrameSettingKeys,
+    );
+    expect(payload).toEqual({
+      volume: 40,
+      muted: false,
+      sound_route: { media: "alsa:vc4hdmi0", feedback: "", record: "alsa:Device" },
+      microphone_off: true,
+      input_gain: -6,
+    });
+    for (const [key, value] of Object.entries(payload)) {
+      expect(allowedFrameSettings.get(key)?.(value), key).toBe(true);
+    }
+    expect(allowedFrameSettings.get("volume")?.(101)).toBe(false);
+    expect(cloudSoundRoutePayload({})).toBeUndefined();
+    expect(cloudSoundRoutePayload({ media: "x".repeat(65) })).toBeUndefined();
+    expect(cloudSoundRoutePayload("alsa:vc4hdmi0")).toBeUndefined();
+
+    const pi = { frameosVersion: "2026.12.6", hardware: { platform: "buildroot" } };
+    expect(frameSettingsRefusal(pi, { volume: 40 })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.7",
+    });
+    expect(frameSettingsRefusal({ ...pi, frameosVersion: "2026.12.7" }, { volume: 40, muted: true })).toBeNull();
+    const esp32 = { frameosVersion: "2026.12.7", hardware: { platform: "esp32-s3", panel: "EPD_7in3e" } };
+    expect(frameSettingsRefusal(esp32, { volume: 40, muted: true })).toBeNull();
+    expect(frameSettingsRefusal(esp32, { sound_route: { media: "" } })).toEqual({
+      error: "settings_not_supported_by_device",
     });
   });
 

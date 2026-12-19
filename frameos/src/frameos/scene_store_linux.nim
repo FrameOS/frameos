@@ -199,7 +199,7 @@ proc storeScenes(store: string): tuple[scenes: seq[JsonNode], error: string] =
     result.error = "store_unavailable"
 
 const
-  RedPermissions = ["shell", "files", "assets-write", "frame", "code", "store"]
+  RedPermissions = ["shell", "files", "assets-write", "frame", "code", "store", "microphone"]
     ## The permissions that reach past the frame's own data (the SPA's
     ## sceneAccessFlagIsRisky, the planes' panel routes).
   RedBuiltInApps = ["chromiumScreenshot", "localImage", "rstpSnapshot"]

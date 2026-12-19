@@ -12,6 +12,14 @@
 ## Only a Linux frame plays (a Raspberry Pi with ffmpeg, Buildroot's images
 ## have it). An ESP32 and the browser preview answer every call with
 ## `NoVideoHere` and draw nothing.
+##
+## Sound (docs/audio.md): a video's soundtrack plays with it at the frame's
+## volume times the app's `volume`, `muted` plays none (video/soundtrack.nim);
+## `frameos.audio(key, {src})` is a sound with no picture, the host's and not
+## the interpreter's (`sceneSounds`, by scene and key): it plays on when its
+## scene is switched away from or its interpreter goes, unless it says
+## `background: false` (`pauseSceneSounds`), until it is released, ends, is
+## stopped or its scene leaves the frame. Neither where there is no ffmpeg.
 
 const
   MaxVideos = 4
@@ -32,10 +40,19 @@ when defined(frameosEmbedded) or defined(frameosWasm):
       if what == "seek" or what == "release": "false"
       elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
         NoVideoHere & """"}"""
+      elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
+      elif what == "record" or what == "stopRecord":
+        """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
       elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
       else: """{"error":"""" & NoVideoHere & """"}""")
 
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} = discard
+
+  proc pauseSceneSounds*(sceneId: string, paused: bool) = discard
+
+  proc stopSceneSoundsUnless*(isScene: proc (sceneId: string): bool) = discard
+
+  proc stopAllSceneSounds*() = discard
 
 else:
   proc videoArg(ctx: ptr JSContext, arg: JSValue): JsonNode =
@@ -116,15 +133,17 @@ else:
       "late": p.late, "worstLateMs": int(round(p.worstLate * 1000)), "dropped": p.dropped})
 
   proc closeVideos(runtime: JsAppRuntime) {.raises: [].} =
-    ## The interpreter goes: its videos stop.
-    for video in runtime.videos:
+    ## The interpreter goes: its videos and its sounds stop.
+    for video in runtime.videos.mitems:
       try:
+        video.sound.stop()
         if not video.player.isNil:
           video.player.close()
       except CatchableError:
         discard
       runtime.images.del(video.id)
     runtime.videos.setLen(0)
+    # Its `frameos.audio` sounds are the host's (sceneSounds): they play on.
 
   proc videoIndex(runtime: JsAppRuntime, id: int): int =
     for i in 0 ..< runtime.videos.len:
@@ -132,7 +151,7 @@ else:
         return i
     -1
 
-  proc videoJson(runtime: JsAppRuntime, video: JsVideo): JsonNode =
+  proc videoJson(runtime: JsAppRuntime, video: JsVideo, bars = 0, wave = 0): JsonNode =
     let image = if video.player.isNil: nil else: video.player.shownImage()
     result = %*{"__frameosType": "imageRef", "id": video.id,
       "width": (if image.isNil: 0 else: image.width), "height": (if image.isNil: 0 else: image.height),
@@ -141,6 +160,20 @@ else:
       result["state"] = %"error"
       result["error"] = %video.error
       return
+    # Its sound plays now (docs/audio.md): it has one, and the frame has an
+    # output for it.
+    result["audio"] = %(video.sound.playing and not video.muted)
+    # Its sound as the frame's mixer has it: its key, the owner's level for
+    # it, and what is heard of it now when asked.
+    if video.sound.source.len > 0:
+      result["source"] = %video.sound.source
+      let level = sourceLevel(video.sound.source)
+      result["mixer"] = %*{"volume": level.level, "muted": level.muted}
+    if bars > 0 or wave > 0:
+      let heard = video.sound.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
     let status = video.player.status()
     result["state"] = %status.state
     result["time"] = %(round(status.time * 1000) / 1000)
@@ -154,8 +187,59 @@ else:
     if status.decoder.len > 0:
       result["decoder"] = %status.decoder
       result["fast"] = %status.fast
+    # Its tags, where the file says them (docs/audio.md "What a sound says
+    # of itself").
+    if status.title.len > 0 or status.artist.len > 0:
+      let meta = newJObject()
+      if status.title.len > 0: meta["title"] = %status.title
+      if status.artist.len > 0: meta["artist"] = %status.artist
+      result["meta"] = meta
     if status.error.len > 0:
       result["error"] = %status.error
+
+  proc shareArg(arg: JsonNode): float =
+    ## `volume`: the app's share of the frame's, 0 to 1 (1 unless said).
+    let volume = arg{"volume"}
+    if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
+    else: clamp(volume.getFloat(), 0.0, 1.0)
+
+  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
+    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
+    preamp = 0
+    for b in bands.mitems: b = 0
+    let eq = arg{"eq"}
+    if eq.isNil or eq.kind != JObject:
+      return
+    let pre = eq{"preamp"}
+    if not pre.isNil and pre.kind in {JInt, JFloat}:
+      preamp = clamp(pre.getFloat(), -12.0, 12.0)
+    let given = eq{"bands"}
+    if not given.isNil and given.kind == JArray:
+      for i in 0 ..< min(10, given.len):
+        if given[i].kind in {JInt, JFloat}:
+          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
+
+  proc nameSound(owner: AppRoot, video: var JsVideo) =
+    ## Its key in the frame's mixer: "<scene id>/<video key>".
+    if video.sound.source.len == 0:
+      video.sound.source = (if owner.scene.isNil: "" else: owner.scene.id.string) & "/" & video.key
+      if video.sound.source.len > 79: video.sound.source.setLen(79)
+
+  proc followSound(owner: AppRoot, video: var JsVideo) =
+    ## After a take of its picture: its sound moved to it (soundtrack.nim).
+    if video.player.isNil:
+      return
+    let status = video.player.status()
+    let fps = if status.fps > 0: status.fps else: 25.0
+    let wasNone = video.sound.none
+    nameSound(owner, video)
+    video.sound.follow(video.player, video.source, status.time + 0.5 / fps, status.state == "playing",
+      live = status.probed and status.duration <= 0, duration = status.duration,
+      loop = video.player.looping, share = video.share, muted = video.muted)
+    if video.sound.none and not wasNone and not video.toldSound:
+      video.toldSound = true
+      if owner.frameConfig != nil and owner.frameConfig.debug:
+        frameos_apps.log(owner, %*{"event": "video:sound", "src": shownName(video.src), "sound": false})
 
   proc playVideo(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
     ## `frameos.video(key, options)`: the app's video called `key`, started
@@ -175,6 +259,7 @@ else:
         runtime.videos[at].headers != headers):
       # Another video under the same key: the old one stops, and its last
       # frame shows until the new one's first (no black between two files).
+      runtime.videos[at].sound.stop()
       if not runtime.videos[at].player.isNil:
         logPlayback(e.owner, runtime.videos[at], final = true)
         lastPicture = runtime.videos[at].player.image
@@ -184,6 +269,7 @@ else:
       at = -1
     if at < 0:
       if runtime.videos.len >= MaxVideos:
+        runtime.videos[0].sound.stop()
         if not runtime.videos[0].player.isNil:
           logPlayback(e.owner, runtime.videos[0], final = true)
           runtime.videos[0].player.close()
@@ -201,6 +287,7 @@ else:
         video.id = 0
         frameos_apps.logError(e.owner, "frameos.video: " & error)
       else:
+        video.source = source
         video.player = newVideoPlayer(source, shownName(src), arg{"loop"}.getBool(false),
           arg{"fps"}.getFloat(DefaultMaxFps), max(arg{"start"}.getFloat(0), 0))
         if not lastPicture.isNil:
@@ -210,14 +297,26 @@ else:
       runtime.videos.add video
       at = runtime.videos.high
     template video: untyped = runtime.videos[at]
+    # Its sound (docs/audio.md): the app's share of the frame's volume, or
+    # none, and its eq and balance, as frameos.audio's.
+    video.share = shareArg(arg)
+    video.muted = arg{"muted"}.getBool(false)
+    eqArg(arg, video.sound.preamp, video.sound.bands)
+    video.sound.balance = clamp(arg{"balance"}.getFloat(0), -1.0, 1.0)
+    video.sound.label = shownName(src)
     if not video.player.isNil:
       video.player.setLoop(arg{"loop"}.getBool(false))
       video.player.setPaused(arg{"paused"}.getBool(false))
       video.player.setMaxFps(arg{"fps"}.getFloat(DefaultMaxFps))
       video.player.lastUse = nowSeconds()
       video.fit = arg{"fit"}.getStr()
+      # Said before its first launch, so that one carries its sound (one
+      # read, docs/audio.md): the picture's ffmpeg is the sound's.
+      nameSound(e.owner, video)
+      video.player.wantSound(not video.muted and soundCanPlay(skMedia), video.sound.kept, video.sound.source,
+        video.share)
       runtime.images[video.id] = video.player.shownImage()
-    runtime.videoJson(video)
+    runtime.videoJson(video, clamp(arg{"bars"}.getInt(0), 0, 75), clamp(arg{"wave"}.getInt(0), 0, 576))
 
   proc videoStillJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
     ## `frameos.videoFrame(src, {at, width, height, fit, keep, timeout, whole})`:
@@ -273,6 +372,492 @@ else:
     if probe.fps > 0:
       result["fps"] = %(round(probe.fps * 100) / 100)
 
+  # ------------------------------------------------- frameos.audio
+
+  const
+    MaxSceneSounds = 8
+      ## `frameos.audio` sounds the frame keeps at once, of every scene: a
+      ## ninth lets the oldest whose scene is away go, else the oldest.
+    SoundIds = 1 shl 24
+      ## Their ids start here, away from an app's image refs (which a seek
+      ## or a release is asked of first).
+
+  var
+    sceneSounds: seq[JsAudio]
+      ## Every scene's `frameos.audio` sounds, oldest first: the host's (the
+      ## runner thread's), so they outlive the interpreter that started them.
+    lastSoundId = SoundIds
+
+  proc mixKeyOf(sceneId, key: string): string =
+    ## Its source in the frame's mixer: "<scene id>/<key>", as the mixer
+    ## keeps it (79 bytes at most).
+    result = sceneId & "/" & key
+    if result.len > 79:
+      result.setLen(79)
+
+  proc soundAt(sceneId, key: string): int =
+    for i in 0 ..< sceneSounds.len:
+      if sceneSounds[i].sceneId == sceneId and sceneSounds[i].key == key:
+        return i
+    -1
+
+  proc soundIndex(sceneId: string, id: int): int =
+    for i in 0 ..< sceneSounds.len:
+      if sceneSounds[i].id == id and id > 0 and sceneSounds[i].sceneId == sceneId:
+        return i
+    -1
+
+  proc audioTime(sound: JsAudio): float =
+    ## Where in the source it is heard now.
+    result = sound.startAt + sound.player.heard
+    let duration = sound.player.duration
+    if sound.loopFile and duration > 0:
+      result = result mod duration
+
+  proc shapeAudio(sound: JsAudio) =
+    ## What the player is told of the app's wishes, at its start and on
+    ## every call: its share, pause, equalizer, balance, label, stop time.
+    if sound.player.isNil:
+      return
+    sound.player.setShare(sound.share)
+    sound.player.pause(sound.paused or (sound.away and not sound.background))
+    sound.player.setEq(sound.preamp, sound.bands)
+    sound.player.setBalance(sound.balance)
+    sound.player.setLabel(shownName(sound.src), sound.background)
+    sound.player.stopAt(sound.stopAtMs)
+
+  proc startAudio(sound: var JsAudio, at: float) =
+    ## Its ffmpeg again from `at` seconds.
+    sound.player.stop()
+    sound.startAt = max(at, 0)
+    sound.stopped = false
+    var error = ""
+    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
+      skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
+      source = sound.mixKey, sourceKind = sourceAudio)
+    sound.error = error
+    sound.shapeAudio()
+
+  proc settleStopped(sound: var JsAudio) =
+    ## Its stop time came, or the frame page stopped it: the player goes,
+    ## where it was stays (a seek starts it again).
+    if sound.stopped or sound.player.isNil or sound.player.state != spStopped:
+      return
+    sound.startAt = sound.audioTime()
+    sound.player.stop()
+    sound.stopped = true
+    sound.stopAtMs = 0
+
+  proc dropSound(i: int) =
+    sceneSounds[i].player.stop()
+    sceneSounds.delete(i)
+
+  proc audioJson(sound: JsAudio, bars = 0, wave = 0): JsonNode =
+    result = %*{"__frameosType": "audio", "id": sound.id, "audio": sound.key, "src": sound.src,
+      "source": sound.mixKey, "background": sound.background}
+    let level = sourceLevel(sound.mixKey)
+    result["mixer"] = %*{"volume": level.level, "muted": level.muted}
+    result["volume"] = %sound.share
+    result["muted"] = %sound.muted
+    result["stopAt"] = (if sound.stopAtMs > 0: %sound.stopAtMs else: newJNull())
+    if sound.stopped:
+      result["state"] = %"stopped"
+      result["time"] = %(round(sound.startAt * 1000) / 1000)
+      result["audible"] = %false
+      return
+    if sound.player.isNil:
+      if sound.muted and sound.error.len == 0:
+        # Muted plays nothing at all: no player, where it was kept.
+        result["state"] = %(if sound.paused: "paused" else: "playing")
+        result["time"] = %(round(sound.startAt * 1000) / 1000)
+        result["audible"] = %false
+        return
+      result["state"] = %"error"
+      result["error"] = %(if sound.error.len > 0: sound.error else: "the sound could not be played")
+      return
+    let state = sound.player.state
+    let duration = sound.player.duration
+    result["state"] = %(
+      case state
+      of spFailed: "error"
+      of spEnded: "ended"
+      of spStopped: "stopped"
+      else:
+        if sound.paused: "paused"
+        elif state == spLoading: "loading"
+        else: "playing")
+    result["time"] = %(round((if state == spEnded and duration > 0: duration else: sound.audioTime()) * 1000) / 1000)
+    result["duration"] = (if duration > 0: %(round(duration * 1000) / 1000) else: newJNull())
+    result["live"] = %(duration == -1.0)
+    # What it says of itself: its tags, a radio's name and song (docs/audio.md).
+    let meta = sound.player.meta
+    if not meta.isNil:
+      result["meta"] = meta
+    # Heard: an output takes it (an output could be missing: nothing hears it).
+    result["audible"] = %(sound.player.routed and not sound.muted and not level.muted and level.level > 0)
+    if bars > 0 or wave > 0:
+      let heard = sound.player.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
+    if state == spFailed:
+      let said = sound.player.error
+      result["error"] = %(if soundless(said): "no sound in it" elif said.len > 0: said
+                          else: "the sound could not be played")
+
+  proc noSoundJson(key, sceneId: string): JsonNode =
+    ## `frameos.audio(key)` when nothing plays under the key.
+    %*{"__frameosType": "audio", "id": 0, "audio": key, "source": mixKeyOf(sceneId, key), "state": "stopped",
+       "background": true, "volume": 1.0, "muted": false, "stopAt": nil}
+
+  proc stopAtArg(arg: JsonNode, now: var int64): bool =
+    ## `stopAt`: epoch ms; null or 0 clears it; left out leaves it as it is
+    ## (false). A time gone already stops it at once.
+    if not arg.hasKey("stopAt"):
+      return false
+    let at = arg["stopAt"]
+    now = if at.kind in {JInt, JFloat}: max(int64(at.getFloat()), 0'i64) else: 0
+    true
+
+  proc sweepStopped() =
+    ## The players a stop time or the frame page ended, let go.
+    for sound in sceneSounds.mitems:
+      sound.settleStopped()
+
+  proc playAudio(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
+    ## `frameos.audio(key, options)`: the scene's sound called `key`,
+    ## started the first time and again when its src changes; its options
+    ## applied every call. With no src: what plays under the key.
+    let runtime = e.runtime
+    let key = arg{"key"}.getStr("audio")
+    let sceneId = if not e.owner.isNil and not e.owner.scene.isNil: e.owner.scene.id.string else: runtime.sceneId
+    let src = arg{"src"}.getStr().strip()
+    let storage = arg{"storage"}.getStr()
+    let headers = if arg{"headers"}.isNil: "" else: $arg{"headers"}
+    let bars = clamp(arg{"bars"}.getInt(0), 0, 75)
+    let wave = clamp(arg{"wave"}.getInt(0), 0, 576)
+    sweepStopped()
+    var at = soundAt(sceneId, key)
+    if src.len == 0:
+      return if at < 0: noSoundJson(key, sceneId) else: sceneSounds[at].audioJson(bars, wave)
+    if at >= 0 and (sceneSounds[at].src != src or sceneSounds[at].storage != storage or
+        sceneSounds[at].headers != headers):
+      dropSound(at)
+      at = -1
+    if at < 0:
+      var mine = 0
+      for sound in sceneSounds:
+        if sound.sceneId == sceneId: inc mine
+      if mine >= MaxVideos:
+        for i in 0 ..< sceneSounds.len:
+          if sceneSounds[i].sceneId == sceneId:
+            dropSound(i)
+            break
+      elif sceneSounds.len >= MaxSceneSounds:
+        var oldest = 0
+        for i in 0 ..< sceneSounds.len:
+          if sceneSounds[i].away:
+            oldest = i
+            break
+        dropSound(oldest)
+      inc lastSoundId
+      var sound = JsAudio(key: key, src: src, storage: storage, headers: headers, id: lastSoundId,
+        sceneId: sceneId, mixKey: mixKeyOf(sceneId, key),
+        loop: arg{"loop"}.getBool(false), paused: arg{"paused"}.getBool(false),
+        background: arg{"background"}.getBool(true),
+        share: shareArg(arg), muted: arg{"muted"}.getBool(false), balance: clamp(arg{"balance"}.getFloat(0), -1.0, 1.0))
+      eqArg(arg, sound.preamp, sound.bands)
+      var stopAt: int64
+      if stopAtArg(arg, stopAt): sound.stopAtMs = stopAt
+      var error = ""
+      let source = videoSourceFor(e, arg, error)
+      if error.len == 0 and not videoAvailable():
+        error = "ffmpeg is not installed on this frame"
+      if error.len > 0:
+        sound.error = error
+        sound.id = 0
+        frameos_apps.logError(e.owner, "frameos.audio: " & error)
+        # Said, and not kept: the next call tries again.
+        return sound.audioJson()
+      sound.source = source
+      sound.loopFile = sound.loop and source.scheme.len == 0
+      if not sound.muted:
+        sound.startAudio(max(arg{"start"}.getFloat(0), 0))
+      if e.owner.frameConfig != nil and e.owner.frameConfig.debug:
+        frameos_apps.log(e.owner, %*{"event": "audio:start", "src": shownName(src), "source": sound.mixKey})
+      sceneSounds.add sound
+      at = sceneSounds.high
+    template sound: untyped = sceneSounds[at]
+    sound.paused = arg{"paused"}.getBool(false)
+    sound.share = shareArg(arg)
+    sound.background = arg{"background"}.getBool(true)
+    sound.balance = clamp(arg{"balance"}.getFloat(0), -1.0, 1.0)
+    eqArg(arg, sound.preamp, sound.bands)
+    var stopAt: int64
+    if stopAtArg(arg, stopAt) and not sound.stopped:
+      sound.stopAtMs = stopAt
+    if sound.stopped:
+      # Stopped, it stays so for this src: a seek or a new src starts it.
+      return sound.audioJson(bars, wave)
+    let muted = arg{"muted"}.getBool(false)
+    if muted != sound.muted:
+      sound.muted = muted
+      # Muted plays nothing at all; unmuted, it starts again where it was.
+      if muted:
+        let was = if sound.player.isNil: sound.startAt else: sound.audioTime()
+        sound.player.stop()
+        sound.startAt = was
+      else:
+        sound.startAudio(sound.startAt)
+    sound.loop = arg{"loop"}.getBool(false)
+    if not sound.player.isNil:
+      if sound.player.state == spEnded and sound.loop:
+        # A URL played to its end, looped: from its start again.
+        sound.startAudio(0)
+      sound.shapeAudio()
+    sound.audioJson(bars, wave)
+
+  proc seekOrReleaseAudio(e: JsAppEvalEnv, what: string, arg: JsonNode): bool =
+    let sceneId = if not e.owner.isNil and not e.owner.scene.isNil: e.owner.scene.id.string else: e.runtime.sceneId
+    let i = soundIndex(sceneId, arg{"id"}.getInt(0))
+    if i < 0:
+      return false
+    if what == "seek":
+      if sceneSounds[i].muted:
+        sceneSounds[i].startAt = max(arg{"at"}.getFloat(0), 0)
+        sceneSounds[i].stopped = false
+      else:
+        sceneSounds[i].startAudio(arg{"at"}.getFloat(0))
+    else:
+      dropSound(i)
+    true
+
+  proc endSceneRecordings(sceneId: string)
+  proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
+
+  proc pauseSceneSounds*(sceneId: string, paused: bool) =
+    ## The scene `sceneId` was switched away from (paused) or opened again
+    ## (runner.nim): its sounds of `background: false` stop and go on with
+    ## it, a video's until its picture is drawn again.
+    sweepStopped()
+    for sound in sceneSounds.mitems:
+      if sound.sceneId != sceneId:
+        continue
+      sound.away = paused
+      sound.shapeAudio()
+    if paused:
+      endSceneRecordings(sceneId)
+    if paused:
+      for runtime in liveJsRuntimes:
+        if runtime.sceneId != sceneId:
+          continue
+        for video in runtime.videos.mitems:
+          video.sound.pause()
+
+  proc stopSceneSoundsUnless*(isScene: proc (sceneId: string): bool) =
+    ## The scenes were read again (a deploy, a push): the sounds of a scene
+    ## the frame no longer has stop.
+    var i = 0
+    while i < sceneSounds.len:
+      if isScene(sceneSounds[i].sceneId):
+        inc i
+      else:
+        dropSound(i)
+    endRecordingsUnless(isScene)
+
+  proc stopAllSceneSounds*() =
+    while sceneSounds.len > 0:
+      dropSound(sceneSounds.high)
+    endRecordingsUnless(proc (sceneId: string): bool = false)
+
+  # ------------------------------------------------- frameos.record
+
+  type JsRecording = object
+    ## `frameos.record(key, {...})` (docs/audio.md "Recording"): a scene's
+    ## recording called `key`, the host's while its scene shows.
+    key, sceneId, mixKey, to, storage, format, input, path, error: string
+    id: int
+    recording: Recording
+    paused: bool
+
+  var sceneRecordings: seq[JsRecording]
+    ## Every scene's recordings: they end when their scene stops showing.
+
+  proc recordingAt(sceneId, key: string): int =
+    for i in 0 ..< sceneRecordings.len:
+      if sceneRecordings[i].sceneId == sceneId and sceneRecordings[i].key == key:
+        return i
+    -1
+
+  proc recordingJson(r: JsRecording, bars = 0, wave = 0): JsonNode =
+    result = %*{"__frameosType": "recording", "id": r.id, "record": r.key, "to": r.to, "storage": r.storage,
+      "format": r.format, "input": r.input}
+    if r.id == 0 or r.recording.isNil:
+      result["state"] = %"error"
+      result["time"] = %0
+      result["bytes"] = %0
+      result["error"] = %(if r.error.len > 0: r.error else: "the recording could not start")
+      return
+    let state = r.recording.state
+    result["state"] = %(case state
+      of rsStarting: "starting"
+      of rsRecording: "recording"
+      of rsPaused: "paused"
+      of rsDone: "done"
+      of rsError: "error")
+    result["time"] = %(round(r.recording.seconds * 1000) / 1000)
+    result["bytes"] = %r.recording.bytes
+    if (bars > 0 or wave > 0) and state in {rsStarting, rsRecording, rsPaused}:
+      let heard = r.recording.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
+    let said = r.recording.error
+    if said.len > 0:
+      result["error"] = %said
+
+  proc noRecordingJson(key, error: string): JsonNode =
+    %*{"__frameosType": "recording", "id": 0, "record": key, "to": "", "format": "wav", "state": "error",
+       "time": 0, "bytes": 0, "error": error}
+
+  proc endRecording(i: int, drop: bool) =
+    ## It ends, its file whole; `drop` lets it go from the list too.
+    sceneRecordings[i].recording.finish()
+    if drop:
+      sceneRecordings[i].recording.free()
+      sceneRecordings.delete(i)
+
+  var encoders: seq[tuple[format: string, can: bool]]
+    ## Which of the formats this frame's ffmpeg encodes, asked once.
+
+  proc canEncode(format: string): bool =
+    for known in encoders:
+      if known.format == format:
+        return known.can
+    var can = false
+    try:
+      let listed = runProcessPiped(ffmpegCommand(), @["-hide_banner", "-encoders"], timeoutMs = 10000).output
+      can = (format == "opus" and "libopus" in listed) or (format == "m4a" and " aac " in listed)
+    except CatchableError:
+      can = false
+    encoders.add (format, can)
+    can
+
+  proc recordingName(key: string): string =
+    ## "recordings/<key> <date> <time>" in the frame's time, a file name's
+    ## letters only.
+    var safe = ""
+    for ch in key:
+      safe.add(if ch in {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', ' '}: ch else: '_')
+    "recordings/" & safe & " " & now().format("yyyy-MM-dd HH-mm-ss")
+
+  proc startRecordingFor(e: JsAppEvalEnv, arg: JsonNode, key, sceneId: string): JsRecording =
+    result = JsRecording(key: key, sceneId: sceneId, mixKey: mixKeyOf(sceneId, key), storage: arg{"storage"}.getStr())
+    if not e.runtime.microphoneGrant:
+      result.error = "frameos.record needs the microphone permission"
+      return
+    let config = e.owner.frameConfig
+    var format = arg{"format"}.getStr("wav")
+    if format notin ["wav", "opus", "m4a"]: format = "wav"
+    if format != "wav" and (not videoAvailable() or not canEncode(format)):
+      format = "wav" # this frame's ffmpeg cannot: WAV, and the ref says so
+    result.format = format
+    var to = arg{"to"}.getStr().strip()
+    if to.len == 0: to = recordingName(key)
+    let ext = "." & format
+    if not to.toLowerAscii().endsWith(ext):
+      let dot = to.rfind('.')
+      if dot > to.rfind('/'): to = to[0 ..< dot]
+      to = to & ext
+    result.to = to
+    # Under recordings/ the microphone is enough; anywhere else is a write.
+    let full = resolveAssetPath(e, to, write = not to.startsWith("recordings/"), storage = result.storage)
+    if full.len == 0:
+      result.error = "frameos.record: " & to & AssetPathRefused.strip(chars = {':', ' '})
+      return
+    try:
+      createDir(full.parentDir())
+    except CatchableError as error:
+      result.error = "frameos.record: " & error.msg
+      return
+    result.path = full
+    result.input = config.recordingInput().kind
+    var error = ""
+    let rate = clamp(arg{"rate"}.getInt(16000), 8000, 48000)
+    let channels = if arg{"channels"}.getInt(1) == 2: 2 else: 1
+    let maxSeconds = clamp(arg{"maxSeconds"}.getFloat(300), 0.1, 3600)
+    result.recording = startRecording(config, result.mixKey, full, format, rate, channels, maxSeconds, error,
+      command = ffmpegCommand())
+    if result.recording.isNil:
+      result.error = error
+      return
+    inc lastSoundId
+    result.id = lastSoundId
+    if config != nil and config.debug:
+      frameos_apps.log(e.owner, %*{"event": "record:start", "to": to, "format": format, "input": result.input})
+
+  proc recordJson(e: JsAppEvalEnv, what: string, arg: JsonNode): JsonNode =
+    ## frameos.record and stopRecord (docs/audio.md "Recording").
+    let key = arg{"key"}.getStr("record")
+    let sceneId = if not e.owner.isNil and not e.owner.scene.isNil: e.owner.scene.id.string else: e.runtime.sceneId
+    let bars = clamp(arg{"bars"}.getInt(0), 0, 75)
+    let wave = clamp(arg{"wave"}.getInt(0), 0, 576)
+    var at = recordingAt(sceneId, key)
+    if what == "stopRecord":
+      if at < 0:
+        return noRecordingJson(key, "nothing records under " & key)
+      endRecording(at, drop = false)
+      result = sceneRecordings[at].recordingJson()
+      if e.owner.frameConfig != nil and e.owner.frameConfig.debug:
+        frameos_apps.log(e.owner, %*{"event": "record:stop", "to": sceneRecordings[at].to,
+          "seconds": result{"time"}})
+      endRecording(at, drop = true)
+      return
+    if arg.len <= 1:
+      # The key alone: the recording of that key, if any.
+      return if at < 0: noRecordingJson(key, "nothing records under " & key)
+             else: sceneRecordings[at].recordingJson(bars, wave)
+    let to = arg{"to"}.getStr().strip()
+    if at >= 0 and to.len > 0 and sceneRecordings[at].to != to and
+        not sceneRecordings[at].to.startsWith(to.changeFileExt("")):
+      # Another file: the one before ends whole, a new one starts.
+      endRecording(at, drop = true)
+      at = -1
+    if at < 0:
+      if sceneRecordings.len >= 4:
+        endRecording(0, drop = true)
+      let made = startRecordingFor(e, arg, key, sceneId)
+      if made.id == 0:
+        if made.error.len > 0 and made.error != "No microphone here":
+          frameos_apps.logError(e.owner, made.error)
+        return made.recordingJson()
+      sceneRecordings.add made
+      at = sceneRecordings.high
+    # Done (its longest, the microphone off) it stays done for its key until
+    # stopRecord: a scene that calls every render starts no second file.
+    let paused = arg{"paused"}.getBool(false)
+    if paused != sceneRecordings[at].paused:
+      sceneRecordings[at].paused = paused
+      sceneRecordings[at].recording.pause(paused)
+    sceneRecordings[at].recordingJson(bars, wave)
+
+  proc endSceneRecordings(sceneId: string) =
+    ## A recording is never in the background: its scene stopped showing.
+    var i = 0
+    while i < sceneRecordings.len:
+      if sceneRecordings[i].sceneId == sceneId:
+        endRecording(i, drop = true)
+      else:
+        inc i
+
+  proc endRecordingsUnless(isScene: proc (sceneId: string): bool) =
+    var i = 0
+    while i < sceneRecordings.len:
+      if isScene(sceneRecordings[i].sceneId):
+        inc i
+      else:
+        endRecording(i, drop = true)
+
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
     ## The prelude's one door for video: `op` and its options as JSON, JSON
     ## text back.
@@ -285,18 +870,24 @@ else:
       case what
       of "play":
         return nimStringToJS(ctx, $playVideo(e, arg))
+      of "audio":
+        return nimStringToJS(ctx, $playAudio(e, arg))
       of "seek", "release":
         let i = e.runtime.videoIndex(arg{"id"}.getInt(0))
         if i < 0 or e.runtime.videos[i].player.isNil:
-          return nimStringToJS(ctx, "false")
+          # A sound of `frameos.audio`, which these take too.
+          return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
         if what == "seek":
           e.runtime.videos[i].player.seek(arg{"at"}.getFloat(0))
         else:
+          e.runtime.videos[i].sound.stop()
           logPlayback(e.owner, e.runtime.videos[i], final = true)
           e.runtime.videos[i].player.close()
           e.runtime.images.del(e.runtime.videos[i].id)
           e.runtime.videos.delete(i)
         return nimStringToJS(ctx, "true")
+      of "record", "stopRecord":
+        return nimStringToJS(ctx, $recordJson(e, what, arg))
       of "info":
         return nimStringToJS(ctx, $videoInfoJson(e, arg))
       of "frame":
@@ -434,6 +1025,7 @@ else:
           if image == node.image:
             spot = at
         discard player.take(width, height, fit, like, spot)
+        followSound(owner, runtime.videos[i])
         if player.onPlane and not owner.scene.isNil and owner.scene notin planeScenes:
           planeScenes.add owner.scene
         logFallback(owner, runtime.videos[i])

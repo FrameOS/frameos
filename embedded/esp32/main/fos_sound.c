@@ -1,0 +1,99 @@
+#include "fos_sound.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "cJSON.h"
+
+#include "fos_buzzer.h"
+#include "fos_cloud.h"
+#include "fos_codec.h"
+#include "fos_config.h"
+#include "fos_volume.h"
+#include "frameos_nim.h"
+
+bool fos_sound_present(void)
+{
+    return fos_config()->buzzer_pin >= 0 || fos_codec_has_speaker();
+}
+
+/* A number member held to 0..100, `fallback` when it is not one. */
+static int percent_of(const cJSON *root, const char *key, int fallback)
+{
+    const cJSON *item = cJSON_GetObjectItem(root, key);
+    if (!cJSON_IsNumber(item)) return fallback;
+    if (item->valuedouble <= 0) return 0;
+    if (item->valuedouble >= 100) return 100;
+    return (int)item->valuedouble;
+}
+
+bool fos_sound_command(const char *origin, const char *command, const char *payload_json)
+{
+    fos_volume_command_t which = fos_volume_command_of(command);
+    if (which == FOS_VOLUME_CMD_NONE) return false;
+    int step = 0, volume = -1, muted = -1;
+    cJSON *root = payload_json ? cJSON_Parse(payload_json) : NULL;
+    if (cJSON_IsObject(root)) {
+        step = percent_of(root, "step", 0);
+        volume = percent_of(root, "volume", -1);
+        const cJSON *item = cJSON_GetObjectItem(root, "muted");
+        if (cJSON_IsBool(item)) muted = cJSON_IsTrue(item) ? 1 : 0;
+    }
+    cJSON_Delete(root);
+    fos_config_t *config = fos_config();
+    fos_volume_t level = {config->volume, config->muted};
+    if (fos_volume_command(&level, which, step, volume, muted)) {
+        config->volume = level.volume;
+        config->muted = level.muted;
+        fos_sound_level_changed(origin);
+    } else {
+        /* At the top already, or muted again: the signal still says where
+         * it is. */
+        fos_sound_tick();
+    }
+    return true;
+}
+
+void fos_sound_tick(void)
+{
+    if (fos_config()->muted) return;
+    fos_buzzer_click_down();
+}
+
+void fos_sound_level_changed(const char *origin)
+{
+    const fos_config_t *config = fos_config();
+    esp_err_t err = fos_config_save();
+    /* printf: INFO and WARN-only builds alike show it on the console. */
+    if (err != ESP_OK) printf("sound: volume not saved (0x%x)\n", (unsigned)err);
+    char line[128];
+    snprintf(line, sizeof(line), "{\"event\":\"sound:volume\",\"volume\":%u,\"muted\":%s,\"origin\":\"%s\"}",
+             (unsigned)config->volume, config->muted ? "true" : "false", origin ? origin : "system");
+    frameos_nim_log_hook(line);
+    fos_cloud_request_state();
+    fos_sound_tick();
+}
+
+int fos_sound_outputs_json(char *buf, size_t len)
+{
+    /* Both where a board has both: they sound together (fos_buzzer.c). The
+     * id is the kind, and the name the kind with a capital. */
+    static const char *const kinds[2] = {"buzzer", "speaker"};
+    const bool has[2] = {fos_config()->buzzer_pin >= 0, fos_codec_has_speaker()};
+    size_t used = 0;
+    if (len < 3) return -1;
+    buf[used++] = '[';
+    for (int i = 0; i < 2; i++) {
+        if (!has[i]) continue;
+        int n = snprintf(buf + used, len - used,
+                         "%s{\"id\":\"%s\",\"kind\":\"%s\",\"name\":\"%c%s\",\"present\":true,\"media\":false,"
+                         "\"feedback\":true}",
+                         used > 1 ? "," : "", kinds[i], kinds[i], kinds[i][0] - 'a' + 'A', kinds[i] + 1);
+        if (n < 0 || (size_t)n >= len - used) return -1;
+        used += (size_t)n;
+    }
+    if (used + 2 > len) return -1;
+    buf[used++] = ']';
+    buf[used] = '\0';
+    return (int)used;
+}

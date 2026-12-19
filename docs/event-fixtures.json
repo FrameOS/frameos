@@ -365,6 +365,40 @@
     "event": "setCurrentScene",
     "allowed": false,
     "why": "The settings panel switches scenes as the scene it is (origin scene), never as the person at the frame."
+   },
+   {
+    "origin": "scene",
+    "event": "volumeUp",
+    "allowed": false,
+    "why": "A store scene that turns the frame up could wake a bedroom at 3 am: the frame's volume is the owner's ceiling, and a scene sets only its own share of it (docs/audio.md)."
+   },
+   {
+    "origin": "scene",
+    "event": "setVolume",
+    "allowed": false,
+    "why": "The same: a scene cannot unmute the frame."
+   },
+   {
+    "origin": "eventMap",
+    "event": "volumeUp",
+    "allowed": true
+   },
+   {
+    "origin": "schedule",
+    "event": "setVolume",
+    "allowed": true,
+    "why": "Quiet hours are two schedule rows of it."
+   },
+   {
+    "origin": "panel",
+    "event": "toggleMute",
+    "allowed": true
+   },
+   {
+    "origin": "cloud",
+    "event": "setVolume",
+    "allowed": false,
+    "why": "A plane sets `volume` and `muted` as settings (set_settings), and scene_event is not a second door to a device command."
    }
   ]
  },
@@ -7576,6 +7610,145 @@
        }
       ],
       "trace": []
+     }
+    ]
+   },
+   {
+    "name": "a volume key is the frame's and no scene hears it",
+    "why": "`volumeUp` (docs/audio.md \"Commands\") is a device command: a frame-map rule that binds a key to it takes the key from every scene, and the host carries it out with no render. A scene that sends it is refused: the volume is the owner's.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/volumeKeys",
+      "name": "volumeKeys",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [
+       {
+        "id": "e1",
+        "type": "event",
+        "data": {
+         "keyword": "button"
+        }
+       },
+       {
+        "id": "a1",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "heardButton",
+          "valueJson": true
+         }
+        }
+       }
+      ],
+      "edges": [
+       {
+        "id": "xe1",
+        "source": "e1",
+        "sourceHandle": "next",
+        "target": "a1",
+        "targetHandle": "prev"
+       }
+      ],
+      "fields": []
+     }
+    ],
+    "scene": "fixtures/dispatcher/volumeKeys",
+    "frameEventMap": [
+     {
+      "event": "button",
+      "match": {
+       "label": "UP",
+       "action": "press"
+      },
+      "emit": "volumeUp",
+      "as": {
+       "step": 5
+      }
+     },
+     {
+      "event": "button",
+      "match": {
+       "label": "DOWN",
+       "action": "longPress"
+      },
+      "emit": "setVolume",
+      "as": {
+       "muted": true
+      }
+     }
+    ],
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "UP",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> volumeUp",
+       "command volumeUp"
+      ],
+      "handled": 2,
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "button",
+        "payload": {
+         "label": "DOWN",
+         "action": "longPress"
+        }
+       }
+      ],
+      "trace": [
+       "mapped frame button -> setVolume",
+       "command setVolume"
+      ],
+      "handled": 2,
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "toggleMute",
+        "payload": {}
+       }
+      ],
+      "trace": [
+       "refused toggleMute scene origin"
+      ],
+      "handled": 1
+     },
+     {
+      "send": [
+       {
+        "origin": "schedule",
+        "event": "setVolume",
+        "payload": {
+         "muted": false
+        }
+       }
+      ],
+      "trace": [
+       "command setVolume"
+      ],
+      "handled": 1
      }
     ]
    }

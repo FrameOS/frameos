@@ -287,6 +287,11 @@ and only asks for the pull (it reaches the firmware through
 `system` stays on the frame (`event:unsupported`). `turnOn`, `turnOff` and
 `toggleScreen` are both: the board's backlight is the device's, so it acts
 on them, and the scene may listen for them, so they are relayed too.
+A **volume key** is the board's too: a key whose press or long press the
+frame's map binds to `volumeUp`, `volumeDown`, `setVolume` or `toggleMute`
+changes the board's volume on the board, at once and with no network, and
+is never relayed (docs/audio.md "Volume keys on a board rendered on the
+server").
 
 The relay (`fos_render_relay.c`, pure, host-tested) holds them in order,
 each as the dispatcher would have been handed it: origin, name and payload,
