@@ -115,7 +115,7 @@ proc feed*(r: var AppReader, data: openArray[char], said: var seq[AppSaid]) =
         except ValueError:
           frames = 0
       if frames > 0 and id >= 0:
-        r.blockId = uint32(clamp(id, 0, int(high(uint32))))
+        r.blockId = uint32(min(int64(id), int64(high(uint32))))
         r.blockLeft = frames * 4
         r.blockKeep = min(frames, BlockFramesMax) * 4
         r.blockBytes.setLen(0)
