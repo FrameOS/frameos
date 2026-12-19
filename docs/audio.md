@@ -580,7 +580,10 @@ panel lists it like any other file.
   (speech), 8 to 48 kHz. The header: `audio/fos_wav.h`, one writer for every
   host.
 - **Where it goes**: `to` is a path in the assets, its extension the
-  format's; left out, `recordings/<key> <date> <time>.wav`. A recording under
+  format's; left out, `recordings/<key> <date> <time>.wav`, and on an
+  ESP32's internal storage, whose names are 28 bytes at most,
+  `recordings/YYMMDD-HHMMSS.wav` (a `to` longer than that is refused at
+  the start, with the reason). A recording under
   `recordings/` needs only `microphone`; anywhere else needs `assets-write`
   too.
 - It returns `{ __frameosType: "recording", id, record, to, storage, format,

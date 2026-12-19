@@ -221,7 +221,10 @@ static void view_of(const recording_t *r, fos_record_view_t *out)
 }
 
 /* recordings/<key> <date> <time>.wav, or `to` with its extension made .wav. */
-static bool path_for(const char *key, const char *to, char *out, size_t cap)
+/* `most` is the longest path the storage takes: the internal flash's names
+ * are short (fos_assets_flash.c), and there a recording named by default is
+ * named by its date and time alone, still under recordings/. */
+static bool path_for(const char *key, const char *to, size_t most, char *out, size_t cap)
 {
     char raw[192];
     if (to && to[0]) {
@@ -237,6 +240,9 @@ static bool path_for(const char *key, const char *to, char *out, size_t cap)
         /* Not strftime: newlib's brings its own formatter (14 KB). */
         snprintf(raw, sizeof(raw), "recordings/%.64s %04d-%02d-%02d %02d-%02d-%02d.wav", key,
                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        if (strlen(raw) > most)
+            snprintf(raw, sizeof(raw), "recordings/%02d%02d%02d-%02d%02d%02d.wav", tm.tm_year % 100,
+                     tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
     }
     return fos_assets_sanitize_write_path(raw, out, cap);
 }
@@ -300,8 +306,16 @@ int32_t fos_record(const fos_record_args_t *a, fos_record_view_t *out)
     r->paused = a->paused;
     r->state = FOS_REC_STARTING;
     r->monitor = -1;
-    if (!path_for(a->key, a->to, r->to, sizeof(r->to))) {
+    const bool flash = strcmp(r->storage, "internal") == 0 || fos_assets_flash_active();
+    const size_t most = flash ? fos_assets_flash_path_max() : sizeof(r->to) - 1;
+    if (!path_for(a->key, a->to, most, r->to, sizeof(r->to))) {
         fail(r, "not a path in the assets");
+        r->finished = true;
+    } else if (strlen(r->to) > most) {
+        /* Said now: the file would be refused only when it is whole. */
+        char why[96];
+        snprintf(why, sizeof(why), "a name of %u characters at most on the frame's internal storage", (unsigned)most);
+        fail(r, why);
         r->finished = true;
     } else {
         char source[FOS_MIX_KEY_MAX];
