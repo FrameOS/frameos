@@ -319,3 +319,405 @@ suite "the mixer, on no device":
     sleep(100)
     check player.heard > 0.5
     player.stop()
+
+# ------------------------------------------------------------ the core mixer
+
+type
+  CMix {.importc: "fos_mix_t", header: "fos_mix.h".} = object
+  CEq {.importc: "fos_eq_t", header: "fos_mix.h".} = object
+    preamp_db: cfloat
+    band_db: array[10, cfloat]
+  CInput {.importc: "fos_sound_input_t", header: "fos_sound_rules.h".} = object
+    id: array[48, char]
+    name: array[64, char]
+    kind: uint8
+    present: bool
+
+proc fos_mix_init(mix: ptr CMix, rate: uint32) {.importc, header: "fos_mix.h".}
+proc fos_mix_frame(mix: ptr CMix, volume: uint8, muted: bool) {.importc, header: "fos_mix.h".}
+proc fos_mix_open(mix: ptr CMix, key: cstring, kind: cint, rate: uint32, ring: ptr int16, ringFrames: uint32,
+                  history: ptr int16, historyFrames: uint32): cint {.importc, header: "fos_mix.h".}
+proc fos_mix_close(mix: ptr CMix, slot: cint) {.importc, header: "fos_mix.h".}
+proc fos_mix_find(mix: ptr CMix, key: cstring): cint {.importc, header: "fos_mix.h".}
+proc fos_mix_write(mix: ptr CMix, slot: cint, frames: ptr int16, count: uint32): uint32 {.importc,
+  header: "fos_mix.h".}
+proc fos_mix_end(mix: ptr CMix, slot: cint) {.importc, header: "fos_mix.h".}
+proc fos_mix_route(mix: ptr CMix, slot: cint, output: uint8) {.importc, header: "fos_mix.h".}
+proc fos_mix_level(mix: ptr CMix, slot: cint, level: uint8, muted: bool) {.importc, header: "fos_mix.h".}
+proc fos_mix_share(mix: ptr CMix, slot: cint, share: cfloat, muted: bool) {.importc, header: "fos_mix.h".}
+proc fos_mix_pause(mix: ptr CMix, slot: cint, paused: bool) {.importc, header: "fos_mix.h".}
+proc fos_mix_balance(mix: ptr CMix, slot: cint, balance: cfloat) {.importc, header: "fos_mix.h".}
+proc fos_mix_eq(mix: ptr CMix, slot: cint, eq: ptr CEq) {.importc, header: "fos_mix.h".}
+proc fos_mix_shift(mix: ptr CMix, slot: cint, frames: int32) {.importc, header: "fos_mix.h".}
+proc fos_mix_take(mix: ptr CMix, output: uint8, outp: ptr int16, frames: uint32): cint {.importc,
+  header: "fos_mix.h".}
+proc fos_mix_taken(mix: ptr CMix, slot: cint): uint64 {.importc, header: "fos_mix.h".}
+proc fos_mix_buffered(mix: ptr CMix, slot: cint): uint32 {.importc, header: "fos_mix.h".}
+proc fos_mix_drained(mix: ptr CMix, slot: cint): bool {.importc, header: "fos_mix.h".}
+proc fos_mix_gain(mix: ptr CMix, slot: cint): uint32 {.importc, header: "fos_mix.h".}
+proc fos_mix_analyse(mix: ptr CMix, slot: cint, delay: uint32, bars: ptr cfloat, nbars: cint, wave: ptr cfloat,
+                     nwave: cint, peak: ptr cfloat) {.importc, header: "fos_mix.h".}
+proc fos_input_gain_q16(db: cint): uint32 {.importc, header: "fos_mix.h".}
+proc fos_wav_header(outp: ptr uint8, rate: uint32, channels: uint8, adpcm: bool, dataBytes: uint32,
+                    frames: uint32): csize_t {.importc, header: "fos_wav.h".}
+type CIma {.importc: "fos_ima_t", header: "fos_wav.h".} = object
+  predicted: int16
+  index: int8
+proc fos_ima_init(ima: ptr CIma) {.importc, header: "fos_wav.h".}
+proc fos_ima_encode_block(ima: ptr CIma, samples: ptr int16, count: uint32, outp: ptr uint8): csize_t {.importc,
+  header: "fos_wav.h".}
+proc fos_sound_parse_inputs(cards, pcm: cstring, outp: ptr CInput, max: cint): cint {.importc,
+  header: "fos_sound_rules.h".}
+proc fos_input_route(inputs: ptr CInput, n: cint, use: cint, chosen: cstring, microphoneOff: bool): cint {.importc,
+  header: "fos_sound_rules.h".}
+proc fos_input_kind_name(kind: cint): cstring {.importc, header: "fos_sound_rules.h".}
+
+const Rate = 48000'u32
+
+type Source = object
+  ring: seq[int16]
+  history: seq[int16]
+
+proc newSource(frames = 48000, historyFrames = 8192): ref Source =
+  new(result)
+  result.ring = newSeq[int16](frames * 2)
+  result.history = newSeq[int16](max(historyFrames, 1) * 2)
+
+proc open(mix: var CMix, src: ref Source, key: string, rate = Rate, kind = 1, history = true): cint =
+  result = fos_mix_open(addr mix, key.cstring, kind.cint, rate, addr src.ring[0], uint32(src.ring.len div 2),
+    (if history: addr src.history[0] else: nil), (if history: uint32(src.history.len div 2) else: 0))
+  fos_mix_route(addr mix, result, 0)
+
+proc feed(mix: var CMix, slot: cint, frames: seq[int16]): uint32 =
+  fos_mix_write(addr mix, slot, unsafeAddr frames[0], uint32(frames.len div 2))
+
+proc steady(n: int, value: int16): seq[int16] =
+  result = newSeq[int16](n * 2)
+  for i in 0 ..< result.len: result[i] = value
+
+proc sine(n: int, hz, rate: float, amplitude: float): seq[int16] =
+  result = newSeq[int16](n * 2)
+  for i in 0 ..< n:
+    let v = int16(amplitude * sin(2 * PI * hz * i.float / rate))
+    result[i * 2] = v
+    result[i * 2 + 1] = v
+
+proc take(mix: var CMix, frames: int, output = 0): seq[int16] =
+  result = newSeq[int16](frames * 2)
+  discard fos_mix_take(addr mix, output.uint8, addr result[0], frames.uint32)
+
+proc peakOf(samples: seq[int16], channel = -1, skip = 0): int =
+  for i in skip * 2 ..< samples.len:
+    if channel >= 0 and i mod 2 != channel: continue
+    result = max(result, abs(samples[i].int))
+
+suite "the mixer's core (fos_mix.c)":
+  test "a source at its level, its share and the frame's volume":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "scene/radio")
+    check slot >= 0
+    check fos_mix_find(addr mix, "scene/radio") == slot
+    check mix.feed(slot, steady(4800, 16000)) == 4800
+    check mix.take(480)[0] == 16000 # all at 100: as it is
+    fos_mix_level(addr mix, slot, 50, false)
+    discard mix.take(480) # the change ramps over one take
+    check abs(mix.take(480)[0].int - 2000) <= 1 # 50 is an eighth (the cubic curve)
+    fos_mix_frame(addr mix, 50, false)
+    discard mix.take(480)
+    check abs(mix.take(480)[0].int - 250) <= 1 # and the frame's 50 an eighth of that
+    fos_mix_frame(addr mix, 100, false)
+    fos_mix_share(addr mix, slot, 0.5, false)
+    discard mix.take(480)
+    check abs(mix.take(480)[0].int - 1000) <= 1
+    fos_mix_level(addr mix, slot, 100, true)
+    discard mix.take(480)
+    check mix.take(480).peakOf() == 0
+    check fos_mix_gain(addr mix, slot) == 0
+    # Muted, it still plays on: a mute is not a pause.
+    check fos_mix_taken(addr mix, slot) == 9 * 480'u64
+
+  test "a change of gain is a ramp, not a click":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    discard mix.feed(slot, steady(2000, 16000))
+    discard mix.take(480)
+    fos_mix_level(addr mix, slot, 0, false)
+    let ramp = mix.take(480)
+    check ramp[0] > 15000
+    # Over its first 256 frames, about 5 ms.
+    check ramp[127 * 2] > 6000 and ramp[127 * 2] < 10000
+    check ramp[255 * 2] < 100
+    check ramp[479 * 2] == 0
+
+  test "sources add up, held to 16 bits, and only where they are routed":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let a = newSource()
+    let b = newSource()
+    let sa = mix.open(a, "a")
+    let sb = mix.open(b, "b")
+    discard mix.feed(sa, steady(480, 20000))
+    discard mix.feed(sb, steady(480, 20000))
+    check mix.take(480)[0] == 32767
+    let c = newSource()
+    let sc = mix.open(c, "c")
+    fos_mix_route(addr mix, sc, 1)
+    discard mix.feed(sc, steady(480, 1000))
+    var outp = newSeq[int16](960)
+    check fos_mix_take(addr mix, 0, addr outp[0], 480) == 0 # a and b are done
+    check fos_mix_take(addr mix, 1, addr outp[0], 480) == 1
+    check outp[0] == 1000
+
+  test "one source a key: the same key again takes the place of the first":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let a = newSource()
+    let first = mix.open(a, "scene/radio")
+    let second = mix.open(a, "scene/radio")
+    check first >= 0 and second >= 0
+    var count = 0
+    for key in ["scene/radio"]:
+      if fos_mix_find(addr mix, key.cstring) >= 0: inc count
+    check count == 1
+    fos_mix_close(addr mix, second)
+    check fos_mix_find(addr mix, "scene/radio") == -1
+
+  test "twelve at once, then no more":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource(16, 1)
+    for i in 0 ..< 12:
+      check mix.open(src, "k" & $i, history = false) >= 0
+    check mix.open(src, "k12", history = false) == -1
+
+  test "paused it waits; ended and taken it is drained":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    discard mix.feed(slot, steady(960, 3000))
+    fos_mix_pause(addr mix, slot, true)
+    check mix.take(480).peakOf() == 0
+    check fos_mix_taken(addr mix, slot) == 0
+    fos_mix_pause(addr mix, slot, false)
+    discard mix.take(480)
+    fos_mix_end(addr mix, slot)
+    check not fos_mix_drained(addr mix, slot)
+    discard mix.take(480)
+    check fos_mix_drained(addr mix, slot)
+    check fos_mix_buffered(addr mix, slot) == 0
+
+  test "a source at another rate is resampled: 24 kHz lasts twice as long":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a", rate = 24000)
+    discard mix.feed(slot, steady(480, 5000))
+    fos_mix_end(addr mix, slot)
+    let first = mix.take(480)
+    check first.peakOf() == 5000
+    check fos_mix_taken(addr mix, slot) == 240
+    discard mix.take(480)
+    check fos_mix_drained(addr mix, slot)
+
+  test "held back and skipped forward":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    discard mix.feed(slot, steady(4800, 7000))
+    fos_mix_shift(addr mix, slot, 480)
+    check mix.take(480).peakOf() == 0
+    check fos_mix_taken(addr mix, slot) == 0
+    fos_mix_shift(addr mix, slot, -1000)
+    let after = mix.take(480)
+    check after[0] == 7000
+    check fos_mix_taken(addr mix, slot) == 1480
+
+  test "the equalizer lifts its band and leaves the others; flat is exact":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    var eq: CEq
+    eq.band_db[4] = 12 # 1 kHz
+    fos_mix_eq(addr mix, slot, addr eq)
+    discard mix.feed(slot, sine(9600, 1000, 48000, 4000))
+    let lifted = mix.take(9600).peakOf(skip = 4800)
+    check abs(lifted.float / 4000 - 3.98) < 0.3
+    let low = newSource()
+    let other = mix.open(low, "b")
+    fos_mix_eq(addr mix, other, addr eq)
+    discard mix.feed(other, sine(9600, 60, 48000, 4000))
+    let untouched = mix.take(9600).peakOf(skip = 4800)
+    check abs(untouched.float / 4000 - 1.0) < 0.1
+    var flat: CEq
+    let plain = newSource()
+    let third = mix.open(plain, "c")
+    fos_mix_eq(addr mix, third, addr flat)
+    let wave = sine(480, 440, 48000, 9000)
+    discard mix.feed(third, wave)
+    check mix.take(480) == wave
+    # The preamp alone: -6 dB is about half.
+    var quieter: CEq
+    quieter.preamp_db = -6
+    fos_mix_eq(addr mix, third, addr quieter)
+    discard mix.feed(third, steady(480, 10000))
+    check abs(mix.take(480)[0].int - 5012) < 20
+
+  test "balance: all the way left leaves the right silent":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    fos_mix_balance(addr mix, slot, -1)
+    discard mix.feed(slot, steady(480, 8000))
+    let outp = mix.take(480)
+    check outp.peakOf(channel = 0) == 8000
+    check outp.peakOf(channel = 1) == 0
+
+  test "what is heard: a 1 kHz tone's spectrum, its wave and its peak, before the volume":
+    var mix: CMix
+    fos_mix_init(addr mix, Rate)
+    fos_mix_frame(addr mix, 10, false) # quiet: the meter still shows the music
+    let src = newSource()
+    let slot = mix.open(src, "a")
+    discard mix.feed(slot, sine(4800, 1000, 48000, 16384))
+    discard mix.take(4800)
+    var bars: array[20, cfloat]
+    var wave: array[64, cfloat]
+    var peak: array[2, cfloat]
+    fos_mix_analyse(addr mix, slot, 0, addr bars[0], 20, addr wave[0], 64, addr peak[0])
+    var best = 0
+    for i in 0 ..< 20:
+      if bars[i] > bars[best]: best = i
+    # Bar centres, 40 Hz to 16 kHz in 20 steps: 1 kHz falls in bar 10.
+    let centre = 40.0 * exp(ln(16000.0 / 40.0) * (best.float + 0.5) / 20)
+    check centre > 700 and centre < 1400
+    check bars[best] > 0.8
+    check bars[0] < 0.3
+    check abs(peak[0] - 0.5) < 0.02
+    var top = 0.0
+    for v in wave: top = max(top, abs(v.float))
+    check abs(top - 0.5) < 0.03
+    # Nothing kept: zeros.
+    let bare = newSource()
+    let none = mix.open(bare, "b", history = false)
+    discard mix.feed(none, sine(960, 1000, 48000, 16384))
+    discard mix.take(960)
+    fos_mix_analyse(addr mix, none, 0, addr bars[0], 20, nil, 0, addr peak[0])
+    check peak[0] == 0 and bars[10] == 0
+
+  test "an input's gain":
+    check fos_input_gain_q16(0) == 65536
+    check abs(fos_input_gain_q16(6).float / 65536 - 1.995) < 0.01
+    check fos_input_gain_q16(100) == fos_input_gain_q16(24)
+    check fos_input_gain_q16(-100) == fos_input_gain_q16(-12)
+
+suite "a recording as a WAV file (fos_wav.c)":
+  proc le16(b: openArray[uint8], at: int): int = b[at].int or (b[at + 1].int shl 8)
+  proc le32(b: openArray[uint8], at: int): int = le16(b, at) or (le16(b, at + 2) shl 16)
+
+  test "PCM: the 44-byte header every player reads":
+    var h: array[60, uint8]
+    let n = fos_wav_header(addr h[0], 16000, 1, false, 32000, 16000)
+    check n == 44
+    check cast[string](h[0 ..< 4]) == "RIFF"
+    check le32(h, 4) == 36 + 32000
+    check cast[string](h[8 ..< 16]) == "WAVEfmt "
+    check le16(h, 20) == 1 and le16(h, 22) == 1
+    check le32(h, 24) == 16000 and le32(h, 28) == 32000
+    check le16(h, 32) == 2 and le16(h, 34) == 16
+    check cast[string](h[36 ..< 40]) == "data" and le32(h, 40) == 32000
+
+  test "IMA ADPCM: its header, and a tone through it comes back close":
+    var h: array[60, uint8]
+    let n = fos_wav_header(addr h[0], 16000, 1, true, 1024, 2034)
+    check n == 60
+    check le16(h, 20) == 0x11
+    check le16(h, 32) == 512 # a block
+    check le16(h, 36) == 2 and le16(h, 38) == 1017
+    check cast[string](h[40 ..< 44]) == "fact" and le32(h, 48) == 2034
+    check cast[string](h[52 ..< 56]) == "data" and le32(h, 56) == 1024
+    # Encode two blocks of a tone, then decode them as a player does.
+    let wave = sine(2034, 440, 16000, 12000)
+    var mono = newSeq[int16](2034)
+    for i in 0 ..< 2034: mono[i] = wave[i * 2]
+    var ima: CIma
+    fos_ima_init(addr ima)
+    var blocks = newSeq[uint8](1024)
+    check fos_ima_encode_block(addr ima, addr mono[0], 1017, addr blocks[0]) == 512
+    check fos_ima_encode_block(addr ima, addr mono[1017], 1017, addr blocks[512]) == 512
+    const steps = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
+      73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+      598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
+      3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818,
+      18500, 20350, 22385, 24623, 27086, 29794, 32767]
+    const moves = [-1, -1, -1, -1, 2, 4, 6, 8]
+    var decoded: seq[int]
+    for b in 0 ..< 2:
+      let at = b * 512
+      var predicted = int(cast[int16](uint16(blocks[at]) or (uint16(blocks[at + 1]) shl 8)))
+      var index = blocks[at + 2].int
+      decoded.add predicted
+      for i in 4 ..< 512:
+        for nibble in [blocks[at + i].int and 15, blocks[at + i].int shr 4]:
+          let step = steps[index]
+          var delta = step shr 3
+          if (nibble and 4) != 0: delta += step
+          if (nibble and 2) != 0: delta += step shr 1
+          if (nibble and 1) != 0: delta += step shr 2
+          predicted = clamp(predicted + (if (nibble and 8) != 0: -delta else: delta), -32768, 32767)
+          index = clamp(index + moves[nibble and 7], 0, 88)
+          decoded.add predicted
+    check decoded.len == 2034
+    var err, power = 0.0
+    for i in 0 ..< 2034:
+      err += float((decoded[i] - mono[i].int) ^ 2)
+      power += float(mono[i].int ^ 2)
+    check 10 * log10(power / err) > 20 # dB of signal over the coding's noise
+
+suite "the inputs (fos_sound_rules.c)":
+  const
+    Cards = """ 0 [vc4hdmi        ]: vc4-hdmi - vc4-hdmi
+                      vc4-hdmi
+ 1 [sndrpigooglevoi]: RPi-simple - snd_rpi_googlevoicehat_soundcar
+                      snd_rpi_googlevoicehat_soundcard
+ 2 [Device         ]: USB-Audio - USB PnP Sound Device
+                      C-Media USB PnP Sound Device at usb-0000:01:00.0-1.3, full speed
+ 3 [Headphones     ]: bcm2835_headpho - bcm2835 Headphones
+                      bcm2835 Headphones
+"""
+    Pcm = """00-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1
+01-00: Google voiceHAT SoundCard HiFi voicehat-hifi-0 : : playback 1 : capture 1
+02-00: USB Audio : USB Audio : playback 1 : capture 1
+03-00: bcm2835 Headphones : bcm2835 Headphones : playback 8
+"""
+
+  proc inputs(cards, pcm: string): seq[CInput] =
+    var found: array[8, CInput]
+    let n = fos_sound_parse_inputs(cards.cstring, pcm.cstring, addr found[0], 8)
+    for i in 0 ..< n.int: result.add found[i]
+
+  test "a card that captures is an input; one that only plays is not":
+    let found = inputs(Cards, Pcm)
+    check found.len == 2
+    check text(found[0].id) == "alsa:sndrpigooglevoi"
+    check $fos_input_kind_name(found[0].kind.cint) == "i2s"
+    check text(found[1].id) == "alsa:Device"
+    check $fos_input_kind_name(found[1].kind.cint) == "usb"
+    check text(found[1].name) == "USB PnP Sound Device"
+    check inputs(Cards, "").len == 0
+
+  test "the one heard: the chosen while it is there, else USB, then I2S; none with the microphone off":
+    var found = inputs(Cards, Pcm)
+    check fos_input_route(addr found[0], found.len.cint, 0, "", false) == 1
+    check fos_input_route(addr found[0], found.len.cint, 1, "alsa:sndrpigooglevoi", false) == 0
+    check fos_input_route(addr found[0], found.len.cint, 0, "alsa:Gone", false) == 1
+    check fos_input_route(addr found[0], found.len.cint, 0, "", true) == -1
+    found[1].present = false
+    check fos_input_route(addr found[0], found.len.cint, 0, "", false) == 0
