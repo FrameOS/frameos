@@ -8,8 +8,8 @@ else. A Raspberry Pi made none: no ALSA in the image, no tone sink, a video
 without its soundtrack (docs/video.md). This is the model every host follows
 from here: what a frame can sound through, where each sound goes, one volume
 and one mute that everything obeys, the commands that change them, and what a
-scene may ask for. The first slice is built (the end of this page); the rest
-is decided here so that it lands without a redesign.
+scene may ask for. What is built is at the end of this page ("What is
+built"); the rest is decided here so that it lands without a redesign.
 
 ## The model
 
@@ -360,8 +360,9 @@ each has its own level.
 - **The frame page's Sounds section** lists them under **Playing now**,
   right under the frame's Volume and Mute (shown once anything but the
   frame's own signals plays): each by its scene's name (and its key, where
-  that scene plays more than one), what it plays (its `label`) and, on a
-  line of its own, when it stops by itself, with a bar of its own, Mute and,
+  that scene plays more than one), what it plays (a radio's song as it
+  changes, else a file's artist and title, else its `label`: a file's name,
+  a radio's host) and, on a line of its own, when it stops by itself, with a bar of its own, Mute and,
   for a background source, Stop. A host hands them over as `soundSources` (the
   same objects as `app.frame.sound.sources`) and takes `sourceLevel:
   {source, volume, muted, live}` (a bar being dragged is `live`: set, not
@@ -839,6 +840,8 @@ speaker out of range falls back and comes back by itself.
 - **A board rendered on its plane** (docs/server-rendering.md): its tones
   ride `X-FrameOS-Tone` as before, and the board plays them at its own volume
   and mute (its settings store row). Nothing else a plane renders sounds.
+  Its volume keys are its own ("Volume keys on a board rendered on the
+  server").
 - **The Android frame**: today it has no sound. Its runtime is the Linux one
   built for `--os:android`, and the ALSA engine is left out of that build
   (no ALSA, and bionic has no `posix_spawn` before API 28): no outputs, no
@@ -867,28 +870,36 @@ Later: a Quiet hours setting (a time span when the frame is muted whatever
 happens, under which a scene's sound is not even started), and a store tag
 for scenes that sound by themselves at times nobody is there.
 
-## The first slice
+## What is built
 
 - The contract: `volume`, `muted` (both profiles), `sound_route` (Linux);
-  the four commands in the events contract.
+  the four commands in the events contract; the `microphone` permission and
+  store need.
 - The rules in C, one place each: `fos_volume.c` (the curve, a step, the
-  duty) for every host, `fos_sound_rules.c` (the route, the card list, the synth,
-  the mix, the A/V rule) for Linux and any host after it.
+  duty) for every host; `fos_mix.c` (the sources, their levels, the
+  equalizer, the balance, what is heard) for every host that mixes;
+  `fos_sound_rules.c` (the route, the card list, the synth, the A/V rule,
+  ffmpeg's log) for Linux and any host after it.
 - The ESP32: the two rows, applied to the buzzer, the codec and the clicks;
-  the commands; the frame page; the report.
+  the commands; the frame page; the report; the volume keys of a board
+  rendered on the server.
 - Linux: the mixer and ALSA (`fos_audio_linux.c`), the outputs and the route
-  with the fallback, tones, a video's soundtrack in sync, `frameos.audio`,
-  `app.frame.sound`, the commands, the frame page's Sounds section;
-  Buildroot's ALSA and the Pi OS install.
+  with the fallback, tones, a video's soundtrack in sync and read once,
+  `frameos.audio` with background play, a stop time, the equalizer, the
+  balance, bars, wave and `meta` (tags, a radio's name and song),
+  `app.frame.sound` with its sources, the commands, the frame page's Sounds
+  section (the mixer, the outputs, the microphone), the inputs and
+  `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
 - Both planes: the settings (backend `device_config`, the cloud's contract
-  mirror), the output list as a hardware fact, the SPA's Sound fields, the
-  commands in Button actions, the MCP, the phone apps.
+  mirror), the output and input lists as hardware facts, the SPA's Sound
+  fields, the commands in Button actions, the MCP, the phone apps.
 
 ## Next
 
 - A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
   USB speaker.
-- A per-output trim; Quiet hours; the preview playing a soundtrack.
+- A per-output trim; Quiet hours; the preview playing a soundtrack; a
+  meter on the frame page.
 - ESP32 PCM (WAV, then IMA ADPCM) on the codec boards; MP3 on the S31.
 - Spoken voice replies.
 - Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
