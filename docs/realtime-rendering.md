@@ -282,9 +282,12 @@ later, to touch only what changed), not to make each pass a little faster.
 
 ### Animation mode (ESP32, `main/fos_animation.c`)
 
-A scene whose `refreshInterval` is below 1 s, on a display that shows a frame
-the moment it is drawn (an LCD, `fos_display_is_lcd`), on a frame that does
-not deep-sleep, animates:
+A scene whose `refreshInterval` is below 1 s, or whose last render asked for
+the next one within the second (`nextSleep`, as the Internet radio's levels
+and Mixtape's spectrum do while they move: paced by it, as on a Pi, where the
+whole-second loop held them to 1 fps until 2026-12-19), on a display that
+shows a frame the moment it is drawn (an LCD, `fos_display_is_lcd`), on a
+frame that does not deep-sleep, animates:
 
 - Frames are paced by the interval in microseconds (an `esp_timer` sets
   `FRAME_DUE_BIT`), from the start of one frame to the next; a frame slower

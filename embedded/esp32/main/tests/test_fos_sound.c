@@ -34,6 +34,7 @@ static struct {
     int logs;
     char log[256];
     bool speaker;
+    bool codec_mic;
     esp_err_t save_result;
 } n;
 
@@ -44,6 +45,9 @@ static void reset(int volume, bool muted)
     s_config.volume = (uint8_t)volume;
     s_config.muted = muted;
     s_config.buzzer_pin = 45;
+    s_config.mic_pins.clk = -1;
+    s_config.mic_pins.data = -1;
+    s_config.mic_pins.pwr = -1;
 }
 
 fos_config_t *fos_config(void) { return &s_config; }
@@ -53,6 +57,7 @@ esp_err_t fos_config_save(void)
     return n.save_result;
 }
 bool fos_codec_has_speaker(void) { return n.speaker; }
+bool fos_codec_has_mic(void) { return n.codec_mic; }
 void fos_cloud_request_state(void) { n.reports++; }
 void fos_buzzer_click_down(void) { n.ticks++; }
 void frameos_nim_log_hook(const char *msg)
@@ -152,7 +157,7 @@ static void test_outputs(void)
     CHECK(fos_sound_present());
     CHECK(fos_sound_outputs_json(buf, sizeof(buf)) > 0);
     CHECK(strcmp(buf, "[{\"id\":\"speaker\",\"kind\":\"speaker\",\"name\":\"Speaker\",\"present\":true,"
-                      "\"media\":false,\"feedback\":true}]") == 0);
+                      "\"media\":true,\"feedback\":true}]") == 0);
 
     s_config.buzzer_pin = 45;
     CHECK(fos_sound_outputs_json(buf, sizeof(buf)) > 0);
@@ -167,12 +172,45 @@ static void test_outputs(void)
     CHECK(fos_sound_outputs_json(buf, sizeof(buf)) == 2 && strcmp(buf, "[]") == 0);
 }
 
+static void test_facts_and_inputs(void)
+{
+    char buf[128];
+    fos_sound_facts_t facts;
+    /* A buzzer alone: its notes, no media, no microphone. */
+    reset(40, true);
+    fos_sound_facts(&facts);
+    CHECK(facts.volume == 40 && facts.muted == 1 && facts.microphone_off == 0);
+    CHECK(strcmp(facts.feedback, "buzzer") == 0 && strcmp(facts.media, "") == 0 && strcmp(facts.record, "") == 0);
+    CHECK(fos_sound_inputs_json(buf, sizeof(buf)) == 2 && strcmp(buf, "[]") == 0);
+    /* A codec: its speaker plays both, its ADC hears. */
+    reset(70, false);
+    n.speaker = true;
+    n.codec_mic = true;
+    fos_sound_facts(&facts);
+    CHECK(strcmp(facts.feedback, "speaker") == 0 && strcmp(facts.media, "speaker") == 0);
+    CHECK(strcmp(facts.record, "codec") == 0);
+    CHECK(fos_sound_inputs_json(buf, sizeof(buf)) > 0);
+    CHECK(strcmp(buf, "[{\"id\":\"codec\",\"kind\":\"codec\",\"name\":\"Microphone\",\"present\":true}]") == 0);
+    /* A PDM microphone's pins come first; off, nothing hears. */
+    s_config.mic_pins.clk = 42;
+    s_config.mic_pins.data = 41;
+    CHECK(strcmp(fos_sound_record_input(), "pdm") == 0);
+    CHECK(fos_sound_inputs_json(buf, sizeof(buf)) > 0 && strstr(buf, "\"kind\":\"pdm\"") != NULL);
+    s_config.microphone_off = true;
+    fos_sound_facts(&facts);
+    CHECK(facts.microphone_off == 1 && strcmp(facts.record, "") == 0);
+    /* The input is still listed: it is there, only off. */
+    CHECK(fos_sound_inputs_json(buf, sizeof(buf)) > 0 && strstr(buf, "\"present\":true") != NULL);
+    CHECK(fos_sound_inputs_json(buf, 20) == -1);
+}
+
 int main(void)
 {
     test_up_and_down();
     test_set_and_mute();
     test_not_a_volume_command();
     test_outputs();
+    test_facts_and_inputs();
     printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

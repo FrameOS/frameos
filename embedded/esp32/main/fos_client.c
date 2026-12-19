@@ -52,7 +52,9 @@
 #include "fos_rtc.h"
 #include "fos_cloud.h"
 #include "fos_checkin.h"
+#include "fos_audio_player.h"
 #include "fos_config.h"
+#include "fos_record.h"
 #include "fos_rotation.h"
 #include "fos_emdx.h"
 #include "fos_events.h"
@@ -65,6 +67,7 @@
 #include "fos_panel_draw.h"
 #include "fos_press.h"
 #include "fos_led.h"
+#include "fos_mic.h"
 #include "fos_power.h"
 #include "fos_panic_note.h"
 #include "fos_render_pull.h"
@@ -3192,6 +3195,42 @@ static void notice_overlay_end(notice_overlay_t *ov)
     ov->drawn = false;
 }
 
+/* The recording mark (docs/audio.md "Privacy"): while the microphone hears
+ * (a scene's recording, the voice chat), over every render for the panel
+ * only, like the notice: restored before anything reads the buffer as an
+ * image. When it opens and shuts, fos_client_hearing_changed puts the mark
+ * on and takes it off the glass where that is cheap (serve_record_mark). */
+static bool s_mark_on_glass = false; /* render task's */
+
+static void record_mark_begin(notice_overlay_t *ov, uint8_t *buf, int width, int height,
+                              fos_pixel_format_t format)
+{
+    memset(ov, 0, sizeof(*ov));
+    if (s_last_frame == buf) return; /* see lan_overlay_begin */
+    ov->surface = (fos_panel_surface_t){
+        .buf = buf, .width = width, .height = height, .format = format,
+        .rotate = fos_rotation(), .round = fos_display_round(),
+    };
+    if (!fos_panel_record_mark_box(&ov->surface, &ov->box)) return;
+    size_t bytes = fos_panel_box_copy(&ov->surface, &ov->box, NULL, false);
+    ov->saved = bytes ? fos_big_malloc(bytes) : NULL;
+    if (ov->saved) fos_panel_box_copy(&ov->surface, &ov->box, ov->saved, false);
+    fos_panel_draw_record_mark(&ov->surface, NULL);
+    ov->drawn = true;
+}
+
+/* The mark into a copy of the last image that goes on the glass (a repaint,
+ * a band) while the microphone hears: whether it went in. */
+static bool record_mark_into(uint8_t *buf, int width, int height, fos_pixel_format_t format)
+{
+    if (!buf || !fos_mic_active()) return false;
+    fos_panel_surface_t surface = {
+        .buf = buf, .width = width, .height = height, .format = format, .rotate = fos_rotation(),
+        .round = fos_display_round(),
+    };
+    return fos_panel_draw_record_mark(&surface, NULL);
+}
+
 /* The notice is off the glass: a picture without it went up. Render task. */
 static void notice_left_glass(void)
 {
@@ -3389,6 +3428,7 @@ static bool repaint_snapshot(bool with_notice)
     if (copy) memcpy(copy, s_last_frame, len);
     xSemaphoreGive(s_snapshot_lock);
     if (!copy) return false;
+    bool mark = false; /* over everything, the notice too */
     notice_overlay_t notice = {0};
     if (with_notice) {
         notice_overlay_begin(&notice, copy, width, height, format);
@@ -3397,18 +3437,24 @@ static bool repaint_snapshot(bool with_notice)
             return false;
         }
         ESP_LOGI(TAG, "repainting the last image with the notice");
+        mark = record_mark_into(copy, width, height, format);
         fos_display_blit(copy, len);
         s_last_refresh_skipped = false;
         s_sleep_mark_on_glass = false;
+        s_mark_on_glass = mark;
         forget_display_state();
         notice_overlay_end(&notice);
     } else {
         ESP_LOGI(TAG, "repainting the last image without the notice");
         /* Only the notice's rows differ from the glass: a panel with a
          * partial waveform updates those, as after a tap. */
+        mark = record_mark_into(copy, width, height, format);
         esp_err_t err = fos_display_update(copy, len, true, fos_input_hold_engaged(&s_input_hold), NULL);
         s_last_refresh_skipped = false;
-        if (err == ESP_OK) s_sleep_mark_on_glass = false;
+        if (err == ESP_OK) {
+            s_sleep_mark_on_glass = false;
+            s_mark_on_glass = mark;
+        }
         /* The panel shows exactly the snapshot again: its hash is good for
          * the "unchanged, skip the refresh" check once more. */
         fos_display_state_t state;
@@ -3468,12 +3514,14 @@ static esp_err_t band_over_last_image(const char *text, int lines, uint8_t **gla
     fos_panel_code_box_t box;
     if (surface.buf && fos_panel_notice_box(&surface, text, surface.width >= 600 ? 3 : 2, lines, &box)) {
         fos_panel_draw_notice(&surface, &box, text);
+        bool mark = record_mark_into(surface.buf, surface.width, surface.height, surface.format);
         err = fos_display_quick_update(surface.buf, NULL, len);
         if (err == ESP_ERR_NOT_SUPPORTED && glass && *glass) err = fos_display_quick_update(surface.buf, *glass, len);
         if (err == ESP_OK) {
             /* The glass shows what no stored hash describes: the next render
              * draws, even an unchanged scene. */
             forget_display_state();
+            s_mark_on_glass = mark;
             if (glass && *glass) memcpy(*glass, surface.buf, len);
         }
     }
@@ -3604,10 +3652,95 @@ static void draw_sleep_mark(void)
     frameos_nim_log_hook(line);
 }
 
+/* The last image again with the recording mark over it (`show`) or without
+ * it, in the fast waveform: the microphone opened or shut between renders
+ * (fos_record_mark_step). Render task. ESP_ERR_NOT_FOUND without a stored
+ * image, or where a render must draw it (a local network access code is due,
+ * a notice shows: the snapshot has neither). */
+static esp_err_t mark_over_last_image(bool show)
+{
+    wake_mark_stop();
+    char code[FOS_LAN_ACCESS_CODE_LEN + 1];
+    bool lan_due = lan_overlay_due(code);
+    volatile char *wipe = code;
+    for (size_t i = 0; i < sizeof(code); i++) wipe[i] = 0;
+    if (lan_due || s_notice_on_glass || !s_snapshot_lock ||
+        xSemaphoreTake(s_snapshot_lock, pdMS_TO_TICKS(200)) != pdTRUE) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    size_t len = s_last_frame ? s_last_frame_len : 0;
+    fos_panel_surface_t next = {
+        .buf = len ? fos_big_malloc(len) : NULL, .width = s_last_frame_width, .height = s_last_frame_height,
+        .format = s_last_frame_format, .rotate = fos_rotation(), .round = fos_display_round(),
+    };
+    /* What the glass shows, for a driver that lost track of it after a quick
+     * update (band_over_last_image): the last image, with the mark when it
+     * is to come off. */
+    fos_panel_surface_t glass = next;
+    glass.buf = NULL;
+    if (next.buf) memcpy(next.buf, s_last_frame, len);
+    if (next.buf && !fos_display_is_lcd() && !fos_display_glass_supported()) {
+        glass.buf = fos_big_malloc(len);
+        if (glass.buf) memcpy(glass.buf, s_last_frame, len);
+    }
+    xSemaphoreGive(s_snapshot_lock);
+    esp_err_t err = len && !next.buf ? ESP_ERR_NO_MEM : ESP_ERR_NOT_FOUND;
+    if (next.buf && (show ? fos_panel_draw_record_mark(&next, NULL) : true)) {
+        if (!show && glass.buf) fos_panel_draw_record_mark(&glass, NULL);
+        /* The last picture may still be going up on the display's task. */
+        int64_t until_us = esp_timer_get_time() + 5000000LL;
+        while (fos_display_refreshing() && esp_timer_get_time() < until_us) vTaskDelay(pdMS_TO_TICKS(50));
+        err = fos_display_quick_update(next.buf, NULL, len);
+        if (err == ESP_ERR_NOT_SUPPORTED && glass.buf) err = fos_display_quick_update(next.buf, glass.buf, len);
+        if (err == ESP_OK) {
+            /* The glass shows what no stored hash describes. */
+            forget_display_state();
+            s_mark_on_glass = show;
+            s_sleep_mark_on_glass = false;
+        }
+    }
+    free(glass.buf);
+    free(next.buf);
+    return err;
+}
+
+static volatile bool s_mark_asked = false;
+
+void fos_client_hearing_changed(void)
+{
+    if (!s_events) return;
+    s_mark_asked = true;
+    xEventGroupSetBits(s_events, RESTART_NOTICE_BIT);
+}
+
+/* The microphone opened or shut: the mark on the glass or off it now where
+ * that is cheap, and off a glass that refreshes whole by one render. */
+static void serve_record_mark(void)
+{
+    if (!s_mark_asked) return;
+    s_mark_asked = false;
+    if (!fos_display_present()) return;
+    bool cheap = fos_display_fast() || fos_display_supports_partial();
+    switch (fos_record_mark_step(fos_mic_active(), s_mark_on_glass, cheap)) {
+        case FOS_MARK_SHOW:
+            if (mark_over_last_image(true) != ESP_OK) fos_client_render_now();
+            break;
+        case FOS_MARK_CLEAR_REPAINT:
+            if (mark_over_last_image(false) != ESP_OK) fos_client_render_now();
+            break;
+        case FOS_MARK_CLEAR_RENDER:
+            fos_client_render_now();
+            break;
+        default:
+            break;
+    }
+}
+
 /* A notice another task asked for, from this task's waits: a restart's, or
- * the voice chat's progress (the same bit). */
+ * the voice chat's progress, or the recording mark (the same bit). */
 static void serve_restart_notice(void)
 {
+    serve_record_mark();
     draw_voice_progress();
     int64_t asked = s_restart_notice_asked_us;
     if (asked == 0) return;
@@ -3648,7 +3781,8 @@ static bool notice_expired(void)
 
 static bool panel_overlay_pending(void)
 {
-    return fos_lan_access_panel_code(fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_LAN, NULL) != 0 || s_notice_pending;
+    return fos_lan_access_panel_code(fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_LAN, NULL) != 0 || s_notice_pending ||
+           fos_mic_active();
 }
 
 /* An overlay drawn into an LCD buffer that the panel now shows: it stays on
@@ -3943,11 +4077,13 @@ static esp_err_t render_once(bool quiet)
      * taken before it goes on. */
     lan_overlay_t lan_overlay = {0};
     notice_overlay_t notice = {0};
+    notice_overlay_t record_mark = {0};
     if (err == ESP_OK && !pulled_unchanged && !file_pass && fos_display_present()) {
         char lan_code[FOS_LAN_ACCESS_CODE_LEN + 1];
         bool lan_due = lan_overlay_due(lan_code);
         bool notice_due = s_notice_pending;
-        if (in_panel && (lan_due || notice_due)) {
+        bool mark_due = fos_mic_active();
+        if (in_panel && (lan_due || notice_due || mark_due)) {
             store_snapshot(buf, buf_len, width, height, format, s_render_count + 1,
                            (esp_timer_get_time() - start) / 1000, false);
             snapshot_stored = true;
@@ -3957,11 +4093,12 @@ static esp_err_t render_once(bool quiet)
         for (size_t i = 0; i < sizeof(lan_code); i++) wipe[i] = 0;
         /* A notice that came after the look above waits for the next render. */
         if (notice_due) notice_overlay_begin(&notice, buf, width, height, format);
+        if (mark_due) record_mark_begin(&record_mark, buf, width, height, format);
         /* Drawn into the buffer the panel shows: the next render in place
          * there must not take it for its own frame. */
-        if (in_panel && (lan_overlay.drawn || notice.drawn)) fos_display_mark_written(buf);
+        if (in_panel && (lan_overlay.drawn || notice.drawn || record_mark.drawn)) fos_display_mark_written(buf);
     }
-    bool overlay_drawn = lan_overlay.drawn || notice.drawn;
+    bool overlay_drawn = lan_overlay.drawn || notice.drawn || record_mark.drawn;
     if (err == ESP_OK && file_pass) {
         /* The stick serves the plane's picture already (a 304: the one it
          * serves); the display copies it in its own time. */
@@ -4048,6 +4185,7 @@ static esp_err_t render_once(bool quiet)
             s_last_picture_us = picture_us;
             refresh = err != ESP_OK ? "failed" : partial ? "partial" : "updated";
             if (err == ESP_OK) {
+                s_mark_on_glass = record_mark.drawn;
                 snprintf(s_refresh_scene_id, sizeof(s_refresh_scene_id), "%s", showing_id);
                 s_sleep_mark_on_glass = false;
             }
@@ -4055,7 +4193,10 @@ static esp_err_t render_once(bool quiet)
                 if (in_panel) {
                     lan_overlay_forget(&lan_overlay);
                     notice_overlay_forget(&notice);
+                    notice_overlay_forget(&record_mark);
                 } else {
+                    /* The last drawn first: the mark may lie over the notice. */
+                    notice_overlay_end(&record_mark);
                     lan_overlay_end(&lan_overlay);
                     notice_overlay_end(&notice);
                 }
@@ -4084,7 +4225,9 @@ static esp_err_t render_once(bool quiet)
     if (in_panel) {
         lan_overlay_forget(&lan_overlay);
         notice_overlay_forget(&notice);
+        notice_overlay_forget(&record_mark);
     }
+    notice_overlay_end(&record_mark); /* the last drawn first */
     lan_overlay_end(&lan_overlay); /* already out on every path; never into the snapshot */
     notice_overlay_end(&notice);
     /* The ETag rides on the picture the panel took, by the hash of its
@@ -4401,6 +4544,8 @@ static uint32_t compute_sleep_ms(uint32_t interval, int64_t due_at_us)
 
 /* A scene below a one-second interval on an LCD (fos_animation.h). */
 static fos_animation_t s_anim;
+/* The nextSleep the last render here asked for, -1 for none (render task's). */
+static double s_asked_next_s = -1.0;
 
 /* Whether this frame's picture goes to the backend (fos_animation.h): while
  * an animation runs, once per scene. */
@@ -5114,7 +5259,22 @@ static void client_task(void *arg)
             /* A frame someone is using is an awake frame, its interpreters
              * and its partial updates too. A cell that is nearly flat still
              * goes to sleep. */
-            bool deep_sleep_now = power.deep_sleep && (power.critical || !input_keeps_awake());
+            /* A sound playing or a recording keeps it awake too
+             * (docs/audio.md "ESP32"): a deep sleep would end them. Said
+             * once when it starts holding and once when it lets go. */
+            static bool s_sound_held = false;
+            bool sounding = fos_player_keeps_awake() || fos_record_active();
+            if (sounding != s_sound_held && power.deep_sleep) {
+                frameos_nim_log_hook(sounding ? "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":true}"
+                                              : "{\"event\":\"sound:awake\",\"source\":\"esp32\",\"held\":false}");
+                s_sound_held = sounding;
+            }
+            /* The recording mark never sleeps on the glass: a pass takes it
+             * off first (serve_record_mark). */
+            bool mark_owed = s_mark_on_glass && !fos_mic_active();
+            if (mark_owed) fos_client_render_now();
+            bool deep_sleep_now =
+                power.deep_sleep && (power.critical || (!input_keeps_awake() && !sounding && !mark_owed));
             /* (A locked screen has no input that keeps it awake: it sleeps
              * the moment its lock's picture is drawn.) */
             /* Say what this pass decided and from what: the one line that tells
@@ -5376,6 +5536,7 @@ static void client_task(void *arg)
          * right after a render actually ran. */
         if (rendered && own_scene) {
             double next_sleep = frameos_nim_next_sleep();
+            s_asked_next_s = next_sleep;
             if (next_sleep >= 0.0) {
                 if (next_sleep > 7 * 86400.0) next_sleep = 7 * 86400.0;
                 if (next_sleep < 1.0) next_sleep = 1.0;
@@ -5402,10 +5563,18 @@ static void client_task(void *arg)
          * (fos_animation.h). */
         /* Not under a locked screen: the scene sleeps there, whatever its
          * interval, and the lock's picture says when its next one is. */
+        /* A scene that asks for its next picture within the second
+         * (nextSleep, as the radio's levels do while they move) is paced by
+         * that, as on a Pi, though its interval is longer: without this the
+         * whole-second loop below made it 1 fps. */
+        double pace = scene_interval;
+        if (own_scene && s_asked_next_s > 0.0 && s_asked_next_s < 1.0 &&
+            !(pace > 0.0 && pace <= s_asked_next_s))
+            pace = s_asked_next_s;
         bool animate = renders_locally(config) && !fos_screen_locked &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now);
-        if (fos_animation_update(&s_anim, animate, scene_interval, esp_timer_get_time())) {
+                       fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now);
+        if (fos_animation_update(&s_anim, animate, pace, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);
             } else {

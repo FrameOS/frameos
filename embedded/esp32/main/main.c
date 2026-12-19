@@ -62,6 +62,7 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_sound.h"
 #include "fos_rotation.h"
 #include "fos_console.h"
 #include "fos_frame_settings.h"
@@ -500,6 +501,17 @@ static void log_bootup_event(bool online)
              config->render_mode == FOS_RENDER_LOCAL ? "local" : "remote",
              app->version, config->panel, fos_wifi_ip(), online ? "connected" : "offline");
     frameos_nim_log_hook(log_line);
+    /* Where it sounds and what hears (docs/audio.md "Outputs", "Inputs"): a
+     * backend keeps what a `sound:outputs` line says, as it does a Pi's. */
+    if (fos_sound_present() || fos_sound_record_input()[0] || fos_config()->microphone_off) {
+        char outputs[256], inputs[128];
+        if (fos_sound_outputs_json(outputs, sizeof(outputs)) > 0 && fos_sound_inputs_json(inputs, sizeof(inputs)) > 0) {
+            char line[512];
+            snprintf(line, sizeof(line), "{\"event\":\"sound:outputs\",\"source\":\"esp32\",\"outputs\":%s,\"inputs\":%s}",
+                     outputs, inputs);
+            frameos_nim_log_hook(line);
+        }
+    }
     frameos_nim_flush_logs();
 }
 

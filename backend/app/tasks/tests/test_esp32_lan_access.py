@@ -110,7 +110,7 @@ def test_the_pending_code_is_asked_once_a_render():
     copied = block.index("store_snapshot(buf", asked)
     drawn = block.index("lan_overlay_begin(&lan_overlay, lan_code", asked)
     assert asked < copied < drawn, "the clean copy is taken before the code goes on"
-    assert "if (in_panel && (lan_due || notice_due))" in block[asked:copied]
+    assert "if (in_panel && (lan_due || notice_due || mark_due))" in block[asked:copied]
     # The overlay itself reads nothing: it draws the code it is handed.
     source = (MAIN / "fos_client.c").read_text()
     begin = source[source.index("static void lan_overlay_begin("):]

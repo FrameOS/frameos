@@ -21,6 +21,7 @@ from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideo
 import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
+import frameos/panel_shape
 import frameos/driver_render_hint
 import frameos/render_stats
 import frameos/scene_snapshot_writer
@@ -319,15 +320,15 @@ proc drawLocalAccessCode(self: RunnerThread, image: Image, text: string): bool =
     self.logSignal(%*{"event": "render:localAccessCode:error", "error": e.msg})
     false
 
-proc drawRecordingMark(image: Image): bool =
+proc drawRecordingMark(image: Image, round: bool): bool =
   ## While anything hears (a recording), a red dot in a white ring in the
   ## picture's top right (docs/audio.md "Privacy"): drawn after the render is
   ## stored and after every scene, so no scene covers or hides it. True when
   ## it is on the picture.
   if image.isNil or not recording():
     return false
-  let r = max(6'f32, min(image.width, image.height).float32 / 48'f32)
-  let at = vec2(image.width.float32 - r * 2.4'f32, r * 2.4'f32)
+  let (x, y, r) = recordingMarkAt(image.width, image.height, round)
+  let at = vec2(x, y)
   let ctx = newContext(image)
   ctx.fillStyle = rgba(255, 255, 255, 255)
   ctx.fillCircle(circle(at, r * 1.4'f32))
@@ -602,7 +603,7 @@ proc renderSceneImage*(self: RunnerThread, exportedScene: ExportedScene, scene: 
     # cannot see — and the stored image (`GET /image`, scene snapshots, the
     # cloud's `image_get`) is exactly what that someone-else could see. Drawn
     # last so no scene can paint over it.
-    self.recordingMarkDrawn = drawRecordingMark(outImage)
+    self.recordingMarkDrawn = drawRecordingMark(outImage, panelIsRound(self.frameConfig.device))
     self.localAccessShownFor = self.localAccessPanelWanted()
     self.localAccessDrawn = self.drawLocalAccessCode(outImage, self.localAccessShownFor)
     if self.localAccessDrawn and outImage.isPanelCanvas:
