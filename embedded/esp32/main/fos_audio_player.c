@@ -12,7 +12,6 @@
 #include "freertos/task.h"
 
 #include "esp_heap_caps.h"
-#include "esp_log.h"
 #include "sdkconfig.h"
 #if CONFIG_PM_ENABLE
 #include "esp_pm.h"
@@ -33,8 +32,6 @@
 #include "fos_scenes.h"
 #include "fos_wav_read.h"
 #include "minimp3.h"
-
-static const char *TAG = "fos_audio";
 
 #define OUTPUT 0                 /* the speaker: the one output an ESP32 has */
 #define COMPRESSED_BYTES 65536   /* a sound's bytes read ahead: 4 s of a 128 kbps radio */

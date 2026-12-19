@@ -789,7 +789,10 @@ mono, 8 KB a second: 4 MB is about eight minutes, so the default
   `input_gain`, encodes blocks of 1017 samples (`audio/fos_wav.c`, the shared
   encoder) and writes them 4 KB at a time (half a second) through the asset
   writer (a temporary file, renamed when whole); the header is written again
-  with the sizes when it ends. On a board whose assets are the flash each
+  with the sizes when it ends. On a board with no card the assets are the
+  state partition, the scenes' too: a recording there takes half of what is
+  free when it starts at most (beside the 128 KB every file on the flash
+  leaves the scene store), and ends there, its file whole. On a board whose assets are the flash each
   write stalls both cores for a few milliseconds, which the microphone's DMA
   ring (190 ms) and the speaker's (93 ms) ride over.
 - What it hears is a source of kind `record` in the mixer, for its meter

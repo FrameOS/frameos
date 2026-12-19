@@ -9,9 +9,9 @@
 #include "freertos/task.h"
 
 #include "esp_heap_caps.h"
-#include "esp_log.h"
 
 #include "fos_assets.h"
+#include "fos_assets_flash.h"
 #include "fos_assets_path.h"
 #include "fos_audio_pcm.h"
 #include "fos_audio_player.h"
@@ -23,8 +23,6 @@
 #include "fos_mix.h"
 #include "fos_scenes.h"
 #include "fos_wav.h"
-
-static const char *TAG = "fos_record";
 
 #define RATE FOS_MIC_SAMPLE_RATE_HZ
 #define BLOCKS_A_WRITE 8          /* 4 KB, half a second */
@@ -118,6 +116,11 @@ static void record_task(void *arg)
         goto done;
     }
     open = true;
+    /* On the flash (no card: the state partition, the scenes' too) it takes
+     * half of what is free at its start at most, beside the reserve the
+     * flash's files keep for the scene store (fos_assets_flash.c). */
+    int64_t flash_free = fos_assets_flash_free_bytes_at(writer->final_path);
+    uint32_t max_bytes = flash_free < 0 ? 0 : (uint32_t)(flash_free / 2 > 0x7fffffff ? 0x7fffffff : flash_free / 2);
     uint8_t header[FOS_WAV_HEADER_MAX];
     size_t header_len = fos_wav_header(header, RATE, 1, true, 0, 0);
     fos_assets_write_chunk(writer, header, header_len);
@@ -170,6 +173,10 @@ static void record_task(void *arg)
          * what shows unlocked, and a built-in scene over it is a moment). */
         away = fos_scenes_showing(r->scene) ? 0 : away + 1;
         if (config->microphone_off || r->frames >= r->max_seconds * RATE || away >= 3) break;
+        if (flash_free >= 0 && data + queued + FOS_IMA_BLOCK_BYTES * BLOCKS_A_WRITE > max_bytes) {
+            printf("record: %s/%s ends: half the flash's free room\n", r->scene, r->key);
+            break;
+        }
     }
     /* The last of it: a short block, then the header with the sizes. */
     if (have > 0) {
