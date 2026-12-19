@@ -155,7 +155,7 @@ runtime; a JS app the owner lets have them reads and uses the same three
 
 | Hook | What |
 |---|---|
-| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
+| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 and a Linux frame with BlueZ `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image, or on a Pi no BlueZ, no adapter or no evdev driver); `about`, what the frame is (below, "About") |
 | `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `sleepMark`, `clock`, `bluetooth`; and with no Save, `brightness`, `frontlight` or `frontlightWarmth` as its bar moves (`live: true` while a finger drags it: set, not kept) |
 | `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>` |
 
@@ -194,7 +194,7 @@ What the list holds, top to bottom:
 | Row | What it says | Its page |
 |---|---|---|
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
-| Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
+| Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth; a Linux frame with BlueZ, an adapter and the evdev driver) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Rotation**, **Auto-rotate**, **Waveform**, **Scale** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
 | Sounds | Silent or Normal | **Tap and click sounds** |
@@ -298,6 +298,25 @@ What the sections hold:
   page is drawn again when a device comes or goes and when the minute ends
   (`fos_bt_set_change_hook`). No plane is told: the console's `bt` is the
   same list.
+  On a Linux frame (`frameos/bluetooth_linux.nim`, `bluetooth/fos_bluez.c`)
+  the same section and the same words run on BlueZ over the system bus
+  (sd-bus, loaded when first asked for: a frame without systemd or BlueZ
+  shows no section), offered where the evdev driver runs, since it is what
+  reads the keyboards and mice once the kernel makes them input devices (an
+  e-paper Pi's image loads none). The switch is the adapter's `Powered`, kept
+  in `state/bluetooth` and set again at every start because BlueZ powers an
+  adapter on when it starts (a frame whose owner never set it keeps what its
+  system does); a radio rfkill blocks is unblocked where the runtime is root.
+  **Pair** is BlueZ's discovery of both radios (a keyboard from before
+  Bluetooth LE answers an inquiry), and the list is the human interface
+  devices heard, in the order first heard so a button stays under the
+  finger. A picked one is paired with no agent ("Just Works", as BlueZ pairs
+  for a NoInputNoOutput host: a keyboard that asks for a typed PIN does not
+  pair), trusted so BlueZ lets it back in when it reconnects by itself, and
+  connected; a failure is the page's note. **Forget** is `RemoveDevice`, the
+  bond and the link. A paired phone or speaker is not listed. The worker
+  reads BlueZ once a second while the page shows or a pairing runs, and not
+  at all otherwise.
 - **Update** (an ESP32 whose flash has a slot for one): the page asks whether a
   release exists when it opens on Wi-Fi, at most hourly, and on **Check for
   updates** (`fos_ota_check_start`: the same manifest and signature checks as

@@ -23,7 +23,8 @@ type
     ## system, display, psram, memory, flash, storage, card, uptime, mac,
     ## hostname, frameId, server, build}, bluetooth: {on, ready, pairing,
     ## devices: [{address, name, keyboard, mouse, connected}]}}: `bluetooth`
-    ## absent on a host without it (only an ESP32 S3 has it); `battery`
+    ## absent on a host without it (an ESP32 S3 has it, and a Linux frame
+    ## with BlueZ, an adapter and the evdev driver); `battery`
     ## absent without one; `wifi`
     ## absent, no network to set here; `state` one of connected, connecting,
     ## notFound, auth, hotspot, unset, off; `password` a password is saved;
@@ -39,7 +40,8 @@ type
   FrameSettingsAction* = proc(action: string) {.nimcall, gcsafe, raises: [].}
     ## "open" when the page comes up, "close" when it goes, "scan" for the
     ## networks in range; "btPair" / "btStop" open and close a minute of
-    ## Bluetooth pairing, "btForget <address>" forgets one device.
+    ## Bluetooth pairing, "btConnect <address>" pairs one of those found,
+    ## "btForget <address>" forgets one device.
 
 var
   frameSettingsRead*: FrameSettingsRead
