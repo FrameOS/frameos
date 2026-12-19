@@ -364,7 +364,7 @@ touch it), `null` clears it, and the workspace posts the current maps with
 every save. The GET lists it as `event_maps`; the workspace hydrates each
 runtime scene's `eventMap` from it, and "Map buttons" in the scene's menu
 edits it.
-**Per scene, not per frame** (docs/service-keys.md, migration 0092). The
+**Per scene, not per frame** (docs/service-keys.md, migration 0093). The
 grant used to reach the frame as a union, so a scene nobody granted OpenAI
 read the key anyway when another scene on the same frame was granted it. The
 pull now also answers `serviceKeys`, each runtime scene's own bindings, and

@@ -31,7 +31,7 @@ import type { FrameType } from '../../../../../types'
 import { FrameActionsMenu } from '../FrameActionsMenu'
 import { useFrameSettings } from '../frameSettingsContext'
 import { ColorsSection } from '../fields/colorsSection'
-import { usbDiskInksOptions } from '../../../../../utils/usbDiskDevices'
+import { emdxStandbyOptions, usbDiskInksOptions, usbDiskPictureViaOptions } from '../../../../../utils/usbDiskDevices'
 import {
   AutoRotateField,
   EpaperWaveformField,
@@ -483,41 +483,115 @@ export function CloudEsp32Sections(): JSX.Element | null {
  * picture; a new size restarts the frame.
  */
 function CloudUsbDiskFields(): JSX.Element | null {
-  const { cloudUsbDisk } = useFrameSettings()
+  const { cloudUsbDisk, frameForm, frame } = useFrameSettings()
   if (!cloudUsbDisk) {
     return null
   }
+  const overNetwork = (frameForm.picture_via ?? frame.picture_via) === 'network'
   return (
-    <fieldset disabled={cloudUsbDisk.disabledReason !== undefined} className="min-w-0 space-y-4">
+    <>
+      <fieldset disabled={cloudUsbDisk.emdxDisabledReason !== undefined} className="min-w-0 space-y-4">
+        <SectionHeading id="frame-settings-emdx" row className="mt-4">
+          Samsung display
+        </SectionHeading>
+        <SectionBody>
+          <p className="frameos-muted text-sm">
+            {cloudUsbDisk.emdxDisabledReason ??
+              'A Samsung EMDX on your network: the board reads its battery and sets its network standby each time it reaches it, and can hand it the pictures over the network instead of as a USB stick. Changing how the pictures go restarts the frame.'}
+          </p>
+          <Field
+            name="picture_via"
+            label="Pictures go"
+            tooltip="As a USB stick on the display's port, or over the network to the display at the address below (the board stays on the display's USB port for power)."
+          >
+            {({ value, onChange }) => (
+              <Select
+                name="picture_via"
+                value={typeof value === 'string' && value ? value : 'usb'}
+                onChange={onChange}
+                options={usbDiskPictureViaOptions}
+              />
+            )}
+          </Field>
+          <Field
+            name="emdx_host"
+            label="Display address"
+            tooltip="The Samsung display's IP address on your network. The board connects to it on port 1515 (MDC). Empty: the board does not reach the display over the network."
+          >
+            <TextInput name="emdx_host" placeholder="192.168.1.50" required={overNetwork} />
+          </Field>
+          <Field
+            name="emdx_pin"
+            label="Display PIN"
+            tooltip="The PIN set on the display for network control (MDC), in Samsung's E-Paper app. 000000 until it is changed."
+          >
+            <TextInput name="emdx_pin" type="password" placeholder="000000" autoComplete="off" required={overNetwork} />
+          </Field>
+          <Field
+            name="emdx_standby"
+            label="Display network standby"
+            tooltip="Whether the display keeps its Wi-Fi on while it sleeps. The board reaches it while it is awake, so off is enough, and a display that keeps its Wi-Fi on spends its battery on it while it sleeps."
+          >
+            {({ value, onChange }) => (
+              <Select
+                name="emdx_standby"
+                value={typeof value === 'string' && value ? value : 'keep'}
+                onChange={onChange}
+                options={emdxStandbyOptions}
+              />
+            )}
+          </Field>
+        </SectionBody>
+      </fieldset>
+      <CloudUsbStickFields disabledReason={cloudUsbDisk.disabledReason} overNetwork={overNetwork} />
+    </>
+  )
+}
+
+function CloudUsbStickFields({
+  disabledReason,
+  overNetwork,
+}: {
+  disabledReason: string | undefined
+  overNetwork: boolean
+}): JSX.Element {
+  return (
+    <fieldset disabled={disabledReason !== undefined} className="min-w-0 space-y-4">
       <SectionHeading id="frame-settings-usb-disk" row className="mt-4">
-        USB stick
+        {overNetwork ? 'Picture' : 'USB stick'}
       </SectionHeading>
       <SectionBody>
         <p className="frameos-muted text-sm">
-          {cloudUsbDisk.disabledReason ??
-            'The frame is a USB stick for your display. The folder, file name, unplug time and colors apply from the next picture. Saving a new picture size restarts the frame.'}
+          {disabledReason ??
+            (overNetwork
+              ? 'The picture the board hands the display. Its colors apply from the next picture; saving a new size restarts the frame.'
+              : 'The frame is a USB stick for your display. The folder, file name, unplug time and colors apply from the next picture. Saving a new picture size restarts the frame.')}
         </p>
-        <Field
-          name="usb_folder"
-          label="Folder on the stick"
-          tooltip="Where the display looks for pictures: SAMSUNG_E-Paper for a Samsung EMDX. Empty or / is the stick's root."
-        >
-          <TextInput name="usb_folder" placeholder="/ (the stick's root)" />
-        </Field>
-        <Field
-          name="usb_file"
-          label="File name"
-          tooltip="The picture's name on the stick, without its extension. {n} is the picture's number, so each picture gets a new name."
-        >
-          <TextInput name="usb_file" placeholder="frameos-{n}" />
-        </Field>
-        <Field
-          name="usb_replug_ms"
-          label="Unplug between pictures (ms)"
-          tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
-        >
-          <NumberTextInput name="usb_replug_ms" placeholder="1500" />
-        </Field>
+        {overNetwork ? null : (
+          <>
+            <Field
+              name="usb_folder"
+              label="Folder on the stick"
+              tooltip="Where the display looks for pictures: SAMSUNG_E-Paper for a Samsung EMDX. Empty or / is the stick's root."
+            >
+              <TextInput name="usb_folder" placeholder="/ (the stick's root)" />
+            </Field>
+            <Field
+              name="usb_file"
+              label="File name"
+              tooltip="The picture's name on the stick, without its extension. {n} is the picture's number, so each picture gets a new name."
+            >
+              <TextInput name="usb_file" placeholder="frameos-{n}" />
+            </Field>
+            <Field
+              name="usb_replug_ms"
+              label="Unplug between pictures (ms)"
+              tooltip="How long the stick is unplugged before a new picture, so the display reads it again. 0 means no replug: the display is told the stick changed instead."
+            >
+              <NumberTextInput name="usb_replug_ms" placeholder="1500" />
+            </Field>
+          </>
+        )}
         <Field
           name="usb_inks"
           label="Display colors"

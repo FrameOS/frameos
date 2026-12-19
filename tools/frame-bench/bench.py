@@ -128,6 +128,11 @@ def run_frame(ctx, frame, suites, results, keep=None):
                                'detail': f'{exc!r}: {traceback.format_exc()[-600:]}'}]}
         out['seconds'] = round(time.time() - t, 1)
         res['suites'][name] = out
+        said = out.get('status') if name == 'status' else None
+        if isinstance(said, dict) and said.get('version'):
+            # The inventory may be from before this firmware.
+            res['version'] = said['version']
+            res['elf'] = (said.get('elfSha256') or said.get('binarySha256') or res.get('elf') or '')[:16]
         n = len(out.get('issues', []))
         print(f"[{frame.get('name')}] {name} done in {out['seconds']} s, {n} issue(s)", flush=True)
         with open(os.path.join(ctx.out_dir, 'run.partial.json'), 'w') as fh:

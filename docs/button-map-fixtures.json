@@ -1,5 +1,5 @@
 {
-  "description": "The frame's \"Button actions\" rows read out of its event map, and written back (docs/events.md \"Event map\"). Each case is one rule of frame.json `eventMap` (`event_map` on the wire); `expect` is the row it means \u2014 its gesture, its action, the two titles the section shows (a motion of a frame with an accelerometer \u2014 `flick`, `tilt`, `shake`, `orientation`, docs/accelerometer.md \u2014 is its own row: \"Flick to the right\", \"Laid face down\"; a key with a name of its own is called by it: the reTerminal Sticky's `AI` is \"Action\"; a scene named by id is called by its name: the scene `weather` is \"Weather\"; a Show scene with settings, `state` beside `sceneId`, says how many; a Screen lock says its lock screen scene, `scene`, the same way, and keeps when its marks show, `icons`, as the rule says it; `sceneSettings` with `{page: \"frame\"}` is Frame settings, the frame page; `sceneSwitcher` with `{stay: true}` is the scene switcher that stays open when pressed again, a Home key's), and the rule the row writes back \u2014 or null for a rule the section does not write, which it keeps as it is. Replayed by the SPA (frontend/src/utils/frameEventMap.ts bindingOfRule / bindingRule / frameGestureTitle / frameActionTitle; cloud/apps/auth-web/src/test/shared-spa/button-map-fixtures.test.ts) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/ButtonBindings.swift; ButtonMapFixtureTests.swift). The Android app's port is android/kit's contracts/ButtonBindings.kt, its runner contracts/ButtonBindingsTest.kt.",
+  "description": "The frame's \"Button actions\" rows read out of its event map, and written back (docs/events.md \"Event map\"). Each case is one rule of frame.json `eventMap` (`event_map` on the wire); `expect` is the row it means \u2014 its gesture, its action, the two titles the section shows (a motion of a frame with an accelerometer \u2014 `flick`, `tilt`, `shake`, `orientation`, docs/accelerometer.md \u2014 is its own row: \"Flick to the right\", \"Laid face down\"; a key with a name of its own is called by it: the reTerminal Sticky's `AI` is \"Action\"; a scene named by id is called by its name: the scene `weather` is \"Weather\"; a Show scene with settings, `state` beside `sceneId`, says how many; a Screen lock says its lock screen scene, `scene`, the same way, and keeps when its marks show, `icons`, as the rule says it; `sceneSettings` with `{page: \"frame\"}` is Frame settings, the frame page; `sceneSwitcher` with `{stay: true}` is the scene switcher that stays open when pressed again, a Home key's; the volume commands are rows with nothing in `as` but Set volume's `volume`, a whole percent, docs/audio.md \"Commands\": a `step`, or a mute beside the volume, is the owner's own rule), and the rule the row writes back \u2014 or null for a rule the section does not write, which it keeps as it is. Replayed by the SPA (frontend/src/utils/frameEventMap.ts bindingOfRule / bindingRule / frameGestureTitle / frameActionTitle; cloud/apps/auth-web/src/test/shared-spa/button-map-fixtures.test.ts) and the iOS app (ios/FrameOSKit/Sources/FrameOSKit/Contracts/ButtonBindings.swift; ButtonMapFixtureTests.swift). The Android app's port is android/kit's contracts/ButtonBindings.kt, its runner contracts/ButtonBindingsTest.kt.",
   "cases": [
     {
       "rule": {
@@ -1514,6 +1514,186 @@
         "emit": "sceneSwitcher",
         "as": {
           "stay": false
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "UP",
+          "action": "press"
+        },
+        "emit": "volumeUp",
+        "as": {}
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "UP",
+            "action": "press"
+          },
+          "action": {
+            "kind": "volumeUp"
+          }
+        },
+        "gestureTitle": "UP \u00b7 press",
+        "actionTitle": "Volume up",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "UP",
+            "action": "press"
+          },
+          "emit": "volumeUp",
+          "as": {}
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "DOWN",
+          "action": "press"
+        },
+        "emit": "volumeDown",
+        "as": {}
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "DOWN",
+            "action": "press"
+          },
+          "action": {
+            "kind": "volumeDown"
+          }
+        },
+        "gestureTitle": "DOWN \u00b7 press",
+        "actionTitle": "Volume down",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "DOWN",
+            "action": "press"
+          },
+          "emit": "volumeDown",
+          "as": {}
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "KEY3",
+          "action": "longPress"
+        },
+        "emit": "toggleMute",
+        "as": {}
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "KEY3",
+            "action": "longPress"
+          },
+          "action": {
+            "kind": "toggleMute"
+          }
+        },
+        "gestureTitle": "KEY3 \u00b7 long press",
+        "actionTitle": "Mute on/off",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "KEY3",
+            "action": "longPress"
+          },
+          "emit": "toggleMute",
+          "as": {}
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "KEY4",
+          "action": "press"
+        },
+        "emit": "setVolume",
+        "as": {
+          "volume": 30
+        }
+      },
+      "expect": {
+        "binding": {
+          "gesture": {
+            "label": "KEY4",
+            "action": "press"
+          },
+          "action": {
+            "kind": "setVolume",
+            "volume": 30
+          }
+        },
+        "gestureTitle": "KEY4 \u00b7 press",
+        "actionTitle": "Set volume: 30%",
+        "rule": {
+          "event": "button",
+          "match": {
+            "label": "KEY4",
+            "action": "press"
+          },
+          "emit": "setVolume",
+          "as": {
+            "volume": 30
+          }
+        }
+      }
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "UP",
+          "action": "press"
+        },
+        "emit": "volumeUp",
+        "as": {
+          "step": 5
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "KEY4",
+          "action": "press"
+        },
+        "emit": "setVolume",
+        "as": {
+          "volume": 30,
+          "muted": false
+        }
+      },
+      "expect": null
+    },
+    {
+      "rule": {
+        "event": "button",
+        "match": {
+          "label": "KEY4",
+          "action": "press"
+        },
+        "emit": "setVolume",
+        "as": {
+          "muted": true
         }
       },
       "expect": null

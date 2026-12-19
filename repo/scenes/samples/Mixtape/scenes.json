@@ -1,0 +1,298 @@
+[
+  {
+    "id": "mixtape",
+    "name": "Mixtape",
+    "fields": [
+      {
+        "name": "source",
+        "label": "What to play",
+        "type": "string",
+        "value": "music",
+        "placeholder": "music",
+        "hint": "A folder of the frame's assets (music, music/Jazz), a playlist in them (music/Road trip.m3u, a .pls), one file, or a stream's address (https://...). MP3, AAC (m4a), FLAC, OGG and WAV play. What is picked on the frame (the eject button) stays until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "command",
+        "label": "Do once",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "play",
+            "label": "Play"
+          },
+          {
+            "value": "pause",
+            "label": "Pause or go on"
+          },
+          {
+            "value": "stop",
+            "label": "Stop"
+          },
+          {
+            "value": "next",
+            "label": "Next song"
+          },
+          {
+            "value": "previous",
+            "label": "Previous song"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "skin",
+        "label": "Skin",
+        "type": "string",
+        "value": "",
+        "placeholder": "skins/My skin.wsz",
+        "hint": "A classic Winamp 2 skin (.wsz) in the frame's assets. Empty: Mixtape's own look. A skin picked on the frame (the options button at the top left) stays until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "skinLink",
+        "label": "Skin from the Winamp Skin Museum",
+        "type": "string",
+        "value": "",
+        "placeholder": "https://skins.webamp.org/skin/...",
+        "hint": "A skin's link on skins.webamp.org, its md5, or the https address of a .wsz. The frame downloads it once into the assets folder skins, wears it, and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "visualization",
+        "label": "Visualization",
+        "type": "select",
+        "value": "spectrum",
+        "options": [
+          {
+            "value": "spectrum",
+            "label": "Spectrum"
+          },
+          {
+            "value": "scope",
+            "label": "Oscilloscope"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ],
+        "hint": "What the small display beside the time draws of the music. A tap on it changes it too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "volume",
+        "label": "Volume",
+        "type": "integer",
+        "value": 80,
+        "hint": "0 to 100: this player's share of the frame's volume, which stays the ceiling. The slider on the frame changes it until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "shuffle",
+        "label": "Shuffle",
+        "type": "boolean",
+        "value": false,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "repeat",
+        "label": "Repeat",
+        "type": "boolean",
+        "value": true,
+        "hint": "Off, the music stops after the last song.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "equalizer",
+        "label": "Equalizer",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "As set on the frame"
+          },
+          {
+            "value": "Flat",
+            "label": "Flat"
+          },
+          {
+            "value": "Bass",
+            "label": "Bass"
+          },
+          {
+            "value": "Treble",
+            "label": "Treble"
+          },
+          {
+            "value": "Loud",
+            "label": "Loud"
+          },
+          {
+            "value": "Voices",
+            "label": "Voices"
+          },
+          {
+            "value": "Rock",
+            "label": "Rock"
+          },
+          {
+            "value": "Pop",
+            "label": "Pop"
+          },
+          {
+            "value": "Jazz",
+            "label": "Jazz"
+          },
+          {
+            "value": "Classical",
+            "label": "Classical"
+          },
+          {
+            "value": "Dance",
+            "label": "Dance"
+          },
+          {
+            "value": "Soft",
+            "label": "Soft"
+          },
+          {
+            "value": "Late night",
+            "label": "Late night"
+          }
+        ],
+        "hint": "A preset to set the equalizer to, and turn it on. Its sliders on the frame change it until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "windows",
+        "label": "Windows",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "As many as fit at a good size"
+          },
+          {
+            "value": "all",
+            "label": "All of them"
+          },
+          {
+            "value": "one",
+            "label": "One at a time"
+          }
+        ],
+        "hint": "The skin is drawn a whole number of pixels to its pixel where it can. One at a time: the EQ and PL buttons show the equalizer and the playlist, and Back returns to the player.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "knob",
+        "label": "A knob turns the volume",
+        "type": "boolean",
+        "value": true,
+        "hint": "A rotary knob's turns set the volume while the main window has the focus. The next and previous keys always change the song.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "desktop",
+        "label": "Desk color",
+        "type": "color",
+        "value": "#1b2129",
+        "hint": "Around the windows.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Automatic"
+          },
+          {
+            "value": "color",
+            "label": "Colors"
+          },
+          {
+            "value": "high",
+            "label": "High (black and white)"
+          }
+        ],
+        "hint": "Automatic draws Mixtape's own look in black on white on a black-and-white e-paper panel. A skin of your own is drawn in its colors.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "player",
+        "label": "Player",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Audio",
+      "needs": [
+        "sound"
+      ],
+      "execution": "interpreted",
+      "refreshInterval": 3600,
+      "backgroundColor": "#1b2129",
+      "windowSize": "560x480",
+      "icon": "M4 5H20A2 2 0 0 1 22 7V17A2 2 0 0 1 20 19H4A2 2 0 0 1 2 17V7A2 2 0 0 1 4 5ZM6 8V13H18V8ZM7.5 10.5A1.5 1.5 0 1 0 10.5 10.5A1.5 1.5 0 1 0 7.5 10.5ZM13.5 10.5A1.5 1.5 0 1 0 16.5 10.5A1.5 1.5 0 1 0 13.5 10.5ZM8 18.5H16L15 16H9Z"
+    },
+    "app": "mixtape",
+    "apps": {
+      "mixtape": {
+        "name": "Mixtape",
+        "category": "data",
+        "description": "A music player in the shape of the classic skinned players: main window, equalizer and playlist. Plays the music of the frame's assets or a stream through the frame's sound, and wears classic Winamp 2 skins (.wsz) from the assets or the Winamp Skin Museum.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Mixtape/config.json",
+          "app.tsx": "./Mixtape/app.tsx",
+          "sprites.ts": "./Mixtape/sprites.ts",
+          "skinart.tsx": "./Mixtape/skinart.tsx",
+          "skin.ts": "./Mixtape/skin.ts",
+          "layout.ts": "./Mixtape/layout.ts",
+          "draw.tsx": "./Mixtape/draw.tsx",
+          "music.ts": "./Mixtape/music.ts",
+          "museum.ts": "./Mixtape/museum.ts",
+          "ui.tsx": "./Mixtape/ui.tsx",
+          "app.test.ts": "./Mixtape/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

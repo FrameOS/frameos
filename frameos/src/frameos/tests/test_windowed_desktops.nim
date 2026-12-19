@@ -7,6 +7,7 @@ import std/[algorithm, json, os, sequtils, strutils, tables, unittest]
 import pixie
 import ../channels
 import ../interpreter
+from system/apps import systemSceneExport
 import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
@@ -14,7 +15,6 @@ import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
 import ../events_gen
-import system/sceneSettings/scene as sceneSettings
 import ./repo_scenes
 
 const
@@ -555,9 +555,9 @@ suite "the Windows 98 desktop":
     check started()
     # Up from no row is the last (Control Panel), Down past it the first (Red).
     discard key("keyDown", "ArrowUp")
-    check desk().state{"menuPick"}.getInt() == 4
+    check desk().state{"menuPick"}{"row"}.getInt() == 4
     discard key("keyDown", "ArrowDown")
-    check desk().state{"menuPick"}.getInt() == 0
+    check desk().state{"menuPick"}{"row"}.getInt() == 0
     let lit = pass()
     shot(lit, "8-start-keys")
     # Red's row lit, right of its name, and no other: not the one under the
@@ -569,7 +569,7 @@ suite "the Windows 98 desktop":
     # The pointer moved over the menu has the rows back (lit from its next move,
     # once they are drawn with theirs), and the arrows start over.
     discard send("pointerMove", at(200, menuTop + 6 + 30 + 15, %*{"buttons": 0}))
-    check desk().state{"menuPick"}.getInt(-1) == -1
+    check desk().state{"menuPick"}{"row"}.isNil
     discard pass()
     discard send("pointerMove", at(201, menuTop + 6 + 30 + 15, %*{"buttons": 0}))
     let hovered = pass()
@@ -1858,22 +1858,24 @@ suite "the Classic Mac desktop":
     deviceMemoryBytesOverride = 0
 
   test "the window limit counts what the panel leaves the scenes, not all of the PSRAM":
-    # fos_display_render_psram_bytes less its 1.5 MiB headroom, plus the
-    # 1 MiB emergency reserve, as embedded_runtime.nim hands it over.
+    # fos_display_render_psram_bytes less its 1.5 MiB headroom, plus what is
+    # taken at boot: the 1 MiB emergency reserve and the system apps' 256 KB
+    # arena, as embedded_runtime.nim hands it over.
     const MiB = 1024 * 1024
+    const AtBoot = MiB + 256 * 1024
     deviceMemoryBytesOverride = 8 * MiB
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      1200 * 1600 * 2 + 1200 * 1600 div 2 + MiB # the E1004: a 565 canvas, its packed buffer
+      1200 * 1600 * 2 + 1200 * 1600 div 2 + AtBoot # the E1004: a 565 canvas, its packed buffer
     check windowLimit() == 1
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      2 * ((1872 + 1) div 2) * 1404 + MiB # the E1003: a 4-bit canvas, its panel buffer
+      2 * ((1872 + 1) div 2) * 1404 + AtBoot # the E1003: a 4-bit canvas, its panel buffer
     check windowLimit() == 2
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      480 * 480 * 2 * 5 + MiB # the SenseCAP Indicator: canvas, packed buffer, three frame buffers
+      480 * 480 * 2 * 5 + AtBoot # the SenseCAP Indicator: canvas, packed buffer, three frame buffers
     check windowLimit() == 2
     deviceMemoryBytesOverride = 16 * MiB
     panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
-      800 * 480 * 4 + 800 * 480 div 2 + MiB
+      800 * 480 * 4 + 800 * 480 div 2 + AtBoot
     check windowLimit() == 4
     panelMemoryBytes = nil
     deviceMemoryBytesOverride = 0
@@ -3044,7 +3046,7 @@ suite "the Terminal layout":
     ## F2 while the settings show: the key goes to them, then to the layout.
     let payload = %*{"key": "F2", "code": "F2", "repeat": false, "shift": false, "ctrl": false, "alt": alt,
       "meta": false}
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "keyDown", payload: payload,
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "keyDown", payload: payload,
       loopIndex: 0, loopKey: ".", nextSleep: -1))
     acted(settle())
 
@@ -3072,11 +3074,11 @@ suite "the Terminal layout":
     check problems.len == 0
 
   test "while the settings show, the button is lit, and it or F2 goes back to the scene":
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
       payload: %*{"state": {"from": "tests/tl-red", "layout": {"sceneId": TerminalLayout}}},
       loopIndex: 0, loopKey: ".", nextSleep: -1))
-    let image = sceneSettings.exportedScene.render(panel, ExecutionContext(scene: panel, event: "render",
+    let image = systemSceneExport(SceneSettingsId).render(panel, ExecutionContext(scene: panel, event: "render",
       payload: %*{}, image: newImage(W, H), hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1))
     shot(image, "tl2-settings")
     check not panel.wornLayout.isNil
@@ -3595,9 +3597,10 @@ suite "a long list of scenes, by category (each desktop's grouped)":
       "{id: 'o'}, {id: 't', category: ' system '}]") ==
       %*[["System", "s"], ["system", "t"], ["apps", "a"], ["Weather", "w"], ["Other", "o"]]
 
-  # Forty scenes, longer than the screen in every list: the sixteen numbered ones
-  # take turns at Weather, Fun & comics, none and Art & galleries, so the art
-  # (Scene 3, 7, ...) comes first in a list by category; the rest have none.
+suite "a menu of scenes by category: a submenu for each (each desktop's cascade)":
+  # The same forty scenes as above: Art & galleries (Scene 3, 7, 11, 15), Fun &
+  # comics, Weather, and Other, the four numbered ones with none and the
+  # twenty-four tests' scenes, longer than the screen.
   setup:
     windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
       result = newJArray()
@@ -3610,74 +3613,423 @@ suite "a long list of scenes, by category (each desktop's grouped)":
           "tests/nc-blue", "tests/tt-red", "tests/tt-green", "tests/tt-blue"]:
         result.add %*{"id": id, "name": id}
 
-  test "every desktop's list scrolls under a finger, and goes by category":
-    # Each desktop: how its list of scenes opens, the rows of it (what takes a
-    # press, top to bottom), and whether it is still open.
-    proc rowsIn(layoutId: string, x0, x1: float32): seq[array[4, float32]] =
-      byY(rectsOf(layoutId).filterIt(it[0] >= x0 and it[0] <= x1 and it[3] - it[1] >= 20 and
-        it[3] - it[1] <= 34 and it[2] - it[0] > 150))
-    proc openList(layoutId: string) =
-      case layoutId
-      of Layout: discard click(20, H - 20) # Start
-      of MacOS: discard clickRect(menuBar()[1]) # Scenes
-      of BeOS: discard click(W - BarW div 2, 17) # the gem
-      of ClassicMac: discard clickRect(macTitles()[2]) # Scenes
-      of NeXT: discard clickRect(nextMenu()[1]) # Scenes
-      of Os2: discard clickRect(warpCenter()[0]) # the Desktop menu
-      of Omarchy: discard omMenu() # the menu
-      else: discard clickRect(topBar()[0]) # Tiling's +
-    proc rows(layoutId: string): seq[array[4, float32]] =
-      case layoutId
-      of Layout: rowsIn(Layout, 20, 40).filterIt(it[3] <= float32(H - 42))
-      of MacOS: dropItems(menuBar()[1])
-      of BeOS: rowsIn(BeOS, float32(W - BarW - 220), float32(W - BarW - 200))
-      of ClassicMac: macDrop(macTitles()[2])
-      of NeXT: nextSubmenu()
-      of Os2: warpRows()
-      of Omarchy: omRows()
-      else: byY(rectsOf(Tiling).filterIt(it[0] >= 8 and it[0] <= 12 and it[1] >= 24 and it[3] - it[1] < 60 and
-        it[2] - it[0] > 40 and it[2] < 200))
-    proc isOpen(layoutId: string): bool =
-      case layoutId
-      of Layout, BeOS: desk().state{"menu"}.getBool()
-      of Omarchy: desk().state{"menu"}.getStr() == "palette"
-      of Tiling: desk().state{"adding"}.getBool()
-      else: desk().state{"menu"}.getStr() == "scenes"
-    for layoutId in [Layout, MacOS, BeOS, ClassicMac, NeXT, Os2, Omarchy, Tiling]:
-      # A desktop of its own, one window open.
-      discard focusOn("tests/red")
-      desk().state["openScenes"] = %*[]
-      chooseLayout(layoutId)
+  test "are the same functions, word for word, in every desktop that has them":
+    let all = [layout, macos, beos, classicMac, nextstep, os2, omarchy, tiling]
+    for (start, scenes) in [
+        ("// ------------------------------------------------------------------- submenus", @all),
+        ("// What a key typed or a frame's button pressed", @all),
+        ("// The keys in such a menu", @[layout, macos, beos, classicMac, nextstep, os2, tiling]),
+        ("// Where a box that scrolls", @[layout, macos, beos, classicMac, nextstep, os2, tiling]),
+        ("// Where a submenu `w` wide", @[layout, macos, beos, classicMac, nextstep, os2])]:
+      checkpoint start
+      let copies = copiesOf(start, scenes)
+      check copies[0].len > 0
+      for text in copies: check text == copies[0]
+
+  proc fresh(layoutId: string) =
+    ## A desktop of its own, one window open.
+    discard focusOn("tests/red")
+    desk().state["openScenes"] = %*[]
+    chooseLayout(layoutId)
+    discard pass()
+    desk().state["boxes"] = %*{}
+    desk().state["wins"] = %*[]
+    for key in ["menu", "sub", "menuPick", "adding", "page", "query", "pick"]:
+      if desk().state.hasKey(key): desk().state.delete(key)
+    if layoutId == Tiling: desk().state["open"] = %*["tests/red"]
+    discard pass()
+    check desk().id.string == layoutId
+
+  proc openMenu(layoutId: string) =
+    case layoutId
+    of Layout: discard click(20, H - 20) # Start
+    of MacOS: discard clickRect(menuBar()[1]) # Scenes
+    of BeOS: discard click(W - BarW div 2, 17) # the gem
+    of ClassicMac: discard clickRect(macTitles()[2]) # Scenes
+    of NeXT: discard clickRect(nextMenu()[1]) # Scenes
+    of Os2: discard clickRect(warpCenter()[0]) # the Desktop menu
+    of Omarchy: discard omMenu() # the menu
+    else: discard clickRect(topBar()[0]) # Tiling's +
+
+  proc menuOpen(layoutId: string): bool =
+    case layoutId
+    of Layout, BeOS: desk().state{"menu"}.getBool()
+    of Omarchy: desk().state{"menu"}.getStr() == "palette"
+    of Tiling: desk().state{"adding"}.getBool()
+    else: desk().state{"menu"}.getStr() == "scenes"
+
+  proc wide(r: array[4, float32], h: float32): bool = abs(r[3] - r[1] - h) < 0.6 and r[2] - r[0] > 150
+
+  proc topRows(layoutId: string): seq[array[4, float32]] =
+    ## The menu's rows, top to bottom: the categories first (Windows 98: but for
+    ## Full screen and Control Panel).
+    case layoutId
+    of Layout: byY(rectsOf(Layout).filterIt(it[0] >= 20 and it[0] <= 40 and it[2] < 250 and it[3] - it[1] == 30 and
+      it[3] <= float32(H - 42) and it[1] < float32(H - 42 - 90)))
+    of MacOS: dropItems(menuBar()[1])
+    of BeOS: byY(rectsOf(BeOS).filterIt(it[0] >= float32(W - BarW - 220) and it[0] <= float32(W - BarW - 200) and
+      it.wide(24)))
+    of ClassicMac: macDrop(macTitles()[2])
+    of NeXT: nextSubmenu()
+    of Os2: warpRows().filterIt(it[0] <= 10)
+    of Omarchy: omRows()
+    else: byY(rectsOf(Tiling).filterIt(it[0] >= 8 and it[0] <= 12 and it[1] >= 24 and it[3] - it[1] < 60 and
+      it[2] - it[0] > 40 and it[2] < 400))
+
+  proc subRows(layoutId: string): seq[array[4, float32]] =
+    ## The rows of the submenu open, top to bottom.
+    case layoutId
+    of Layout: byY(rectsOf(Layout).filterIt(it[0] >= 240 and it[3] - it[1] == 30 and it[2] - it[0] > 150))
+    of MacOS:
+      let title = menuBar()[1]
+      byY(rectsOf(MacOS).filterIt(it[1] >= MenuH.float32 - 2 and it[0] > title[0] + 100 and it.wide(24)))
+    of BeOS: byY(rectsOf(BeOS).filterIt(it[0] >= 200 and it[2] <= float32(W - BarW - 200) and it.wide(24)))
+    of ClassicMac:
+      let title = macTitles()[2]
+      byY(rectsOf(ClassicMac).filterIt(it[1] >= CMenuH.float32 - 2 and it[0] > title[0] + 100 and it.wide(18)))
+    of NeXT: byY(rectsOf(NeXT).filterIt(it[0] >= float32(NextMenuW + 150) and it[1] > 20 and it.wide(22)))
+    of Os2: warpRows().filterIt(it[0] > 200)
+    else: @[]
+
+  proc subOpen(): string = desk().state{"sub"}.getStr()
+  proc button(role: string): seq[string] = send("button", %*{"role": role, "action": "press", "label": role})
+  const Cascading = [Layout, MacOS, BeOS, ClassicMac, NeXT, Os2]
+
+  test "the menu has a row for each category, and a tap opens its scenes in a submenu beside it":
+    for layoutId in Cascading:
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
       discard pass()
-      desk().state["boxes"] = %*{}
-      desk().state["wins"] = %*[]
-      if layoutId == Tiling: desk().state["open"] = %*["tests/red"]
+      check menuOpen(layoutId)
+      let cats = topRows(layoutId)
+      check cats.len >= 4
+      check subRows(layoutId).len == 0
+      # Art & galleries, the first by name: its four scenes beside the menu.
+      discard clickRect(cats[0])
+      check subOpen() == "Art & galleries"
+      shot(pass(), "sub-" & layoutId.replace("/", "-"))
+      let sub = subRows(layoutId)
+      check sub.len == 4
+      check sub[0][1] >= cats[0][1] - 8 # level with its row
+      check menuOpen(layoutId)
+      # Another category's row: its submenu instead.
+      discard clickRect(cats[2])
+      check subOpen() == "Weather"
       discard pass()
-      check desk().id.string == layoutId
-      openList(layoutId)
-      shot(pass(), "list-" & layoutId.replace("/", "-"))
-      check isOpen(layoutId)
-      let first = rows(layoutId)
+      check subRows(layoutId).len == 4
+      # A tap on a scene in it opens the scene, and the menu closes.
+      check acted(clickRect(subRows(layoutId)[1])) == @["setCurrentScene"]
+      check current.id.string == "tests/be-4"
+      check not menuOpen(layoutId)
+      discard pass()
+      check problems.len == 0
+
+  test "a long category's submenu ends on the screen, and scrolls under a finger":
+    for layoutId in Cascading:
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
+      discard pass()
+      discard clickRect(topRows(layoutId)[3]) # Other: 28 scenes
+      shot(pass(), "sub-long-" & layoutId.replace("/", "-"))
+      let first = subRows(layoutId)
       check first.len > 4
-      check first[^1][3] <= float32(H) # what shows is cut to the screen
-      # Dragged up by a finger: the list follows, and nothing is opened.
+      check first[0][1] >= 0
+      check first[^1][3] <= float32(H)
       let (x, y) = (int((first[2][0] + first[2][2]) / 2), int((first[2][1] + first[2][3]) / 2))
       var sent = send("pointerDown", at(x, y))
       sent.add send("pointerMove", at(x, y - 40))
       sent.add send("pointerMove", at(x, y - 170))
       sent.add send("pointerUp", at(x, y - 170, %*{"buttons": 0}))
       check "setCurrentScene" notin sent
-      check isOpen(layoutId)
+      check menuOpen(layoutId)
       discard pass()
-      # 170 px is no whole number of rows in any of them: every row moved.
-      check rows(layoutId).mapIt(it[1]) != first.mapIt(it[1])
-      # Scrolled back to the top: its first row is the first scene of the
-      # first category by name, Art & galleries, not the frame's first scene.
-      discard send("wheel", %*{"x": x, "y": y, "deltaX": 0, "deltaY": -40})
+      check subRows(layoutId).mapIt(it[1]) != first.mapIt(it[1])
+      check problems.len == 0
+
+  test "the arrows walk into a submenu and out of it, Enter opens a scene, Escape closes":
+    for layoutId in Cascading:
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
       discard pass()
-      check acted(clickRect(rows(layoutId)[0])) == @["setCurrentScene"]
+      # Down to the first row, the first category, Right into its submenu, Down to
+      # its second scene.
+      discard key("ArrowDown")
+      check desk().state{"menuPick"}{"row"}.getInt() == 0
+      check subOpen() == ""
+      discard key("ArrowRight")
+      check subOpen() == "Art & galleries"
+      check desk().state{"menuPick"}{"item"}.getInt() == 0
+      discard key("ArrowDown")
+      check desk().state{"menuPick"}{"item"}.getInt() == 1
+      shot(pass(), "sub-keys-" & layoutId.replace("/", "-"))
+      # Left out of it: the submenu closes, the keys on its row.
+      discard key("ArrowLeft")
+      check subOpen() == ""
+      check desk().state{"menuPick"}{"item"}.getInt() == -1
+      check menuOpen(layoutId)
+      # Right again and Enter: its first scene.
+      discard key("ArrowRight")
+      check subOpen() == "Art & galleries"
+      check acted(key("Enter")) == @["setCurrentScene"]
+      check current.id.string == "tests/be-3"
+      check not menuOpen(layoutId)
+      discard pass()
+      # Opened again, Escape in a submenu closes it, and again the menu.
+      openMenu(layoutId)
+      discard pass()
+      discard key("ArrowDown")
+      discard clickRect(topRows(layoutId)[1])
+      check subOpen() == "Fun & comics"
+      discard key("Escape")
+      check subOpen() == ""
+      check menuOpen(layoutId)
+      discard key("Escape")
+      check not menuOpen(layoutId)
+      discard pass()
+      check problems.len == 0
+
+  test "a frame's buttons walk it as the arrows do: Next, Action into a submenu and on a scene, Back out":
+    for layoutId in Cascading:
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
+      discard pass()
+      discard button("next")
+      check desk().state{"menuPick"}{"row"}.getInt() == 0
+      discard button("primary")
+      check subOpen() == "Art & galleries"
+      discard button("next")
+      check desk().state{"menuPick"}{"item"}.getInt() == 1
+      discard button("back")
+      check subOpen() == ""
+      check menuOpen(layoutId)
+      discard button("primary")
+      check subOpen() == "Art & galleries"
+      check acted(button("primary")) == @["setCurrentScene"]
       check current.id.string == "tests/be-3"
       discard pass()
+      # Back with no submenu open closes the menu.
+      openMenu(layoutId)
+      discard pass()
+      discard button("next")
+      discard button("back")
+      check not menuOpen(layoutId)
+      discard pass()
+      check problems.len == 0
+
+  test "the pointer resting on a category opens its submenu where every row shows":
+    # Not NeXTSTEP's: its menus open on a click.
+    for layoutId in Cascading.filterIt(it != NeXT):
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
+      discard pass()
+      let cats = topRows(layoutId)
+      let (x, y) = (int((cats[1][0] + cats[1][2]) / 2), int((cats[1][1] + cats[1][3]) / 2))
+      discard send("pointerMove", at(x, y, %*{"buttons": 0}))
+      check subOpen() == "Fun & comics"
+      discard pass()
+      check subRows(layoutId).len == 4
+      discard key("Escape")
+      discard key("Escape")
+      discard pass()
+      check problems.len == 0
+
+  test "Omarchy's menu: a category opens a page of its scenes, and Back, Left and Escape go back":
+    proc k(name: string): seq[string] =
+      result = key(name)
+      discard pass()
+    fresh(Omarchy)
+    discard omMenu()
+    discard pass()
+    check desk().state{"menu"}.getStr() == "palette"
+    let cats = omRows()
+    check cats.len >= 4
+    # Art & galleries: its page, Back over its four scenes.
+    discard clickRect(cats[0])
+    check desk().state{"page"}.getStr() == "category"
+    check subOpen() == "Art & galleries"
+    shot(pass(), "sub-layout-omarchy")
+    check omRows().len == 5
+    discard clickRect(omRows()[0]) # Back
+    check desk().state{"page"}.getStr() == ""
+    discard pass()
+    # Weather's second scene, opened.
+    discard clickRect(omRows()[2])
+    discard pass()
+    check subOpen() == "Weather"
+    check acted(clickRect(omRows()[2])) == @["setCurrentScene"]
+    check current.id.string == "tests/be-4"
+    check desk().state{"menu"}.getStr() == ""
+    discard pass()
+    # The keys: Right opens the first row's page, Left goes back, Enter opens it
+    # again, Escape goes back and then closes the menu.
+    discard omMenu()
+    discard pass()
+    discard k("ArrowRight")
+    check subOpen() == "Art & galleries"
+    discard k("ArrowLeft")
+    check desk().state{"page"}.getStr() == ""
+    discard k("Enter")
+    check subOpen() == "Art & galleries"
+    discard k("ArrowDown")
+    check acted(k("Enter")) == @["setCurrentScene"]
+    check current.id.string == "tests/be-3"
+    discard omMenu()
+    discard pass()
+    discard k("Enter")
+    check desk().state{"page"}.getStr() == "category"
+    discard k("Escape")
+    check desk().state{"page"}.getStr() == ""
+    check desk().state{"menu"}.getStr() == "palette"
+    discard k("Escape")
+    check desk().state{"menu"}.getStr() == ""
+    # A frame's buttons: Next, Action into Fun & comics, Back out, Back closes.
+    discard omMenu()
+    discard pass()
+    discard button("next")
+    discard pass()
+    discard button("primary")
+    discard pass()
+    check subOpen() == "Fun & comics"
+    discard button("back")
+    discard pass()
+    check desk().state{"page"}.getStr() == ""
+    check desk().state{"menu"}.getStr() == "palette"
+    discard button("back")
+    check desk().state{"menu"}.getStr() == ""
+    discard pass()
+    check problems.len == 0
+
+  test "Tiling's + list: a category opens in place, its scenes under it, by a tap, the keys and the buttons":
+    proc listRows(): seq[array[4, float32]] =
+      byY(rectsOf(Tiling).filterIt(it[0] >= 8 and it[0] <= 12 and it[1] >= 24 and it[3] - it[1] < 60 and
+        it[2] - it[0] > 40 and it[2] < 400))
+    fresh(Tiling)
+    discard clickRect(topBar()[0]) # +
+    discard pass()
+    check desk().state{"adding"}.getBool()
+    let cats = listRows()
+    check cats.len == 4
+    discard clickRect(cats[0])
+    check subOpen() == "Art & galleries"
+    check desk().state{"adding"}.getBool()
+    shot(pass(), "sub-layout-tiling")
+    check listRows().len == 8
+    # Its second scene, Scene 7, a tile.
+    check acted(clickRect(listRows()[2])) == @["setCurrentScene"]
+    check current.id.string == "tests/be-7"
+    check not desk().state{"adding"}.getBool()
+    discard pass()
+    # Other: longer than the desktop, it scrolls under a finger.
+    discard clickRect(topBar()[0])
+    discard pass()
+    discard clickRect(listRows()[3])
+    discard pass()
+    let first = listRows()
+    check first.len > 10
+    let (x, y) = (int((first[4][0] + first[4][2]) / 2), int((first[4][1] + first[4][3]) / 2))
+    var sent = send("pointerDown", at(x, y))
+    sent.add send("pointerMove", at(x, y - 40))
+    sent.add send("pointerMove", at(x, y - 170))
+    sent.add send("pointerUp", at(x, y - 170, %*{"buttons": 0}))
+    check "setCurrentScene" notin sent
+    discard pass()
+    check listRows().mapIt(it[1]) != first.mapIt(it[1])
+    # The keys: Down to the first category, Right into it, Down, Left out, Escape.
+    discard key("Escape")
+    discard key("Escape")
+    check not desk().state{"adding"}.getBool()
+    discard clickRect(topBar()[0])
+    discard pass()
+    discard key("ArrowDown")
+    discard key("ArrowRight")
+    check subOpen() == "Art & galleries"
+    discard key("ArrowDown")
+    check desk().state{"menuPick"}{"item"}.getInt() == 1
+    discard key("ArrowLeft")
+    check subOpen() == ""
+    discard key("Enter")
+    check subOpen() == "Art & galleries"
+    check acted(key("Enter")) == @["setCurrentScene"]
+    check current.id.string == "tests/be-3"
+    discard pass()
+    # The buttons: Next, Action in, Back out, Back closes.
+    discard clickRect(topBar()[0])
+    discard pass()
+    discard button("next")
+    discard button("primary")
+    check subOpen() == "Art & galleries"
+    discard button("back")
+    check subOpen() == ""
+    discard button("back")
+    check not desk().state{"adding"}.getBool()
+    discard pass()
+    check problems.len == 0
+
+  test "where no scene has a category, the menu lists the scenes as it always did":
+    let listing = windowSceneListing
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      %*[{"id": "tests/red", "name": "Red"}, {"id": "tests/green", "name": "Green"}, {"id": "tests/blue", "name": "Blue"}]
+    for layoutId in @Cascading & @[Omarchy, Tiling]:
+      checkpoint layoutId
+      fresh(layoutId)
+      openMenu(layoutId)
+      discard pass()
+      check menuOpen(layoutId)
+      # Tiling's + list has the scenes with no tile, Green and Blue.
+      let plain = topRows(layoutId)
+      check plain.len >= (if layoutId == Tiling: 2 else: 3)
+      check acted(clickRect(plain[1])) == @["setCurrentScene"]
+      check current.id.string == (if layoutId == Tiling: "tests/blue" else: "tests/green")
+      check subOpen() == ""
+      discard pass()
+    windowSceneListing = listing
+    desk().state["openScenes"] = %*[]
+    chooseLayout("")
+    discard pass()
+
+suite "a window's bar turned off with windows on (Show window bar, Show window)":
+  test "each window is its border alone: its top edge moves it, its corner sizes it, and the bar comes back":
+    for (layoutId, field, top) in [(Layout, "showWindowBar", 0), (BeOS, "showWindow", 0), (MacOS, "showWindow", MenuH),
+        (Os2, "showWindow", Os2BarH)]:
+      checkpoint layoutId
+      discard focusOn("tests/red")
+      desk().state["openScenes"] = %*[]
+      chooseLayout(layoutId)
+      discard pass()
+      desk().state["boxes"] = %*{}
+      desk().state["wins"] = %*[{"id": "tests/red", "x": 100, "y": 60, "w": 400, "h": 300, "z": 1}]
+      desk().state[field] = %false
+      discard pass()
+      shot(pass(), "nobar-" & layoutId.replace("/", "-"))
+      check desk().id.string == layoutId
+      # Nothing small to press along its top: no close box, no title.
+      proc buttonsUp(): int =
+        let w = winOf("tests/red")
+        let (x, y) = (w{"x"}.getFloat(), w{"y"}.getFloat() + top.float)
+        rectsOf(layoutId).filterIt(it[0] >= x and it[2] <= x + w{"w"}.getFloat() and it[1] >= y and
+          it[3] <= y + 34 and it[2] - it[0] < 60).len
+      check buttonsUp() == 0
+      # Its top edge, dragged, moves it.
+      dragBy(300, top + 62, 50, 40)
+      discard pass()
+      check abs(winOf("tests/red"){"x"}.getFloat() - 150) <= 1
+      check abs(winOf("tests/red"){"y"}.getFloat() - 100) <= 1
+      check winOf("tests/red"){"w"}.getFloat() == 400
+      # Its bottom right corner, dragged, sizes it.
+      dragBy(150 + 400 - 3, top + 100 + 300 - 3, -50, -40)
+      discard pass()
+      check abs(winOf("tests/red"){"w"}.getFloat() - 350) <= 1
+      check abs(winOf("tests/red"){"h"}.getFloat() - 260) <= 1
+      check abs(winOf("tests/red"){"x"}.getFloat() - 150) <= 1
+      # Turned on again, the bar is back.
+      desk().state[field] = %true
+      discard pass()
+      check buttonsUp() > 0
       check problems.len == 0
     desk().state["openScenes"] = %*[]
     chooseLayout("")

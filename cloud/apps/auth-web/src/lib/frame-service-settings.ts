@@ -186,7 +186,7 @@ export async function frameServiceKeysScenes(
       (row) => readSceneServices(row.sceneServices) === undefined || row.declaredSettingsGroups === null,
     )
   ) {
-    // A row from before migration 0092 (or 0048): what its runtime scenes
+    // A row from before migration 0093 (or 0048): what its runtime scenes
     // declare is in the version's zip. Settled once here, as
     // service_setting_groups is; a set that cannot be assembled settles
     // nothing, and such rows serve nothing until the next push settles them.

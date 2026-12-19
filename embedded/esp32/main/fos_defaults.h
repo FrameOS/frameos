@@ -99,6 +99,8 @@
 #ifndef FRAMEOS_DEFAULT_INTERVAL_SEC
 #define FRAMEOS_DEFAULT_INTERVAL_SEC 300
 #endif
+/* Also in the runtime (app_runtime.nim EmbeddedDefaultResponseBytes): at this
+ * value, nobody chose one, and a feed may be as long as a card takes. */
 #ifndef FRAMEOS_DEFAULT_MAX_HTTP_RESPONSE_BYTES
 #define FRAMEOS_DEFAULT_MAX_HTTP_RESPONSE_BYTES (4 * 1024 * 1024)
 #endif

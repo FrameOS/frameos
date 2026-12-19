@@ -139,6 +139,141 @@ interface FrameOSVideoRef extends FrameOSImageRef {
   decoder?: string;
   /** True when the decoder could not keep up and plays with shortcuts (a softer picture). */
   fast?: boolean;
+  /** True while its sound is heard (FrameOS 2026.12.7+): it has one, it is not muted, and the frame has an output. */
+  audio?: boolean;
+  /** Its sound as the frame's mixer lists it (FrameOS 2026.12.7+): see FrameOSSoundSource. */
+  source?: string;
+  mixer?: FrameOSMixerLevel;
+  /** What is heard of it now, when asked with bars / wave (FrameOS 2026.12.7+). */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
+  /** Its file's tags, when it says them (FrameOS 2026.12.7+). */
+  meta?: { title?: string; artist?: string };
+  error?: string;
+}
+/** The owner's level for one sound, set on the frame page's mixer and kept by the sound's source key. */
+interface FrameOSMixerLevel {
+  /** 0 to 100, under the frame's volume. */
+  volume: number;
+  muted: boolean;
+}
+/** A 10-band equalizer (Winamp's bands: 60, 170, 310, 600, 1k, 3k, 6k, 12k, 14k, 16k Hz), each in dB, -12 to 12. */
+interface FrameOSEqualizer {
+  /** Before the bands, in dB, -12 to 12 (0 by default). */
+  preamp?: number;
+  /** Ten gains in dB, lowest band first; missing ones are 0. */
+  bands?: number[];
+}
+/** What the source's own tags and stream say of it, where they say it. */
+interface FrameOSSoundMeta {
+  /** The tags of a file (ID3, Vorbis comments, MP4). */
+  title?: string;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  date?: string;
+  track?: string;
+  /** A radio's current song (its ICY StreamTitle), as it changes. */
+  stream?: string;
+  /** A radio's name (icy-name). */
+  name?: string;
+  /** "mp3", "aac", "opus", "vorbis", "flac", "pcm_s16le", ... */
+  codec?: string;
+  /** kbit/s. */
+  bitrate?: number;
+  /** Hz. */
+  rate?: number;
+  channels?: number;
+}
+/**
+ * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32
+ * before FrameOS 2026.12.7, a plane's render, a missing file): error says why; and 0 with state "stopped" when asked
+ * by key alone and nothing plays under it.
+ */
+interface FrameOSAudioRef {
+  __frameosType: "audio";
+  id: number;
+  audio: string;
+  /** Its key in the frame's mixer, "<scene id>/<key>": app.frame.sound.sources lists it so (FrameOS 2026.12.7+). */
+  source?: string;
+  src?: string;
+  /** loading until it is heard; ended at its end (not with loop); stopped: released, stopped on the frame page, or never started; error: see error. */
+  state: "loading" | "playing" | "paused" | "ended" | "stopped" | "error";
+  /** Where it is, in seconds. */
+  time?: number;
+  /** Its length in seconds; null for a live stream or one that does not say. */
+  duration?: number | null;
+  live?: boolean;
+  /** The app's share of the frame's volume, as last asked. */
+  volume?: number;
+  muted?: boolean;
+  /** True when an output takes it: false when the frame has none, or something mutes it. */
+  audible?: boolean;
+  /** True when it plays on after its scene stops showing (the default for frameos.audio). */
+  background?: boolean;
+  /** When the frame's mixer ends it, in ms since 1970; null when it plays on (FrameOS 2026.12.7+). */
+  stopAt?: number | null;
+  /** The owner's level for it (the frame page's mixer). */
+  mixer?: FrameOSMixerLevel;
+  meta?: FrameOSSoundMeta;
+  /** What is heard of it now, when asked with bars / wave: bars 0..1 lowest first, wave -1..1, peak 0..1 per channel. */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
+  error?: string;
+  /** What it cannot do where it plays, in words a scene can show: in the browser's preview, that it waits for a click on the page, or plays without its equalizer and bars where its server does not let a page read it (FrameOS 2026.12.7+). */
+  note?: string;
+}
+/** One sound the frame's mixer has now (app.frame.sound.sources). */
+interface FrameOSSoundSource {
+  /** Its stable key: "<scene id>/<key>" for a scene's sound, "feedback" for the frame's signals. */
+  source: string;
+  /** The scene it is of ("" for the feedback), and its key there. */
+  scene: string;
+  key: string;
+  kind: "audio" | "video" | "feedback" | "record";
+  state: "loading" | "playing" | "paused" | "ended" | "stopped" | "error";
+  background: boolean;
+  /** The owner's level for it, 0 to 100, and its mute. */
+  volume: number;
+  muted: boolean;
+  /** The kind of output it plays on now ("" none; a recording plays on none). */
+  output: string;
+  /** What the frame page names it by (a file's name, a radio's host), when it has one. */
+  label?: string;
+  /** When it ends (frameos.audio's stopAt), in ms since 1970. */
+  stopAt?: number;
+  /** Each channel's level now, 0 to 1. */
+  peak?: [number, number];
+  /** What its tags say, when they say it (never its src). */
+  meta?: { title?: string; artist?: string; stream?: string; name?: string };
+}
+/**
+ * What frameos.record returns (docs/audio.md "Recording"). Its id is 0 when it cannot record (no microphone, the
+ * microphone off, no permission, the preview): error says why.
+ */
+interface FrameOSRecordingRef {
+  __frameosType: "recording";
+  id: number;
+  record: string;
+  /** The file it writes, in the assets, its extension its format's. */
+  to: string;
+  storage?: string;
+  /** What it writes: "wav" (16-bit PCM), "wav-adpcm" (IMA ADPCM, an ESP32's), "opus" (Ogg Opus), "m4a" (AAC). */
+  format: "wav" | "wav-adpcm" | "opus" | "m4a";
+  /** starting until the input is open; done once the file is whole (stopRecord, maxSeconds, the scene gone). */
+  state: "starting" | "recording" | "paused" | "done" | "error";
+  /** Seconds recorded. */
+  time: number;
+  /** The file's size so far, in bytes. */
+  bytes: number;
+  /** The kind of input it hears ("usb", "i2s", "pdm", "codec"). */
+  input?: string;
+  /** What it hears now, when asked with bars / wave; peak 0..1 per channel (a meter). */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
   error?: string;
 }
 
@@ -350,23 +485,45 @@ declare namespace JSX {
   interface IntrinsicElements { [tag: string]: FrameOSElementProps; }
 }
 /**
- * memo(Component), as React's: called with props shallow-equal to its last
- * call at the same place (its turn among this render's calls, or its key),
- * the component does not run and the frame takes that element's layout and
- * drawing back as they were. A function made anew each render
- * (onClick={() => ...}) is never equal: pass values, make handlers inside.
+ * memo(Component), as React's: called with props shallow-equal to the call
+ * before at its place (its key, else its place and type), the component does
+ * not run and the frame takes its layout and drawing back as they were.
  */
 declare function memo<P extends Record<string, any>>(component: (props: P) => any): (props: P & { key?: string | number }) => any;
 /**
- * signal(value): a value a memo()'d component reads through .value, which
- * subscribes it. A handler that sets signals and nothing else the picture
- * reads redraws only the components that read them, without running get()
- * (docs/jsx-ui.md "Signals"). .peek() reads without subscribing. One
- * signal per list item, not one every item compares with.
+ * signal(value): a value a component reads through .value, which subscribes
+ * it. Setting it redraws only the components that read it, without running
+ * get() (docs/jsx-ui.md "Signals"). .peek() reads without subscribing.
  * FrameOS 2026.11.14+.
  */
 interface Signal<T> { value: T; peek(): T; }
 declare function signal<T>(value: T): Signal<T>;
+/**
+ * React's hooks, for a component (get() is the root one) of the tree the
+ * frame keeps (FrameOS 2026.12.7+, docs/jsx-ui.md "Components and their state"): the
+ * same hooks in the same order at every run. Setting a component's state
+ * redraws that component alone, without get(). The state lives with the
+ * app's interpreter, which a frame may let go between renders: what must
+ * outlive it goes in app.state (setState) or frameos.remember.
+ */
+declare function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void];
+declare function useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, (action: A) => void];
+declare function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initial: I, init: (initial: I) => S): [S, (action: A) => void];
+declare function useMemo<T>(make: () => T, deps: readonly any[]): T;
+declare function useCallback<T extends (...args: any[]) => any>(fn: T, deps: readonly any[]): T;
+declare function useRef<T>(initial: T): { current: T };
+/**
+ * Runs once the tree is read and before it is drawn, when the component is
+ * new, when a dep changed, or at every run without deps; what it sets is
+ * drawn by the same render. Return a cleanup: it runs before the effect runs
+ * again and when the component leaves.
+ */
+declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+declare function useLayoutEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+interface Context<T> { Provider: (props: { value: T; children?: any }) => any; }
+/** A value components read with useContext, from the nearest <Ctx.Provider value={...}> above them. */
+declare function createContext<T>(defaultValue: T): Context<T>;
+declare function useContext<T>(context: Context<T>): T;
 
 ${appInterfaceDeclarations}
 

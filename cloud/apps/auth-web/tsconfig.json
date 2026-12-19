@@ -130,6 +130,8 @@
     "src/test/shared-spa/frame-status-fixtures.test.ts",
     // Same story: mounts FrameImage, whose sleep badge reads decorators/frame.tsx.
     "src/test/shared-spa/frame-image-sleep-badge.test.tsx",
+    // Same story: renders FrameImage itself, for its loading spinner.
+    "src/test/shared-spa/frame-image-spinner.test.tsx",
     // Same story: renders the workspace chat drawer from FrameosShell.
     "src/test/shared-spa/frame-admin-ai-drawer.test.tsx",
     // Same story: renders the frames home's chat drawer with the real
@@ -174,6 +176,8 @@
     // which reaches the colour picker and every device-settings component
     // behind it. Vitest still runs it; only tsc leaves it out.
     "src/test/shared-spa/cloud-frame-settings-panel.test.tsx",
+    // Same story: mounts frameLogic and the Settings panel on a backend's frame.
+    "src/test/shared-spa/frame-sound-settings.test.tsx",
     // Same story: builds diagramLogic against the embed shim (workspaceLogic
     // and the legacy components sit behind it), and the export helpers
     // reach frameLogic / duplicateScenes. Vitest still runs both; only tsc

@@ -744,6 +744,34 @@ when defined(frameosWasm):
   proc wasmPicturesWaiting() {.importc: "fos_wasm_pictures_waiting", cdecl.}
     ## Pictures are here that this render left: the worker renders again soon.
 
+  var picturesOwed: seq[tuple[scene: FrameScene, url: string]]
+    ## The pictures a render of the preview left (coming, or here and left for
+    ## the next render), and the scene each one's `<img>` is in.
+
+  proc owePicture(owner: AppRoot, url: string) =
+    if owner.isNil or owner.scene.isNil:
+      return
+    for owed in picturesOwed:
+      if owed.scene == owner.scene and owed.url == url:
+        return
+    picturesOwed.add (owner.scene, url)
+
+  proc wasmPicturesCame*() =
+    ## Before a render of the preview: a scene that a picture it was left
+    ## waiting for came to is due (scene_rhythm.nim), as a Pi's or an ESP32's
+    ## scene is when its picture's answer lands (`pumpJsAsync` dispatches its
+    ## `render`). The worker's render runs the frame's scene, and one in a
+    ## window of a desktop, or in a split, that was not due kept its last
+    ## picture: the playground's Scene store on Windows 98 drew none of its
+    ## covers until a tap or a scroll in it ran it again (2026-12-19).
+    var i = 0
+    while i < picturesOwed.len:
+      if wasmPicture(picturesOwed[i].url.cstring) == 1:
+        inc i
+      else:
+        rhythmMarkDue(picturesOwed[i].scene)
+        picturesOwed.del(i)
+
 proc fitName(fit: ScaledDecodeFit): string =
   case fit
   of fitStretch: "stretch"
@@ -819,7 +847,8 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
       # store, 2026-11-25). One the worker does not fetch ahead (the page's
       # own origin, a private host) still comes one a render. Marked on the
       # render's context: a pointer to the last one was kept before, and a new
-      # render's context made where the last was freed passed for it.
+      # render's context made where the last was freed passed for it. Each one
+      # left is owed to its scene (`wasmPicturesCame`).
       var timed = false
       if now and urlImagesOneARender and not url.startsWith("data:") and not context.isNil:
         let here = wasmPicture(url.cstring)
@@ -837,6 +866,8 @@ proc urlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
         else:
           context.urlImageFetched = true
           timed = true
+        if not now:
+          owePicture(owner, url)
       let decodeStarted = if timed: getMonoTime() else: MonoTime()
     if now:
       let e = JsAppEvalEnv(runtime: runtime, owner: owner, context: context)

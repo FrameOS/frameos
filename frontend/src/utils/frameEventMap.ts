@@ -53,6 +53,10 @@ export type FrameActionKind =
   | 'toggleLight'
   | 'screenLock'
   | 'voiceChat'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'setVolume'
+  | 'toggleMute'
 
 /** A scene's settings a press shows it with: its public fields' values (`setCurrentScene`'s `state`). */
 export type ShowSceneState = Record<string, unknown>
@@ -83,6 +87,11 @@ export interface FrameAction {
    * (the payload's `icons`, one of the contract's `lockIcons`); absent, always.
    */
   icons?: string
+  /**
+   * For `setVolume` alone: the volume the press sets, 0 to 100 (the
+   * payload's `volume`, docs/audio.md "Commands"). The row always writes one.
+   */
+  volume?: number
 }
 
 /** A swipe in from one edge of a touch screen (the dispatcher's `edgeSwipe`). */
@@ -174,6 +183,10 @@ const ACTION_TITLES: Record<FrameActionKind, string> = {
   toggleLight: 'Light on/off',
   screenLock: 'Screen lock',
   voiceChat: 'Voice chat',
+  volumeUp: 'Volume up',
+  volumeDown: 'Volume down',
+  setVolume: 'Set volume',
+  toggleMute: 'Mute on/off',
 }
 
 const EDGE_TITLES: Record<string, string> = {
@@ -199,6 +212,10 @@ export const frameActionKinds: readonly FrameActionKind[] = [
   'toggleScreen',
   'toggleLight',
   'screenLock',
+  'volumeUp',
+  'volumeDown',
+  'setVolume',
+  'toggleMute',
 ]
 
 /** The first FrameOS that shows the scene switcher (the contract's `sceneSwitcher.since`). */
@@ -309,6 +326,26 @@ export function frameSupportsToggleLight(frameosVersion: string | null | undefin
   return cloudFrameSupportsSettingsFrom(toggleLightMinVersion, frameosVersion)
 }
 
+/** The first FrameOS that takes the volume commands from its map (the contract's `volumeUp.since`, docs/audio.md). */
+export const volumeActionsMinVersion: string = contractEventSpecs.volumeUp.since ?? '0.0.0'
+
+/** Whether a frame on this FrameOS takes the volume commands from its map, as `frameSupportsSceneSwitcher`. */
+export function frameSupportsVolumeActions(frameosVersion: string | null | undefined, cloud: boolean): boolean {
+  if (!cloud && (typeof frameosVersion !== 'string' || frameosVersion.trim().length === 0)) {
+    return true
+  }
+  return cloudFrameSupportsSettingsFrom(volumeActionsMinVersion, frameosVersion)
+}
+
+/** The volume a new Set volume row sets, before the owner moves it. */
+export const defaultSetVolume = 50
+
+/** A Set volume action at this volume, held to 0..100 in whole percent. */
+export function withSetVolume(action: FrameAction, volume: number): FrameAction {
+  const level = Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : defaultSetVolume
+  return { ...action, kind: 'setVolume', volume: level }
+}
+
 /** The first FrameOS that hears its accelerometer (the contract's `flick.since`). */
 export const motionGesturesMinVersion: string = contractEventSpecs.flick.since ?? '0.0.0'
 
@@ -362,6 +399,12 @@ export interface FrameActionOffer {
    * that turns it off and on for a press (`frameSupportsToggleLight`).
    */
   light?: boolean
+  /**
+   * The frame makes sounds (the settings' Sound section shows: any Linux
+   * frame, an ESP32 with a buzzer or a speaker) and its FrameOS takes the
+   * volume commands (`frameSupportsVolumeActions`).
+   */
+  sound?: boolean
 }
 
 export function isEdgeGesture(gesture: FrameGesture): gesture is EdgeGesture {
@@ -533,6 +576,9 @@ export function frameActionKindsFor(gesture: FrameGesture, offer: FrameActionOff
   if (offer.screenLock) {
     kinds.push('screenLock')
   }
+  if (offer.sound) {
+    kinds.push('volumeUp', 'volumeDown', 'setVolume', 'toggleMute')
+  }
   if (offer.voiceChat && gestureCanVoiceChat(gesture)) {
     kinds.push('voiceChat')
   }
@@ -566,6 +612,9 @@ export function frameActionUnavailableReason(binding: ButtonBinding, offer: Fram
   if (kind === 'screenLock') {
     return `needs FrameOS ${screenLockMinVersion}`
   }
+  if (kind === 'volumeUp' || kind === 'volumeDown' || kind === 'setVolume' || kind === 'toggleMute') {
+    return `needs a frame that makes sounds, on FrameOS ${volumeActionsMinVersion}`
+  }
   return 'not on this frame'
 }
 
@@ -581,6 +630,9 @@ export function parseFrameActionValue(value: string): FrameAction | null {
     const sceneId = value.slice(SHOW_SCENE_PREFIX.length)
     return sceneId ? { kind: 'showScene', sceneId } : null
   }
+  if (value === 'setVolume') {
+    return { kind: 'setVolume', volume: defaultSetVolume }
+  }
   return (frameActionKinds as readonly string[]).includes(value) || value === 'voiceChat'
     ? { kind: value as FrameActionKind }
     : null
@@ -591,6 +643,9 @@ export function frameActionTitle(action: FrameAction, scenes: readonly Pick<Fram
     // With its lock screen scene, as a Show scene names its scene.
     const shown = scenes.find((candidate) => candidate.id === action.lockScene)
     return `${ACTION_TITLES.screenLock}: ${shown?.name || action.lockScene}`
+  }
+  if (action.kind === 'setVolume' && typeof action.volume === 'number') {
+    return `${ACTION_TITLES.setVolume}: ${action.volume}%`
   }
   if (action.kind !== 'showScene') {
     return ACTION_TITLES[action.kind]
@@ -675,7 +730,12 @@ export function bindingRule(binding: ButtonBinding): EventMapRule {
     case 'toggleScreen':
     case 'toggleLight':
     case 'voiceChat':
+    case 'volumeUp':
+    case 'volumeDown':
+    case 'toggleMute':
       return { ...on, emit: binding.action.kind, as: {} }
+    case 'setVolume':
+      return { ...on, emit: 'setVolume', as: { volume: binding.action.volume ?? defaultSetVolume } }
     case 'screenLock':
       return {
         ...on,
@@ -700,6 +760,9 @@ const SCENE_LESS_EMITS: readonly string[] = [
   'toggleScreen',
   'toggleLight',
   'voiceChat',
+  'volumeUp',
+  'volumeDown',
+  'toggleMute',
 ]
 
 /**
@@ -777,6 +840,18 @@ export function bindingOfRule(rule: EventMapRule): ButtonBinding | null {
   }
   if (rule.emit === 'sceneSwitcher' && keys.length === 1 && as.stay === true) {
     return { gesture, action: { kind: 'home' } }
+  }
+  // A volume to set: a whole percent, 0 to 100. With a mute or a step beside
+  // it, it is the owner's own rule.
+  if (
+    rule.emit === 'setVolume' &&
+    keys.length === 1 &&
+    typeof as.volume === 'number' &&
+    Number.isInteger(as.volume) &&
+    as.volume >= 0 &&
+    as.volume <= 100
+  ) {
+    return { gesture, action: { kind: 'setVolume', volume: as.volume } }
   }
   if (SCENE_LESS_EMITS.includes(rule.emit) && keys.length === 0) {
     return { gesture, action: { kind: rule.emit as FrameActionKind } }

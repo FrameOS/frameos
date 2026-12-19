@@ -9,7 +9,7 @@
 # Rendering picks the first available source:
 #   1. interpreted scenes loaded through fos_nim_load_scenes (QuickJS + the
 #      AOT app library, hot-updatable from the backend without reflashing)
-#   2. the baked demo scene in embedded_scene.nim
+#   2. the status screen, a system app (embedded_scene.nim hosts it)
 
 import std/[json, math, monotimes, options, strformat, times]
 import pixie
@@ -116,7 +116,8 @@ proc recoverEmergencyReserve(where: string) =
 # pins it against the in-place reference); the gain has to be read off the
 # next "dither+pack" log line, a laptop cannot measure it.
 when defined(frameosEmbedded):
-  {.pragma: hotLoop, codegenDecl: "__attribute__((optimize(\"O2\"))) $# $#$#".}
+  from frameos/hot_loop import hotLoopDecl
+  {.pragma: hotLoop, codegenDecl: hotLoopDecl.}
 else:
   {.pragma: hotLoop.}
 
@@ -300,7 +301,7 @@ proc packImagePalette(
   ): bool =
   ## utils/palette_pack.nim: into a buffer of its own, or into the canvas's
   ## own bytes where the canvas is the panel buffer (main.c
-  ## canvas_holds_panel_picture: a 565 canvas, unturned).
+  ## canvas_holds_panel_picture: a 565 canvas, its head, or its tail turned).
   let rowBytes = paletteRowBytes(frameWidth, palette.len)
   if rowBytes * frameHeight != bufLen:
     log(&"pack palette: buffer mismatch, want {rowBytes * frameHeight} bytes, got {bufLen}")
@@ -414,8 +415,8 @@ proc text(value: cstring): string =
   if value.isNil: "" else: $value
 
 proc fos_nim_set_status_info_impl(info: ptr FosStatusInfo) {.exportc, cdecl.} =
-  ## The facts the built-in status screen prints when no interpreted scene is
-  ## loaded (embedded_scene.nim): name, panel, ip, cloud state… — pushed by
+  ## The facts the status screen says when there is no scene to show
+  ## (embedded_scene.nim): name, panel, ip, cloud state… — pushed by
   ## fos_client.c before a pass that will draw it, as values. Cheap to call;
   ## nothing is rendered here.
   if not info.isNil:
@@ -424,9 +425,10 @@ proc fos_nim_set_status_info_impl(info: ptr FosStatusInfo) {.exportc, cdecl.} =
       version: text(info.version), cloudConnected: info.cloudConnected, setupOnScreen: info.setupOnScreen))
 
 proc fos_nim_set_portal_screen_impl(ssid, pass, ip: cstring) {.exportc, cdecl.} =
-  ## The next render is the setup hotspot's screen (embedded_scene.nim
-  ## renderPortalInto) with these facts; a nil `ssid` ends that. fos_client.c
-  ## sets it around one render while the portal is up.
+  ## The next render is the setup hotspot's screen (the status screen's app
+  ## with these facts, embedded_scene.nim); a nil `ssid` ends that, and the
+  ## app's scene goes with the passphrase it laid out. fos_client.c sets it
+  ## around one render while the portal is up.
   if ssid == nil:
     clearPortalScreen()
   else:
@@ -486,18 +488,23 @@ proc inkUsbDiskCanvas(image: Image) =
 proc renderFrameImage(): tuple[image: Image, source: string] =
   if portalScreenOn():
     # The setup hotspot's screen, for the one render the portal asks for
-    # (fos_nim_set_portal_screen_impl): never a scene's.
-    # White on black on an LCD, inside the circle of a round panel.
+    # (fos_nim_set_portal_screen_impl): never a scene's. The status screen's
+    # app draws it (embedded_scene.nim), from the hotspot's facts.
     rhythmForgetCanvases()
-    return (renderPortalInto(renderCanvas(), boardPanelFormat == PanelFormatRgb565, boardPanelRound), "portal screen")
+    return (renderStatusInto(renderCanvas()), "portal screen")
+  if currentSceneId().len > 0:
+    # A scene's turn: the status screen's app goes before the scene starts,
+    # and the system runtime's memory it held with it.
+    statusScreenGone()
   let interpreted = renderCurrentScene()
-  statusScreenGone()
   if interpreted.isSome:
     # The frame-wide colour correction, once on the finished canvas.
     applyGlobalColorCorrection(interpreted.get())
     return (interpreted.get(), "interpreted scene \"" & currentSceneName() & "\"")
+  # No scene to show: the status screen. The same picture for the same facts
+  # (no render counter), so the packed image's hash spares e-paper a refresh.
   rhythmForgetCanvases()
-  (renderDemoInto(renderCanvas(), frameName, renderCount + 1), "status screen")
+  (renderStatusInto(renderCanvas()), "status screen")
 
 proc noteRenderDamage(known, x, y, w, h: cint) {.importc: "fos_nim_note_damage", cdecl.}
 
@@ -731,8 +738,6 @@ proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes:
     # through a cache made when one first draws (pixie's filefont.nim).
     fileFontPages = fontPageSlots()
     fileFontMemos = fontMemoEntries()
-    initScene()
-    when defined(memProbe): memProbe("INIT after initScene")
     log(&"nim runtime initialized: {frameWidth}x{frameHeight} rotate={frameRotate} " &
         &"\"{frameName}\", nim {NimVersion}")
     true
@@ -871,6 +876,15 @@ proc fos_nim_drop_scene_impl() {.exportc, cdecl.} =
   except Defect, CatchableError:
     discard
 
+proc statusScreenFailed(why: string): cint =
+  ## The status screen's app did not draw (embedded_scene.nim
+  ## StatusScreenError): the render fails and nothing is drawn in its place,
+  ## which is what the firmware's own lines of text wait for.
+  log("render failed: " & why)
+  rhythmForgetCanvases()
+  recoverEmergencyReserve("render failure")
+  1
+
 proc renderErrorFallback(
     buf: ptr UncheckedArray[uint8];
     bufLen: int;
@@ -951,6 +965,10 @@ proc fos_nim_render_impl(
     # same frame and fragment the tiny internal heap.
     discard takeRenderRequested()
     result = 0
+  except StatusScreenError as e:
+    # No error frame: the firmware's lines of text instead (fos_client.c
+    # show_plain_status, show_portal_screen).
+    result = statusScreenFailed(e.msg)
   except Defect as e:
     log("render failed (defect): " & e.msg)
     result = renderErrorFallback(buf, bufLen.int, pixelFormat.int, "Render failed: " & e.msg)
@@ -1056,7 +1074,9 @@ proc fos_nim_render_alloc_impl(
     if drawsInPanel:
       let borrowed = renderBufferAlloc(
         packedLenForFormat(canvas.width, canvas.height, pixelFormat.int).csize_t)
-      if borrowed != sharedCanvas:
+      # (Its head, or for a turned colour picture its tail: palette_pack.nim.)
+      let within = cast[int](borrowed) - cast[int](sharedCanvas)
+      if borrowed == nil or within < 0 or within >= canvas.byteSize:
         # Lent to something else (a console display_test): it would draw
         # where the scene draws. The next pass tries again.
         if borrowed != nil:
@@ -1132,6 +1152,12 @@ proc fos_nim_render_alloc_impl(
     recoverEmergencyReserve("render")
     discard takeRenderRequested()
     result = 0
+  except StatusScreenError as e:
+    if outBuf != nil:
+      renderBufferFree(outBuf)
+      outBuf = nil
+    outLen = 0
+    result = statusScreenFailed(e.msg)
   except Defect as e:
     log("render failed (defect): " & e.msg)
     if outBuf != nil:

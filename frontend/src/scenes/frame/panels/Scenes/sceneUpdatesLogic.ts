@@ -43,7 +43,7 @@ const REHYDRATE_WAIT_MS = 20_000
 const UPDATE_ACCESS_WAIT_MS = 3_000
 
 /** `promise`'s value, or null when it fails or takes longer than `ms`. */
-function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+export function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise<T | null>((resolve) => {
     const timer = window.setTimeout(() => resolve(null), ms)
     promise.then(
@@ -91,6 +91,112 @@ export type SceneUpdateDeployKind = 'deploy' | 'fast' | 'full'
 /** The backend's key for a template's copies (sceneOrigin's matching). */
 function templateUpdateKey(repository: RepositoryType, template: TemplateType): string {
   return `${repository.id ?? repository.url}::${template.id ?? template.name}`
+}
+
+/**
+ * Backend: everywhere an installed scene's source may be listed, the tracked
+ * repositories plus the account's private cloud scenes, which live in their
+ * own logic (one authenticated index, not a repository row).
+ */
+export function sceneUpdateRepositories(
+  repositories: RepositoryType[],
+  driveRepository: RepositoryType,
+  driveTemplates: TemplateType[]
+): RepositoryType[] {
+  return driveTemplates.length > 0 ? [...repositories, { ...driveRepository, templates: driveTemplates }] : repositories
+}
+
+/** Cloud: the updates as the deploy drawer lists them, one per store scene, in scene order. */
+export function cloudPendingSceneUpdates(
+  installedScenes: readonly FrameScene[],
+  sources: NonNullable<FrameType['cloud_scene_sources']>
+): PendingSceneUpdate[] {
+  return pendingCloudSceneUpdates({ scenes: installedScenes, cloud_scene_sources: sources }).map((update) => {
+    const sceneIds = installedScenes
+      .filter((scene) => sources[scene.id]?.scene_id === update.storeSceneId)
+      .map((scene) => scene.id)
+    const firstId = sceneIds[0]
+    const held = firstId ? sources[firstId]?.held_version : null
+    return {
+      key: update.storeSceneId,
+      name: update.name,
+      sceneIds,
+      fromVersion: held ? String(held) : null,
+      toVersion: String(update.version),
+    }
+  })
+}
+
+/** Backend: installed scene id → the newer version its source template has. */
+export function backendSceneUpdateVersions(
+  installedScenes: readonly FrameScene[],
+  updateRepositories: RepositoryType[]
+): Record<string, string> {
+  const versions: Record<string, string> = {}
+  for (const scene of installedScenes) {
+    const version = sceneUpdateVersion(scene, updateRepositories)
+    if (version) {
+      versions[scene.id] = version
+    }
+  }
+  return versions
+}
+
+/** Backend: the updates as the deploy drawer lists them, one per template, in scene order. */
+export function backendPendingSceneUpdates(
+  installedScenes: readonly FrameScene[],
+  sceneUpdateVersions: Record<string, string>,
+  updateRepositories: RepositoryType[]
+): PendingSceneUpdate[] {
+  const updates: PendingSceneUpdate[] = []
+  for (const scene of installedScenes) {
+    const version = sceneUpdateVersions[scene.id]
+    const match = version ? findTemplateForOrigin(updateRepositories, scene.origin) : null
+    if (!version || !match) {
+      continue
+    }
+    const key = templateUpdateKey(match.repository, match.template)
+    const existing = updates.find((update) => update.key === key)
+    if (existing) {
+      existing.sceneIds.push(scene.id)
+      continue
+    }
+    updates.push({
+      key,
+      name: scene.name || match.template.name || 'Untitled scene',
+      sceneIds: [scene.id],
+      fromVersion: scene.origin?.version ?? null,
+      toVersion: version,
+    })
+  }
+  return updates
+}
+
+/**
+ * Backend: one update's scenes as the frame has them and as they would be
+ * after it, and the patches that make the one into the other: what the diff
+ * shows is what the deploy applies.
+ */
+export async function loadBackendSceneUpdate(
+  installedScenes: readonly FrameScene[],
+  update: PendingSceneUpdate,
+  updateRepositories: RepositoryType[]
+): Promise<{ before: FrameScene[]; after: FrameScene[]; patches: Map<string, SceneUpdatePatch> }> {
+  const before = installedScenes.filter((scene) => update.sceneIds.includes(scene.id))
+  const match = findTemplateForOrigin(updateRepositories, before[0]?.origin)
+  if (!match) {
+    throw new Error(`The source of "${update.name}" is not in any repository.`)
+  }
+  const { repository, template } = match
+  const templateScenes = await loadRepositoryTemplateScenes(repository, template)
+  const patches = templateUpdatePatches(before, templateScenes, (templateSceneId) =>
+    sceneOriginForTemplate(repository, template, templateSceneId)
+  )
+  const after = before.map((scene) => {
+    const patch = patches.get(scene.id)
+    return patch ? ({ ...scene, ...patch } as FrameScene) : scene
+  })
+  return { before, after, patches }
 }
 
 // The install's own bookkeeping, which a store version never carries: kept
@@ -224,15 +330,17 @@ export type sceneUpdatesLogicType = MakeLogicType<
  * update) to their newest versions on this frame in ONE push, then bring the
  * workspace along — the hydration cache is keyed by version and the frame form
  * keeps its own copy of every scene, so both are refreshed here rather than
- * left for the next poll.
+ * left for the next poll. `quiet` ("Update all", whose sidebar rows draw the
+ * progress): no toast unless it fails, and no wait for the re-list.
  */
-async function updateCloudScenes(
+export async function updateCloudScenes(
   frameId: FrameId,
   scenes: readonly FrameScene[],
   frame: FrameType | undefined,
   /** The frame form's scenes when it has unsaved edits, else null. */
   editedFormScenes: FrameScene[] | null,
-  setFormScenes: (scenes: FrameScene[]) => void
+  setFormScenes: (scenes: FrameScene[]) => void,
+  { quiet = false }: { quiet?: boolean } = {}
 ): Promise<void> {
   const storeSceneIds: string[] = []
   for (const scene of scenes) {
@@ -251,6 +359,7 @@ async function updateCloudScenes(
     kind: 'deploy',
     title: single ? `Updating "${scenes[0]?.name || 'scene'}"` : `Updating ${storeSceneIds.length} scenes`,
     detail: single ? 'Sending the latest version to this frame' : 'Sending the latest versions to this frame',
+    quiet,
   })
   try {
     const result = await updateCloudFrameStoreScene(
@@ -281,12 +390,17 @@ async function updateCloudScenes(
       }
     }
     storeSceneIds.forEach((storeSceneId) => clearCloudSceneJsonCache(storeSceneId))
-    // Wait for the re-list: until it lands the tiles still say "Update", and
-    // an update that reported done while they did looked like it had failed.
-    await Promise.race([
-      rehydrateCloudFrameScenes(frameId),
-      new Promise<void>((resolve) => window.setTimeout(resolve, REHYDRATE_WAIT_MS)),
-    ])
+    if (quiet) {
+      // Nobody waits on a spinner here: the re-list lands when it lands.
+      void rehydrateCloudFrameScenes(frameId)
+    } else {
+      // Wait for the re-list: until it lands the tiles still say "Update", and
+      // an update that reported done while they did looked like it had failed.
+      await Promise.race([
+        rehydrateCloudFrameScenes(frameId),
+        new Promise<void>((resolve) => window.setTimeout(resolve, REHYDRATE_WAIT_MS)),
+      ])
+    }
     framesModel.actions.loadFrame(frameId)
     const what = single ? `Version ${result.sceneVersion ?? 'latest'} is` : 'The latest versions are'
     longRunningTasksModel.actions.finishTask({
@@ -424,17 +538,13 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
       (frameForm: sceneUpdatesLogicValues['frameForm'], frame: sceneUpdatesLogicValues['frame']): FrameScene[] =>
         frameForm?.scenes ?? frame?.scenes ?? [],
     ],
-    // Everywhere an installed scene's source may be listed: the tracked
-    // repositories plus the account's private cloud scenes, which live in
-    // their own logic (one authenticated index, not a repository row).
     updateRepositories: [
       (s) => [s.repositories, s.driveRepository, s.driveTemplates],
       (
         repositories: sceneUpdatesLogicValues['repositories'],
         driveRepository: sceneUpdatesLogicValues['driveRepository'],
         driveTemplates: sceneUpdatesLogicValues['driveTemplates']
-      ): RepositoryType[] =>
-        driveTemplates.length > 0 ? [...repositories, { ...driveRepository, templates: driveTemplates }] : repositories,
+      ): RepositoryType[] => sceneUpdateRepositories(repositories, driveRepository, driveTemplates),
     ],
     sceneUpdateVersions: [
       (s) => [s.installedScenes, s.updateRepositories, s.frame],
@@ -457,13 +567,7 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
           }
           return versions
         }
-        for (const scene of installedScenes) {
-          const version = sceneUpdateVersion(scene, updateRepositories)
-          if (version) {
-            versions[scene.id] = version
-          }
-        }
-        return versions
+        return backendSceneUpdateVersions(installedScenes, updateRepositories)
       },
     ],
     // The updates as the deploy drawer lists them, in scene order: one per
@@ -477,44 +581,9 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
         frame: sceneUpdatesLogicValues['frame']
       ): PendingSceneUpdate[] => {
         if (isCloudMode()) {
-          const sources = frame?.cloud_scene_sources ?? {}
-          return pendingCloudSceneUpdates({ scenes: installedScenes, cloud_scene_sources: sources }).map((update) => {
-            const sceneIds = installedScenes
-              .filter((scene) => sources[scene.id]?.scene_id === update.storeSceneId)
-              .map((scene) => scene.id)
-            const firstId = sceneIds[0]
-            const held = firstId ? sources[firstId]?.held_version : null
-            return {
-              key: update.storeSceneId,
-              name: update.name,
-              sceneIds,
-              fromVersion: held ? String(held) : null,
-              toVersion: String(update.version),
-            }
-          })
+          return cloudPendingSceneUpdates(installedScenes, frame?.cloud_scene_sources ?? {})
         }
-        const updates: PendingSceneUpdate[] = []
-        for (const scene of installedScenes) {
-          const version = sceneUpdateVersions[scene.id]
-          const match = version ? findTemplateForOrigin(updateRepositories, scene.origin) : null
-          if (!version || !match) {
-            continue
-          }
-          const key = templateUpdateKey(match.repository, match.template)
-          const existing = updates.find((update) => update.key === key)
-          if (existing) {
-            existing.sceneIds.push(scene.id)
-            continue
-          }
-          updates.push({
-            key,
-            name: scene.name || match.template.name || 'Untitled scene',
-            sceneIds: [scene.id],
-            fromVersion: scene.origin?.version ?? null,
-            toVersion: version,
-          })
-        }
-        return updates
+        return backendPendingSceneUpdates(installedScenes, sceneUpdateVersions, updateRepositories)
       },
     ],
     selectedSceneUpdates: [
@@ -795,20 +864,7 @@ export const sceneUpdatesLogic = kea<sceneUpdatesLogicType>([
         )
         return { before, after, patches: new Map() }
       }
-      const match = findTemplateForOrigin(values.updateRepositories, before[0]?.origin)
-      if (!match) {
-        throw new Error(`The source of "${update.name}" is not in any repository.`)
-      }
-      const { repository, template } = match
-      const templateScenes = await loadRepositoryTemplateScenes(repository, template)
-      const patches = templateUpdatePatches(before, templateScenes, (templateSceneId) =>
-        sceneOriginForTemplate(repository, template, templateSceneId)
-      )
-      const after = before.map((scene) => {
-        const patch = patches.get(scene.id)
-        return patch ? ({ ...scene, ...patch } as FrameScene) : scene
-      })
-      return { before, after, patches }
+      return loadBackendSceneUpdate(values.installedScenes, update, values.updateRepositories)
     }
 
     async function applySceneUpdates(sceneIds: string[]): Promise<void> {

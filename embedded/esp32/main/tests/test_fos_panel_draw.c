@@ -145,7 +145,7 @@ static void check_one(fos_pixel_format_t format, int width, int height, int rota
     }
     for (size_t i = 0; i < len; i++) original[i] = next_byte(); /* a busy scene */
     memcpy(buf, original, len);
-    fos_panel_surface_t s = {buf, width, height, format, rotate};
+    fos_panel_surface_t s = {buf, width, height, format, rotate, false};
 
     fos_panel_code_box_t box;
     const char *title = "Local network access code";
@@ -174,7 +174,7 @@ static void check_one(fos_pixel_format_t format, int width, int height, int rota
     /* Ink and paper only, inside the box; nothing outside it moved. */
     int black = 0, white = 0, other = 0, moved_outside = 0;
     const int white_index = white_of(format);
-    fos_panel_surface_t before = {original, width, height, format, rotate};
+    fos_panel_surface_t before = {original, width, height, format, rotate, false};
     for (int py = 0; py < height; py++) {
         for (int px = 0; px < width; px++) {
             const int now = panel_index(&s, px, py);
@@ -203,7 +203,7 @@ static void check_one(fos_pixel_format_t format, int width, int height, int rota
         const size_t upright_len = buffer_len(sw, sh, format);
         upright = malloc(upright_len);
         memset(upright, fos_panel_white_fill(format), upright_len);
-        fos_panel_surface_t u = {upright, sw, sh, format, 0};
+        fos_panel_surface_t u = {upright, sw, sh, format, 0, false};
         fos_panel_code_box_t ubox;
         CHECK(fos_panel_code_box(&u, title, 6, &ubox), "upright box");
         CHECK(ubox.x == box.x && ubox.y == box.y && ubox.w == box.w && ubox.h == box.h,
@@ -267,18 +267,18 @@ static void test_small_and_odd(void)
 {
     uint8_t buf[64];
     memset(buf, 0xFF, sizeof(buf));
-    fos_panel_surface_t tiny = {buf, 16, 16, FOS_PIXEL_1BPP, 0};
+    fos_panel_surface_t tiny = {buf, 16, 16, FOS_PIXEL_1BPP, 0, false};
     fos_panel_code_box_t box;
     CHECK(!fos_panel_code_box(&tiny, "Local network access code", 6, &box), "16x16 has no room for six digits");
 
     uint8_t oled[(72 / 8) * 40];
     memset(oled, 0xFF, sizeof(oled));
-    fos_panel_surface_t small = {oled, 72, 40, FOS_PIXEL_1BPP, 0};
+    fos_panel_surface_t small = {oled, 72, 40, FOS_PIXEL_1BPP, 0, false};
     CHECK(fos_panel_code_box(&small, "Local network access code", 6, &box), "72x40 fits the digits");
     CHECK(box.title_scale == 0 && box.digit_scale == 1, "72x40: digits alone (title %d, digits %d)",
           box.title_scale, box.digit_scale);
 
-    fos_panel_surface_t unknown = {oled, 72, 40, (fos_pixel_format_t)0, 0};
+    fos_panel_surface_t unknown = {oled, 72, 40, (fos_pixel_format_t)0, 0, false};
     CHECK(!fos_panel_code_box(&unknown, "Local network access code", 6, &box), "unknown format: no box");
     CHECK(fos_panel_box_copy(&unknown, &box, NULL, false) == 0, "unknown format: nothing to save");
 }
@@ -308,7 +308,7 @@ static void test_notice_box(void)
     uint8_t *original = malloc(len);
     for (size_t i = 0; i < len; i++) original[i] = next_byte();
     memcpy(buf, original, len);
-    fos_panel_surface_t s = {buf, width, height, format, rotate};
+    fos_panel_surface_t s = {buf, width, height, format, rotate, false};
     const int sw = fos_panel_scene_width(&s);
     const int sh = fos_panel_scene_height(&s);
 
@@ -327,7 +327,7 @@ static void test_notice_box(void)
     fos_panel_draw_notice(&s, &box, text);
     int black = 0, white = 0, moved_outside = 0;
     const int white_index = white_of(format);
-    fos_panel_surface_t before = {original, width, height, format, rotate};
+    fos_panel_surface_t before = {original, width, height, format, rotate, false};
     for (int py = 0; py < height; py++) {
         for (int px = 0; px < width; px++) {
             int now = panel_index(&s, px, py);
@@ -354,7 +354,7 @@ static void test_notice_box(void)
     CHECK(box.digit_scale <= 6 && box.digit_scale >= 4, "wrapped to %d lines", box.digit_scale);
     CHECK(box.title_scale <= 2, "smaller glyphs for the long text (scale %d)", box.title_scale);
     uint8_t tiny_buf[16 * 16];
-    fos_panel_surface_t tiny = {tiny_buf, 16, 16, FOS_PIXEL_1BPP, 0};
+    fos_panel_surface_t tiny = {tiny_buf, 16, 16, FOS_PIXEL_1BPP, 0, false};
     CHECK(!fos_panel_notice_box(&tiny, text, 3, 6, &box), "16x16 has no room for a notice");
     free(saved);
     free(buf);
@@ -389,8 +389,8 @@ static void test_notice_hit(void)
             uint8_t *original = malloc(len);
             for (size_t b = 0; b < len; b++) original[b] = next_byte();
             memcpy(buf, original, len);
-            fos_panel_surface_t s = {buf, width, height, format, rotate};
-            fos_panel_surface_t before = {original, width, height, format, rotate};
+            fos_panel_surface_t s = {buf, width, height, format, rotate, false};
+            fos_panel_surface_t before = {original, width, height, format, rotate, false};
             fos_panel_code_box_t box;
             if (!fos_panel_notice_box(&s, text, width >= 600 ? 3 : 2, 6, &box)) {
                 CHECK(width < 100 || height < 100, "%dx%d rot %d: no notice", width, height, rotate);
@@ -561,6 +561,157 @@ static void test_mark_box(void)
     }
 }
 
+/* The recording mark: a red dot (black where the panel has no red) in a
+ * white ring in the top right, the Pi's size, nothing outside its box, and
+ * the render back byte for byte once the box is restored. */
+static int red_of(fos_pixel_format_t format)
+{
+    switch (format) {
+        case FOS_PIXEL_RGB565: return 2;          /* a color word */
+        case FOS_PIXEL_4BPP_7COLOR: return 4;
+        case FOS_PIXEL_4BPP_SPECTRA6: return 3;
+        case FOS_PIXEL_2BPP_BWYR: return 3;
+        case FOS_PIXEL_DUAL_1BPP_RED: return 2;   /* the accent */
+        default: return 0;                       /* black */
+    }
+}
+
+static void test_record_mark(void)
+{
+    for (size_t f = 0; f < sizeof(FORMATS) / sizeof(FORMATS[0]); f++) {
+        for (size_t z = 0; z < sizeof(SIZES) / sizeof(SIZES[0]); z++) {
+            for (size_t r = 0; r < sizeof(ROTATIONS) / sizeof(ROTATIONS[0]); r++) {
+                const fos_pixel_format_t format = FORMATS[f];
+                const int width = SIZES[z][0], height = SIZES[z][1];
+                size_t len = buffer_len(width, height, format);
+                uint8_t *buf = calloc(1, len);
+                for (size_t i = 0; i < len; i++) buf[i] = next_byte();
+                uint8_t *render = malloc(len);
+                memcpy(render, buf, len);
+                fos_panel_surface_t s = {.buf = buf, .width = width, .height = height,
+                                         .format = format, .rotate = ROTATIONS[r]};
+                const int sw = fos_panel_scene_width(&s), sh = fos_panel_scene_height(&s);
+                fos_panel_code_box_t box, measured;
+                CHECK(!fos_panel_draw_record_mark(&(fos_panel_surface_t){.buf = NULL}, NULL), "no buffer: nothing");
+                /* The copy first, as fos_client.c takes it. */
+                if (!fos_panel_record_mark_box(&s, &measured)) {
+                    CHECK(!fos_panel_draw_record_mark(&s, &box) && memcmp(buf, render, len) == 0,
+                          "fmt %d %dx%d rot %d: refused, untouched", format, width, height, ROTATIONS[r]);
+                    free(buf);
+                    free(render);
+                    continue;
+                }
+                size_t bytes = fos_panel_box_copy(&s, &measured, NULL, false);
+                uint8_t *saved = malloc(bytes ? bytes : 1);
+                fos_panel_box_copy(&s, &measured, saved, false);
+                CHECK(fos_panel_draw_record_mark(&s, &box) && memcmp(&box, &measured, sizeof(box)) == 0,
+                      "fmt %d %dx%d rot %d: drawn where its box said", format, width, height, ROTATIONS[r]);
+                const int radius = sw < sh ? sw / 48 : sh / 48;
+                const int rr = radius < 6 ? 6 : radius;
+                const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+                CHECK(box.x + box.w <= sw && box.y >= 0 && sw - (box.x + box.w) <= rr + 1 && box.y <= rr + 1,
+                      "fmt %d %dx%d rot %d: top right (%d,%d %dx%d of %dx%d)", format, width, height, ROTATIONS[r],
+                      box.x, box.y, box.w, box.h, sw, sh);
+                CHECK(scene_index(&s, cx, cy) == red_of(format), "fmt %d %dx%d rot %d: the dot is red (%d)", format,
+                      width, height, ROTATIONS[r], scene_index(&s, cx, cy));
+                /* Between the dot and the ring's edge, on the horizontal: white. */
+                const int ring_x = cx + (rr * 12) / 10;
+                CHECK(scene_index(&s, ring_x, cy) == white_of(format), "fmt %d %dx%d rot %d: the ring is white",
+                      format, width, height, ROTATIONS[r]);
+                /* Nothing outside the box moved. */
+                bool outside_same = true;
+                for (int y = 0; y < sh && outside_same; y += 3) {
+                    for (int x = 0; x < sw; x += 3) {
+                        if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h) continue;
+                        fos_panel_surface_t o = s;
+                        o.buf = render;
+                        if (scene_index(&s, x, y) != scene_index(&o, x, y)) {
+                            outside_same = false;
+                            break;
+                        }
+                    }
+                }
+                CHECK(outside_same, "fmt %d %dx%d rot %d: nothing outside the box", format, width, height,
+                      ROTATIONS[r]);
+                fos_panel_box_copy(&s, &box, saved, true);
+                CHECK(memcmp(buf, render, len) == 0, "fmt %d %dx%d rot %d: the render back byte for byte", format,
+                      width, height, ROTATIONS[r]);
+                free(saved);
+                free(buf);
+                free(render);
+            }
+        }
+    }
+    /* 800x480: a 10 px dot in a 14 px ring, its centre 24 px from the edges. */
+    size_t len = buffer_len(800, 480, FOS_PIXEL_RGB565);
+    uint8_t *buf = calloc(1, len);
+    fos_panel_surface_t s = {.buf = buf, .width = 800, .height = 480, .format = FOS_PIXEL_RGB565, .rotate = 0};
+    fos_panel_code_box_t box;
+    CHECK(fos_panel_draw_record_mark(&s, &box) && box.w == 28 && box.x == 800 - 24 - 14 && box.y == 24 - 14,
+          "800x480: a 28 px ring at (%d,%d) %dx%d", box.x, box.y, box.w, box.h);
+    free(buf);
+}
+
+/* A round glass (the Waveshare AMOLED 1.75's 466x466): the corner is off it,
+ * so the mark is on the diagonal toward the top right, every pixel it
+ * changes inside the circle. */
+static void test_record_mark_round(void)
+{
+    const int width = 466, height = 466;
+    for (size_t r = 0; r < sizeof(ROTATIONS) / sizeof(ROTATIONS[0]); r++) {
+        const fos_pixel_format_t format = FOS_PIXEL_RGB565;
+        size_t len = buffer_len(width, height, format);
+        uint8_t *buf = calloc(1, len), *before = calloc(1, len);
+        fos_panel_surface_t s = {.buf = buf, .width = width, .height = height, .format = format,
+                                 .rotate = ROTATIONS[r], .round = true};
+        fos_panel_surface_t was = s;
+        was.buf = before;
+        fos_panel_code_box_t box;
+        CHECK(fos_panel_draw_record_mark(&s, &box), "round rot %d: drawn", ROTATIONS[r]);
+        const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        CHECK(cx > width / 2 && cy < height / 2, "round rot %d: top right (%d,%d)", ROTATIONS[r], cx, cy);
+        CHECK(scene_index(&s, cx, cy) == red_of(format), "round rot %d: the dot is red", ROTATIONS[r]);
+        int changed = 0, off_glass = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (scene_index(&s, x, y) == scene_index(&was, x, y)) continue;
+                changed++;
+                const int dx = 2 * x + 1 - width, dy = 2 * y + 1 - height;
+                if (dx * dx + dy * dy > width * width) off_glass++;
+            }
+        }
+        CHECK(changed > 0 && off_glass == 0, "round rot %d: %d pixels drawn, %d of them off the glass", ROTATIONS[r],
+              changed, off_glass);
+        free(buf);
+        free(before);
+    }
+    /* The same panel square: the corner, as before. */
+    size_t len = buffer_len(width, height, FOS_PIXEL_RGB565);
+    uint8_t *buf = calloc(1, len);
+    fos_panel_surface_t s = {.buf = buf, .width = width, .height = height, .format = FOS_PIXEL_RGB565};
+    fos_panel_code_box_t box;
+    CHECK(fos_panel_draw_record_mark(&s, &box) && box.y < 16 && box.x + box.w > width - 16,
+          "square 466: the corner (%d,%d)", box.x, box.y);
+    free(buf);
+}
+
+/* When the mark goes on and comes off the glass, outside the renders that
+ * draw it while the microphone hears. */
+static void test_record_mark_step(void)
+{
+    /* An LCD, a partial e-paper: at once, both ways. */
+    CHECK(fos_record_mark_step(true, false, true) == FOS_MARK_SHOW, "cheap: shown when it starts hearing");
+    CHECK(fos_record_mark_step(false, true, true) == FOS_MARK_CLEAR_REPAINT, "cheap: cleared when it stops");
+    /* A glass that refreshes whole: no refresh for the mark alone... */
+    CHECK(fos_record_mark_step(true, false, false) == FOS_MARK_KEEP, "slow: the next render brings it");
+    /* ...but once a render put it up, one render takes it away. */
+    CHECK(fos_record_mark_step(false, true, false) == FOS_MARK_CLEAR_RENDER, "slow: on the glass, a render clears it");
+    CHECK(fos_record_mark_step(false, false, false) == FOS_MARK_KEEP, "slow: never shown, nothing to clear");
+    CHECK(fos_record_mark_step(false, false, true) == FOS_MARK_KEEP, "cheap: nothing to clear");
+    CHECK(fos_record_mark_step(true, true, true) == FOS_MARK_KEEP && fos_record_mark_step(true, true, false) == FOS_MARK_KEEP,
+          "hearing and shown: as it is");
+}
+
 int main(void)
 {
     test_mark_box();
@@ -571,6 +722,9 @@ int main(void)
     test_notice_hit();
     test_sleep_mark();
     test_wake_mark();
+    test_record_mark();
+    test_record_mark_round();
+    test_record_mark_step();
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

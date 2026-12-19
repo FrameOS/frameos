@@ -55,6 +55,7 @@ const
 type
   InputDelivery* = object
     ## One event for the scene, with the origin of what caused it.
+    id*: EventId ## `name`'s place in the contract: what the dispatcher's rules go by
     name*: string
     payload*: JsonNode
     origin*: EventOrigin
@@ -172,6 +173,8 @@ proc cursorY*(state: InputState): int = state.c.cursor_y.int
 proc pointerInputLost*(state: InputState): bool = state.c.lost
   ## A queue dropped pointer input: what is down gets a cancel.
 proc `pointerInputLost=`*(state: var InputState, lost: bool) = state.c.lost = lost
+proc pointerInputLostFlag*(state: var InputState): ptr bool = addr state.c.lost
+  ## Where the dispatcher's lanes say so (dispatch/fos_dispatch.c).
 
 proc facing*(state: InputState, role: string): string =
   ## What a key that points somewhere means on this frame (docs/events.md
@@ -250,6 +253,10 @@ proc toScene(state: InputState, event: var CEvent, wire: seq[int32], points: var
 
 # ------------------------------------------------------- what the C asks back
 
+proc inputEventName*(id: EventId): string =
+  ## The name of an event the input state makes or a device sends as values.
+  $fos_input_event_names[id]
+
 proc fos_input_emit(call: ptr Call, event: ptr CEvent) {.exportc, cdecl.} =
   ## An event the C made, as the scene hears it: its fields in the table's
   ## order.
@@ -271,8 +278,8 @@ proc fos_input_emit(call: ptr Call, event: ptr CEvent) {.exportc, cdecl.} =
           points.elems.add newJInt(event.points[j])
         points
       of fkMove: nil
-  call.output[].add InputDelivery(name: $fos_input_event_names[EventId(event.event)], payload: payload,
-    origin: EventOrigin(event.origin))
+  call.output[].add InputDelivery(id: EventId(event.event), name: inputEventName(EventId(event.event)),
+    payload: payload, origin: EventOrigin(event.origin))
 
 proc fos_input_bound(call: ptr Call, pin: cint, label, role, action: cstring): bool {.exportc, cdecl.} =
   not call.state.bound.isNil and call.state.bound(pin.int, $label, $role, $action)
@@ -415,7 +422,7 @@ proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, or
     # The frame's accelerometer (docs/accelerometer.md): the firmware made
     # the gesture already, so it is delivered as it came, through the maps
     # and to a scene only when it listens, as any input is.
-    output.add(InputDelivery(name: name, payload: payload, origin: origin))
+    output.add(InputDelivery(id: id, name: name, payload: payload, origin: origin))
     return true
   if eventPolicy(id).class != ecInput or id == eiUiTimer:
     return false
@@ -437,7 +444,7 @@ proc applyNamedInput*(state: var InputState, name: string, payload: JsonNode, or
     delivered.fields["y"] = newJInt(at.y)
     delivered.fields["pointerId"] = newJInt(at.id)
     delivered.fields["pointerType"] = newJString($cast[cstring](addr at.`type`[0]))
-    output.add(InputDelivery(name: name, origin: origin, payload: delivered))
+    output.add(InputDelivery(id: id, name: name, origin: origin, payload: delivered))
     return true
   of eiKeyDown, eiKeyUp:
     # The 2026.9.21 payload: `key` was the Linux name, `code` its number.

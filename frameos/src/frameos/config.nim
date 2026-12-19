@@ -164,6 +164,8 @@ proc renameHook*(v: var PinOverrides, fieldName: var string) =
 proc newHook*(v: var DeviceConfig) =
   v = DeviceConfig()
   newHook(v.pins)
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    v.volume = 100 # a frame.json from before sound: as loud as it can
 
 proc renameHook*(v: var DeviceConfig, fieldName: var string) =
   case fieldName
@@ -376,6 +378,7 @@ proc setConfigDefaults*(config: var FrameConfig) =
     config.deviceConfig.cpuMode = normalizeCpuMode(config.deviceConfig.cpuMode)
     # A waveform the contract names, else the panel's own.
     config.deviceConfig.epaperWaveform = normalizeEpaperWaveform(config.deviceConfig.epaperWaveform)
+    config.deviceConfig.volume = clamp(config.deviceConfig.volume, 0, 100)
   if config.network == nil: newHook(config.network)
   if config.agent == nil: newHook(config.agent)
   if config.mountpoints == nil: newHook(config.mountpoints)

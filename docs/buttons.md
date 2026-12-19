@@ -97,6 +97,14 @@ left by picking a scene, by a swipe, or by its Close. In "Button actions" it is
   key knows when to let go.
 - **The voice key is the Action key held** (the Screen key on a board without
   one). The firmware finds it by its label in the map.
+- **The voice key stays the voice chat's while a scene records**
+  (docs/audio.md "The voice key and a recording scene"). A scene that records
+  (`frameos.record`, a voice memo) starts and stops with a tap, its own keys
+  or the Action key's press; the hold is still the frame's. While a scene
+  records, holding the voice key is declined with the dull cue (one
+  microphone, one listener), and while the voice chat listens a scene's
+  recording waits. An owner who wants the hold to record maps it in the
+  scene's "Map buttons" on a key the frame's map leaves free.
 - **Motion is no key of the standard.** A frame with an accelerometer (the
   Sticky, the round AMOLED) can bind a flick, a tilt, a shake or laying it
   face down like a key (docs/events.md "Event map", docs/accelerometer.md), but

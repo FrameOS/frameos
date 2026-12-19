@@ -517,7 +517,11 @@ def import_run(run_dir: str, results=None, dry_run=False) -> dict:
         if bid not in have_boards:
             new_boards.append({'schema': SCHEMA, **ident, 'first_seen': run_id})
             have_boards.add(bid)
-        build = build_identity(fr.get('version'), fr.get('elf') or (st.get('elfSha256') or '')[:16], elfs)
+        # What the board said during the run, not the saved inventory: nine
+        # boards flashed with main since it was saved were filed as the
+        # release before it (2026-12-17).
+        build = build_identity(st.get('version') or fr.get('version'),
+                               (st.get('elfSha256') or st.get('binarySha256') or fr.get('elf') or '')[:16], elfs)
         suites = fr.get('suites') or {}
         new_runs.append({
             'schema': SCHEMA, 'rig': RIG, 'run_id': run_id, 'board_id': bid, 'device': device, 'started': _started_iso(run_id),

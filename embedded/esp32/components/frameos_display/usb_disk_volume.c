@@ -409,6 +409,11 @@ static void boot(const fos_usb_volume_t *v, const geometry_t *g, uint8_t *s)
     s[511] = 0xAA;
 }
 
+void fos_usb_volume_file(const fos_usb_volume_t *v, uint32_t off, uint8_t *out, uint32_t n)
+{
+    file_bytes(v, off, out, n);
+}
+
 /* ------------------------------------------------------------------ the disk */
 
 void fos_usb_volume_begin(fos_usb_volume_t *v, const fos_usb_picture_t *pic, uint8_t *seen, void *overlay,

@@ -18,7 +18,8 @@ data class ButtonBinding(
     /**
      * nextScene, prevScene, back, forward, showScene, sceneSwitcher,
      * home, sceneSettings, frameSettings, render, turnOn, turnOff, toggleScreen,
-     * toggleLight, screenLock, voiceChat.
+     * toggleLight, screenLock, voiceChat, volumeUp, volumeDown, setVolume,
+     * toggleMute.
      */
     val kind: String,
     /** For `showScene` alone. */
@@ -47,6 +48,11 @@ data class ButtonBinding(
      * always.
      */
     val icons: String? = null,
+    /**
+     * For `setVolume` alone: the volume the press sets, 0..100 (the payload's
+     * `volume`, docs/audio.md "Commands").
+     */
+    val volume: Int? = null,
 ) {
     sealed interface Gesture {
         /** A press of a button: its label and `press` / `doublePress` / `triplePress` / `longPress`. */
@@ -83,6 +89,7 @@ object ButtonBindings {
         "home" to "Scene switcher (stays open)",
         "frameSettings" to "Frame settings", "render" to "Refresh", "turnOn" to "Display on", "turnOff" to "Display off",
         "toggleScreen" to "Display on/off", "toggleLight" to "Light on/off", "screenLock" to "Screen lock", "voiceChat" to "Voice chat",
+        "volumeUp" to "Volume up", "volumeDown" to "Volume down", "setVolume" to "Set volume", "toggleMute" to "Mute on/off",
     )
 
     /**
@@ -94,10 +101,30 @@ object ButtonBindings {
         "turnOn", "turnOff", "toggleScreen", "screenLock",
     )
 
+    /**
+     * The volume commands (docs/audio.md "Commands"), offered where the frame
+     * makes sounds (FrameSound.present) on a FrameOS that takes them.
+     */
+    val soundActionKinds = listOf("volumeUp", "volumeDown", "setVolume", "toggleMute")
+
     private val sceneLessEmits = setOf(
         "back", "forward", "sceneSwitcher", "sceneSettings", "render", "turnOn", "turnOff", "toggleScreen",
-        "toggleLight", "voiceChat",
+        "toggleLight", "voiceChat", "volumeUp", "volumeDown", "toggleMute",
     )
+
+    /**
+     * The first FrameOS that takes the volume commands from its map (the
+     * events contract's `volumeUp.since`; the SPA's volumeActionsMinVersion).
+     */
+    const val VOLUME_ACTIONS_MIN_VERSION = "2026.12.7"
+
+    /** The volume a new Set volume row sets (the SPA's defaultSetVolume). */
+    const val DEFAULT_SET_VOLUME = 50
+
+    /** The SPA's frameSupportsVolumeActions. */
+    fun supportsVolumeActions(frame: Frame, cloud: Boolean): Boolean =
+        (!cloud && frame.frameosVersion.isNullOrBlank()) ||
+            CloudSettingsContract.supports(VOLUME_ACTIONS_MIN_VERSION, frame.frameosVersion)
 
     /**
      * The contract's `scenes.lockIcons` (the SPA's lockIconsChoices): when a
@@ -215,6 +242,7 @@ object ButtonBindings {
         // A Screen lock with its lock screen scene, as a Show scene names its scene.
         val lockScene = binding.lockScene.orEmpty()
         if (binding.kind == "screenLock" && lockScene.isNotEmpty()) return "Screen lock: ${sceneName(lockScene) ?: lockScene}"
+        if (binding.kind == "setVolume" && binding.volume != null) return "Set volume: ${binding.volume}%"
         if (binding.kind != "showScene") return actionTitles[binding.kind] ?: binding.kind
         val id = binding.sceneId.orEmpty()
         val settings = when (val count = binding.state.size) {
@@ -259,6 +287,7 @@ object ButtonBindings {
                 binding.lockScene?.takeIf { it.isNotEmpty() }?.let { put("scene", it) }
                 binding.icons?.takeIf { it.isNotEmpty() }?.let { put("icons", it) }
             }
+            "setVolume" -> "setVolume" to mapOf("volume" to (binding.volume ?: DEFAULT_SET_VOLUME))
             // The frame page, its first row the current scene's settings.
             "frameSettings" -> "sceneSettings" to mapOf("page" to "frame")
             // The scene switcher from anywhere, and once it shows nothing more.
@@ -292,6 +321,12 @@ object ButtonBindings {
         }
         if (emit == "sceneSwitcher" && payload.size == 1 && payload["stay"] == JsonValue.of(true)) {
             return ButtonBinding(gesture, "home")
+        }
+        // A volume to set, a whole percent 0..100; with a mute or a step
+        // beside it, it is the owner's own rule.
+        val volume = (payload["volume"] as? JsonValue.Num)?.value
+        if (emit == "setVolume" && payload.size == 1 && volume != null && volume == Math.rint(volume) && volume in 0.0..100.0) {
+            return ButtonBinding(gesture, emit, volume = volume.toInt())
         }
         if (emit in sceneLessEmits && payload.isEmpty()) return ButtonBinding(gesture, emit)
         // The screen lock, with where its keys sit when the rule says (a

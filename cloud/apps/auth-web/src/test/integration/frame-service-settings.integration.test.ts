@@ -654,7 +654,7 @@ describe("service-settings delivery to a cloud-managed frame", () => {
     const scene = await createStoreScene(frame.accountId, "data/openaiImage");
     await assignScene(frame.frame_id, scene.id);
     await saveSettings({ openAI: { apiKey: openAiKey } });
-    // Simulate the state before migration 0092.
+    // Simulate the state before migration 0093.
     await db
       .update(frameSceneAssignments)
       .set({ sceneServices: null })

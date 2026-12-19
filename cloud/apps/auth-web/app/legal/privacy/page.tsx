@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "15 December 2026";
+const lastUpdated = "19 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -157,6 +157,20 @@ export default function PrivacyPage() {
         <strong>performance of a contract</strong>.
       </p>
 
+      <h3>Sending files to a frame</h3>
+      <p className="copy">
+        upload.frameos.net carries files from a phone to a frame that shows
+        the Upload to frame scene, with no account. What you send is held in
+        our server&rsquo;s memory until the frame has it, 30 minutes at most,
+        and written to no disk or storage of ours on the way. The frame and
+        the phone that sent a file see its name and size; nobody else does.
+        To keep the service from being misused we count requests by IP
+        address, in memory, for at most an hour. The legal basis is{" "}
+        <strong>performance of a contract</strong> (the transfer you ask for)
+        and, for the counting, our <strong>legitimate interest</strong> (art.
+        6(1)(f)) in keeping it from being flooded.
+      </p>
+
       <h3>Security and abuse prevention</h3>
       <p className="copy">
         We record an audit trail of security-relevant actions (sign-ins, device
@@ -176,7 +190,8 @@ export default function PrivacyPage() {
         plan starts, changes or ends.
         Each is a short record sent to PostHog in the EU under an identifier
         for your account, and PostHog posts it as a message in our private
-        Discord channel. A record names a frame or a scene by the name you
+        Discord channel, except a published scene's, which is announced in
+        public (see “Public by your choice”). A record names a frame or a scene by the name you
         gave it and a plan by its price, and the report of a scene carries the
         reason you typed; the report of an AI reply says only that there is
         one. It never carries your name or your email address. For each AI
@@ -336,6 +351,13 @@ export default function PrivacyPage() {
         email address is never shown. Unpublishing removes a scene from the
         store, but copies other people already downloaded are theirs.
       </p>
+      <p className="copy">
+        When a scene first goes public, we announce it in the #new-scenes
+        channel of the FrameOS Discord: its name and a link to its page in the
+        store, which Discord shows with the scene's description and preview
+        image. The announcement does not name you. Unpublishing does not take
+        it back; ask us and we remove it.
+      </p>
 
       <h2>How long we keep things</h2>
       <ul className="copy">
@@ -350,6 +372,10 @@ export default function PrivacyPage() {
         <li>
           <strong>Voice recordings</strong> — not kept. The text of what was
           said stays in the chat.
+        </li>
+        <li>
+          <strong>Files sent to a frame</strong> — not kept: in memory until
+          the frame has them, 30 minutes at most.
         </li>
         <li>
           <strong>AI replies you reported</strong> — the reply and your

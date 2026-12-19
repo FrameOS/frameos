@@ -12,7 +12,8 @@ the same swipe, one up from the bottom or one in from the left (the frame's
 | Piece | Where |
 |---|---|
 | The event that opens it, `sceneSettings` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
-| The scene, `system/sceneSettings` (the contract's `scenes.settings`) | `frameos/src/system/sceneSettings/scene.nim`, one module for every host |
+| The scene, `system/sceneSettings` (the contract's `scenes.settings`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSettings/` (`app.tsx`, the page and its words; `scene.json`; `config.json`), one app for every host, deflated bytecode in an ESP32's image |
+| What the page asks of the runtime besides the host's facts (the layouts, a layout's own settings, another scene's picked on the form, the service keys typed on the frame, a scene's live state on a desktop) | `frameos/src/frameos/frame_page.nim`: operations of `frameos.frame` that a system app alone is given (`jsFrame` in `js_runtime/app_runtime.nim`) |
 | The fields, the keyboard on the screen, the list that scrolls | the JSX layer's (`docs/jsx-ui.md` "Fields and the keyboard", "Scrolling and clipping") |
 | The default bindings | every touch board's swipe down from the top (`{page: "frame"}`: the frame page), a Home key held, the scene list's gear (docs/buttons.md): `TOUCH_EDGE_SWIPES` in `backend/app/utils/button_standard.py`, generated into the firmware's `fos_board_keys_gen.h`, the SPA's `boardKeys.gen.ts` and the Linux devices' `device_event_map_gen.nim` |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the actions "Scene settings" and "Frame settings", `{page: "frame"}`); the cloud contract's `event_map` rule allows the emit |
@@ -146,7 +147,7 @@ scale shows where it was asked for. It was one page holding everything until
 what it is for. The host hears `open` when the frame page comes up and `close`
 when it goes, whichever section shows: a section changes nothing for it.
 
-The page is built in the scene (`frameos/src/system/sceneSettings/scene.nim`)
+The page is built in the scene (`frameos/src/system/apps/sceneSettings/app.tsx`)
 from facts the host hands over, so every host shows the same words. Three
 hooks (`frameos/src/frameos/frame_settings_hooks.nim`), set by the host's
 runtime; a JS app the owner lets have them reads and uses the same three
@@ -154,8 +155,8 @@ runtime; a JS app the owner lets have them reads and uses the same three
 
 | Hook | What |
 |---|---|
-| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image); `about`, what the frame is (below, "About") |
-| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `awakeAfterInputSeconds`, `sleepMark`, `clock`, `bluetooth`; and with no Save, `brightness`, `frontlight` or `frontlightWarmth` as its bar moves (`live: true` while a finger drags it: set, not kept) |
+| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `volume` (0 to 100) and `muted` (only on a frame that is heard: an ESP32 with a buzzer or a codec's speaker, a Pi with a sound output; docs/audio.md) with `soundOutputs` (each `id`, `kind`, `name`, `present`, and `media` / `feedback` where that kind of sound goes now), and on a Pi `soundMedia` and `soundFeedback` (the output ids chosen, "" automatic), `soundSources` (the mixer's sources, as `app.frame.sound.sources`: a Pi, and an ESP32 that plays or records), `soundInputs` (each `id`, `kind`, `name`, `present`, and `record` / `voice` where that use hears now) with `microphoneOff` and `inputGain` (-12 to 24 dB), and on a Pi `soundRecord` (the input id chosen, "" automatic; `soundVoice` likewise on a host with a voice chat and more than one input: an ESP32 has one), only where there is an input or one was chosen, `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 and a Linux frame with BlueZ `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image, or on a Pi no BlueZ, no adapter or no evdev driver); `about`, what the frame is (below, "About") |
+| `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `muted`, `soundMedia`, `soundFeedback`, `microphoneOff`, `inputGain`, `soundRecord`, `soundVoice`, `awakeAfterInputSeconds`, `sleepMark`, `clock`, `bluetooth`; and with no Save, `brightness`, `frontlight`, `frontlightWarmth` or `volume` as its bar moves (`live: true` while a finger drags it: set, not kept; the volume sounds one note at its level when the finger lifts); and with no Save, a source's `sourceLevel` (`{source, volume, muted, live}`, its bar and Mute) and `stopSource` (a source's key, its Stop) |
 | `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>` |
 
 The page is for somebody at the frame. A key or a tap that came in over the
@@ -188,15 +189,15 @@ What the list holds, top to bottom:
   (`docs/android-frame.md` "The panel's own settings"): an app cannot reboot
   its device.
 - **The rows**, each only where the host hands over what its section holds
-  (`frameList` in the scene; `test_scene.nim` "the_frame_page_lists_its_sections"):
+  (`frameList` in the scene; `test_scene_settings.nim` "the_frame_page_lists_its_sections"):
 
 | Row | What it says | Its page |
 |---|---|---|
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
-| Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
+| Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth; a Linux frame with BlueZ, an adapter and the evdev driver) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Rotation**, **Auto-rotate**, **Waveform**, **Scale** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
-| Sounds | Silent or Normal | **Tap and click sounds** |
+| Sounds | the volume (or Muted), Silent or Normal, Recording or Microphone off | the bar **Volume**, **Mute**, **Playing now** (each source with its bar, Mute and Stop: docs/audio.md "The mixer"), **Tap and click sounds**, and on a Pi **Media plays on** and **Signals sound on**, then **Microphone** (on while it works), **Microphone gain** and **Records with** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
 | Date and time | the clock (an ESP32) | **Date and time** |
 | Updates | a release waiting, scene updates, else up to date | Version, Update, Scenes; **Check for updates** / **Install update**, **Update scenes** |
@@ -228,6 +229,13 @@ What the sections hold:
   offers them. Below 1 everything is drawn smaller. The scale is the frame's: a
   scene with its own (`settings.renderScale`, a `renderScale` field) keeps
   it. The settings panel and the scene switcher follow it too (below).
+- **Volume**, **Mute**, **Media plays on**, **Signals sound on**: the
+  frame's one volume and mute, which every sound obeys, and where each kind
+  of sound goes (docs/audio.md). The two selects are Automatic (saying the
+  output that plays now) and each output the frame lists, one not there now
+  "(not connected)". A change is kept and said in a `sound:volume` or
+  `sound:route` line, which a backend adopts; a cloud frame's next state
+  carries it.
 - **Tap and click sounds**: Silent or Normal (`ClickSounds` in the scene, a
   list so another mode is one entry and its name on the host), only on a frame
   whose host hands `clickSounds` over: an ESP32 with a buzzer, a codec's
@@ -297,6 +305,25 @@ What the sections hold:
   page is drawn again when a device comes or goes and when the minute ends
   (`fos_bt_set_change_hook`). No plane is told: the console's `bt` is the
   same list.
+  On a Linux frame (`frameos/bluetooth_linux.nim`, `bluetooth/fos_bluez.c`)
+  the same section and the same words run on BlueZ over the system bus
+  (sd-bus, loaded when first asked for: a frame without systemd or BlueZ
+  shows no section), offered where the evdev driver runs, since it is what
+  reads the keyboards and mice once the kernel makes them input devices (an
+  e-paper Pi's image loads none). The switch is the adapter's `Powered`, kept
+  in `state/bluetooth` and set again at every start because BlueZ powers an
+  adapter on when it starts (a frame whose owner never set it keeps what its
+  system does); a radio rfkill blocks is unblocked where the runtime is root.
+  **Pair** is BlueZ's discovery of both radios (a keyboard from before
+  Bluetooth LE answers an inquiry), and the list is the human interface
+  devices heard, in the order first heard so a button stays under the
+  finger. A picked one is paired with no agent ("Just Works", as BlueZ pairs
+  for a NoInputNoOutput host: a keyboard that asks for a typed PIN does not
+  pair), trusted so BlueZ lets it back in when it reconnects by itself, and
+  connected; a failure is the page's note. **Forget** is `RemoveDevice`, the
+  bond and the link. A paired phone or speaker is not listed. The worker
+  reads BlueZ once a second while the page shows or a pairing runs, and not
+  at all otherwise.
 - **Update** (an ESP32 whose flash has a slot for one): the page asks whether a
   release exists when it opens on Wi-Fi, at most hourly, and on **Check for
   updates** (`fos_ota_check_start`: the same manifest and signature checks as
@@ -394,7 +421,7 @@ The browser preview says `chip: "wasm"` ("WebAssembly") alone. The version is
 the card's first row (and Updates' too). Each value sits beside its name where the two fit, and
 under it where they do not (`flex-wrap`), wrapped rather than cut: on the
 2.01" watch (240x296) and inside a round panel's circle every word stays on
-the glass (`test_scene.nim` "the_about_card"). A JS app with `frame` reads
+the glass (`test_scene_settings.nim` "the_about_card"). A JS app with `frame` reads
 the same facts (`frameos.frame("read")`, `docs/terminal.md`).
 
 ### Connecting the frame
@@ -563,7 +590,11 @@ names with their labels (`serviceKeys.services`), those the scene it was
 opened from uses (`services`, from `settingsOf`), those the frame holds and
 those typed here. A service nobody labelled shows its fields by name, an
 `apiKey` when none is known; its address (`hostsFrom`, else `url`) is the
-field that is no secret.
+field that is no secret. Which fields there are is the runtime's (the
+`keys` operation in `frame_page.nim`, handed the opened scene's `services`
+by the page), with the plane's titles and labels where it gave any, what was
+typed here and of what the plane sent only that there is one; the words are
+the page's.
 
 - **Typed here, a key is the frame's own.** It stays on the frame, never told
   to a plane (as the Wi-Fi network), and through pushes, deploys, reboots, an
@@ -704,10 +735,17 @@ number for `integer` and `float` (a text that is no number is not sent, and
 the scene keeps what it had), a boolean for `boolean`, the text for the
 rest (a `json` field's text the scene parses).
 
+Another scene picked at the top of the form ("Another scene", below) is
+where Save goes: `setCurrentScene {sceneId: <that scene>, state: values}`,
+the frame switching to it, with the fields edited there alone. The rest is
+what the scene starts with anyway, and a value it holds as it runs (a Pi
+keeps its scenes in memory) is newer than the one the form read off what it
+saved. Nothing edited, Save is that switch alone.
+
 ## The form
 
-Drawn from a tree built in Nim with the JSX layout (no QuickJS), like the
-switcher: a header with Cancel, the scene's name (the host's scene list,
+Drawn by the app's JSX in the system runtime, like the switcher: a header
+with Cancel, the scene's name (the host's scene list,
 `sceneSwitcherListing`) and Save; under it the fields in a list that scrolls
 (`overflow-y-auto`), one row each:
 
@@ -728,6 +766,25 @@ gets a dark form that shows presses; e-paper black on white, no press shown
 
 A scene with no field to show says so: "This scene has no settings."
 
+**Another scene.** Over the fields, where the frame has more than one scene
+(`app.frame.scenes`), a select box says which scene the form is of: the
+frame's scenes in its order, the one it was opened over held. Picking another
+puts that scene's fields in place of these, with what it would start with:
+its fields' defaults and what it saved over them, asked of the runtime as the
+Layout section asks for a layout the frame does not wear
+(`frameos.frame('layout', id)`, `frame_page.nim`, `types.layoutToWear`; an
+ESP32 reads the scene off its slot beside the one it holds, `sceneLoader`).
+What was edited of the last one's is let go, and the scene it was opened over
+gets its own back as they were left, edits and all. The header names the
+scene picked, its code button opens that one's code, and Save is lit, as it
+goes there ("Saving", above); Cancel goes back to the scene it was opened
+over. Not on a desktop, where a scene's settings are a window of their own
+and the windows are how another scene comes forward. Each option is a node of
+the form's: with 256 scenes the form holds 77 KB more in the system runtime
+on a 64-bit host (`what_the_pages_hold` in `test_scene_settings.nim`), given
+back when it goes. Until 2026-12-19 the form was of the scene it was opened
+over alone, and the way to another was the scene list.
+
 **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
 2.1" Round, the Waveshare ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
 its circle, `RoundInset` (12 px) in from the rim, as the switcher does: the
@@ -735,7 +792,7 @@ scene's name in the top arc, Cancel and Save centred under it (the gear
 between them on a form that has one), and the list as wide as the circle is where the list
 ends (as far below the centre as it starts above it). With the keyboard up
 it sits on the circle's lower half (`docs/jsx-ui.md`), the name makes way
-for the buttons, and the list ends above the keys. `test_scene.nim` checks
+for the buttons, and the list ends above the keys. `test_scene_settings.nim` checks
 every hit region and every pixel drawn, the keyboard down and up. The frame
 page there is laid out the same way: "Frame settings" (or the section's name)
 in the top arc, Back under it and Save beside it on a section with something

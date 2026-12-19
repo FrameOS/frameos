@@ -91,6 +91,53 @@ describe("settingsWithReported", () => {
     expect(settingsWithReported({}, { epaperWaveformOptions: 100 })).toBeUndefined();
   });
 
+  it("takes the volume and the mute moved at the frame; 100 and unmuted are the defaults", () => {
+    expect(settingsWithReported({ rotate: 90 }, { volume: 40, muted: true })).toEqual({ rotate: 90, volume: 40, muted: true });
+    expect(settingsWithReported({ volume: 40, muted: true }, { volume: 100, muted: false })).toEqual({
+      volume: 100,
+      muted: false,
+    });
+    expect(settingsWithReported({}, { volume: 100, muted: false })).toBeUndefined();
+    expect(settingsWithReported({ volume: 0 }, { volume: 0 })).toBeUndefined();
+    expect(settingsWithReported({}, { volume: 101 })).toBeUndefined();
+    expect(settingsWithReported({}, { volume: 40.5 })).toBeUndefined();
+    expect(settingsWithReported({}, { muted: "yes" })).toBeUndefined();
+  });
+
+  it("takes where a Pi sends each kind of sound, key by key; automatic is the default", () => {
+    // The outputs it chooses from are a report: they stay in `hardware`.
+    const soundOutputs = [{ id: "alsa:vc4hdmi0", kind: "hdmi", name: "HDMI 1", present: true, media: true }];
+    expect(settingsWithReported({}, { soundRoute: { media: "alsa:vc4hdmi0", feedback: "" }, soundOutputs })).toEqual({
+      sound_route: { media: "alsa:vc4hdmi0", feedback: "" },
+    });
+    expect(
+      settingsWithReported({ sound_route: { media: "alsa:vc4hdmi0", feedback: "" } }, { soundRoute: { feedback: "", media: "alsa:vc4hdmi0" } }),
+    ).toBeUndefined();
+    expect(settingsWithReported({}, { soundRoute: { feedback: "", media: "" } })).toBeUndefined();
+    expect(settingsWithReported({ sound_route: { media: "alsa:vc4hdmi0" } }, { soundRoute: { media: "", feedback: "" } })).toEqual({
+      sound_route: { media: "", feedback: "" },
+    });
+    expect(settingsWithReported({}, { soundRoute: { media: "x".repeat(65) } })).toBeUndefined();
+    expect(settingsWithReported({}, { soundRoute: "alsa:vc4hdmi0" })).toBeUndefined();
+  });
+
+  it("takes the input a Pi records and hears the voice chat from, and the microphone's switch and gain", () => {
+    // A frame reports only the kinds chosen: one it leaves out is automatic.
+    expect(
+      settingsWithReported({ sound_route: { media: "alsa:vc4hdmi0", feedback: "" } }, { soundRoute: { media: "alsa:vc4hdmi0" } }),
+    ).toBeUndefined();
+    expect(settingsWithReported({}, { soundRoute: { record: "alsa:Mic" } })).toEqual({ sound_route: { record: "alsa:Mic" } });
+    expect(
+      settingsWithReported(
+        { sound_route: { media: "", feedback: "", record: "alsa:Mic", voice: "" } },
+        { soundRoute: { media: "", record: "" } },
+      ),
+    ).toEqual({ sound_route: { media: "", record: "" } });
+    expect(settingsWithReported({}, { microphoneOff: false, inputGain: 0 })).toBeUndefined();
+    expect(settingsWithReported({}, { microphoneOff: true, inputGain: 6 })).toEqual({ microphone_off: true, input_gain: 6 });
+    expect(settingsWithReported({}, { inputGain: 30 })).toBeUndefined();
+  });
+
   it("ignores a report without them, as older firmware's, and nonsense", () => {
     expect(settingsWithReported({ rotate: 90 }, { platform: "esp32" })).toBeUndefined();
     expect(settingsWithReported({ rotate: 90 }, { rotate: 45 })).toBeUndefined();

@@ -1,0 +1,23 @@
+{
+  "name": "Home Assistant thermostat",
+  "category": "data",
+  "description": "Any thermostat Home Assistant knows, on the frame: the room's temperature as a level that rises and falls, what it is set to as a line across it (two for a heat/cool range), the mode, preset, fan speed and humidity. A rotary knob, the frame's keys, the arrow keys or a tap set it; modes, presets and fan speeds are a tap away, or set once from the scene's settings.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "settings": [
+    "homeAssistant"
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

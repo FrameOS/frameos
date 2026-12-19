@@ -105,6 +105,46 @@ export type CpuMode = 'auto' | 'battery' | 'performance'
 /** The sounds of a tap and a press (docs/cloud-frames-contract.json `click_sounds`). More modes may join. */
 export type ClickSounds = 'silent' | 'normal'
 
+/** Where each kind of sound goes (the contract's `sound_route`, docs/audio.md "Where sounds go"):
+ * an output id from the frame's `soundOutputs`, "" or absent the automatic one. Linux only. */
+export interface SoundRoute {
+  media?: string
+  feedback?: string
+  /** Where sound comes from (docs/audio.md "Inputs"): an input id from `soundInputs` for a scene's recording and the voice chat. */
+  record?: string
+  voice?: string
+}
+
+/** One output a frame can sound through (`hardware.soundOutputs`, docs/audio.md "Outputs"). */
+export interface SoundOutput {
+  /** Stable: `buzzer`, `speaker`, a Pi's `alsa:<card id>`, later `bt:<address>`. */
+  id: string
+  /** buzzer, speaker, hdmi, headphones, i2s, usb, bluetooth, android, browser; more may join. */
+  kind: string
+  /** What a person reads ("HDMI 1", "Headphone jack", a card's own name). */
+  name: string
+  /** Whether it can be heard now (a monitor on that HDMI port, the card plugged in). */
+  present: boolean
+  /** Where media / signals go now. */
+  media?: boolean
+  feedback?: boolean
+}
+
+/** One input a frame can hear through (`hardware.soundInputs`, docs/audio.md "Inputs"). */
+export interface SoundInput {
+  /** Stable: an ESP32's `pdm` or `codec`, a Pi's `alsa:<card id>`. */
+  id: string
+  /** pdm, codec, usb, i2s, bluetooth, android; more may join. */
+  kind: string
+  /** What a person reads ("USB microphone", a card's own name). */
+  name: string
+  /** Whether it can hear now (the microphone plugged in). */
+  present: boolean
+  /** What a recording / the voice chat hears now. */
+  record?: boolean
+  voice?: boolean
+}
+
 /** Where an ESP32's scenes run (the contract's `render_mode`, docs/server-rendering.md):
  * on the frame's own runtime, or on its control plane, which hands it the finished picture. */
 export type RenderMode = 'local' | 'remote'
@@ -188,6 +228,18 @@ export interface FrameType {
     clickSounds?: ClickSounds | null
     /** ESP32 only: the board makes sounds (a buzzer, a speaker, an LED that follows them), 2026.11.15+. */
     sounds?: boolean | null
+    /** The frame's volume (0..100) and mute, which every sound obeys (docs/audio.md), 2026.12.7+. */
+    volume?: number | null
+    muted?: boolean | null
+    /** What the frame can sound through and where each kind of sound goes now (docs/audio.md "Outputs"), 2026.12.7+. */
+    soundOutputs?: SoundOutput[] | null
+    /** Linux only: where each kind of sound was chosen to go (`sound_route`), 2026.12.7+. */
+    soundRoute?: SoundRoute | null
+    /** What the frame can hear through and what each use hears now (docs/audio.md "Inputs"), Linux 2026.12.7+. */
+    soundInputs?: SoundInput[] | null
+    /** The microphone's switch and its gain in dB (`microphone_off`, `input_gain`), 2026.12.7+. */
+    microphoneOff?: boolean | null
+    inputGain?: number | null
     /** ESP32 only: the board has an accelerometer (docs/accelerometer.md). */
     imu?: boolean | null
     /** ESP32 only: auto-rotate, the picture turned upright as the frame is turned (`auto_rotate`, 2026.11.17+). */
@@ -358,6 +410,11 @@ export interface FrameType {
     emdxPin?: string
     emdxMac?: string
     emdxServePort?: number
+    /** An ESP32 USB disk board's EMDX (`samsung.em32dx_usb*`, `samsung.em32dx_net*`;
+     * docs/usb-disk.md "The display on the network"): its network standby, set
+     * by the board at each connection (`off`, `on` or `keep`; unset = `off`).
+     * The board reads it at emdxHost with emdxPin, as the Pi driver does. */
+    emdxStandby?: string
     /** A virtual frame on an EMDX: how long a picture waits for a display that
      * does not take it (minutes; unset = a day). */
     emdxWaitMinutes?: number
@@ -430,6 +487,19 @@ export interface FrameType {
     /** Auto-rotate: the picture turned upright as the frame is turned, by its accelerometer. Default off. */
     autoRotate?: boolean
     auto_rotate?: boolean
+    /** The frame's volume in percent and its mute (docs/audio.md "One volume, one mute"):
+     * a Pi's frame.json deviceConfig and an ESP32's settings poll. Unset = 100 and not muted. */
+    volume?: number
+    muted?: boolean
+    /** Linux: where each kind of sound goes (frame.json deviceConfig.soundRoute); unset = automatic. */
+    soundRoute?: SoundRoute
+    sound_route?: SoundRoute
+    /** Every microphone off, and the dB added to what one hears (docs/audio.md "Inputs"):
+     * a Pi's frame.json deviceConfig and an ESP32's settings poll. Unset = on, 0 dB. */
+    microphoneOff?: boolean
+    microphone_off?: boolean
+    inputGain?: number
+    input_gain?: number
     /** ESP32: the chip's clock (main.c, at boot); unset = auto. */
     cpuMode?: CpuMode
     cpu_mode?: CpuMode
@@ -567,8 +637,25 @@ export interface FrameType {
   usb_inks?: string
   usb_width?: number
   usb_height?: number
+  /** ESP32 USB disk: how the pictures go, `usb` (the stick) or `network` (a
+   * Samsung EMDX at emdx_host; docs/usb-disk.md "The display on the network"),
+   * a restart. The EMDX's address, its MDC PIN (never reported back) and the
+   * network standby the board sets (`keep`, `off`, `on`). */
+  picture_via?: string
+  emdx_host?: string
+  emdx_pin?: string
+  emdx_standby?: string
   /** ESP32: the chip's clock, 160 MHz (battery) or 240 (performance); unset = auto. */
   cpu_mode?: CpuMode
+  /** The frame's volume in percent and its mute (docs/audio.md), both profiles (2026.12.7+); unset = 100, not muted. */
+  volume?: number
+  muted?: boolean
+  /** Linux: where each kind of sound goes (`sound_route`, 2026.12.7+); unset = automatic. */
+  sound_route?: SoundRoute
+  /** Every microphone off, no voice chat and no recording (docs/audio.md "Inputs"), both profiles (2026.12.7+). */
+  microphone_off?: boolean
+  /** dB added to what the microphone hears, -12 to 24 (2026.12.7+); unset = 0. */
+  input_gain?: number
   /** The experimental e-paper waveform (docs/epaper-waveforms.md); unset = stock. */
   epaper_waveform?: string
   /** That waveform's options as text (`name=value` pairs); unset or "" = the waveform's own. */
@@ -715,6 +802,16 @@ export interface FrameType {
   buildroot?: FrameBuildrootConfig
   embedded?: FrameEmbeddedConfig
   rpios?: FrameRpiOSConfig
+  /** Backend only: what a Linux frame last said of its sound (its `sound:outputs`
+   * log line, docs/audio.md): the outputs, the inputs and where each kind goes. Read
+   * through utils/frameSound.ts, never here. A cloud frame says it as
+   * `hardware.soundOutputs` and `hardware.soundInputs`. */
+  sound?: {
+    outputs?: SoundOutput[] | null
+    inputs?: SoundInput[] | null
+    route?: SoundRoute | null
+    at?: string | null
+  } | null
   terminal_history?: string[]
   active_connections?: number
   // Cloud frames only: whether the device's management WebSocket is live on
@@ -898,10 +995,11 @@ export interface ScheduledEvent {
   /**
    * setCurrentScene shows a scene; restart / reboot (ScheduledEventName,
    * utils/scheduleEvents.ts) carry an empty payload, and so does a scene's
-   * custom event, which is any other name.
+   * custom event, which is any other name. setVolume carries the volume or
+   * the mute it sets (docs/audio.md "Commands").
    */
   event: string
-  payload: { sceneId?: string; state?: Record<string, any> }
+  payload: { sceneId?: string; state?: Record<string, any>; volume?: number; muted?: boolean }
   disabled?: boolean
 }
 
@@ -1230,10 +1328,11 @@ export interface AppConfig {
    * What the app may do on the frame (utils/sceneAccess.ts): "shell", "files" (read any file),
    * "assets" (read the assets folder), "assets-write" (write it), "frame" (frameos.frame: the
    * frame page's settings and powers, FrameOS 2026.11.8+), "code" (frameos.code), "store"
-   * (frameos.storeAction: the scenes on the frame and its layout, FrameOS 2026.11.15+). Filled
+   * (frameos.storeAction: the scenes on the frame and its layout, FrameOS 2026.11.15+), "microphone"
+   * (frameos.record: recordings of what the frame hears, FrameOS 2026.12.7+). Filled
    * from a JS app's code on every save; the frame gives the app exactly this list (FrameOS 2026.10.16+).
    */
-  permissions?: ('shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store')[]
+  permissions?: ('shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store' | 'microphone')[]
   /**
    * The events a JS app's onEvent hears, without an event node: contract names, the scene's
    * custom events, or "*" (docs/events.md "Apps that subscribe"; FrameOS 2026.11+).

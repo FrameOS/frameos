@@ -36,6 +36,7 @@ const storeCategories = [
   "photos",
   "art",
   "video",
+  "audio",
   "clocks",
   "calendar",
   "weather",

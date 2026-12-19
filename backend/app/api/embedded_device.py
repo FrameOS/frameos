@@ -2114,6 +2114,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
         embedded_usb_disk_settings,
     )
     from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, epaper_waveform_options_text
+    from app.utils.sound import normalize_input_gain, normalize_volume
 
     device_config = embedded_device_config(frame)
 
@@ -2152,6 +2153,15 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("touchBeep", ("touchBeep", "touch_beep"), "bool"),
             # The sounds of a tap and a press: silent, or the buzzer's own.
             ("clickSounds", ("clickSounds", "click_sounds"), "click_sounds"),
+            # The frame's volume and mute (docs/audio.md): live, applied to
+            # every sound the board makes. Set at the frame too, and adopted
+            # back from its `sound:volume` line (frame_settings_adopt.py).
+            ("volume", ("volume",), "volume"),
+            ("muted", ("muted",), "bool"),
+            # The microphone's switch and gain (docs/audio.md "Inputs"): live,
+            # adopted back from the frame's `sound:input` line.
+            ("microphoneOff", ("microphoneOff", "microphone_off"), "bool"),
+            ("inputGain", ("inputGain", "input_gain"), "input_gain"),
             # Auto-rotate by the accelerometer (docs/accelerometer.md): live.
             ("autoRotate", ("autoRotate", "auto_rotate"), "bool"),
             # The chip's clock (main.c, at boot: the device restarts for it).
@@ -2187,6 +2197,12 @@ def embedded_frame_settings(frame: Frame) -> dict:
                 if kind == "led_type" and isinstance(value, str) and value in EMBEDDED_LED_TYPES:
                     extra[out_key] = value
                     break
+                if kind == "volume" and (level := normalize_volume(value)) is not None:
+                    extra[out_key] = level
+                    break
+                if kind == "input_gain" and (gain := normalize_input_gain(value)) is not None:
+                    extra[out_key] = gain
+                    break
                 if kind == "click_sounds" and isinstance(value, str) and value in EMBEDDED_CLICK_SOUNDS:
                     extra[out_key] = value
                     break
@@ -2212,6 +2228,12 @@ def embedded_frame_settings(frame: Frame) -> dict:
             "usbWidth": usb_disk["width"],
             "usbHeight": usb_disk["height"],
             "usbInks": usb_disk["inks"],
+            # The EMDX on the network (fos_emdx.h): the poll carries the
+            # PIN to the frame it is the PIN of, as frame.json does a Pi's.
+            "pictureVia": usb_disk["pictureVia"],
+            "emdxHost": usb_disk["emdxHost"],
+            "emdxPin": usb_disk["emdxPin"],
+            "emdxStandby": usb_disk["emdxStandby"],
         }
         if usb_disk is not None
         else {}

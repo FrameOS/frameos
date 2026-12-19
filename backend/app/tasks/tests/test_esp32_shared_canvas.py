@@ -84,17 +84,17 @@ def test_a_render_after_a_foreign_lend_forgets_the_canvas():
 
 
 # The other way round: a colour panel's picture packed in the first bytes of
-# its 565 canvas (the reTerminal E1004: 960 KB of 8 MB). The pack into its own
-# bytes is tested in frameos/src/frameos/utils/tests/test_palette_pack.nim; the
-# rules here are that only an unturned colour panel with a 565 canvas and no
-# partial waveform does it, that it reserves no panel buffer of its own, that
+# its 565 canvas (the reTerminal E1004: 960 KB of 8 MB), or turned, in its last.
+# The pack into its own bytes is tested in
+# frameos/src/frameos/utils/tests/test_palette_pack.nim; the rules here are that
+# only a colour panel with a 565 canvas and no partial waveform does it, that it reserves no panel buffer of its own, that
 # the display's task refreshes from the canvas without a copy while nothing
 # writes it, and that the scene's records of the canvas go after each pack.
 
 DISPLAY_C = ESP32_DIR / "components" / "frameos_display" / "frameos_display.c"
 
 
-def test_only_an_unturned_colour_panel_with_a_565_canvas_packs_in_it():
+def test_a_colour_panel_with_a_565_canvas_packs_in_it_where_memory_needs_it():
     main = _strip_comments(MAIN_C.read_text())
     rule = _body(main, "canvas_holds_panel_picture")
     for condition in (
@@ -102,19 +102,28 @@ def test_only_an_unturned_colour_panel_with_a_565_canvas_packs_in_it():
         "FOS_PIXEL_4BPP_7COLOR",
         "FOS_PIXEL_2BPP_BWYR",
         "fos_display_canvas_bits_per_pixel() == 16",
-        "config->rotate == 0",
+        # Turned, room for the picture twice: packed at the canvas's head and
+        # turned into its tail (palette_pack.nim packsInTail).
+        "(config->rotate == 0 ? 1 : 3) * fos_display_buffer_size() <= fos_display_canvas_bytes()",
+        "!config->auto_rotate",
         "!fos_display_supports_partial()",
-        "fos_display_buffer_size() <= fos_display_canvas_bytes()",
     ):
         assert condition in rule, f"main.c: canvas_holds_panel_picture no longer checks {condition}"
     # Only where memory needs it: the canvas is the display's for the whole
     # refresh, so the next render waits for the glass (37.9 s from a render's
     # start to its picture on an E1002 that packed in place, 2026-11-21).
-    assert re.search(
+    assert "panel_takes_most_memory()" in rule and re.search(
         r"fos_display_canvas_bytes\(\) \+ fos_display_buffer_size\(\) >\s*"
         r"heap_caps_get_total_size\(MALLOC_CAP_SPIRAM\) / PACK_IN_CANVAS_PSRAM_SHARE_DIVISOR",
-        rule,
+        _body(main, "panel_takes_most_memory"),
     ), "main.c: canvas_holds_panel_picture packs in the canvas where a panel buffer of its own fits"
+    # Such a panel that keeps a buffer of its own all the same lends it too: the
+    # refresh's copy, 960 KB, was what a sideways E1004 ran out by (2026-12-17).
+    assert re.search(
+        r"if \(panel_takes_most_memory\(\) && !fos_display_is_lcd\(\)\) \{\s*"
+        r"fos_display_lend\(fos_framebuffer_reserved_buffer\(\)\);",
+        main,
+    ), "main.c: a refresh copies the panel buffer of a board with no room for the copy"
     # Nor a USB disk its plane draws (docs/usb-disk.md): it holds the plane's
     # PNG and no panel buffer at all.
     assert re.search(
@@ -125,9 +134,10 @@ def test_only_an_unturned_colour_panel_with_a_565_canvas_packs_in_it():
     adopt = re.search(
         r"else if \(canvas_holds_panel_picture\(config\) && frameos_nim_reserve_canvas\(fos_display_canvas_bytes\(\)\)\) \{"
         r"\s*uint8_t \*canvas = frameos_nim_canvas_buffer\(fos_display_canvas_bytes\(\)\);"
-        r"\s*fos_framebuffer_adopt\(canvas, fos_display_buffer_size\(\)\);"
+        r"\s*uint8_t \*picture = canvas \+ canvas_picture_offset\(config\);"
+        r"\s*fos_framebuffer_adopt\(picture, fos_display_buffer_size\(\)\);"
         r"\s*frameos_nim_share_canvas\(canvas, fos_display_canvas_bytes\(\)\);"
-        r"\s*fos_display_lend\(canvas\);",
+        r"\s*fos_display_lend\(picture\);",
         main,
     )
     assert adopt is not None, "main.c: the canvas is no longer the panel buffer, shared and lent to the display"
@@ -190,7 +200,7 @@ def test_the_scene_draws_in_the_panel_buffer_only_once_it_holds_it():
     draw = impl.index("renderKeptFrameImage()")
     assert borrow < draw, "embedded_main.nim: the scene draws before the panel buffer is borrowed"
     refused = impl[borrow:draw]
-    assert "if borrowed != sharedCanvas:" in refused and "return 1" in refused, (
+    assert "if borrowed == nil or within < 0 or within >= canvas.byteSize:" in refused and "return 1" in refused, (
         "embedded_main.nim: a render goes ahead while the panel buffer is lent to something else"
     )
 

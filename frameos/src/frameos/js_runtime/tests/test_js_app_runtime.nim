@@ -684,10 +684,11 @@ suite "js app runtime":
     # value is the property itself.
     check payload["read"].getStr() == "functionundefined"
     # Every key up to sceneId is there on every frame; the scene list's only
-    # where the frame lists its scenes.
+    # where the frame lists its scenes, the sound's only on a Linux frame, and
+    # video, true or false, on every frame.
     check payload["frameKeys"].getStr() == "width,height,rotate,assetsPath,storages,timeZone,debug,embedded,scale," &
       "fast,paper,color,round,sceneName,systemScene,typing,fullScreen,wentBack,batteryPercent,batteryCharging,wifiRssi," &
-      "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId"
+      "accelerometer,tone,theme,eventMap,arrowless,inWindow,framePage,sceneId,sound,video"
     check payload["n"].getInt() == 1
     check payload["seen"].getInt() == 1 # setState shows in the same call
     check payload["word"].getStr() == "a"

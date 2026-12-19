@@ -118,7 +118,7 @@ typedef struct {
 } fos_scene_store_result_t;
 
 typedef struct {
-    void (*make_room)(size_t bytes);    /* before a write (SPIFFS GC); NULL = nothing */
+    void (*make_room)(size_t bytes);    /* a write's file just opened (SPIFFS GC); NULL = nothing */
     void *(*big_alloc)(size_t bytes);   /* for file bodies; NULL = malloc */
     void (*pace)(void);                 /* before each 2 KB written; NULL = nothing (fos_scenes.c: the store
                                          * task waits out renders and taps there, a flash write stalls both cores) */
@@ -127,6 +127,8 @@ typedef struct {
                                          * of its lock there, so a render reads the scene file it waits for) */
     bool (*has_room)(size_t bytes);     /* whether /state takes this much more beside what it holds;
                                          * NULL = not known (a whole set then goes one scene at a time) */
+    bool (*no_room)(size_t bytes);      /* a write's file just opened: whether it fails for room before a
+                                         * byte (a host test's full partition); NULL = the write says */
 } fos_scene_store_hooks_t;
 
 void fos_scene_store_set_dir(const char *dir);

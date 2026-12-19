@@ -1,8 +1,11 @@
 """The `layouts` suite (framebench/layouts.py): what it reads as a scene's
 error, and the scenes it puts on a board.
 Run: python3 -m pytest tools/frame-bench/test_layouts.py"""
+import json
 import os
 import sys
+import time
+import types
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -54,3 +57,95 @@ def test_they_are_graphs_however_the_samples_are_written():
 
 def test_it_runs_by_default():
     assert 'layouts' in suites.DEFAULT['local']
+
+
+class Board:
+    """A board's console as far as the suite goes: a store that takes a put by
+    the firmware's own rule (fos_scenes.c `store_has_room`), and the layout's
+    start in the log at each switch to a scene that wears it."""
+
+    def __init__(self, total, used):
+        self.total, self.used, self.held = total, used, {}
+        self.sent, self.log, self.boots = [], [], []
+
+    def usb_api_json(self, sub, timeout=20.0):
+        if sub == 'scene-list':
+            return {'scenes': [{'id': sid} for sid in self.held],
+                    'storage': {'stateTotalBytes': self.total, 'stateUsedBytes': self.used}}
+        return None  # scene-get: the scene shown wears no layout
+
+    def put_bytes(self, cmd, payload, timeout):
+        n = len(payload)
+        if self.total - self.used < n + n // 8 + 64 * 1024:
+            return False, f'__FRAMEOS_USB_ERROR__ scene-put UNKNOWN ERROR no room on /state, payload={n}'
+        scene = json.loads(payload)
+        self.held[scene['id']] = (n, scene)
+        self.used += n
+        return True, '__FRAMEOS_USB_OK__ scene-put'
+
+    def usb_api(self, cmd, timeout=20.0):
+        self.sent.append(cmd)
+        if cmd.startswith('scene-delete '):
+            n, _ = self.held.pop(cmd.split()[1], (0, None))
+            self.used -= n
+
+    def send(self, cmd):
+        self.sent.append(cmd)
+
+    def idle(self, seconds):
+        pass
+
+    def history_since(self, t):
+        return [line for at, line in self.log if at >= t]
+
+
+def run_suite(monkeypatch, board):
+    from framebench import benchmarks
+    for name in ('isolate', 'restore', 'note_scene'):
+        monkeypatch.setattr(benchmarks, name, lambda *a, **k: None)
+    monkeypatch.setattr(benchmarks, 'frame_layout', lambda *a, **k: None)
+    monkeypatch.setattr(suites, 'status', lambda con: {'scenes': {'currentSceneId': 'home'}, 'config': {}})
+    monkeypatch.setattr(suites, 'wait_render', lambda *a, **k: None)
+    monkeypatch.setattr(suites, 'incidents_since', lambda *a, **k: [])
+
+    def switch(con, frame, sid, name):
+        t = time.time()
+        con.sent.append(f'scene {sid}')
+        wears = (con.held.get(sid, (0, {}))[1] or {}).get('layout') or {}
+        if wears:
+            con.log.append((t, '{"event":"initInterpretedDone","sceneId":"%s","nodes":3}' % wears['sceneId']))
+        return True, t, t, 'render done', {'done': [{'ms': 1000}]}
+
+    monkeypatch.setattr(suites, 'switch_scene', switch)
+    ctx = types.SimpleNamespace(quick=False, isolate=False, console=lambda frame: board)
+    return layouts.suite_layouts(ctx, {'kind': 'local', 'port': 'usb:test:1'})
+
+
+def test_a_board_with_room_holds_the_three_at_once(monkeypatch):
+    board = Board(24 * 1024 * 1024, 2 * 1024 * 1024)
+    out = run_suite(monkeypatch, board)
+    assert [r['scene'] for r in out['layouts']] == [
+        'Bench: agenda in a layout', 'Bench: word guess in a layout', 'Bench: split in a layout']
+    assert out['issues'] == []
+    assert not any(c.startswith('scene-delete') for c in board.sent)
+
+
+def test_a_full_board_takes_them_one_at_a_time_and_says_the_split_wants_room(monkeypatch):
+    # The SenseCAP on main c812943 (2026-12-18): its own 24 scenes, and the
+    # word guess refused beside the agenda (128,763 bytes free, 132,473 asked).
+    board = Board(956_561, 733_924)
+    out = run_suite(monkeypatch, board)
+    assert [r['scene'] for r in out['layouts']] == ['Bench: agenda in a layout', 'Bench: word guess in a layout']
+    assert all(r['ok'] for r in out['layouts'])
+    assert [(i['severity'], i['kind'], i['where']) for i in out['issues']] == [
+        ('note', 'layouts_no_room', 'Bench: split in a layout')]
+    # Off the agenda's layout first, then the agenda off, then the word guess on.
+    plain = f'scene {layouts.PREFIX}-plain'
+    gone = f'scene-delete {layouts.PREFIX}-agenda'
+    assert board.sent.index(plain) < board.sent.index(gone) < board.sent.index(f'scene {layouts.PREFIX}-other')
+
+
+def test_the_room_rule_is_the_stores():
+    assert layouts.takes(None, 10 ** 9)
+    assert not layouts.takes(128_763, 59_500)  # 59,500 + 7,437 + 65,536 = 132,473
+    assert layouts.takes(132_473, 59_500)

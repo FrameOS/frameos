@@ -75,6 +75,16 @@ bytecode, deflated"). A host has the files as source, or under
 - **A failed input** is a log line, and the node runs without it: the field as
   the node set it, an image's the error in words, a code node's argument the
   zero of its type. A code node's value made so is not cached.
+- **A cached node that cannot be made anew keeps the data it had** (`cached`,
+  `last`): its app threw, or something that feeds it could not be had (an
+  input that failed, or a Download URL that answered with its error). The log
+  says so with the time of the value kept, the cache stays run out, and every
+  render asks again. A calendar whose network is gone shows the events it
+  knows: it drew an empty month over them for days (2026-12-12). Not so for a
+  picture, which has rules of its own (below); for an input that was made and
+  is another one now, since the old value answers another question; nor for a
+  value there was no memory for beside the old one, which then goes. A node
+  with no cache has nothing to keep.
 
 ## Drawing
 
@@ -160,6 +170,13 @@ before.
   every other.
 - A Download URL that fails on a Pi says "HTTP 404" where its text was
   "HTTP 404 Not Found": what an ESP32 always said.
+- A feed read as a stream is read again whenever it is downloaded again. The
+  cache of the node it feeds went by the body's bytes, and kept its events
+  while those were the same; now it goes by the download. On purpose: the
+  events from now on are others an hour later, whatever the feed, and Google
+  Calendar writes the second of the download into every event (`DTSTAMP`), so
+  its feeds never were the same. What it costs is the reading: an estimated 4
+  to 5 s of an ESP32-S3 for 6 MB, next to nothing for a usual one.
 - The per-node lines of the debug profile are not made.
 - `data/chromiumScreenshot` does not run: no app has a browser.
 

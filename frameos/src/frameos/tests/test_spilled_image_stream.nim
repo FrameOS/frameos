@@ -89,6 +89,25 @@ suite "spilled BMP file-backed streaming decode":
       for i in 0 ..< target.dataLen:
         check target.data[i] == expected.data[i]
 
+  test "an RLE bitmap streams from a file source too":
+    # BI_RLE8, as Winamp's own skin and many old Windows bitmaps are: its rows
+    # have no fixed size, so the stream is read on a block at a time.
+    let rlePath = currentSourcePath().parentDir / ".." / ".." / ".." /
+      "pixie" / "tests" / "fileformats" / "bmp" / "rle8.bmp"
+    let rle = readFile(rlePath)
+    for fit in [fitCover, fitContain, fitStretch]:
+      let expected = newImage(50, 31)
+      var buffered = rle
+      decodeBmpScaledInto(buffered, expected, fit)
+
+      var file: File
+      check file.open(rlePath)
+      let target = newImage(50, 31)
+      decodeBmpStreamScaledInto(fileSource(file), rle.len, target, fit)
+      file.close()
+
+      check target.pixelsEqual(expected)
+
   test "truncated spill files fail with a catchable error":
     let truncatedPath = getTempDir() / "frameos_test_spilled_truncated.bmp"
     writeFile(truncatedPath, encoded[0 ..< encoded.len div 2])

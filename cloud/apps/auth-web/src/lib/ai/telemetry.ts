@@ -62,6 +62,9 @@ export function captureAiGeneration(record: AiGenerationRecord) {
   const usage = record.usage;
   void capture(record.accountId, "$ai_generation", {
     $ai_base_url: "https://api.openai.com/v1",
+    // PostHog's name for the tokens written to the prompt cache, which
+    // GPT-5.6 and later bill at 1.25x the input rate.
+    $ai_cache_creation_input_tokens: usage?.cacheWriteTokens ?? 0,
     $ai_cache_read_input_tokens: usage?.cachedInputTokens ?? 0,
     $ai_error: record.error ?? null,
     $ai_http_status: record.httpStatus ?? (record.error ? 0 : 200),

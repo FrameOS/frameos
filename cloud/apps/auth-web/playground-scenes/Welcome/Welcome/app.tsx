@@ -184,7 +184,7 @@ const Forecast = () => (
 // The first page's point: all of this is one small binary.
 const Binary = () => (
   <div className={`mt-3 flex flex-col gap-1 rounded-xl bg-[#fbf1d3] border border-[#ecd9a0] px-4 py-[10px] text-[${INK}]`}>
-    <span className="text-base font-bold leading-tight">All of this runs in one 3.4 MB binary</span>
+    <span className="text-base font-bold leading-tight">All of this runs in one 3.2 MB binary</span>
     <span className="text-xs leading-snug text-[#5a5240]">
       This includes all ePaper/LCD/OLED drivers, low-memory JPEG/GIF/WebP/PNG rendering, QuickJS with TS and JSX
       support, an SVG renderer with React-style change reconciliation, a flexbox engine built on top of that, with

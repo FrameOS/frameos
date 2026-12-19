@@ -28,6 +28,40 @@ LAYOUT = 'layout-reterminal-sticky'
 AGENDA, OTHER = 'agenda-list', 'word-guess'
 PREFIX = 'frame-bench-layouts'
 STACK_FREE = re.compile(r'"renderStackFreeBytes":(\d+)')
+# What the store keeps spare beside a put, for what SPIFFS keeps to itself
+# (fos_scenes.c STORE_ROOM_SPARE): its `store_has_room` asks for this and an
+# eighth more than the bytes.
+STORE_ROOM_SPARE = 64 * 1024
+
+
+def free_room(con) -> int | None:
+    """What /state has that is not allocated, by the store's own count
+    (`scene-list`'s storage: stateTotalBytes less stateUsedBytes), or None
+    where the board does not say (a Linux frame, a network board)."""
+    storage = (con.usb_api_json('scene-list', 60) or {}).get('storage') or {}
+    total, used = storage.get('stateTotalBytes'), storage.get('stateUsedBytes')
+    if isinstance(total, int) and isinstance(used, int):
+        return max(0, total - used)
+    return None
+
+
+def takes(free: int | None, n: int) -> bool:
+    """Whether /state takes `n` more bytes by the rule the store itself goes
+    by (fos_scenes.c `store_has_room`). A board that says nothing takes it."""
+    return free is None or free >= n + n // 8 + STORE_ROOM_SPARE
+
+
+def payload(scene: dict) -> bytes:
+    return json.dumps(scene, separators=(',', ':')).encode()
+
+
+def plain() -> dict:
+    """A scene of no layout: shown between the suite's scenes, nothing of a
+    layout goes along into the next one."""
+    return {'id': f'{PREFIX}-plain', 'name': 'Bench: no layout',
+            'settings': {'execution': 'interpreted', 'refreshInterval': 3600, 'backgroundColor': '#ffffff'},
+            'fields': [], 'nodes': [{'id': 'render', 'type': 'event', 'position': {'x': 0, 'y': 0},
+                                     'data': {'keyword': 'render'}}], 'edges': []}
 
 
 def scene_errors(lines) -> list[str]:
@@ -95,6 +129,30 @@ def scenes(sample) -> tuple[dict, list[dict]]:
     return layout, [agenda, other, split]
 
 
+def leave_desktop(con, frame, shown, put) -> bool:
+    """A scene in a window wears no layout of its own, and the layout a scene
+    wears goes along into the next one (docs/scene-layouts.md "Windows"): from
+    a scene on a desktop, the suite's scenes open as its windows. A restart
+    carries nothing, so a scene of no layout, shown and the board restarted,
+    is the way out. The SenseCAP sat on Home and its own Windows 98, and the
+    agenda was "drawn without its layout" (2026-12-18); a full run came to
+    the suite from Scene store, which wears none."""
+    from .suites import recover_after_boot, wait_render
+    scene = con.usb_api_json(f'scene-get {shown}', 60) if shown else None
+    if not (scene or {}).get('layout'):
+        return False
+    if not put(plain()):
+        return False
+    con.send(f'scene {plain()["id"]}')
+    wait_render(con, 30)
+    t = time.time()
+    con.send('restart')
+    con.wait_for(lambda x: '"event":"bootup"' in x, 90)
+    recover_after_boot(con, frame)
+    con.boots = [b for b in con.boots if b < t]  # asked for
+    return True
+
+
 def suite_layouts(ctx, frame):
     """The deepest samples in a layout, and in a split in a layout: each drawn,
     none with an error on the panel."""
@@ -113,9 +171,9 @@ def suite_layouts(ctx, frame):
     issues, results = [], []
 
     def put(scene):
-        payload = json.dumps(scene, separators=(',', ':')).encode()
+        sent = payload(scene)
         for _ in range(2):  # a long payload can lose a few bytes on the way
-            ok, line = con.put_bytes(f'scene-put {len(payload)}', payload, 120)
+            ok, line = con.put_bytes(f'scene-put {len(sent)}', sent, 120)
             if ok:
                 note_scene(frame, scene['id'])
                 return True
@@ -127,10 +185,37 @@ def suite_layouts(ctx, frame):
         # A layout chosen on the frame goes around every scene in place of the
         # scene's own: off for the suite, and put back after.
         isolate(con, frame, backend_url if getattr(ctx, 'isolate', True) and not frame.get('network') else None,
-                frame_layout(con, before))
+                frame_layout(con, before, frame))
         if put(layout):
-            for scene in wrapped[:1] if ctx.quick else wrapped:
+            plain_on = leave_desktop(con, frame, before, put)
+            todo = wrapped[:1] if ctx.quick else wrapped
+            # The split shows the other two, so all three are on the board at
+            # once: 130 KB, which a SenseCAP's 1 MB /state holding its own 24
+            # scenes (734 KB) has no room for (2026-12-18). Where they do not
+            # fit together, each goes on alone, from a scene of no layout, and
+            # comes off again; the split is said to want the room, which is
+            # the board's, not the firmware's failing.
+            state_free = free_room(con)
+            alone = not takes(state_free, sum(len(payload(s)) for s in todo))
+            for i, scene in enumerate(todo):
                 where, t0 = scene['name'], time.time()
+                if alone:
+                    split = any(n['type'] == 'scene' for n in scene['nodes'])
+                    need = sum(len(payload(s)) for s in todo) if split else len(payload(scene))
+                    room = state_free if split else free_room(con)
+                    for _ in range(5 if not split else 0):  # the one before it, swept behind
+                        if takes(room, need):
+                            break
+                        con.idle(2)
+                        room = free_room(con)
+                    if split or not takes(room, need):
+                        shows = ' with the two scenes it shows' if split else ''
+                        issues.append(issue('note', 'layouts_no_room', where,
+                                            f'not put on: {need // 1024} KB{shows}, '
+                                            f'{(need + need // 8 + STORE_ROOM_SPARE) // 1024} KB with what the '
+                                            f'store keeps spare, and /state has {(room or 0) // 1024} KB free '
+                                            f"beside the board's own scenes"))
+                        continue
                 if not put(scene):
                     continue
                 ok, t_cmd, t_done, line, w = switch_scene(con, frame, scene['id'], scene['name'])
@@ -144,9 +229,12 @@ def suite_layouts(ctx, frame):
                                 'render_stack_free': min(free, default=None), 'errors': [x[:300] for x in errors[:3]]})
                 if not ok:
                     issues.append(issue('fail', 'layouts_switch', where, (line or 'no render within timeout')[:200]))
-                if len(results) == 1 and not any('initInterpretedDone' in x and layout['id'] in x for x in said):
+                if (len(results) == 1 or alone) and not any('initInterpretedDone' in x and layout['id'] in x
+                                                            for x in con.history_since(t0)):
                     # Drawn without it, the scenes test nothing. The first one
-                    # starts it; the next ones wear the same instance.
+                    # starts it; the next ones wear the same instance. Since
+                    # before the put: a Linux frame shows what is uploaded to
+                    # it, so the layout has started by the switch (2026-12-17).
                     issues.append(issue('fail', 'layouts_not_worn', where, 'the scene was drawn without its layout'))
                 new = incidents_since(con, t0, where)
                 issues += new
@@ -155,6 +243,14 @@ def suite_layouts(ctx, frame):
                            if not any(i['detail'] == text for i in new)]
                 if any(i['kind'] in ('reboot', 'ota_mid_run') for i in new):
                     recover_after_boot(con, frame)
+                if alone and i + 1 < len(todo):
+                    # Away to a scene of no layout, and this one off: its room
+                    # is the next one's.
+                    plain_on = plain_on or put(plain())
+                    if plain_on:
+                        con.send(f'scene {plain()["id"]}')
+                        wait_render(con, render_timeout(frame))
+                    con.usb_api(f'scene-delete {scene["id"]}', 30)
     finally:
         if before:
             con.send(f'scene {before}')

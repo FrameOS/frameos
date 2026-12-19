@@ -17,21 +17,49 @@
 ## bytes, under its lock. The source's strings travel to the thread as its
 ## argument. A player that is closed is joined only once its thread said it
 ## exited (`reapClosedPlayers`): the render thread never waits for ffmpeg.
+##
+## Its sound (docs/audio.md "One read") comes out of the same ffmpeg that
+## reads the source, on a second pipe: the reader hands it to the frame's
+## mixer at each launch (`sound.nim` adoptSound, C under it) and the render
+## thread takes it from there (`takeSound`, video/soundtrack.nim). For a
+## decode that ffmpeg only demuxes, and a second one decodes the picture
+## from the first's packets, which a relay holds between them (fos_relay.c)
+## so the sound never waits for a picture.
 
 import std/[locks, math, monotimes, os, osproc, posix, streams, strutils]
 import pixie
 import frameos/utils/process
 import frameos/utils/canvas_log
 import frameos/utils/redacted_url
+export shownName # a source as a message names it (redacted_url.nim)
 import frameos/video/args
 import frameos/video/planes
 import frameos/video/turn
+import frameos/sound
 when defined(linux):
   import frameos/video/[annexb, v4l2, v4l2_decoder, isp]
 
 export args, planes
 
+const relayDir = currentSourcePath().parentDir
+{.passC: "-I" & relayDir.}
+{.compile: "fos_relay.c".}
+
+type FosRelay {.importc: "fos_relay_t", header: "fos_relay.h", incompleteStruct.} = object
+proc fos_relay_start(inFd, outFd: cint, cap: csize_t): ptr FosRelay {.importc, header: "fos_relay.h".}
+proc fos_relay_stop(r: ptr FosRelay) {.importc, header: "fos_relay.h".}
+
 const
+  SoundAhead = 8 * 1024 * 1024
+    ## A launch that carries its sound reads the picture's packets this far
+    ## ahead of its decoder, whatever the frames waiting for a take hold: a
+    ## file whose sound lies seconds after its picture (a Matroska cluster)
+    ## never stops the sound (docs/audio.md "One read"). About 8 s of a
+    ## 1080p film; the picture alone reads StreamAhead ahead.
+  SoundPipeBytes = 1024 * 1024
+    ## ... and its sound's pipe holds this much (5 s; where the kernel lets
+    ## it), so a picture slow to start does not stop the sound's ffmpeg.
+  SoundKeyMax = 80
   MaxSlots = 8
   MinSlots = 2
   RingBudgetBytes = 32 * 1024 * 1024
@@ -137,6 +165,19 @@ type
     playWorst: float       ## ... the latest, seconds after it was due
     playDropped: int       ## frames decoded and never shown (too late)
     planeSrcX, planeSrcY: int ## where the picture starts in the frames shown (a decoder's, 0 else)
+    # Its sound (docs/audio.md "One read"). Asked for by the render thread:
+    soundWant: bool        ## the next launch carries it (not muted, an output for it)
+    soundKey: array[SoundKeyMax, char] ## its key in the frame's mixer
+    soundKeyLen: int
+    soundShare: float
+    # Told by the reader:
+    soundHas: int          ## the source has a sound: -1 not probed yet, 0 no, 1 yes
+    soundAsked: bool       ## the running launch was started with its sound
+    title, artist: array[96, char] ## its tags, from the probe
+    titleLen, artistLen: int
+    soundGiven: bool       ## ... and the render thread took it
+    sound: SoundPlayer     ## a launch's sound in the mixer, not taken by the render thread yet
+    soundAt: float         ## ... from this time in the video
     # The ring: `count` frames from `head`, oldest first, each `frameWidth` x
     # `frameHeight` (frameSize: a contained picture's own size, else the box).
     buf: ptr UncheckedArray[byte]
@@ -486,6 +527,47 @@ proc keyframeBefore(arg: ReaderArg, at: float): float =
   except CatchableError:
     at
 
+proc soundPipe(arg: ReaderArg, audio: bool): tuple[readFd, writeFd: cint] =
+  ## A pipe for this launch's sound: where the render thread wants it and
+  ## the source has one. (-1, -1) for none.
+  let s = arg.shared
+  var want = false
+  withLock s.lock:
+    want = s.soundWant and audio
+    s.soundAsked = want
+    s.soundGiven = false
+  if not want:
+    return (-1.cint, -1.cint)
+  childPipe(SoundPipeBytes)
+
+proc handOverSound(arg: ReaderArg, readFd: cint, started: bool, startAt: float) =
+  ## The launch is under way (`started`): its sound's pipe into the frame's
+  ## mixer, paused until the render thread takes it and its picture plays.
+  ## The mixer reads it to its end whatever happens to it after, so ffmpeg
+  ## never waits on it.
+  if readFd < 0:
+    return
+  let s = arg.shared
+  if not started:
+    discard posix.close(readFd)
+    return
+  var key = ""
+  var share = 1.0
+  withLock s.lock:
+    for i in 0 ..< s.soundKeyLen:
+      key.add s.soundKey[i]
+    share = s.soundShare
+  var error = ""
+  var player = adoptSound(readFd, key, sourceVideo, skMedia, share, paused = true, error = error)
+  withLock s.lock:
+    # One the render thread never took (a launch that ended at once) goes,
+    # and so does this one when the player was closed meanwhile.
+    s.sound.stop()
+    if s.stop:
+      player.stop()
+    s.sound = player
+    s.soundAt = startAt
+
 type LaunchEnd = enum
   leSuperseded, leEof, leFailed, leIdle
   leSlow ## a decoder without the shortcuts fell behind: again with them
@@ -606,7 +688,7 @@ proc showWhenDue(s: ptr Shared, gen, plane: int, run: var PlaneRun, fill: int, s
 proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixels: VideoPixels,
     srcWidth, srcHeight: int, startAt, fps: float, loopFile: bool, firstSeq: int64, decode: VideoDecode,
     made: var int64, exitCode: var int, why: var string, busy: var bool, run: ptr PlaneRun = nil,
-    plane = -1): LaunchEnd =
+    plane = -1, audio = false): LaunchEnd =
   ## One ffmpeg, its frames into the ring until it ends, is told to stop or
   ## nobody takes them. `made`: frames it put in the ring; `exitCode`
   ## ffmpeg's, -1 when it was stopped; `why` its reason when it failed or
@@ -618,10 +700,25 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
   ## buffers and shown when it is due by the clock this launch keeps, held
   ## while the player is paused or the plane may not show (no render pass
   ## drew the video, something over the panel), which the clock waits out.
+  ##
+  ## With its sound (`audio`, the render thread wanting it: docs/audio.md
+  ## "One read") two: one reads the source, its sound into the mixer and its
+  ## picture's packets through a relay into the one that decodes them.
   let s = arg.shared
   let onPlane = not run.isNil
+  var sound = soundPipe(arg, audio)
+  var demux: Process
+  var relay: ptr FosRelay
+  if sound.readFd >= 0:
+    try:
+      demux = startProcessSerialized(ffmpegCommand(), relayDemuxArgs(arg.source, startAt, loopFile, sound.writeFd),
+        options = {poUsePath}, passFd = sound.writeFd)
+      discard c_setpriority(0, demux.processID.cuint, 5)
+    except CatchableError:
+      discard posix.close(sound.readFd)
+      sound = (-1.cint, -1.cint)
   let args = decodeArgs(arg.source, width, height, fit, pixels, startAt, fps, loopFile, arg.threads, decode,
-    srcWidth, srcHeight, plane = onPlane)
+    srcWidth, srcHeight, plane = onPlane, fromPipe = not demux.isNil)
   let shownDecoder = decodeName(decode)
   withLock s.lock:
     let n = min(shownDecoder.len, DecoderKeep)
@@ -640,9 +737,23 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
   try:
     p = startProcessSerialized(ffmpegCommand(), args, options = {poUsePath})
   except CatchableError:
+    if not demux.isNil:
+      demux.stopProcess()
+      demux.close()
+    handOverSound(arg, sound.readFd, false, startAt)
     withLock s.lock:
       s.setMessage("ffmpeg is not installed on this frame")
     return leFailed
+  if not demux.isNil:
+    # The packets from the one that reads to the one that decodes: the
+    # relay's own copies of the two ends (close-on-exec), osproc's closed.
+    relay = fos_relay_start(fcntl(cint(demux.outputHandle()), F_DUPFD_CLOEXEC, 0.cint),
+      fcntl(cint(p.inputHandle()), F_DUPFD_CLOEXEC, 0.cint), csize_t(SoundAhead))
+    try:
+      demux.inputStream().close()
+    except CatchableError:
+      discard
+  handOverSound(arg, sound.readFd, not demux.isNil, startAt)
   var errText = ""
   result = leEof
   try:
@@ -656,10 +767,14 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
     let
       outFd = cint(p.outputHandle())
       errFd = cint(p.errorHandle())
+      demuxErrFd = if demux.isNil: -1.cint else: cint(demux.errorHandle())
     discard fcntl(outFd, F_SETFL, fcntl(outFd, F_GETFL) or O_NONBLOCK)
     discard fcntl(errFd, F_SETFL, fcntl(errFd, F_GETFL) or O_NONBLOCK)
+    if demuxErrFd >= 0:
+      discard fcntl(demuxErrFd, F_SETFL, fcntl(demuxErrFd, F_GETFL) or O_NONBLOCK)
     var
       errOpen = true
+      demuxErrOpen = demuxErrFd >= 0
       seqNo = firstSeq
       errBuf: array[2048, char]
     let frameTime = 1.0 / fps
@@ -679,6 +794,20 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
               errText = errText[^4096 .. ^1]
           elif n == 0:
             errOpen = false
+            break
+          else:
+            break
+      # The reading ffmpeg's words (a source that would not open) too.
+      if demuxErrOpen:
+        while true:
+          let n = posix.read(demuxErrFd, addr errBuf[0], errBuf.len)
+          if n > 0:
+            for i in 0 ..< n:
+              errText.add errBuf[i]
+            if errText.len > 8192:
+              errText = errText[^4096 .. ^1]
+          elif n == 0:
+            demuxErrOpen = false
             break
           else:
             break
@@ -786,6 +915,24 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
   finally:
     if p.peekExitCode() == -1:
       p.stopProcess()
+    if not relay.isNil:
+      fos_relay_stop(relay)
+    if not demux.isNil:
+      # Its end ends the sound's pipe: the mixer plays what came and lets go.
+      if demux.peekExitCode() == -1:
+        demux.stopProcess()
+      try:
+        let demuxErr = cint(demux.errorHandle())
+        var tail: array[2048, char]
+        while true:
+          let n = posix.read(demuxErr, addr tail[0], tail.len)
+          if n <= 0: break
+          for i in 0 ..< n:
+            errText.add tail[i]
+          if errText.len > 16384: break
+      except CatchableError:
+        discard
+      demux.close()
     # What it said before it went: the reason it failed.
     try:
       let errFd = cint(p.errorHandle())
@@ -886,13 +1033,20 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
     var skip = 0
     if not decode.fast and arg.source.scheme.len == 0 and startAt > 0.05:
       skip = startSkip(keyframeBefore(arg, startAt), startAt, srcFps)
+    # Its sound from the same ffmpeg (docs/audio.md "One read"), the
+    # packets read further ahead for it.
+    let sound = soundPipe(arg, probe.audio)
+    let ahead = if sound.readFd >= 0: SoundAhead else: StreamAhead
     var p: Process
     try:
-      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile), options = {poUsePath})
+      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd),
+        options = {poUsePath}, passFd = sound.writeFd)
     except CatchableError:
+      handOverSound(arg, sound.readFd, false, startAt)
       withLock s.lock:
         s.setMessage("ffmpeg is not installed on this frame")
       return leFailed
+    handOverSound(arg, sound.readFd, true, startAt)
     var errText = ""
     var reason = ""  ## the V4L2 side's, when it is what failed
     var dec = V4l2Decoder(fd: -1)
@@ -962,7 +1116,7 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
           # mem2mem device answers a poll at once).
           var fds: array[4, TPollfd]
           var n = 0
-          let wantStream = not streamEnded and splitter.pending < StreamAhead
+          let wantStream = not streamEnded and splitter.pending < ahead
           if wantStream:
             fds[n] = TPollfd(fd: outFd, events: POLLIN)
             inc n
@@ -1222,13 +1376,20 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
     var skip = 0
     if not decode.fast and arg.source.scheme.len == 0 and startAt > 0.05:
       skip = startSkip(keyframeBefore(arg, startAt), startAt, srcFps)
+    # Its sound from the same ffmpeg (docs/audio.md "One read"), the
+    # packets read further ahead for it.
+    let sound = soundPipe(arg, probe.audio)
+    let ahead = if sound.readFd >= 0: SoundAhead else: StreamAhead
     var p: Process
     try:
-      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile), options = {poUsePath})
+      p = startProcessSerialized(ffmpegCommand(), demuxArgs(arg.source, startAt, loopFile, sound.writeFd),
+        options = {poUsePath}, passFd = sound.writeFd)
     except CatchableError:
+      handOverSound(arg, sound.readFd, false, startAt)
       withLock s.lock:
         s.setMessage("ffmpeg is not installed on this frame")
       return leFailed
+    handOverSound(arg, sound.readFd, true, startAt)
     var errText = ""
     var reason = ""
     var dec = V4l2Decoder(fd: -1)
@@ -1460,7 +1621,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
           # frame left in its queue answers every poll).
           var fds: array[3, TPollfd]
           var n = 0
-          let wantStream = not streamEnded and splitter.pending < StreamAhead
+          let wantStream = not streamEnded and splitter.pending < ahead
           if wantStream:
             fds[n] = TPollfd(fd: outFd, events: POLLIN)
             inc n
@@ -1611,6 +1772,11 @@ proc readerMain(arg: ReaderArg) {.thread.} =
       s.srcWidth = probe.width
       s.srcHeight = probe.height
       s.srcFps = probe.fps
+      s.soundHas = if probe.audio: 1 else: 0
+      s.titleLen = min(probe.title.len, s.title.len)
+      for i in 0 ..< s.titleLen: s.title[i] = probe.title[i]
+      s.artistLen = min(probe.artist.len, s.artist.len)
+      for i in 0 ..< s.artistLen: s.artist[i] = probe.artist[i]
       if not probe.ok:
         s.setMessage(probe.error)
       broadcast(s.cond)
@@ -1749,7 +1915,8 @@ proc readerMain(arg: ReaderArg) {.thread.} =
               decode, made, code, why, busy, (if decode.ispPlane: addr run else: nil), plane)
           else:
             runLaunch(arg, gen, width, height, fit, pixels, probe.width, probe.height, launchAt, fps,
-              loopFile, seqNo, decode, made, code, why, busy, (if onPlane: addr run else: nil), plane)
+              loopFile, seqNo, decode, made, code, why, busy, (if onPlane: addr run else: nil), plane,
+              audio = probe.audio)
         seqNo += made
         if suspectZeroCopy and not decode.zeroCopy and onPlane and made > 0:
           # ffmpeg's YUV played on the plane where the decoder's own frames
@@ -1884,6 +2051,8 @@ proc readerMain(arg: ReaderArg) {.thread.} =
       if not s.buf.isNil:
         deallocShared(s.buf)
         s.buf = nil
+      # A sound handed over and never taken goes with it.
+      s.sound.stop()
       s.exited = true
 
 # ------------------------------------------------------- the render thread
@@ -1896,6 +2065,7 @@ proc newVideoPlayer*(source: VideoSource, shownSource: string, loop: bool, maxFp
   initLock(s.lock)
   initCond(s.cond)
   s.duration = -1
+  s.soundHas = -1
   s.loop = loop
   s.maxFps = maxFps
   s.startAt = max(startAt, 0)
@@ -1989,6 +2159,9 @@ proc seek*(player: VideoPlayer, at: float) =
     else:
       s.startAt = target
 
+proc looping*(player: VideoPlayer): bool =
+  player.loop
+
 proc setLoop*(player: VideoPlayer, loop: bool) =
   if player.loop != loop and not player.shared.isNil:
     player.loop = loop
@@ -2015,6 +2188,51 @@ proc setPaused*(player: VideoPlayer, paused: bool) =
   if paused:
     player.pausedAt = player.mediaNow()
   # Unpaused, the clock starts at the next frame taken.
+
+proc wantSound*(player: VideoPlayer, want, have: bool, key: string, share: float) =
+  ## Whether its launches carry the video's sound (docs/audio.md "One read"),
+  ## under `key` in the frame's mixer. `have`: the caller did not let the
+  ## running launch's go for being unwanted. One that plays without it and is
+  ## now wanted (unmuted, an output come) starts again where it is, with it;
+  ## one whose sound ended by itself does not.
+  if player.shared.isNil:
+    return
+  let s = player.shared
+  withLock s.lock:
+    s.soundWant = want
+    s.soundShare = share
+    let n = min(key.len, SoundKeyMax)
+    for i in 0 ..< n:
+      s.soundKey[i] = key[i]
+    s.soundKeyLen = n
+    # Without it: started without, or its sound taken and let go (muted).
+    # One handed over and not taken yet is on its way.
+    let without = not s.soundAsked or (s.soundGiven and not have)
+    if want and without and s.soundHas == 1 and s.runGen == player.gen and player.gen > 0 and
+        not s.ended and not s.idle and not s.stop and player.width > 0 and player.height > 0:
+      player.relaunch(player.mediaNow())
+
+proc soundless*(player: VideoPlayer): bool =
+  ## Probed, and the source has no sound.
+  if player.shared.isNil:
+    return false
+  withLock player.shared.lock:
+    result = player.shared.soundHas == 0
+
+proc takeSound*(player: VideoPlayer, sound: var SoundPlayer, at: var float): bool =
+  ## The newest launch's sound, from `at` in the video, paused in the
+  ## frame's mixer: the caller's from here (video/soundtrack.nim). False
+  ## when no new one came.
+  if player.shared.isNil:
+    return false
+  withLock player.shared.lock:
+    if player.shared.sound.isNil:
+      return false
+    sound = player.shared.sound
+    at = player.shared.soundAt
+    player.shared.sound = SoundPlayer()
+    player.shared.soundGiven = true
+    result = true
   player.clockStart = 0
 
 proc pixelsOf(image: Image): ptr UncheckedArray[byte] =
@@ -2439,6 +2657,7 @@ type VideoStatus* = object
   probed*: bool
   decoder*: string    ## what decodes it: "software", "h264_v4l2m2m", "vaapi" (docs/video.md "Hardware")
   fast*: bool         ## with a slow decoder's shortcuts
+  title*, artist*: string ## its tags, where the file says them
 
 proc status*(player: VideoPlayer): VideoStatus =
   result.state = player.state()
@@ -2458,6 +2677,10 @@ proc status*(player: VideoPlayer): VideoStatus =
     for i in 0 ..< s.decoderLen:
       result.decoder[i] = s.decoder[i]
     result.fast = s.fast
+    result.title = newString(s.titleLen)
+    for i in 0 ..< s.titleLen: result.title[i] = s.title[i]
+    result.artist = newString(s.artistLen)
+    for i in 0 ..< s.artistLen: result.artist[i] = s.artist[i]
     if player.planeMode and s.planeShown and s.shownGen == player.gen:
       result.time = s.shownMedia
     if result.state == "error":
@@ -2613,6 +2836,3 @@ proc videoStill*(source: VideoSource, shownSource: string, at: float, width, hei
     error = e.msg
     result = nil
 
-proc shownName*(input: string): string =
-  ## A source as a message may name it: a URL by its origin.
-  if input.contains("://"): redactedUrl(input) else: input.extractFilename()

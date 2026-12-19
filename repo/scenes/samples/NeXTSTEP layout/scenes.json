@@ -92,7 +92,8 @@
           "app.tsx": "./NeXTSTEP/app.tsx"
         },
         "events": [
-          "keyDown"
+          "keyDown",
+          "button"
         ]
       }
     }

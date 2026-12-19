@@ -32,7 +32,15 @@ import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 /** The permissions that reach past the frame's own data: a new scene saved
  * from the frame may ask for none of them, and a frame installs or previews
  * no store scene that asks for one (panel-scenes.ts). */
-export const redScenePermissions: readonly string[] = ["shell", "files", "assets-write", "frame", "code", "store"];
+export const redScenePermissions: readonly string[] = [
+  "shell",
+  "files",
+  "assets-write",
+  "frame",
+  "code",
+  "store",
+  "microphone",
+];
 
 export type DeclaredSceneGrants = {
   /** config.json `permissions`, every app's, sorted. */

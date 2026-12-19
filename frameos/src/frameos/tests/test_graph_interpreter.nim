@@ -580,6 +580,138 @@ suite "service keys in a scene of nodes":
     check downloaded == @["https://photos.test/one.png?key=k-mine", "https://photos.test/one.png?key=k-mine"]
     for entry in now.log: check "k-mine" notin $entry
 
+# The feed and the bins of the suite below, as they are now; "" is no network,
+# which a frame's client raises.
+var feedNow, binsNow: string
+
+proc feeds(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
+  {.cast(gcsafe).}:
+    let body = if "bins" in url: binsNow else: feedNow
+    if body.len == 0: raise newException(IOError, "Could not resolve the host")
+    (200, body)
+
+suite "a value with a component in it":
+  test "is made again when its interpreter comes back, never read back from text":
+    # An app's tree leaves its components as elements, and a
+    # function has no word in text: a node's value kept through the text
+    # that M is handed on in (a board short of memory lets the interpreter
+    # go) lost them, and an <svg> drew without the parts a component drew
+    # (Visited world map's title on the E1004, the UX bench, 2026-12-19).
+    const drawing = "function Mark({ fill }) {\n  return <rect x=\"0\" y=\"0\" width=\"32\" height=\"24\" fill={fill} />\n}\n" &
+      "export function get(app) {\n  return (\n    <svg viewBox=\"0 0 64 48\" width={64} height={48}>\n" &
+      "      <rect x=\"0\" y=\"0\" width=\"64\" height=\"48\" fill=\"#ffffff\" />\n      <Mark fill=\"#000000\" />\n    </svg>\n  )\n}\n"
+    let scene = %*{"id": "tests/graph/component", "name": "component",
+      "apps": {"mark": {"sources": {"app.tsx": drawing, "config.json": $(%*{"name": "Mark", "category": "data",
+        "fields": [], "output": [{"name": "image", "type": "image"}]})}}},
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
+        {"id": "a", "type": "app", "data": {"keyword": "mark", "config": {},
+          "cache": {"enabled": true, "durationEnabled": true, "duration": "3600"}}}],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "i", "targetHandle": "prev"},
+        {"id": "2", "source": "a", "sourceHandle": "fieldOutput", "target": "i", "targetHandle": "fieldInput/image"}]}
+    let render = %*{"event": "render"}
+    let now = run(scene, testConfig(64, 48), %*[render, render, render], @[],
+      proc() = releaseIdleJsAppRuntimes("low memory"))
+    for image in now.images:
+      check image[4, 4] == rgba(0, 0, 0, 255)
+      check image[60, 40] == rgba(255, 255, 255, 255)
+
+suite "data that could not be made anew":
+  # A kitchen calendar: a feed downloaded and read by an app that caches by its
+  # input, an app that fetches by itself and caches by time, and a code node
+  # that puts the two together. Its Wi-Fi went, and for days it drew an empty
+  # month over the events it had (2026-12-12).
+  const parse = "export function get(app) {\n  const text = app.config.ical\n" &
+    "  if (!text.startsWith('feed:')) throw new Error('not a feed')\n  return text.slice(5).split(',')\n}\n"
+  const fetches = "export function get(app) {\n  const r = frameos.httpRequest('https://bins.test/bins')\n" &
+    "  if (r.status != 200) throw new Error('no bins: ' + r.error)\n  return r.body.split(',')\n}\n"
+  # One that reads its feed as a stream, and says an empty one is no events.
+  const reads = "export function get(app) {\n  const lines = frameos.openLines(app.config.ical)\n" &
+    "  const text = (lines && frameos.nextLine(lines)) || ''\n  if (!text) {\n    app.logError('No data')\n    return []\n  }\n" &
+    "  return text.slice(5).split(',')\n}\n"
+  proc app(source: string, fields: JsonNode): JsonNode =
+    %*{"sources": {"app.ts": source, "config.json": $(%*{"name": "Events", "category": "data", "fields": fields,
+      "output": [{"name": "events", "type": "json"}]})}}
+  proc calendar(source: JsonNode): JsonNode =
+    ## `source`: the node the feed's text comes from.
+    %*{"id": "tests/graph/calendar", "name": "calendar",
+      "fields": [{"name": "typed", "type": "string", "value": "feed:typed"}],
+      "apps": {"parse": app(parse, %*[{"name": "ical", "type": "string", "value": ""}]), "bins": app(fetches, %*[])},
+      "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
+        {"id": "t", "type": "app", "data": {"keyword": "render/text", "config": {}}},
+        {"id": "all", "type": "code", "data": {"codeJS": "[...cal, ...bins].join(' ')", "logOutput": true,
+          "codeArgs": [{"name": "cal", "type": "json"}, {"name": "bins", "type": "json"}],
+          "codeOutputs": [{"name": "value", "type": "string"}]}},
+        {"id": "cal", "type": "app", "data": {"keyword": "parse", "config": {}, "cache": {"enabled": true, "inputEnabled": true}}},
+        # (The test's clock stands still: -1 has always run out.)
+        {"id": "bins", "type": "app", "data": {"keyword": "bins", "config": {},
+          "cache": {"enabled": true, "durationEnabled": true, "duration": "-1"}}},
+        source],
+      "edges": [{"id": "1", "source": "r", "sourceHandle": "next", "target": "t", "targetHandle": "prev"},
+        {"id": "2", "source": "all", "sourceHandle": "fieldOutput", "target": "t", "targetHandle": "fieldInput/text"},
+        {"id": "3", "source": "cal", "sourceHandle": "fieldOutput", "target": "all", "targetHandle": "codeField/cal"},
+        {"id": "4", "source": "bins", "sourceHandle": "fieldOutput", "target": "all", "targetHandle": "codeField/bins"},
+        {"id": "5", "source": "feed", "sourceHandle": "fieldOutput", "target": "cal", "targetHandle": "fieldInput/ical"}]}
+  let download = %*{"id": "feed", "type": "app", "data": {"keyword": "data/downloadUrl", "config": {"url": "https://feed.test/cal"}}}
+  let typedIn = %*{"id": "feed", "type": "state", "data": {"keyword": "typed"}}
+
+  proc drawn(scene, steps: JsonNode, web: seq[(string, string)], letGoOf = false): (seq[string], Run) =
+    ## What the code node gave at each render. `web`: the feed and the bins at
+    ## each step. `letGoOf`: the interpreter goes between two renders.
+    var at = 0
+    proc next() =
+      if at < web.len: (feedNow, binsNow) = web[at]
+      inc at
+    next()
+    httpRequestSeam = feeds
+    let now = run(scene, testConfig(64, 48), steps, @[], proc() =
+      next()
+      if letGoOf: releaseIdleJsAppRuntimes("low memory"))
+    httpRequestSeam = nil
+    (now.log.filterIt(it{"event"}.getStr() == "codeNode:output").mapIt(it{"value"}.getStr()), now)
+  let render = %*{"event": "render"}
+  proc kept(log: seq[JsonNode]): int =
+    log.countIt("keeping the one from" in it{"message"}.getStr())
+
+  test "stays what it was while there is no network, and is new again after":
+    for letGoOf in [false, true]:
+      let (gave, now) = drawn(calendar(download), %*[render, render, render, render],
+        @[("feed:a,b", "x"), ("", ""), ("", ""), ("feed:a,c", "y")], letGoOf)
+      check gave == @["a b x", "a b x", "a b x", "a c y"]
+      check kept(now.log) == 4
+      # What failed is still said, and said of the node that did.
+      check now.log.countIt(it{"event"}.getStr() == "interpreter:nodeError" and it{"sourceNodeId"}.getStr() == "bins") == 2
+
+  test "nor is a feed read as a stream an empty one":
+    let scene = calendar(download)
+    scene["apps"]["parse"] = app(reads, %*[{"name": "ical", "type": "string", "value": "", "capabilities": {"byteIter": {}}}])
+    for letGoOf in [false, true]:
+      let (gave, now) = drawn(scene, %*[render, render, render], @[("feed:a,b", "x"), ("", "x"), ("feed:a,c", "x")], letGoOf)
+      check gave == @["a b x", "a b x", "a c x"]
+      check kept(now.log) == 1
+      check now.log.countIt(it{"error"}.getStr() == "No data") == 0
+
+  test "one that fails leaves the other new":
+    check drawn(calendar(download), %*[render, render], @[("feed:a", "x"), ("", "y")])[0] == @["a x", "a y"]
+    check drawn(calendar(download), %*[render, render], @[("feed:a", "x"), ("feed:b", "")])[0] == @["a x", "b x"]
+
+  test "with nothing from before, a failure is a failure":
+    let (gave, now) = drawn(calendar(download), %*[render, render], @[("", ""), ("feed:a", "x")])
+    check gave == @["", "a x"]
+    check kept(now.log) == 0
+
+  test "an input that was made and is another one now is not answered with the old":
+    let (gave, now) = drawn(calendar(typedIn),
+      %*[render, {"event": "setSceneState", "payload": {"state": {"typed": "nothing"}}}, render],
+      @[("", "x"), ("", "x"), ("", "x")])
+    check gave == @["typed x", "x"]
+    check kept(now.log) == 0
+
+  test "a value with no room beside the old one lets the old one go":
+    let scene = calendar(download)
+    scene["apps"]["bins"]["sources"]["app.ts"] = %fetches.replace("'no bins: ' + r.error", "'out of memory'")
+    check drawn(scene, %*[render, render], @[("feed:a", "x"), ("feed:a", "")])[0] == @["a x", "a"]
+
 # ---------------------------------------------------------------- the graphs there are
 
 proc sceneFiles(dir: string): seq[string] =

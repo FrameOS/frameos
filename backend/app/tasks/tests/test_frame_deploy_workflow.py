@@ -840,7 +840,9 @@ async def test_full_plan_installs_ffmpeg_for_scenes_that_play_video(monkeypatch:
 
     player = {"id": "p", "apps": {"a": {"sources": {"app.tsx": "const v = frameos.video('main', { src })"}}}, "nodes": []}
     planned = await packages([player])
-    assert planned["ffmpeg"].reason == "video playback (docs/video.md)"
+    assert planned["ffmpeg"].reason == "video and sound playback (docs/video.md, docs/audio.md)"
+    radio = {"id": "r", "apps": {"a": {"sources": {"app.tsx": "frameos.audio('radio', { src: url })"}}}, "nodes": []}
+    assert "ffmpeg" in await packages([radio])
     camera = {"id": "c", "nodes": [{"type": "app", "data": {"keyword": "data/rstpSnapshot"}}]}
     assert "ffmpeg" in await packages([camera])
     clock = {"id": "k", "apps": {"a": {"sources": {"app.ts": "// frameos.video plays nothing here"}}}, "nodes": []}

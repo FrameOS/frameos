@@ -32,7 +32,8 @@ var toneSink*: proc (notes: string): bool {.nimcall, gcsafe.}
   ## Plays notes as `normalizeTones` writes them and says whether something
   ## will (a buzzer, a speaker, an LED, a page or a board to hand them to).
   ## Called with "" it only answers whether something would (`app.frame.tone`).
-  ## nil where nothing plays a tone (a Pi, a test).
+  ## A Pi's is its mixer (`sound.playTone`, docs/audio.md); nil where nothing
+  ## plays a tone (a test).
 
 proc canPlayTones*(): bool =
   let sink = toneSink

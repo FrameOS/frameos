@@ -1,0 +1,17 @@
+{
+  "name": "Upload to frame",
+  "category": "data",
+  "description": "Takes files from a phone: shows a QR code and a code for upload.frameos.net, and saves what comes into a folder of the assets.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": [
+    "assets",
+    "assets-write"
+  ]
+}

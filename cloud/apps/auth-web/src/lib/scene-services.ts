@@ -5,7 +5,7 @@
 // it on a device pull: what each runtime scene declares is settled where the
 // version is already open (buildScenesPayloadForFrame) into the assignment's
 // `scene_services` column, and the owner's choice of key per runtime scene
-// lives in `service_keys` (migration 0092), kept across every assignment write
+// lives in `service_keys` (migration 0093), kept across every assignment write
 // that omits it, the same rule as `event_maps` and `layouts`.
 
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";

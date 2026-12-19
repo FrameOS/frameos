@@ -119,6 +119,8 @@ build_nim.sh              nim c --compileOnly --os:freertos --cpu:esp → nimcac
                           instead of one per C file (~30 KB; docs/esp32-image-size.md),
                           and tools/fold_nim_strings.py: one copy of each string literal
                           several modules hold (~28 KB)
+                          and ends Nim's nimbase.h with components/frameos_nim/fos_nimbase.h:
+                          the error flag read as a word, constant zeroing GCC can see (~48 KB)
 link_order.txt            the order FrameOS's objects stand in inside the S3 image's code,
                           callers near what they call (a CALL8 is 3 bytes and reaches
                           512 KB, a longer call is 6): ~54 KB. CMakeLists.txt hands it to
@@ -516,6 +518,19 @@ for the two Spectra boards most of the bench work runs on:
   boards above too. A speaker-only `beep` sounded until a restart on IDF 6,
   whose `esp_timer_is_active` is true inside the timer's own callback
   (`fos_buzzer.c` ends a note by its end time).
+- **The codec boards play sound and every microphone records**
+  (docs/audio.md "Playing on a codec board", "Recording on an ESP32"):
+  `fos_audio_player.c` decodes MP3 (minimp3, `components/minimp3`) and WAV
+  from the assets or an http(s) stream into the shared mixer
+  (`frameos/src/frameos/audio/fos_mix.c`) and hands the codec a stream of
+  eight 512-sample DMA buffers at the sound's own rate
+  (`fos_codec_stream_*`, the MCLK's fractional divider); `fos_record.c`
+  writes IMA ADPCM WAV from `fos_mic.c` into `recordings/`. The pure parts
+  have host tests (`test_esp32_audio_player.py`: the ring, the stream and
+  playlist readers, ID3, the WAV reader, the PCM helpers and pacing). On
+  the console, `audio` says what plays (read ahead, late buffers, the
+  decoder's time a frame) and `audio play <url|path>` / `audio stop` /
+  `audio level <source> <0..100>` are the bench's.
 
 - **Seeed reTerminal E1003, and the IT8951** — the E1003's 10.3" 1872×1404
   sixteen-grey ED103TC2 sits behind an ITE IT8951 controller on the E-series
@@ -2242,6 +2257,15 @@ no room beside it (a 1 MB `/state` holding 680 KB takes 120 KB more): where
 `/state` could hold it and memory has twice its size, it is read once more,
 held, and stored a scene at a time, the scenes it drops first.
 
+**A full `/state` still removes a scene.** A removal writes the index (its
+copy, then in place) before the scene's file goes, and on a `/state` too
+full for that (a SenseCAP Indicator at 88 %, 2026-12-19) every removal was
+refused, a plane's and the bench's cleanup alike, so nothing could make the
+room. Such a removal empties the scene's own file first and writes the
+index again, where that file is at least the index's two copies; a smaller
+one is refused as before, its file whole. Between the two, a load of that
+scene fails as a missing slot does (`slot-read-failed`).
+
 **One index write for a set, where there is room.** A whole set held in
 memory goes into a per-scene store as changes (above). With room on `/state`
 for every changed scene beside the set as it is (`has_room`, and slots for
@@ -2338,6 +2362,25 @@ in the host test's thirty uploads the most-erased block went from 52 erases
 to 18. A file is written through an 8 KB buffer, because SPIFFS rewrites its
 index header page at the end of every write call.
 
+**Then the blocks mostly deleted.** When those blocks are not enough, the
+blocks at least half of whose written pages are deleted are cleaned, the most
+deleted first: their live pages moved and the block erased, never more pages
+moved than freed. SPIFFS's own collector picks by erase age (50 points an
+erase against 5 a deleted page) and on a `/state` of scenes that is a block
+with one deleted page among fourteen live ones. On the SenseCAP Indicator,
+77 % allocated, four of its collections could not make room for the bench's
+119 KB scene with 222 KB unallocated; with this pass the same partition,
+written back from a dump before each build, takes it in 16 s (2026-12-18).
+
+**Room is asked for once the file is open.** The store's `make_room` runs
+after its `"wb"` open (`write_parts`), so a file written again, the index
+and its copy twice a change, has let its old bytes go by then, and on a full
+`/state` those deleted blocks are the room there is. Asked before, with them
+still in the file, every index write of the SenseCAP Indicator holding 24
+scenes spent four collections that came up short (6 s and four error lines),
+and the dump of its `/state` refused four of the bench's puts where it now
+refuses two, with 430 erases where it took 581 (2026-12-18).
+
 **What still costs.** A slot file's first creation is about a second on a
 24 MB partition (SPIFFS walks it three times inside `open`: for the name,
 and twice for a free object id), so the first set that needs 70 new slots
@@ -2406,7 +2449,12 @@ straight to its own name (the index switch is the commit), and the index is
 written as a copy (`scene-index.tmp`, kept) and then in place, readers taking
 the copy when the index is torn; `fos_scenes.c` tracks whether a combined
 payload is there instead of asking. Index and slots are removed only through
-the store: a bare unlink of the index leaves its copy to come back.
+the store: a bare unlink of the index leaves its copy to come back. An index
+that is there but cannot be read (neither file whole) is never taken for no
+index: a put or a removal over it is refused, because it would write an index
+of its own scenes alone and the sweep would empty the rest (the SenseCAP
+Indicator lost 29 scenes so, its `/state` 89 % full, 2026-12-18); a whole set
+is taken, as it names every scene.
 
 **How much room there is.** `usb_api scene-list` and `GET .../scenes` report
 `storage`: `stateTotalBytes` and `stateUsedBytes` (the SPIFFS partition,

@@ -2,6 +2,16 @@
 ## of each one put the elements the pointer can do something to, and what a
 ## tap, a press or a move over them does.
 ##
+## **The rules are C** (fos_ui_events.c, one file every host compiles;
+## docs/greenfield.md step 5.5): what a press captures, what a drag scrolls,
+## where a tap puts the keyboard, what a key of it types, where Tab goes, when
+## a timer is due. They run over plain values: a UI's regions, its `UiInput`
+## and the state below, which is `fos_ui_target_t` field for field. This
+## module is their Nim side: which UIs there are, an event's JSON read once
+## into numbers, a field's text, a JSON payload made for a handler, and the
+## handler itself, each asked for through fos_ui_host.h. A new rule is a case
+## in the C file; nothing here decides what an event does.
+##
 ## One target per app node that draws a UI. The interpreter hands it the
 ## pointer events of its scene (runEventInner, every host) and renders again
 ## when one changed something: a handler ran, or the elements the pointer is
@@ -21,12 +31,19 @@
 ## stays lit for a moment once a render has shown it, and backspace held
 ## erases again and again until the finger lifts.
 
-import std/[json, monotimes, strutils, times]
-import frameos/events_gen
+import std/[json, macros, monotimes, strutils]
 import frameos/ui/layout
 import frameos/ui/keyboard
 import frameos/ui/glide
 import frameos/cursor_shape
+
+const uiDir = currentSourcePath().rsplit({'/', '\\'}, 1)[0]
+{.passC: "-I" & uiDir.}
+{.passC: "-I" & uiDir & "/../input".} # fos_input_gen.h: how far a finger moves before it is no tap
+{.emit: "/*INCLUDESECTION*/\n#include \"fos_ui_events.h\"\n".} # for `sameInC`
+{.compile: "fos_ui_events.c".} # the firmware's CMake has it of its own (components/frameos_nim)
+# `nim c -r` looks for changes in Nim files alone: after one in the C, compile
+# with -f.
 
 type
   UiHit* = array[4, float32]
@@ -38,83 +55,103 @@ type
     ## Runs handler number `handler` of the UI's last render, in its app,
     ## with the event, where in the element it landed and the element's size.
 
-  UiTarget* = ref object
-    sceneId*: string
-    nodeId*: int
-    owner*: pointer             ## the app that last drew here. Two instances of a scene share this target:
-                                ## a layout worn by the scene and by the switcher opened over it
+  UiTargetObj = object
+    # As far as `captures`, fos_ui_target_t (fos_ui_events.h) field for field:
+    # the C reads and writes these, and `sameInC` below holds the two alike.
+    regions*: seq[UiRegion]     ## the last render's, in paint order
+    call*: UiHandlerCall
+    input*: UiInput             ## what the pointer and the keyboard are doing, for the next one
     offsetX*, offsetY*: float32 ## the UI's corner in the scene's canvas
     scale*: float32             ## canvas pixels per layout pixel (render_scale.nim); 0 = 1
-    regions*: seq[UiRegion]     ## the last render's, in paint order
-    when defined(frameosWasm):
-      texts*: seq[TextSeen]     ## the last layout's texts, while layout.textsSeenOn (tools/ux-bench)
-      sceneX*, sceneY*: float32 ## where its scene's canvas is on the frame's: a scene a layout wraps
-                                ## (FrameScene.canvasX), for the reports in the frame's pixels
-    input*: UiInput             ## what the pointer and the keyboard are doing, for the next one
-    memo*: UiMemo               ## the last layout's type, for the next one
     inputOnly*: bool            ## the pointer changed what it is over or
                                 ## pressing, and no handler ran: the next
                                 ## render needs no new tree (app_runtime.get)
-    partial*, full*: bool       ## since the last render: a handler set signals (and only that) / did not
     declined*: bool             ## the pointer handler just run returned false: no render for it
                                 ## (a scroll handler's: no get() for it)
-    captures*: seq[(int, int)]  ## (pointerId, region key) of each press held
-    call*: UiHandlerCall
-    heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
-    # A press on a box that scrolls: the pointer, the box, where the press
-    # began and how far the box was scrolled then; `dragging` once it moved
-    # far enough to be a scroll rather than a tap.
+    # A press on a box that scrolls: the pointer, the box and where the press
+    # was last seen; `dragging` once it moved far enough to be a scroll
+    # rather than a tap.
+    dragging, dragged: bool
     dragPointer, dragKey: int
     dragX, dragY: float32
-    dragging, dragged: bool
     # The finger dragging a box, timed. A box let go while it moved, on a
-    # fast panel (ui/glide.nim): its key + 1 (0: none), the way it goes, how
-    # long each way takes (`coastMs`), timed from `coastAt` (ms, `monoMs`).
+    # fast panel (fos_ui_glide.h): its key + 1 (0: none), the way it goes, how
+    # long each way takes, timed from `coastAt` (ms on the host's monotonic
+    # clock: on a 32-bit board it wraps after 24 days).
     finger: Finger
     coasting: int
     coastFrom, coastTo, coastFor: Axes
     coastAt: int
     holdPointer: int            ## the pointer whose hold opened a key's accents, -1 for none
     # A key held that types again (backspace): its pointer (-1 for none), the
-    # key, when it next types and how many times it has.
+    # key, how many times it has typed and when it next does.
     repeatPointer, repeatCode, repeats: int
     repeatDue: MonoTime
     # The key just typed (`input.flash`): when it goes out, once a render
-    # has shown it (`flashSeen`).
-    flashDue: MonoTime
-    flashSeen: bool
-    # A tap quicker than a render on a fast panel (its press and its lift
-    # handled before a render drew the press): its `active:` look stays with
-    # its answer for a moment once a render shows it (`pressSeen`), as a key's
-    # light does.
-    pressLinger: bool
-    pressDue: MonoTime
-    pressSeen: bool
+    # has shown it (`flashSeen`). And a tap quicker than a render on a fast
+    # panel (its press and its lift handled before a render drew the press):
+    # its `active:` look stays with its answer for a moment once a render
+    # shows it (`pressSeen`), as a key's light does.
+    flashDue, pressDue: MonoTime
+    flashSeen, pressLinger, pressSeen: bool
     # A finger that went down on the space bar (-1 for none): where, in the
     # UI's pixels, how far apart its steps are, the steps it has made the
     # caret take, and whether it moved enough to be a drag. A drag's tap
     # (the one its release makes) types no space (`swallowTap`).
+    spaceDragging: bool
     spacePointer: int
     spaceX, spaceY, spaceStep, spaceRow: float32
     spaceCols, spaceRows: int
-    spaceDragging: bool
     swallowTap: int
     # The character key a finger went down on (-1: none), where, how wide and
     # when. Its tap lifting on another character well to the side, quickly,
     # is two thumbs a touch controller took for one finger, the second
     # landing before the first lifted: the FT6336U glides its one point from
     # the first to the second, and the first key was lost (SenseCAP
-    # Indicator, 2026-11-14). Both are typed (`typeGlided`).
+    # Indicator, 2026-11-14). Both are typed.
     glidePointer, glideCode: int
     glideX, glideY, glideW: float32
     glideAt: MonoTime
     # A press that selects text in the focused field as it drags (-1: none):
     # a mouse's on a field. Where it went down, from the field's corner,
-    # is the selection's other end, unless shift kept the one before.
+    # is the selection's other end, unless shift kept the one before; a
+    # handle: from where the finger holds it to the end it drags.
     selectPointer: int
-    selectX, selectY: float32
+    selectX, selectY, selectDX, selectDY: float32
     selectKept: bool
-    selectDX, selectDY: float32 ## a handle: from where the finger holds it to the end it drags
+    # (pointerId, region key) of each press held: `held` of them, the oldest
+    # let go past the twelfth.
+    held: uint8
+    captures: array[12, (int, int)]
+    # Nim's alone from here on.
+    sceneId*: string
+    nodeId*: int
+    owner*: pointer             ## the app that last drew here. Two instances of a scene share this target:
+                                ## a layout worn by the scene and by the switcher opened over it
+    when defined(frameosWasm):
+      texts*: seq[TextSeen]     ## the last layout's texts, while layout.textsSeenOn (tools/ux-bench)
+      sceneX*, sceneY*: float32 ## where its scene's canvas is on the frame's: a scene a layout wraps
+                                ## (FrameScene.canvasX), for the reports in the frame's pixels
+    memo*: UiMemo               ## the last layout's type, for the next one
+    partial*, full*: bool       ## since the last render: a handler set signals (and only that) / did not
+    motion*: bool               ## the last render drew motion under way (docs/jsx-ui.md "Motion"): the
+                                ## next one is its next frame, the last tree laid out again (app_runtime.get)
+    heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
+
+  UiTarget* = ref UiTargetObj
+
+  Ui = ptr UiTargetObj
+    ## A target as the C has it, and as it hands it back (fos_ui_host.h).
+
+  Heard = object
+    ## fos_ui_event_t: an event as the rules read it.
+    kind: uint8
+    placed, touch, primary, shift, ctrl, alt, meta, keysOnly, capturing, handled: bool
+    x, y, deltaX, deltaY: float64
+    pointer, atMs: int
+    now: int64
+    key, code: cstring
+    name, payload: pointer ## the event as a handler is handed it: its name (a string's address) and its JSON
 
 const
   MaxTargets = when defined(frameosEmbedded): 16 else: 64
@@ -123,20 +160,108 @@ const
     ## may have any number of windows, each one a UI or more
     ## (docs/scene-layouts.md "Windows"); an ESP32 runs two to four
     ## (app_runtime.windowLimit).
-  FlashMs = 250
-    ## How long a key just typed stays lit after a render first shows it.
-  PressLingerMs = 150
-    ## How long a quick tap's press shows after a render first draws it.
-  RepeatFirstMs = 100
-  RepeatFastMs = 50
-  RepeatFastAfter = 12
-    ## Backspace held: one erase at the long press, then one every
-    ## RepeatFirstMs, every RepeatFastMs after RepeatFastAfter of them.
+  # fos_ui_events.h's numbers for an event and a key (`inC` holds them to it).
+  evPinch = ord(uePinch)
+  evWheel = 9
+  evKeyDown = 10
+  evTextInput = 11
+  evTimer = 12
+  evButton = 13
+  keyEnter = 8
+  keyEscape = 9
+  keyTab = 10
+  keyNone = 11
 
-var quickTapLingers* = defined(frameosEmbedded)
-  ## Whether a quick tap's press lingers (`pressLinger`): on an ESP32, where a
-  ## tap's two ends are often handled in one go behind a render. A test turns
-  ## it on; a Pi and the browser draw every frame they are asked for.
+macro sameInC(T: typed, inC: static string, upTo: static string = ""): untyped =
+  ## C's own word that `T` is the struct `inC`, every field where it is there
+  ## (`offsetX` is `offset_x`, `input` is `in`); with `upTo`, as far as that
+  ## field, and the struct no longer than that.
+  result = newStmtList()
+  var claims = @[(if upTo.len == 0: ("sizeof(", ") == sizeof(" & inC & ")")
+    else: ("sizeof(" & inC & ") <= offsetof(", ", sceneId)"))]
+  block fields:
+    for field in T.getImpl[2][2]:
+      for i in 0 ..< field.len - 2:
+        let name = field[i].basename.strVal
+        var snake = ""
+        for at, ch in name:
+          if ch in {'A' .. 'Z'} and at > 0 and name[at - 1] notin {'A' .. 'Z'}: snake.add '_'
+          snake.add ch.toLowerAscii
+        if snake == "input": snake = "in"
+        claims.add(("offsetof(", ", " & name & ") == offsetof(" & inC & ", " & snake & ")"))
+        if name == upTo:
+          break fields
+  for (left, right) in claims:
+    result.add nnkPragma.newTree(nnkExprColonExpr.newTree(ident"emit", nnkBracket.newTree(
+      newLit("_Static_assert(" & left), T,
+      newLit(right & ", \"ui/events.nim and ui/fos_ui_events.h say different things\");"))))
+
+macro inC(claim: static string): untyped =
+  nnkPragma.newTree(nnkExprColonExpr.newTree(ident"emit",
+    newLit("_Static_assert(" & claim & ", \"ui/events.nim and ui/fos_ui_events.h say different things\");")))
+
+sameInC(UiRegion, "fos_ui_region_t")
+sameInC(UiInput, "fos_ui_input_t")
+sameInC(UiTargetObj, "fos_ui_target_t", "captures")
+sameInC(Heard, "fos_ui_event_t")
+inC("FOS_UE_COUNT == " & $(ord(high(UiEvent)) + 1) & " && FOS_UE_SCROLL == " & $ord(ueScroll) &
+  " && FOS_UE_PINCH == " & $ord(uePinch) & " && FOS_UE_POINTER_MOVE == " & $ord(uePointerMove))
+inC("FOS_UI_KEY_BASE == " & $KeyBase & " && FOS_UI_ACCENT_BASE == " & $AccentBase & " && FOS_UI_SELECT_BASE == " &
+  $SelectBase & " && FOS_UI_OPTION_BASE == " & $OptionBase & " && FOS_UI_LINK_OPEN == " & $LinkOpen &
+  " && FOS_UI_LINK_CLOSE == " & $LinkClose)
+inC("FOS_UI_WHEEL == " & $evWheel & " && FOS_UI_KEY_DOWN == " & $evKeyDown & " && FOS_UI_TEXT_INPUT == " & $evTextInput & " && FOS_UI_TIMER == " &
+  $evTimer & " && FOS_UI_BUTTON == " & $evButton & " && FOS_UI_KEY_ENTER == " & $keyEnter &
+  " && FOS_UI_KEY_ESCAPE == " & $keyEscape & " && FOS_UI_KEY_TAB == " & $keyTab &
+  " && FOS_UI_KEY_NONE == " & $keyNone)
+inC("sizeof(((fos_ui_target_t *)0)->captures) / sizeof(((fos_ui_target_t *)0)->captures[0]) == FOS_UI_CAPTURES")
+static:
+  # What the C writes as numbers (ui/keyboard.nim's keys, pages and menu; a
+  # region's kinds of field are numbers on both sides).
+  doAssert [ord(kShift), ord(kBackspace), ord(kEnter), ord(kLetters), ord(kSymbols), ord(kMore),
+    ord(kCapsLock), ord(kTab)] == [1, 2, 3, 4, 5, 6, 7, 8]
+  doAssert [ord(kpLetters), ord(kpSymbols), ord(kpMore), ord(kpNumbers)] == [0, 1, 2, 3]
+  doAssert [EditCut, EditCopy, EditPaste, EditSelectAll] == [2, 3, 4, 5]
+  doAssert sizeof(MonoTime) == 8 and sizeof(KeyboardPage) == 1
+
+{.push header: "fos_ui_events.h", importc.}
+proc fos_ui_event_of(name: cstring): cint
+proc fos_ui_key_of(name: cstring): cint
+proc fos_ui_key_name(key: cint): cstring
+proc fos_ui_before(t: pointer, e: pointer, mine: bool): bool
+proc fos_ui_event(t: pointer, e: pointer): bool
+proc fos_ui_timer_pending(t: pointer): bool
+proc fos_ui_timer_due(t: pointer, mine: bool, now: int64): bool
+proc fos_ui_time_passed(t: pointer, now: int64): bool
+proc fos_ui_listens(t: pointer, event: cint): bool
+proc fos_ui_over_scene(t: pointer, event: cint, x, y: float32, finger: int): bool
+proc fos_ui_takes(r: pointer): bool
+proc fos_ui_takes_press_at(t: pointer, x, y: float32): bool
+proc fos_ui_keyboard_at(t: pointer, x, y: float32): bool
+proc fos_ui_keyboard_field(t: pointer, field: pointer): bool
+proc fos_ui_region_of(t: pointer, key: int): int
+proc fos_ui_capture_of(t: pointer, finger: int): int
+proc fos_ui_stop(r: pointer, list: bool): bool
+proc fos_ui_under(r: pointer, lx, ly: float32, active: bool): bool
+proc fos_ui_scene_at(t: pointer, x, y: float64, hit: pointer): int
+proc fos_ui_cursor_at(t: pointer, x, y: float32, finger: int, local: pointer, held: pointer): int
+proc fos_ui_back_closes(t: pointer): bool
+proc fos_ui_close_for_back(t: pointer): bool
+proc fos_ui_keys(list: pointer, n: int, key: cint, back, typed, dry: bool): bool
+proc fos_ui_button_key(role, action: cstring, back: pointer, times: pointer): cint
+{.pop.}
+
+var
+  typedKeys {.importc: "fos_ui_typed_keys", header: "fos_ui_events.h".}: bool
+    ## A key was typed on a keyboard: fields need no keyboard on the screen.
+  wheelScrolled* {.importc: "fos_ui_wheel_scrolled", header: "fos_ui_events.h".}: bool
+    ## A wheel scrolled a box (set, never cleared, here): a layout that handed
+    ## the wheel to the scene under it scrolls its own box under the pointer
+    ## only when the scene's did not move (interpreter.runEventInner).
+
+var quickTapLingers* {.exportc: "fos_ui_quick_tap_lingers".} = defined(frameosEmbedded)
+  ## Whether a quick tap's press lingers: on an ESP32, where a tap's two ends
+  ## are often handled in one go behind a render. A test turns it on; a Pi and
+  ## the browser draw every frame they are asked for.
 
 # Flash on an ESP32: no checks the code above them already makes, and
 # nothing raises (see ui/layout.nim).
@@ -148,13 +273,50 @@ var
     ## A host that can open a link itself (the browser's preview, which opens
     ## a tab: wasm_main.nim): true when it did. Nil, or false, and the link's
     ## QR code goes up over the UI instead (docs/jsx-ui.md "Links").
-  physicalKeyboard {.threadvar.}: bool
-    ## A key was typed on a keyboard: fields need no keyboard on the screen.
 
 when defined(testing):
+  var uiClockForTests*: int64
+    ## Tests: what the clock says (a MonoTime's ticks) while it is not 0.
+
   proc forgetTypedKeys*() =
     ## Tests: as if no key had been typed on a keyboard yet.
-    physicalKeyboard = false
+    typedKeys = false
+
+proc clock(): int64 =
+  when defined(testing):
+    if uiClockForTests != 0:
+      return uiClockForTests
+  getMonoTime().ticks
+
+template c(target: UiTarget): pointer = cast[pointer](target)
+
+# An event's fields, each read in one call (flash: `payload{"x"}.getFloat()`
+# written out is an array of one key made on the stack and two calls).
+proc num(payload: JsonNode, key: string, default = 0.0): float {.noinline.} = payload{key}.getFloat(default)
+proc flag(payload: JsonNode, key: string): bool {.noinline.} = payload{key}.getBool()
+proc word(payload: JsonNode, key: string): cstring {.noinline.} =
+  ## A text of the event where it lies, no copy made: "" for none. The rules
+  ## read it while the event is handled, and keep none.
+  let node = payload{key}
+  if not node.isNil and node.kind == JString: node.str.cstring else: ""
+
+proc next(sceneId: string, at: var int): Ui {.noinline.} =
+  ## The scene's next UI from `at` on, which moves past it; nil when it has
+  ## no more.
+  while at < targets.len:
+    let target = cast[Ui](targets[at])
+    inc at
+    if target.sceneId == sceneId:
+      return target
+
+template eachUi(sceneId: string, t, body: untyped) =
+  ## `body` for every UI of the scene, `t` each one as the C has it.
+  var at = 0
+  while true:
+    let t = next(sceneId, at)
+    if t.isNil:
+      break
+    body
 
 proc uiTarget*(sceneId: string, nodeId: int, create = true): UiTarget =
   ## The target of an app node's UI; nil when it has none and `create` is off.
@@ -297,36 +459,14 @@ when not defined(frameosEmbedded):
 proc uiSceneEvent*(sceneId: string) =
   ## Anything but the pointer happened to the scene (a state change, a
   ## button, a scheduled event): its UIs' next render runs get() again.
-  for target in targets:
-    if target.sceneId == sceneId:
-      target.inputOnly = false
-
-proc handlerKind(event: string): int =
-  ## The UiEvent a pointer event runs handlers for, or -1.
-  case event
-  of "tap": ord(ueClick)
-  of "doubleTap": ord(ueDoubleClick)
-  of "longPress": ord(ueLongPress)
-  of "pointerDown": ord(uePointerDown)
-  of "pointerUp": ord(uePointerUp)
-  of "pointerMove": ord(uePointerMove)
-  of "swipe": ord(ueSwipe)
-  of "pinch": ord(uePinch)
-  else: -1
-
-proc timerPending(target: UiTarget): bool =
-  target.input.flash > 0 or target.repeatPointer >= 0 or target.pressLinger or target.coasting > 0
-
-template monoMs(now: MonoTime): int =
-  ## Ms on the host's monotonic clock, as a box let go is timed
-  ## (ui/glide.nim `Finger.at`): on a 32-bit board it wraps after 24 days.
-  int(now.ticks div 1_000_000)
+  eachUi(sceneId, t):
+    t.inputOnly = false
 
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
   ## that ticks only while input is held keeps ticking.
   for target in targets:
-    if target.timerPending:
+    if fos_ui_timer_pending(target.c):
       return true
 
 proc uiGlideDue*(): bool =
@@ -344,139 +484,23 @@ proc uiTimerDue*(sceneId: string, now: MonoTime): bool =
   ## a render has shown it. A held key of a scene no longer showing lets go:
   ## its release went to another scene; a box gliding there stops where it is.
   for target in targets:
-    if target.sceneId != sceneId:
-      target.repeatPointer = -1
-      target.pressLinger = false
-      target.coasting = 0
-      continue
-    if target.coasting > 0 and target.input.glideDrawn:
-      result = true # the glide's next picture, once a layout drew the last
-    if target.input.flash > 0 and target.input.flashDrawn:
-      if not target.flashSeen:
-        target.flashSeen = true
-        target.flashDue = now + initDuration(milliseconds = FlashMs)
-      elif now >= target.flashDue:
-        result = true
-    if target.repeatPointer >= 0 and now >= target.repeatDue:
+    if fos_ui_timer_due(target.c, target.sceneId == sceneId, now.ticks):
       result = true
-    if target.pressLinger:
-      if target.input.pressedDrawn and not target.pressSeen:
-        target.pressSeen = true
-        target.pressDue = now + initDuration(milliseconds = PressLingerMs)
-      elif now >= target.pressDue:
-        result = true
-
-template scrolls(r: UiRegion): bool = r.scrollX > 0 or r.scrollY > 0
-
-template inside(r: UiRegion, lx, ly: float32): bool =
-  ## Under the point, where it shows (a box that scrolls cuts off the rest).
-  lx >= r.visible[0] and ly >= r.visible[1] and lx < r.visible[2] and ly < r.visible[3]
-
-template overScene(r: UiRegion, lx, ly: float32): bool =
-  ## A `<Scene>` or `<yield />` at the point, in paint order: what the UI
-  ## drew under it is covered there, and hears nothing of the pointer.
-  r.scene and r.inside(lx, ly)
-
-template typesIn(r: UiRegion): bool =
-  ## A field that holds text: an <input> or a <textarea>, not a <select>.
-  r.field > 0 and r.field < 4
-
-template stop(r: UiRegion, list: bool): bool =
-  ## An element Tab stops at; with a <select>'s list up, its options alone.
-  if list: r.handlers[ueClick] - 1 >= OptionBase
-  else: r.field > 0 or r.handlers[ueClick] > 0 and r.handlers[ueClick] - 1 <= LinkOpen
-
-template pages(r: UiRegion): bool =
-  ## A box that scrolls up and down (not a field's text): the keys turn its pages.
-  r.scrollY > 0 and r.field == 0
-
-proc regionOf(target: UiTarget, key: int): int
-
-proc inBox(target: UiTarget, i, box: int): bool =
-  ## Whether the region at `i` is inside the box that scrolls at `box`.
-  let key = int32(target.regions[box].key + 1)
-  var j = i
-  for _ in 0 ..< 64:
-    let s = target.regions[j].scroller
-    if s == key:
-      return true
-    if s <= 0:
-      return false
-    j = target.regionOf(s - 1)
-    if j < 0:
-      return false
-
-proc stops(target: UiTarget, i: int, list: bool): bool =
-  ## Whether Tab stops at region `i`: an element to press, or a box that
-  ## scrolls with nothing to press showing in it, whose pages the keys turn.
-  template r: untyped = target.regions[i]
-  if r.stop(list):
-    return true
-  if list or not r.pages:
-    return false
-  for j in i + 1 ..< target.regions.len:
-    if target.regions[j].stop(false) and target.inBox(j, i):
-      return false
-  true
-
-proc walkable(target: UiTarget): bool =
-  ## Whether the keys have somewhere to go in the UI.
-  if target.input.ring > 0 or target.input.focus > 0 or target.input.open > 0 or target.input.link.len > 0:
-    return true
-  for i in 0 ..< target.regions.len:
-    if target.stops(i, false):
-      return true
-
-proc wants(r: UiRegion, event: string, slowPanel: bool): bool =
-  case event
-  of "pointerMove": r.hover or r.group or r.handlers[uePointerMove] > 0 or r.scrolls
-  of "pointerDown", "pointerUp", "pointerCancel":
-    r.active or r.hover or r.group or r.handlers[uePointerDown] > 0 or
-      r.handlers[uePointerUp] > 0 or r.handlers[uePointerMove] > 0 or r.scrolls or
-      # A field: a mouse pressed on it selects as it drags.
-      (event == "pointerDown" and r.typesIn)
-  of "tap": r.field > 0 or r.handlers[ueClick] > 0 or r.labelFor > 0
-  of "longPress", "doubleTap":
-    # A field: the word there is selected, as on a phone. On a slow panel a
-    # hold on what only clicks is its click (dispatchUiEvent).
-    r.typesIn or r.labelFor > 0 or r.handlers[UiEvent(handlerKind(event))] > 0 or
-      event == "longPress" and slowPanel and r.handlers[ueClick] > 0
-  of "wheel": r.scrolls
-  else:
-    let kind = handlerKind(event)
-    kind >= 0 and r.handlers[UiEvent(kind)] > 0
 
 proc uiListens*(sceneId, event: string): bool =
   ## Whether a UI in the scene wants `event`: the dispatcher builds a pointer
   ## event only for a scene that listens (event_loop.nim). A field with the
   ## keyboard wants keys, and a tap anywhere (one elsewhere puts it away);
   ## a key's accents want the finger that holds it, wherever it slides.
-  for target in targets:
-    if target.sceneId == sceneId:
-      if target.input.focus > 0 and event in ["tap", "keyDown", "textInput"]:
-        return true
-      if target.input.accents > 0 and event in ["pointerMove", "pointerUp", "pointerCancel"]:
-        return true
-      if target.input.keyboard and event in ["pointerDown", "pointerUp", "pointerCancel"]:
-        return true # a key held lets go, the space bar may be dragged
-      if target.spacePointer >= 0 and event == "pointerMove":
-        return true
-      if target.selectPointer >= 0 and event in ["pointerMove", "pointerUp", "pointerCancel"]:
-        return true
-      if target.input.handles and event == "pointerDown":
-        return true # a selection's handle may be dragged
-      if event == "uiTimer" and target.timerPending:
-        return true
-      if event in ["keyDown", "button"] and target.walkable:
-        return true # Tab, Enter and Escape, and the frame's buttons as them
-      for r in target.regions:
-        if r.wants(event, target.input.slow):
-          return true
+  let kind = fos_ui_event_of(event)
+  eachUi(sceneId, t):
+    if fos_ui_listens(t, kind):
+      return true
 
 proc keyboardShown*(sceneId: string): bool =
   ## Whether a UI of the scene has the keyboard on the screen up.
-  for target in targets:
-    if target.sceneId == sceneId and target.input.keyboard and target.input.focus > 0:
+  eachUi(sceneId, t):
+    if t.input.keyboard and t.input.focus > 0:
       return true
 
 proc keyboardState*(sceneId: string, scale: var float32, accents: var int, field: var array[4, float32]): bool =
@@ -484,15 +508,10 @@ proc keyboardState*(sceneId: string, scale: var float32, accents: var int, field
   ## (ui/layout.nim KeyboardDock): its canvas pixels to each of its own, the
   ## key whose accents show (0: none) and where its focused field is in the
   ## scene's canvas (x, y, w, h). False when none has it up.
-  for target in targets:
-    if target.sceneId == sceneId and target.input.keyboard and target.input.focus > 0:
-      scale = if target.scale > 0: target.scale else: 1'f32
-      accents = target.input.accents
-      field = [0'f32, 0, 0, 0]
-      for r in target.regions:
-        if r.key == target.input.focus - 1:
-          field = [target.offsetX + r.x * scale, target.offsetY + r.y * scale, r.w * scale, r.h * scale]
-          break
+  eachUi(sceneId, t):
+    if fos_ui_keyboard_field(t, addr field):
+      scale = if t.scale > 0: t.scale else: 1'f32
+      accents = t.input.accents
       return true
 
 proc keyboardAt*(sceneId: string, x, y: float32): bool =
@@ -500,285 +519,63 @@ proc keyboardAt*(sceneId: string, x, y: float32): bool =
   ## canvas's pixels, as the last render drew it. The dispatcher asks of a
   ## press (input_state.nim): the keyboard's outer keys reach the screen's
   ## edges, and a finger there is a key, never an edge swipe.
-  for target in targets:
-    if target.sceneId == sceneId and target.input.keyboard:
-      let
-        scale = if target.scale > 0: target.scale else: 1'f32
-        lx = (x - target.offsetX) / scale
-        ly = (y - target.offsetY) / scale
-      for r in target.regions:
-        # The keyboard's own box: its handler is the one between the keys.
-        if r.handlers[ueClick] - 1 == KeyBase and r.inside(lx, ly):
-          return true
-
-proc nearestKey(target: UiTarget, lx, ly: float32): int =
-  ## The key of the keyboard on the screen nearest (lx, ly), by its byte; -1
-  ## when none was drawn. A tap between the keys, or in the keyboard's margin
-  ## at the very edge of the screen, is the key beside it, as on a phone.
-  result = -1
-  var best = high(float32)
-  for r in target.regions:
-    let code = r.handlers[ueClick] - 1 - KeyBase
-    if code <= 0 or code >= AccentBase - KeyBase:
-      continue # not a key: the app's, the keyboard's own box, or an accent
-    let
-      dx = max(max(r.visible[0] - lx, lx - r.visible[2]), 0)
-      dy = max(max(r.visible[1] - ly, ly - r.visible[3]), 0)
-    if dx * dx + dy * dy < best:
-      best = dx * dx + dy * dy
-      result = code
-
-proc accentNear(target: UiTarget, lx, ly: float32): int =
-  ## The accent whose x is nearest lx, by its number, while the finger is
-  ## no further from the row than the key it holds (above the row, or two
-  ## rows below it); -1 when it is, -2 when the last render drew no row. On
-  ## a letter's row (its symbol first), by how far the finger went from
-  ## where it held, from the symbol: as ui/layout.nim's `accentPopup`.
-  result = -2
-  var
-    best = high(float32)
-    top = high(float32)
-    bottom = 0'f32
-    x = lx
-  if hintOf(target.input.accents, target.input.page).len > 0:
-    for r in target.regions:
-      if r.handlers[ueClick] - 1 == AccentBase:
-        x = lx - target.input.accentFrom + r.x + r.w / 2
-  for r in target.regions:
-    let handler = r.handlers[ueClick] - 1
-    if handler < AccentBase or handler >= SelectBase:
-      continue
-    top = min(top, r.y)
-    bottom = max(bottom, r.y + r.h)
-    let d = abs(x - (r.x + r.w / 2))
-    if d < best:
-      best = d
-      result = handler - AccentBase
-  if result >= 0 and (ly < top - (bottom - top) or ly > bottom + 3 * (bottom - top)):
-    result = -1
-
-proc keysOver(target: UiTarget, lx, ly: float32, active: bool): seq[int] =
-  ## The elements under the point: hover ones (and groups), or active ones.
-  for r in target.regions:
-    if (if active: r.active else: r.hover or r.group) and r.inside(lx, ly):
-      result.add r.key
-
-proc captureOf(target: UiTarget, pointer: int): int =
-  ## The key of the element holding the pointer's press, -1 for none.
-  for (held, key) in target.captures:
-    if held == pointer:
-      return key
-  -1
-
-proc release(target: UiTarget, pointer: int) =
-  for i in countdown(target.captures.high, 0):
-    if target.captures[i][0] == pointer:
-      target.captures.delete(i)
-
-proc hitAt(target: UiTarget, lx, ly: float32, also: UiEvent): int =
-  ## The topmost field, or element with a tap handler or one for `also`,
-  ## under the point; -1 for none, or a `<Scene>` drawn over it there. One
-  ## walk for a tap, a long press, a double tap and a mouse's press.
-  for i in countdown(target.regions.high, 0):
-    template r: untyped = target.regions[i]
-    if r.overScene(lx, ly):
-      return -1
-    if (r.field > 0 or r.handlers[ueClick] > 0 or r.handlers[also] > 0 or r.labelFor > 0) and r.inside(lx, ly):
-      if r.labelFor == 0:
-        return i
-      # Around a field (look="field"): the field's.
-      for f in 0 ..< target.regions.len:
-        if target.regions[f].key == r.labelFor - 1 and target.regions[f].labelFor == 0:
-          return f
-  -1
-
-proc regionOf(target: UiTarget, key: int): int =
-  ## The last render's region for the element at `key`, -1 when it drew none.
-  for i in 0 ..< target.regions.len:
-    if target.regions[i].key == key and target.regions[i].labelFor == 0:
-      return i
-  -1
-
-# ------------------------------------------------------------------ fields
-
-proc focusField(target: UiTarget, r: UiRegion, lx, ly: float32, extend = false) =
-  ## A tap on a field: it has the keyboard, the caret where the tap landed
-  ## (the next layout knows the glyphs), and the keyboard on the screen
-  ## unless the frame has one of its own. `extend` (shift held, on the field
-  ## that has it): the selection runs from where the caret was to the tap.
-  template i: untyped = target.input
-  if i.focus != r.key + 1:
-    i.focus = r.key + 1
-    i.text = target.memo.fieldText(r.key)
-    i.page = if r.field == 3: kpNumbers else: kpLetters
-    i.shift = 0
-    i.accents = 0
-    i.sel = 0
-    i.secret = true # until a layout says what it is: nothing copied before
-  elif extend: # shift
-    if i.sel == 0:
-      i.sel = clamp(i.caret, 0, i.text.len) + 1
-  else:
-    i.sel = 0
-  i.anchor = false
-  i.word = false
-  i.handles = false
-  i.menu = false
-  i.caret = i.text.len
-  i.place = true
-  i.goal = false
-  i.lineStep = 0
-  i.placeX = lx - r.x
-  i.placeY = ly - r.y
-  i.keyboard = not physicalKeyboard
-  i.reveal = true
-  target.inputOnly = true
-
-proc blurField(target: UiTarget) =
-  ## Nothing has the keyboard: it goes away.
-  target.input.focus = 0
-  target.input.keyboard = false
-  target.input.place = false
-  target.input.accents = 0
-  target.input.sel = 0
-  target.input.anchor = false
-  target.input.word = false
-  target.input.handles = false
-  target.input.menu = false
-  target.selectPointer = -1
-  target.inputOnly = true
-
-template backCloses(target: UiTarget): bool =
-  ## Something up that the frame's `back` puts away (`closeForBack`).
-  target.input.focus > 0 or target.input.open > 0 or target.input.link.len > 0
-
-proc closeForBack(target: UiTarget): bool =
-  ## `back` while a field has the keyboard or a <select> its list, as on a
-  ## phone: the field lets go and the keyboard goes away, or the list closes.
-  ## A link's QR code goes first, then a selection made by touch or a key's
-  ## accents, the field keeping the keyboard. False when none was up.
-  if not target.backCloses:
-    return false
-  if target.input.link.len > 0:
-    target.input.link = "" # a link's QR code goes first
-    target.inputOnly = true
-    return true
-  if target.input.handles or target.input.menu:
-    # A selection made by touch lets go first, the field keeps the keyboard.
-    target.input.handles = false
-    target.input.menu = false
-    target.input.sel = 0
-    target.inputOnly = true
-    return true
-  if target.input.accents > 0:
-    target.input.accents = 0
-    target.inputOnly = true
-    return true
-  if target.input.open > 0 and target.input.ring > 0:
-    target.input.ring = target.input.open # the keys' ring back on the <select>, as Escape leaves it
-  target.input.open = 0
-  target.blurField()
-  true
+  eachUi(sceneId, t):
+    if fos_ui_keyboard_at(t, x, y):
+      return true
 
 proc dismissKeyboard*(sceneId: string, nodeId: int): bool =
-  ## `closeForBack` for one UI (a built-in scene's form).
+  ## The frame's `back` for one UI (a built-in scene's form): what `uiBack`
+  ## puts away there.
   let target = uiTarget(sceneId, nodeId, create = false)
-  not target.isNil and target.closeForBack()
+  not target.isNil and fos_ui_close_for_back(target.c)
 
 proc uiBack*(sceneIds: openArray[string], dry = false): bool =
   ## The frame's `back` for the UIs of `sceneIds` (the scene showing and the
   ## layout it wears), before anything else hears it (interpreter.runEvent):
   ## while one has a field with the keyboard, a <select>'s list or a link's
-  ## code up, that goes away (`closeForBack`) and the `back` goes no further.
-  ## True when it did (with `dry`, would).
+  ## code up, that goes away (a link's QR code first, then a selection made by
+  ## touch or a key's accents, the field keeping the keyboard) and the `back`
+  ## goes no further. True when it did (with `dry`, would).
   for id in sceneIds:
-    for target in targets:
-      if target.sceneId == id and target.backCloses:
-        return dry or target.closeForBack()
+    eachUi(id, t):
+      if fos_ui_back_closes(t):
+        return dry or fos_ui_close_for_back(t)
 
-proc openLink(target: UiTarget, key: int) =
-  ## A tap on a link: the host opens it if it can (a browser tab), else its
-  ## QR code goes up over the UI for a phone to open it, the keyboard and
-  ## any <select>'s list put away first.
-  let url = target.memo.linkAt(key)
-  if not url.isLink:
-    return
-  if not uiOpenLink.isNil and uiOpenLink(url):
-    return
-  if target.input.focus > 0:
-    target.blurField()
-  target.input.open = 0
-  target.input.link = url
-  target.inputOnly = true
+# ------------------------------------------------------------------ fields
+#
+# What the rules ask of a field's text, of a JSON payload or of a handler
+# (fos_ui_host.h): the `fos_ui_host_*` procs below, and what they are made of.
 
 proc changeOf(value: string): JsonNode =
   ## What a field's or a <select>'s onChange hears.
   result = newJObject()
   result["value"] = newJString(value)
 
-proc pickOption(target: UiTarget, code: int) =
-  ## A tap on option `code` of an open <select>'s list, which its onChange
-  ## hears as `value`, as a field's text. The list closes.
-  var change = 0
-  let value = target.memo.selectOption(target.input.open - 1, code, change)
-  target.input.open = 0
-  target.inputOnly = true
-  if change > 0:
-    target.call(change - 1, "change", changeOf(value), [0'f32, 0, 0, 0])
-    target.inputOnly = false # whatever the handler changed, get() shows it
-
-proc fieldCall(target: UiTarget, kind: UiEvent, name: string, payload: JsonNode) =
+proc fieldCall(t: Ui, kind: UiEvent, name: string, payload: JsonNode) =
   ## The focused field's onChange or onKeyDown, if it has one.
-  let i = target.regionOf(target.input.focus - 1)
-  if i >= 0 and target.regions[i].handlers[kind] > 0 and not target.call.isNil:
-    target.call(target.regions[i].handlers[kind] - 1, name, payload,
-      [0'f32, 0, target.regions[i].w, target.regions[i].h])
-    target.inputOnly = false # whatever the handler changed, get() shows it
+  let i = fos_ui_region_of(t, t.input.focus - 1)
+  if i >= 0 and t.regions[i].handlers[kind] > 0 and not t.call.isNil:
+    t.call(t.regions[i].handlers[kind] - 1, name, payload, [0'f32, 0, t.regions[i].w, t.regions[i].h])
+    t.inputOnly = false # whatever the handler changed, get() shows it
 
-proc scrolledBy(target: UiTarget, r: UiRegion, unheard = false) =
-  ## A finger or the wheel scrolled the box: its onScroll hears where to, as
-  ## `scrollTop` and `scrollLeft` (a code editor's lines that show). With
-  ## `unheard`, only when it is not where it last heard: a scroll the layout
-  ## made (the caret brought into sight) is heard with the next event.
-  if r.handlers[ueScroll] > 0 and not target.call.isNil:
-    let (x, y) = target.input.scrolled(r.key)
-    var at = target.heard.len
-    for i in 0 ..< target.heard.len:
-      if target.heard[i][0] == r.key: at = i
-    if at == target.heard.len:
-      target.heard.add((r.key, x, y))
-      if unheard: return # first seen: where the app put it
-    elif unheard and target.heard[at][1] == x and target.heard[at][2] == y:
-      return
-    target.heard[at] = (r.key, x, y)
-    let payload = newJObject()
-    payload["scrollTop"] = newJFloat(y)
-    payload["scrollLeft"] = newJFloat(x)
-    target.declined = false
-    target.call(r.handlers[ueScroll] - 1, "scroll", payload, [0'f32, 0, r.w, r.h])
-    # Whatever the handler changed, get() shows it; one that returned false
-    # changed nothing it reads, and the box scrolls on the tree laid out last.
-    if not target.declined:
-      target.inputOnly = false
-
-proc keyDown(target: UiTarget, key: string) =
+proc keyDown(t: Ui, key: string) =
   let payload = newJObject()
   payload["key"] = newJString(key)
-  target.fieldCall(ueKeyDown, "keyDown", payload)
+  t.fieldCall(ueKeyDown, "keyDown", payload)
 
-proc changed(target: UiTarget) =
+proc changed(t: Ui) =
   ## The field's text changed: its onChange hears it as `value` (a JS app as
   ## React's `target.value` too), and the next render shows what the app
   ## made of it.
-  template i: untyped = target.input
+  template i: untyped = t.input
   i.place = false
   i.goal = false
   i.lineStep = 0
   i.reveal = true
   i.handles = false # typed over: the selection's handles and menu go
   i.menu = false
-  target.fieldCall(ueChange, "change", changeOf(i.text))
-  target.inputOnly = false
+  t.fieldCall(ueChange, "change", changeOf(i.text))
+  t.inputOnly = false
 
 proc cut(text: var string, a, z: int) =
   ## Bytes a ..< z taken out, in place (strutils' `delete` brings a `$` of
@@ -788,9 +585,9 @@ proc cut(text: var string, a, z: int) =
     text[k] = text[k + n]
   text.setLen(text.len - n)
 
-proc dropSelected(target: UiTarget): bool =
+proc dropSelected(t: Ui): bool =
   ## The selected text taken out, the caret where it was. False for none.
-  template i: untyped = target.input
+  template i: untyped = t.input
   let (a, z) = i.selected
   i.sel = 0
   i.anchor = false
@@ -799,16 +596,16 @@ proc dropSelected(target: UiTarget): bool =
     i.caret = a
     result = true
 
-proc insert(target: UiTarget, text: string) =
+proc insert(t: Ui, text: string) =
   ## Typed (or pasted) at the caret, over what is selected.
-  template i: untyped = target.input
-  discard target.dropSelected()
+  template i: untyped = t.input
+  discard t.dropSelected()
   i.caret = clamp(i.caret, 0, i.text.len)
   i.text.insert(text, i.caret)
   i.caret += text.len
   if i.shift == 1:
     i.shift = 0
-  target.changed()
+  t.changed()
 
 proc step(text: string, at: int, forward: bool): int =
   ## The next rune's start after (or before) byte `at`.
@@ -823,12 +620,12 @@ proc step(text: string, at: int, forward: bool): int =
     while result > 0 and (ord(text[result]) and 0xC0) == 0x80:
       dec result
 
-proc erase(target: UiTarget, forward: bool) =
+proc erase(t: Ui, forward: bool) =
   ## Backspace (the rune before the caret) or Delete (the one after); with
   ## text selected, that text.
-  template i: untyped = target.input
-  if target.dropSelected():
-    target.changed()
+  template i: untyped = t.input
+  if t.dropSelected():
+    t.changed()
     return
   i.caret = clamp(i.caret, 0, i.text.len)
   let
@@ -838,790 +635,237 @@ proc erase(target: UiTarget, forward: bool) =
   if b > a:
     i.text.cut(a, b)
     i.caret = a
-    target.changed()
+    t.changed()
 
-proc enter(target: UiTarget, heard = false) =
-  ## Enter: a line in a <textarea>; elsewhere the field is done. `heard`: its
-  ## onKeyDown has had the key already (one typed on a keyboard), and runs once.
-  if not heard:
-    target.keyDown("Enter")
-  let r = target.regionOf(target.input.focus - 1)
-  if r >= 0 and target.regions[r].field == 2:
-    target.insert("\n")
-  else:
-    # What onKeyDown did (a form sent on Enter) is drawn by get(): letting go
-    # of the field alone would only lay the last tree out again.
-    let asked = not target.inputOnly
-    target.blurField()
-    if asked:
-      target.inputOnly = false
-
-proc flashKey(target: UiTarget, code: int) =
-  ## The key just typed stays lit for a moment once a render shows it
-  ## (`uiTimerDue`), so a quick tap says which key it was. Not on a slow
-  ## panel (e-paper), where a refresh to put the light out costs seconds.
-  if target.input.slow:
-    return
-  target.input.flash = code
-  target.input.flashDrawn = false
-  target.flashSeen = false
-
-proc nextField(target: UiTarget, back = false) =
-  ## The on-screen keyboard's Tab: the focus goes to the next field down the
-  ## tree (the one before with `back`: Tab held), around past the last, the
-  ## keyboard staying up. A <select> is passed over: its list is no place to
-  ## type. A keyboard's Tab walks everything there is to press (`uiKeys`).
-  var
-    at = -1
-    fields: seq[int]
-  for i in 0 ..< target.regions.len:
-    if target.regions[i].typesIn:
-      if target.regions[i].key == target.input.focus - 1:
-        at = fields.len
-      fields.add i
-  if fields.len == 0:
-    return
-  let next =
-    if at < 0: (if back: fields.len - 1 else: 0)
-    elif back: (at + fields.len - 1) mod fields.len
-    else: (at + 1) mod fields.len
-  let r = target.regions[fields[next]]
-  target.input.ring = r.key + 1
-  if r.key + 1 != target.input.focus:
-    target.focusField(r, r.x + r.w - 1, r.y + r.h / 2)
-
-proc pressKey(target: UiTarget, code: int) =
-  ## A key of the on-screen keyboard (ui/keyboard.nim): a character typed,
-  ## or what its byte stands for.
-  template i: untyped = target.input
-  target.inputOnly = true
-  i.accents = 0
-  if code >= 32 or code == ord(kBackspace) or code == ord(kEnter):
-    target.flashKey(code)
-  if code == ord(kShift): i.shift = if i.shift == 0: 1 else: 0
-  elif code == ord(kCapsLock): i.shift = 2
-  elif code == ord(kBackspace):
-    target.keyDown("Backspace")
-    target.erase(false)
-  elif code == ord(kEnter): target.enter()
-  elif code == ord(kTab): target.nextField()
-  elif code == ord(kLetters): i.page = kpLetters
-  elif code == ord(kSymbols): i.page = kpSymbols
-  elif code == ord(kMore): i.page = kpMore
-  elif code >= 32:
-    let text = typed(code, i.shift)
-    target.keyDown(text)
-    target.insert(text)
-
-const
-  GlideKeys = 1.5 ## how many of its key's widths a glide goes sideways at least
-  GlideMs = 250   ## and in how long at most, from the press to the tap
-
-proc isCharacter(code: int): bool =
-  ## A key that types a character other than a space (ui/keyboard.nim).
-  code > ord(' ') and code < AccentBase - KeyBase
-
-proc typeGlided(target: UiTarget, code, pointer: int, lx, ly: float32) =
-  ## The key a tap went down on, typed before `code` (the one it lifts on)
-  ## when the two are characters 1.5 keys or more apart sideways, mostly
-  ## sideways and within 250 ms: two thumbs (`glidePointer`). A finger that
-  ## rolls goes up the keys, and one that slides to choose takes longer:
-  ## either types where it lifts.
-  if target.glidePointer != pointer:
-    return
-  target.glidePointer = -1
-  let dx = abs(lx - target.glideX)
-  if code.isCharacter and code != target.glideCode and dx >= target.glideW * GlideKeys and
-      dx > 2 * abs(ly - target.glideY) and
-      getMonoTime() - target.glideAt <= initDuration(milliseconds = GlideMs):
-    target.pressKey(target.glideCode)
-
-proc holdKey(target: UiTarget, code, pointer: int, lx: float32) =
-  ## A key held (`longPress`, while the finger is still down at `lx`): its
-  ## accents come up above it, the one nearest the finger's x lit, for that
-  ## finger to slide along and lift on, or to lift away from and tap one
-  ## (ui/keyboard.nim `Accents`, drawn by ui/layout.nim). Backspace erases,
-  ## and goes on erasing until the finger lifts (`uiTimer`). A key with
-  ## neither has no long-press handler, so this never sees one.
-  template i: untyped = target.input
-  if code == ord(kTab):
-    target.nextField(back = true)
-    return
-  if code == ord(kBackspace):
-    target.pressKey(code)
-    if i.slow:
-      return # one: a refresh a character is seconds
-    target.repeatPointer = pointer
-    target.repeatCode = code
-    target.repeats = 0
-    target.repeatDue = getMonoTime() + initDuration(milliseconds = RepeatFirstMs)
-    return
-  if formCount(code, i.page) == 0:
-    return
-  i.accents = code
-  i.accentX = lx
-  i.accentFrom = lx
-  i.accentLit = -1
-  i.pressed.setLen(0)
-  target.holdPointer = pointer
-  target.inputOnly = true
-
-proc stampOf(payload: JsonNode): int =
-  ## When a pointer event was seen (`atMs`, the host's monotonic ms; every
-  ## press, move and release input_state.nim delivers says). One without
-  ## says 0: its drag never glides.
-  int(payload{"atMs"}.getBiggestInt())
-
-proc coasted(target: UiTarget, now: MonoTime): bool =
-  ## `uiTimer`: a box let go a picture further on, once a layout drew the
-  ## last, heard by its onScroll when it moved.
-  if target.coasting == 0 or not target.input.glideDrawn:
-    return
-  let r = target.regionOf(target.coasting - 1)
-  if r < 0:
-    target.coasting = 0 # the box is gone
-    return
-  let ms = float32(now.monoMs - target.coastAt)
-  template along(a: int): float32 =
-    glideAt(target.coastFrom[a], target.coastTo[a], coastShare(ms, target.coastFor[a]))
-  let
-    x = along(0)
-    y = along(1)
-  target.input.scrollTo(target.coasting - 1, x, y)
-  target.input.glideDrawn = false
-  target.inputOnly = true
-  target.scrolledBy(target.regions[r], unheard = true)
-  if x == target.coastTo[0] and y == target.coastTo[1]:
-    # There, at its time or before it: whole pixels arrive a little early,
-    # and one more picture would be this one again.
-    target.coasting = 0
-  true
-
-proc letGo(target: UiTarget, box: UiRegion, at: int, now: MonoTime) =
-  ## The finger lifted at `at` off the box it dragged, on a fast panel:
-  ## moving, the box goes on by its speed (ui/glide.nim), from where it is,
-  ## and the lift's own picture is the glide's first: one that showed the
-  ## box where the finger left it stood still for a whole render.
-  if at - target.finger.at > StillMs:
-    return # it had stopped
-  let
-    (sx, sy) = target.input.scrolled(box.key)
-    tx = stopAt(sx, flingDistance(target.finger.speed[0], box.w), box.scrollX)
-    ty = stopAt(sy, flingDistance(target.finger.speed[1], box.h), box.scrollY)
-  target.coastFrom = [sx, sy]
-  target.coastTo = [tx, ty]
-  if tx != sx or ty != sy:
-    target.coastFor = [coastMs(tx - sx, target.finger.speed[0]), coastMs(ty - sy, target.finger.speed[1])]
-    target.coasting = box.key + 1
-    target.coastAt = at # from the lift: one seen behind a render is partly gone
-    target.input.glideDrawn = true
-    discard target.coasted(now)
-
-proc timePassed(target: UiTarget, now: MonoTime): bool =
-  ## `uiTimer`: a key's light goes out, a held key types again, a box let go
-  ## glides on. True when the picture changed.
-  template i: untyped = target.input
-  if target.coasted(now):
-    result = true
-  if i.flash > 0 and target.flashSeen and now >= target.flashDue:
-    i.flash = 0
-    i.flashDrawn = false
-    target.flashSeen = false
-    target.inputOnly = true
-    result = true
-  if target.pressLinger and now >= target.pressDue:
-    target.pressLinger = false
-    target.pressSeen = false
-    if i.pressed.len > 0:
-      i.pressed.setLen(0)
-      target.inputOnly = true
-      result = true
-  if target.repeatPointer >= 0 and now >= target.repeatDue:
-    if i.focus == 0 or not i.keyboard:
-      target.repeatPointer = -1
-    else:
-      inc target.repeats
-      target.pressKey(target.repeatCode)
-      target.repeatDue = now + initDuration(milliseconds =
-        if target.repeats >= RepeatFastAfter: RepeatFastMs else: RepeatFirstMs)
-      result = true
-
-proc pickAccent(target: UiTarget, index: int) =
-  ## Accent number `index` of the held key, typed as a key is (a capital
-  ## under shift); the row goes away. Once: the release that picked it is
-  ## followed by no tap, but a tap on a row the next render has not yet
-  ## taken down finds nothing to pick.
-  template i: untyped = target.input
-  if i.accents == 0:
-    return
-  let text = formText(i.accents, index, i.shift, i.page)
-  i.accents = 0
-  target.inputOnly = true
-  if text.len > 0:
-    target.keyDown(text)
-    target.insert(text)
-
-proc moveCaret(target: UiTarget, key: string, extend = false) =
-  ## An arrow, Home or End: the caret a rune, a line or to an end. A key on a
-  ## keyboard, or the space bar dragged. `extend` (shift held) selects from
-  ## where the caret was; without it a selection lets go, left or right of
-  ## it putting the caret at that end, as on a desktop.
-  template i: untyped = target.input
-  if key notin ["ArrowLeft", "ArrowRight", "Home", "End", "ArrowUp", "ArrowDown"]:
-    # Any other key's keyDown (a letter: its text comes as `textInput` next)
-    # leaves the selection alone, so the text typed replaces it. Letting go
-    # here made a typed letter go after the selected text instead.
-    return
-  let (a, z) = i.selected
-  i.handles = false
-  i.menu = false
-  if extend: # shift
-    if i.sel == 0:
-      i.sel = clamp(i.caret, 0, i.text.len) + 1
-  elif i.sel > 0:
-    i.sel = 0
-    if z > a and key in ["ArrowLeft", "ArrowRight"]:
-      i.caret = if key == "ArrowLeft": a else: z
-      i.place = false
-      i.goal = false
-      i.reveal = true
-      target.inputOnly = true
-      return
-  case key
-  of "ArrowLeft", "ArrowRight", "Home", "End":
-    i.caret =
-      if key == "Home": 0
-      elif key == "End": i.text.len
-      else: step(i.text, clamp(i.caret, 0, i.text.len), key == "ArrowRight")
-    i.place = false
-    i.goal = false
-    i.reveal = true
-    target.inputOnly = true
-  of "ArrowUp", "ArrowDown":
-    # A line up or down in a <textarea>, by the next layout (it knows the
-    # lines); the start or the end of an <input>, as in a browser.
-    let
-      up = key == "ArrowUp"
-      r = target.regionOf(i.focus - 1)
-    if r >= 0 and target.regions[r].field == 2:
-      i.lineStep = if up: -1 else: 1
-    else:
-      i.caret = if up: 0 else: i.text.len
-    i.place = false
-    i.reveal = true
-    target.inputOnly = true
-  else: discard
-
-proc selectAll(target: UiTarget) =
-  ## The whole text selected, the caret at its end.
-  template i: untyped = target.input
-  i.sel = 1
-  i.caret = i.text.len
-  i.place = false
-  i.anchor = false
-  target.inputOnly = true
-
-proc copySelected(target: UiTarget, cut: bool) =
+proc copySelected(t: Ui, cut: bool) =
   ## Copy (or Cut) the selected text to the frame's clipboard. Never a
   ## password's: a cut of one only takes the text out.
-  let (a, z) = target.input.selected
+  let (a, z) = t.input.selected
   if z <= a:
     return
-  if not target.input.secret:
-    setUiClipboard(target.input.text[a ..< z])
-  if cut and target.dropSelected():
-    target.changed()
+  if not t.input.secret:
+    setUiClipboard(t.input.text[a ..< z])
+  if cut and t.dropSelected():
+    t.changed()
 
-proc paste(target: UiTarget) =
+proc paste(t: Ui) =
   ## The clipboard typed at the caret, over what is selected. A field of
   ## one line takes the first line of it.
   var text = uiClipboard()
-  let r = target.regionOf(target.input.focus - 1)
-  if r >= 0 and target.regions[r].field != 2:
+  let r = fos_ui_region_of(t, t.input.focus - 1)
+  if r >= 0 and t.regions[r].field != 2:
     let nl = text.find('\n')
     if nl >= 0:
       text.setLen(nl)
   if text.len > 0:
-    target.insert(text)
+    t.insert(text)
 
-proc follow(target: UiTarget, pointer: int, dx, dy = 0'f32, kept = true) =
-  ## From now on `pointer` moves an end of the focused field's selection,
-  ## `dx`, `dy` from where it holds it; `kept` (a touch's, or shift's) keeps
-  ## the other end, else (a mouse's drag) it is where the press went down.
-  target.selectPointer = pointer
-  target.selectKept = kept
-  target.selectDX = dx
-  target.selectDY = dy
+proc typeText(t: Ui, text: string) =
+  ## A character of the keyboard on the screen: the field's onKeyDown hears
+  ## it, and it is typed.
+  t.keyDown(text)
+  t.insert(text)
 
-proc selectWord(target: UiTarget, r: UiRegion, lx, ly: float32) =
-  ## A long press or a double tap on a field, as on a phone: it has the
-  ## keyboard, the word there is selected (by the next layout, which knows
-  ## the glyphs), with handles at its ends and its menu over it. On no
-  ## word, the menu alone, at the caret (Paste, Select all).
-  target.focusField(r, lx, ly)
-  target.input.word = true
-  target.input.handles = true
-  target.input.menu = true
+proc fos_ui_host_do(t: Ui, what: cint, arg: int, e: ptr Heard): bool {.exportc, cdecl.} =
+  ## What only this side can do to a field's text and the like
+  ## (fos_ui_host.h FOS_UI_DO_*, in its order).
+  template i: untyped = t.input
+  case what
+  of 0: t.insert(cast[JsonNode](e.payload){"text"}.getStr())
+  of 1: t.fieldCall(ueKeyDown, "keyDown", cast[JsonNode](e.payload))
+  of 2: t.erase(arg != 0)
+  of 3: t.insert("\n")
+  of 4: t.typeText(typed(arg, i.shift))
+  of 5:
+    # Accent number `arg` of the held key, typed as a key is (a capital
+    # under shift); the row goes away. Once: the release that picked it is
+    # followed by no tap, but a tap on a row the next render has not yet
+    # taken down finds nothing to pick.
+    if i.accents != 0:
+      let text = formText(i.accents, arg, i.shift, i.page)
+      i.accents = 0
+      t.inputOnly = true
+      if text.len > 0:
+        t.typeText(text)
+  of 6: t.copySelected(arg != 0)
+  of 7: t.paste()
+  of 8:
+    # Option `arg` of an open <select>'s list, which its onChange hears as
+    # `value`, as a field's text. The list closes.
+    var change = 0
+    let value = t.memo.selectOption(i.open - 1, arg, change)
+    i.open = 0
+    t.inputOnly = true
+    if change > 0:
+      t.call(change - 1, "change", changeOf(value), [0'f32, 0, 0, 0])
+      t.inputOnly = false # whatever the handler changed, get() shows it
+  of 9:
+    # A link: the host opens it if it can (a browser tab), else its QR code
+    # goes up over the UI for a phone to open it (true: the rules put the
+    # keyboard and any <select>'s list away for it).
+    let url = t.memo.linkAt(arg)
+    if url.isLink and (uiOpenLink.isNil or not uiOpenLink(url)):
+      i.link = url
+      result = true
+  else: i.text = t.memo.fieldText(arg)
 
-proc editAction(target: UiTarget, item: int) =
-  ## A tap on an item of a selection's menu (ui/keyboard.nim `editMenuTree`).
-  ## A tap on a handle (0, 1) is no action: dragging it is.
-  template i: untyped = target.input
-  case item
-  of EditCut: target.copySelected(cut = true)
-  of EditCopy:
-    target.copySelected(cut = false)
-    i.menu = false
-    target.inputOnly = true
-  of EditPaste: target.paste()
-  of EditSelectAll:
-    target.selectAll()
-    i.handles = true
-    i.menu = true
-  else: discard
+proc fos_ui_host_key(t: Ui, key: cstring) {.exportc, cdecl.} =
+  ## The focused field's onKeyDown hears `key`.
+  t.keyDown($key)
 
-proc spaceDrag(target: UiTarget, lx, ly: float32, slop: float32): bool =
-  ## The space bar held and dragged, as on a phone: the caret follows the
-  ## finger, a rune per step across and a line per row up or down, as the
-  ## arrow keys would (the field's onKeyDown hears them). True when it moved.
-  let
-    dx = lx - target.spaceX
-    dy = ly - target.spaceY
-  if not target.spaceDragging:
-    # Sideways first: a thumb landing low on the bar and rolling up onto the
-    # letters above is typing one of them, not moving the caret up a line
-    # (which in an <input> is to its start: "banana" came out "ana|b").
-    if abs(dx) <= slop or abs(dx) < abs(dy):
-      return false
-    target.spaceDragging = true
-  let
-    cols = int(dx / target.spaceStep)
-    rows = int(dy / target.spaceRow)
-  while target.spaceCols != cols:
-    let key = if cols > target.spaceCols: "ArrowRight" else: "ArrowLeft"
-    target.spaceCols += (if cols > target.spaceCols: 1 else: -1)
-    target.keyDown(key)
-    target.moveCaret(key)
-    result = true
-  if target.spaceRows != rows:
-    # One line a layout: it knows where the lines are.
-    let key = if rows > target.spaceRows: "ArrowDown" else: "ArrowUp"
-    target.spaceRows += (if rows > target.spaceRows: 1 else: -1)
-    target.keyDown(key)
-    target.moveCaret(key)
-    result = true
+proc fos_ui_host_step(input: ptr UiInput, at: int, forward: bool): int {.exportc, cdecl.} =
+  step(input.text, at, forward)
 
-# Typed keys and the wheel: a keyboard and a mouse on Linux, in the preview
-# and over Bluetooth on an ESP32 (docs/events.md "Input").
-proc typedKey(target: UiTarget, event: string, payload: JsonNode) =
-  ## A key typed on a keyboard, into the focused field: `textInput` is the
-  ## text, `keyDown` everything else (and the field's onKeyDown).
-  template i: untyped = target.input
-  physicalKeyboard = true
-  if i.keyboard:
-    i.keyboard = false # typed on: no keyboard on the screen
-    target.inputOnly = true
-  if event == "textInput":
-    target.insert(payload{"text"}.getStr())
+proc fos_ui_host_forms(code: int, page: cint): cint {.exportc, cdecl.} =
+  ## How many forms a key of the keyboard on the screen has when held, 256
+  ## more when the first is a symbol drawn in its corner.
+  result = cint(formCount(code, KeyboardPage(page)))
+  if hintOf(code, KeyboardPage(page)).len > 0:
+    result += 256
+
+proc fos_ui_host_scroll(input: ptr UiInput, key: int, at: ptr Axes) {.exportc, cdecl.} =
+  let (x, y) = input[].scrolled(key)
+  at[] = [x, y]
+
+proc fos_ui_host_scroll_to(input: ptr UiInput, key: int, x, y: float32) {.exportc, cdecl.} =
+  input[].scrollTo(key, x, y)
+
+proc fos_ui_host_over(t: Ui, lx, ly: float32, active: bool) {.exportc, cdecl.} =
+  ## The elements under the point: hover ones (and groups), or active ones.
+  var keys: seq[int]
+  for r in t.regions:
+    if fos_ui_under(addr r, lx, ly, active):
+      keys.add r.key
+  if active: t.input.pressed = keys
+  else: t.input.hovered = keys
+
+proc fos_ui_host_scrolled(t: Ui, region: int, unheard: bool) {.exportc, cdecl.} =
+  ## A finger, the wheel or the keys scrolled the box: its onScroll hears
+  ## where to, as `scrollTop` and `scrollLeft` (a code editor's lines that
+  ## show). With `unheard`, only when it is not where it last heard: a scroll
+  ## the layout made (the caret brought into sight) is heard with the next
+  ## event.
+  template r: untyped = t.regions[region]
+  let (x, y) = t.input.scrolled(r.key)
+  var at = t.heard.len
+  for i in 0 ..< t.heard.len:
+    if t.heard[i][0] == r.key: at = i
+  if at == t.heard.len:
+    t.heard.add((r.key, x, y))
+    if unheard: return # first seen: where the app put it
+  elif unheard and t.heard[at][1] == x and t.heard[at][2] == y:
     return
-  target.fieldCall(ueKeyDown, "keyDown", payload)
-  let key = payload{"key"}.getStr()
-  if (payload{"ctrl"}.getBool() or payload{"meta"}.getBool()) and not payload{"alt"}.getBool():
-    # Ctrl (or Cmd) and a letter: the letter as the layout has it, else
-    # the key it is on (a layout that is not Latin).
-    let code = payload{"code"}.getStr()
-    let letter =
-      if key.len == 1: key[0].toLowerAscii
-      elif code.len == 4 and code.startsWith("Key"): code[3].toLowerAscii
-      else: '\0'
-    case letter
-    of 'a': target.selectAll()
-    of 'c': target.copySelected(cut = false)
-    of 'x': target.copySelected(cut = true)
-    of 'v': target.paste()
-    else: discard
-    return
-  case key
-  of "Backspace": target.erase(false)
-  of "Delete": target.erase(true)
-  of "Enter": target.enter(heard = true)
-  of "Escape": target.blurField()
-  else: target.moveCaret(key, extend = payload{"shift"}.getBool())
+  t.heard[at] = (r.key, x, y)
+  let payload = newJObject()
+  payload["scrollTop"] = newJFloat(y)
+  payload["scrollLeft"] = newJFloat(x)
+  t.declined = false
+  t.call(r.handlers[ueScroll] - 1, "scroll", payload, [0'f32, 0, r.w, r.h])
+  # Whatever the handler changed, get() shows it; one that returned false
+  # changed nothing it reads, and the box scrolls on the tree laid out last.
+  if not t.declined:
+    t.inputOnly = false
 
-const WheelNotchPx = 72'f32
-  ## A notch of the wheel: about three lines of text, as a browser scrolls.
-  ## A trackpad's fractions of a notch scroll their share of it.
+proc fos_ui_host_call(t: Ui, e: ptr Heard, handler, region: int, hit: ptr UiHit) {.exportc, cdecl.} =
+  ## A pointer handler: the event, a coalesced move's `points` (docs/events.md
+  ## "Pointer") in the element's own pixels, as localX and localY are.
+  var payload = cast[JsonNode](e.payload)
+  let points = payload{"points"}
+  if not points.isNil and points.kind == JArray and points.len > 0:
+    let scale = if t.scale > 0: t.scale else: 1'f32
+    template r: untyped = t.regions[region]
+    payload = copy(payload)
+    let local = newJArray()
+    for i in 0 ..< points.len:
+      let v = points[i].getFloat()
+      local.add(%(if (i and 1) == 0: (v - t.offsetX) / scale - r.x else: (v - t.offsetY) / scale - r.y))
+    payload["points"] = local
+  t.call(handler, cast[ptr string](e.name)[], payload, hit[])
 
-var wheelScrolled* {.threadvar.}: bool
-  ## A wheel scrolled a box (set, never cleared, here): a layout that handed
-  ## the wheel to the scene under it scrolls its own box under the pointer
-  ## only when the scene's did not move (interpreter.runEventInner).
-
-proc wheel(target: UiTarget, r: UiRegion, payload: JsonNode): bool =
-  ## A wheel over a box that scrolls. False when the box is at its end that
-  ## way, so the box around it scrolls instead, as in a browser.
-  let (fromX, fromY) = target.input.scrolled(r.key)
+proc fos_ui_host_tap(t: Ui, handler, region: int, lx, ly: float32) {.exportc, cdecl.} =
+  ## Enter on the element the keys ring: its tap handler, as a tap at lx, ly
+  ## (the UI's pixels) would run it.
+  template r: untyped = t.regions[region]
   let
-    sx = clamp(fromX + payload{"deltaX"}.getFloat() * WheelNotchPx, 0, r.scrollX)
-    sy = clamp(fromY + payload{"deltaY"}.getFloat() * WheelNotchPx, 0, r.scrollY)
-  if sx == fromX and sy == fromY:
-    return false
-  target.coasting = 0
-  target.input.scrollTo(r.key, sx, sy)
-  target.inputOnly = true
-  target.scrolledBy(r)
-  wheelScrolled = true
-  true
+    scale = if t.scale > 0: t.scale else: 1'f32
+    event = newJObject()
+  event["x"] = newJFloat(t.offsetX + lx * scale)
+  event["y"] = newJFloat(t.offsetY + ly * scale)
+  event["pointerId"] = newJInt(0)
+  event["key"] = newJString("Enter")
+  t.call(handler, "tap", event, [lx - r.x, ly - r.y, r.w, r.h])
 
 # ------------------------------------------------------------------ keys
 #
 # Tab, Enter and Escape, from a keyboard or the frame's buttons (docs/jsx-ui.md
-# "Keys"): Tab walks every element there is to press (a field, a <select>, an
-# onClick, a link), Shift+Tab back, around past either end; the element it is
-# on is ringed (`input.ring`, drawn by ui/layout.nim) and Enter presses it, opens
-# its list or gives it the keyboard; Escape closes a list, lets go of a field,
-# then takes the ring away. The UIs of a scene and of the layout it wears are
-# one walk, so there is one ring on the frame, never one in each.
+# "Keys"): the walk is fos_ui_events.c's (`fos_ui_keys`). The UIs of a scene
+# and of the layout it wears are one walk, so there is one ring on the frame,
+# never one in each.
 
-proc pageBox(target: UiTarget, i: int, back: bool): int =
-  ## The box that scrolls around the region at `i` (or that region, a box
-  ## that scrolls), the innermost with more to show down (up with `back`);
-  ## -1 for none.
-  var j = if target.regions[i].pages: i
-    elif target.regions[i].scroller > 0: target.regionOf(target.regions[i].scroller - 1)
-    else: -1
-  for _ in 0 ..< 64:
-    if j < 0:
-      break
-    let
-      r = target.regions[j]
-      y = target.input.scrolled(r.key)[1]
-    if (if back: y > 0.5 else: y < r.scrollY - 0.5):
-      return j
-    j = if r.scroller > 0: target.regionOf(r.scroller - 1) else: -1
-  -1
-
-proc ringBox(t: UiTarget, s, ring: int, scrollY, start: float32, back: bool): bool =
-  ## `turnPage`'s and `enterBox`'s end: the ring on `ring` (a key + 1), the
-  ## box at region `s` scrolled to `scrollY`, and the next layout told to ring
-  ## the first element its page shows from `start` on, in the box's own pixels
-  ## (the last before it with `back`: ui/layout.nim `turnPage`).
-  if t.input.focus > 0:
-    t.blurField()
-  let key = t.regions[s].key
-  t.coasting = 0
-  t.input.ring = ring
-  t.input.scrollTo(key, t.input.scrolled(key)[0], scrollY)
-  t.input.turn = key + 1
-  t.input.turnBack = back
-  t.input.turnFrom = start
-  t.input.turnSteps = 0
-  t.inputOnly = true
-  t.scrolledBy(t.regions[s])
-  true
-
-proc turnPage(list: seq[UiTarget], stops: seq[(int, int)], current, next: int, back: bool): bool =
-  ## A frame's next (prev with `back`) on an element in a box that scrolls,
-  ## while the box has more that way: the element Tab would go to next is
-  ## not on the page (it is outside the box, cut off at its edge, or round
-  ## past the walk's end because what is past the edge has no regions), so the
-  ## box scrolls a page instead (its height less an eighth, so the reader
-  ## keeps their place), and the next layout rings the first element on it
-  ## (ui/layout.nim `turnPage`). At the box's end Tab goes on as before.
-  let
-    (u, k) = stops[current]
-    t = list[u]
-    s = t.pageBox(k, back)
-  if s < 0:
-    return false
-  let (nu, nk) = stops[next]
-  # Round past the walk's end while the box has more that way: what it holds
-  # beyond its edge has no regions (only what shows answers), so the walk
-  # would go round without it (a list that ends exactly at the box's edge).
-  let onward = if back: next < current else: next > current
-  if nu == u and nk != s and t.inBox(nk, s) and onward:
-    let
-      n = t.regions[nk]
-      topShows = n.visible[1] <= n.y + 0.5
-      bottomShows = n.visible[3] >= n.y + n.h - 0.5
-      # Taller than the box: whole it never shows, its near end is enough.
-      tall = n.h > t.regions[s].h
-    if (if back: topShows or tall and bottomShows else: bottomShows or tall and topShows):
-      return false
-  let
-    box = t.regions[s]
-    c = t.regions[k]
-    sy = t.input.scrolled(box.key)[1]
-    page = max(float32(int(box.h * 0.875 + 0.5)), 1)
-  # Where the ring was, in the box's own pixels: on the box itself, its page's
-  # top edge (its bottom edge going back).
-  t.ringBox(s, c.key + 1, if back: max(sy - page, 0) else: min(sy + page, box.scrollY),
-    if k == s: (if back: sy + box.h else: sy) else: c.y - box.y + sy, back)
-
-proc enterBox(list: seq[UiTarget], stops: seq[(int, int)], current, next: int, back: bool): bool =
-  ## A frame's next (prev with `back`) that comes into a box that scrolls,
-  ## from outside it or round past the walk's end, while the box is scrolled
-  ## away from its start (its end): what it scrolled past has no regions (only
-  ## what shows answers), so the walk would come in halfway down, and the
-  ## rows above could never be rung again (a long list paged to its end and
-  ## round, the UX bench, 2026-11-27). The box goes back to its start (its
-  ## end) and the next layout rings its first element (its last: ui/layout.nim
-  ## `turnPage`), as a browser's Tab into a list does.
-  let
-    (nu, nk) = stops[next]
-    t = list[nu]
-    s = t.pageBox(nk, not back)
-  if s < 0:
-    return false
-  let (u, k) = stops[current]
-  if u == nu and (k == s or t.inBox(k, s)) and (if back: next < current else: next > current):
-    return false # on through the box: `turnPage`'s
-  for i, o in list:
-    if i != nu:
-      if o.input.ring > 0:
-        o.input.ring = 0
-        o.inputOnly = true
-      if o.input.focus > 0:
-        o.blurField()
-  # From past its far end: its first element (going back, its last) is the one.
-  let box = t.regions[s]
-  t.ringBox(s, box.key + 1, if back: box.scrollY else: 0, if back: box.h + box.scrollY + 1 else: -1, back)
-
-proc tabStep(list: seq[UiTarget], back, typed, dry: bool): bool =
-  ## Tab once: the ring to the next element of the UIs in `list` (the one
-  ## before with `back`), from where it is, else from the focused field, else
-  ## from the top (or the bottom). One stop per element, however many regions
-  ## it drew. Typed on a keyboard, a field it lands on takes the keys too; a
-  ## frame's button only rings it (Enter gives it the keyboard), and turns
-  ## the pages of a box that scrolls (`turnPage`). `dry`: whether it would,
-  ## and nothing done.
-  var at = -1
-  for i, t in list:
-    if t.input.open > 0:
-      at = i
-      break
-  let listUp = at >= 0
-  if not listUp:
-    for i, t in list:
-      if t.input.ring > 0 or t.input.focus > 0:
-        at = i
-        break
-  var
-    stops: seq[(int, int)] # (UI, region)
-    current = -1
-  for i, t in list:
-    if listUp and i != at:
-      continue
-    let here = if i != at: -1 elif t.input.ring > 0: t.input.ring - 1 else: t.input.focus - 1
-    for j, r in t.regions:
-      # The element ringed is on the walk whatever it is: a box whose page
-      # the keys turned (`turnPage`) is ringed with things to press in it.
-      if (i != at or r.key != here) and not t.stops(j, listUp):
-        continue
-      var seen = false
-      for (u, k) in stops:
-        if u == i and t.regions[k].key == r.key:
-          seen = true
-          break
-      if not seen:
-        if r.key == here:
-          current = stops.len
-        stops.add (i, j)
-  if stops.len == 0 or dry:
-    return stops.len > 0
-  if not typed and not listUp:
-    for t in list:
-      if t.input.turn > 0:
-        # A page turned that no layout has shown yet: from where the ring
-        # lands on it, one more element on (back: one less).
-        if t.input.turnBack == back: inc t.input.turnSteps
-        elif t.input.turnSteps > 0: dec t.input.turnSteps
-        return true
-  let next =
-    if current < 0: (if back: stops.len - 1 else: 0)
-    elif back: (current + stops.len - 1) mod stops.len
-    else: (current + 1) mod stops.len
-  if not typed and not listUp and current >= 0 and
-      (turnPage(list, stops, current, next, back) or enterBox(list, stops, current, next, back)):
-    return true
-  let (u, k) = stops[next]
-  for i, t in list:
-    if i != u:
-      if t.input.ring > 0:
-        t.input.ring = 0
-        t.inputOnly = true
-      if t.input.focus > 0:
-        t.blurField()
-  let
-    t = list[u]
-    r = t.regions[k]
-  if typed and t.input.focus > 0:
-    t.keyDown("Tab") # the field's onKeyDown hears it go
-  if t.input.focus > 0 and t.input.focus != r.key + 1:
-    t.blurField()
-  t.input.ring = r.key + 1
-  t.input.reveal = true
-  t.inputOnly = true
-  if typed and not listUp and r.typesIn and t.input.focus != r.key + 1:
-    t.focusField(r, r.x + r.w - 1, r.y + r.h / 2)
-  true
-
-proc pressRing(list: seq[UiTarget], typed, dry: bool): bool =
-  ## Enter: a link's card goes; with a list up, the option ringed is picked
-  ## and the ring goes back to its <select>; a field with the keys is done
-  ## (one typed on a keyboard is the field's own, `typedKey`); else the
-  ## element ringed is pressed, as a tap in its middle would.
-  for t in list:
-    if t.input.link.len > 0:
-      if not dry:
-        t.input.link = ""
-        t.inputOnly = true
-      return true
-  for t in list:
-    if t.input.open > 0:
-      let
-        select = t.input.open
-        i = t.regionOf(t.input.ring - 1)
-      if t.input.ring > 0 and i >= 0 and t.regions[i].handlers[ueClick] - 1 >= OptionBase:
-        if not dry:
-          t.pickOption(t.regions[i].handlers[ueClick] - 1 - OptionBase)
-          t.input.ring = select
-        return true
-      return false
-    if t.input.focus > 0:
-      if typed:
-        return false
-      if not dry:
-        t.enter()
-      return true
-  for t in list:
-    if t.input.ring == 0:
-      continue
-    let i = t.regionOf(t.input.ring - 1)
-    if i < 0:
-      return false
-    let
-      r = t.regions[i]
-      handler = r.handlers[ueClick] - 1
-    if r.field == 0 and (handler < 0 or handler > LinkOpen or handler < LinkOpen and t.call.isNil):
-      return false
-    if dry:
-      return true
-    if r.field == 4:
-      t.input.open = r.key + 1
-      t.input.fresh = true
-      t.input.ring = 0
-      t.inputOnly = true
-    elif r.typesIn:
-      t.focusField(r, r.x + r.w - 1, r.y + r.h / 2)
-    elif handler == LinkOpen:
-      t.openLink(r.key)
-    else:
-      let
-        scale = if t.scale > 0: t.scale else: 1'f32
-        lx = (max(r.visible[0], r.x) + min(r.visible[2], r.x + r.w)) / 2
-        ly = (max(r.visible[1], r.y) + min(r.visible[3], r.y + r.h)) / 2
-        event = newJObject()
-      event["x"] = newJFloat(t.offsetX + lx * scale)
-      event["y"] = newJFloat(t.offsetY + ly * scale)
-      event["pointerId"] = newJInt(0)
-      event["key"] = newJString("Enter")
-      t.call(handler, "tap", event, [lx - r.x, ly - r.y, r.w, r.h])
-      t.inputOnly = false # whatever the handler changed, get() shows it
-    return true
-
-proc escape(list: seq[UiTarget], typed, dry: bool): bool =
-  ## Escape: a link's card or a <select>'s list goes (the ring back on the
-  ## select), else a field lets go of the keys (one typed on a keyboard is the
-  ## field's own, `typedKey`), else the ring goes.
-  for t in list:
-    if t.input.link.len > 0 or t.input.open > 0:
-      if not dry:
-        if t.input.open > 0:
-          t.input.ring = t.input.open
-        t.input.open = 0
-        t.input.link = ""
-        t.inputOnly = true
-      return true
-  for t in list:
-    if t.input.focus > 0:
-      if typed:
-        return false
-      if not dry:
-        t.blurField()
-      return true
-  for t in list:
-    if t.input.ring > 0:
-      if not dry:
-        t.input.ring = 0
-        t.input.turn = 0
-        t.inputOnly = true
-      return true
+proc keys(sceneIds: openArray[string], key: cint, back, typed, dry: bool): bool =
+  var list: seq[UiTarget]
+  for id in sceneIds:
+    for target in targets:
+      if target.sceneId == id and target.regions.len > 0:
+        list.add target
+  fos_ui_keys(if list.len > 0: addr list[0] else: nil, list.len, key, back, typed, dry)
 
 proc uiKeys*(sceneIds: openArray[string], key: string, back = false, typed = false, dry = false): bool =
   ## Tab (back: Shift+Tab), Enter or Escape for the UIs of `sceneIds` as one:
   ## the scene showing and the layout it wears. True when it did something,
   ## and a new picture is due; with `dry`, whether it would, nothing done.
   ## `typed`: on a keyboard, whose Tab gives a field the keys at once.
-  var list: seq[UiTarget]
-  for id in sceneIds:
-    for target in targets:
-      if target.sceneId == id and target.regions.len > 0:
-        list.add target
-  if typed:
-    physicalKeyboard = true
-  case key
-  of "Tab": tabStep(list, back, typed, dry)
-  of "Enter": pressRing(list, typed, dry)
-  of "Escape": escape(list, typed, dry)
-  else: false
+  keys(sceneIds, fos_ui_key_of(key), back, typed, dry)
+
+proc keyOf(event: string, payload: JsonNode, back: var bool, times: var cint): cint =
+  ## `uiKeyOf`, the key by its number.
+  result = keyNone
+  let kind = fos_ui_event_of(event).int
+  if kind == evButton:
+    result = fos_ui_button_key(payload.word("role"), payload.word("action"), addr back, addr times)
+  elif kind == evKeyDown:
+    result = fos_ui_key_of(payload.word("key"))
+    if result.int in [keyTab, keyEnter, keyEscape] and not payload.flag("ctrl") and
+        not payload.flag("alt") and not payload.flag("meta"):
+      back = payload.flag("shift")
+      times = 1
 
 proc uiKeyOf*(event: string, payload: JsonNode): tuple[key: string, back: bool, times: int] =
   ## The key an event is to a UI, and how many times; none (0) for any other.
-  ## A frame's button, by its role: next and down are Tab, prev and up
-  ## Shift+Tab, primary (a reTerminal's green key) Enter, back and menu
-  ## (a way out) Escape; `refresh`, which no label is given any more, Enter; a press is one, a double press two and a triple press three, so every tap counts
-  ## however quickly they come, and a long press is the frame's event map's
-  ## (walk the scenes, talk), never a key. A keyboard's Tab, Shift+Tab, Enter
-  ## and Escape, once; with Ctrl, Alt or Cmd held, the scene's own.
+  ## A frame's button goes by its role and its action (`fos_ui_button_key`:
+  ## a press is one, a double press two and a triple press three, and a long
+  ## press is the frame's event map's, never a key). A keyboard's Tab,
+  ## Shift+Tab, Enter and Escape, once; with Ctrl, Alt or Cmd held, the
+  ## scene's own.
   if payload.isNil or payload.kind != JObject:
     return
-  if event == "button":
-    result.times = case payload{"action"}.getStr()
-      of "press", "": 1
-      of "doublePress": 2
-      of "triplePress": 3
-      else: 0
-    case payload{"role"}.getStr()
-    of "next", "down": result.key = "Tab"
-    of "prev", "up": (result.key, result.back) = ("Tab", true)
-    of "primary", "refresh": result.key = "Enter"
-    of "back", "menu": result.key = "Escape"
-    else: result.times = 0
-  else:
-    result.key = payload{"key"}.getStr()
-    if event == "keyDown" and result.key in ["Tab", "Enter", "Escape"] and not payload{"ctrl"}.getBool() and
-        not payload{"alt"}.getBool() and not payload{"meta"}.getBool():
-      result.back = payload{"shift"}.getBool()
-      result.times = 1
+  var times: cint
+  let key = keyOf(event, payload, result.back, times)
+  result.times = times
+  result.key = if event == "button": $fos_ui_key_name(key) else: payload{"key"}.getStr()
 
 proc uiKeysFor*(sceneIds: openArray[string], event: string, payload: JsonNode, dry = false): bool =
   ## A frame's button, or a key typed on a keyboard, as the keys
   ## (`uiKeyOf`), as many times as it says. True when any of them did
   ## something (with `dry`, would).
-  let (key, back, times) = uiKeyOf(event, payload)
+  if payload.isNil or payload.kind != JObject:
+    return
+  var
+    times: cint
+    back: bool
+  let key = keyOf(event, payload, back, times)
   for _ in 1 .. times:
-    if uiKeys(sceneIds, key, back, typed = event == "keyDown", dry = dry):
+    if keys(sceneIds, key, back, typed = event == "keyDown", dry = dry):
       result = true
       if dry:
         return
 
 proc uiButtonKeys*(sceneIds: openArray[string], payload: JsonNode): bool =
-  ## A frame's button as the keys (`uiKeyOf`).
+  ## A frame's button as the keys (`uiKeysFor`).
   uiKeysFor(sceneIds, "button", payload)
 
 proc uiTypedKeys*(sceneIds: openArray[string], payload: JsonNode): bool =
-  ## A keyboard's Tab, Shift+Tab, Enter and Escape as the keys (`uiKeyOf`).
+  ## A keyboard's Tab, Shift+Tab, Enter and Escape as the keys (`uiKeysFor`).
   uiKeysFor(sceneIds, "keyDown", payload)
 
 # ------------------------------------------------------------------ dispatch
@@ -1633,30 +877,17 @@ proc uiOverScene*(sceneId, event: string; x, y: float32; pointer: int): bool =
   ## top, a pane that takes a press to bring its window forward), or a UI
   ## holding this pointer's press. Otherwise the scene under it has it
   ## (interpreter.routePointer).
-  for target in targets:
-    if target.sceneId != sceneId:
-      continue
-    # A press it holds is its own; a new press goes by where it lands.
-    if event != "pointerDown" and target.captureOf(pointer) >= 0:
+  let kind = fos_ui_event_of(event)
+  eachUi(sceneId, t):
+    if fos_ui_over_scene(t, kind, x, y, pointer):
       return true
-    let
-      scale = if target.scale > 0: target.scale else: 1'f32
-      lx = (x - target.offsetX) / scale
-      ly = (y - target.offsetY) / scale
-    for i in countdown(target.regions.high, 0):
-      template r: untyped = target.regions[i]
-      if r.inside(lx, ly):
-        if r.scene:
-          break
-        if r.wants(event, target.input.slow):
-          return true
 
 proc uiHoldsPointer*(sceneId: string, pointer: int): bool =
   ## Whether an element of the scene's UI holds this pointer's press (a title
   ## bar being dragged): its moves and its release are that element's,
   ## wherever they land.
-  for target in targets:
-    if target.sceneId == sceneId and target.captureOf(pointer) >= 0:
+  eachUi(sceneId, t):
+    if fos_ui_capture_of(t, pointer) >= 0:
       return true
 
 proc uiSceneHandler*(sceneId, event: string, payload: JsonNode): bool =
@@ -1665,28 +896,24 @@ proc uiSceneHandler*(sceneId, event: string, payload: JsonNode): bool =
   ## topmost scene at the event's point, as it starts (a gesture's start).
   ## The scene has the event all the same; this is the layout hearing it,
   ## to give that scene the focus where it is. True when one ran.
-  let kind = handlerKind(event)
-  if kind < 0 or payload.isNil or payload.kind != JObject:
+  let kind = fos_ui_event_of(event).int
+  if kind > evPinch or payload.isNil or payload.kind != JObject:
     return false
   let
-    x = payload{"startX"}.getFloat(payload{"x"}.getFloat(-1))
-    y = payload{"startY"}.getFloat(payload{"y"}.getFloat(-1))
-  for target in targets:
-    if target.sceneId != sceneId or target.call.isNil:
+    x = payload.num("startX", payload.num("x", -1))
+    y = payload.num("startY", payload.num("y", -1))
+  eachUi(sceneId, t):
+    if t.call.isNil:
       continue
-    let
-      scale = if target.scale > 0: target.scale else: 1'f32
-      lx = (x - target.offsetX) / scale
-      ly = (y - target.offsetY) / scale
-    for i in countdown(target.regions.high, 0):
-      let r = target.regions[i]
-      if r.scene and r.inside(lx, ly):
-        let handler = r.handlers[UiEvent(kind)]
-        if handler == 0:
-          return false
-        target.call(handler - 1, event, payload, [float32(lx - r.x), float32(ly - r.y), r.w, r.h])
-        target.inputOnly = false # whatever the handler changed, get() shows it
-        return true
+    var hit: UiHit
+    let i = fos_ui_scene_at(t, x, y, addr hit)
+    if i >= 0:
+      let handler = t.regions[i].handlers[UiEvent(kind)]
+      if handler == 0:
+        return false
+      t.call(handler - 1, event, payload, hit)
+      t.inputOnly = false # whatever the handler changed, get() shows it
+      return true
 
 proc uiCursorAt*(sceneId: string; x, y: float32; pointer = 0): int =
   ## The mouse cursor a UI of the scene asks for at (x, y), in the scene's
@@ -1697,70 +924,40 @@ proc uiCursorAt*(sceneId: string; x, y: float32; pointer = 0): int =
   ## `cursorShapeAt`). A press the UI holds is its element's to the end, so
   ## a window being resized keeps its arrows wherever the pointer goes.
   result = -1
-  for target in targets:
-    if target.sceneId != sceneId:
+  eachUi(sceneId, t):
+    var
+      local: array[2, float32]
+      held: bool
+    let i = fos_ui_cursor_at(t, x, y, pointer, addr local, addr held)
+    if i < 0:
       continue
-    let
-      scale = if target.scale > 0: target.scale else: 1'f32
-      lx = (x - target.offsetX) / scale
-      ly = (y - target.offsetY) / scale
-    var index = -1
-    let held = target.captureOf(pointer)
-    if held >= 0:
-      index = target.regionOf(held)
-    else:
-      for i in countdown(target.regions.high, 0):
-        if target.regions[i].inside(lx, ly):
-          index = i
-          break
-    if index < 0:
-      continue
-    template r: untyped = target.regions[index]
+    template r: untyped = t.regions[i]
     result =
-      if r.scene and held < 0: -1
-      elif r.cursor == CursorEdges: ord(edgeCursor(lx - r.x, ly - r.y, r.w, r.h, r.cursorBand))
+      if r.scene and not held: -1
+      elif r.cursor == CursorEdges: ord(edgeCursor(local[0], local[1], r.w, r.h, r.cursorBand))
       else: ord(cursorOfCode(r.cursor))
-    if held >= 0:
+    if held:
       return
 
 proc uiTakesPressAt*(sceneId: string; x, y: float32): bool =
   ## Whether a press at (x, y), in the scene's pixels, lands on something a UI
   ## of the scene does something with: an element with a handler, a field, a
   ## box that scrolls. Asked of what the last render drew.
-  for target in targets:
-    if target.sceneId != sceneId:
-      continue
-    let
-      scale = if target.scale > 0: target.scale else: 1'f32
-      lx = (x - target.offsetX) / scale
-      ly = (y - target.offsetY) / scale
-    for r in target.regions:
-      if r.inside(lx, ly):
-        if r.field > 0 or r.scrolls or r.labelFor > 0:
-          return true
-        for handler in r.handlers:
-          if handler > 0:
-            return true
+  eachUi(sceneId, t):
+    if fos_ui_takes_press_at(t, x, y):
+      return true
 
 proc uiPressRects*(sceneId: string; into: var seq[array[4, float32]]) =
   ## Where a press lands on something a UI of the scene does something with
   ## (uiTakesPressAt's regions), in the scene's pixels: x0, y0, x1, y1. What
   ## a control plane hands a board with its picture (interpreter.pressMap),
   ## so the board can click at the press without asking.
-  for target in targets:
-    if target.sceneId != sceneId:
-      continue
-    let scale = if target.scale > 0: target.scale else: 1'f32
-    for r in target.regions:
-      var takes = r.field > 0 or r.scrolls or r.labelFor > 0
-      if not takes:
-        for handler in r.handlers:
-          if handler > 0:
-            takes = true
-            break
-      if takes and r.visible[2] > r.visible[0] and r.visible[3] > r.visible[1]:
-        into.add [target.offsetX + r.visible[0] * scale, target.offsetY + r.visible[1] * scale,
-                  target.offsetX + r.visible[2] * scale, target.offsetY + r.visible[3] * scale]
+  eachUi(sceneId, t):
+    let scale = if t.scale > 0: t.scale else: 1'f32
+    for r in t.regions:
+      if fos_ui_takes(addr r) and r.visible[2] > r.visible[0] and r.visible[3] > r.visible[1]:
+        into.add [t.offsetX + r.visible[0] * scale, t.offsetY + r.visible[1] * scale,
+                  t.offsetX + r.visible[2] * scale, t.offsetY + r.visible[3] * scale]
 
 proc uiElementsReport*(): JsonNode =
   ## Every element of every UI's last render, where the layout put it whole
@@ -1791,7 +988,7 @@ proc uiElementsReport*(): JsonNode =
                     ox + r.visible[2] * scale, oy + r.visible[3] * scale],
         "scroller": r.scroller, "scrolls": r.scrollX > 0 or r.scrollY > 0,
         "takes": takes, "field": r.field.int,
-        "stop": r.stop(false), # one the keys walk to
+        "stop": fos_ui_stop(addr r, false), # one the keys walk to
       }
 
 when defined(frameosWasm):
@@ -1817,509 +1014,64 @@ when defined(frameosWasm):
           "scroller": t.scroller, "text": t.text,
         }
 
-proc handlerPayload(target: UiTarget, r: UiRegion, payload: JsonNode, scale: float32): JsonNode =
-  ## What a pointer handler is handed: the event, a coalesced move's `points`
-  ## (docs/events.md "Pointer") in the element's own pixels, as localX and
-  ## localY are.
-  let points = payload{"points"}
-  if points.isNil or points.kind != JArray or points.len == 0:
-    return payload
-  result = copy(payload)
-  let local = newJArray()
-  for i in 0 ..< points.len:
-    let v = points[i].getFloat()
-    local.add(%(if (i and 1) == 0: (v - target.offsetX) / scale - r.x else: (v - target.offsetY) / scale - r.y))
-  result["points"] = local
-
 proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = false): bool =
   ## Hands a pointer event, or a key for a field, to the scene's UIs. True
   ## when the frame should render again: a handler ran (whatever it changed,
   ## the picture is the UI's), what the pointer is over or pressing changed,
   ## a field's text or caret moved, or a box scrolled. `keysOnly`: a press on
   ## the frame's keyboard, for the UI whose field has it and no other.
-  let
-    # The event as its handler kind, compared as a number from here on.
-    kind = handlerKind(event)
-    down = kind == ord(uePointerDown)
-    released = event in ["pointerUp", "pointerCancel"]
-    placed = not payload.isNil and payload.kind == JObject and payload.hasKey("x") and payload.hasKey("y")
-    # A swipe belongs to where it began: a card swiped is the card the finger
-    # went down on, wherever it lifted. A pinch too, from between its fingers.
-    starts = placed and kind in [ord(ueSwipe), ord(uePinch)] and payload.hasKey("startX") and
-      payload.hasKey("startY")
-    x = if starts: payload{"startX"}.getFloat() elif placed: payload{"x"}.getFloat() else: 0
-    y = if starts: payload{"startY"}.getFloat() elif placed: payload{"y"}.getFloat() else: 0
-    touch = placed and payload{"pointerType"}.getStr() == "touch"
-    pointer = if payload.isNil or payload.kind != JObject: 0 else: payload{"pointerId"}.getInt(0)
-    follows = event in ["pointerMove", "pointerUp", "pointerCancel"]
-  var
-    handled = false
-    capturing: UiTarget # the UI holding this pointer's press, if one does
-  if follows:
+  ## What the event does is fos_ui_events.c's (`fos_ui_event`); here its JSON
+  ## is read once, as numbers.
+  var e = Heard(keysOnly: keysOnly, now: clock(), key: "", code: "", name: addr event,
+    payload: cast[pointer](payload))
+  let kind = fos_ui_event_of(event).int
+  e.kind = uint8(kind)
+  if kind == evTimer:
     for target in targets:
-      if target.sceneId == sceneId and target.captureOf(pointer) >= 0:
-        capturing = target
-        break
-  if event == "uiTimer":
-    let now = getMonoTime()
-    for target in targets:
-      if target.sceneId == sceneId and target.timePassed(now):
+      if target.sceneId == sceneId and fos_ui_time_passed(target.c, e.now):
         result = true
     return
-  if placed and not keysOnly and (down or kind == ord(ueClick)):
-    # A finger or a mouse: the keys' ring goes, on every UI (docs/jsx-ui.md
-    # "Keys"), as a browser's focus ring does after a click.
-    for target in targets:
-      target.input.turn = 0
-      if target.input.ring > 0:
-        target.input.ring = 0
-        target.inputOnly = true
-        if target.sceneId == sceneId:
-          result = true
+  if not payload.isNil and payload.kind == JObject:
+    e.pointer = payload{"pointerId"}.getInt(0)
+    e.shift = payload.flag("shift")
+    if kind == evKeyDown or kind == evTextInput:
+      e.key = payload.word("key")
+      e.code = payload.word("code")
+      e.ctrl = payload.flag("ctrl")
+      e.alt = payload.flag("alt")
+      e.meta = payload.flag("meta")
+    else:
+      var
+        x = payload{"x"}
+        y = payload{"y"}
+      e.placed = not x.isNil and not y.isNil
+      if e.placed:
+        if kind in [ord(ueSwipe), evPinch]:
+          # A swipe belongs to where it began: a card swiped is the card the
+          # finger went down on, wherever it lifted. A pinch too, from between
+          # its fingers.
+          let
+            startX = payload{"startX"}
+            startY = payload{"startY"}
+          if not startX.isNil and not startY.isNil:
+            x = startX
+            y = startY
+        elif kind == evWheel:
+          e.deltaX = payload.num("deltaX")
+          e.deltaY = payload.num("deltaY")
+        e.x = x.getFloat()
+        e.y = y.getFloat()
+        e.touch = payload.word("pointerType") == cstring"touch"
+        e.primary = payload{"button"}.getInt() == 0
+        # When it was seen (`atMs`, the host's monotonic ms; every press,
+        # move and release input_state.nim delivers says). One without says
+        # 0: its drag never glides.
+        e.atMs = int(payload{"atMs"}.getBiggestInt())
   for target in targets:
-    if target.sceneId != sceneId or keysOnly and not (target.input.keyboard and target.input.focus > 0):
-      continue
-    if down:
-      target.coasting = 0 # a finger on it again stops a box let go where it shows
-    if not target.dragging:
-      for r in target.regions:
-        target.scrolledBy(r, unheard = true)
-    if event in ["keyDown", "textInput"]:
-      if (target.input.open > 0 or target.input.link.len > 0) and payload{"key"}.getStr() == "Escape":
-        target.input.open = 0
-        target.input.link = ""
-        target.inputOnly = true
-        result = true
-      elif target.input.focus > 0:
-        target.typedKey(event, payload)
-        result = true
-      continue
-    var moved = false
-    let captured = if follows: target.captureOf(pointer) else: -1
-    # The regions are in the UI's own pixels: at render scale 2 a UI laid out
-    # at half the canvas's size is drawn twice as large.
-    let
-      scale = if target.scale > 0: target.scale else: 1'f32
-      lx = (x - target.offsetX) / scale
-      ly = (y - target.offsetY) / scale
-    # On a slow panel a hold on what only clicks is a click: no press shows
-    # there (showsPress below), so people hold until something does, and a
-    # hold was a longPress that clicked nothing. A fast panel keeps a phone's
-    # rule: a long press is no click. What has its own onLongPress, a field (the
-    # word there is selected) and the keyboard's keys (their accents) keep it.
-    var kind = kind
-    if kind == ord(ueLongPress) and placed and target.input.slow:
-      for i in countdown(target.regions.high, 0):
-        let r = target.regions[i]
-        if r.overScene(lx, ly):
-          break
-        if r.inside(lx, ly) and (r.handlers[ueLongPress] > 0 or r.handlers[ueClick] > 0 or r.field > 0):
-          # A field keeps its hold: the word there is selected.
-          if r.handlers[ueLongPress] == 0 and r.field == 0 and
-              r.handlers[ueClick] > 0 and r.handlers[ueClick] - 1 < KeyBase:
-            kind = ord(ueClick)
-          break
-    # A press on a box that scrolls drags it once it moves: from then on the
-    # moves scroll it and press nothing.
-    if target.dragKey >= 0 and target.dragPointer == pointer and (follows or down):
-      let r = target.regionOf(target.dragKey)
-      if r < 0 or down:
-        target.dragKey = -1
-      elif kind == ord(uePointerMove) and placed:
-        let
-          dx = x - target.dragX
-          dy = y - target.dragY
-        var box = target.regions[r]
-        if not target.dragging and max(abs(dx), abs(dy)) > GestureTapSlopPx and
-            (if abs(dy) > abs(dx): box.scrollY == 0 else: box.scrollX == 0):
-          # Along a way this box does not scroll (a code editor's lines that
-          # scroll sideways, in a page that scrolls down): the box around it
-          # that does, under where the press went down, as in a browser.
-          let
-            downX = (target.dragX - target.offsetX) / scale
-            downY = (target.dragY - target.offsetY) / scale
-          for i in countdown(r - 1, 0):
-            let o = target.regions[i]
-            if (if abs(dy) > abs(dx): o.scrollY > 0 else: o.scrollX > 0) and o.inside(downX, downY):
-              box = o
-              target.dragKey = o.key
-              break
-        if not target.dragging and (box.scrollX > 0 and abs(dx) > GestureTapSlopPx or
-            box.scrollY > 0 and abs(dy) > GestureTapSlopPx):
-          target.dragging = true
-          target.input.pressed.setLen(0)
-        if target.dragging:
-          # From where the box is now, by how far the finger moved since the
-          # last move: an app that moved it meanwhile (scrollTop, a code
-          # editor's lines measured above the screen) keeps what it did.
-          let (sx, sy) = target.input.scrolled(box.key)
-          let to: Axes = [
-            # The finger moved in the canvas's pixels; the box scrolls in the UI's.
-            float32(if box.scrollX > 0: clamp(sx - dx / scale, 0, box.scrollX) else: sx),
-            float32(if box.scrollY > 0: clamp(sy - dy / scale, 0, box.scrollY) else: sy)]
-          target.input.scrollTo(box.key, to[0], to[1])
-          target.dragX = x
-          target.dragY = y
-          target.inputOnly = true
-          # A slow panel shows where it got to when the finger lifts.
-          if not target.input.slow:
-            # How fast the box goes, for a glide when it lifts (ui/glide.nim).
-            target.finger.follow([to[0] - sx, to[1] - sy], payload.stampOf)
-            target.scrolledBy(box)
-            result = true
-          continue
-      elif released:
-        target.dragKey = -1
-        if target.dragging:
-          target.dragging = false
-          target.dragged = true
-          if target.input.slow:
-            target.scrolledBy(target.regions[r])
-          elif kind == ord(uePointerUp):
-            target.letGo(target.regions[r], payload.stampOf, getMonoTime()) # a cancel throws nothing
-          result = true
-    if target.repeatPointer == pointer and (released or down):
-      target.repeatPointer = -1 # backspace let go
-    if target.holdPointer == pointer and (follows or down):
-      # The finger that holds a key, its accents up: the accent nearest its
-      # x lights, wherever it is along the row, and lifting types it. Gone
-      # far from the row, none is lit, and lifted there the row stays for a
-      # tap.
-      if down or target.input.accents == 0:
-        target.holdPointer = -1
-      elif kind == ord(uePointerMove) and placed:
-        # Not drawn yet (-2): the layout lights the one nearest the x.
-        let near = target.accentNear(lx, ly)
-        target.input.accentX = if near == -1: -1 else: lx
-        if near >= -1 and near != target.input.accentLit:
-          # On every panel: only a touch screen slides, and a touch e-paper
-          # draws its partial update in a fraction of a second. Shown only at
-          # the lift, a slide along the row looked dead (the reTerminal
-          # Sticky, 2026-11-23); the moves a refresh sits on fold into one.
-          moved = true
-      elif released:
-        target.holdPointer = -1
-        # Lifted on the row's x, the accent there; far from it, or before a
-        # render drew the row, the row stays for a tap.
-        let near = if placed and event == "pointerUp": target.accentNear(lx, ly) else: -1
-        target.input.accentX = -1
-        if near >= 0:
-          target.pickAccent(near)
-          result = true
-        else:
-          moved = true
-    if target.selectPointer == pointer and (follows or down):
-      # A press that selects as it drags: the caret goes where the pointer
-      # is, the other end stays where it went down (or where shift kept it).
-      let r = target.regionOf(target.input.focus - 1)
-      if down or r < 0 or target.input.focus == 0:
-        target.selectPointer = -1
-      elif kind == ord(uePointerMove) and placed:
-        let box = target.regions[r]
-        # A mouse's drag (a touch keeps its end: selectKept).
-        if not target.selectKept:
-          target.input.anchor = true
-          target.input.anchorX = target.selectX
-          target.input.anchorY = target.selectY
-        target.input.place = true
-        target.input.placeX = lx - target.selectDX - box.x
-        target.input.placeY = ly - target.selectDY - box.y
-        target.inputOnly = true
-        # A slow panel shows the selection once the pointer lets go. The
-        # drag is the field's: nothing under it hears the move.
-        result = result or not target.input.slow
-        continue
-      elif released:
-        target.selectPointer = -1
-        if target.input.handles:
-          target.input.menu = true # let go: the menu comes back
-        moved = true
-    if target.spacePointer == pointer and (follows or down):
-      if down:
-        target.spacePointer = -1
-      elif kind == ord(uePointerMove) and placed:
-        if target.input.focus > 0 and target.spaceDrag(lx, ly, float32(GestureTapSlopPx) / scale):
-          moved = true
-      elif released:
-        if target.spaceDragging:
-          target.swallowTap = pointer # its tap types no space
-        target.spacePointer = -1
-    # What the pointer is over or pressing is drawn (`hover:`, `active:`),
-    # but not on a slow panel, as the scene switcher's and the keyboard's presses
-    # are not: a render to show one is a refresh of seconds, and the tap's
-    # own render waited behind it. On the reTerminal E1003 every tap through
-    # a layout cost two renders, the page it turned showing only with the
-    # second (2026-11-10). The two lists are for drawing alone.
-    let showsPress = not target.input.slow
-    if released:
-      target.release(pointer)
-      if target.input.pressed.len > 0:
-        if showsPress and quickTapLingers and not target.input.pressedDrawn:
-          # Lifted before any render drew the press (its two ends handled in
-          # one go behind a busy render): it shows with its answer, for a
-          # moment (`pressLinger`), or a quick tap would never look pressed.
-          target.pressLinger = true
-          target.pressSeen = false
-          # A render that never draws it lets go of it after a second all the same.
-          target.pressDue = getMonoTime() + initDuration(milliseconds = 1000)
-        else:
-          target.input.pressed.setLen(0)
-        moved = true
-      # A finger that lifts is not over anything any more.
-      if touch and target.input.hovered.len > 0:
-        target.input.hovered.setLen(0)
-        moved = true
-    if placed and (down or kind == ord(uePointerMove)):
-      let hovered = target.keysOver(lx, ly, false)
-      if showsPress and hovered != target.input.hovered:
-        target.input.hovered = hovered
-        moved = true
-      if down:
-        let pressed = target.keysOver(lx, ly, true)
-        target.pressLinger = false
-        if showsPress and pressed != target.input.pressed:
-          target.input.pressed = pressed
-          target.input.pressedDrawn = false
-          moved = true
-        # The space bar: held, the finger may drag the caret.
-        target.swallowTap = -1
-        if target.input.keyboard and target.input.focus > 0:
-          for r in target.regions:
-            if r.handlers[ueClick] - 1 == KeyBase + ord(' ') and r.inside(lx, ly):
-              target.spacePointer = pointer
-              target.spaceX = lx
-              target.spaceY = ly
-              target.spaceStep = max(r.h * 0.45, 4)
-              target.spaceRow = max(r.h, 8)
-              target.spaceCols = 0
-              target.spaceRows = 0
-              target.spaceDragging = false
-              break
-          # The character it lands on, for a tap that lifts on another.
-          target.glidePointer = -1
-          for r in target.regions:
-            let code = r.handlers[ueClick] - 1 - KeyBase
-            if code.isCharacter and r.inside(lx, ly):
-              target.glidePointer = pointer
-              target.glideCode = code
-              target.glideX = lx
-              target.glideY = ly
-              target.glideW = r.w
-              target.glideAt = getMonoTime()
-              break
-        # The innermost element that takes a press holds the pointer, unless
-        # the innermost box that scrolls is that element or drawn over it
-        # (inside it, or over it): then that box may be dragged. A menu takes
-        # its presses, so the cover under it that closes it does not, and its
-        # list still scrolls under a finger; a slider inside a list is drawn
-        # over the list and stays the slider's.
-        target.release(pointer)
-        target.dragged = false
-        var takes, box = -1
-        for i in countdown(target.regions.high, 0):
-          let r = target.regions[i]
-          if r.overScene(lx, ly):
-            break
-          if takes < 0 and (r.handlers[uePointerDown] > 0 or r.handlers[uePointerMove] > 0) and r.inside(lx, ly):
-            takes = i
-          if box < 0 and r.scrolls and r.inside(lx, ly):
-            box = i
-          if takes >= 0 and box >= 0:
-            break
-        var grabbed = false
-        if target.input.handles and target.input.focus > 0:
-          # A handle of a selection made by touch: the finger drags that end,
-          # the other stays. The menu waits until it lets go.
-          # The handles are drawn over all but the menu, which keeps clear of
-          # them: the one under the finger is the topmost there.
-          let
-            hit = target.hitAt(lx, ly, ueClick)
-            handle = if hit >= 0: target.regions[hit].handlers[ueClick] - 1 - SelectBase else: -1
-          if handle == 0 or handle == 1:
-            let
-              r = target.regions[hit]
-              (a, z) = target.input.selected
-            target.input.sel = (if handle == 0: z else: a) + 1
-            target.input.caret = if handle == 0: a else: z
-            target.input.menu = false
-            # The end is at the handle's middle, its line's middle at its top.
-            target.follow(pointer, lx - (r.x + r.w / 2), ly - r.y)
-            grabbed = true
-            takes = -1
-            box = -1
-            moved = true
-        if not grabbed and payload{"pointerType"}.getStr() != "touch" and payload{"button"}.getInt() == 0:
-          # A mouse (or a pen) on a field: it has the keyboard at once, the
-          # caret where it went down, and a drag from there selects, as on
-          # a desktop. Shift extends what was selected.
-          let hit = target.hitAt(lx, ly, uePointerDown)
-          if hit >= 0 and target.regions[hit].typesIn and target.input.open == 0:
-            let r = target.regions[hit]
-            let extend = payload{"shift"}.getBool() and target.input.focus == r.key + 1
-            target.focusField(r, lx, ly, extend)
-            target.follow(pointer, kept = extend)
-            target.selectX = lx - r.x
-            target.selectY = ly - r.y
-            takes = -1
-            box = -1
-            moved = true
-        if takes >= 0 and box < takes:
-          target.captures.add((pointer, target.regions[takes].key))
-        elif box >= 0:
-          let r = target.regions[box]
-          target.dragKey = r.key
-          target.dragPointer = pointer
-          target.dragX = x
-          target.dragY = y
-          target.dragging = false
-          target.finger = Finger(at: payload.stampOf)
-    if event == "wheel" and placed:
-      for i in countdown(target.regions.high, 0):
-        if target.regions[i].scrolls and target.regions[i].inside(lx, ly) and
-            target.wheel(target.regions[i], payload):
-          result = true
-          break
-    if kind == ord(ueSwipe) and target.dragged:
-      # The swipe a drag made scrolled the box: nothing else hears it.
-      target.dragged = false
-      continue
-    if kind == ord(ueLongPress) and target.glidePointer == pointer:
-      target.glidePointer = -1 # a hold is no tap: the key it went down on is not typed with another
-    if kind == ord(ueClick) and target.swallowTap >= 0 and target.swallowTap == pointer:
-      # The tap a drag of the space bar made on its release: no space.
-      target.swallowTap = -1
-      if moved:
-        target.inputOnly = true
-        result = true
-      continue
-    if (kind == ord(ueLongPress) or kind == ord(ueDoubleClick)) and placed and target.input.open == 0 and
-        target.input.accents == 0:
-      # On a field, the word there: as on a phone.
-      let hit = target.hitAt(lx, ly, UiEvent(kind))
-      if hit >= 0 and target.regions[hit].typesIn:
-        target.selectWord(target.regions[hit], lx, ly)
-        if kind == ord(ueLongPress):
-          # Still down: a slide from here selects on to where it goes.
-          target.follow(pointer)
-          if target.dragPointer == pointer:
-            target.dragKey = -1 # no scroll of the box around it
-        moved = true
-    if kind == ord(ueClick) and placed:
-      # A tap on a field gives it the keyboard; one anywhere else but the
-      # keyboard takes it away, and then does what it does.
-      let hit = target.hitAt(lx, ly, ueClick)
-      if target.input.accents > 0 and (hit < 0 or
-          target.regions[hit].handlers[ueClick] - 1 < AccentBase or
-          target.regions[hit].handlers[ueClick] - 1 >= SelectBase):
-        # A key's accents are up: a tap on one picks it (below); one
-        # anywhere else puts the row away, and then does what it does.
-        target.input.accents = 0
-        moved = true
-      if target.input.open > 0:
-        # The list is all there is to touch: around it, it closes.
-        if hit < 0:
-          target.input.open = 0
-          moved = true
-      elif hit >= 0 and target.regions[hit].field == 4:
-        # A <select>: its list opens (the keyboard goes first), the next
-        # layout knowing where the select is once it has gone.
-        if target.input.focus > 0:
-          target.blurField()
-        target.input.open = target.regions[hit].key + 1
-        target.input.fresh = true
-        moved = true
-      elif hit >= 0 and target.regions[hit].field > 0:
-        let r = target.regions[hit]
-        # Shift+click extends; a tap on an ESP32 has no shift to hold.
-        target.focusField(r, lx, ly, payload{"shift"}.getBool() and
-          target.input.focus == r.key + 1)
-        moved = true
-      elif target.input.focus > 0 and (hit < 0 or target.regions[hit].handlers[ueClick] <= KeyBase):
-        target.blurField()
-        moved = true
-    if moved:
-      target.inputOnly = true
+    if fos_ui_before(target.c, addr e, target.sceneId == sceneId):
       result = true
-    # A held press lost without its release (docs/events.md "Pointer": the
-    # input overflowed, the device went away, the browser lost the capture):
-    # the element holding it hears it as its release, `type` "pointerCancel",
-    # so a drag lets go. Nothing heard it before, and a desktop's selection
-    # rectangle stayed on the screen.
-    if captured >= 0 and event == "pointerCancel":
-      kind = ord(uePointerUp)
-    if not placed or handled or kind < 0 or target.call.isNil:
-      continue
-    if not capturing.isNil:
-      # A held press: its moves and its release go to the element that took
-      # it, inside its box or not, and to nothing else.
-      if captured >= 0:
-        for r in target.regions:
-          if r.key == captured:
-            let handler = r.handlers[UiEvent(kind)]
-            if handler > 0:
-              target.declined = false
-              target.call(handler - 1, event, target.handlerPayload(r, payload, scale),
-                [float32(lx - r.x), float32(ly - r.y), r.w, r.h])
-              target.inputOnly = false # whatever the handler changed, get() shows it
-              handled = true
-              # A pointer handler that returned false keeps what it did for
-              # the next render (a drawing app batching a stroke's points).
-              if not target.declined:
-                result = true
-            break
-      continue
-    # The innermost element with a handler for it: the last one painted. A
-    # key of the on-screen keyboard is the field's to edit, not the app's.
-    for i in countdown(target.regions.high, 0):
-      let r = target.regions[i]
-      if r.overScene(lx, ly):
-        break
-      let handler = r.handlers[UiEvent(kind)]
-      if handler > 0 and r.inside(lx, ly):
-        handled = true
-        if handler - 1 == LinkOpen or handler - 1 == LinkClose:
-          # Only a tap: a link has no other handler.
-          if handler - 1 == LinkOpen:
-            target.openLink(r.key)
-          else:
-            target.input.link = ""
-            target.inputOnly = true
-          result = true
-          break
-        if handler - 1 >= OptionBase:
-          target.pickOption(handler - 1 - OptionBase)
-          result = true
-          break
-        if handler - 1 >= SelectBase:
-          target.editAction(handler - 1 - SelectBase)
-          result = true
-          break
-        if handler - 1 >= AccentBase:
-          target.pickAccent(handler - 1 - AccentBase)
-          result = true
-          break
-        if handler - 1 == KeyBase:
-          # Between the keys or around them: the nearest key. The field keeps
-          # the keyboard either way.
-          let code = target.nearestKey(lx, ly)
-          if code > 0:
-            target.typeGlided(code, pointer, lx, ly)
-            target.pressKey(code)
-            result = true
-          break
-        if handler > KeyBase:
-          if kind == ord(ueLongPress): target.holdKey(handler - 1 - KeyBase, pointer, lx)
-          else:
-            target.typeGlided(handler - 1 - KeyBase, pointer, lx, ly)
-            target.pressKey(handler - 1 - KeyBase)
-        else:
-          target.declined = false
-          target.call(handler - 1, event, target.handlerPayload(r, payload, scale),
-            [float32(lx - r.x), float32(ly - r.y), r.w, r.h])
-          target.inputOnly = false # whatever the handler changed, get() shows it
-          if target.declined:
-            break # no render for it: what it did shows with the next
-        result = true
-        break
+  for target in targets:
+    if target.sceneId == sceneId and fos_ui_event(target.c, addr e):
+      result = true
 
 {.pop.}

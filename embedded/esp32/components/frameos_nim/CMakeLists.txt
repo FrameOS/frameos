@@ -12,13 +12,16 @@ if(NIM_GENERATED_SRCS)
     idf_component_register(
         SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_js_io.c"
              "fos_heap_walk.c" "fos_log_ring.c"
-             "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c"
+             "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c" "fos_veneer_island_d.c"
              # The runtime's own C, one file for every host (the Pi and the
              # preview compile it through the Nim module beside it).
              "${runtime_dir}/input/fos_input_state.c"
              "${runtime_dir}/ui/fos_style.c"
+             "${runtime_dir}/dispatch/fos_dispatch.c"
+             "${runtime_dir}/ui/fos_ui_events.c"
         INCLUDE_DIRS "include"
         PRIV_INCLUDE_DIRS "nimcache" "${runtime_dir}/input" "${runtime_dir}/ui"
+                          "${runtime_dir}/dispatch"
         # frameos_quickjs: the Nim js_runtime binds QuickJS (include path +
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed
@@ -69,12 +72,20 @@ if(NIM_GENERATED_SRCS)
         list(APPEND FRAMEOS_NIM_HOT_OPTIONS "-mtarget-align")
     endif()
     foreach(src ${NIM_GENERATED_SRCS})
+        set(is_hot FALSE)
         foreach(hot ${FRAMEOS_NIM_HOT_MODULES})
             string(FIND "${src}" "${hot}" at)
             if(NOT at EQUAL -1)
-                set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FRAMEOS_NIM_HOT_OPTIONS}")
+                set(is_hot TRUE)
             endif()
         endforeach()
+        if(is_hot)
+            set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FRAMEOS_NIM_HOT_OPTIONS}")
+        elseif(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
+            # The S3's cold modules without five passes that cost them bytes
+            # (FOS_COLD_OPTIONS, the project's CMakeLists.txt).
+            set_source_files_properties("${src}" PROPERTIES COMPILE_OPTIONS "${FOS_COLD_OPTIONS}")
+        endif()
     endforeach()
     # One copy of each function the archive holds more than once: Nim's
     # hooks of types with the same shape and generics made again per module,

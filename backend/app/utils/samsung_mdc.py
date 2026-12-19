@@ -10,7 +10,10 @@ goes over it and the display answers `MDCAUTH<<PASS>>`. The content download
 command (0xC7, 0x53 0x80 <url>) then hands it the URL of a `content.json`
 (the schedule Samsung's own E-Paper app sends), which names the picture; the
 display downloads both itself. On the way the display is asked for its
-battery (0x1B 0x73).
+battery (0x1B 0x73) and its content source (0xC7 0x81): it plays one source,
+Phone, USB, Samsung VXT or Custom in Samsung's app, and a picture sent over
+the network shows only on Phone. A display on another source is put on Phone
+after the download, so the switch shows the new picture.
 
 Here the display downloads from the backend's own routes (the frame's
 backend address, under a token made for one push), so `push` only talks MDC
@@ -40,6 +43,11 @@ RESPONSE = 0xFF
 CONTENT_DOWNLOAD = 0xC7
 BATTERY = 0x1B
 BATTERY_QUERY = 0x73
+# The content source, a subcommand of 0xC7 ("launcher play via"): read and set
+# on an EM32DX, software 1130.7 (2026-12-19).
+CONTENT_SOURCE = 0x81
+SOURCE_USB = 3
+SOURCE_PHONE = 4
 CONNECT_TIMEOUT_SECONDS = 5.0
 IO_TIMEOUT_SECONDS = 10.0
 # The battery is asked for on the way to the picture; a display that does
@@ -81,6 +89,9 @@ class DisplayBattery:
 class PushResult:
     local_address: str = ""
     battery: DisplayBattery | None = None
+    # What the display played, and what it plays after being put on Phone.
+    content_source: int | None = None
+    content_source_after: int | None = None
 
 
 def _checksum(data: bytes) -> int:
@@ -107,6 +118,13 @@ def content_download_command(url: str, display_id: int = 0) -> bytes:
 def battery_command(display_id: int = 0) -> bytes:
     """`AA 1B <id> 01 73 <checksum>`: the battery, asked."""
     return mdc_command(BATTERY, bytes([BATTERY_QUERY]), display_id)
+
+
+def content_source_command(source: int | None = None, display_id: int = 0) -> bytes:
+    """`AA C7 <id> 01 81 <checksum>` asks for the display's content source;
+    with a `source`, `AA C7 <id> 02 81 <source> <checksum>` sets it."""
+    data = bytes([CONTENT_SOURCE]) if source is None else bytes([CONTENT_SOURCE, source & 0xFF])
+    return mdc_command(CONTENT_DOWNLOAD, data, display_id)
 
 
 def parse_reply(header: bytes, rest: bytes) -> MdcReply:
@@ -137,6 +155,23 @@ def parse_battery(reply: MdcReply) -> DisplayBattery | None:
     if not reply.ack or reply.command != BATTERY or len(data) < 7 or data[0] != BATTERY_QUERY or data[4] > 100:
         return None
     return DisplayBattery(percent=data[4], plugged_in=data[6] == 2)
+
+
+def parse_content_source(reply: MdcReply) -> int | None:
+    """The answer to `content_source_command`, `81 <source>`: an EM32DX
+    answered 3 on USB and 4 on Phone. None when it is not one."""
+    data = reply.payload
+    if not reply.ack or reply.command != CONTENT_DOWNLOAD or len(data) < 2 or data[0] != CONTENT_SOURCE:
+        return None
+    return data[1]
+
+
+def source_name(source: int | None) -> str:
+    if source == SOURCE_PHONE:
+        return "phone"
+    if source == SOURCE_USB:
+        return "usb"
+    return "unknown" if source is None else str(source)
 
 
 def parse_mac(mac: str) -> bytes | None:
@@ -321,15 +356,24 @@ async def push(
         result.local_address = sockname[0] if sockname else ""
         await _authenticate(reader, writer, pin, port)
 
-        # The battery, while the display is awake and listening anyway.
-        # Nothing rides on the answer.
-        late_battery_reply = False
+        # The battery and the content source, while the display is awake and
+        # listening anyway. Nothing rides on the answers; one that comes late
+        # is passed over below.
+        late_replies = 0
         try:
             writer.write(battery_command())
             await writer.drain()
             result.battery = parse_battery(await _read_reply(reader, BATTERY_TIMEOUT_SECONDS))
         except asyncio.TimeoutError:
-            late_battery_reply = True
+            late_replies += 1
+        except DisplayError:
+            pass
+        try:
+            writer.write(content_source_command())
+            await writer.drain()
+            result.content_source = parse_content_source(await _read_reply(reader, BATTERY_TIMEOUT_SECONDS))
+        except asyncio.TimeoutError:
+            late_replies += 1
         except DisplayError:
             pass
 
@@ -350,9 +394,13 @@ async def push(
                 if replies is not None and replies.done():
                     reply = None if replies.cancelled() or replies.exception() else replies.result()
                     replies = None
-                    if reply is not None and reply.command != CONTENT_DOWNLOAD and late_battery_reply:
-                        # The battery's answer, late: the command's is still to come.
-                        late_battery_reply = False
+                    if (
+                        reply is not None
+                        and (reply.command != CONTENT_DOWNLOAD or parse_content_source(reply) is not None)
+                        and late_replies
+                    ):
+                        # The battery's or the source's answer, late: the command's is still to come.
+                        late_replies -= 1
                         replies = asyncio.create_task(_read_reply(reader, max(1.0, deadline - loop.time())))
                     elif reply is not None and reply.command == CONTENT_DOWNLOAD:
                         if not reply.ack:
@@ -374,9 +422,42 @@ async def push(
                 except (asyncio.CancelledError, Exception):
                     pass
     finally:
-        writer.close()
-        try:
-            await asyncio.wait_for(writer.wait_closed(), 2.0)
-        except (asyncio.TimeoutError, OSError, ssl.SSLError):
-            pass
+        await _close(writer)
+
+    # The display plays its content source alone, and kept the picture
+    # whatever that is: on Phone it shows. Set after the download, so the
+    # switch shows this picture and not the one before it, on a connection of
+    # its own. Nothing rides on it.
+    if result.content_source is not None and result.content_source != SOURCE_PHONE:
+        result.content_source_after = await _set_content_source(host, port, pin, SOURCE_PHONE)
     return result
+
+
+async def _close(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    try:
+        await asyncio.wait_for(writer.wait_closed(), 2.0)
+    except (asyncio.TimeoutError, OSError, ssl.SSLError):
+        pass
+
+
+async def _set_content_source(host: str, port: int, pin: str, source: int) -> int | None:
+    """The display's content source set to `source`: what it plays afterwards,
+    None when it did not say."""
+    try:
+        reader, writer = await _connect(host, port, None, 0.0)
+    except DisplayUnreachable:
+        return None
+    try:
+        await _authenticate(reader, writer, pin, port)
+        writer.write(content_source_command(source))
+        await writer.drain()
+        if not (await _read_reply(reader, BATTERY_TIMEOUT_SECONDS)).ack:
+            return None
+        writer.write(content_source_command())
+        await writer.drain()
+        return parse_content_source(await _read_reply(reader, BATTERY_TIMEOUT_SECONDS))
+    except (DisplayError, OSError, asyncio.TimeoutError, ssl.SSLError):
+        return None
+    finally:
+        await _close(writer)

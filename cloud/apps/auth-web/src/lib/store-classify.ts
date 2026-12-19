@@ -31,6 +31,7 @@ export type SceneClassification = {
 };
 
 export type ClassificationUsage = {
+  cacheWriteTokens: number;
   cachedInputTokens: number;
   inputTokens: number;
   outputTokens: number;
@@ -46,6 +47,7 @@ function usageFrom(raw: unknown): ClassificationUsage {
   const num = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
   return {
+    cacheWriteTokens: num(details?.cache_write_tokens),
     cachedInputTokens: num(details?.cached_tokens),
     inputTokens: num(usage.prompt_tokens),
     outputTokens: num(usage.completion_tokens),
@@ -290,6 +292,9 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   if (needs.includes("video")) {
     tags.push("video");
   }
+  // A scene that plays sound (frameos.audio) or records it (frameos.record)
+  // does it on a Pi and on an ESP32 with a codec or a microphone
+  // (docs/audio.md "ESP32"): no Pi's tag, and e-paper with a codec plays it.
   if (needs.includes("linux") || needs.includes("video")) {
     tags.push("raspberry-pi");
   }

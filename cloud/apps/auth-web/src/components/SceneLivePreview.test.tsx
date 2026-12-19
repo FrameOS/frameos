@@ -230,7 +230,7 @@ describe("SceneLivePreviewPanel memory limit", () => {
     expect(limits).not.toBeNull();
     // 8 MB at 1200x1600: 6.08 MB of device heap, plus the canvas the preview
     // keeps in RGBX where the frame keeps it in RGB565.
-    expect(limits!.memoryBytes).toBe(10_220_032);
+    expect(limits!.memoryBytes).toBe(9_957_888);
     expect(limits!.previewOverheadBytes).toBe(3_840_000);
     expect((screen.getByLabelText("Device to simulate") as HTMLSelectElement).disabled).toBe(false);
   });
@@ -245,15 +245,15 @@ describe("SceneLivePreviewPanel memory limit", () => {
 
     act(() =>
       previews[1]!.options.onMemory!({
-        limitBytes: 10_220_032,
-        peakBytes: 9_980_000,
+        limitBytes: 9_957_888,
+        peakBytes: 9_720_000,
         usedBytes: 9_000_000,
       })
     );
 
-    // 9.98 MB of preview peak is 5.9 MB on the frame, under its 6.1 MB — the
+    // 9.72 MB of preview peak is 5.6 MB on the frame, under its 5.8 MB — the
     // numbers its own logs would show, not the preview's inflated ones.
-    expect(screen.getByText(/peak 5.9 MB of 6.1 MB$/)).toBeTruthy();
+    expect(screen.getByText(/peak 5.6 MB of 5.8 MB$/)).toBeTruthy();
   });
 
   it("drops an out-of-memory notice when the runtime reboots at another size", async () => {
@@ -268,7 +268,7 @@ describe("SceneLivePreviewPanel memory limit", () => {
 
     act(() =>
       previews[1]!.options.onOutOfMemory!({
-        limitBytes: 10_220_032,
+        limitBytes: 9_957_888,
         peakBytes: 10_000_000,
         refusedBytes: 7_680_000,
         usedBytes: 7_700_000,

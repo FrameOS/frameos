@@ -263,6 +263,8 @@ export const allowedFrameSettingsSections: Record<WorkspaceMode, readonly string
     'frame-settings-error-behavior',
     'frame-settings-palette',
     'frame-settings-colors',
+    // Sound (docs/audio.md): any Linux frame, an ESP32 that makes sounds.
+    'frame-settings-sound',
     'frame-settings-qr',
     'frame-settings-assets',
     'frame-settings-gpio',
@@ -295,6 +297,8 @@ export const allowedFrameSettingsSections: Record<WorkspaceMode, readonly string
     'frame-settings-error-behavior',
     'frame-settings-palette',
     'frame-settings-colors',
+    // Sound (docs/audio.md): any Linux frame, an ESP32 that makes sounds.
+    'frame-settings-sound',
     'frame-settings-qr',
     'frame-settings-assets',
     'frame-settings-gpio',
@@ -330,6 +334,10 @@ export const allowedFrameSettingsSections: Record<WorkspaceMode, readonly string
     // Colors (automatic fit, frame-wide correction): Linux frames on
     // 2026.10.2 or newer, disabled with a note below that.
     'frame-settings-colors',
+    // Sound (the volume, the mute, where each kind of sound goes on a Pi):
+    // both profiles on 2026.12.7 or newer, disabled with a note below that;
+    // only on a frame that can sound.
+    'frame-settings-sound',
     // Button actions (the frame's event map): both profiles on 2026.10.20 or
     // newer, disabled with a note below that.
     'frame-settings-button-actions',
@@ -980,6 +988,7 @@ const esp32CloudFrameSettingsSections: readonly string[] = [
   'frame-settings-power',
   'frame-settings-palette',
   'frame-settings-colors',
+  'frame-settings-sound',
   'frame-settings-button-actions',
   'frame-settings-lan-access',
 ]

@@ -30,6 +30,7 @@ import {
   voiceProgressStream,
   voiceProgressText,
   wantsVoiceProgress,
+  transcriptionUsage,
 } from "./voice";
 
 // Every line a progress stream sends, as JSON.
@@ -583,6 +584,23 @@ describe("the chat log", () => {
       "1 day ago",
       "2 days ago",
     ]);
+  });
+});
+
+describe("transcription usage", () => {
+  // gpt-transcribe bills by the second and says so; the meter counts a
+  // second as one input unit of its price row (ledger pricing.ts).
+  it("meters a duration as seconds of input", () => {
+    expect(transcriptionUsage({ seconds: 4.2, type: "duration" })).toEqual({ inputTokens: 5, outputTokens: 0 });
+    expect(transcriptionUsage({ type: "duration" })).toBeNull();
+  });
+
+  it("still meters a model that reports tokens", () => {
+    expect(transcriptionUsage({ input_tokens: 55, output_tokens: 17, type: "tokens" })).toEqual({
+      inputTokens: 55,
+      outputTokens: 17,
+    });
+    expect(transcriptionUsage(undefined)).toBeNull();
   });
 });
 

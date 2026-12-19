@@ -70,7 +70,8 @@ export const cases: EvalCase[] = [
       { type: "lint_clean" },
       { type: "render_ok" },
       { type: "render_not_blank" },
-      { type: "app_used", keyword: "render/text" },
+      // Text drawn: render/text, or an app's SVG or JSX (a one-app scene).
+      { type: "draws_svg", orApps: ["render/text"] },
       { type: "refresh_interval", max: 60 },
       { type: "judge", min: 3 },
     ],
@@ -467,6 +468,146 @@ export const cases: EvalCase[] = [
     prompt: "Add the current time in the top-right corner, small, without covering the forecast.",
     seedSlug: "weather",
     tags: ["modify", "layout"],
+  },
+
+  // ------------------------------------------------------------------ hard
+  // Open-ended and ambitious, where the cases above leave every capable model
+  // at the ceiling (2026-12-18: four models within 0.15 of a judge mean of
+  // 4.9). The judge's bar is 4, and the rubric asks for design, not presence.
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "json_matches", pattern: "onClick|onPointer|pointerDown|pointerUp|\\btap\\b|swipe" },
+      { type: "refresh_interval", max: 1 },
+      { type: "judge", min: 4 },
+    ],
+    id: "create-hard-falling-blocks",
+    judgeRubric:
+      "A falling-blocks game: a well with a falling piece, the score, the level and a next-piece preview laid out beside it. A first render is a new game, so an empty well is right; judge the layout and the finish, which must look like a real game, not a debug view.",
+    prompt:
+      "A playable falling-blocks puzzle game for my touch LCD: tap the left or right third to move the piece, tap the middle to rotate it, swipe down to drop it. Show the score, the level and the next piece beside the well, and speed up as lines clear.",
+    tags: ["create", "hard", "game", "touch", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "refresh_interval", min: 600 },
+      { type: "judge", min: 4 },
+    ],
+    frame: big,
+    id: "create-hard-generative-poster",
+    judgeRubric:
+      "A striking, balanced Bauhaus-like composition of circles, half-circles and bars in only black, white, red, yellow, blue and green: bold geometry and deliberate empty space, never noise or clutter.",
+    prompt:
+      "Generative art for my 13.3\" six-colour e-paper (black, white, red, yellow, blue, green): a Bauhaus-style poster of circles, half-circles and bars, a new composition every hour, seeded by the date and hour so it stays the same all hour. Each one should feel designed, not random.",
+    tags: ["create", "hard", "art", "svg", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "json_matches", pattern: "onClick|onPointer|pointerDown|pointerUp|\\btap\\b" },
+      { type: "json_matches", pattern: "\\\\?\"persist\\\\?\"|frameos\\.remember|\\\\?\"disk\\\\?\"" },
+      { type: "judge", min: 4 },
+    ],
+    id: "create-hard-habit-grid",
+    judgeRubric:
+      "A tidy grid of five habits by fourteen days, each habit's current streak shown, every label readable. A first render has nothing ticked yet, so empty cells and zero streaks are right; judge whether a tick would clearly show.",
+    prompt:
+      "A habit tracker for my touch frame: five habits (Water, Walk, Read, Stretch, Sleep 8h) down the side and the last 14 days across. Tapping a cell ticks it off or clears it; each habit shows its current streak. The ticks must survive a reboot.",
+    tags: ["create", "hard", "touch", "state", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "refresh_interval", max: 60 },
+      { type: "judge", min: 4 },
+    ],
+    id: "create-hard-departures",
+    judgeRubric:
+      "A dark split-flap departure board with eight legible rows of time, destination, platform and a coloured status. It should look like a real station board, and every row's time should be after the render time.",
+    prompt:
+      "A departure board in the style of an old split-flap display for my LCD: eight rows of trains with time, destination, platform and status (on time, delayed, cancelled, each in its own colour). Make up realistic services to Belgian cities, repeating every hour, so the board always shows the next eight departures from now.",
+    tags: ["create", "hard", "svg", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "refresh_interval", max: 60 },
+      { type: "judge", min: 4 },
+    ],
+    id: "create-hard-world-clocks",
+    judgeRubric:
+      "Four analog clock faces whose hands show each city's real time at the render time, the night faces dark and the day faces light, the names and digital times readable.",
+    prompt:
+      "Four analog clocks side by side for Tokyo, London, New York and Sydney. Shade each face dark when it is night in that city and light when it is day, and put the city name and the digital time under each. Update every minute.",
+    tags: ["create", "hard", "clock", "svg", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "modify_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      // The settings it was told to keep; a redesign may drop the ones that
+      // only steered the old layout (its hourly graph, its stacked mode).
+      { type: "field_exists", name: "location" },
+      { type: "field_exists", name: "temperatureUnit" },
+      { type: "judge", min: 4 },
+    ],
+    id: "modify-hard-weather-poster",
+    judgeRubric:
+      "A calm, editorial weather poster: one dominant temperature, one short line of description, a small six-hour trend line, generous white space. Live values, nothing cluttered.",
+    prompt:
+      "Redesign this completely as a calm, editorial weather poster: one huge temperature, a single line of description, the next six hours as a minimal sparkline, and lots of white space. Keep my location and unit settings.",
+    seedSlug: "weather",
+    tags: ["modify", "hard", "svg"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "json_matches", pattern: "onClick|onPointer|pointerDown|pointerUp|\\btap\\b" },
+      { type: "json_matches", pattern: "\\\\?\"persist\\\\?\"|frameos\\.remember|\\\\?\"disk\\\\?\"" },
+      { type: "judge", min: 4 },
+    ],
+    id: "create-hard-word-game",
+    judgeRubric:
+      "A word game board: a six-row grid of five letter tiles and an on-screen keyboard, tidy and readable. Empty tiles are fine for a new day.",
+    prompt:
+      "A daily five-letter word guessing game for my touch frame, with an on-screen keyboard: six guesses, tiles turn green, yellow or grey, the word changes each day (from a built-in list of at least 100 words), and today's progress survives a reboot.",
+    tags: ["create", "hard", "game", "touch", "state", "code"],
+  },
+  {
+    checks: [
+      { type: "delivered", tool: "build_scene" },
+      { type: "lint_clean" },
+      { type: "render_ok" },
+      { type: "render_not_blank" },
+      { type: "judge", min: 4 },
+    ],
+    frame: big,
+    id: "create-hard-orrery",
+    judgeRubric:
+      "A clean top-down solar system: the sun in the middle, eight labelled planets on their orbits at distinct positions, the date shown, readable on a large panel.",
+    prompt:
+      "An orrery for my 13.3\" e-paper: the eight planets on their orbits around the sun at their real positions for today (simple orbital elements are fine), each labelled, with today's date. Redraw once a day.",
+    tags: ["create", "hard", "svg", "code"],
   },
 ];
 

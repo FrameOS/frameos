@@ -261,8 +261,101 @@ describe("the Settings panel on a cloud-managed Linux frame", () => {
     expect(flip?.matches(":disabled")).toBe(true);
     // Every gated batch says so — the extended one, the hardware one, the
     // display driver, the input batch, the colours batch, the button
-    // actions (the frame's event map), the scale and the frame page switch.
-    expect(screen.getAllByText(/once the frame connects and reports its version/i).length).toBe(8);
+    // actions (the frame's event map), the scale, the frame page switch and
+    // the sound.
+    expect(screen.getAllByText(/once the frame connects and reports its version/i).length).toBe(9);
+  });
+
+  it("sets the volume, the mute and where each kind of sound goes, on firmware that has them (docs/audio.md)", () => {
+    const outputs = [
+      { id: "alsa:vc4hdmi0", kind: "hdmi", name: "HDMI 1", present: true, media: true, feedback: true },
+      { id: "alsa:vc4hdmi1", kind: "hdmi", name: "HDMI 2", present: false },
+      { id: "alsa:Device", kind: "usb", name: "USB Audio", present: true },
+    ];
+    const pi = cloudFrame("raspberry-pi-64", "2026.12.7", undefined, { volume: 60, muted: false, soundOutputs: outputs });
+    renderPanel(pi);
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    const slider = screen.getByTestId("volume-slider") as HTMLInputElement;
+    expect(slider.value).toBe("60");
+    expect(slider.matches(":disabled")).toBe(false);
+    fireEvent.change(slider, { target: { value: "35" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.volume).toBe(35);
+    // Automatic says what it picks now; an output not there now says so.
+    const media = screen.getByText("Media plays on").closest("div")!.querySelector("select")!;
+    const labels = Array.from(media.querySelectorAll("option")).map((option) => option.textContent);
+    expect(labels).toEqual(["Automatic (now HDMI 1)", "HDMI 1", "HDMI 2 (not connected)", "USB Audio"]);
+    fireEvent.change(media, { target: { value: "alsa:Device" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.sound_route).toEqual({ media: "alsa:Device", feedback: "" });
+    cleanup();
+
+    // Below the floor: drawn, disabled, and says why.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.6"));
+    expect((screen.getByTestId("volume-slider") as HTMLInputElement).matches(":disabled")).toBe(true);
+    expect(screen.getByText(/The volume needs FrameOS 2026\.12\.7 or newer/)).toBeTruthy();
+    cleanup();
+
+    // An ESP32 that makes sounds gets the volume and the mute, and no outputs to pick.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: true }));
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    expect(screen.queryByText("Media plays on")).toBeNull();
+    cleanup();
+
+    // One that makes none draws no Sound at all.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: false }));
+    expect(screen.queryByRole("heading", { name: "Sound" })).toBeNull();
+  });
+
+  it("sets the microphone's switch and gain, and on a Pi the input that hears (docs/audio.md \"Inputs\")", () => {
+    const soundInputs = [
+      { id: "alsa:Mic", kind: "usb", name: "USB microphone", present: true, record: true, voice: true },
+      { id: "alsa:hat", kind: "i2s", name: "Mic HAT", present: true },
+    ];
+    const pi = cloudFrame("raspberry-pi-64", "2026.12.7", undefined, {
+      soundRoute: { media: "alsa:vc4hdmi0" },
+      soundInputs,
+      microphoneOff: false,
+      inputGain: 3,
+    });
+    renderPanel(pi);
+    expect((screen.getByTestId("input-gain-slider") as HTMLInputElement).value).toBe("3");
+    fireEvent.change(screen.getByTestId("input-gain-slider"), { target: { value: "-12" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.input_gain).toBe(-12);
+    const voice = screen.getByText("Voice chat hears").closest("div")!.querySelector("select")!;
+    expect(Array.from(voice.querySelectorAll("option")).map((option) => option.textContent)).toEqual([
+      "Automatic (now USB microphone)",
+      "USB microphone",
+      "Mic HAT",
+    ]);
+    fireEvent.change(voice, { target: { value: "alsa:hat" } });
+    // The route goes whole: the output chosen stays beside the input.
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.sound_route).toEqual({
+      media: "alsa:vc4hdmi0",
+      feedback: "",
+      voice: "alsa:hat",
+    });
+    const off = screen.getByText("Microphone off").closest("div")!.parentElement!.querySelector('[role="switch"]')!;
+    fireEvent.click(off);
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.microphone_off).toBe(true);
+    cleanup();
+
+    // A Pi that hears nothing has no microphone to set.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.7", undefined, { soundInputs: [] }));
+    expect(screen.queryByText("Microphone off")).toBeNull();
+    cleanup();
+
+    // Below the floor: drawn, disabled, and says why.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.6", undefined, { soundInputs }));
+    expect((screen.getByTestId("input-gain-slider") as HTMLInputElement).matches(":disabled")).toBe(true);
+    expect(screen.getByText(/The microphone's settings need FrameOS 2026\.12\.7 or newer/)).toBeTruthy();
+    cleanup();
+
+    // An ESP32 with a microphone: the switch and the gain, no input to pick,
+    // even on a board that makes no sound.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: false, microphone: true }));
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    expect(screen.getByText("Microphone off")).toBeTruthy();
+    expect(screen.queryByTestId("volume-slider")).toBeNull();
+    expect(screen.queryByText("Record from")).toBeNull();
   });
 
   it("offers the display driver on firmware that takes it, showing the one the frame reports", () => {
@@ -370,6 +463,42 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     fireEvent.click(toggle());
     expect(screen.getAllByText("Off: only the picture").length).toBeGreaterThan(0);
     expect(frameLogic({ frameId: sticky("2026.12.3").id }).values.frameForm.sleep_mark).toBe(false);
+  });
+
+  it("offers a USB disk's Samsung display on the network, on firmware that knows it", () => {
+    // docs/usb-disk.md "The display on the network" (2026.12.7): how the
+    // pictures go, the display's address, PIN and network standby.
+    const board = (frameosVersion: string, fields: Partial<FrameType> = {}) =>
+      ({ ...cloudFrame("esp32-s3", frameosVersion, "USB_DISK", { panel: "USB_DISK" }), ...fields }) as FrameType;
+    const emdxFields = ["picture_via", "emdx_host", "emdx_pin", "emdx_standby"];
+
+    renderPanel(board("2026.12.7"));
+    expect(screen.getByRole("heading", { name: "Samsung display" })).toBeTruthy();
+    for (const name of emdxFields) {
+      expect(renderedFieldNames()).toContain(name);
+    }
+    expect(document.querySelector('input[name="emdx_pin"]')?.getAttribute("type")).toBe("password");
+    // As a stick, the stick's own settings show beside them.
+    expect(renderedFieldNames()).toContain("usb_folder");
+    cleanup();
+
+    // Over the network there is no stick: no folder, file or replug.
+    renderPanel(board("2026.12.7", { picture_via: "network" }));
+    expect(renderedFieldNames()).not.toContain("usb_folder");
+    expect(renderedFieldNames()).not.toContain("usb_replug_ms");
+    expect(renderedFieldNames()).toContain("usb_inks");
+    cleanup();
+
+    // Firmware from before the keys refuses the whole push on them.
+    renderPanel(board("2026.12.6"));
+    expect(screen.getByText(/network settings need FrameOS 2026\.12\.7/)).toBeTruthy();
+    expect((document.querySelector('input[name="emdx_host"]') as HTMLInputElement | null)?.matches(":disabled")).toBe(true);
+    expect((document.querySelector('input[name="usb_folder"]') as HTMLInputElement | null)?.matches(":disabled")).toBe(false);
+    cleanup();
+
+    // An ESP32 that is no USB disk draws none of it.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7"));
+    expect(screen.queryByRole("heading", { name: "Samsung display" })).toBeNull();
   });
 
   it("offers no SSH keys: an ESP32 is flashed, not imaged", () => {

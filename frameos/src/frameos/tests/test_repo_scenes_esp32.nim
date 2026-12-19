@@ -5,6 +5,9 @@ import ../types
 import ../utils/image
 import ../utils/memory
 import ../values
+import ../js_runtime/app_runtime
+import ../utils/app_images
+import ../utils/http_client
 import ./repo_scenes
 
 # Renders the bundled repo scenes through the interpreter with an ESP32-like
@@ -42,7 +45,16 @@ let networkApps = toHashSet([
   # Mega weather's the same way ("No forecast for Brussels", 2026-12-16)
   "weatherYear", "placeLookup", "worldTimes", "megaWeather",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms"
+  "archiveFilms",
+  # the Tado thermostat sample's own JS app: a frame never signed in asks
+  # tado° for a sign-in code at its first render
+  "tadoThermostat",
+  # The integration samples that read the network with no settings: Bluesky's,
+  # Formula 1's and Energy-Charts' public APIs, Plex's sign-in code, Philips'
+  # bridge discovery
+  "bluesky", "formula1", "electricityPrices", "plex", "philipsHue",
+  # the Internet radio sample's own JS app: Radio Browser's station directory
+  "internetRadio"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([
@@ -109,6 +121,8 @@ proc sceneAppKeywords(scene: FrameSceneInput, allScenes: seq[FrameSceneInput],
   if scene.id.string in visited:
     return
   visited.incl(scene.id.string)
+  if scene.app.len > 0: # a scene that is one app has no nodes to name it
+    result.incl(scene.app)
   for node in scene.nodes:
     let keyword = node.data{"keyword"}.getStr()
     if keyword.len == 0:
@@ -142,6 +156,22 @@ proc renderScene(sceneId: SceneId, assetsPath: string,
 
 let renderNetworkScenes = getEnv("FRAMEOS_TEST_NETWORK") == "1"
 
+# Offline means it: a scene that asks for something anyway gets no answer, and
+# has to render all the same, its error being what a frame without a network
+# shows. Every one-app sample went past the list above, which was read off
+# nodes alone, and CI was red when Open-Meteo did not answer (2026-12-17).
+var askedOf: seq[string]
+proc offlineRequest(url, httpMethod, body: string; headers: seq[SimpleHttpHeader]): tuple[code: int, body: string] {.gcsafe.} =
+  {.cast(gcsafe).}: askedOf.add(url)
+  raise newException(IOError, "offline")
+proc offlineDownload(url: string, maxBytes: int, target: Image, fit: ScaledDecodeFit,
+    boundWidth: int, boundHeight: int): tuple[image: Image, data: string] {.gcsafe.} =
+  {.cast(gcsafe).}: askedOf.add(url)
+  raise newException(IOError, "offline")
+if not renderNetworkScenes:
+  jsHttpRequestHook = offlineRequest
+  contextDownloadHook = offlineDownload
+
 # Fixture "SD card": a 10-megapixel JPEG that only fits through the
 # streaming, display-bounded decode path under the ESP32-like budget, and a
 # canvas-sized PNG that relies on the streamed scanline decode.
@@ -162,6 +192,7 @@ var templateCount = 0
 var renderedScenes = 0
 var skippedNetwork: seq[string] = @[]
 var skippedHostOnly: seq[string] = @[]
+var renderedOffline: seq[string] = @[]
 
 for kind, templateDir in walkDir(SamplesDir):
   if kind != pcDir:
@@ -203,6 +234,7 @@ for kind, templateDir in walkDir(SamplesDir):
         %*{"imageFolder": fixtureDir}
       else: %*{}
     renderChainErrors = @[]
+    askedOf = @[]
     let (scene, image) = renderScene(sceneInput.id, fixtureDir, persistedState)
     doAssert image.width == 800 and image.height == 480,
       sceneLabel & ": rendered " & $image.width & "x" & $image.height
@@ -215,7 +247,9 @@ for kind, templateDir in walkDir(SamplesDir):
     )
     let secondImage = render(scene, context)
     doAssert secondImage.width == 800 and secondImage.height == 480
-    doAssert renderChainErrors.len == 0,
+    if askedOf.len > 0:
+      renderedOffline.add(sceneLabel)
+    doAssert renderChainErrors.len == 0 or askedOf.len > 0,
       sceneLabel & ": render chain errors:\n" & renderChainErrors.join("\n")
 
     if templateName == "SD card image":
@@ -287,4 +321,5 @@ doAssert templateCount >= 15, "expected the full samples repo, found " & $templa
 doAssert renderedScenes >= 8, "expected to render most sample scenes offline, rendered " & $renderedScenes
 
 echo "test_repo_scenes_esp32: rendered ", renderedScenes, " scenes from ", templateCount,
-  " templates (skipped ", skippedNetwork.len, " network, ", skippedHostOnly.len, " host-only)"
+  " templates (", renderedOffline.len, " of them asked the network and got nothing; skipped ", skippedNetwork.len,
+  " network, ", skippedHostOnly.len, " host-only)"

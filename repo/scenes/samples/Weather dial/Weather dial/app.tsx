@@ -103,6 +103,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const first = Math.max(0, hourIndex(hourly, now))
   const hours = []
   for (let i = first; i < Math.min(hourly.temperature.length, first + 24); i++) hours.push(i)
+  // A forecast that ended (the frame's clock is ahead) has no hours to draw.
+  if (hours.length < 2) throw new Error('The forecast does not reach this hour')
 
   // Where the dial goes, and what goes beside it.
   const wide = W >= H * 1.25
