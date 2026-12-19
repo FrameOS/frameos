@@ -258,12 +258,12 @@ Kept small, one native for the player (`jsVideo`, as before):
   plays its soundtrack with no change. What it returns says `audio` (true
   while its sound plays: the source has a sound and the frame has a media
   output).
-- **`frameos.audio(key, {src, storage, loop, paused, start, background, volume, muted, eq, balance, bars, wave, headers})`**:
+- **`frameos.audio(key, {src, storage, loop, paused, start, background, stopAt, volume, muted, eq, balance, bars, wave, headers})`**:
   a sound with no picture (an internet radio, a podcast, an alarm sound): the
   same sources and the same network guard as a video. It returns
   `{ __frameosType: "audio", id, audio, source, src, state, time, duration,
-  live, volume, muted, audible, background, mixer, meta, bars, wave, peak,
-  error }` and draws nothing (`audible`: an output takes it). It is a source
+  live, volume, muted, audible, background, stopAt, mixer, meta, bars, wave,
+  peak, error }` and draws nothing (`audible`: an output takes it). It is a source
   of the mixer, `<scene id>/<key>`, and plays in the background by default
   ("Background play"); `background: false` pauses it while its scene does
   not show, as 2026.12.7 did. Called with the key alone it is what plays
@@ -291,7 +291,7 @@ Kept small, one native for the player (`jsVideo`, as before):
   `i2s`, `usb`, `browser`, "" where none), the kind of input a recording
   hears with (`usb`, `i2s`, `pdm`, `codec`; "" none or the microphone off),
   and the mixer's sources now: `{source, scene, key, kind, state,
-  background, volume, muted, output, meta}` each, `kind` one of `audio`,
+  background, volume, muted, output, label, stopAt, peak, meta}` each, `kind` one of `audio`,
   `video`, `feedback`, `record`, `volume` and `muted` the owner's level for
   it, `meta` its title, artist, stream title and station name where it has
   them. Never a source's `src`: a URL may hold a token. Undefined on a
@@ -362,6 +362,27 @@ A sound with no picture is the frame's once it plays, not its scene's.
 - At most 8 sources of scenes play at once on a frame; a ninth stops the
   background one started first.
 
+### A stop time
+
+A sleep timer, an alarm that rings for ten minutes: `stopAt`, the time it
+ends, in milliseconds since 1970 (`Date.now() + 30 * 60e3`).
+
+- **The host keeps it, not the app.** The mixer ends the source at that time
+  whether its scene shows or not and whether its interpreter is alive or not,
+  faded out over the 2 s before it (`STOP_FADE_MS`, `fos_mix_fade`). Then it
+  is `stopped`, as after Stop on the frame page: the same `src` stays
+  stopped, and `seekVideo` or another `src` starts it again.
+- **A time, not a length** (`stopAt`, never a `stopAfter` of seconds):
+  options apply on every call, so a length would start again at every render
+  and never come; a time is the same on every call, in any interpreter, and
+  across a restart of the scene. A time already gone stops it at once.
+- **Left out, it stays as it is; `null` or `0` clears it.** A scene that
+  finds its radio again with the key alone, or calls without it, does not
+  cancel a timer someone set.
+- It is in the ref (`stopAt`, null when none) and in `app.frame.sound.sources`,
+  so the frame page says "Stops 21:30" beside the source, and a player its
+  own countdown.
+
 ### Equalizer, balance and what is heard
 
 For the music players (a Winamp, a radio), the same options on
@@ -370,8 +391,8 @@ For the music players (a Winamp, a radio), the same options on
 - **`eq: {preamp, bands}`**: Winamp's ten bands (60, 170, 310, 600 Hz, 1, 3,
   6, 12, 14, 16 kHz), each -12 to 12 dB, and a preamp in dB before them. A
   band is a peaking filter (a biquad, Q about 1.4) in the core; a flat one is
-  not run. Changed at once, smoothed over a few milliseconds so it does not
-  click.
+  not run. Changed at once; the filters keep their state, so a change does
+  not click.
 - **`balance`**: -1 the left alone, 0 both, 1 the right alone (the other side
   turned down, never panned across).
 - **`bars: n`** (up to 75) asks for the spectrum of what is heard now, `n`

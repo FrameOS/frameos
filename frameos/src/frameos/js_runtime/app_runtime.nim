@@ -118,20 +118,28 @@ type
       toldSound: bool ## its `video:sound` line said
 
   JsAudio = object
-    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): the app's
-    ## sound called `key`, a player with no picture. `id` 0: it failed.
+    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): a scene's
+    ## sound called `key`, a player with no picture, the host's (it outlives
+    ## the interpreter that started it). `id` 0: it failed.
     key, src, storage, headers: string
     id: int
     error: string
     when not defined(frameosEmbedded) and not defined(frameosWasm):
+      sceneId: string ## the scene it is of
+      mixKey: string ## its source in the frame's mixer, "<scene id>/<key>"
       player: SoundPlayer
       source: VideoSource
       startAt: float ## the source's time its ffmpeg started at
       loop, loopFile: bool
       paused: bool ## the app's
       away: bool ## its scene is not shown (runner.nim: closed, opened again)
+      background: bool ## plays on without its scene (the default)
+      stopped: bool ## stopped by its stop time or on the frame page: not again for the same src
+      stopAtMs: int64 ## it ends then (epoch ms), 0 never
       share: float
       muted: bool
+      preamp, balance: float
+      bands: array[10, float] ## its equalizer, dB
 
   JsonView = object
     ## What a plain object an app reads (`app.config`, `app.state`) was built
@@ -270,8 +278,6 @@ type
       ## `frameos.video(key, ...)`: its videos, playing until the interpreter
       ## goes, the key plays something else or `frameos.releaseVideo`
       ## (MaxVideos at most; js_video.nim).
-    audios: seq[JsAudio]
-      ## `frameos.audio(key, ...)`: its sounds, as its videos are kept.
       ## `fetchImage(url, {keep: true})`'s pictures, oldest first: they stay
       ## for later renders until `frameos.releaseImage` or the interpreter
       ## goes (MaxKeptImages at most).

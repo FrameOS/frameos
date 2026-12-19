@@ -1,8 +1,10 @@
 ## Sound for JS apps on a Linux frame (docs/audio.md "A scene's API"): what
 ## `app.frame` says of it, a video's soundtrack at the frame's volume (and
-## none when `muted`), `frameos.audio` paused while its scene is away. On a
-## frame of no device (fos_audio_test_mode): what the mixer hears is counted.
-## The players are skipped where there is no ffmpeg.
+## none when `muted`), `frameos.audio` playing on in the background (paused
+## while its scene is away only with `background: false`), found again by
+## its key, and ended at its stop time. On a frame of no device
+## (fos_audio_test_mode): what the mixer hears is counted. The players are
+## skipped where there is no ffmpeg.
 
 import std/[json, os, osproc, strutils, times, unittest]
 import pixie
@@ -95,8 +97,19 @@ export function get(app) {
 
 const radio = """
 export function get(app) {
-  const sound = frameos.audio('radio', { src: app.state.src || 'media/tone.wav', loop: true })
+  const options = { src: app.state.src || 'media/tone.wav', loop: true, background: app.state.background ?? true,
+    bars: 10 }
+  if (app.state.stopAt !== undefined) options.stopAt = app.state.stopAt
+  const sound = frameos.audio('radio', options)
   frameos.setState('audio', sound)
+  frameos.setState('sources', app.frame.sound.sources)
+  return <div className="w-full h-full" />
+}
+"""
+
+const finder = """
+export function get(app) {
+  frameos.setState('audio', frameos.audio('radio'))
   return <div className="w-full h-full" />
 }
 """
@@ -111,7 +124,9 @@ suite "sound in a JS app":
     let ui = newUi(facts, "tests/sound-facts", config)
     discard ui.render()
     check ui.scene.state{"video"}.getBool() == (findExe("ffmpeg").len > 0)
-    check ui.scene.state{"sound"} == %*{"volume": 70, "muted": false, "feedback": "hdmi", "media": "hdmi"}
+    check ui.scene.state{"sound"} == %*{"volume": 70, "muted": false, "feedback": "hdmi", "media": "hdmi",
+      "sources": [{"source": "feedback", "scene": "", "key": "feedback", "kind": "feedback", "state": "paused",
+        "background": false, "volume": 100, "muted": false, "output": "hdmi", "peak": [0, 0]}]}
 
   test "a video's soundtrack plays at the frame's volume, and none when muted":
     if not haveFfmpeg:
@@ -130,7 +145,7 @@ suite "sound in a JS app":
       check quietFor(0.3) == 0
       releaseIdleJsAppRuntimes()
 
-  test "frameos.audio plays, and pauses while its scene is away":
+  test "frameos.audio plays on in the background, and pauses with its scene only when asked":
     if not haveFfmpeg:
       skip()
     else:
@@ -139,10 +154,32 @@ suite "sound in a JS app":
       check ui.scene.state{"audio"}{"state"}.getStr() == "playing"
       check ui.scene.state{"audio"}{"audible"}.getBool()
       check ui.scene.state{"audio"}{"id"}.getInt() > 0
+      check ui.scene.state{"audio"}{"source"}.getStr() == "tests/sound-radio/radio"
+      check ui.scene.state{"audio"}{"background"}.getBool()
+      check ui.scene.state{"audio"}{"mixer"} == %*{"volume": 100, "muted": false}
       ui.playFor(0.4)
       check quietFor(0.2) > 0
-      let heard = ui.scene.state{"audio"}{"time"}.getFloat()
-      check heard > 0
+      check ui.scene.state{"audio"}{"bars"}.len == 10
+      var listed = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-radio/radio":
+          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav"
+      check listed
+      # Away, it plays on: a radio in the background.
+      pauseSceneSounds("tests/sound-radio", true)
+      sleep(200)
+      check quietFor(0.3) > 0
+      # Its interpreter gone, the scene finds it again by its key.
+      let id = ui.scene.state{"audio"}{"id"}.getInt()
+      releaseIdleJsAppRuntimes()
+      let again = newUi(finder, "tests/sound-radio", config)
+      discard again.render()
+      check again.scene.state{"audio"}{"id"}.getInt() == id
+      check again.scene.state{"audio"}{"state"}.getStr() == "playing"
+      pauseSceneSounds("tests/sound-radio", false)
+      # With background: false it pauses while its scene is away.
+      ui.scene.state["background"] = %*false
+      discard ui.render()
       pauseSceneSounds("tests/sound-radio", true)
       sleep(200)
       check quietFor(0.3) == 0
@@ -155,6 +192,39 @@ suite "sound in a JS app":
       ui.playFor(0.4)
       check quietFor(0.2) > 0
       releaseIdleJsAppRuntimes()
+      stopAllSceneSounds()
+
+  test "a stop time the host keeps: faded, then stopped, without its scene; null clears it":
+    if not haveFfmpeg:
+      skip()
+    else:
+      let ui = newUi(radio, "tests/sound-sleep", config)
+      ui.playFor(20, proc(): bool = ui.scene.state{"audio"}{"state"}.getStr() == "playing")
+      let at = int64(epochTime() * 1000) + 800
+      ui.scene.state["stopAt"] = %at
+      discard ui.render()
+      check ui.scene.state{"audio"}{"stopAt"}.getBiggestInt() == at
+      var listed = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-sleep/radio":
+          listed = source{"stopAt"}.getBiggestInt() == at
+      check listed
+      # Its scene away and its interpreter gone: the mixer ends it all the same.
+      pauseSceneSounds("tests/sound-sleep", true)
+      releaseIdleJsAppRuntimes()
+      sleep(1200)
+      check quietFor(0.2) == 0
+      let back = newUi(finder, "tests/sound-sleep", config)
+      discard back.render()
+      check back.scene.state{"audio"}{"state"}.getStr() == "stopped"
+      # Stopped, the same src stays stopped; a seek starts it again.
+      pauseSceneSounds("tests/sound-sleep", false)
+      ui.scene.state["stopAt"] = newJNull()
+      discard ui.render()
+      check ui.scene.state{"audio"}{"state"}.getStr() == "stopped"
+      check ui.scene.state{"audio"}{"stopAt"}.kind == JNull
+      releaseIdleJsAppRuntimes()
+      stopAllSceneSounds()
 
   test "a sound that cannot play says why":
     let ui = newUi(radio, "tests/sound-missing", config)
@@ -164,5 +234,6 @@ suite "sound in a JS app":
     check ui.scene.state{"audio"}{"id"}.getInt() == 0
     check ui.scene.state{"audio"}{"error"}.getStr().len > 0
     releaseIdleJsAppRuntimes()
+    stopAllSceneSounds()
 
 removeDir(assets)

@@ -7,6 +7,7 @@
 #include "fos_audio_linux.h"
 
 #include <string.h>
+#include <unistd.h>
 
 void fos_audio_set_spawn_lock(void (*lock)(void), void (*unlock)(void)) {
     (void)lock;
@@ -44,8 +45,11 @@ bool fos_audio_tone(const uint16_t *hz, const uint16_t *ms, int count) {
     return false;
 }
 
-fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, uint32_t share_q16, bool paused) {
+fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, const char *key, int source_kind,
+                                          uint32_t share_q16, bool paused) {
     (void)kind;
+    (void)key;
+    (void)source_kind;
     (void)share_q16;
     (void)paused;
     return NULL;
@@ -61,12 +65,28 @@ size_t fos_audio_stream_write(fos_audio_stream_t *stream, const int16_t *frames,
 
 void fos_audio_stream_close(fos_audio_stream_t *stream) { (void)stream; }
 
-fos_audio_player_t *fos_audio_player_start(const char *const *argv, fos_sound_kind_t kind, uint32_t share_q16,
-                                           bool paused) {
+fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
+                                           fos_sound_kind_t kind, uint32_t share_q16, bool paused) {
     (void)argv;
+    (void)key;
+    (void)source_kind;
     (void)kind;
     (void)share_q16;
     (void)paused;
+    return NULL;
+}
+
+fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
+                                           uint32_t share_q16, bool paused, double duration) {
+    /* Nothing reads it here, so nobody makes it: one read asks
+     * fos_audio_can_play first. Closed, its writer stops on it. */
+    if (fd >= 0) close(fd);
+    (void)key;
+    (void)source_kind;
+    (void)kind;
+    (void)share_q16;
+    (void)paused;
+    (void)duration;
     return NULL;
 }
 
@@ -125,6 +145,52 @@ void fos_audio_player_error(fos_audio_player_t *player, char *out, size_t cap) {
 void fos_audio_player_stop(fos_audio_player_t *player) { (void)player; }
 
 const char *fos_audio_last_error(void) { return "This frame has no sound"; }
+
+void fos_audio_set_level(const char *key, uint8_t level, bool muted) {
+    (void)key;
+    (void)level;
+    (void)muted;
+}
+void fos_audio_player_eq(fos_audio_player_t *player, float preamp_db, const float *band_db) {
+    (void)player;
+    (void)preamp_db;
+    (void)band_db;
+}
+void fos_audio_player_balance(fos_audio_player_t *player, float balance) {
+    (void)player;
+    (void)balance;
+}
+void fos_audio_player_label(fos_audio_player_t *player, const char *label, bool background) {
+    (void)player;
+    (void)label;
+    (void)background;
+}
+void fos_audio_player_stop_at(fos_audio_player_t *player, int64_t epoch_ms) {
+    (void)player;
+    (void)epoch_ms;
+}
+void fos_audio_player_analyse(fos_audio_player_t *player, float *bars, int nbars, float *wave, int nwave,
+                              float *peak) {
+    (void)player;
+    for (int i = 0; bars && i < nbars; i++) bars[i] = 0;
+    for (int i = 0; wave && i < nwave; i++) wave[i] = 0;
+    if (peak) peak[0] = peak[1] = 0;
+}
+bool fos_audio_stop_source(const char *key, int fade_ms) {
+    (void)key;
+    (void)fade_ms;
+    return false;
+}
+int fos_audio_levels(fos_audio_level_t *out, int max) {
+    (void)out;
+    (void)max;
+    return 0;
+}
+int fos_audio_sources(fos_audio_source_t *out, int max) {
+    (void)out;
+    (void)max;
+    return 0;
+}
 
 void fos_audio_test_mode(const char *cards_text, const char *hdmi_connected) {
     (void)cards_text;

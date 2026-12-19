@@ -71,6 +71,7 @@ int fos_mix_open(fos_mix_t *mix, const char *key, fos_source_kind_t kind, uint32
         s->trim_q16 = 65536;
         s->level = 100;
         s->share = 1.0f;
+        s->fade = 1.0f;
         s->preamp = 1.0f;
         s->history = history_frames ? history : NULL;
         s->history_frames = history ? history_frames : 0;
@@ -155,6 +156,13 @@ void fos_mix_balance(fos_mix_t *mix, int slot, float balance) {
     mix->source[slot].balance = balance;
 }
 
+void fos_mix_fade(fos_mix_t *mix, int slot, float fade) {
+    if (!slot_ok(mix, slot)) return;
+    if (!(fade >= 0.0f)) fade = 0.0f;
+    if (fade > 1.0f) fade = 1.0f;
+    mix->source[slot].fade = fade;
+}
+
 static float clamp_db(float db) {
     if (!(db >= -FOS_MIX_EQ_DB)) return db > 0 ? FOS_MIX_EQ_DB : (db < 0 ? -FOS_MIX_EQ_DB : 0.0f);
     return db > FOS_MIX_EQ_DB ? FOS_MIX_EQ_DB : db;
@@ -223,7 +231,7 @@ static float gain_of(const fos_mix_t *mix, const fos_mix_source_t *s) {
     if (mix->muted || s->level_muted || s->muted) return 0.0f;
     float frame = (float)fos_volume_gain_q16(mix->volume) / 65536.0f;
     float level = (float)fos_volume_gain_q16(s->level) / 65536.0f;
-    return frame * level * s->share;
+    return frame * level * s->share * s->fade;
 }
 
 uint32_t fos_mix_gain(const fos_mix_t *mix, int slot) {

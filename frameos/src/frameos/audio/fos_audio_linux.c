@@ -1,7 +1,8 @@
 /* A Linux frame's sound: fos_audio_linux.h says what it is, docs/audio.md
  * why. Everything shared is under one lock (g_lock): the streams, the
- * outputs, the mixers' positions. A mixer holds it while it takes 10 ms from
- * each stream and mixes them (microseconds), never while it writes to ALSA. */
+ * outputs, the mixer's core (g_mix, fos_mix.c), the mixers' positions. A
+ * mixer holds it while it takes 10 ms of its output from the core
+ * (microseconds), never while it writes to ALSA. */
 #define _GNU_SOURCE
 #include "fos_audio_linux.h"
 
@@ -21,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "fos_mix.h"
 #include "fos_volume.h"
 
 extern char **environ;
@@ -33,18 +35,28 @@ extern char **environ;
 #define LATENCY_US 100000                     /* what ALSA holds ahead */
 #define MIXERS_MAX 4
 #define KILL_AFTER_US 1500000
+#define HISTORY_FRAMES 8192                   /* what is heard of a source, for its meter: 170 ms */
+#define TONE_RING_FRAMES 4800                 /* a tone, made 100 ms ahead */
+#define LEVELS_MAX 64                         /* the owner's levels the engine holds, by key */
+#define STOP_FADE_MS 2000                     /* a source that stops at a time fades out over this */
 
 /* ---------------------------------------------------------- the state */
 
 struct fos_audio_stream {
     fos_audio_stream_t *next;
-    int kind;
-    uint32_t share_q16;
+    int kind;              /* where it goes: media or feedback (fos_sound_route) */
+    int slot;              /* its source in g_mix, -1 once closed */
+    char key[FOS_MIX_KEY_MAX];
+    int source_kind;       /* fos_source_kind_t */
+    bool background;       /* the host's: it plays on without its scene */
+    char label[96];        /* what it plays, as the frame page shows it */
+    int64_t stop_at_ms;    /* it ends then (the clock's epoch ms), faded out before; 0 never */
+    bool expired;          /* ... and that time came */
     bool paused;
     int64_t deadline_us;   /* heard only until then; 0 always */
-    int16_t *ring;         /* RING_FRAMES stereo frames */
-    uint32_t rd, count;
-    uint64_t taken;        /* frames the mixer took */
+    int16_t *ring;         /* RING_FRAMES stereo frames (TONE_RING_FRAMES a tone's) */
+    int16_t *history;      /* HISTORY_FRAMES: what was heard of it */
+    uint64_t taken;        /* frames the mixer took (the core's count, kept past its close) */
     uint64_t taken_end;    /* ... as of its last take, */
     uint64_t pos_end;      /* ... which ends at this frame of its device */
     int64_t taken_at_us;   /* when the mixer last took some */
@@ -54,11 +66,6 @@ struct fos_audio_stream {
     bool closed;           /* its owner let it go */
     bool tone;
     fos_tone_synth_t synth;
-    /* A soundtrack moved to its picture (fos_av_look): */
-    uint32_t hold;         /* frames of silence before it goes on */
-    uint32_t skip;         /* frames to drop as they come */
-    uint32_t rate_q16;     /* its pace, 65536 its own */
-    uint32_t frac_q16;     /* where between two frames it is at another pace */
 };
 
 typedef struct {
@@ -71,7 +78,7 @@ typedef struct {
 
 struct fos_audio_player {
     fos_audio_stream_t *stream;
-    pid_t pid;
+    pid_t pid;             /* its ffmpeg, 0 a pipe another process writes (fos_audio_player_adopt) */
     int out_fd, err_fd;
     bool stop, released, exited;
     int exit_code;
@@ -83,7 +90,16 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_room = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER;
 static fos_audio_stream_t *g_streams;
-static fos_volume_t g_volume = {FOS_VOLUME_DEFAULT, false};
+static fos_mix_t g_mix;
+static bool g_mix_ready;
+typedef struct {
+    char key[FOS_MIX_KEY_MAX];
+    uint8_t level;
+    bool muted;
+    uint32_t used;         /* the order it was last set or heard in: the oldest goes first */
+} level_t;
+static level_t g_levels[LEVELS_MAX];
+static uint32_t g_levels_clock;
 static char g_chosen[2][FOS_SOUND_ID_MAX];
 static fos_sound_output_t g_outputs[FOS_SOUND_OUTPUTS_MAX];
 static int g_count;
@@ -115,6 +131,14 @@ static int64_t now_us(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+/* The wall clock, in ms since 1970: a stop time is the scene's "21:30". */
+static int64_t wall_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 static void set_error(const char *text)
@@ -324,6 +348,7 @@ static void route_one_locked(fos_audio_stream_t *s)
         s->pos_end = 0;
         s->taken_end = s->taken;
     }
+    if (s->slot >= 0) fos_mix_route(&g_mix, s->slot, mixer >= 0 ? (uint8_t)mixer : FOS_MIX_NOWHERE);
 }
 
 static void route_streams_locked(void)
@@ -339,7 +364,74 @@ static void route_streams_locked(void)
 static void free_stream(fos_audio_stream_t *s)
 {
     free(s->ring);
+    free(s->history);
     free(s);
+}
+
+/* Its source leaves the core at once (its slot is another's from here); the
+ * stream itself goes at the next sweep, once nobody writes into it. */
+static void close_locked(fos_audio_stream_t *s)
+{
+    s->closed = true;
+    if (s->slot >= 0) {
+        s->taken = fos_mix_taken(&g_mix, s->slot);
+        fos_mix_close(&g_mix, s->slot);
+        s->slot = -1;
+    }
+}
+
+static void mix_ready_locked(void)
+{
+    if (!g_mix_ready) {
+        fos_mix_init(&g_mix, FOS_AUDIO_RATE);
+        g_mix_ready = true;
+    }
+}
+
+/* ------------------------------------------------------- the owner's levels */
+
+static level_t *level_find_locked(const char *key)
+{
+    for (int i = 0; i < LEVELS_MAX; i++) {
+        if (g_levels[i].key[0] != '\0' && strncmp(g_levels[i].key, key, FOS_MIX_KEY_MAX) == 0) return &g_levels[i];
+    }
+    return NULL;
+}
+
+static void level_apply_locked(fos_audio_stream_t *s)
+{
+    if (s->slot < 0) return;
+    level_t *level = level_find_locked(s->key);
+    /* Heard again: the last to be let go of the 64. */
+    if (level != NULL) level->used = ++g_levels_clock;
+    fos_mix_level(&g_mix, s->slot, level ? level->level : 100, level ? level->muted : false);
+}
+
+void fos_audio_set_level(const char *key, uint8_t level, bool muted)
+{
+    if (key == NULL || key[0] == '\0') return;
+    pthread_mutex_lock(&g_lock);
+    mix_ready_locked();
+    level_t *at = level_find_locked(key);
+    if (at == NULL) {
+        /* A free one, else the one set longest ago. */
+        at = &g_levels[0];
+        for (int i = 0; i < LEVELS_MAX; i++) {
+            if (g_levels[i].key[0] == '\0') {
+                at = &g_levels[i];
+                break;
+            }
+            if (g_levels[i].used < at->used) at = &g_levels[i];
+        }
+        snprintf(at->key, sizeof(at->key), "%s", key);
+    }
+    at->level = level > FOS_VOLUME_MAX ? FOS_VOLUME_MAX : level;
+    at->muted = muted;
+    at->used = ++g_levels_clock;
+    for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
+        if (!s->closed && strncmp(s->key, key, FOS_MIX_KEY_MAX) == 0) level_apply_locked(s);
+    }
+    pthread_mutex_unlock(&g_lock);
 }
 
 /* Closed streams nobody writes into let go. Under g_lock. */
@@ -348,6 +440,7 @@ static void sweep_locked(void)
     for (fos_audio_stream_t **link = &g_streams; *link != NULL;) {
         fos_audio_stream_t *s = *link;
         if (s->closed && s->writers == 0) {
+            if (s->slot >= 0) close_locked(s);
             *link = s->next;
             if (g_tone == s) g_tone = NULL;
             free_stream(s);
@@ -359,7 +452,20 @@ static void sweep_locked(void)
 
 static bool live_locked(const fos_audio_stream_t *s, int64_t now)
 {
-    return !s->closed && !s->paused && (s->deadline_us == 0 || now < s->deadline_us);
+    return !s->closed && !s->paused && !s->expired && (s->deadline_us == 0 || now < s->deadline_us);
+}
+
+/* A source with a stop time: faded as it nears, ended once it came. */
+static void stop_time_locked(fos_audio_stream_t *s, int64_t wall)
+{
+    if (s->stop_at_ms <= 0 || s->slot < 0) return;
+    int64_t left = s->stop_at_ms - wall;
+    if (left <= 0) {
+        s->expired = true;
+        fos_mix_fade(&g_mix, s->slot, 0.0f);
+    } else {
+        fos_mix_fade(&g_mix, s->slot, left >= STOP_FADE_MS ? 1.0f : (float)left / STOP_FADE_MS);
+    }
 }
 
 /* The test device: takes 10 ms every 10 ms by the clock. */
@@ -384,51 +490,29 @@ static void null_write(const int16_t *out, int64_t *next_at)
     pthread_mutex_unlock(&g_lock);
 }
 
-/* Up to a period of a stream's frames into `out`, at its pace: the frames
- * made in the high half of the answer, the stream's frames used in the low
- * half (a period at most 0.5% over itself fits in 16 bits). Under g_lock. */
-static uint32_t take_frames(fos_audio_stream_t *s, int16_t *out)
+/* A tone's next frames into its ring, from its synth: made just ahead of
+ * the take. Its end once the synth has no more. Under g_lock. */
+static void tone_fill_locked(fos_audio_stream_t *s, int16_t *tmp)
 {
-    uint32_t n = 0;
-    if (s->rate_q16 == 0 || s->rate_q16 == 65536) {
-        s->frac_q16 = 0;
-        while (n < PERIOD_FRAMES && s->count > 0) {
-            uint32_t run = RING_FRAMES - s->rd;
-            if (run > s->count) run = s->count;
-            if (run > PERIOD_FRAMES - n) run = PERIOD_FRAMES - n;
-            memcpy(out + n * 2, s->ring + s->rd * 2, (size_t)run * 2 * sizeof(int16_t));
-            s->rd = (s->rd + run) % RING_FRAMES;
-            s->count -= run;
-            n += run;
+    if (s->producer_done) return;
+    uint32_t room = fos_mix_room(&g_mix, s->slot);
+    while (room > 0) {
+        uint32_t want = room > PERIOD_FRAMES ? PERIOD_FRAMES : room;
+        uint32_t n = fos_tone_synth_run(&s->synth, tmp, want);
+        if (n > 0) fos_mix_write(&g_mix, s->slot, tmp, n);
+        if (n < want) {
+            s->producer_done = true;
+            fos_mix_end(&g_mix, s->slot);
+            return;
         }
-        return (n << 16) | n;
+        room -= n;
     }
-    /* Another pace: each frame made between two of the stream's, by where it falls. */
-    uint64_t at = s->frac_q16;
-    while (n < PERIOD_FRAMES) {
-        uint32_t i = (uint32_t)(at >> 16);
-        if (i + 1 >= s->count) break;
-        const int16_t *a = s->ring + ((s->rd + i) % RING_FRAMES) * 2;
-        const int16_t *b = s->ring + ((s->rd + i + 1) % RING_FRAMES) * 2;
-        int32_t f = (int32_t)(at & 0xffff);
-        out[n * 2] = (int16_t)(a[0] + (((int32_t)b[0] - a[0]) * f >> 16));
-        out[n * 2 + 1] = (int16_t)(a[1] + (((int32_t)b[1] - a[1]) * f >> 16));
-        at += s->rate_q16;
-        n++;
-    }
-    uint32_t used = (uint32_t)(at >> 16);
-    if (used > s->count) used = s->count;
-    s->rd = (s->rd + used) % RING_FRAMES;
-    s->count -= used;
-    s->frac_q16 = (uint32_t)(at & 0xffff);
-    return (n << 16) | used;
 }
 
 static void *mixer_main(void *arg)
 {
     const int m = (int)(intptr_t)arg;
     mixer_t *mx = &g_mixers[m];
-    static __thread int32_t acc[PERIOD_FRAMES * FOS_AUDIO_CHANNELS];
     static __thread int16_t tmp[PERIOD_FRAMES * FOS_AUDIO_CHANNELS];
     static __thread int16_t out[PERIOD_FRAMES * FOS_AUDIO_CHANNELS];
     snd_pcm_t *pcm = NULL;
@@ -446,7 +530,9 @@ static void *mixer_main(void *arg)
              * leaves the streams where they are, their clocks still. */
             bool wanted = false;
             for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
-                if (s->mixer == m && live_locked(s, now) && (s->tone || s->count > 0)) wanted = true;
+                if (s->mixer == m && s->slot >= 0 && live_locked(s, now) &&
+                    (s->tone || fos_mix_buffered(&g_mix, s->slot) > 0))
+                    wanted = true;
             }
             if (wanted) {
                 char device[sizeof(mx->device)];
@@ -483,45 +569,31 @@ static void *mixer_main(void *arg)
                 quiet_since = now_us();
             }
         }
-        bool has_streams = false, any = false;
-        memset(acc, 0, sizeof(acc));
+        bool has_streams = false;
+        int64_t wall = wall_ms();
         for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
-            if (s->mixer != m || s->closed) continue;
+            if (s->mixer != m || s->closed || s->slot < 0) continue;
             has_streams = true;
-            if (!live_locked(s, now)) continue;
-            uint32_t n = 0;
-            if (s->tone) {
-                n = fos_tone_synth_run(&s->synth, tmp, PERIOD_FRAMES);
-                if (n == 0) {
-                    s->producer_done = true;
-                    s->closed = true; /* a tone is nobody's to close */
-                }
-            } else if (s->hold > 0) {
-                /* Held back for its picture: silence, and nothing of it heard. */
-                s->hold = s->hold > PERIOD_FRAMES ? s->hold - PERIOD_FRAMES : 0;
-                any = true;
-                continue;
-            } else {
-                if (s->skip > 0) {
-                    uint32_t drop = s->skip < s->count ? s->skip : s->count;
-                    s->rd = (s->rd + drop) % RING_FRAMES;
-                    s->count -= drop;
-                    s->skip -= drop;
-                    s->taken += drop;
-                    s->taken_end += drop;
-                }
-                uint32_t used = take_frames(s, tmp);
-                n = used >> 16;
-                used &= 0xffff;
-                s->taken += used;
+            stop_time_locked(s, wall);
+            /* Not live (paused, its picture not drawn): it waits where it is. */
+            fos_mix_pause(&g_mix, s->slot, !live_locked(s, now));
+            if (s->tone) tone_fill_locked(s, tmp);
+        }
+        /* The core mixes what goes here: each source at its levels, through
+         * its equalizer, a picture's sound at its pace and moved to it. */
+        bool any = fos_mix_take(&g_mix, (uint8_t)m, out, PERIOD_FRAMES) > 0;
+        for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
+            if (s->mixer != m || s->closed || s->slot < 0) continue;
+            uint64_t taken = fos_mix_taken(&g_mix, s->slot);
+            if (taken != s->taken) {
+                uint64_t made = taken - s->taken;
+                s->taken = taken;
+                s->taken_end = taken;
+                s->pos_end = mx->written + (made < PERIOD_FRAMES ? made : PERIOD_FRAMES);
+                s->taken_at_us = now;
             }
-            if (n == 0) continue;
-            fos_sound_mix_into(acc, tmp, (size_t)n * 2, fos_volume_effective_q16(g_volume, s->share_q16));
-            if (s->tone) s->taken += n;
-            s->taken_end = s->taken;
-            s->pos_end = mx->written + n;
-            s->taken_at_us = now;
-            any = true;
+            /* A tone is nobody's to close: it goes once it was all heard. */
+            if (s->tone && fos_mix_drained(&g_mix, s->slot)) close_locked(s);
         }
         pthread_cond_broadcast(&g_room);
         if (any) quiet_since = now;
@@ -547,7 +619,6 @@ static void *mixer_main(void *arg)
             continue;
         }
         pthread_mutex_unlock(&g_lock);
-        fos_sound_clip(acc, out, PERIOD_FRAMES * FOS_AUDIO_CHANNELS);
         long delay = 0;
         if (g_test) {
             null_write(out, &null_next);
@@ -583,8 +654,8 @@ static void *mixer_main(void *arg)
 void fos_audio_configure(uint8_t volume, bool muted, const char *media_output, const char *feedback_output)
 {
     pthread_mutex_lock(&g_lock);
-    g_volume.volume = volume > FOS_VOLUME_MAX ? FOS_VOLUME_MAX : volume;
-    g_volume.muted = muted;
+    mix_ready_locked();
+    fos_mix_frame(&g_mix, volume > FOS_VOLUME_MAX ? FOS_VOLUME_MAX : volume, muted);
     snprintf(g_chosen[FOS_SOUND_MEDIA], FOS_SOUND_ID_MAX, "%s", media_output ? media_output : "");
     snprintf(g_chosen[FOS_SOUND_FEEDBACK], FOS_SOUND_ID_MAX, "%s", feedback_output ? feedback_output : "");
     if (g_refreshed_once) refresh_locked();
@@ -600,21 +671,38 @@ bool fos_audio_can_play(fos_sound_kind_t kind)
     return can;
 }
 
-static fos_audio_stream_t *stream_new_locked(fos_sound_kind_t kind, uint32_t share_q16, bool paused, bool tone)
+static fos_audio_stream_t *stream_new_locked(fos_sound_kind_t kind, const char *key, int source_kind,
+                                             uint32_t share_q16, bool paused, bool tone)
 {
+    mix_ready_locked();
+    if (key == NULL || key[0] == '\0') key = tone ? FOS_MIX_FEEDBACK_KEY : "sound";
+    /* One source a key: what still plays under it stops. */
+    for (fos_audio_stream_t *o = g_streams; o != NULL; o = o->next) {
+        if (!o->closed && o->slot >= 0 && strncmp(o->key, key, FOS_MIX_KEY_MAX) == 0) close_locked(o);
+    }
     fos_audio_stream_t *s = calloc(1, sizeof(*s));
     if (s == NULL) return NULL;
-    if (!tone) {
-        s->ring = malloc((size_t)RING_FRAMES * FOS_AUDIO_CHANNELS * sizeof(int16_t));
-        if (s->ring == NULL) {
-            free(s);
-            return NULL;
-        }
+    uint32_t ring_frames = tone ? TONE_RING_FRAMES : RING_FRAMES;
+    s->ring = malloc((size_t)ring_frames * FOS_AUDIO_CHANNELS * sizeof(int16_t));
+    /* A tone is too short for a meter. */
+    s->history = tone ? NULL : malloc((size_t)HISTORY_FRAMES * FOS_AUDIO_CHANNELS * sizeof(int16_t));
+    if (s->ring == NULL || (!tone && s->history == NULL)) {
+        free_stream(s);
+        return NULL;
     }
+    s->slot = fos_mix_open(&g_mix, key, (fos_source_kind_t)source_kind, FOS_AUDIO_RATE, s->ring, ring_frames,
+                           s->history, s->history ? HISTORY_FRAMES : 0);
+    if (s->slot < 0) {
+        set_error("too many sounds at once");
+        free_stream(s);
+        return NULL;
+    }
+    snprintf(s->key, sizeof(s->key), "%s", key);
+    s->source_kind = source_kind;
     s->kind = kind == FOS_SOUND_MEDIA ? FOS_SOUND_MEDIA : FOS_SOUND_FEEDBACK;
-    s->share_q16 = share_q16 > FOS_GAIN_ONE ? FOS_GAIN_ONE : share_q16;
+    fos_mix_share(&g_mix, s->slot, (float)(share_q16 > FOS_GAIN_ONE ? FOS_GAIN_ONE : share_q16) / 65536.0f, false);
+    level_apply_locked(s);
     s->paused = paused;
-    s->rate_q16 = 65536;
     s->mixer = -1;
     s->tone = tone;
     s->next = g_streams;
@@ -626,10 +714,11 @@ static fos_audio_stream_t *stream_new_locked(fos_sound_kind_t kind, uint32_t sha
     return s;
 }
 
-fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, uint32_t share_q16, bool paused)
+fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, const char *key, int source_kind,
+                                          uint32_t share_q16, bool paused)
 {
     pthread_mutex_lock(&g_lock);
-    fos_audio_stream_t *s = stream_new_locked(kind, share_q16, paused, false);
+    fos_audio_stream_t *s = stream_new_locked(kind, key, source_kind, share_q16, paused, false);
     pthread_mutex_unlock(&g_lock);
     return s;
 }
@@ -640,8 +729,8 @@ size_t fos_audio_stream_write(fos_audio_stream_t *s, const int16_t *frames, size
     size_t done = 0;
     int64_t until = now_us() + (int64_t)timeout_ms * 1000;
     pthread_mutex_lock(&g_lock);
-    while (done < count && !s->closed) {
-        uint32_t room = RING_FRAMES - s->count;
+    while (done < count && !s->closed && s->slot >= 0) {
+        uint32_t room = fos_mix_room(&g_mix, s->slot);
         if (room == 0) {
             if (now_us() >= until) break;
             struct timespec ts;
@@ -654,13 +743,9 @@ size_t fos_audio_stream_write(fos_audio_stream_t *s, const int16_t *frames, size
             pthread_cond_timedwait(&g_room, &g_lock, &ts);
             continue;
         }
-        uint32_t wr = (s->rd + s->count) % RING_FRAMES;
-        uint32_t run = RING_FRAMES - wr;
-        if (run > room) run = room;
+        uint32_t run = room;
         if (run > count - done) run = (uint32_t)(count - done);
-        memcpy(s->ring + wr * 2, frames + done * 2, (size_t)run * 2 * sizeof(int16_t));
-        s->count += run;
-        done += run;
+        done += fos_mix_write(&g_mix, s->slot, frames + done * 2, run);
         if (s->mixer < 0 || !g_mixers[s->mixer].running) route_one_locked(s);
     }
     pthread_cond_broadcast(&g_work);
@@ -672,7 +757,7 @@ void fos_audio_stream_close(fos_audio_stream_t *s)
 {
     if (s == NULL) return;
     pthread_mutex_lock(&g_lock);
-    s->closed = true;
+    close_locked(s);
     sweep_locked();
     pthread_cond_broadcast(&g_room);
     pthread_mutex_unlock(&g_lock);
@@ -682,17 +767,18 @@ bool fos_audio_tone(const uint16_t *hz, const uint16_t *ms, int count)
 {
     pthread_mutex_lock(&g_lock);
     if (g_tone != NULL) {
-        g_tone->closed = true;
+        close_locked(g_tone);
         g_tone = NULL;
         sweep_locked();
     }
-    fos_audio_stream_t *s = stream_new_locked(FOS_SOUND_FEEDBACK, FOS_GAIN_ONE, false, true);
+    fos_audio_stream_t *s = stream_new_locked(FOS_SOUND_FEEDBACK, FOS_MIX_FEEDBACK_KEY, FOS_SOURCE_FEEDBACK,
+                                              FOS_GAIN_ONE, false, true);
     bool heard = false;
     if (s != NULL) {
         fos_tone_synth_init(&s->synth, hz, ms, count, FOS_AUDIO_RATE);
         heard = s->mixer >= 0;
         if (!heard) {
-            s->closed = true;
+            close_locked(s);
             sweep_locked();
         } else {
             g_tone = s;
@@ -778,15 +864,21 @@ static void *player_main(void *arg)
     size_t have = 0;
     char line[512];
     size_t line_len = 0;
-    bool out_open = true, err_open = true;
+    bool out_open = true, err_open = p->err_fd >= 0;
     int64_t kill_at = 0;
     bool killed_hard = false;
     while (out_open || err_open) {
         bool stop;
         pthread_mutex_lock(&g_lock);
-        stop = p->stop;
+        /* Its stop time came (said here too: a source no output takes is
+         * no mixer's to end). */
+        if (p->stream->stop_at_ms > 0 && wall_ms() >= p->stream->stop_at_ms) p->stream->expired = true;
+        stop = p->stop || p->stream->expired;
         pthread_mutex_unlock(&g_lock);
-        if (stop) {
+        /* A pipe another process writes (one read: the video's ffmpeg) is
+         * read to its end and let go: closed early, that ffmpeg would fail
+         * on its next write and take its picture with it. */
+        if (stop && p->pid > 0) {
             if (kill_at == 0) {
                 kill(p->pid, SIGTERM);
                 kill_at = now_us() + KILL_AFTER_US;
@@ -840,10 +932,10 @@ static void *player_main(void *arg)
     }
     if (line_len > 0) note_error_line(p, line, line_len);
     close(p->out_fd);
-    close(p->err_fd);
+    if (p->err_fd >= 0) close(p->err_fd);
     int status = 0;
     int64_t give_up = now_us() + 3 * KILL_AFTER_US;
-    for (;;) {
+    while (p->pid > 0) {
         pid_t r = waitpid(p->pid, &status, WNOHANG);
         if (r == p->pid || (r < 0 && errno != EINTR)) break;
         if (now_us() > give_up) {
@@ -855,12 +947,15 @@ static void *player_main(void *arg)
     }
     pthread_mutex_lock(&g_lock);
     p->exited = true;
-    p->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    p->exit_code = p->pid <= 0 ? 0 : WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     p->stream->producer_done = true;
+    if (p->stream->slot >= 0) fos_mix_end(&g_mix, p->stream->slot);
+    /* Ended by its stop time: its place in the mixer is free at once. */
+    if (p->stream->expired) close_locked(p->stream);
     p->stream->writers--;
     bool released = p->released;
     if (released) {
-        p->stream->closed = true;
+        close_locked(p->stream);
         sweep_locked();
     }
     pthread_mutex_unlock(&g_lock);
@@ -868,14 +963,44 @@ static void *player_main(void *arg)
     return NULL;
 }
 
-fos_audio_player_t *fos_audio_player_start(const char *const *argv, fos_sound_kind_t kind, uint32_t share_q16,
-                                           bool paused)
+/* Its thread, reading `p->out_fd` (and ffmpeg's errors) into its stream. */
+static fos_audio_player_t *player_run(fos_audio_player_t *p)
+{
+    pthread_mutex_lock(&g_lock);
+    p->stream->writers++;
+    pthread_mutex_unlock(&g_lock);
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 128 * 1024);
+    if (pthread_create(&thread, &attr, player_main, p) != 0) {
+        pthread_attr_destroy(&attr);
+        if (p->pid > 0) {
+            kill(p->pid, SIGKILL);
+            waitpid(p->pid, NULL, 0);
+        }
+        close(p->out_fd);
+        if (p->err_fd >= 0) close(p->err_fd);
+        pthread_mutex_lock(&g_lock);
+        p->stream->writers--;
+        pthread_mutex_unlock(&g_lock);
+        fos_audio_stream_close(p->stream);
+        free(p);
+        return NULL;
+    }
+    pthread_attr_destroy(&attr);
+    return p;
+}
+
+fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
+                                           fos_sound_kind_t kind, uint32_t share_q16, bool paused)
 {
     if (argv == NULL || argv[0] == NULL) return NULL;
     fos_audio_player_t *p = calloc(1, sizeof(*p));
     if (p == NULL) return NULL;
     p->duration = -2;
-    p->stream = fos_audio_stream_open(kind, share_q16, paused);
+    p->stream = fos_audio_stream_open(kind, key, source_kind, share_q16, paused);
     if (p->stream == NULL) {
         free(p);
         return NULL;
@@ -889,29 +1014,30 @@ fos_audio_player_t *fos_audio_player_start(const char *const *argv, fos_sound_ki
         free(p);
         return NULL;
     }
-    pthread_mutex_lock(&g_lock);
-    p->stream->writers++;
-    pthread_mutex_unlock(&g_lock);
-    pthread_t thread;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_attr_setstacksize(&attr, 128 * 1024);
-    if (pthread_create(&thread, &attr, player_main, p) != 0) {
-        pthread_attr_destroy(&attr);
-        kill(p->pid, SIGKILL);
-        waitpid(p->pid, NULL, 0);
-        close(p->out_fd);
-        close(p->err_fd);
-        pthread_mutex_lock(&g_lock);
-        p->stream->writers--;
-        pthread_mutex_unlock(&g_lock);
-        fos_audio_stream_close(p->stream);
+    return player_run(p);
+}
+
+fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
+                                           uint32_t share_q16, bool paused, double duration)
+{
+    if (fd < 0) return NULL;
+    fos_audio_player_t *p = calloc(1, sizeof(*p));
+    if (p == NULL) {
+        close(fd);
+        return NULL;
+    }
+    p->duration = duration > 0 || duration == -1 ? duration : -2;
+    p->stream = fos_audio_stream_open(kind, key, source_kind, share_q16, paused);
+    if (p->stream == NULL) {
+        close(fd);
         free(p);
         return NULL;
     }
-    pthread_attr_destroy(&attr);
-    return p;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+    p->pid = 0;
+    p->out_fd = fd;
+    p->err_fd = -1;
+    return player_run(p);
 }
 
 void fos_audio_player_pause(fos_audio_player_t *p, bool paused)
@@ -928,7 +1054,9 @@ void fos_audio_player_set_share(fos_audio_player_t *p, uint32_t share_q16)
 {
     if (p == NULL) return;
     pthread_mutex_lock(&g_lock);
-    p->stream->share_q16 = share_q16 > FOS_GAIN_ONE ? FOS_GAIN_ONE : share_q16;
+    if (p->stream->slot >= 0)
+        fos_mix_share(&g_mix, p->stream->slot, (float)(share_q16 > FOS_GAIN_ONE ? FOS_GAIN_ONE : share_q16) / 65536.0f,
+                      false);
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -967,14 +1095,8 @@ void fos_audio_player_shift(fos_audio_player_t *p, double seconds)
     if (p == NULL) return;
     pthread_mutex_lock(&g_lock);
     double frames = (seconds < 0 ? -seconds : seconds) * FOS_AUDIO_RATE;
-    uint32_t count = frames > RING_FRAMES * 4.0 ? RING_FRAMES * 4u : (uint32_t)frames;
-    if (seconds > 0) {
-        p->stream->hold = count;
-        p->stream->skip = 0;
-    } else {
-        p->stream->skip = count;
-        p->stream->hold = 0;
-    }
+    int32_t count = frames > RING_FRAMES * 4.0 ? RING_FRAMES * 4 : (int32_t)frames;
+    if (p->stream->slot >= 0) fos_mix_shift(&g_mix, p->stream->slot, seconds > 0 ? count : -count);
     pthread_cond_broadcast(&g_work);
     pthread_mutex_unlock(&g_lock);
 }
@@ -983,7 +1105,8 @@ void fos_audio_player_rate(fos_audio_player_t *p, uint32_t rate_q16)
 {
     if (p == NULL) return;
     pthread_mutex_lock(&g_lock);
-    p->stream->rate_q16 = rate_q16 < 60000 ? 60000 : rate_q16 > 71000 ? 71000 : rate_q16;
+    if (p->stream->slot >= 0)
+        fos_mix_trim(&g_mix, p->stream->slot, rate_q16 < 60000 ? 60000 : rate_q16 > 71000 ? 71000 : rate_q16);
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -992,7 +1115,9 @@ bool fos_audio_player_settled(fos_audio_player_t *p)
     if (p == NULL) return false;
     pthread_mutex_lock(&g_lock);
     const fos_audio_stream_t *s = p->stream;
-    bool settled = s->hold == 0 && s->skip == 0 && s->taken_at_us > 0 && now_us() - s->taken_at_us < FRESH_US;
+    const fos_mix_source_t *src = s->slot >= 0 ? &g_mix.source[s->slot] : NULL;
+    bool settled = src != NULL && src->hold == 0 && src->skip == 0 && s->taken_at_us > 0 &&
+                   now_us() - s->taken_at_us < FRESH_US;
     pthread_mutex_unlock(&g_lock);
     return settled;
 }
@@ -1001,7 +1126,7 @@ double fos_audio_player_buffered(fos_audio_player_t *p)
 {
     if (p == NULL) return 0;
     pthread_mutex_lock(&g_lock);
-    double seconds = (double)p->stream->count / FOS_AUDIO_RATE;
+    double seconds = p->stream->slot >= 0 ? (double)fos_mix_buffered(&g_mix, p->stream->slot) / FOS_AUDIO_RATE : 0;
     pthread_mutex_unlock(&g_lock);
     return seconds;
 }
@@ -1021,11 +1146,14 @@ fos_player_state_t fos_audio_player_state(fos_audio_player_t *p)
     pthread_mutex_lock(&g_lock);
     fos_audio_stream_t *s = p->stream;
     fos_player_state_t state;
-    if (p->exited && s->taken == 0 && s->count == 0) {
+    uint32_t count = s->slot >= 0 ? fos_mix_buffered(&g_mix, s->slot) : 0;
+    if (s->expired) {
+        state = FOS_PLAYER_STOPPED;
+    } else if (p->exited && s->taken == 0 && count == 0) {
         state = p->exit_code != 0 || p->error[0] != '\0' ? FOS_PLAYER_FAILED : FOS_PLAYER_ENDED;
     } else if (s->taken == 0) {
         state = FOS_PLAYER_LOADING;
-    } else if (s->producer_done && s->count == 0 && heard_frames_locked(s) >= s->taken) {
+    } else if (s->producer_done && count == 0 && heard_frames_locked(s) >= s->taken) {
         state = FOS_PLAYER_ENDED;
     } else {
         state = FOS_PLAYER_PLAYING;
@@ -1068,7 +1196,7 @@ void fos_audio_player_stop(fos_audio_player_t *p)
     pthread_mutex_lock(&g_lock);
     p->stop = true;
     p->released = true;
-    p->stream->closed = true;
+    close_locked(p->stream);
     /* Its thread stops ffmpeg (it looks every 100 ms) and frees it; one
      * that is done already is freed here. */
     bool exited = p->exited;
@@ -1076,6 +1204,141 @@ void fos_audio_player_stop(fos_audio_player_t *p)
     pthread_cond_broadcast(&g_room);
     pthread_mutex_unlock(&g_lock);
     if (exited) free(p);
+}
+
+/* ------------------------------------------------ the mixer's settings */
+
+void fos_audio_player_eq(fos_audio_player_t *p, float preamp_db, const float *band_db)
+{
+    if (p == NULL) return;
+    fos_eq_t eq;
+    memset(&eq, 0, sizeof(eq));
+    eq.preamp_db = preamp_db;
+    if (band_db != NULL) memcpy(eq.band_db, band_db, sizeof(eq.band_db));
+    pthread_mutex_lock(&g_lock);
+    if (p->stream->slot >= 0) fos_mix_eq(&g_mix, p->stream->slot, &eq);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_player_balance(fos_audio_player_t *p, float balance)
+{
+    if (p == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    if (p->stream->slot >= 0) fos_mix_balance(&g_mix, p->stream->slot, balance);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_player_label(fos_audio_player_t *p, const char *label, bool background)
+{
+    if (p == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    snprintf(p->stream->label, sizeof(p->stream->label), "%s", label ? label : "");
+    p->stream->background = background;
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_player_stop_at(fos_audio_player_t *p, int64_t epoch_ms)
+{
+    if (p == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    if (!p->stream->expired) {
+        p->stream->stop_at_ms = epoch_ms > 0 ? epoch_ms : 0;
+        if (p->stream->slot >= 0) {
+            if (p->stream->stop_at_ms == 0) fos_mix_fade(&g_mix, p->stream->slot, 1.0f);
+            else stop_time_locked(p->stream, wall_ms());
+        }
+    }
+    pthread_cond_broadcast(&g_work);
+    pthread_mutex_unlock(&g_lock);
+}
+
+bool fos_audio_stop_source(const char *key, int fade_ms)
+{
+    bool found = false;
+    if (key == NULL || key[0] == '\0') return false;
+    pthread_mutex_lock(&g_lock);
+    int64_t wall = wall_ms();
+    for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
+        if (s->closed || s->tone || s->expired || strncmp(s->key, key, sizeof(s->key) - 1) != 0) continue;
+        int64_t at = wall + (fade_ms > 0 ? fade_ms : 0);
+        if (s->stop_at_ms == 0 || s->stop_at_ms > at) s->stop_at_ms = at;
+        if (s->slot >= 0) stop_time_locked(s, wall);
+        found = true;
+    }
+    pthread_cond_broadcast(&g_work);
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
+int fos_audio_levels(fos_audio_level_t *out, int max)
+{
+    int n = 0;
+    pthread_mutex_lock(&g_lock);
+    uint32_t below = UINT32_MAX;
+    /* Newest first: each round the newest older than the last one taken. */
+    while (n < max) {
+        level_t *best = NULL;
+        for (int i = 0; i < LEVELS_MAX; i++) {
+            if (g_levels[i].key[0] == '\0' || g_levels[i].used >= below) continue;
+            if (best == NULL || g_levels[i].used > best->used) best = &g_levels[i];
+        }
+        if (best == NULL) break;
+        snprintf(out[n].key, sizeof(out[n].key), "%s", best->key);
+        out[n].level = best->level;
+        out[n].muted = best->muted;
+        n++;
+        below = best->used;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+/* What the device still holds of what was taken for `s`: the frames between
+ * the take and the speaker. */
+static uint32_t device_delay_locked(const fos_audio_stream_t *s)
+{
+    if (s->mixer < 0 || !g_mixers[s->mixer].running) return 0;
+    long delay = g_mixers[s->mixer].delay;
+    return delay > 0 ? (uint32_t)delay : 0;
+}
+
+void fos_audio_player_analyse(fos_audio_player_t *p, float *bars, int nbars, float *wave, int nwave, float *peak)
+{
+    float none[2];
+    if (peak == NULL) peak = none;
+    pthread_mutex_lock(&g_lock);
+    if (p == NULL || p->stream->slot < 0) {
+        fos_mix_analyse(&g_mix, -1, 0, bars, nbars, wave, nwave, peak);
+    } else {
+        fos_mix_analyse(&g_mix, p->stream->slot, device_delay_locked(p->stream), bars, nbars, wave, nwave, peak);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+int fos_audio_sources(fos_audio_source_t *out, int max)
+{
+    int n = 0;
+    int64_t now = now_us();
+    pthread_mutex_lock(&g_lock);
+    for (fos_audio_stream_t *s = g_streams; s != NULL && n < max; s = s->next) {
+        if (s->closed || s->slot < 0 || s->tone) continue;
+        fos_audio_source_t *o = &out[n++];
+        memset(o, 0, sizeof(*o));
+        const fos_mix_source_t *src = &g_mix.source[s->slot];
+        snprintf(o->key, sizeof(o->key), "%s", s->key);
+        snprintf(o->label, sizeof(o->label), "%s", s->label);
+        o->kind = (uint8_t)s->source_kind;
+        o->level = src->level;
+        o->level_muted = src->level_muted;
+        o->share = src->share;
+        o->background = s->background;
+        o->paused = !live_locked(s, now);
+        o->sounding = s->taken_at_us > 0 && now - s->taken_at_us < FRESH_US;
+        o->stop_at_ms = s->stop_at_ms;
+        fos_mix_analyse(&g_mix, s->slot, device_delay_locked(s), NULL, 0, NULL, 0, o->peak);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return n;
 }
 
 /* -------------------------------------------------------------- tests */
