@@ -294,6 +294,9 @@ type
     ## Where each kind of sound goes, an output's id (`alsa:vc4hdmi0`), ""
     ## for automatic (docs/audio.md "Where sounds go").
     media*, feedback*: string
+    ## And where sound comes from, an input's id (`alsa:Device`), "" for
+    ## automatic (docs/audio.md "Inputs"): a scene's recording, the voice chat.
+    record*, voice*: string
 
   PinOverrides* = ref object
     ## GPIO remap for SPI panel drivers; -1 = keep the driver's default pin.
@@ -336,6 +339,11 @@ type
       volume*: int
       muted*: bool
       soundRoute*: SoundRoute
+      ## Every microphone off (the contract's `microphone_off`) and the gain
+      ## added to what one hears, -12..24 dB (`input_gain`): docs/audio.md
+      ## "Inputs". Applied on a reload.
+      microphoneOff*: bool
+      inputGain*: int
 
   SerializedLog* = object
     timestamp*: float
