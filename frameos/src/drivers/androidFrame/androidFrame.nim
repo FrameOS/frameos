@@ -41,12 +41,16 @@
 ## a finger is already a panel pixel. The other way there is one line, `s`:
 ## show the app's settings (frameos/app_settings.nim).
 ##
+## The app is also the frame's sound (sound_link.nim, docs/audio.md "The
+## Android frame"): it plays what `frameos.audio` asks, says how each sound
+## goes and what was heard of it, and its media volume is the frame's.
+##
 ## Why a swapped driver (docs/android-frame.md): the release binary loads
 ## `drivers/frameBuffer.so` and looks up generic symbols (`frameos_driver_*`),
 ## so this module is built as that library and the runtime is not rebuilt for
 ## it.
 
-import std/[os, posix, strutils, json, atomics, locks, monotimes, options]
+import std/[os, posix, strutils, json, atomics, locks, monotimes, options, times]
 import pixie
 import frameos/driver_context
 import frameos/app_settings
@@ -57,6 +61,7 @@ import frameos/panel_gravity
 import frameos/panel_motion
 import frameos/channels as hostChannels
 import ./touch
+import ./sound_link
 
 const
   DirEnv* = "FRAMEOS_ANDROID_DIR"
@@ -381,6 +386,30 @@ proc openAppSettingsOnApp() {.nimcall, gcsafe, raises: [].} =
       if appConn >= 0:
         discard posix.send(SocketHandle(appConn), addr line[0], line.len, MSG_NOSIGNAL)
 
+proc sendToApp(text: string): bool =
+  ## A whole line to the app, under the lock the render thread's `s` takes;
+  ## false once it is gone.
+  {.cast(gcsafe).}:
+    var line = text & "\n"
+    var sent = 0
+    withLock appLock:
+      if appConn < 0:
+        return false
+      while sent < line.len:
+        let n = posix.send(SocketHandle(appConn), addr line[sent], line.len - sent, MSG_NOSIGNAL)
+        if n <= 0:
+          return false
+        sent += n
+    true
+
+proc setFrameVolume(volume: int, muted: bool) {.nimcall, gcsafe.} =
+  ## Android's media volume moved: the frame's, as a volume command sets it
+  ## (kept in frame.json, a `sound:volume` line the planes adopt). -1: the
+  ## mute alone, the frame's volume kept.
+  {.cast(gcsafe).}:
+    let payload = if volume >= 0: %*{"volume": volume, "muted": muted} else: %*{"muted": muted}
+    hostChannels.sendEvent("setVolume", payload, eoDriver)
+
 proc setAppConn(fd: cint) =
   ## Before the old connection is closed, so nothing writes to its number.
   {.cast(gcsafe).}:
@@ -388,11 +417,16 @@ proc setAppConn(fd: cint) =
       appConn = fd
 
 proc inputLoop(args: InputArgs) {.thread.} =
-  ## One client (the app), blocking. A touch costs a read and a channel send,
-  ## not a render, so a scene asleep on a long interval hears it at once.
+  ## One client (the app). A touch costs a read and a channel send, not a
+  ## render, so a scene asleep on a long interval hears it at once. Between
+  ## reads it tells the app what to play and the frame's volume
+  ## (sound_link.nim), as often as `pollMs` says.
+  const BufferBytes = 16384
   var connFd: cint = -1
-  var line = ""
-  let buffer = alloc(512)
+  var reader: AppReader
+  var link: SoundLink
+  var said: seq[AppSaid]
+  let buffer = cast[ptr UncheckedArray[char]](alloc(BufferBytes))
   let name = cast[cstring](args.name[0].unsafeAddr)
   while true:
     if connFd < 0:
@@ -402,22 +436,35 @@ proc inputLoop(args: InputArgs) {.thread.} =
         continue
       connFd = fd
       setAppConn(fd)
-      line.setLen(0)
-    let got = posix.read(connFd, buffer, 512)
-    if got <= 0:
+      reader = AppReader()
+      link = SoundLink()
+    var ready = TPollfd(fd: connFd, events: POLLIN)
+    let polled = posix.poll(addr ready, 1, link.pollMs.cint)
+    var lost = false
+    if polled > 0:
+      let got = posix.read(connFd, buffer, BufferBytes)
+      if got <= 0:
+        lost = true
+      else:
+        said.setLen(0)
+        reader.feed(toOpenArray(buffer, 0, got - 1), said)
+        for item in said:
+          if item.line.len == 0:
+            link.heard(item)
+          elif not link.hear(item.line, setFrameVolume):
+            # The panel is fixed (the app locks its window): a touch arrives
+            # in the panel's own pixels and the runtime turns it by `rotate`.
+            handleLine(item.line, args.width, args.height)
+    if not lost:
+      for line in link.due(int64(epochTime() * 1000)):
+        if not sendToApp(line):
+          lost = true
+          break
+    if lost:
+      link.gone()
       setAppConn(-1)
       discard posix.close(connFd)
       connFd = -1
-      continue
-    let chunk = cast[cstring](buffer)
-    for i in 0 ..< got:
-      if chunk[i] == '\n':
-        # The panel is fixed (the app locks its window): a touch arrives in
-        # the panel's own pixels and the runtime turns it by `rotate`.
-        handleLine(line, args.width, args.height)
-        line.setLen(0)
-      elif chunk[i] != '\r':
-        line.add(chunk[i])
 
 # ---------------------------------------------------------------------- host
 

@@ -1,5 +1,6 @@
-/* A frame whose sound another program plays (docs/audio.md "Other hosts"):
- * the browser page of the preview and the playground. The runtime keeps the
+/* A frame whose sound another program plays (docs/audio.md "The browser",
+ * "The Android frame"): the browser page of the preview and the playground,
+ * and the Android frame's app. The runtime keeps the
  * sources and answers fos_audio_linux.h here (fos_audio_remote.c): the keys,
  * the owner's levels, background, the stop times and their fade, what each
  * one says of itself and what was heard of it, for its bars, wave and peaks.
@@ -31,22 +32,30 @@ extern "C" {
 #endif
 
 /* The player is there and mixes at `rate` frames a second (its own: the
- * page's AudioContext's), its output named `name` of `kind`
- * (fos_output_kind_t): FOS_OUT_BROWSER, "This browser". Said again, the rate
- * and name are its new ones. */
+ * page's AudioContext's, Android's output's), its output named `name` of
+ * `kind` (fos_output_kind_t): FOS_OUT_BROWSER, "This browser";
+ * FOS_OUT_ANDROID, the route Android plays to ("Speaker", "Bluetooth: ...").
+ * Said again, the rate and name are its new ones. */
 void fos_audio_remote_start(uint32_t rate, int kind, const char *name);
 /* It is gone: every player ends (FOS_PLAYER_FAILED, "the player went"). */
 void fos_audio_remote_stop(void);
 bool fos_audio_remote_on(void);
 
+#define FOS_REMOTE_SRC_MAX 2048
+#define FOS_REMOTE_HOST_MAX 256
+
 /* A player of `src` (a URL, or a path in the runtime's own files) from
  * `start` seconds, `loop`ed or not (a file plays again from its start), the
  * mixer's source `key` of `source_kind` at `share_q16` of the frame's volume,
- * `paused` or not. NULL when the player is not there or the mixer has no
- * room (fos_audio_last_error says why). Every start is a player of its own
- * with an id of its own: a seek is a new player of the same key and src. */
-fos_audio_player_t *fos_audio_remote_play(const char *src, double start, bool loop, const char *key,
-                                          int source_kind, uint32_t share_q16, bool paused);
+ * `paused` or not. `host` ("" or NULL none) is the name to say (HTTP's Host,
+ * TLS's) where `src` names the address the runtime's network guard checked
+ * and pinned (spawn_guard.nim): the player connects there and nowhere else.
+ * NULL when the player is not there, `src` is longer than
+ * FOS_REMOTE_SRC_MAX - 1 or the mixer has no room (fos_audio_last_error says
+ * why). Every start is a player of its own with an id of its own: a seek is
+ * a new player of the same key and src. */
+fos_audio_player_t *fos_audio_remote_play(const char *src, const char *host, double start, bool loop,
+                                          const char *key, int source_kind, uint32_t share_q16, bool paused);
 
 /* What the player is told of each source: everything it needs to sound as
  * fos_mix_take would. `shape.gain` leaves the frame's volume out: the
@@ -55,7 +64,8 @@ fos_audio_player_t *fos_audio_remote_play(const char *src, double start, bool lo
 typedef struct {
     uint32_t id;              /* the player's, never used again */
     char key[FOS_MIX_KEY_MAX];
-    const char *src;          /* valid until the next call that changes the players */
+    char src[FOS_REMOTE_SRC_MAX];
+    char host[FOS_REMOTE_HOST_MAX]; /* "" none: see fos_audio_remote_play */
     double start;
     bool loop;
     bool paused;              /* paused, its scene away (background: false), or stopped */
@@ -70,6 +80,12 @@ int fos_audio_remote_plays(fos_remote_play_t *out, int max, int64_t now_ms);
 uint32_t fos_audio_remote_generation(void);
 /* A stop time is near (its fade runs): ask again soon. */
 bool fos_audio_remote_fading(int64_t now_ms);
+
+/* The frame's volume and mute as the runtime last set them
+ * (fos_audio_configure): a player whose own volume is the frame's (Android's
+ * media volume) is told it. Never applied to a source here. The count of
+ * changes, which moves when either does. */
+uint32_t fos_audio_remote_volume(uint8_t *volume, bool *muted);
 
 /* What the player says of one (by id; an id it no longer has is ignored):
  * its state (fos_player_state_t: LOADING, PLAYING, ENDED, FAILED), seconds

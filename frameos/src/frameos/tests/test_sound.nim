@@ -733,6 +733,13 @@ proc fos_mix_gain(mix: ptr CMix, slot: cint): uint32 {.importc, header: "fos_mix
 proc fos_mix_analyse(mix: ptr CMix, slot: cint, delay: uint32, bars: ptr cfloat, nbars: cint, wave: ptr cfloat,
                      nwave: cint, peak: ptr cfloat) {.importc, header: "fos_mix.h".}
 proc fos_input_gain_q16(db: cint): uint32 {.importc, header: "fos_mix.h".}
+type CShape {.importc: "fos_mix_shape_t", header: "fos_mix.h".} = object
+  gain, preamp: cfloat
+  bands: cint
+  hz, q, db: array[10, cfloat]
+  left, right: cfloat
+proc fos_mix_shape_of(mix: ptr CMix, slot: cint, outp: ptr CShape): cint {.importc, header: "fos_mix.h".}
+proc fos_mix_shape(mix: ptr CMix, slot: cint, shape: ptr CShape) {.importc, header: "fos_mix.h".}
 proc fos_wav_header(outp: ptr uint8, rate: uint32, channels: uint8, adpcm: bool, dataBytes: uint32,
                     frames: uint32): csize_t {.importc, header: "fos_wav.h".}
 type CIma {.importc: "fos_ima_t", header: "fos_wav.h".} = object
@@ -986,6 +993,58 @@ suite "the mixer's core (fos_mix.c)":
     discard mix.take(960)
     fos_mix_analyse(addr mix, none, 0, addr bars[0], 20, nil, 0, addr peak[0])
     check peak[0] == 0 and bars[10] == 0
+
+  test "a source shaped elsewhere sounds as its shape's own (the Android frame's app)":
+    # The runtime's core keeps the levels and the equalizer and says the
+    # shape (fos_mix_shape_of); the app's core plays it (fos_mix_shape) at the
+    # frame's volume of 100, Android's own volume being the frame's.
+    var runtime, app: CMix
+    fos_mix_init(addr runtime, Rate)
+    fos_mix_init(addr app, Rate)
+    let kept = newSource()
+    let slot = runtime.open(kept, "radio/radio")
+    fos_mix_level(addr runtime, slot, 80, false)
+    fos_mix_share(addr runtime, slot, 0.7, false)
+    fos_mix_balance(addr runtime, slot, 0.4)
+    var eq: CEq
+    eq.preamp_db = -3
+    eq.band_db[0] = 6    # 60 Hz
+    eq.band_db[4] = -4.5 # 1 kHz
+    eq.band_db[9] = 3    # 16 kHz
+    fos_mix_eq(addr runtime, slot, addr eq)
+    var shape: CShape
+    check fos_mix_shape_of(addr runtime, slot, addr shape) == 3
+    let played = newSource()
+    let there = app.open(played, "radio/radio")
+    fos_mix_shape(addr app, there, addr shape)
+    # The same shape back, and the same sound out, sample for sample.
+    var again: CShape
+    check fos_mix_shape_of(addr app, there, addr again) == 3
+    check abs(again.gain - shape.gain) < 1e-6 and abs(again.preamp - shape.preamp) < 1e-6
+    check abs(again.left - shape.left) < 1e-6 and abs(again.right - shape.right) < 1e-6
+    for i in 0 ..< 3:
+      check again.hz[i] == shape.hz[i] and abs(again.db[i] - shape.db[i]) < 1e-4
+    var music = sine(4800, 60, 48000, 6000)
+    let high = sine(4800, 1000, 48000, 5000)
+    for i in 0 ..< music.len: music[i] = int16(music[i].int + high[i].int)
+    discard runtime.feed(slot, music)
+    discard app.feed(there, music)
+    let want = runtime.take(4800)
+    let got = app.take(4800)
+    var most = 0
+    for i in 0 ..< want.len: most = max(most, abs(want[i].int - got[i].int))
+    check most <= 1
+    check want.peakOf(channel = 0) < want.peakOf(channel = 1) # the balance to the right
+    # Flat, at its gain alone.
+    var flat: CShape
+    flat.gain = 0.5
+    flat.preamp = 1
+    flat.left = 1
+    flat.right = 1
+    fos_mix_shape(addr app, there, addr flat)
+    discard app.feed(there, steady(960, 10000))
+    discard app.take(480)
+    check app.take(480)[0] == 5000
 
   test "an input's gain":
     check fos_input_gain_q16(0) == 65536

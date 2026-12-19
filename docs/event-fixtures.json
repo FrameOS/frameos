@@ -395,6 +395,12 @@
     "allowed": true
    },
    {
+    "origin": "driver",
+    "event": "setVolume",
+    "allowed": true,
+    "why": "The Android frame's media volume is the frame's: its keys and slider set it through the app (docs/audio.md \"The Android frame\")."
+   },
+   {
     "origin": "cloud",
     "event": "setVolume",
     "allowed": false,
