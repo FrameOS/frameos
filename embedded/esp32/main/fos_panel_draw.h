@@ -32,6 +32,7 @@ typedef struct {
     int height;
     fos_pixel_format_t format;
     int rotate; /* 0 / 90 / 180 / 270 */
+    bool round; /* only the inscribed circle shows (fos_display_round) */
 } fos_panel_surface_t;
 
 int fos_panel_scene_width(const fos_panel_surface_t *s);

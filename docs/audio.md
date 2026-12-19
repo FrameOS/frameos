@@ -606,7 +606,9 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   no input is not offered such a scene).
 - **The recording mark**: while anything hears (a recording, the voice chat
   listening), the runtime
-  draws a red dot in a white ring in the picture's top right, after the
+  draws a red dot in a white ring in the picture's top right (on a round
+  panel, whose corner is off the glass, on the diagonal toward it, a dot's
+  radius in from the rim: `recordingMarkAt`), after the
   scene's render is stored (so no snapshot or image route has it) and over
   everything, where no scene can cover or hide it, and lights the LED on a
   board with one. A Pi's runner draws it on every pass while `recording()`

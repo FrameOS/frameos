@@ -531,6 +531,13 @@ static bool record_mark_place(const fos_panel_surface_t *s, record_mark_t *m)
     m->ring10 = m->r10 * 14 / 10;
     m->cx10 = sw * 10 - m->r10 * 24 / 10;
     m->cy10 = m->r10 * 24 / 10;
+    if (s->round) {
+        /* That corner is off a round glass: on the diagonal toward the top
+         * right instead, the ring a dot's radius in from the rim. */
+        const int d10 = (min_int(sw, sh) * 5 - m->ring10 - m->r10) * 7071 / 10000;
+        m->cx10 = sw * 5 + d10;
+        m->cy10 = sh * 5 - d10;
+    }
     m->x0 = (m->cx10 - m->ring10) / 10;
     m->y0 = (m->cy10 - m->ring10) / 10;
     m->x1 = (m->cx10 + m->ring10 + 9) / 10;

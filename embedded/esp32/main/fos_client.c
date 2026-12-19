@@ -3209,7 +3209,7 @@ static void record_mark_begin(notice_overlay_t *ov, uint8_t *buf, int width, int
     if (s_last_frame == buf) return; /* see lan_overlay_begin */
     ov->surface = (fos_panel_surface_t){
         .buf = buf, .width = width, .height = height, .format = format,
-        .rotate = fos_rotation(),
+        .rotate = fos_rotation(), .round = fos_display_round(),
     };
     if (!fos_panel_record_mark_box(&ov->surface, &ov->box)) return;
     size_t bytes = fos_panel_box_copy(&ov->surface, &ov->box, NULL, false);
@@ -3226,6 +3226,7 @@ static bool record_mark_into(uint8_t *buf, int width, int height, fos_pixel_form
     if (!buf || !fos_mic_active()) return false;
     fos_panel_surface_t surface = {
         .buf = buf, .width = width, .height = height, .format = format, .rotate = fos_rotation(),
+        .round = fos_display_round(),
     };
     return fos_panel_draw_record_mark(&surface, NULL);
 }
@@ -3670,7 +3671,7 @@ static esp_err_t mark_over_last_image(bool show)
     size_t len = s_last_frame ? s_last_frame_len : 0;
     fos_panel_surface_t next = {
         .buf = len ? fos_big_malloc(len) : NULL, .width = s_last_frame_width, .height = s_last_frame_height,
-        .format = s_last_frame_format, .rotate = fos_rotation(),
+        .format = s_last_frame_format, .rotate = fos_rotation(), .round = fos_display_round(),
     };
     /* What the glass shows, for a driver that lost track of it after a quick
      * update (band_over_last_image): the last image, with the mark when it
