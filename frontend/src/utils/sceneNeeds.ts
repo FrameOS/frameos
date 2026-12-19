@@ -28,9 +28,10 @@
  *   video's soundtrack is part of the video: neither is this need.
  * - `microphone`: it records what the frame hears (`frameos.record`:
  *   docs/audio.md "Recording"), which takes a frame with a microphone: a Pi
- *   with one, or an ESP32 with a PDM microphone or a codec's. A frame with
- *   none leaves such a scene out of its store (`without=microphone`). It is a
- *   red permission too (sceneAccess.ts).
+ *   with one, or an ESP32 with a PDM microphone or a codec's. An ESP32 with
+ *   none leaves such a scene out of its store (`without=microphone`). A Pi's
+ *   never does: a USB microphone can come any minute, and such a scene says
+ *   when none is there. It is a red permission too (sceneAccess.ts).
  * - `accelerometer`: it is moved by tilting, flicking or shaking the frame
  *   (`frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and
  *   `orientation` events: docs/accelerometer.md), which a frame with an
