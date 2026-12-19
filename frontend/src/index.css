@@ -445,6 +445,21 @@ html[data-frameos-theme='dark'] .frameos-spinner,
   --frameos-spinner-accent: #ffffff;
 }
 
+/* A frame image's loading spinner sits on the picture itself, with no chip
+   under it: a thick white ring with a dark edge reads on a photo, a map and
+   a blank e-paper page alike. */
+.frameos-image-spinner svg {
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.6)) drop-shadow(0 1px 2px rgb(0 0 0 / 0.35));
+}
+
+.frameos-image-spinner-track {
+  stroke: rgb(255 255 255 / 0.4);
+}
+
+.frameos-image-spinner-arc {
+  stroke: #ffffff;
+}
+
 .workspace-nav-spinner svg {
   height: 1.5rem;
   width: 1.5rem;
