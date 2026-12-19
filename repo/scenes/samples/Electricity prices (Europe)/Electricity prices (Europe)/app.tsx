@@ -8,8 +8,8 @@
 // Three views: Prices (the two days as bars, slot by slot, cheap to dear, the
 // slot now marked; tap a bar, or turn a knob, to read one), Best time (the
 // cheapest hours to run something from now, with a countdown and the next
-// best ones), and Grid now (the power by source as a ring and over the last
-// day, the renewable share and its traffic light ahead). A knob's turns and
+// best ones), and Grid now: the power by source as a ring and over the last
+// day, the renewable share and its traffic light ahead. A knob's turns and
 // the next and previous keys move along the view; pressing the knob (the
 // Action key) goes to the next view. Every one of those is a setting too, for
 // a frame nobody touches: the view, the run length, a time to point at, and
@@ -770,7 +770,7 @@ function litRange(bars: Bar[], w: Window | undefined): [number, number] | null {
 function savingText(w: Window, versus: number | null, unit: string, short: boolean) {
   if (versus === null || Math.abs(versus) < 1e-6) return ''
   if (w.t <= Date.now() + 60000) return 'Now is the best time'
-  const nowText = short ? 'now' : `starting now (${priceText(versus, unit)})`
+  const nowText = short ? 'now' : `starting now at ${priceText(versus, unit)}`
   if (versus <= w.avg) return short ? `Now: ${priceText(versus, unit)}` : `Starting now costs ${priceText(versus, unit)}`
   // A share where both are prices paid; the difference where one is not.
   if (w.avg > 0) return `${Math.round(((versus - w.avg) / versus) * 100)}% less than ${nowText}`

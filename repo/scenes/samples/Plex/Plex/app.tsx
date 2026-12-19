@@ -111,7 +111,7 @@ type Shown = { v: string; depth: number; n: number; cur: number; wrap: boolean; 
 // ---------------------------------------------------------------- the knob and the keys
 
 // What the keys act on: the last render's screen, with where the keys are
-// now (presses that came before the next render already moved them).
+// now: presses that came before the next render already moved them.
 function walking() {
   const shown = frameos.recall('shown') as Shown | null
   const nav = navNow()

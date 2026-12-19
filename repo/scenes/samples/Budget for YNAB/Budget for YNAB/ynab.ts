@@ -120,7 +120,7 @@ export function problemOf(reply: Reply): string {
   if (reply.status === 403 && reply.name === 'email_unconfirmed') return 'YNAB waits for the account\'s email address to be confirmed.'
   if (reply.status === 404) return 'YNAB does not know that plan any more.'
   if (reply.status === 429) return 'YNAB\'s 200 requests an hour are used up.'
-  if (reply.status >= 500) return `YNAB is not answering right now (HTTP ${reply.status}).`
+  if (reply.status >= 500) return `YNAB is not answering at the moment (HTTP ${reply.status}).`
   const why = String(reply.detail || reply.name || '').slice(0, 80)
   return `YNAB answered HTTP ${reply.status}${why ? `: ${why}` : ''}.`
 }
