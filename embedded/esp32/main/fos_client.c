@@ -3194,6 +3194,27 @@ static void notice_overlay_end(notice_overlay_t *ov)
     ov->drawn = false;
 }
 
+/* The recording mark (docs/audio.md "Privacy"): while a scene records, over
+ * every render for the panel only, like the notice: restored before anything
+ * reads the buffer as an image. fos_record.c asks for a render when a
+ * recording starts and when it ends, which puts it on and takes it away. */
+static void record_mark_begin(notice_overlay_t *ov, uint8_t *buf, int width, int height,
+                              fos_pixel_format_t format)
+{
+    memset(ov, 0, sizeof(*ov));
+    if (s_last_frame == buf) return; /* see lan_overlay_begin */
+    ov->surface = (fos_panel_surface_t){
+        .buf = buf, .width = width, .height = height, .format = format,
+        .rotate = fos_rotation(),
+    };
+    if (!fos_panel_record_mark_box(&ov->surface, &ov->box)) return;
+    size_t bytes = fos_panel_box_copy(&ov->surface, &ov->box, NULL, false);
+    ov->saved = bytes ? fos_big_malloc(bytes) : NULL;
+    if (ov->saved) fos_panel_box_copy(&ov->surface, &ov->box, ov->saved, false);
+    fos_panel_draw_record_mark(&ov->surface, NULL);
+    ov->drawn = true;
+}
+
 /* The notice is off the glass: a picture without it went up. Render task. */
 static void notice_left_glass(void)
 {
@@ -3650,7 +3671,8 @@ static bool notice_expired(void)
 
 static bool panel_overlay_pending(void)
 {
-    return fos_lan_access_panel_code(fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_LAN, NULL) != 0 || s_notice_pending;
+    return fos_lan_access_panel_code(fos_lan_access_now(), FOS_LAN_ACCESS_SCOPE_LAN, NULL) != 0 || s_notice_pending ||
+           fos_record_hearing();
 }
 
 /* An overlay drawn into an LCD buffer that the panel now shows: it stays on
@@ -3945,11 +3967,13 @@ static esp_err_t render_once(bool quiet)
      * taken before it goes on. */
     lan_overlay_t lan_overlay = {0};
     notice_overlay_t notice = {0};
+    notice_overlay_t record_mark = {0};
     if (err == ESP_OK && !pulled_unchanged && !file_pass && fos_display_present()) {
         char lan_code[FOS_LAN_ACCESS_CODE_LEN + 1];
         bool lan_due = lan_overlay_due(lan_code);
         bool notice_due = s_notice_pending;
-        if (in_panel && (lan_due || notice_due)) {
+        bool mark_due = fos_record_hearing();
+        if (in_panel && (lan_due || notice_due || mark_due)) {
             store_snapshot(buf, buf_len, width, height, format, s_render_count + 1,
                            (esp_timer_get_time() - start) / 1000, false);
             snapshot_stored = true;
@@ -3959,11 +3983,12 @@ static esp_err_t render_once(bool quiet)
         for (size_t i = 0; i < sizeof(lan_code); i++) wipe[i] = 0;
         /* A notice that came after the look above waits for the next render. */
         if (notice_due) notice_overlay_begin(&notice, buf, width, height, format);
+        if (mark_due) record_mark_begin(&record_mark, buf, width, height, format);
         /* Drawn into the buffer the panel shows: the next render in place
          * there must not take it for its own frame. */
-        if (in_panel && (lan_overlay.drawn || notice.drawn)) fos_display_mark_written(buf);
+        if (in_panel && (lan_overlay.drawn || notice.drawn || record_mark.drawn)) fos_display_mark_written(buf);
     }
-    bool overlay_drawn = lan_overlay.drawn || notice.drawn;
+    bool overlay_drawn = lan_overlay.drawn || notice.drawn || record_mark.drawn;
     if (err == ESP_OK && file_pass) {
         /* The stick serves the plane's picture already (a 304: the one it
          * serves); the display copies it in its own time. */
@@ -4057,9 +4082,11 @@ static esp_err_t render_once(bool quiet)
                 if (in_panel) {
                     lan_overlay_forget(&lan_overlay);
                     notice_overlay_forget(&notice);
+                    notice_overlay_forget(&record_mark);
                 } else {
                     lan_overlay_end(&lan_overlay);
                     notice_overlay_end(&notice);
+                    notice_overlay_end(&record_mark);
                 }
                 s_last_refresh_skipped = false;
                 forget_display_state();
@@ -4086,9 +4113,11 @@ static esp_err_t render_once(bool quiet)
     if (in_panel) {
         lan_overlay_forget(&lan_overlay);
         notice_overlay_forget(&notice);
+        notice_overlay_forget(&record_mark);
     }
     lan_overlay_end(&lan_overlay); /* already out on every path; never into the snapshot */
     notice_overlay_end(&notice);
+    notice_overlay_end(&record_mark);
     /* The ETag rides on the picture the panel took, by the hash of its
      * bytes (an e-paper fact: an LCD keeps no display hash): kept once the
      * glass shows exactly what this pull delivered, with no overlay over it.

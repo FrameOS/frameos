@@ -84,6 +84,41 @@ static void put_panel(const fos_panel_surface_t *s, int px, int py, bool black)
     if (two_planes(s->format)) s->buf[stride * (size_t)s->height + index] |= mask;
 }
 
+/* A red pixel where the format has one; black where it has none. */
+static void put_panel_red(const fos_panel_surface_t *s, int px, int py)
+{
+    if (px < 0 || py < 0 || px >= s->width || py >= s->height) return;
+    const int bpp = bits_per_pixel(s->format);
+    uint8_t red;
+    switch (s->format) {
+        case FOS_PIXEL_RGB565: {
+            /* 0xF800, little-endian. */
+            uint8_t *at = s->buf + (size_t)py * row_bytes(s->width, 16) + (size_t)px * 2u;
+            at[0] = 0x00;
+            at[1] = 0xF8;
+            return;
+        }
+        case FOS_PIXEL_4BPP_7COLOR: red = 4; break;
+        case FOS_PIXEL_4BPP_SPECTRA6: red = 3; break;
+        case FOS_PIXEL_2BPP_BWYR: red = 3; break;
+        case FOS_PIXEL_DUAL_1BPP_RED: {
+            /* White in the black plane, ink (0) in the red one. */
+            put_panel(s, px, py, false);
+            const size_t stride = row_bytes(s->width, 1);
+            const size_t index = (size_t)py * stride + (size_t)px / 8u;
+            s->buf[stride * (size_t)s->height + index] &= (uint8_t)~(0x80u >> (px % 8));
+            return;
+        }
+        default: put_panel(s, px, py, true); return;
+    }
+    const size_t stride = row_bytes(s->width, bpp);
+    const size_t bit = (size_t)px * (size_t)bpp;
+    const size_t index = (size_t)py * stride + bit / 8u;
+    const unsigned shift = 8u - (unsigned)bpp - (unsigned)(bit % 8u);
+    const uint8_t mask = (uint8_t)(((1u << bpp) - 1u) << shift);
+    s->buf[index] = (uint8_t)((s->buf[index] & ~mask) | ((red << shift) & mask));
+}
+
 int fos_panel_scene_width(const fos_panel_surface_t *s)
 {
     return (s->rotate == 90 || s->rotate == 270) ? s->height : s->width;
@@ -478,4 +513,67 @@ bool fos_panel_draw_wake_mark(const fos_panel_surface_t *s, int frame, fos_panel
     }
     mark_box(s, &t, box);
     return true;
+}
+
+/* ----------------------------------------------------- the recording mark */
+
+/* The Pi's numbers in tenths of a pixel (runner.nim drawRecordingMark). */
+typedef struct {
+    int r10, ring10, cx10, cy10, x0, y0, x1, y1;
+} record_mark_t;
+
+static bool record_mark_place(const fos_panel_surface_t *s, record_mark_t *m)
+{
+    if (s == NULL || s->buf == NULL || bits_per_pixel(s->format) == 0) return false;
+    const int sw = fos_panel_scene_width(s);
+    const int sh = fos_panel_scene_height(s);
+    m->r10 = max_int(60, min_int(sw, sh) * 10 / 48);
+    m->ring10 = m->r10 * 14 / 10;
+    m->cx10 = sw * 10 - m->r10 * 24 / 10;
+    m->cy10 = m->r10 * 24 / 10;
+    m->x0 = (m->cx10 - m->ring10) / 10;
+    m->y0 = (m->cy10 - m->ring10) / 10;
+    m->x1 = (m->cx10 + m->ring10 + 9) / 10;
+    m->y1 = (m->cy10 + m->ring10 + 9) / 10;
+    return m->x0 >= 0 && m->y0 >= 0 && m->x1 <= sw && m->y1 <= sh;
+}
+
+bool fos_panel_record_mark_box(const fos_panel_surface_t *s, fos_panel_code_box_t *box)
+{
+    record_mark_t m;
+    if (!record_mark_place(s, &m)) return false;
+    if (box) {
+        memset(box, 0, sizeof(*box));
+        box->x = m.x0;
+        box->y = m.y0;
+        box->w = m.x1 - m.x0;
+        box->h = m.y1 - m.y0;
+        int ax, ay, bx, by;
+        scene_to_panel(s, box->x, box->y, &ax, &ay);
+        scene_to_panel(s, box->x + box->w - 1, box->y + box->h - 1, &bx, &by);
+        box->px = min_int(ax, bx);
+        box->py = min_int(ay, by);
+        box->pw = max_int(ax, bx) - box->px + 1;
+        box->ph = max_int(ay, by) - box->py + 1;
+    }
+    return true;
+}
+
+bool fos_panel_draw_record_mark(const fos_panel_surface_t *s, fos_panel_code_box_t *box)
+{
+    record_mark_t m;
+    if (!record_mark_place(s, &m)) return false;
+    for (int y = m.y0; y < m.y1; y++) {
+        for (int x = m.x0; x < m.x1; x++) {
+            /* The pixel's centre, in tenths. */
+            const int dx = x * 10 + 5 - m.cx10, dy = y * 10 + 5 - m.cy10;
+            const int d2 = dx * dx + dy * dy;
+            if (d2 > m.ring10 * m.ring10) continue;
+            int px, py;
+            scene_to_panel(s, x, y, &px, &py);
+            if (d2 <= m.r10 * m.r10) put_panel_red(s, px, py);
+            else put_panel(s, px, py, false);
+        }
+    }
+    return fos_panel_record_mark_box(s, box);
 }

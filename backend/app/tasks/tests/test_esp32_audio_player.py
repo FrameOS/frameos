@@ -79,3 +79,24 @@ def test_host_tests_pass_under_asan(tmp_path: Path, name: str):
     if not _has_asan(tmp_path):
         pytest.skip("no AddressSanitizer in this compiler")
     _build_and_run(tmp_path, name, ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"])
+
+
+def test_the_recording_mark_goes_on_the_panel_and_never_into_an_image():
+    # docs/audio.md "Privacy": a red mark at the top right while a scene's
+    # recording hears. On the panel only (fos_panel_draw_record_mark, its host
+    # test in test_fos_panel_draw.c), drawn after the snapshot is copied, like
+    # the local network access code, and put away before anything reads the
+    # buffer as an image.
+    client = (MAIN_DIR / "fos_client.c").read_text()
+    start = client.index("lan_overlay_t lan_overlay = {0};")
+    block = client[start : client.index('ESP_LOGI(TAG, "render #%lu done', start)]
+    asked = block.index("bool mark_due = fos_record_hearing();")
+    copied = block.index("store_snapshot(buf", asked)
+    drawn = block.index("record_mark_begin(&record_mark", asked)
+    assert asked < copied < drawn
+    assert block.count("notice_overlay_end(&record_mark);") == 2
+    assert block.count("notice_overlay_forget(&record_mark);") == 2
+    # A recording asks for a render when it starts hearing and when it ends.
+    record = (MAIN_DIR / "fos_record.c").read_text()
+    task = record[record.index("static void record_task(") : record.index("int32_t fos_record(")]
+    assert task.count("fos_client_render_now();") == 2

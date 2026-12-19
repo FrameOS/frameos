@@ -536,6 +536,13 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   board with one. A Pi's runner draws it on every pass while `recording()`
   says so, and a recording that ends between passes asks for a render, which
   takes it away (`drawRecordingMark`, `recordingMarkDrawn` in runner.nim).
+  An ESP32 draws the same mark, the same size and place, into the packed
+  panel buffer after the snapshot is copied (`fos_panel_draw_record_mark`,
+  `record_mark_begin` in fos_client.c, beside the local network access
+  code), red where the panel has a red (an LCD, the 7-color and Spectra 6
+  palettes, a red accent plane) and black elsewhere, and puts it away before
+  anything reads the buffer as an image; the recorder asks for a render when
+  it starts hearing and when it ends.
 - Nothing hears while the microphone is off, and nothing a scene can do
   turns it on.
 

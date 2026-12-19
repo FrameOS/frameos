@@ -102,12 +102,13 @@ when defined(freertos):
   proc fos_record_analyse(id: int32, bars: ptr float32, nbars: cint, wave: ptr float32, nwave: cint,
                           peak: ptr float32) {.importc, cdecl.}
   proc fos_sound_facts(output: ptr FosSoundFacts) {.importc, cdecl.}
-  proc fos_record_active(): bool {.importc, cdecl.}
+  proc fos_record_hearing(): bool {.importc, cdecl.}
 
 proc embeddedHearing*(): bool =
   ## Something hears (a scene's recording): what the recording mark is
-  ## drawn for (docs/audio.md "Privacy").
-  when defined(freertos): fos_record_active() else: false
+  ## drawn for (docs/audio.md "Privacy"; the firmware draws it over each
+  ## render for the panel, fos_client.c `record_mark_begin`).
+  when defined(freertos): fos_record_hearing() else: false
 
 # The answers are written as JSON text straight from the C's values: a
 # JsonNode tree built only to be turned into text was 12 KB of the image.

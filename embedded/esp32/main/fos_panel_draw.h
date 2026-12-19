@@ -108,6 +108,17 @@ bool fos_panel_draw_wake_mark(const fos_panel_surface_t *s, int frame, fos_panel
  * rectangle on the panel (for fos_panel_box_copy and a partial update). */
 bool fos_panel_mark_box(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
 
+/* The recording mark (docs/audio.md "Privacy"): while a scene records, a red
+ * dot in a white ring in the scene's top right, as a Pi draws it (the dot's
+ * radius a 48th of the shorter side, 6 px at least; its centre 2.4 radii
+ * from both edges). Red where the panel has a red (RGB565, the 7-color and
+ * Spectra 6 palettes, BWYR, a red accent plane), black elsewhere. Drawn over
+ * a finished render for the panel only (fos_client.c), and `box` is the
+ * ring's square, for fos_panel_box_copy. False when it does not fit. */
+bool fos_panel_draw_record_mark(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
+/* Its box without drawing it (for the copy of what lies under it). */
+bool fos_panel_record_mark_box(const fos_panel_surface_t *s, fos_panel_code_box_t *box);
+
 #ifdef __cplusplus
 }
 #endif
