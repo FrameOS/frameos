@@ -1,0 +1,20 @@
+{
+  "name": "Tado thermostat",
+  "category": "data",
+  "description": "One room's tado° thermostat as a dial: the room's temperature and humidity, what it is set to, whether it is heating and the schedule. A rotary knob, the frame's next and previous keys, the arrow keys or a tap turn it warmer or cooler; pressing the knob goes back to the schedule. Signs in with tado°'s own device code and keeps to its daily request limit.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

@@ -45,7 +45,10 @@ let networkApps = toHashSet([
   # Mega weather's the same way ("No forecast for Brussels", 2026-12-16)
   "weatherYear", "placeLookup", "worldTimes", "megaWeather",
   # the Archive films sample's own JS app: archive.org's search
-  "archiveFilms"
+  "archiveFilms",
+  # the Tado thermostat sample's own JS app: a frame never signed in asks
+  # tado° for a sign-in code at its first render
+  "tadoThermostat"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([
