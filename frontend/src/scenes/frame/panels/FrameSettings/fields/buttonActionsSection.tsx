@@ -34,6 +34,7 @@ import {
   frameSupportsLockScreenLook,
   frameSupportsScreenLock,
   frameSupportsToggleLight,
+  frameSupportsVolumeActions,
   frameSupportsMotionGestures,
   isMotionGesture,
   lockIconsChoices,
@@ -49,6 +50,7 @@ import {
   reportedEventMapOf,
   showSceneStaleSettings,
   withLockScreenLook,
+  withSetVolume,
   withShowSceneSetting,
 } from '../../../../../utils/frameEventMap'
 import { frameHasAccelerometer } from '../../../../../utils/accelerometer'
@@ -242,6 +244,38 @@ function LockScreenSettings({
   )
 }
 
+/** A Set volume row's level: the volume the press sets (`setVolume {volume}`, docs/audio.md "Commands"). */
+function SetVolumeSettings({
+  action,
+  disabled,
+  onChange,
+}: {
+  action: FrameAction
+  disabled: boolean
+  onChange: (action: FrameAction) => void
+}): JSX.Element {
+  const volume = action.volume ?? 0
+  return (
+    <div className="grid grid-cols-1 items-center gap-1 rounded-lg border border-slate-500/20 p-3 @md:ml-4 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+      <Label>Volume</Label>
+      <div className="flex items-center gap-3">
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={volume}
+          disabled={disabled}
+          onChange={(event) => onChange(withSetVolume(action, Number(event.target.value)))}
+          aria-label="Volume this press sets"
+          className="w-full accent-blue-500"
+        />
+        <span className="w-12 shrink-0 text-right tabular-nums">{`${volume}%`}</span>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Button actions (frame.json `eventMap`, docs/events.md "Event map"): what a
  * press of one of the frame's buttons does whatever scene is showing. A
@@ -251,7 +285,7 @@ function LockScreenSettings({
  * actions" seeding the editable list; everything else is the editable list.
  */
 export function ButtonActionsSection(): JSX.Element {
-  const { frame, frameId, frameForm, setFrameFormValues, surface, voiceChat } = useFrameSettings()
+  const { frame, frameId, frameForm, setFrameFormValues, surface, voiceChat, sound } = useFrameSettings()
   const cloudProfile = surface === 'cloudLinux' || surface === 'cloudEsp32'
   const supported = !cloudProfile || cloudFrameSupportsEventMap(frame.frameos_version)
   const buttons = frameButtons(frame, frameForm)
@@ -300,6 +334,8 @@ export function ButtonActionsSection(): JSX.Element {
     backForward: frameSupportsBackForward(frame.frameos_version, cloudProfile),
     screenLock: frameSupportsScreenLock(frame.frameos_version, cloudProfile),
     light: frameHasFrontlight(frame) && frameSupportsToggleLight(frame.frameos_version, cloudProfile),
+    // The volume commands where the frame makes sounds (the Sound section shows).
+    sound: sound !== null && frameSupportsVolumeActions(frame.frameos_version, cloudProfile),
   }
   const conflicts = bindingConflicts(bindings, offer)
   // An ESP32 keeps its map in a 1 KB slot; a Show scene's settings are what
@@ -503,6 +539,13 @@ export function ButtonActionsSection(): JSX.Element {
                     action={binding.action}
                     scene={frameScenes.find((scene) => scene.id === binding.action.sceneId)}
                     frameId={frameId}
+                    disabled={!supported}
+                    onChange={(action) => write(bindings.map((b, i) => (i === index ? { ...b, action } : b)))}
+                  />
+                ) : null}
+                {binding.action.kind === 'setVolume' ? (
+                  <SetVolumeSettings
+                    action={binding.action}
                     disabled={!supported}
                     onChange={(action) => write(bindings.map((b, i) => (i === index ? { ...b, action } : b)))}
                   />
