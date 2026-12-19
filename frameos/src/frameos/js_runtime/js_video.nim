@@ -185,6 +185,12 @@ else:
     if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
     else: clamp(volume.getFloat(), 0.0, 1.0)
 
+  proc nameSound(owner: AppRoot, video: var JsVideo) =
+    ## Its key in the frame's mixer: "<scene id>/<video key>".
+    if video.sound.source.len == 0:
+      video.sound.source = (if owner.scene.isNil: "" else: owner.scene.id.string) & "/" & video.key
+      if video.sound.source.len > 79: video.sound.source.setLen(79)
+
   proc followSound(owner: AppRoot, video: var JsVideo) =
     ## After a take of its picture: its sound moved to it (soundtrack.nim).
     if video.player.isNil:
@@ -192,10 +198,8 @@ else:
     let status = video.player.status()
     let fps = if status.fps > 0: status.fps else: 25.0
     let wasNone = video.sound.none
-    if video.sound.source.len == 0:
-      video.sound.source = (if owner.scene.isNil: "" else: owner.scene.id.string) & "/" & video.key
-      if video.sound.source.len > 79: video.sound.source.setLen(79)
-    video.sound.follow(video.source, status.time + 0.5 / fps, status.state == "playing",
+    nameSound(owner, video)
+    video.sound.follow(video.player, video.source, status.time + 0.5 / fps, status.state == "playing",
       live = status.probed and status.duration <= 0, duration = status.duration,
       loop = video.player.looping, share = video.share, muted = video.muted)
     if video.sound.none and not wasNone and not video.toldSound:
@@ -268,6 +272,11 @@ else:
       video.player.setMaxFps(arg{"fps"}.getFloat(DefaultMaxFps))
       video.player.lastUse = nowSeconds()
       video.fit = arg{"fit"}.getStr()
+      # Said before its first launch, so that one carries its sound (one
+      # read, docs/audio.md): the picture's ffmpeg is the sound's.
+      nameSound(e.owner, video)
+      video.player.wantSound(not video.muted and soundCanPlay(skMedia), video.sound.kept, video.sound.source,
+        video.share)
       runtime.images[video.id] = video.player.shownImage()
     runtime.videoJson(video)
 
@@ -385,7 +394,7 @@ else:
     sound.startAt = max(at, 0)
     sound.stopped = false
     var error = ""
-    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile, alone = true),
+    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
       skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
       source = sound.mixKey, sourceKind = sourceAudio)
     sound.error = error

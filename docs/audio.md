@@ -426,23 +426,53 @@ runtime reads it there (ffmpeg's command line never shows it).
 
 ### One read
 
-A video's URL is read once: one ffmpeg reads the source and demuxes it, the
-picture's packets as they are (`-c:v copy`) on its stdout and the sound
-decoded to PCM on a second pipe; nothing downloads it twice.
+A video's source is read once (`video/player.nim`): the ffmpeg that reads it
+for its picture writes its sound too, decoded to PCM (`-map 0:a:0 -ac 2 -ar
+48000 -f s16le`) into a second pipe the runtime gives it (`pipe:<fd>`,
+`utils/process.nim` `childPipe` and `passFd`, under the spawn lock). A URL is
+downloaded once, a camera is one session.
 
-- The runtime reads the picture's packets ahead into memory (up to 8 MB,
-  about 8 s of a 1080p film) whatever the picture's ring holds, so a file
-  whose sound lies seconds after its picture in the file (a Matroska
-  cluster) never stops the sound, and hands them to the picture's decoder:
-  the Pi's hardware, as the ISP and zero-copy launches did already (their one
-  ffmpeg gains the sound's pipe and nothing else), or for every other video a
-  second ffmpeg that decodes from its stdin (`-f nut`), as the one ffmpeg
-  did from the source.
-- The sound's PCM goes into its source in the mixer, and the A/V rule
-  ("A video's soundtrack" below) keeps it with the picture as before.
-- A video with no sound to play (`muted`, none in the file, no media output)
-  is one ffmpeg as before. A video unmuted while it plays starts its launch
-  again where it is.
+- **The VideoCore's launches** (the ISP and the zero-copy plane: ffmpeg only
+  demuxes, `-c:v copy -f h264`) gain the sound's output and nothing else,
+  and read the picture's packets up to 8 MB ahead of the decoder, not 1 MB,
+  whatever its frames wait for.
+- **Every other launch** is two ffmpegs: one reads the source (`-ss X
+  -copyts -start_at_zero`, the picture's packets as they are, in NUT, the
+  source's own times), the other decodes them from its stdin (`-copyts -f
+  nut -i pipe:0`, `fps=…:start_time=X`), and a relay in the runtime
+  (`video/fos_relay.c`, a thread, a buffer of 1 MB doubled up to 8 MB as it
+  fills) holds the packets between the two. The decoder's frames waiting for
+  a render never stop the reading ffmpeg, so a file whose sound lies seconds
+  after its picture (a Matroska cluster) never stops the sound. The sound
+  starts at X to the sample, and so does the picture: its frames before X
+  (from the keyframe before) are dropped by the filter.
+- Each launch hands its sound to the mixer **paused** (`adoptSound`,
+  `fos_audio_player_adopt`), from the reader thread; the render thread takes
+  it at its next look (`takeSound`) and lets it play with its picture. A
+  launch's sound and picture start at the same place, so the A/V rule
+  ("A video's soundtrack") rarely has more than a few frames to do.
+- **The pipe is read to its end**, whatever the sound does: ffmpeg fails
+  with all its outputs on a broken one, the picture too. A sound stopped,
+  closed by a newer one under its key, or that the mixer had no room for
+  (`drain_detached`) is read and dropped.
+- **Muted**, a launch carries no sound (a camera wall: no audio decode at
+  all). A video unmuted while it plays starts its launch again where it is,
+  with its sound: a moment's pause of the picture.
+- A source with no sound (ffprobe lists none: `ProbeResult.audio`) is one
+  ffmpeg as before.
+
+Turned down:
+
+- **One ffmpeg decoding the picture and writing the PCM**: a ring full of
+  pictures stops ffmpeg, and with it the sound, whenever the file's sound
+  comes later than its picture. Packets read ahead are small; decoded
+  pictures are not.
+- **The sound behind its own pipe size alone** (no relay, a big pipe): a
+  pipe holds 1 MB on Linux at most without root, a second of 1080p.
+
+Known: a looped file started part way in (`-ss` with `-stream_loop`) drops a
+second or two of picture at its first seam, in ffmpeg's own timing, with or
+without one read; the A/V rule moves the sound to it.
 
 ## Inputs
 
@@ -607,39 +637,31 @@ The picture keeps the clock it had before it had sound, and the sound is
 moved to it (`video/soundtrack.nim`, the rule `fos_av_look` in
 `fos_sound_rules.c`, host-tested).
 
-- **A second ffmpeg** reads the same source for its sound alone (`-map
-  0:a:0 -vn -ac 2 -ar 48000 -f s16le`, `video/args.nim` `soundArgs`),
-  through the same network guard and the same protocol and format
-  whitelists, started from the render thread when the picture first plays,
-  at the picture's time. Its PCM goes into a media stream
-  (`fos_audio_player_start`: a thread of the mixer's module reads the pipe;
-  no Nim, no ref; spawned under the runtime's spawn lock).
+- **Its sound comes from its picture's launch** ("One read" above): a media
+  stream of the mixer (`fos_audio_player_adopt`: a thread of the mixer's
+  module reads the pipe; no Nim, no ref), taken by the render thread at its
+  first look after the launch, from the launch's start.
 - **Kept together** after each take of the picture: where the sound is heard
   (`heard`: what the mixer took, less what the device still holds,
   `snd_pcm_delay`) against the picture's time plus half a frame. More than
-  2 s apart, the sound starts again at the picture's time; more than 0.2 s
-  twice running, it is held back (ahead) or skipped forward (behind); more
-  than 40 ms on average, it plays 0.5 % slower or faster (a resample in the
-  mixer, not heard) until it is within 10 ms. It is looked at only while the
-  mixer takes from it freely (no hold or skip pending, a take in the last
-  250 ms). The first look skips a late start forward, which is what a
-  network source's sound does (a second or two after its picture).
+  0.2 s twice running, it is held back (ahead) or skipped forward (behind);
+  more than 2 s, all of it at once (the sound has no ffmpeg of its own to
+  start again); more than 40 ms on average, it plays 0.5 % slower or faster
+  (a resample in the mixer, not heard) until it is within 10 ms. It is looked
+  at only while the mixer takes from it freely (no hold or skip pending, a
+  take in the last 250 ms). The first look skips the moment between the
+  picture's first frame and the sound's release.
 - **Pause** pauses the stream with the picture, read at each take; the
-  ffmpeg of the sound blocks on its full ring.
-- **Seek, a loop, a new size**: the picture moves and the rule above
-  follows it (a seek is more than 2 s: a new sound from there). A file that
-  loops is read with `-stream_loop -1` and compared round its end.
+  ffmpeg blocks on the sound's full pipe, and the picture is paused too.
+- **Seek, a loop, a new size**: a new launch, and its sound with it. A file
+  that loops is read with `-stream_loop -1` and compared round its end.
 - **Not drawn** (a list over it, another scene): every take renews a
   keep-alive of 2.5 s (longer than a plane's once-a-second take); past it
   the stream is silent, and a scene switched away from pauses it at once.
-- **A live source** (a camera, a live stream: no duration): two connections
-  share no clock, so its sound keeps at most 0.3 s buffered, as near now as
-  its newest frame. Its two reads are two sessions of the camera: the Camera
-  wall sample plays `muted`.
-- **A source with no sound** (ffmpeg: "matches no streams") is tried once and
-  never again for that video. `muted: true` starts no second ffmpeg, and
-  neither does a frame with no media output; an ended or failed sound is
-  tried again after 10 s at most.
+- **A live source** (a camera, a live stream: no duration): its sound keeps
+  at most 0.3 s buffered, as near now as its newest frame.
+- **A source with no sound** plays its picture alone. `muted: true` carries
+  no sound in its launches, and neither does a frame with no media output.
 
 Turned down:
 
@@ -650,32 +672,41 @@ Turned down:
   them as they were, and what it costs (a hold or a skip now and then, a
   0.5 % pitch change while it closes in) is not heard. It can be turned the
   other way later without a change to any scene.
-
 - **ffmpeg writing to ALSA itself** (`-f alsa`, a second output of the same
   child): no live volume (a filter fixed at launch), no clock to take the
   frames by, and two videos would fight for the device. It is the simplest and
   the worst.
-- **The same ffmpeg decoding the picture and writing the PCM as a second
-  pipe**: one read of the source, but a ring full of pictures stops ffmpeg,
-  and with it the sound, whenever the file's sound comes later in it than the
-  picture it goes with (a Matroska file's clusters: seconds). "One read"
-  above reads ahead in compressed packets instead.
+- **A second ffmpeg for the sound** (the first version): two downloads of a
+  URL, two sessions of a camera. "One read" replaced it.
 
 ### What it costs a Pi Zero W
 
-Estimated from docs/video.md's measures (Cloud-W, one core at 1 GHz); the
-hardware test plan measures them:
+Measured on a laptop (an Apple M-series core, ffmpeg 9.1; a 720p H.264 film
+with AAC sound, 50 s of it, as fast as it goes; CPU seconds of every
+ffmpeg, three runs), and scaled to a Pi Zero W (one ARM11 core at 1 GHz,
+no NEON: 30 to 50 times slower) as an estimate the hardware test plan
+checks:
 
-- The sound's ffmpeg: AAC at 44.1 kHz decoded and resampled to 48 kHz is
-  3 to 6 % of the core; MP3 the same; Opus more. Its process is 6 to 10 MB
-  resident.
+| | laptop | a Zero W's core, estimated |
+| --- | --- | --- |
+| The sound alone (AAC to 48 kHz PCM) | 0.08 to 0.09 s | 5 to 9 % |
+| The VideoCore's demux alone | 0.02 to 0.03 s | 1 to 2 % |
+| VideoCore: two reads (demux + the sound's ffmpeg) | 0.13 to 0.14 s | 8 to 13 % |
+| VideoCore: one read | 0.10 to 0.11 s | 6 to 11 % |
+| Decoding the picture (ffmpeg's own, 800x450) | 5.3 to 5.7 s | far past the core |
+| Decoding: two reads / one read (NUT and the relay) | 5.5 to 5.7 / 5.4 to 5.8 s | the same, within the noise |
+
+- **One read saves the second demux and the second process**: 1 to 3 % of a
+  Zero W's core and 6 to 10 MB of memory. The sound's own decode stays, the
+  cost of having sound at all.
+- **The network is what it saves most**: a URL is downloaded once, not
+  twice. A 1080p film at 8 Mbit/s was 16 over a Zero W's 2.4 GHz Wi-Fi,
+  which carries 20 to 25 on a good day; it is 8 now. A camera is one
+  session.
+- The relay copies the packets once (a 720p film is 0.3 MB a second) and
+  holds what the sound is ahead of the picture, a few seconds at most.
 - The mixer: one thread, 10 ms a period, about 1 % of the core for one
-  stream (a multiply and a clip a sample).
-- Memory: the ring, 384 KB a stream.
-- **The network**: the second read of a URL is the second download of the
-  whole file. A 1080p film at 8 Mbit/s is 16 over a Zero W's 2.4 GHz Wi-Fi,
-  which carries 20 to 25 on a good day. That, not the CPU, is why "one read"
-  is next. A file on the frame costs nothing of the kind.
+  stream (a multiply and a clip a sample). The ring: 384 KB a stream.
 
 ### Tones on a Pi
 

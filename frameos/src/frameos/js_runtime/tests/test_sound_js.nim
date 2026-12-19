@@ -68,6 +68,15 @@ proc playFor(ui: Ui, seconds: float, until: proc(): bool = nil) =
       return
     sleep(int(clamp(if wait < 0: 0.05 else: wait, 0.01, 0.1) * 1000))
 
+proc readersOf(name: string): int =
+  ## This process's children whose command line opens `name`.
+  let me = $getCurrentProcessId()
+  let listed = execCmdEx("ps -A -o ppid= -o command=")
+  for line in listed.output.splitLines():
+    let parts = line.strip().split(maxsplit = 1)
+    if parts.len == 2 and parts[0] == me and ("-i " & name) in parts[1]:
+      inc result
+
 proc quietFor(seconds: float): int =
   ## The loudest sample the mixer wrote over the next `seconds`.
   discard soundTestPeak()
@@ -149,12 +158,22 @@ suite "sound in a JS app":
       check ui.scene.state{"video"}{"audio"}.getBool()
       ui.playFor(0.5)
       check soundTestPeak() > 0
+      # Read once (docs/audio.md "One read"): one ffmpeg opens the file for
+      # its picture and its sound.
+      check readersOf(assets / "media" / "tone.mp4") == 1
       ui.scene.state["muted"] = %*true
       discard ui.render()
       check not ui.scene.state{"video"}{"audio"}.getBool()
       check ui.scene.state{"video"}{"state"}.getStr() == "playing"
       ui.playFor(0.3)
       check quietFor(0.3) == 0
+      # Unmuted while it plays: again where it is, with its sound.
+      ui.scene.state["muted"] = %*false
+      ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
+      check ui.scene.state{"video"}{"audio"}.getBool()
+      ui.playFor(0.5)
+      check soundTestPeak() > 0
+      check readersOf(assets / "media" / "tone.mp4") == 1
       releaseIdleJsAppRuntimes()
 
   test "frameos.audio plays on in the background, and pauses with its scene only when asked":

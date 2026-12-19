@@ -1,33 +1,35 @@
 ## A video's sound on a Linux frame (docs/audio.md "A video's soundtrack").
 ##
-## A second ffmpeg beside the picture's (video/args.nim soundArgs), its PCM
-## mixed with the frame's other sounds (sound.nim). The picture keeps the
-## clock it had before it had sound, and the sound is moved to it: the render
-## thread looks after each take of the picture (`follow`), and the rule of
-## what to do is C (audio/fos_sound_rules.c `fos_av_look`): start it again
-## where the picture is, hold it back, skip it forward, or play it a little
-## slower or faster. A live stream is no timeline the two connections share:
-## its sound only keeps little buffered, so it is as late as the picture.
+## The ffmpeg that reads the video for its picture writes its sound too, on
+## a second pipe (docs/audio.md "One read"; video/player.nim), and each
+## launch hands it to the frame's mixer, paused, for this to take
+## (`takeSound`): the source is read once. The picture keeps the clock it
+## had before it had sound, and the sound is moved to it: the render thread
+## looks after each take of the picture (`follow`), and the rule of what to
+## do is C (audio/fos_sound_rules.c `fos_av_look`): hold it back, skip it
+## forward, or play it a little slower or faster. Both start where the
+## launch starts, so a look past the rule's restart is a shift of all of it.
+## A live stream's sound only keeps little buffered, as near now as its
+## picture.
 ##
 ## The sound plays while its picture is taken (a render draws it): one not
 ## drawn for KeepSeconds goes quiet, and a scene switched away from pauses it
-## at once (js_video.nim pauseSceneSounds).
+## at once (js_video.nim pauseSceneSounds). Muted, its launches carry none,
+## and one unmuted while it plays starts again where it is, with it.
 
 import std/math
 import frameos/sound
 import frameos/video/args
-from frameos/video/player import ffmpegCommand, nowSeconds
+from frameos/video/player import VideoPlayer, wantSound, takeSound, soundless
 
 const
   KeepSeconds = 2.5
     ## Heard this long after its picture's last take: a plane's picture is
     ## taken once a second (PlaneCopySeconds), a canvas's every frame.
-  RetrySeconds = 10.0
-    ## A sound that would not start, or ended before its picture, is tried
-    ## again after this, not at every frame.
   FirstLookSkips = 10.0
-    ## The first look after a start skips it forward as far as this: a
-    ## network source's sound comes a second or two after its picture.
+    ## The first look after a launch skips it forward as far as this: its
+    ## sound is let go when the picture is first taken, a moment after the
+    ## picture's clock started.
   LiveKeepSeconds = 0.3
   LiveTrimTo = 0.12
     ## A live stream's sound buffered past the first is cut to the second.
@@ -49,8 +51,8 @@ type
     loopFile: bool
     av: CAv
     looked: bool       ## a look since the start
-    retryAt: float     ## not started again before this (monotonic seconds)
-    none*: bool        ## the source has no sound: never tried again
+    dropped: bool      ## the running launch's sound let go for being unwanted (muted)
+    none*: bool        ## the source has no sound
     error*: string     ## why the last one stopped, if it failed
     source*: string    ## its key in the frame's mixer, "<scene id>/<video key>"
 
@@ -67,6 +69,11 @@ proc playing*(track: Soundtrack): bool =
   ## Its sound is going to an output.
   not track.player.isNil and track.player.state in {spLoading, spPlaying} and track.player.routed
 
+proc kept*(track: Soundtrack): bool =
+  ## It did not let the running launch's sound go for being unwanted: one
+  ## that ended by itself is no reason to start the picture again.
+  not track.dropped
+
 proc stop*(track: var Soundtrack) =
   track.player.stop()
   track.looked = false
@@ -75,44 +82,44 @@ proc pause*(track: Soundtrack) =
   ## Quiet until its picture's next take says otherwise.
   track.player.pause(true)
 
-proc start(track: var Soundtrack, source: VideoSource, at: float, loop: bool, share: float) =
-  track.stop()
-  track.loopFile = loop and source.scheme.len == 0
-  track.startedAt = max(at, 0)
-  var error = ""
-  track.player = startSound(ffmpegCommand(), soundArgs(source, track.startedAt, track.loopFile), skMedia,
-    share, paused = false, error, source = track.source, sourceKind = sourceVideo)
-  fos_av_init(addr track.av)
-  if track.player.isNil:
-    track.error = error
-    track.retryAt = nowSeconds() + RetrySeconds
+proc wrapped(diff, around: float): float =
+  ## A difference on a looped timeline, the short way round.
+  if around > 0: diff - around * round(diff / around) else: diff
 
-proc follow*(track: var Soundtrack, source: VideoSource, pictureAt: float, playing, live: bool,
-    duration: float, loop: bool, share: float, muted: bool) =
+proc follow*(track: var Soundtrack, video: VideoPlayer, source: VideoSource, pictureAt: float,
+    playing, live: bool, duration: float, loop: bool, share: float, muted: bool) =
   ## After a take of its picture: `pictureAt` the source's time on show,
   ## `playing` whether the picture moves (not paused, loading or ended).
-  if muted or track.none:
+  let want = not muted and soundCanPlay(skMedia)
+  track.none = video.soundless()
+  var given: SoundPlayer
+  var at = 0.0
+  if video.takeSound(given, at):
+    # A new launch, and its sound from where it starts.
+    track.player.stop()
+    track.player = given
+    track.startedAt = max(at, 0)
+    track.loopFile = loop and source.scheme.len == 0 and duration > 0
+    track.looked = false
+    track.dropped = false
+    track.error = ""
+    fos_av_init(addr track.av)
+  if not want or track.none:
+    if not want and not track.player.isNil:
+      track.dropped = true
     track.stop()
-    return
-  let now = nowSeconds()
+  video.wantSound(want, track.kept, track.source, share)
   if track.player.isNil:
-    if playing and now >= track.retryAt and soundCanPlay(skMedia):
-      track.start(source, pictureAt, loop, share)
     return
   case track.player.state
   of spFailed:
     let said = track.player.error
     track.error = if said.len > 0: said else: "the sound could not be played"
-    track.none = soundless(said)
     track.stop()
-    track.retryAt = now + RetrySeconds
     return
   of spEnded:
-    # Its sound is over and its picture not (a URL played again, a
-    # soundtrack shorter than the picture): again where the picture is.
+    # Its launch is over (the end, or a new one on its way with its own).
     track.stop()
-    if playing:
-      track.retryAt = now + 1.0
     return
   else:
     discard
@@ -122,22 +129,20 @@ proc follow*(track: var Soundtrack, source: VideoSource, pictureAt: float, playi
   if not playing:
     return
   if live:
-    # Two connections to a live stream share no clock: keep the sound as
-    # near now as its picture.
-    let held = track.player.buffered
-    if held > LiveKeepSeconds:
-      track.player.shift(-(held - LiveTrimTo))
+    # A live stream's sound: kept as near now as its picture.
+    let buffered = track.player.buffered
+    if buffered > LiveKeepSeconds:
+      track.player.shift(-(buffered - LiveTrimTo))
     return
   if not track.player.settled:
     return
   let soundAt = track.startedAt + track.player.heard
   let around = if track.loopFile and duration > 0: duration else: 0.0
   if not track.looked:
-    # The first look: a network source's sound starts a second or two late,
-    # which is skipped, not started again (it would be as late again).
+    # The first look: the sound started when its picture was first taken,
+    # a little after the picture's first frame; skipped, not waited for.
     track.looked = true
-    var diff = soundAt - pictureAt
-    if around > 0: diff = diff - around * round(diff / around)
+    let diff = wrapped(soundAt - pictureAt, around)
     if diff < -0.05 and diff > -FirstLookSkips:
       track.player.shift(diff)
       return
@@ -147,6 +152,8 @@ proc follow*(track: var Soundtrack, source: VideoSource, pictureAt: float, playi
   of AvShift:
     track.player.shift(step.amount.float)
   of AvRestart:
-    track.start(source, pictureAt, loop, share)
+    # Read once, the sound has no ffmpeg of its own to start again: all of
+    # the difference is held back or skipped.
+    track.player.shift(wrapped(soundAt - pictureAt, around))
   else:
     discard

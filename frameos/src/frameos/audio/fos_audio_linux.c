@@ -65,7 +65,8 @@ struct fos_audio_stream {
     int mixer;             /* the mixer it plays through, -1 none */
     int writers;           /* a player's thread writing into it */
     bool producer_done;    /* nothing more will be written */
-    bool closed;           /* its owner let it go */
+    bool closed;           /* its owner let it go, or a newer sound took its key */
+    bool held;             /* its opener (a player) still points at it: never swept */
     bool tone;
     fos_tone_synth_t synth;
 };
@@ -478,7 +479,7 @@ static void sweep_locked(void)
 {
     for (fos_audio_stream_t **link = &g_streams; *link != NULL;) {
         fos_audio_stream_t *s = *link;
-        if (s->closed && s->writers == 0) {
+        if (s->closed && s->writers == 0 && !s->held) {
             if (s->slot >= 0) close_locked(s);
             *link = s->next;
             if (g_tone == s) g_tone = NULL;
@@ -758,6 +759,9 @@ fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, const char *key
 {
     pthread_mutex_lock(&g_lock);
     fos_audio_stream_t *s = stream_new_locked(kind, key, source_kind, share_q16, paused, false);
+    /* Its opener's until fos_audio_stream_close: a newer sound under its key
+     * closes it, and its opener still reads it then. */
+    if (s != NULL) s->held = true;
     pthread_mutex_unlock(&g_lock);
     return s;
 }
@@ -796,6 +800,7 @@ void fos_audio_stream_close(fos_audio_stream_t *s)
 {
     if (s == NULL) return;
     pthread_mutex_lock(&g_lock);
+    s->held = false;
     close_locked(s);
     sweep_locked();
     pthread_cond_broadcast(&g_room);
@@ -912,7 +917,9 @@ static void *player_main(void *arg)
         /* Its stop time came (said here too: a source no output takes is
          * no mixer's to end). */
         if (p->stream->stop_at_ms > 0 && wall_ms() >= p->stream->stop_at_ms) p->stream->expired = true;
-        stop = p->stop || p->stream->expired;
+        /* Closed (a newer sound under its key) is stopped too: what comes
+         * is read and dropped. */
+        stop = p->stop || p->stream->expired || p->stream->closed;
         pthread_mutex_unlock(&g_lock);
         /* A pipe another process writes (one read: the video's ffmpeg) is
          * read to its end and let go: closed early, that ffmpeg would fail
@@ -1056,19 +1063,46 @@ fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *
     return player_run(p);
 }
 
+static void *drain_main(void *arg)
+{
+    int fd = (int)(intptr_t)arg;
+    char buf[4096];
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n > 0 || (n < 0 && errno == EINTR)) continue;
+        break;
+    }
+    close(fd);
+    return NULL;
+}
+
+/* A pipe no sound takes is still read to its end: its writer (a video's
+ * ffmpeg) fails on a closed one, and its picture with it. */
+static void drain_detached(int fd)
+{
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 32 * 1024);
+    if (pthread_create(&thread, &attr, drain_main, (void *)(intptr_t)fd) != 0) close(fd);
+    pthread_attr_destroy(&attr);
+}
+
 fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
                                            uint32_t share_q16, bool paused, double duration)
 {
     if (fd < 0) return NULL;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
     fos_audio_player_t *p = calloc(1, sizeof(*p));
     if (p == NULL) {
-        close(fd);
+        drain_detached(fd);
         return NULL;
     }
     p->duration = duration > 0 || duration == -1 ? duration : -2;
     p->stream = fos_audio_stream_open(kind, key, source_kind, share_q16, paused);
     if (p->stream == NULL) {
-        close(fd);
+        drain_detached(fd);
         free(p);
         return NULL;
     }
@@ -1235,6 +1269,7 @@ void fos_audio_player_stop(fos_audio_player_t *p)
     pthread_mutex_lock(&g_lock);
     p->stop = true;
     p->released = true;
+    p->stream->held = false;
     close_locked(p->stream);
     /* Its thread stops ffmpeg (it looks every 100 ms) and frees it; one
      * that is done already is freed here. */

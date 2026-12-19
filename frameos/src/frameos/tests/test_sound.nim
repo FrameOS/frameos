@@ -180,7 +180,7 @@ suite "ffmpeg's words":
 
   test "the sound's command line":
     let file = VideoSource(input: "/srv/assets/song.mp3")
-    let args = soundArgs(file, 12.5, loopFile = true, alone = true)
+    let args = soundArgs(file, 12.5, loopFile = true)
     check args.join(" ").contains("-format_whitelist " & SoundFormats)
     check args.join(" ").contains("-ss 12.500 -stream_loop -1 -i /srv/assets/song.mp3 -map 0:a:0 -vn")
     check args[^7 .. ^1] == @["-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1"]

@@ -72,8 +72,9 @@ void fos_audio_stream_close(fos_audio_stream_t *stream);
 fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
                                            fos_sound_kind_t kind, uint32_t share_q16, bool paused);
 /* The same from a pipe another process writes, the player's to read and
- * close (`fd`): a video's ffmpeg's sound (one read). Stopped, it reads the
- * pipe to its end, so the writer never fails on it. `duration` as
+ * close (`fd`): a video's ffmpeg's sound (one read). Stopped, closed by a
+ * newer sound under its key, or not made at all (NULL), it reads the pipe
+ * to its end, so the writer never fails on it. `duration` as
  * fos_audio_player_duration says it, when known. */
 fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
                                            uint32_t share_q16, bool paused, double duration);
