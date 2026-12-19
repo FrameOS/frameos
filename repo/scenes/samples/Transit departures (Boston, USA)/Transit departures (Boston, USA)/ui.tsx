@@ -134,8 +134,9 @@ function Row({ d, t, z, now, twelve, badgeW, rowH, last }: { d: Departure; t: Th
 }
 
 // One stop: its name (and the clock beside it, if given), and as many rows
-// as fit in `height`, sharing what is left over.
-function Section({ stop, t, z, now, twelve, clock, height, width, center = false }: { stop: Stop; t: Theme; z: Sizes; now: number; twelve: boolean; clock: string; height: number; width: number; center?: boolean }) {
+// as fit in `height`, sharing what is left over. `inset`: how much further in
+// from the sides the name keeps.
+function Section({ stop, t, z, now, twelve, clock, height, width, center = false, inset = 0 }: { stop: Stop; t: Theme; z: Sizes; now: number; twelve: boolean; clock: string; height: number; width: number; center?: boolean; inset?: number }) {
   const headH = px(z.name * 1.5)
   const rows = Math.max(1, Math.floor((height - headH) / px(z.row)))
   const rowH = Math.min(Math.floor((height - headH) / rows), px(z.row * 1.25))
@@ -145,7 +146,7 @@ function Section({ stop, t, z, now, twelve, clock, height, width, center = false
   const badgeW = Math.min(Math.round(width * 0.24), px(z.badge * (0.66 * Math.min(longest, 6) + 1.2)))
   return (
     <div className={`flex flex-col w-[${width}px] h-[${height}px]`}>
-      <div className={`flex items-center ${center ? 'justify-center' : ''} h-[${headH}px] gap-[${px(z.gap)}px]`}>
+      <div className={`flex items-center ${center ? 'justify-center' : ''} h-[${headH}px] gap-[${px(z.gap)}px]${inset > 0 ? ` px-[${inset}px]` : ''}`}>
         <span className={`${center ? 'text-center' : 'flex-1'} min-w-0 truncate text-[${px(z.name)}px] font-bold`}>{stop.name}</span>
         {clock ? <span className={`shrink-0 text-[${px(z.clock)}px] text-[${t.muted}]`}>{clock}</span> : null}
       </div>
@@ -276,21 +277,27 @@ export function drawBoard(app: FrameOSApp, context: FrameOSContext, view: View) 
   const z = sizesFor(small, columns || W < 520)
   const pad = px(z.pad)
   const gap = px(z.gap * 2)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the names at the top and the
+  // footer sit 0.35 of their radius in from both edges.
+  const edge = Math.max(pad, Math.ceil((context?.cornerRadius || 0) * 0.35))
+  const inset = edge - pad
   const footH = px(z.foot * 1.8) + (board?.error ? px(z.foot * 1.3) : 0)
   const innerW = W - pad * 2
-  const bodyH = H - pad * 2 - footH - px(z.gap)
+  const bodyH = H - edge * 2 - footH - px(z.gap)
   const colW = columns ? Math.floor((innerW - gap) / 2) : innerW
   const sections = columns
-    ? stops.map((s, i) => ({ s, h: bodyH, clock: i === stops.length - 1 ? clock : '' }))
-    : stops.map((s, i) => ({ s, h: stops.length > 1 ? Math.floor((bodyH - gap) / 2) : bodyH, clock: i === 0 ? clock : '' }))
+    ? stops.map((s, i) => ({ s, h: bodyH, clock: i === stops.length - 1 ? clock : '', inset }))
+    : stops.map((s, i) => ({ s, h: stops.length > 1 ? Math.floor((bodyH - gap) / 2) : bodyH, clock: i === 0 ? clock : '', inset: i === 0 ? inset : 0 }))
+  const footer = <Footer board={board} t={t} z={z} now={now} twelve={twelve} provider={view.provider} width={innerW - 2 * inset} marks={marks} compact={small} />
   return (
-    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${pad}px] gap-[${px(z.gap)}px] bg-[${t.page}] text-[${t.ink}]`}>
+    <div className={`flex flex-col w-[${W}px] h-[${H}px] ${inset ? `px-[${pad}px] py-[${edge}px]` : `p-[${pad}px]`} gap-[${px(z.gap)}px] bg-[${t.page}] text-[${t.ink}]`}>
       <div className={`flex ${columns ? 'flex-row' : 'flex-col'} gap-[${gap}px] h-[${bodyH}px]`}>
-        {sections.map(({ s, h, clock: shown }) => (
-          <Section stop={s} t={t} z={z} now={now} twelve={twelve} clock={shown} height={h} width={colW} />
+        {sections.map(({ s, h, clock: shown, inset: ends }) => (
+          <Section stop={s} t={t} z={z} now={now} twelve={twelve} clock={shown} height={h} width={colW} inset={ends} />
         ))}
       </div>
-      <Footer board={board} t={t} z={z} now={now} twelve={twelve} provider={view.provider} width={innerW} marks={marks} compact={small} />
+      {inset ? <div className={`px-[${inset}px]`}>{footer}</div> : footer}
     </div>
   )
 }

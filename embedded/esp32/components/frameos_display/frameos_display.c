@@ -400,6 +400,11 @@ bool fos_display_round(void)
     return is_qspi() && fos_lcd_qspi_round();
 }
 
+int fos_display_corners(void)
+{
+    return is_qspi() ? fos_lcd_qspi_corners() : 0;
+}
+
 bool fos_display_paper(void)
 {
     return s_panel && s_panel->bus == FOS_PANEL_BUS_USB;

@@ -587,7 +587,7 @@ export function get(app, context) {
   const W = context.imageWidth, H = context.imageHeight
   const side = Math.floor((Math.min(W, H) / 2 - 12) * Math.SQRT2)
   const k = 1 // the frame's render scale makes it larger on a big panel
-  return getIn(app, context, { W: side, H: side, k, s: (px: number) => Math.round(px * k), portrait: false, round: { W, H } })
+  return getIn(app, context, { W: side, H: side, k, s: (px: number) => Math.round(px * k), portrait: false, clear: 0, round: { W, H } })
 }
 
 function getIn(app, context, z: Sizes) {
@@ -660,9 +660,14 @@ function getIn(app, context, z: Sizes) {
   const tabs = <Tabs t={t} z={z} pages={pages} page={page} onPick={pick} />
   const gap = z.s(compact ? 8 : 10)
   ctx.narrow = (z.W - 2 * z.s(14) - gap * (columns - 1)) / columns < z.s(250)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the cards keep that far from the
+  // top and bottom edges, the header and tabs at the bottom from the sides.
+  const pad = z.s(14)
+  const edge = Math.max(pad, z.clear || 0)
   return roundRoom(t, z,
-    <div className={`flex flex-col w-full h-full gap-[${z.s(10)}px] p-[${z.s(14)}px] ${t.page}`}>
-      <Header t={t} z={z} title={title}
+    <div className={`flex flex-col w-full h-full gap-[${z.s(10)}px] px-[${pad}px] py-[${edge}px] ${t.page}`}>
+      <Header t={t} z={z} title={title} inset={edge - pad}
         updated={showUpdated && fetchedAt ? `Updated ${clockTime(fetchedAt)}` : ''} onRefresh={refresh} />
       {tabsBelow ? null : tabs}
       {problem ? (
@@ -676,7 +681,7 @@ function getIn(app, context, z: Sizes) {
           {entries.map((entry) => <EntityCard entry={entry} ctx={ctx} />)}
         </div>
       </div>
-      {tabsBelow ? tabs : null}
+      {tabsBelow ? (edge > pad && pages.length > 1 ? <div className={`shrink-0 px-[${edge - pad}px]`}>{tabs}</div> : tabs) : null}
     </div>,
   )
 }

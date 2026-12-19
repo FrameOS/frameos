@@ -22,7 +22,7 @@ import frameos/ui/tree
 from frameos/ui/theme import role
 import frameos/render_probe
 from frameos/utils/memory import waitingTextDrops
-from frameos/panel_shape import RoundInset
+from frameos/panel_shape import RoundInset, cornerCut, cornerInset
 import frameos/utils/qr
 import frameos/panel_shape
 from frameos/cursor_shape import csPointer, cursorCode
@@ -209,6 +209,7 @@ type
     sceneX*, sceneY*: float32   ## where that scene's canvas is on it, this pass ...
     placed*: bool               ## ... once it was drawn there
     round*: bool                ## a round panel: its rows inside the circle
+    corners*: float32           ## glass with rounded corners, their radius: its rows clear of them
     svg*: SvgNode               ## what its UI laid out: the keys and a held key's accents
     accents*: array[4, float32] ## ... that row on the frame's canvas: x, y, w, h (w 0: none)
 
@@ -1922,6 +1923,25 @@ var emitBackdrop {.threadvar.}: ColorRGBA
 var emitRim {.threadvar.}: array[3, float32]
   ## A round panel's whole canvas (UiInput.round): its circle's centre and
   ## radius, where a list's scroll bar goes along the rim; radius 0 elsewhere.
+var emitCorners {.threadvar.}: array[3, float32]
+  ## The whole canvas of glass with rounded corners: its width, its height
+  ## and the corners' radius, which a list's scroll bar stays clear of; radius
+  ## 0 elsewhere.
+
+proc cornerFree(top, bottom, right: float32): (float32, float32) =
+  ## The part of a scroll bar's run from `top` to `bottom`, `right` its right
+  ## edge, that is on the glass past its rounded corners (emitCorners).
+  let
+    r = emitCorners[2].int
+    inFromSide = int(emitCorners[0] - right)
+  if r <= 0 or inFromSide >= r:
+    return (top, bottom)
+  # How far down from the top (and up from the bottom) the glass reaches the
+  # bar's right edge: the cut at a row that far down is as far in as the bar.
+  var down = 0
+  while down < r and cornerCut(r, down) > inFromSide:
+    inc down
+  (max(top, down.float32), min(bottom, emitCorners[1] - down.float32))
 
 proc rimBar(cx, cy, r, top, bottom, shown, at: float32): Path =
   ## A round panel's scroll bar (docs/jsx-ui.md "Round panels"): an arc
@@ -2750,15 +2770,18 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
           clipTexts(firstText, n.clipNoted, pages, n.key)
       if scrollsY and n.maxY > 0:
         # Where in what it holds it shows: a thin bar at its right edge.
-        let
-          barH = max(vh * vh / (vh + n.maxY), min(vh, 16))
-          bar = SvgNode(tag: "path", path: newPath())
+        let bar = SvgNode(tag: "path", path: newPath())
         if emitRim[2] > 0 and vx + vw > emitRim[0]:
           # On a round panel it runs along the rim, where a corner's bar
           # would be off the glass.
           bar.path = rimBar(emitRim[0], emitRim[1], emitRim[2], vy, vy + vh, vh / (vh + n.maxY), sy / n.maxY)
         else:
-          bar.path.roundedRect(vx + vw - 5, vy + (vh - barH) * sy / n.maxY, 3, barH, 1.5, 1.5, 1.5, 1.5)
+          # Under rounded corners it runs between them.
+          let
+            (runTop, runBottom) = cornerFree(vy, vy + vh, vx + vw - 2)
+            run = max(runBottom - runTop, min(vh, 16))
+            runH = max(run * vh / (vh + n.maxY), min(run, 16))
+          bar.path.roundedRect(vx + vw - 5, runTop + (run - runH) * sy / n.maxY, 3, runH, 1.5, 1.5, 1.5, 1.5)
         bar.path.share()
         bar.paint(n.text.color, op * 0.35)
         drawn.add bar
@@ -3051,8 +3074,8 @@ proc popup(anchor: UiNode, r: UiRegion, width, height: float32, input: var UiInp
     gap = 4'f32
     inner = 4'f32 # the box's padding, each way
     edge = 8'f32
-  # A round panel's corners are not there.
-  let margin = if input.round: height / 8 else: edge
+  # A round panel's corners are not there, nor rounded ones.
+  let margin = if input.round: height / 8 else: max(edge, cornerInset(int(emitCorners[2])).float32)
   let
     options = anchor.src.children
     count = options.len
@@ -3133,6 +3156,11 @@ proc accentPopup(r: UiRegion, width, height: int, input: var UiInput, drawn: var
       half = chordHalf(radius, dy) - edge
     lo = max(lo, width div 2 - half)
     hi = min(hi, width div 2 + half)
+  elif emitCorners[2] > 0:
+    # Clear of rounded corners at the row's top and bottom.
+    let cut = max(cornerCut(int(emitCorners[2]), y), cornerCut(int(emitCorners[2]), height - y - popH))
+    lo = max(lo, cut + edge)
+    hi = min(hi, width - cut - edge)
   let
     centre = int(r.x + r.w / 2)
     # A letter's row has its symbol right over the key and the rest in order
@@ -3273,8 +3301,8 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
     bar.y = dock.y
     bar.emit(0, 0, 1, drawn, gradients, keys)
   let tree = keyboardTree(int(dock.w), kb, input.page, input.shift, input.paper, dock.round,
-    int(dock.y), int(dock.frameH), input.accents, input.flash).build(initText(), dock.w, kb.float32, 0,
-      KeyboardKey, input, false, if memo.isNil: nil else: memo.keyboard)
+    int(dock.y), int(dock.frameH), input.accents, input.flash, int(dock.corners)).build(initText(), dock.w,
+      kb.float32, 0, KeyboardKey, input, false, if memo.isNil: nil else: memo.keyboard)
   tree.size = tree.layout(dock.w, kb.float32, true, true)
   tree.x = dock.x
   tree.y = dock.y + dock.grip
@@ -3302,14 +3330,18 @@ proc dockedKeys(input: var UiInput, regions: var seq[UiRegion]) =
   dock.svg.children = move drawn
 
 proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
-    regions: var seq[UiRegion], textMemo: UiMemo = nil): SvgNode =
+    regions: var seq[UiRegion], textMemo: UiMemo = nil, corners = 0'f32): SvgNode =
   ## A UI tree laid out into a `width` x `height` image, as the SVG that
   ## draws it there. The outermost element fills the image unless its own
   ## classes size it. `input` is what the pointer is doing; `regions` gets
   ## the elements it can do something to, for the next event. With the
   ## on-screen keyboard up (`input.keyboard`), the UI is laid out above it,
   ## its focused field scrolled into sight, and the keyboard drawn below.
+  ## `corners`: the image is the whole of glass whose corners are rounded off
+  ## that much (panel_shape.glassCorners), and the keyboard, a list's scroll
+  ## bar and a select's list keep clear of them.
   memo = textMemo
+  emitCorners = [width.float32, height.float32, max(corners, 0)]
   ui = addr input
   when defined(frameosWasm):
     textsSeen.setLen(0)
@@ -3395,8 +3427,8 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     dockedKeys(input, regions)
   elif kb > 0:
     let keys = keyboardTree(width, kb, input.page, input.shift, input.paper, input.round, kbTop,
-      height, input.accents, input.flash).build(initText(), w, kb.float32, 0, KeyboardKey, input, false,
-      if memo.isNil: nil else: memo.keyboard)
+      height, input.accents, input.flash, int(emitCorners[2])).build(initText(), w, kb.float32, 0, KeyboardKey,
+        input, false, if memo.isNil: nil else: memo.keyboard)
     keys.size = keys.layout(w, kb.float32, true, true)
     keys.y = h
     keys.emit(0, 0, 1, result.children, gradients, regions)
@@ -3477,9 +3509,10 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
     memo.rootH = h
     memo = nil
   ui = nil
+  emitCorners = [0'f32, 0, 0]
 
 proc layoutUiDocked*(root: SvgNode, width, height: int, input: var UiInput, regions: var seq[UiRegion],
-    textMemo: UiMemo, sceneId: string, scale, offX, offY: float32): SvgNode =
+    textMemo: UiMemo, sceneId: string, scale, offX, offY: float32, corners = 0'f32): SvgNode =
   ## layoutUi for a UI of the scene `sceneId`, `scale` canvas pixels to each of
   ## its own and its corner (`offX`, `offY`) in the scene's canvas: with the
   ## frame's keyboard (KeyboardDock) when it is that scene's and this UI's
@@ -3490,17 +3523,17 @@ proc layoutUiDocked*(root: SvgNode, width, height: int, input: var UiInput, regi
     # A window behind: its field keeps the keyboard for when it comes forward,
     # and the frame's is the window in front's.
     input.keyboard = false
-    result = layoutUi(root, width, height, input, regions, textMemo)
+    result = layoutUi(root, width, height, input, regions, textMemo, corners)
     input.keyboard = input.focus > 0
     return
   if not (k.placed and sceneId.len > 0 and k.sceneId == sceneId and input.keyboard and input.focus > 0):
-    return layoutUi(root, width, height, input, regions, textMemo)
+    return layoutUi(root, width, height, input, regions, textMemo, corners)
   let s = if scale > 0: scale else: 1'f32
   dock = KeyboardDock(x: k.x / s, y: k.y / s, w: k.w / s, h: k.h / s, grip: k.grip / s,
     frameW: k.frameW / s, frameH: k.frameH / s, sceneX: (k.sceneX + offX) / s, sceneY: (k.sceneY + offY) / s,
-    round: k.round)
+    round: k.round, corners: k.corners / s)
   docking = true
-  result = layoutUi(root, width, height, input, regions, textMemo)
+  result = layoutUi(root, width, height, input, regions, textMemo, corners)
   docking = false
   k.svg = move dock.svg
   for e in 0 .. 3:

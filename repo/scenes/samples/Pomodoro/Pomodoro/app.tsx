@@ -227,6 +227,9 @@ export function get(app, context) {
   const portrait = H > W * 1.1
   const square = !portrait && W < H * 1.35
   const pad = px(20)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the tabs' row pads its ends.
+  const ends = Math.max(0, Math.ceil((context.cornerRadius || 0) * 0.6) - pad)
   const tabsH = Math.max(28, px(48))
   const buttonsH = Math.max(32, px(56))
   const tomatoSize = px(22)
@@ -236,8 +239,8 @@ export function get(app, context) {
       ? Math.min(W - 2 * pad, H - 2 * pad - tabsH - buttonsH - tomatoSize - px(56))
       : Math.min(H - 2 * pad, W * 0.5)
 
-  const Tabs = () => (
-    <div className={`flex gap-[${px(8)}px] h-[${tabsH}px]`}>
+  const Tabs = ({ side }) => (
+    <div className={`flex gap-[${px(8)}px] h-[${tabsH}px] ${side}`}>
       {PHASES.map((phase) => (
         <div
           className={`flex-1 rounded-[${px(12)}px] flex items-center justify-center text-[${tx(17)}px] font-semibold ${phase === timer.phase ? t.on[phase] : t.tab}`}
@@ -311,7 +314,7 @@ export function get(app, context) {
   if (portrait || square) {
     return (
       <div className={`flex flex-col w-full h-full gap-[${px(14)}px] p-[${pad}px] ${t.page}`}>
-        <Tabs />
+        <Tabs side={`px-[${ends}px]`} />
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center gap-[8px]">
           {ring}
           {note}
@@ -327,7 +330,7 @@ export function get(app, context) {
     <div className={`flex w-full h-full gap-[${px(28)}px] p-[${pad}px] items-center ${t.page}`}>
       {ring}
       <div className={`flex-1 min-w-0 h-full flex flex-col justify-between gap-[${px(12)}px]`}>
-        <Tabs />
+        <Tabs side={`pr-[${ends}px]`} />
         <div className={`flex flex-col gap-[${px(6)}px]`}>
           <span className={`text-[${px(15)}px] ${t.muted}`}>
             {`Round ${timer.round} of ${settings.rounds}${timer.phase === 'focus' ? '' : ', break'}`}

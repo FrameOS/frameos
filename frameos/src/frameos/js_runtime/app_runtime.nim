@@ -170,7 +170,7 @@ type
     ## What `app.frame`'s plain values were (its live ones are getters):
     ## rebuilt when one of them moves. `flags` are the booleans in
     ## FrameViewFlags' order, `present` those of them that are not undefined.
-    width, height, rotate, windows: int
+    width, height, rotate, windows, corners: int
     scale: float
     assetsPath, timeZone, sceneName, sceneId: string
     flags, present: set[FrameViewFlag]
@@ -3399,6 +3399,10 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
   if undef:
     result = jsUndefined(ctx)
 
+proc cornerRadiusAt(radius: int, scale: float): int =
+  ## A corner radius in panel pixels as an app laid out at `scale` sees it:
+  ## none stays none.
+  if radius <= 0: 0 else: scaledLength(radius, scale)
 
 when defined(frameosEmbedded) or defined(frameosWasm):
   template videoPlaysHere(): bool = false
@@ -3450,6 +3454,10 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
   flag(fvPaper, panelIsPaper(config.device))
   flag(fvRound, panelIsRound(config.device))
   flag(fvColor, panelShowsColor(config.device))
+  # `cornerRadius`: how round the glass's corners are, in the app's pixels (0
+  # square, and round, which is `round`): what a scene keeps its text and
+  # buttons clear of (docs/scene-guide.md "Rounded corners").
+  result.corners = cornerRadiusAt(glassCorners(config.device, config.width, config.height), scale)
   if not scene.isNil:
     # A layout's name is the name of the scene it wraps
     # (interpreter.ensureLayoutScene). `systemScene`: a layout around the
@@ -3484,12 +3492,12 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
-    "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
-    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
+    "cornerRadius sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi " &
+    "accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 35
+  FrameKeyCount = 36
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3521,7 +3529,8 @@ const
 
 proc `==`(a, b: FrameView): bool =
   a.built == b.built and a.width == b.width and a.height == b.height and a.rotate == b.rotate and
-    a.windows == b.windows and a.scale == b.scale and a.flags == b.flags and a.present == b.present and
+    a.windows == b.windows and a.corners == b.corners and a.scale == b.scale and a.flags == b.flags and
+    a.present == b.present and
     a.assetsPath == b.assetsPath and a.timeZone == b.timeZone and a.sceneName == b.sceneName and
     a.sceneId == b.sceneId
 
@@ -3648,6 +3657,7 @@ proc buildFrameView(e: JsAppEvalEnv) =
   put(slot("assetsPath"), nimStringToJS(ctx, shown.assetsPath))
   put(slot("timeZone"), nimStringToJS(ctx, shown.timeZone))
   put(slot("scale"), nimFloatToJS(ctx, shown.scale))
+  put(slot("cornerRadius"), nimIntToJS(ctx, shown.corners.int32))
   if shown.sceneName.len > 0: put(slot("sceneName"), nimStringToJS(ctx, shown.sceneName))
   if shown.sceneId.len > 0: put(slot("sceneId"), nimStringToJS(ctx, shown.sceneId))
   for f in FrameViewFlag:
@@ -3702,7 +3712,7 @@ proc jsGetAppContext(ctx: ptr JSContext, key: JSValue): JSValue {.nimcall.} =
   else:
     return jsUndefSentinel(ctx)
 
-proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[16, JSValue]) =
+proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[17, JSValue]) =
   ## The values of the call in progress for the `context` an app's init /
   ## get / run / onEvent is handed, in the prelude's __frameosContextKeys
   ## order after the key and the name (the payload and nextSleep are its
@@ -3716,9 +3726,10 @@ proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[16, JSValu
   # panels"). False in a window, a split's panel or a layout's hole, which
   # are rooms of their own, and on every other panel.
   let config = e.owner.frameConfig
-  let round = not config.isNil and panelIsRound(config.device) and hasCanvas and
+  let whole = not config.isNil and hasCanvas and
     context.image.width == frameos_apps.renderWidth(config) and
     context.image.height == frameos_apps.renderHeight(config)
+  let round = whole and panelIsRound(config.device)
   let target = e.owner.addressedTarget(context)
   let scale = e.runtime.jsxScale(e.owner)
   let aimed = target.width > 0
@@ -3736,6 +3747,11 @@ proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[16, JSValu
   # Its scene is drawn again before it is due (scene_rhythm.nim): what a
   # photo app reads to show the photo it showed.
   args[15] = nimBoolToJS(ctx, not e.owner.scene.isNil and e.owner.scene.repainting)
+  # The glass's corners, in the app's pixels, where this app draws the panel's
+  # whole canvas (docs/scene-guide.md "Rounded corners"); 0 where it draws a
+  # room of its own, as `round` is false there.
+  args[16] = nimIntToJS(ctx, (if whole: cornerRadiusAt(glassCorners(config.device, context.image.width,
+    context.image.height), scale) else: 0).int32)
 
 proc newJsAppRuntime*(category: string, outputType: string, source: string,
     settingsKeys: seq[string] = @[], sourceName: string = "",
@@ -4499,10 +4515,12 @@ proc paintText(e: JsAppEvalEnv, ctx: ptr JSContext, a1, a2: JSValueConst): JSVal
       return jsonToJS(ctx, e.runtime.storeTransientImageJson(e.runtime.textLayouts.textPicture(opts,
         size.w, size.h, offsetX, offsetY, MaxTextLayouts)))
     # A round panel's whole canvas: the text keeps inside the circle, as the
-    # Text app's does (not in a box, which is a room of its own).
-    let round = target.own and panelIsRound(config.device) and
-      image.width == config.renderWidth() and image.height == config.renderHeight()
-    if not e.runtime.textLayouts.drawTextIn(image, opts, offsetX, offsetY, round, MaxTextLayouts).isNil:
+    # Text app's does (not in a box, which is a room of its own); on glass
+    # with rounded corners, clear of them.
+    let whole = target.own and image.width == config.renderWidth() and image.height == config.renderHeight()
+    let round = whole and panelIsRound(config.device)
+    let corners = if whole: glassCorners(config.device, image.width, image.height) else: 0
+    if not e.runtime.textLayouts.drawTextIn(image, opts, offsetX, offsetY, round, MaxTextLayouts, corners).isNil:
       target.drewIn(0, 0, image.width, image.height)
     return nimBoolToJS(ctx, true)
   except CatchableError as err:
@@ -5129,7 +5147,7 @@ const appJsPrelude* = compactJs("""
   // of __frameosInvoke after the key and the name, contextArgs), set where
   // they changed; the payload, nextSleep and the canvas are read when read.
   const __frameosContextKeys = ["event", "hasImage", "payload", "loopIndex", "loopKey", "nextSleep", "round",
-    "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "repainting"];
+    "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "repainting", "cornerRadius"];
   const __frameosImage = { enumerable: true, configurable: true,
     get: () => __frameosUnwrap(jsGetAppContext("image")) };
   // httpRequest's answer (an object, its body a string of its own), its
@@ -5495,7 +5513,7 @@ const appJsPrelude* = compactJs("""
       if (i == 2 || i == 5 || x === was[i]) return;
       was[i] = x;
       var k = __frameosContextKeys[i];
-      // What the canvas and the target say is there when they are; repainting (13) always is.
+      // What the canvas and the target say is there when they are; repainting and cornerRadius always are.
       if (i > 6 && i < 13 && !x) delete o[k];
       else Object.defineProperty(o, k, i == 7 ? __frameosImage : { enumerable: true, configurable: true, writable: false, value: x });
     });
@@ -6214,16 +6232,20 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     let device = if owner.frameConfig.isNil: "" else: owner.frameConfig.device
     target.input.slow = not panelIsFast(device)
     target.input.paper = panelIsPaper(device)
-    # A UI that is a round panel's whole canvas keeps its keyboard on the glass.
-    target.input.round = not owner.frameConfig.isNil and panelIsRound(owner.frameConfig.device) and
+    # A UI that is a round panel's whole canvas keeps its keyboard on the glass,
+    # and one on glass with rounded corners its keys and scroll bars clear of them.
+    let whole = not owner.frameConfig.isNil and
       requestedWidth == frameos_apps.renderWidth(owner.frameConfig) and
       requestedHeight == frameos_apps.renderHeight(owner.frameConfig)
+    target.input.round = whole and panelIsRound(device)
+    let corners = if whole: cornerRadiusAt(glassCorners(device, requestedWidth, requestedHeight), scale).float32
+      else: 0'f32
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
       motionNow = motionClock()
       svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
-        regionScale, target.offsetX, target.offsetY)
+        regionScale, target.offsetX, target.offsetY, corners)
       if layoutMotionLive() and not target.input.slow:
         # A transition under way, an animation: the next frame is due, drawn
         # from this tree (gets), on a fast panel only (a slow one drew the end).
@@ -6717,7 +6739,7 @@ proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context
     raiseOnError: bool): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
   let ctx = runtime.js.context
-  var args: array[16, JSValue]
+  var args: array[17, JSValue]
   for value in args.mitems: value = jsUndefined(ctx)
   args[0] = JS_NewInt32(ctx, runtime.appKey.int32)
   args[1] = nimStringToJS(ctx, fnName)

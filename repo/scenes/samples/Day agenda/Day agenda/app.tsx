@@ -44,6 +44,14 @@ export function get(app, context) {
   const top = !round && width < 400 && height >= width
   const slim = !round && !top && width < 400
   const small = top || slim
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the day's band and, under it, the
+  // "more" line pad their ends, and the day's block beside them sits in from
+  // its corners. The rows need nothing: they are counted with room to spare,
+  // and their words are well in from their ends.
+  const r = (context && context.cornerRadius) || 0
+  const edge = Math.ceil(r * 0.35)
+  const blockPad = slim ? 12 : width >= 640 ? 32 : 16
   // E-paper (Spectra's colors too) wants contrast: its greys are dark ones,
   // and its page and date block are white and black, which its inks show
   // solid (a near-black or near-white dithers to a speckle). A panel with no
@@ -171,14 +179,14 @@ export function get(app, context) {
           ) : null}
         </div>
       ))}
-      {more ? <span className={`text-sm ${soft} ${small ? 'px-1' : 'px-4'}`}>{`${more} more`}</span> : null}
+      {more ? <span className={`text-sm ${soft} ${top && r ? `px-[${Math.max(4, Math.ceil(r * 0.6) - 12)}px]` : small ? 'px-1' : 'px-4'}`}>{`${more} more`}</span> : null}
     </div>
   )
 
   if (top) {
     return (
       <div className={`flex flex-col ${page}`}>
-        <div className={`flex flex-col px-3 pt-2 pb-3 ${block}`}>
+        <div className={`flex flex-col px-[${Math.max(12, Math.ceil(r * 0.6))}px] pt-2 pb-3 ${block}`}>
           <span className={`text-sm uppercase ${accent}`}>{label}</span>
           <div className="flex items-end gap-2">
             <span className="text-5xl font-bold leading-none">{date.getDate()}</span>
@@ -192,7 +200,7 @@ export function get(app, context) {
 
   return (
     <div className={`flex ${page}`}>
-      <div className={`flex flex-col justify-between ${slim ? 'w-28 p-3' : 'w-40 sm:w-64 p-4 sm:p-8'} ${block}`}>
+      <div className={`flex flex-col justify-between ${slim ? 'w-28 p-3' : 'w-40 sm:w-64 p-4 sm:p-8'}${r ? ` pt-[${Math.max(blockPad, edge)}px] pl-[${Math.max(blockPad, edge)}px] pb-[${Math.max(blockPad, edge)}px]` : ''} ${block}`}>
         <div className="flex flex-col">
           <span className={`${slim ? 'text-sm' : 'text-lg sm:text-2xl'} uppercase ${accent}`}>{label}</span>
           <span className={`${slim ? 'text-6xl' : 'text-7xl sm:text-9xl'} font-bold leading-none`}>{date.getDate()}</span>

@@ -10,6 +10,9 @@ import { esp32PreviewMemoryBytes, esp32CanvasBytesPerPixel } from '../../frameos
 const here = dirname(fileURLToPath(import.meta.url))
 const presets = JSON.parse(readFileSync(process.argv[2], 'utf-8'))
 const ROUND = new Set(['AMOLED_CO5300_466x466', 'LCD_ST77961_360x360'])
+// Glass with its corners rounded off, their radius (frameos/panel_shape.nim
+// `panelCorners`, lcd_qspi_amoled.c `corners`).
+const CORNERS = { AMOLED_CO5300_480x480: 76, LCD_GC9309_240x296: 66 }
 // The bench's boards, and the rotations worth a look.
 const PANELS = {
   sensecap: ['seeed_sensecap_indicator_d1'],
@@ -51,6 +54,7 @@ for (const [name, [presetKey, rotateOverride]] of Object.entries(PANELS)) {
   out[name] = {
     preset: presetKey, panel: p.panel, width: p.width, height: p.height, rotate,
     pixelFormat: p.pixelFormat, touch: p.touch, round: ROUND.has(p.panel), mic: p.mic,
+    ...(CORNERS[p.panel] ? { corners: CORNERS[p.panel] } : {}),
     canvasBits: thin ? 32 : esp32CanvasBytesPerPixel(p.width, p.height, psram, p.pixelFormat) * 8,
     memoryBytes: thin ? 256 * 1024 * 1024 : esp32PreviewMemoryBytes(p.width, p.height, psram, p.pixelFormat, rotate),
     embedded: true,

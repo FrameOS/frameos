@@ -29,6 +29,9 @@ export const canvasOf = (app, context) => {
     text: Math.round(clamp(unit * 4.4, 16, 44)),
     small: Math.round(clamp(unit * 3.4, 13, 34)),
     button: Math.round(clamp(unit * 11, 44, 110)),
+    // How round the glass's corners are, which the options page keeps clear
+    // of (docs/scene-guide.md "Rounded corners").
+    corner: context?.cornerRadius || 0,
   }
 }
 
@@ -131,14 +134,21 @@ const FlatOptionsPage = ({ ui, t, title, rows, onClose, onNew }: any) => {
   // A panel at least twice as wide as it is tall (792x272) has room for the
   // buttons beside the title.
   const head = labelW > 0 && ui.W >= ui.H * 2
+  // The title and the buttons pad their ends clear of the glass's rounded
+  // corners, the title smaller and New game saying New where that leaves
+  // them too little room.
+  const ends = ui.corner ? Math.max(ui.pad, Math.ceil(ui.corner * 0.6)) : ui.pad
+  const titlePx = ui.corner ? Math.min(ui.title, Math.floor((ui.W - 2 * ends) / (String(title).length * 0.62))) : ui.title
+  const rowPad = ui.corner ? `px-[${ends - ui.pad}px]` : ''
+  const newWord = ui.corner && 5.96 * ui.text > (ui.W - 2 * ends - ui.gap) / 2 ? 'New' : 'New game'
   const buttons = [
     <Button ui={ui} grow className={t.button} onClick={onClose}>Back</Button>,
-    <Button ui={ui} grow className={t.primary} onClick={onNew}>New game</Button>,
+    <Button ui={ui} grow className={t.primary} onClick={onNew}>{newWord}</Button>,
   ]
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] ${t.page}`}>
-      <div className={`flex items-center justify-between gap-[${ui.gap}px]`}>
-        <span className={`text-[${ui.title}px] font-bold`}>{title}</span>
+      <div className={`flex items-center justify-between gap-[${ui.gap}px] ${rowPad}`}>
+        <span className={`text-[${titlePx}px] font-bold`}>{title}</span>
         {head ? <div className={`flex w-[${Math.round(ui.W / 2)}px] gap-[${ui.gap}px]`}>{buttons}</div> : null}
       </div>
       <div className="flex-1 overflow-y-auto">
@@ -154,7 +164,7 @@ const FlatOptionsPage = ({ ui, t, title, rows, onClose, onNew }: any) => {
           )}
         </div>
       </div>
-      {head ? null : <div className={`flex gap-[${ui.gap}px]`}>{buttons}</div>}
+      {head ? null : <div className={`flex gap-[${ui.gap}px] ${rowPad}`}>{buttons}</div>}
     </div>
   )
 }

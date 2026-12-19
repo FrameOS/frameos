@@ -184,10 +184,17 @@ function lookOf(app, context, ui) {
   // About seventy characters a line, or the width there is.
   const width = Math.max(100, Math.min(W - 2 * margin, Math.round(size * 34)))
   const statusH = small ? 28 : 32
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bars' ends in. On a small
+  // screen (a watch), where that leaves a bar too little room, its row sits
+  // `lift` off the edge instead, its ends in by half that.
+  const corner = context?.cornerRadius || 0
+  const lift = small && corner > 0 ? Math.ceil(corner * 0.35) : 0
+  const ends = lift ? Math.ceil(lift / 2) : Math.ceil(corner * 0.6)
   const focus = on(app.state.focusMode)
   const typewriter = on(app.state.typewriter)
   const optionsH = ui.options ? optionsHeight(W, small) : 0
-  const boxH = Math.max(lead * 3, H - (focus && !ui.options ? 0 : statusH) - optionsH)
+  const boxH = Math.max(lead * 3, H - (focus && !ui.options ? 0 : statusH + lift) - optionsH)
   const h1 = Math.round(size * 1.55)
   const h2 = Math.round(size * 1.3)
   const h3 = Math.round(size * 1.12)
@@ -205,10 +212,10 @@ function lookOf(app, context, ui) {
   // keyboard on the screen never covers it; the text can scroll that far at
   // both ends.
   const anchor = Math.round(boxH * 0.36)
-  const padTop = typewriter ? anchor : small ? 12 : 32
+  const padTop = typewriter ? anchor : Math.max(small ? 12 : 32, Math.ceil(corner * 0.35))
   const padBottom = typewriter ? Math.max(lead, boxH - anchor - lead) : Math.round(boxH * 0.45)
   return {
-    c, ink, W, H, small, size, lead, family, typeface, sizeName, type, margin, width, statusH, focus, typewriter,
+    c, ink, W, H, small, size, lead, family, typeface, sizeName, type, margin, width, statusH, corner, lift, ends, focus, typewriter,
     boxH, anchor, padTop, padBottom, compact: W < 440, dark: choice === 'night',
   }
 }
@@ -563,7 +570,7 @@ function Status({ app, spot, doc, look }) {
   const title = doc.ref ? titleOf(doc.ref.path) : 'Untitled'
   const hit = `h-[${look.statusH}px] px-[8px] flex items-center`
   return (
-    <div look="bar" className={`shrink-0 flex items-center gap-[2px] h-[${look.statusH}px] pl-[${look.small ? 4 : 10}px] pr-[${look.small ? 2 : 6}px] border-t ${c.line} ${c.page} text-[13px]`}>
+    <div look="bar" className={`shrink-0 flex items-center gap-[2px] h-[${look.statusH + look.lift}px] pb-[${look.lift}px] pl-[${Math.max(look.small ? 4 : 10, look.ends)}px] pr-[${Math.max(look.small ? 2 : 6, look.ends)}px] border-t ${c.line} ${c.page} text-[13px]`}>
       <div className={`flex-1 min-w-0 ${hit} gap-[6px] ${c.button}`} onClick={() => showFiles(app, spot)}>
         <Icon d={ICONS.files} size={16} />
         <span className="min-w-0 truncate">{title}</span>
@@ -818,7 +825,7 @@ function Files({ app, spot, look }) {
   const openKey = current ? current.key : ''
   return (
     <div className="flex flex-col flex-1 min-h-0">
-      <div look="bar" className={`shrink-0 flex items-center gap-[8px] h-[${look.small ? 44 : 54}px] px-[${look.small ? 6 : 12}px] border-b ${c.line}`}>
+      <div look="bar" className={`shrink-0 flex items-center gap-[8px] h-[${(look.small ? 44 : 54) + look.lift}px] pt-[${look.lift}px] px-[${Math.max(look.small ? 6 : 12, look.ends)}px] border-b ${c.line}`}>
         {current ? (
           <div look="button" className={`shrink-0 h-[40px] px-[6px] flex items-center rounded-[6px] ${c.button}`} onClick={() => showPage(spot)}>
             <Icon d={ICONS.back} size={22} />
@@ -833,7 +840,7 @@ function Files({ app, spot, look }) {
       {ui.note ? (
         <div className={`shrink-0 px-[12px] py-[6px] text-[13px] leading-[18px] ${c.note}`} onClick={() => say('')}>{ui.note}</div>
       ) : null}
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className={`flex-1 min-h-0 overflow-y-auto mb-[${Math.ceil(look.corner * 0.35)}px]`}>
         {rows.length ? (
           rows.map((row) => <FileRow app={app} spot={spot} look={look} row={row} open={keyOf(row.ref) === openKey} />)
         ) : (

@@ -30,7 +30,9 @@ const readAgain = () => frameos.remember('force', true)
 // ---------------------------------------------------------------- what a render shows
 
 type View = {
-  t: Theme; z: Sizes; W: number; H: number; now: number; cache: Cache; problem: string; units: string; today: string
+  // clear: how far in from both edges a thing at a corner keeps clear of the
+  // glass's rounded corners, 0 on square glass.
+  t: Theme; z: Sizes; W: number; H: number; clear: number; now: number; cache: Cache; problem: string; units: string; today: string
   day: Day; synced: boolean; days: Day[]; night: Night | null; hrv: Hrv | null; hrvNone: boolean
   battery: number; im: { minutes: number; goal: number }; rhrWeek: number; acts: Act[]
 }
@@ -49,10 +51,10 @@ const hrvColor = (t: Theme, status: string) => (status === 'BALANCED' ? t.good :
 
 // ---------------------------------------------------------------- parts
 
-function Header({ v, compact }: { v: View; compact?: boolean }) {
+function Header({ v, compact, inset = 0 }: { v: View; compact?: boolean; inset?: number }) {
   const { t, z, day, synced, cache } = v
   return (
-    <div className={`flex items-center gap-[${z.s(12)}px]`}>
+    <div className={`flex items-center gap-[${z.s(12)}px]${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       <div className={`w-[${z.s(compact ? 32 : 40)}px] h-[${z.s(compact ? 32 : 40)}px] shrink-0 rounded-full flex items-center justify-center ${t.badge}`}>
         <Icon name="watch" size={z.s(compact ? 18 : 22)} />
       </div>
@@ -457,15 +459,16 @@ function card(v: View, children: any, extra = '') {
 function wide(v: View) {
   const { t, z, W, H } = v
   const P = z.s(16), G = z.s(12)
+  const E = Math.max(P, v.clear)
   const inner = W - 2 * P
   const leftW = Math.round((inner - G) * 0.36)
   const tileW = Math.round((inner - G - leftW - G) / 2) - 2 * z.s(12)
   const bottom = z.s(108)
-  const main = H - 2 * P - z.s(40) - 2 * G - bottom - (v.problem ? z.s(46) + G : 0)
+  const main = H - 2 * E - z.s(40) - 2 * G - bottom - (v.problem ? z.s(46) + G : 0)
   const chart = main - 2 * z.s(14) - z.s(18) - z.s(54) - z.s(16) - z.s(15) - 4 * z.s(8)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       <div className={`flex-1 min-h-0 flex gap-[${G}px]`}>
         <div className={`w-[${leftW}px] shrink-0 flex flex-col gap-[${G}px]`}>
@@ -495,13 +498,14 @@ function wide(v: View) {
 function short(v: View) {
   const { t, z, W, H } = v
   const P = z.s(10), G = z.s(8)
+  const E = Math.max(P, v.clear)
   const inner = W - 2 * P
   const leftW = Math.round((inner - G) * 0.38)
   const tileW = Math.round((inner - G - leftW - G) / 2) - 2 * z.s(12)
-  const chart = H - 2 * P - z.s(32) - G - 2 * z.s(14) - z.s(18) - z.s(54) - z.s(16) - z.s(15) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
+  const chart = H - 2 * E - z.s(32) - G - 2 * z.s(14) - z.s(18) - z.s(54) - z.s(16) - z.s(15) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} compact />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} compact inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       <div className={`flex-1 min-h-0 flex gap-[${G}px]`}>
         <div className={`w-[${leftW}px] shrink-0 flex flex-col`}>
@@ -529,6 +533,7 @@ function tall(v: View) {
   const small = z.small || H < z.s(700)
   const roomy = H >= z.s(1000)
   const P = z.s(small ? 10 : roomy ? 16 : 12), G = z.s(small ? 8 : roomy ? 12 : 10)
+  const E = Math.max(P, v.clear)
   const cardW = W - 2 * P
   const tileW = Math.round((cardW - G) / 2) - 2 * z.s(12)
   const tileH = z.s(roomy || small ? 132 : 118)
@@ -552,8 +557,8 @@ function tall(v: View) {
   const row = card(v, [<Minutes v={v} />, <Resting v={v} />])
   if (small)
     return (
-      <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-        <Header v={v} compact={z.small} />
+      <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+        <Header v={v} compact={z.small} inset={E - P} />
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className={`flex flex-col gap-[${G}px]`}>
             {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
@@ -567,8 +572,8 @@ function tall(v: View) {
       </div>
     )
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       {roomy ? <BatteryCard v={v} width={cardW} chart={Math.round(H * 0.13)} /> : <BatteryCard v={v} width={cardW} chart={z.s(104)} side />}
       {tiles}
@@ -643,7 +648,7 @@ function round(v: View) {
 
 // ---------------------------------------------------------------- the screens before the dashboard
 
-type Fit = { tight?: boolean; round?: { W: number; H: number } }
+type Fit = { tight?: boolean; round?: { W: number; H: number }; corner?: number }
 
 function keyScreen(t: Theme, z: Sizes, fit: Fit, s: Settings, problem: string) {
   return (
@@ -691,7 +696,7 @@ export function get(app, context) {
   const z = !isRound && H > W && base.k > 1 ? sizesOf(W, H, Math.max(1, Math.min(base.k, Math.floor((H / 1000) * 4) / 4))) : base
   // A tall panel sets the setup screens a little larger: its height has the room.
   const zSetup = !isRound && H >= W * 1.25 && base.k === 1 ? sizesOf(W, H, Math.min(1.3, W / 400, H / 640)) : base
-  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400 }
+  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400, corner: context?.cornerRadius || 0 }
   const interval = Math.max(300, Number(app.state.refreshInterval) || 1800)
 
   newRender()
@@ -771,7 +776,10 @@ export function get(app, context) {
   const hrvs = cache.hrv.filter((h) => (h.night || h.week) && h.date <= today)
   const resting = days.filter((d) => d.rhr > 0)
   const v: View = {
-    t, z, W, H, now, cache, problem, today, day, days,
+    // Clear of the glass's rounded corners (context.cornerRadius,
+    // docs/scene-guide.md "Rounded corners"): each layout keeps the page that
+    // far from its top and bottom edges, and its header from the sides.
+    t, z, W, H, clear: Math.ceil((context?.cornerRadius || 0) * 0.35), now, cache, problem, today, day, days,
     units: cache.units || 'metric',
     synced: !!known && (known.steps > 0 || known.bb > 0 || known.until !== ''),
     night: nights.length ? nights[nights.length - 1] : null,

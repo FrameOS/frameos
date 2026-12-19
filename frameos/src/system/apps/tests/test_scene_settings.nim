@@ -5,7 +5,7 @@
 ## page with its sections, run as every host runs it.
 ## FRAMEOS_SETTINGS_PREVIEWS=<dir> also writes the pictures.
 
-import std/[json, options, os, sequtils, strutils, times]
+import std/[json, math, options, os, sequtils, strutils, times]
 import pixie
 import pixie/fileformats/svg
 import frameos/channels
@@ -845,6 +845,57 @@ check "nothing_to_set":
   let image = scene.draw()
   image.preview("settings-empty")
   doAssert "This scene has no settings." in texts(pageTree())
+
+check "glass_with_rounded_corners_keeps_the_form_and_the_keyboard_clear_of_them":
+  # The ESP-Mosaico's AMOLED (76 px corners) and the CrowPanel watch's IPS
+  # (66 px on 240x296): Cancel and Save where the glass is at their top, the
+  # rows and the keyboard's keys clear of the corners, the end of the list too.
+  for (device, w, h, radius) in [("amoled.co5300_480x480", 480, 480, 76), ("lcd.gc9309_240x296", 240, 296, 66)]:
+    let config = FrameConfig(width: w, height: h, device: device, scalingMode: "cover", settings: %*{},
+      saveAssets: %*false)
+    var fields = newJArray()
+    var values = newJObject()
+    for i in 0 ..< 12:
+      fields.add %*{"name": "f" & $i, "label": "Field " & $i, "type": "string", "placeholder": "", "secret": false}
+      values["f" & $i] = %("value " & $i)
+    let scene = opened(config, %*{"from": "scenes/weather", "fields": fields, "values": values})
+    proc clear(where: string) =
+      for r in target().regions:
+        if r.handlers[ueClick] - 1 == KeyBase or r.visible[0] >= r.visible[2] or r.visible[1] >= r.visible[3]:
+          continue # the keyboard's own box (a tap between its keys), or scrolled out of sight
+        if r.handlers[ueClick] == 0 and r.field == 0 and r.handlers[uePointerDown] == 0:
+          continue # nothing a touch does anything to
+        if r.visible[3] >= float32(h - 1) and r.y + r.h > r.visible[3]:
+          continue # cut by the bottom edge while the list is scrolled part way
+        if r.y < float32(h div 6) and r.w >= r.h:
+          # The header's buttons are pills: each round end inside the arc.
+          let half = r.h / 2
+          for cx in [r.x + half, r.x + r.w - half]:
+            let kx = clamp(cx, radius.float32, float32(w - radius))
+            let ky = clamp(r.y + half, radius.float32, float32(h - radius))
+            doAssert hypot(cx - kx, r.y + half - ky) + half <= radius.float32 + 1,
+              where & ": a button's end reaches a corner " & $r
+          continue
+        for (x, y) in [(r.visible[0], r.visible[1]), (r.visible[2] - 1, r.visible[1]),
+            (r.visible[0], r.visible[3] - 1), (r.visible[2] - 1, r.visible[3] - 1)]:
+          let dx = min(int(x), w - 1 - int(x))
+          let dy = min(int(y), h - 1 - int(y))
+          doAssert dx >= cornerCut(radius, dy), where & ": a region reaches a corner at " & $(x, y) & " " & $r
+    var image = scene.drawSized(w, h)
+    image.preview("settings-corners-" & $w & "x" & $h)
+    clear(device & ": the form")
+    scene.scrollTo(10000, w, h)
+    image = scene.drawSized(w, h)
+    image.preview("settings-corners-" & $w & "x" & $h & "-end")
+    clear(device & ": the end of the form")
+    scene.scrollTo(0, w, h)
+    discard scene.drawSized(w, h)
+    scene.tap(regionWith(1000))
+    image = scene.drawSized(w, h)
+    doAssert target().input.keyboard
+    image.preview("settings-corners-" & $w & "x" & $h & "-keyboard")
+    clear(device & ": the keyboard")
+    letGo()
 
 check "a_round_panel_keeps_the_form_and_the_keyboard_on_the_glass":
   # The HyperPixel 2.1" Round: only the circle inscribed in its 480x480 shows

@@ -47,6 +47,9 @@ void fos_lcd_qspi_select_board(const char *hardware_preset, const char *panel);
 void fos_lcd_qspi_size(int *width, int *height);
 /* Only the circle inside the square is glass (the Waveshare 1.75"). */
 bool fos_lcd_qspi_round(void);
+/* The radius, in pixels, of the corners the glass cuts off its rectangle;
+ * 0 where they are square. */
+int fos_lcd_qspi_corners(void);
 
 /* The panel table's four: init brings the bus and the controller up once,
  * showing the FrameOS mark on black until the first picture; display shows

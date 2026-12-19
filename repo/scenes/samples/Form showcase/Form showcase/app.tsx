@@ -353,11 +353,11 @@ const Card = memo(({ look }) => {
   )
 })
 
-const Bar = memo(({ look }) => {
+const Bar = memo(({ look, ends }) => {
   const card = form.dark.value ? look.dark : look.light
   const toppings = form.toppings.value
   return (
-    <div className={`shrink-0 flex items-center justify-between gap-3 px-5 ${card.bar}`}>
+    <div className={`shrink-0 flex items-center justify-between gap-3 px-[${ends}px] ${card.bar}`}>
       <div className="flex flex-col min-w-0">
         <span className={`text-lg font-bold truncate ${card.title}`}>{form.name.value || 'Your name'}</span>
         <span className={`text-sm truncate ${card.text}`}>
@@ -456,10 +456,15 @@ function getForm(app, context) {
   // the notes, up to 320 px.
   const spare = H - (short ? 44 : 56) - (stacked && !short ? 74 : 0) - 910
   const notesH = notesHeight((stacked ? W : W - 288) - (short ? 32 : 40), !short && spare > 60 ? 112 + Math.min(spare - 40, 208) : 0)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bars' ends in, and the form
+  // stops short of the bottom corners where no bar is under it.
+  const r = context?.cornerRadius || 0
+  const ends = Math.max(short ? 16 : 20, Math.ceil(r * 0.6))
 
   return (
     <div className={`flex flex-col h-full ${look.page}`}>
-      <div className={`flex items-center justify-between ${short ? 'h-11 px-4' : 'h-14 px-5'} shrink-0 ${look.header}`}>
+      <div className={`flex items-center justify-between ${short ? 'h-11' : 'h-14'} px-[${ends}px] shrink-0 ${look.header}`}>
         <span className={`${narrow ? 'text-lg' : 'text-xl'} font-bold whitespace-nowrap`}>Form showcase</span>
         {narrow ? null : <Status look={look} />}
       </div>
@@ -467,7 +472,7 @@ function getForm(app, context) {
       {/* min-h-0: a flex item is at least as tall as its content (CSS's
           automatic minimum), so without it this box would grow to the whole
           form and the list in it would have nothing to scroll. */}
-      <div className={`flex-1 min-h-0 flex ${stacked ? 'flex-col' : 'flex-row'}`}>
+      <div className={`flex-1 min-h-0 flex ${stacked ? 'flex-col' : 'flex-row'} mb-[${stacked && !short ? 0 : Math.ceil(r * 0.35)}px]`}>
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className={`flex flex-col gap-4 ${short ? 'p-4' : 'p-5'}`}>
             {narrow ? <Status look={look} /> : null}
@@ -502,7 +507,7 @@ function getForm(app, context) {
         </div>
         )}
       </div>
-      {stacked && !short ? <Bar look={look} /> : null}
+      {stacked && !short ? <Bar look={look} ends={Math.max(20, ends)} /> : null}
     </div>
   )
 }

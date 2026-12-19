@@ -32,9 +32,14 @@ export function get(app, context) {
   // On a round panel the words go in the square inside the circle.
   const round = context.round === true
   const side = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0
-  const insetX = round ? Math.round((W - side) / 2) : pad
-  const insetY = round ? Math.round((H - side) / 2) : pad
-  const textW = round ? side : W - pad * 2
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the words of a band along the top
+  // or the bottom edge sit in from its corners (its ends padded more would
+  // leave a watch's caption too little room).
+  const edge = c.vAlign === 'middle' ? pad : Math.max(pad, Math.ceil((context.cornerRadius || 0) * 0.35))
+  const insetX = round ? Math.round((W - side) / 2) : edge
+  const insetY = round ? Math.round((H - side) / 2) : edge
+  const textW = round ? side : W - edge * 2
 
   // A band of at most about a quarter of the panel: one to three lines of
   // description and one of credit.

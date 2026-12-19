@@ -681,9 +681,9 @@ const Page = memo(({ tab, accent, rev, hc, box }) => {
   return <Body accent={accent} hc={hc} />
 })
 
-const Title = memo(({ hc, sm }) => (
+const Title = memo(({ hc, sm, mark }) => (
   <div className="flex items-center gap-2">
-    <Mark sm={sm} />
+    {mark ? <Mark sm={sm} /> : null}
     <span className={`${sm ? 'text-base' : 'text-lg'} font-bold`}>Kitchen sink</span>
   </div>
 ))
@@ -792,18 +792,24 @@ function getUi(app, context, side) {
   if (S.tab !== 'motion') frameos.setNextSleep(1.02 - (now % 1000) / 1000)
   const d = new Date(now)
   const events = Object.values(S.counts).reduce((a, b) => a + b, 0)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header's and the tab bar's
+  // ends in, and where that leaves the header too little room for the name
+  // and the clock (a watch), the mark goes.
+  const ends = Math.ceil((context?.cornerRadius || 0) * 0.6)
+  const mark = ends === 0 || box[0] - 2 * Math.max(sm ? 12 : 16, ends) >= (sm ? 180 : 220)
   return (
     <div className={`flex flex-col ${T.page}${compact ? ' w-full h-full' : ''}`}>
-      <div className={`flex items-center justify-between ${sm ? 'h-9 px-3' : 'h-12 px-4'} ${T.header}`}>
-        <Title hc={hc} sm={sm} />
+      <div className={`flex items-center justify-between ${sm ? 'h-9' : 'h-12'} px-[${Math.max(sm ? 12 : 16, ends)}px] ${T.header}`}>
+        <Title hc={hc} sm={sm} mark={mark} />
         <span className={`${sm ? 'text-base' : 'text-lg'} font-mono ${T.clock}`}>{`${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`}</span>
       </div>
       <div className={`flex-1 ${sm ? 'p-2' : 'p-4'}${compact ? ' min-h-0 overflow-y-auto' : ''}`}>
         {S.tab === 'motion' ? <Motion accent={accent} now={now} /> : <Page tab={S.tab} accent={accent} rev={S.rev ?? 0} hc={hc} box={box.join('x')} />}
       </div>
-      <div className={`flex ${sm ? 'h-11' : 'h-16'} ${T.tabs}`}>
+      <div className={`flex ${sm ? 'h-11' : 'h-16'} px-[${ends}px] ${T.tabs}`}>
         {TABS.map(([id, label, path]) => (
-          <Tab id={id} label={box[0] / TABS.length >= 60 ? label : null} d={path} active={S.tab === id} accent={accent}
+          <Tab id={id} label={(box[0] - 2 * ends) / TABS.length >= 60 ? label : null} d={path} active={S.tab === id} accent={accent}
             badge={id === 'touch' ? events : 0} hc={hc} sm={sm} />
         ))}
       </div>

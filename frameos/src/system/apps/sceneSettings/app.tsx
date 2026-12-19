@@ -157,6 +157,16 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
 const px = (name, v) => ` ${name}-[${v}px]`
 const at = (x, y, w, h) => `absolute${px('left', x)}${px('top', y)}${px('w', w)}${px('h', h)}`
 const chordHalf = (radius, dy) => (Math.abs(dy) >= radius ? 0 : Math.floor(Math.sqrt(radius * radius - dy * dy)))
+// Glass with its corners rounded off `r` round (context.cornerRadius,
+// panel_shape.nim): how far in from both edges a box at a corner keeps clear,
+// and how far in from a side a pill `h` tall, its top `top` from the glass's
+// top or bottom, keeps its round end on the glass.
+const cornerInset = (r) => Math.ceil(r * 0.35)
+const pillClear = (r, top, h) => {
+  const a = r - h / 2
+  const b = r - top - h / 2
+  return a <= 0 || b <= 0 ? 0 : Math.ceil(a - Math.sqrt(Math.max(a * a - b * b, 0)))
+}
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = (v) => (typeof v === 'string' ? v : '')
 const arr = (v) => (Array.isArray(v) ? v : [])
@@ -1662,6 +1672,14 @@ export function get(app, context) {
   const unit = unitOf()
   const size = clamp(div(unit * 4, 100), 14, 28)
   L = { paper, size, pad: clamp(div(unit * 4, 100), 8, 32), gap: size, line: div(size * 23, 10), color: app.frame.color !== false }
+  // On glass with rounded corners (the panel's whole canvas, not a window or a
+  // layout's hole) the page keeps clear of them: its margin at least as far in
+  // as keeps a row's corner on the glass, the header's buttons where the glass
+  // is at their top.
+  const corners = context.cornerRadius || 0
+  if (corners > 0) L.pad = Math.max(L.pad, cornerInset(corners))
+  const buttonH = div(L.line * 4, 5)
+  const ends = corners > 0 ? Math.max(L.pad, pillClear(corners, div(div(L.line * 3, 2) - buttonH, 2), buttonH)) : L.pad
   const frame = !!read && onFrame()
   const fields = frame ? frameFields(read) : []
   const sect = section()
@@ -1764,7 +1782,7 @@ export function get(app, context) {
   // buttons, the title and the name (36 with the code button beside them).
   const header = (
     <div
-      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', L.pad)}${px('gap', div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
+      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', ends)}${px('gap', div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
       look="bar"
     >
       {button(back, onBack, false)}

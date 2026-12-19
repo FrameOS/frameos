@@ -145,12 +145,15 @@ export const themeOf = (app): Theme =>
 // Every length comes from the canvas: 1 at 800x480 or 480x480, less on a
 // smaller one; a big panel makes it larger by the frame's render scale
 // (automatic: 2 on a 10" e-paper), not here. s(16) is what 16 px is on this frame.
+// `clear`: how far in from both edges a thing at a corner keeps clear of the
+// glass's rounded corners (context.cornerRadius, docs/scene-guide.md
+// "Rounded corners"), 0 on square glass.
 export function sizesOf(app, context) {
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const k = Math.max(0.85, Math.min(1, Math.min(W, H) / 480))
   const s = (px: number) => Math.round(px * k)
-  return { W, H, k, s, portrait: H > W }
+  return { W, H, k, s, portrait: H > W, clear: Math.ceil((context.cornerRadius || 0) * 0.35) }
 }
 // `round`: the panel's whole canvas on a round panel (only the circle inside
 // it shows), with W and H the square inside that circle.
@@ -429,9 +432,10 @@ export function Tabs({ t, z, pages, page, onPick }: { t: Theme; z: Sizes; pages:
 }
 
 // The top bar: the title, when it was updated, and a button to fetch again.
-export function Header({ t, z, title, updated, onRefresh }: { t: Theme; z: Sizes; title: string; updated: string; onRefresh: () => void }) {
+// `inset`: how much further in from the sides its ends go.
+export function Header({ t, z, title, updated, onRefresh, inset = 0 }: { t: Theme; z: Sizes; title: string; updated: string; onRefresh: () => void; inset?: number }) {
   return (
-    <div className="flex items-center gap-[12px] shrink-0">
+    <div className={`flex items-center gap-[12px] shrink-0${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       <span className={`flex-1 min-w-0 truncate text-[${z.s(28)}px] font-bold`}>{title}</span>
       {updated ? <span className={`text-[${z.s(14)}px] ${t.muted}`}>{updated}</span> : null}
       <div className={`w-[${z.s(44)}px] h-[${z.s(44)}px] rounded-full flex items-center justify-center ${t.button}`} onClick={onRefresh}>
@@ -458,8 +462,13 @@ export function SetupScreen({ t, z, icon, title, intro, steps, note }: {
   // Type never under what reads on a small panel (a little more with the
   // steps side by side, which leaves the room).
   const f = (px: number, least: number) => Math.max(Math.round(least * (side ? 1.2 : 1)), Math.round(z.s(px) * up))
+  // Clear of the glass's rounded corners: the header at the top and the note
+  // at the bottom sit `z.clear` in from both edges.
+  const pad = g(20)
+  const edge = Math.max(pad, z.clear || 0)
+  const inset = edge > pad ? `px-[${edge - pad}px] ` : ''
   const header = (
-    <div className={`flex items-center gap-[${g(12)}px]`}>
+    <div className={`${inset}flex items-center gap-[${g(12)}px]`}>
       <div className={`w-[${f(48, 28)}px] h-[${f(48, 28)}px] shrink-0 rounded-full flex items-center justify-center ${t.bubble}`}>
         <Icon name={icon} size={f(26, 16)} />
       </div>
@@ -487,10 +496,10 @@ export function SetupScreen({ t, z, icon, title, intro, steps, note }: {
       ))}
     </div>
   )
-  const noteLine = note ? <span className={`text-[${f(13, 10)}px] ${t.muted}`}>{note}</span> : null
+  const noteLine = note ? <span className={`${inset}text-[${f(13, 10)}px] ${t.muted}`}>{note}</span> : null
   if (tight && !side)
     return (
-      <div className={`flex flex-col w-full h-full p-[${g(20)}px] ${t.page}`}>
+      <div className={`flex flex-col w-full h-full px-[${pad}px] py-[${edge}px] ${t.page}`}>
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className={`flex flex-col gap-[${g(12)}px]`}>
             {header}
@@ -501,7 +510,7 @@ export function SetupScreen({ t, z, icon, title, intro, steps, note }: {
       </div>
     )
   return (
-    <div className={`flex flex-col w-full h-full gap-[${g(12)}px] p-[${g(20)}px] ${t.page}`}>
+    <div className={`flex flex-col w-full h-full gap-[${g(12)}px] px-[${pad}px] py-[${edge}px] ${t.page}`}>
       {header}
       <div className="flex-1 min-h-0 overflow-y-auto">{list}</div>
       {noteLine}

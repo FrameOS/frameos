@@ -316,8 +316,12 @@ function draw(app, context) {
   // scroll as one instead, each as long as it is. A narrow screen says
   // Download with its icon alone.
   const headH = context.roundBox ? 0 : px(50)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): what scrolls stops short of the
+  // bottom corners. The title is clear of the top ones as it is.
+  const bottom = Math.max(px(18), Math.ceil((context.cornerRadius || 0) * 0.35))
   const filesWant = Math.round(Math.min(H * 0.4, px(42) + Math.max(1, files.length) * px(66)))
-  const compact = !wide && H - (context.roundBox ? 4 : px(36)) - headH - px(48) - px(36) - filesWant < px(114)
+  const compact = !wide && H - (context.roundBox ? 4 : px(18) + bottom) - headH - px(48) - px(36) - filesWant < px(114)
   const narrow = W < px(300)
   // The field's example address, as long as the field shows whole.
   const fieldText = W - (context.roundBox ? 4 : 2 * px(18)) - px(10) - (narrow ? px(compact ? 44 : 52) : px(136)) - px(28)
@@ -494,7 +498,7 @@ function draw(app, context) {
   )
 
   return (
-    <div className={`flex flex-col w-full h-full gap-[${px(12)}px] ${context.roundBox ? 'p-[2px]' : `p-[${px(18)}px]`} ${t.page}`}>
+    <div className={`flex flex-col w-full h-full gap-[${px(12)}px] ${context.roundBox ? 'p-[2px]' : `p-[${px(18)}px] pb-[${bottom}px]`} ${t.page}`}>
       {context.roundBox ? null : <div className={`flex items-center gap-[${px(10)}px]`}>
         <Icon d={DOWNLOAD} size={px(34)} className={`shrink-0 ${t.icon}`} />
         <div className="flex-1 min-w-0 flex flex-col">

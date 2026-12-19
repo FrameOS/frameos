@@ -695,23 +695,41 @@ export function get(app, context) {
       </div>
     )
   }
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends. Where that leaves them little room (a watch) the
+  // two tallies go one over the other and New game says New.
+  const r = context.cornerRadius || 0
+  const rowW = W - 2 * Math.max(m, Math.ceil(r * 0.6))
+  const row = r ? `w-[${rowW}px]` : 'w-full'
+  const cramped = r > 0 && rowW < 300
+  const footNew = r && (rowW - 12) / 2 < 4.96 * font + 8 ? 'New' : null
   return (
     <div className={`flex flex-col w-full h-full p-[${m}px] gap-[${m}px] items-center justify-between ${t.page}`}>
       {titled ? (
-        <div className={`flex w-full h-[${titleH}px] items-end justify-between`}>
+        <div className={`flex ${row} h-[${titleH}px] items-end justify-between`}>
           <span className={`text-[${Math.round(titleH * 0.8)}px] font-black leading-none ${t.title}`}>Checkers</span>
           <span className={`flex-1 min-w-0 ml-4 text-right truncate text-[${Math.round(font * 0.75)}px] ${t.muted}`}>{s.versus ? s.level : 'Two players'}</span>
         </div>
       ) : null}
-      <div className={`flex w-full h-[${headerH}px] items-center gap-3`}>
+      <div className={`flex ${row} h-[${headerH}px] items-center gap-3`}>
         <NarrowStatus font={font} t={t} />
-        {tally(COMPUTER, true)}
-        {tally(1, true)}
+        {cramped ? (
+          <div className="flex flex-col">
+            {tally(COMPUTER, true)}
+            {tally(1, true)}
+          </div>
+        ) : [tally(COMPUTER, true), tally(1, true)]}
       </div>
       {boardBox}
-      <div className={`flex w-full h-[${footH}px] gap-3`}>
+      <div className={`flex ${row} h-[${footH}px] gap-3`}>
         {undoButton}
-        {newButton}
+        {footNew ? (
+          <div className={`flex-1 h-[${buttonH}px] rounded-xl flex items-center justify-center text-[${font}px] font-bold ${t.primary}`}
+            onClick={() => tap(app, (game) => askNewGame(app, game))}>
+            {footNew}
+          </div>
+        ) : newButton}
       </div>
     </div>
   )

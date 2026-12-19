@@ -43,10 +43,14 @@ function insideCircle(cell: Box, cx: number, cy: number, rad: number, top: boole
 }
 
 // `unit`: 1 on a panel laid out for about 480 px on its shorter side, more on
-// a big one. `small`: a watch or a 2.8" panel, under 320 px.
-export function layout(W: number, H: number, players: number, facing: string, round: boolean, unit: number, small: boolean): Board {
+// a big one. `small`: a watch or a 2.8" panel, under 320 px. `corner`: how
+// round the glass's corners are (context.cornerRadius): the board is one
+// block whose corners are players' parts, so it keeps in from them all round
+// (docs/scene-guide.md "Rounded corners"), but for a bar between two rows.
+export function layout(W: number, H: number, players: number, facing: string, round: boolean, unit: number, small: boolean, corner = 0): Board {
   const { rows, barAfter } = rowsOf(players, W >= H, facing, round)
-  const pad = round ? 0 : r((small ? 6 : 8) * unit)
+  const edge = round ? 0 : r((small ? 6 : 8) * unit)
+  const pad = round ? 0 : Math.max(edge, Math.ceil(corner * 0.35))
   const gap = r((small ? 6 : 8) * unit)
   const barH = r((small ? 44 : 56) * unit)
   // Between the rows and the bar: one gap fewer than there are rows and bar.
@@ -63,7 +67,7 @@ export function layout(W: number, H: number, players: number, facing: string, ro
     })
     y += rowH + gap
     if (ri === barAfter) {
-      bar = { x: pad, y: r(y), w: W - 2 * pad, h: barH }
+      bar = { x: edge, y: r(y), w: W - 2 * edge, h: barH }
       y += barH + gap
     }
   })

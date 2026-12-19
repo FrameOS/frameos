@@ -935,6 +935,19 @@ function applyRound(round) {
   }
 }
 
+// Glass with its corners rounded off (panel_shape.boardPanelCorners): their
+// radius in panel pixels, which `context.cornerRadius` and
+// `app.frame.cornerRadius` say, and the built-in scenes keep out of them.
+// Every init starts square.
+function applyCorners(corners) {
+  const radius = Math.max(0, Math.round(Number(corners) || 0))
+  try {
+    call('frameos_wasm_set_frame', 'boolean', ['string'], [JSON.stringify({ corners: radius })])
+  } catch (e) {
+    // older bundle without the export
+  }
+}
+
 // Run as an ESP32 (memory.runsAsEmbedded in the runtime): `app.frame.embedded`
 // is true, downloads decode into the canvas, and a JS app's interpreter stays
 // between renders while the simulated memory has room, as on an awake ESP32. The device picker's ESP32 presets ask for it, and so
@@ -1190,6 +1203,7 @@ async function init(msg) {
     applyEmbedded(msg.embedded === true || Boolean(msg.deviceLimits && msg.deviceLimits.embedded))
     applyRenderScale(msg.renderScale)
     applyRound(msg.round === true)
+    if (msg.corners) applyCorners(msg.corners)
     applyPanelInches(msg.panelInches)
     // The Scene store app may browse the store and preview its scenes here
     // (frameos/scene_store_preview.nim); installing stays a frame's. Only
@@ -1651,6 +1665,13 @@ self.onmessage = (ev) => {
         } catch (e) {
           // older bundle without the export
         }
+        dispatchEvent('render', {})
+      }
+      break
+    case 'setCorners':
+      // Corners rounded off the glass, or square ones, drawn again at once.
+      if (Module) {
+        applyCorners(msg.corners)
         dispatchEvent('render', {})
       }
       break

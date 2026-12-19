@@ -124,7 +124,7 @@ var into = (p, flow) => {
   S.room = [0, 0, w, h]
   S.ui = []
   S.apart = true
-  S.context = { __proto__: S.context, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false }
+  S.context = { __proto__: S.context, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, round: false, cornerRadius: 0 }
   try {
     flow()
     S.room = null
@@ -483,9 +483,9 @@ var call = (node, name, a, fit) => {
   S.fit = fit || ""
   var c = S.context
   if (scaled && !own && S.top && scale() != 1) {
-    // A .ts app beside a .tsx one: its room in the panel's pixels.
+    // A .ts app beside a .tsx one: its room and the glass's corners in the panel's pixels.
     var [w, h] = sized()
-    c = { __proto__: c, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h }
+    c = { __proto__: c, imageWidth: w, imageHeight: h, targetWidth: w, targetHeight: h, cornerRadius: Math.round((c.cornerRadius || 0) * scale()) }
   }
   try {
     return m[name](a, fit ? { __proto__: c, targetFit: fit } : c)

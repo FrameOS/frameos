@@ -85,20 +85,21 @@ const themeOf = (app) => (highContrast(app) ? THEMES.high : app.frame.paper === 
 // short strip), the one made for 480 to 800 px, and twice that where the
 // canvas is over 1150 px on its shorter side (a 13.3" e-paper at scale 1),
 // whose tiles would otherwise be huge around small words. `pad` and
-// `padHigh` are a tile's padding, the latter inside its 2 px border.
+// `padHigh` are a tile's padding, the latter inside its 2 px border; `edge`
+// is the page's, in px.
 const SIZES = {
   compact: {
-    page: 'gap-2 p-[10px]', title: 'text-2xl', count: 'text-sm', grid: 'gap-[6px]',
+    page: 'gap-2 p-[10px]', edge: 10, title: 'text-2xl', count: 'text-sm', grid: 'gap-[6px]',
     tile: 'rounded-2xl', pad: 'p-2', padHigh: 'p-[6px]', icon: 'w-5 h-5', switch: 'w-9 h-5', knob: 'w-3 h-3',
     name: 'text-sm leading-tight line-clamp-2', sub: 'text-xs truncate',
   },
   normal: {
-    page: 'gap-4 p-5', title: 'text-3xl', count: 'text-lg', grid: 'gap-3',
+    page: 'gap-4 p-5', edge: 20, title: 'text-3xl', count: 'text-lg', grid: 'gap-3',
     tile: 'rounded-3xl', pad: 'p-4', padHigh: 'p-[14px]', icon: 'w-9 h-9', switch: 'w-12 h-7', knob: 'w-5 h-5',
     name: 'text-lg', sub: 'text-sm',
   },
   large: {
-    page: 'gap-8 p-10', title: 'text-6xl', count: 'text-4xl', grid: 'gap-6',
+    page: 'gap-8 p-10', edge: 40, title: 'text-6xl', count: 'text-4xl', grid: 'gap-6',
     tile: 'rounded-[48px]', pad: 'p-8', padHigh: 'p-[30px]', icon: 'w-[72px] h-[72px]', switch: 'w-24 h-14 px-[6px]', knob: 'w-10 h-10',
     name: 'text-4xl', sub: 'text-[28px] leading-10',
   },
@@ -200,9 +201,15 @@ export function get(app, context) {
   if (context?.round === true) return getRound(context, themeOf(app))
   const t = themeOf(app)
   const [s, cols] = sizeFor(context?.imageWidth ?? app.frame.width, context?.imageHeight ?? app.frame.height)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header's ends 0.6 of their
+  // radius in from the sides, the tiles 0.35 of it up from the bottom.
+  const r = context?.cornerRadius || 0
+  const ends = Math.max(0, Math.ceil(r * 0.6) - s.edge)
+  const bottom = Math.max(s.edge, Math.ceil(r * 0.35))
   return (
-    <div className={`flex flex-col ${s.page} ${t.page}`}>
-      <div className="flex items-end justify-between">
+    <div className={`flex flex-col ${s.page}${bottom > s.edge ? ` pb-[${bottom}px]` : ''} ${t.page}`}>
+      <div className={`flex items-end justify-between${ends ? ` px-[${ends}px]` : ''}`}>
         <span className={`${s.title} font-bold`}>Home</span>
         <Count t={t} s={s} />
       </div>

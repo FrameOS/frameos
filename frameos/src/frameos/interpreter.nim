@@ -31,7 +31,7 @@ import frameos/scene_icon
 import frameos/ui/events as ui_events
 from frameos/ui/layout import frameKeyboard, KeyboardDock
 from frameos/ui/keyboard import keyboardHeight, keyboardBox
-from frameos/panel_shape import panelIsRound
+from frameos/panel_shape import glassCorners, panelIsRound
 import frameos/cursor_shape
 export cursor_shape
 from frameos/ui/theme import themeSource
@@ -1738,6 +1738,8 @@ proc placeKeys(self, layout: FrameScene, canvas: Image): int =
     k.frameW = w
     k.frameH = h
     k.round = not floating and panelIsRound(self.frameConfig.device)
+    # Docked on glass with rounded corners: its last row clear of them.
+    k.corners = if floating: 0'f32 else: glassCorners(self.frameConfig.device, canvas.width, canvas.height).float32
     if floating:
       let rows = keyboardHeight(int(h / scale)).float32 * scale
       k.grip = round(clamp(rows / scale / 10, 12, 24)) * scale

@@ -30,7 +30,9 @@ const readAgain = () => frameos.remember('force', true)
 // ---------------------------------------------------------------- what a render shows
 
 type View = {
-  t: Theme; z: Sizes; W: number; H: number; now: number; cache: Cache; problem: string; units: string; today: string
+  // clear: how far in from both edges a thing at a corner keeps clear of the
+  // glass's rounded corners, 0 on square glass.
+  t: Theme; z: Sizes; W: number; H: number; clear: number; now: number; cache: Cache; problem: string; units: string; today: string
   goal: number; weeks: Week[]; last: Detail | null; recent: Detail[]; vo2: { points: [string, number][]; latest: number; change: number }
   year: ReturnType<typeof yearOf>; yearNumber: number
 }
@@ -58,10 +60,10 @@ const addDaysText = (day: string, days: number) => {
 
 // ---------------------------------------------------------------- parts
 
-function Header({ v, compact }: { v: View; compact?: boolean }) {
+function Header({ v, compact, inset = 0 }: { v: View; compact?: boolean; inset?: number }) {
   const { t, z, weeks, cache } = v
   return (
-    <div className={`flex items-center gap-[${z.s(12)}px]`}>
+    <div className={`flex items-center gap-[${z.s(12)}px]${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       <div className={`w-[${z.s(compact ? 32 : 40)}px] h-[${z.s(compact ? 32 : 40)}px] shrink-0 rounded-full flex items-center justify-center ${t.badge}`}>
         <Icon name="run" size={z.s(compact ? 19 : 24)} />
       </div>
@@ -372,15 +374,16 @@ function Recent({ v, whole }: { v: View; whole?: boolean }) {
 function wide(v: View) {
   const { t, z, W, H } = v
   const P = z.s(16), G = z.s(12)
+  const E = Math.max(P, v.clear)
   const inner = W - 2 * P
   const leftW = Math.round((inner - G) * 0.4)
   const rightW = inner - G - leftW
   const yearH = z.s(76)
-  const chart = H - 2 * P - z.s(40) - 3 * G - yearH - 2 * z.s(12) - z.s(52) - z.s(10) - z.s(18) - z.s(14) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
+  const chart = H - 2 * E - z.s(40) - 3 * G - yearH - 2 * z.s(12) - z.s(52) - z.s(10) - z.s(18) - z.s(14) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
   const roomy = H >= z.s(560)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       <div className={`flex-1 min-h-0 flex gap-[${G}px]`}>
         <div className={`w-[${leftW}px] shrink-0 flex flex-col gap-[${G}px]`}>
@@ -404,10 +407,11 @@ function wide(v: View) {
 function short(v: View) {
   const { t, z, H } = v
   const P = z.s(10), G = z.s(8)
-  const chart = H - 2 * P - z.s(32) - G - 2 * z.s(12) - z.s(52) - z.s(10) - z.s(18) - z.s(14) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
+  const E = Math.max(P, v.clear)
+  const chart = H - 2 * E - z.s(32) - G - 2 * z.s(12) - z.s(52) - z.s(10) - z.s(18) - z.s(14) - 4 * z.s(8) - (v.problem ? z.s(46) + G : 0)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} compact />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} compact inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       <div className={`flex-1 min-h-0 flex gap-[${G}px]`}>
         <div className="w-[44%] shrink-0 flex flex-col">
@@ -428,6 +432,7 @@ function tall(v: View) {
   const small = z.small || H < z.s(700)
   const roomy = H >= z.s(1000)
   const P = z.s(small ? 10 : roomy ? 16 : 12), G = z.s(small ? 8 : roomy ? 12 : 10)
+  const E = Math.max(P, v.clear)
   const half = Math.round((W - 2 * P - G) / 2)
   const pair = (
     <div className={`flex gap-[${G}px]`}>
@@ -437,8 +442,8 @@ function tall(v: View) {
   )
   if (small)
     return (
-      <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-        <Header v={v} compact={z.small} />
+      <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+        <Header v={v} compact={z.small} inset={E - P} />
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className={`flex flex-col gap-[${G}px]`}>
             {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
@@ -453,8 +458,8 @@ function tall(v: View) {
       </div>
     )
   return (
-    <div className={`flex flex-col w-full h-full gap-[${G}px] p-[${P}px] ${t.page}`}>
-      <Header v={v} />
+    <div className={`flex flex-col w-full h-full gap-[${G}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <Header v={v} inset={E - P} />
       {v.problem ? <Banner t={t} z={z} text={v.problem} /> : null}
       <WeekCard v={v} chart={z.s(roomy ? 96 : 80)} />
       <LastRun v={v} />
@@ -535,7 +540,7 @@ function round(v: View) {
 
 // ---------------------------------------------------------------- the screens before the dashboard
 
-type Fit = { tight?: boolean; round?: { W: number; H: number } }
+type Fit = { tight?: boolean; round?: { W: number; H: number }; corner?: number }
 
 function keyScreen(t: Theme, z: Sizes, fit: Fit, s: Settings, problem: string) {
   return (
@@ -583,7 +588,7 @@ export function get(app, context) {
   const z = !isRound && H > W && base.k > 1 ? sizesOf(W, H, Math.max(1, Math.min(base.k, Math.floor((H / 1000) * 4) / 4))) : base
   // A tall panel sets the setup screens a little larger: its height has the room.
   const zSetup = !isRound && H >= W * 1.25 && base.k === 1 ? sizesOf(W, H, Math.min(1.3, W / 400, H / 640)) : base
-  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400 }
+  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400, corner: context?.cornerRadius || 0 }
   const interval = Math.max(300, Number(app.state.refreshInterval) || 1800)
 
   newRender()
@@ -657,7 +662,10 @@ export function get(app, context) {
   const first = firstSetting === 'monday' || firstSetting === 'sunday' ? firstSetting : cache.weekStart || 'monday'
   const goalSetting = Number(app.state.goal ?? 30)
   const v: View = {
-    t, z, W, H, now, cache, problem, today, units,
+    // Clear of the glass's rounded corners (context.cornerRadius,
+    // docs/scene-guide.md "Rounded corners"): each layout keeps the page that
+    // far from its top and bottom edges, and its header from the sides.
+    t, z, W, H, clear: Math.ceil((context?.cornerRadius || 0) * 0.35), now, cache, problem, today, units,
     goal: Math.max(0, isFinite(goalSetting) ? goalSetting : 0) * (miles(units) ? 1609.344 : 1000),
     weeks: weeksOf(cache.runs, today, first, WEEKS),
     last: cache.recent[0] || null,

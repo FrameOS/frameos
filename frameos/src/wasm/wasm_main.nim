@@ -34,8 +34,8 @@ import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/dither
 import frameos/utils/asset_colors
-from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, panelNameIsFast,
-  panelNameIsPaper, panelIsRound
+from frameos/panel_shape import boardPanelCorners, boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound,
+  panelNameCorners, panelNameIsFast, panelNameIsPaper, panelIsRound
 import frameos/recording_mark
 from frameos/scene_rhythm import rhythmForgetCanvases
 from frameos/utils/svg_frames import forgetPanelFrames
@@ -409,6 +409,7 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
     boardPanelFast = false
     boardPanelPaper = false
     boardPanelRound = false
+    boardPanelCorners = 0
     boardRotate = 0
     app_runtime.boardRotation = -1
     pendingSceneStates = initTable[string, JsonNode]()
@@ -763,7 +764,7 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
   ## […]}, "colors": {autoFit, global}, "pixelFormat": n, "inks":
   ## "spectra6" (a USB disk's picture for a display of those inks, which the
   ## plane dithers it to: docs/usb-disk.md "Colors"), "gpioButtons":
-  ## [{pin, label, role?}], "rotate": 0 | 90 | 180 | 270, "round": bool}`, every key
+  ## [{pin, label, role?}], "rotate": 0 | 90 | 180 | 270, "round": bool, "corners": int}`, every key
   ## optional; call it before the scenes are loaded. The event map is the
   ## frame's (docs/events.md "Event map"), read by the dispatcher off this
   ## config; `palette` and `colors` are what the ESP32's settings hand its
@@ -773,7 +774,10 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
   ## board's runtime says of it (`app.frame.color` and `paper`, the switcher's
   ## and the settings' look: panel_shape.boardPanelFormat); `rotate` is the frame's,
   ## for the relayed pointers' panel positions; `round` a panel that shows
-  ## only the circle inside it (panel_shape.boardPanelRound); `panel` the
+  ## only the circle inside it (panel_shape.boardPanelRound); `corners` the
+  ## radius, in panel pixels, of the corners its glass cuts off
+  ## (panel_shape.boardPanelCorners: the ESP-Mosaico's, a watch's; else the
+  ## panel's by its name, panelNameCorners); `panel` the
   ## frame's panel by its driver's name ("waveshare.EPD_10in3", "EPD_10in3")
   ## or `panelInches` its diagonal, so the automatic render scale is the
   ## board's (render_scale.nim: by the panel's density), whether a paper
@@ -821,6 +825,9 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
       # A display behind a USB stick (USB_DISK, a Samsung EMDX): an RGB565
       # picture shown on paper.
       boardPanelPaper = panelNameIsPaper(panelNode.getStr())
+      # Glass with rounded corners (the ESP-Mosaico, the CrowPanel watch), by
+      # the name a plane knows the board's panel by.
+      boardPanelCorners = panelNameCorners(panelNode.getStr())
     var rebuildInput = false
     if node.hasKey("gpioButtons") and node["gpioButtons"].kind == JArray:
       var buttons: seq[GPIOButton] = @[]
@@ -838,6 +845,11 @@ proc frameos_wasm_set_frame(frameJson: cstring): bool {.exportc, cdecl.} =
       # swipe from its rim, as the board's own runtime has them.
       boardPanelRound = roundNode.getBool()
       rebuildInput = true
+    let cornersNode = node{"corners"}
+    if not cornersNode.isNil and cornersNode.kind == JInt:
+      # Glass with its corners rounded off: `app.frame.cornerRadius`, and the
+      # built-in scenes, the keyboard and a list's scroll bar clear of them.
+      boardPanelCorners = clamp(cornersNode.getInt(), 0, 4096)
     var rotate = 0
     let rotateNode = node{"rotate"}
     if not rotateNode.isNil and rotateNode.kind == JInt and rotateNode.getInt() in [0, 90, 180, 270]:

@@ -271,6 +271,9 @@ function uiOf(app, context) {
     round: room,
     scale: app.frame.scale || 1,
     embedded: app.frame.embedded === true,
+    // How round the glass's corners are where the app has the whole panel
+    // (context.cornerRadius, docs/scene-guide.md "Rounded corners").
+    corner: (context && context.cornerRadius) || 0,
     bg: ink ? 'bg-white' : 'bg-[#0b0e14]',
     text: ink ? 'text-black' : 'text-white',
     muted: ink ? 'text-black' : 'text-[#8b93a7]',
@@ -501,7 +504,7 @@ function Viewer({ ui, spot, pictures, save, transfer, status, video }) {
         </span>
       )}
       {chrome || ui.slow ? (
-        <div look="page" className={`absolute top-0 left-0 right-0 flex items-center gap-[${px(10)}] h-[${px(56)}] px-[${px(12)}] ${ui.bar}`}>
+        <div look="page" className={`absolute top-0 left-0 right-0 flex items-center gap-[${px(10)}] h-[${px(56)}] px-[${Math.max(Math.round(12 * zoom), Math.ceil(ui.corner * 0.6))}px] ${ui.bar}`}>
           <div look="button" className={button} onClick={close}>
             <Close size={20} />
           </div>
@@ -623,7 +626,7 @@ function Places({ ui, storages, open }) {
   const size = Math.round(Math.min(200, Math.max(120, (ui.width / zoom - 32 - 14 * (storages.length - 1)) / storages.length)))
   return (
     <div look="page" className={`flex flex-col w-full h-full ${ui.bg} ${ui.text}`}>
-      <div look="bar" className={`flex items-center gap-[${px(10)}] h-[${px(60)}] px-[${px(16)}] shrink-0`}>
+      <div look="bar" className={`flex items-center gap-[${px(10)}] h-[${px(60)}] px-[${Math.max(Math.round(16 * zoom), Math.ceil(ui.corner * 0.6))}px] shrink-0`}>
         <div look="accent" className={`flex items-center justify-center w-[${px(40)}] h-[${px(40)}] rounded-[${px(10)}] shrink-0 ${ui.accent}`}>
           <FolderGlyph size={22} color="#ffffff" />
         </div>
@@ -754,7 +757,16 @@ function getInRoom(app, context) {
   const gap = 14
   const label = 24
   const rowHeight = 48
-  const headerHeight = 60
+  // A narrow room (a watch) closes the header's gaps up, so the folder's name
+  // keeps its room beside the buttons.
+  const headerGap = ui.width / zoom < 340 ? 6 : 10
+  // Clear of the glass's rounded corners (ui.corner): the header's and the
+  // footer's ends in, and where that leaves the folder's name no room beside
+  // the buttons (a watch), the buttons go on a row of their own under it.
+  const ends = Math.max(Math.round(pad * zoom), Math.ceil(ui.corner * 0.6))
+  const toolCount = 3 + (canMake && !naming ? 1 : 0) + (transfer && transfer.upload ? 1 : 0)
+  const toolRow = ui.corner > 0 && (ui.width - 2 * ends) / zoom < 120 + toolCount * 40 + (toolCount + 1) * headerGap
+  const headerHeight = toolRow ? 94 : 60
   const footerHeight = 46
   const namingHeight = naming ? (naming.error ? 90 : 68) : 0
   const round = ui.round ? roundBands(ui.round, namingHeight) : null
@@ -1029,26 +1041,33 @@ function getInRoom(app, context) {
       </div>
     )
   }
-  // A narrow room (a watch) closes the header's gaps up, so the folder's name
-  // keeps its room beside the buttons.
-  const headerGap = ui.width / zoom < 340 ? 6 : 10
   return (
     <div look="page" className={`relative flex flex-col w-full h-full ${ui.bg} ${ui.text}`}>
-      <div look="bar" className={`flex items-center gap-[${px(headerGap)}] h-[${px(headerHeight)}] px-[${px(pad)}] shrink-0`}>
-        {lead}
-        {path}
-        {wide && pictures.length > 0 ? (
-          <span look="muted" className={`text-[${px(13)}] ${ui.muted} whitespace-nowrap`}>
-            {`${pictures.length} picture${pictures.length === 1 ? '' : 's'}`}
-          </span>
-        ) : null}
-        {tools}
-      </div>
+      {toolRow ? (
+        <div look="bar" className="flex flex-col shrink-0">
+          <div className={`flex items-center gap-[${px(headerGap)}] h-[${px(48)}] px-[${ends}px]`}>
+            {lead}
+            {path}
+          </div>
+          <div className={`flex items-center justify-end gap-[${px(headerGap)}] h-[${px(46)}] px-[${px(pad)}]`}>{tools}</div>
+        </div>
+      ) : (
+        <div look="bar" className={`flex items-center gap-[${px(headerGap)}] h-[${px(headerHeight)}] px-[${ends}px] shrink-0`}>
+          {lead}
+          {path}
+          {wide && pictures.length > 0 ? (
+            <span look="muted" className={`text-[${px(13)}] ${ui.muted} whitespace-nowrap`}>
+              {`${pictures.length} picture${pictures.length === 1 ? '' : 's'}`}
+            </span>
+          ) : null}
+          {tools}
+        </div>
+      )}
       {namingCard}
       <div className={`flex flex-col flex-1 min-h-0 overflow-hidden ${list ? 'items-stretch' : 'items-center'} px-[${px(pad)}]`} onSwipe={pages > 1 ? swipe : undefined}>
         {content}
       </div>
-      <div className={`flex items-center justify-end gap-[${px(6)}] h-[${px(footerHeight)}] px-[${px(pad)}] shrink-0`}>
+      <div className={`flex items-center justify-end gap-[${px(6)}] h-[${px(footerHeight)}] px-[${ends}px] shrink-0`}>
         {statusLine}
         {pager}
       </div>

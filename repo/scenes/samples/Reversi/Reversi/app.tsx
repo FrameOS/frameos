@@ -246,8 +246,22 @@ const Disc = ({ t, who, size }) => (
 )
 
 // The panel's parts that a move changes, each reading its signals.
-const Tally = memo(({ ui, t }) => {
+const Tally = memo(({ ui, t, stacked }) => {
   const discSize = Math.round(ui.big * 1.15)
+  // One count over the other, at the size of the status's words, where the
+  // row has little room (a watch, between rounded corners).
+  if (stacked) {
+    return (
+      <div className={`flex flex-col text-[${ui.text}px] font-bold leading-none`}>
+        {[1, 2].map((who) => (
+          <div className={`flex items-center gap-[${Math.round(ui.gap * 0.8)}px]`}>
+            <Disc t={t} who={who} size={Math.round(ui.text * 1.2)} />
+            <span>{(who === 1 ? blackCount : whiteCount).value}</span>
+          </div>
+        ))}
+      </div>
+    )
+  }
   return (
     <div className={`flex items-center gap-[${ui.gap}px] text-[${ui.big}px] font-bold`}>
       <Disc t={t} who={1} size={discSize} />
@@ -267,8 +281,8 @@ const Status = memo(({ ui, t }) => (
     {note.value ? <span className={`text-[${ui.small}px] ${t.muted}`}>{note.value}</span> : null}
   </div>
 ))
-const NewButton = memo(({ ui, t, app, grow }) => (
-  <Button ui={ui} grow={grow} className={over.value ? t.primary : t.button} onClick={() => { restart(app); show(app) }}>New game</Button>
+const NewButton = memo(({ ui, t, app, grow, word }) => (
+  <Button ui={ui} grow={grow} className={over.value ? t.primary : t.button} onClick={() => { restart(app); show(app) }}>{word || 'New game'}</Button>
 ))
 const UndoButton = memo(({ ui, t, app, grow }) => (
   <Button ui={ui} grow={grow} className={t.button} onClick={() => { undo(app); show(app) }}>Undo</Button>
@@ -385,25 +399,34 @@ export function get(app, context) {
       </div>
     )
   }
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends. Where that leaves them little room (a watch) the
+  // two counts go one over the other and New game says New.
+  const r = context.cornerRadius || 0
+  const rowW = ui.W - 2 * Math.max(ui.pad, Math.ceil(r * 0.6))
+  const row = r ? `w-[${rowW}px]` : 'w-full'
   // The row under the board: the three words where each fits a third of it,
   // else (a watch) Undo and Options as keys with their glyphs beside New game.
-  const keys = (ui.W - ui.pad * 2 - ui.gap * 2) / 3 < fitWidth('New game', ui.text)
+  const keys = (rowW - ui.gap * 2) / 3 < fitWidth('New game', ui.text)
+  const keyNew = r && fitWidth('New game', ui.text) > rowW - 2 * ui.button - 2 * ui.gap ? 'New' : null
+  const cramped = r > 0 && rowW < 300
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] items-center ${t.page}`}>
-      {ui.H > ui.W * 1.3 ? <span className={`w-full text-[${ui.title}px] font-bold leading-tight`}>Reversi</span> : null}
-      <div className={`flex items-center justify-between w-full h-[${ui.button}px]`}>
+      {ui.H > ui.W * 1.3 ? <span className={`${row} text-[${ui.title}px] font-bold leading-tight`}>Reversi</span> : null}
+      <div className={`flex items-center justify-between ${row} h-[${ui.button}px]`}>
         {statusBlock}
-        {tally}
+        {cramped ? <Tally ui={ui} t={t} stacked /> : tally}
       </div>
       <div className="flex-1 flex items-center justify-center">{board}</div>
       {keys ? (
-        <div className={`flex w-full gap-[${ui.gap}px]`}>
+        <div className={`flex ${row} gap-[${ui.gap}px]`}>
           <RoundKey size={ui.button} t={t} icon="undo" square onClick={() => { undo(app); show(app) }} />
-          <NewButton ui={ui} t={t} app={app} grow={true} />
+          <NewButton ui={ui} t={t} app={app} grow={true} word={keyNew} />
           <RoundKey size={ui.button} t={t} icon="more" square onClick={optionsAction} />
         </div>
       ) : (
-        <div className={`flex w-full gap-[${ui.gap}px]`}>{buttons}</div>
+        <div className={`flex ${row} gap-[${ui.gap}px]`}>{buttons}</div>
       )}
     </div>
   )

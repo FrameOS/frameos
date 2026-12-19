@@ -4,7 +4,10 @@
 ## the frame draws over a scene by itself (the scene switcher, the loading
 ## mark) stays `insideRound`, and an edge swipe there starts at the rim
 ## (input/fos_input_state.c `edge_at`). The Waveshare ESP32-S3-Touch-AMOLED-1.75's
-## 466x466 AMOLED is round the same way (`boardPanelRound`). And two things a
+## 466x466 AMOLED is round the same way (`boardPanelRound`). Other glass is a
+## rectangle with its corners rounded off (the ESP-Mosaico's AMOLED, the
+## CrowPanel 2.01" watch's IPS): the corners' radius is `panelCorners`, and
+## what the frame draws by itself keeps out of them. And two things a
 ## panel is that scenes and the built-in scenes ask: whether it is fast (a
 ## change shows as it is drawn) and whether it is paper (it draws in inks).
 
@@ -23,6 +26,54 @@ var boardPanelRound* = false
 proc panelIsRound*(device: string): bool =
   ## Whether only the circle inscribed in the panel shows and takes touches.
   boardPanelRound or device == "pimoroni.hyperpixel2r" or device == "amoled.co5300_466x466"
+
+var boardPanelCorners* = 0
+  ## An ESP32 whose own glass has rounded corners: their radius in panel
+  ## pixels (embedded_main at init, `fos_display_corners`), or the board a
+  ## plane draws for (`frameos_wasm_set_frame`'s `corners`).
+
+proc panelNameCorners*(name: string): int =
+  ## The radius, in panel pixels, of the corners the glass of a panel named
+  ## so cuts off: by the frame's device ("amoled.co5300_480x480", what a
+  ## backend names) or the firmware's panel ("AMOLED_CO5300_480x480", what a
+  ## board reports to the cloud). The ESP-Mosaico's 2.16" AMOLED (a 6.1 mm
+  ## arc on its 38.39 mm active area, Huaxia's H0216F002AMT004-1 drawing) and
+  ## the CrowPanel 2.01" watch's IPS (an 8.85 mm arc on 32.04 x 39.52 mm, from
+  ## Elecrow's 3D model); the firmware's own table is lcd_qspi_amoled.c's.
+  case name
+  of "amoled.co5300_480x480", "AMOLED_CO5300_480x480": 76
+  of "lcd.gc9309_240x296", "LCD_GC9309_240x296": 66
+  else: 0
+
+proc panelCorners*(device: string): int =
+  ## The radius, in panel pixels, of the corners the glass cuts off the
+  ## panel's rectangle; 0 where they are square. A board says its own (and a
+  ## plane's render the board's: `boardPanelCorners`), anything else by its
+  ## device. A round panel's glass is its circle (`panelIsRound`), counted
+  ## apart.
+  if boardPanelCorners > 0: boardPanelCorners else: panelNameCorners(device)
+
+proc glassCorners*(device: string, width, height: int): int =
+  ## The radius of the glass's corners on a `width` x `height` picture of the
+  ## whole panel, as a scene hears it (`app.frame.cornerRadius`): 0 where they
+  ## are square, and on a round panel, whose circle a scene hears of as
+  ## `round` and keeps to its own way; else `panelCorners`, at most half the
+  ## shorter side.
+  if panelIsRound(device): 0 else: min(panelCorners(device), min(width, height) div 2)
+
+proc cornerCut*(radius, dy: int): int =
+  ## How far in from either side the glass starts on a row `dy` pixels in
+  ## from its top or bottom edge, under corners of `radius`: the whole radius
+  ## at the edge, 0 past the corners.
+  if dy >= radius: 0
+  elif dy <= 0: radius
+  else: radius - int(floor(sqrt(float(radius * radius - (radius - dy) * (radius - dy)))))
+
+proc cornerInset*(radius: int): int =
+  ## How far in from both edges a box at a corner keeps clear of corners of
+  ## `radius`: 0.35 of it, where 0.293 would put the box's own corner on the
+  ## arc, so its antialiased edge and a letter's overhang have a few pixels.
+  (radius * 35 + 99) div 100
 
 proc insideRound*(width, height, x, y: int, inset = 0): bool =
   ## Whether pixel (x, y) of a width x height picture lies inside the circle

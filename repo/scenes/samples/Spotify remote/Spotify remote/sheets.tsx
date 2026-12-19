@@ -27,9 +27,14 @@ export function dropThumbs() {
 
 function Sheet({ c, title, icon, onRefresh, children }: { c: Ctx; title: string; icon: string; onRefresh?: () => void; children: any }) {
   const { t, z } = c
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the list keeps that far from the
+  // top and bottom edges, its title row from the sides.
+  const pad = z.s(18)
+  const edge = Math.max(pad, c.clear || 0)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${z.s(12)}px] p-[${z.s(18)}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${z.s(10)}px] shrink-0`}>
+    <div className={`flex flex-col w-full h-full gap-[${z.s(12)}px] px-[${pad}px] py-[${edge}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${z.s(10)}px] shrink-0${edge > pad ? ` px-[${edge - pad}px]` : ''}`}>
         <Icon name={icon} size={z.s(26)} />
         <span className={`flex-1 min-w-0 truncate text-[${z.s(26)}px] font-bold`}>{title}</span>
         {onRefresh ? <RoundButton t={t} z={z} icon="refresh" size={44} onClick={onRefresh} /> : null}

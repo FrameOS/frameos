@@ -296,10 +296,10 @@ const Logo = ({ size, fill, ink }: { size: number; fill: string; ink: string }) 
 
 // Whether the site's name fits in a bar `width` wide beside its sections:
 // the Ubuntu face's letters are about 0.55 of the size wide (0.62 bold).
-function nameFits(z: Sizes, width: number) {
+function nameFits(z: Sizes, width: number, withName = true) {
   const sections = SECTION_LINKS.reduce((n, s) => n + s.label.length, 0) * 0.55 * z.base
   const bars = (SECTION_LINKS.length - 1) * (0.3 * z.base + 2 * Math.round(z.base * 0.3))
-  const name = 'Hacker News'.length * 0.62 * z.base + z.gap
+  const name = withName ? 'Hacker News'.length * 0.62 * z.base + z.gap : 0
   return 2 * z.gap + z.logo + z.gap / 2 + name + sections + bars <= width
 }
 
@@ -309,15 +309,15 @@ function nameFits(z: Sizes, width: number) {
 // in place of the site's name and its sections. Where the bar is too narrow
 // for both (a watch, a small round panel), the logo stands for the name, as
 // it takes you to the front page too.
-function Header({ t, z, sel, canGoBack, left, right, top, width }) {
-  const named = nameFits(z, width)
+function Header({ t, z, sel, canGoBack, left, right, top, width, ends = 0, lift = 0 }) {
+  const named = nameFits(z, width - 2 * Math.max(0, ends - z.gap))
   const link = (id: string, label: string, onClick: () => void) => (
     <span className={`cursor-pointer ${sel === id ? t.barSel : ''}`} onClick={onClick}>
       {label}
     </span>
   )
   return (
-    <div className={`absolute top-[${top}px] left-[${left}px] right-[${right}px] h-[${z.bar}px] flex items-center gap-[${Math.round(z.gap / 2)}px] px-[${z.gap}px] text-[${z.base}px] whitespace-nowrap overflow-hidden ${t.bar}`}>
+    <div className={`absolute top-[${top}px] left-[${left}px] right-[${right}px] h-[${z.bar + lift}px] flex items-center gap-[${Math.round(z.gap / 2)}px] pt-[${lift}px] px-[${Math.max(z.gap, ends)}px] text-[${z.base}px] whitespace-nowrap overflow-hidden ${t.bar}`}>
       {named || canGoBack ? (
         <Logo size={z.logo} fill={t.logoFill} ink={t.logoInk} />
       ) : (
@@ -663,12 +663,21 @@ export function get(app, context) {
   const wide = W >= 1280
   const margin = wide ? Math.round(W * 0.075) : 0
   const top = wide ? Math.round(z.base * 0.6) : 0
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's ends in and the page
+  // short of the bottom corners. Where the ends leave the bar's links no
+  // room (a watch), the bar is taller instead, its links under the corners.
+  const corner = round ? 0 : context.cornerRadius || 0
+  let ends = Math.max(z.gap, Math.ceil(corner * 0.6))
+  const lift = corner > 0 && !nameFits(z, W - 2 * margin - 2 * (ends - z.gap), false) ? Math.ceil(corner * 0.35) : 0
+  if (lift) ends = Math.max(z.gap, Math.ceil(lift / 2))
+  const under = Math.ceil(corner * 0.35)
   listFit = null
   let body
   try {
     body =
       view.v === 'list'
-        ? ListView(app, view, t, z, look, minute, round ? undefined : { width: W - 2 * margin, height: H - z.bar - top })
+        ? ListView(app, view, t, z, look, minute, round ? undefined : { width: W - 2 * margin, height: H - z.bar - top - lift - under })
         : view.v === 'item'
           ? ItemView(app, view, t, z, look, minute)
           : UserView(app, view, t, z, minute)
@@ -703,13 +712,13 @@ export function get(app, context) {
   return (
     <div className={`relative w-full h-full ${t.outer}`}>
       <div className={`flex flex-col h-full ${wide ? `mx-[${margin}px]` : 'w-full'} ${t.outer}`}>
-        <div className={`h-[${z.bar + top}px] shrink-0`} />
+        <div className={`h-[${z.bar + top + lift}px] shrink-0`} />
         {/* Each page of the stack scrolls in a box of its own place in the
             tree, so the layout keeps where each was scrolled to and Back comes
             back there. A page opened anew starts at the top: scrollTop is
             applied when its text changes (0, 0.0). */}
         {nav.stack.slice(1).map(() => <span className="hidden" />)}
-        <div className={`${listFit ? `h-[${listFit.box}px] shrink-0` : 'flex-1 min-h-0'} overflow-y-auto ${t.page}`} scrollTop={view.left ? undefined : nav.n % 2 ? '0' : '0.0'}>
+        <div className={`${listFit ? `h-[${listFit.box}px] shrink-0` : 'flex-1 min-h-0'} overflow-y-auto mb-[${under}px] ${t.page}`} scrollTop={view.left ? undefined : nav.n % 2 ? '0' : '0.0'}>
           {/* Every move to another page puts the page one place further in the
               tree, so the keys' ring and the layout's memory of the last page
               do not land on whatever the new page has there. */}
@@ -717,7 +726,7 @@ export function get(app, context) {
           {body}
         </div>
       </div>
-      <Header t={t} z={z} sel={view.v === 'list' ? view.s : ''} canGoBack={nav.stack.length > 1} left={margin} right={margin} top={top} width={W - 2 * margin} />
+      <Header t={t} z={z} sel={view.v === 'list' ? view.s : ''} canGoBack={nav.stack.length > 1} left={margin} right={margin} top={top} width={W - 2 * margin} ends={ends} lift={lift} />
     </div>
   )
 }

@@ -382,7 +382,7 @@ export function get(app, context) {
 
   const credit = creditOf(view, prices)
   const tomorrowSoon = !!prices && bars.length > 0 && !bars.some((bar) => bar.day === 1)
-  const page: PageProps = { t, u, W, H, round, view, problem, note, credit, title: view === 'grid' ? capital(COUNTRIES[s.country] || s.country.toUpperCase()) : zone.name, small: Math.min(W, H) < 360 }
+  const page: PageProps = { t, u, W, H, round, view, problem, note, credit, title: view === 'grid' ? capital(COUNTRIES[s.country] || s.country.toUpperCase()) : zone.name, small: Math.min(W, H) < 360, corner: context.cornerRadius || 0 }
 
   if (view === 'grid') {
     if (!mix) {
@@ -464,17 +464,33 @@ type PageProps = {
   credit: string
   title: string
   small: boolean
+  corner: number // the glass's rounded corners (context.cornerRadius)
+}
+
+// Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+// corners"): the tabs sit in from the top corners (on a watch what is under
+// them would be in the corners too), and the credit's line pads its ends,
+// over two lines where it then needs them.
+function cornersOf(v: PageProps) {
+  const { u } = v
+  const m = u(v.small ? 10 : 16)
+  const top = Math.max(m, Math.ceil(v.corner * 0.35))
+  const ends = Math.max(0, Math.ceil(v.corner * 0.6) - m)
+  const wraps = ends > 0 && typeof frameos.measureText === 'function'
+    ? frameos.measureText([v.credit], { className: `text-[${u(12)}px]`, width: v.W - 2 * (m + ends) })[0] : 0
+  const footH = wraps > u(12) * 2 ? Math.max(u(16), Math.ceil(wraps)) : u(16)
+  return { m, top, ends, footH }
 }
 
 // The tabs and the zone over the view, the credit under it, and a line for
 // a problem or something the settings asked.
 function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
   const { t, u } = v
-  const m = u(v.small ? 10 : 16)
+  const { m, top, ends, footH } = cornersOf(v)
   const banner = v.problem ? v.problem.text : v.note
   return (
-    <div className={`flex flex-col w-[${v.W}px] h-[${v.H}px] p-[${m}px] gap-[${u(8)}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${u(10)}px] h-[${u(30)}px]`}>
+    <div className={`flex flex-col w-[${v.W}px] h-[${v.H}px] p-[${m}px] pt-[${top}px] gap-[${u(8)}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${u(10)}px] h-[${u(30)}px] px-[${top - m}px]`}>
         <Tabs t={t} u={u} view={v.view} onPick={pickView} small={v.small || v.W < 560} />
         <div className="flex-1" />
         {v.W >= 560 ? <span className={`text-[${u(15)}px] font-semibold truncate ${t.muted}`}>{v.title}</span> : null}
@@ -486,8 +502,8 @@ function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
         </div>
       ) : null}
       <div className={`flex flex-col h-[${v.bodyH}px] min-h-0`}>{v.children}</div>
-      <div className={`flex items-center gap-[${u(10)}px] h-[${u(16)}px] text-[${u(12)}px] ${t.muted}`}>
-        <span className="flex-1 truncate">{v.credit}</span>
+      <div className={`flex items-center gap-[${u(10)}px] h-[${footH}px] px-[${ends}px] text-[${u(12)}px] ${t.muted}`}>
+        <span className={`flex-1 ${footH > u(16) ? 'line-clamp-2' : 'truncate'}`}>{v.credit}</span>
         {v.aside ? <span className="truncate">{v.aside}</span> : null}
       </div>
     </div>
@@ -496,9 +512,9 @@ function Page(v: PageProps & { children: any; aside?: string; bodyH: number }) {
 // The height a view's own part gets inside Page.
 function bodyHeight(v: PageProps) {
   const { u } = v
-  const m = u(v.small ? 10 : 16)
+  const { m, top, footH } = cornersOf(v)
   const banner = v.problem || v.note ? u(26) + u(8) : 0
-  return v.H - 2 * m - u(30) - u(16) - 2 * u(8) - banner
+  return v.H - top - m - u(30) - footH - 2 * u(8) - banner
 }
 
 // A round panel: the dial fills it, the words go in its middle.

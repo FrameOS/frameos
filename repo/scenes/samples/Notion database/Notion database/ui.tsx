@@ -263,6 +263,8 @@ export type Screen = {
   empty: string
   endNote: string
   onRefresh: () => void
+  // How round the glass's corners are (context.cornerRadius), 0 on square glass.
+  corners?: number
 }
 
 const Banner = ({ t, small, text }) => (
@@ -296,12 +298,17 @@ export function listScreen(screen: Screen, W: number, H: number) {
   const gap = k(small ? 8 : 12)
   const headH = k(small ? 44 : 40)
   const bannerH = screen.problem ? k(small ? 48 : 56) + gap : 0
-  const room = H - 2 * pad - headH - gap - bannerH
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): the rows 0.35 of their radius from the top and bottom edges,
+  // the title row that far from the sides.
+  const e = Math.max(pad, Math.ceil((screen.corners || 0) * 0.35))
+  const ends = e > pad ? ` px-[${e - pad}px]` : ''
+  const room = H - 2 * e - headH - gap - bannerH
   const boxH = fitHeight(screen.items, small, room)
   return (
-    <div className={S(`flex flex-col w-full h-full ${small ? 'gap-2 p-3' : 'gap-3 p-6'} ${t.page}`)}>
+    <div className={S(`flex flex-col w-full h-full ${small ? 'gap-2 p-3' : 'gap-3 p-6'} ${t.page}`) + (e > pad ? ` py-[${e}px]` : '')}>
       {small ? (
-        <div className="h-[44px] shrink-0 flex items-center gap-2">
+        <div className={`h-[44px] shrink-0 flex items-center gap-2${ends}`}>
           <div className="flex-1 min-w-0 flex flex-col">
             <span className="text-xl font-bold truncate">{screen.title}</span>
             <Tally t={t} small={small} text={screen.tally} />
@@ -309,7 +316,7 @@ export function listScreen(screen: Screen, W: number, H: number) {
           <RefreshButton t={t} small={small} updated={screen.updated} onRefresh={screen.onRefresh} />
         </div>
       ) : (
-        <div className={S('h-10 gap-3 shrink-0 flex items-center')}>
+        <div className={S('h-10 gap-3 shrink-0 flex items-center') + ends}>
           <span className={S('text-3xl font-bold truncate')}>{screen.title}</span>
           <div className="flex-1 min-w-0 flex justify-end">
             <Tally t={t} small={small} text={screen.tally} />
@@ -383,7 +390,7 @@ export type Step = { head: string; text: string; code?: string }
 
 // What to do before there is anything to show (no token yet), or why there
 // is nothing (the first read failed): a title, a line, and numbered steps.
-export function setupScreen(t, W: number, H: number, round: boolean, icon: string, title: string, intro: string, steps: Step[]) {
+export function setupScreen(t, W: number, H: number, round: boolean, icon: string, title: string, intro: string, steps: Step[], corners = 0) {
   // On a round panel it goes in the square inside the circle, its type at
   // its smallest.
   const side = round ? Math.floor((Math.min(W, H) / 2 - 12) * Math.SQRT2) : 0
@@ -394,9 +401,15 @@ export function setupScreen(t, W: number, H: number, round: boolean, icon: strin
   const tight = small && !round
   // The steps side by side only where each has room for its words.
   const wide = !small && w >= 960 && w > h * 1.4
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): the title 0.35 of their radius in from the sides. The page
+  // stands in the middle, and on a watch it fills the panel: a margin at the
+  // top or bottom only pushes the last step further off.
+  const pad = k(small ? 8 : 32)
+  const ends = round ? 0 : Math.max(0, Math.ceil(corners * 0.35) - pad)
   const body = (
     <div className={S(`flex flex-col justify-center w-full h-full ${small ? 'gap-2 p-2' : 'gap-4 p-8'} ${round ? '' : t.page}`)}>
-      <div className={S(`flex items-center ${small ? 'gap-2' : 'gap-4'}`)}>
+      <div className={S(`flex items-center ${small ? 'gap-2' : 'gap-4'}`) + (ends ? ` px-[${ends}px]` : '')}>
         <div className={S(`${small ? 'w-10 h-10' : 'w-14 h-14'} shrink-0 rounded-full flex items-center justify-center ${t.icon}`)}>
           <Icon name={icon} cls={small ? 'w-5 h-5' : 'w-7 h-7'} />
         </div>

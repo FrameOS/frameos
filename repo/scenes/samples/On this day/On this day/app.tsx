@@ -303,8 +303,13 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
 
   // The rest: the header along the top, the picture beside the words (wide)
   // or above them (tall), the source along the bottom.
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header and the source's line
+  // sit in from their corners (their ends padded more would cut a watch's
+  // header short).
+  const edge = Math.max(pad, Math.ceil((context?.cornerRadius || 0) * 0.35))
   const innerW = W - pad * 2
-  const innerH = H - pad * 2
+  const innerH = H - edge * 2
   const foot = Math.max(11, Math.round(13 * u))
   const footLead = Math.round(foot * 1.4)
   const noteLines = note ? 2 : 0
@@ -368,8 +373,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     </div>
   )
   return (
-    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${pad}px] ${t.page}`} onClick={toNext} onSwipe={swiped}>
-      <div className={`flex items-center justify-between h-[${headLead}px] text-[${head}px] leading-[${headLead}px]`}>
+    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${pad}px] pt-[${edge}px] pb-[${edge}px] ${t.page}`} onClick={toNext} onSwipe={swiped}>
+      <div className={`flex items-center justify-between h-[${headLead}px] px-[${edge - pad}px] text-[${head}px] leading-[${headLead}px]`}>
         <span className={`uppercase font-bold truncate ${t.accent}`}>{header}</span>
         <span className={`shrink-0 ml-[${gap}px] ${t.soft}`}>{counter}</span>
       </div>
@@ -378,7 +383,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
         {wide ? column : photo}
         {wide ? photo : column}
       </div>
-      <div className={`mt-[${gap}px] h-[${footLead}px] text-[${foot}px] leading-[${footLead}px] ${t.soft}`}>{`${day.lang || lang}.wikipedia.org`}</div>
+      <div className={`mt-[${gap}px] h-[${footLead}px] px-[${edge - pad}px] text-[${foot}px] leading-[${footLead}px] ${t.soft}`}>{`${day.lang || lang}.wikipedia.org`}</div>
     </div>
   )
 }

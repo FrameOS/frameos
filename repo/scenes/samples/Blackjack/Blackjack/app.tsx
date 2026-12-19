@@ -375,7 +375,7 @@ const Table = memo(({ tableW, tableH, gap, zoneH, labelPx, labelH, t, hc, payout
 })
 
 // The bank, the news and the buttons: beside the table on a wide screen, under it otherwise.
-const Panel = memo(({ wide, narrow, twoRows, panelW, panelH, gap, rowH, chipH, headH, font, t, start }) => {
+const Panel = memo(({ wide, narrow, twoRows, panelW, panelH, gap, rowH, chipH, headH, font, t, start, inset }) => {
   const game = panelGame.value
   const confirm = confirming.value
   const app = gameApp
@@ -488,8 +488,10 @@ const Panel = memo(({ wide, narrow, twoRows, panelW, panelH, gap, rowH, chipH, h
   }
 
   // Stacked: the bank and buttons under the table; on a narrow screen (a
-  // watch) or a tall one the buttons in two rows, as beside the table.
-  const ctrl = controls(panelW - 2 * gap, rowH, !twoRows)
+  // watch) or a tall one the buttons in two rows, as beside the table. The
+  // buttons along the bottom edge come in `inset` more at their ends where
+  // the glass's corners are rounded.
+  const ctrl = controls(panelW - 2 * gap - 2 * inset, rowH, !twoRows)
   return (
     <div className={`flex flex-col w-[${panelW}px] h-[${panelH}px] rounded-2xl p-[${gap}px] gap-[${gap}px] ${t.panel}`}>
       <div className={`flex items-center h-[${headH}px] ${narrow ? 'gap-2' : 'gap-3'}`}>
@@ -497,7 +499,7 @@ const Panel = memo(({ wide, narrow, twoRows, panelW, panelH, gap, rowH, chipH, h
         <span className={`flex-1 truncate text-[${Math.round(font * 0.8)}px] font-bold`}>{message}</span>
         {resetLink}
       </div>
-      {ctrl}
+      {inset ? <div className={`flex flex-col gap-[${gap}px] px-[${inset}px]`}>{ctrl}</div> : ctrl}
     </div>
   )
 })
@@ -624,6 +626,10 @@ export function get(app, context) {
 
   const m = Math.round(Math.min(W, H) * 0.035)
   const gap = Math.round(m * 0.6)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the buttons along the bottom
+  // edge pad their ends.
+  const inset = Math.max(0, Math.ceil((context.cornerRadius || 0) * 0.6) - m - gap)
   const wide = W >= H * 1.2
   // Beside the table the panel takes 210 px, or about half a small screen.
   const panelW = wide ? Math.round(Math.max(Math.min(210, W * 0.525), Math.min(W * 0.3, 420))) : W - 2 * m
@@ -684,7 +690,7 @@ export function get(app, context) {
     <Table tableW={tableW} tableH={tableH} gap={gap} zoneH={zoneH} labelPx={labelPx} labelH={labelH} t={t} hc={hc}
       payout={rules.payout} hitSoft17={rules.hitSoft17} />
   )
-  const panel = <Panel wide={wide} narrow={narrow} twoRows={twoRows} panelW={panelW} panelH={panelH} gap={gap} rowH={rowH} chipH={chipH} headH={headH} font={font} t={t} start={startingBank(app)} />
+  const panel = <Panel wide={wide} narrow={narrow} twoRows={twoRows} panelW={panelW} panelH={panelH} gap={gap} rowH={rowH} chipH={chipH} headH={headH} font={font} t={t} start={startingBank(app)} inset={wide ? 0 : inset} />
 
   if (wide) {
     return (

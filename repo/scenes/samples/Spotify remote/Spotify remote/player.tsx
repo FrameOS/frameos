@@ -31,7 +31,9 @@ function coverFor(url: string, size: number) {
 
 // ---------------------------------------------------------------- the player's parts
 
-export type Ctx = { t: Theme; z: Sizes; fast: boolean; app: any; compact?: boolean }
+// clear: how far in from both edges a thing at a corner keeps clear of the
+// glass's rounded corners, 0 on square glass.
+export type Ctx = { t: Theme; z: Sizes; fast: boolean; app: any; compact?: boolean; clear?: number }
 
 // The bar under the track and its times; the bar follows a finger on a fast
 // screen and seeks when it lifts.
@@ -80,13 +82,13 @@ const Volume = memo(({ t, z, fast, app }: { t: Theme; z: Sizes; fast: boolean; a
   )
 })
 
-function Controls({ c, playback, size }: { c: Ctx; playback: Playback | null; size: number }) {
+function Controls({ c, playback, size, inset = 0 }: { c: Ctx; playback: Playback | null; size: number; inset?: number }) {
   const { t, z, app } = c
   const no = playback?.no || {}
   const has = !!playback?.track
   const repeat = playback?.repeat || 'off'
   return (
-    <div className="flex items-center justify-between w-full">
+    <div className={`flex items-center justify-between w-full${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       <RoundButton t={t} z={z} icon="shuffle" size={size * 0.62} on={!!playback?.shuffle} off={!has || no.shuffle}
         onClick={() => toggleShuffle(app)} />
       <RoundButton t={t} z={z} icon="prev" size={size * 0.75} off={!has || no.prev} onClick={() => skip(app, -1)} />
@@ -99,11 +101,11 @@ function Controls({ c, playback, size }: { c: Ctx; playback: Playback | null; si
 }
 
 // The speaker it plays on (tap: the speakers) and the playlists.
-function TopRow({ c, playback }: { c: Ctx; playback: Playback | null }) {
+function TopRow({ c, playback, inset = 0 }: { c: Ctx; playback: Playback | null; inset?: number }) {
   const { t, z } = c
   const device = playback?.device
   return (
-    <div className={`flex items-center gap-[${z.s(8)}px] w-full shrink-0`}>
+    <div className={`flex items-center gap-[${z.s(8)}px] w-full shrink-0${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       <Chip t={t} z={z} grow icon={device ? iconForDevice(device.type) : 'speaker'} on={!!playback?.playing}
         label={device ? device.name : 'Pick a speaker'} onClick={() => setView('devices')} />
       <Chip t={t} z={z} icon="list" label="Playlists" onClick={() => setView('playlists')} />
@@ -111,11 +113,11 @@ function TopRow({ c, playback }: { c: Ctx; playback: Playback | null }) {
   )
 }
 
-function BottomRow({ c, playback, liked }: { c: Ctx; playback: Playback | null; liked: boolean | null }) {
+function BottomRow({ c, playback, liked, inset = 0 }: { c: Ctx; playback: Playback | null; liked: boolean | null; inset?: number }) {
   const { t, z, app, fast } = c
   if (c.compact) return null
   return (
-    <div className={`flex items-center gap-[${z.s(6)}px] w-full shrink-0`}>
+    <div className={`flex items-center gap-[${z.s(6)}px] w-full shrink-0${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       {liked === null ? null : (
         <RoundButton t={t} z={z} icon="heart" size={44} fill={liked} on={liked} onClick={() => toggleLiked(app)} />
       )}
@@ -167,22 +169,28 @@ export function Problem({ c, text }: { c: Ctx; text: string }) {
 
 // ---------------------------------------------------------------- the player, by shape
 
+// Clear of the glass's rounded corners (context.cornerRadius,
+// docs/scene-guide.md "Rounded corners"): the page keeps `c.clear` from its
+// top and bottom edges, and the rows of buttons at the top and the bottom
+// that far from the sides.
+
 export function wide(c: Ctx, W: number, H: number, playback: Playback | null, liked: boolean | null, upcoming: Upcoming[], problem: string) {
   const { t, z } = c
   const pad = z.s(20)
-  const size = Math.round(Math.min(H - 2 * pad, W * 0.44))
+  const edge = Math.max(pad, c.clear || 0)
+  const size = Math.round(Math.min(H - 2 * edge, W * 0.44))
   return (
-    <div className={`flex items-center gap-[${pad}px] p-[${pad}px] w-full h-full ${t.page}`}>
+    <div className={`flex items-center gap-[${pad}px] px-[${pad}px] py-[${edge}px] w-full h-full ${t.page}`}>
       <Cover c={c} playback={playback} size={size} />
       <div className={`flex-1 min-w-0 h-full flex flex-col justify-between gap-[${z.s(10)}px]`}>
-        <TopRow c={c} playback={playback} />
+        <TopRow c={c} playback={playback} inset={edge - pad} />
         <Problem c={c} text={problem} />
         <Words c={c} playback={playback} big={30} upcoming={upcoming} align="" />
         <div className={`flex flex-col w-full gap-[${z.s(6)}px]`}>
           <Seek t={t} z={z} fast={c.fast} ms={playback?.track?.ms || 0} can={!playback?.no?.seek} app={c.app} />
           <Controls c={c} playback={playback} size={68} />
         </div>
-        <BottomRow c={c} playback={playback} liked={liked} />
+        <BottomRow c={c} playback={playback} liked={liked} inset={edge - pad} />
       </div>
     </div>
   )
@@ -191,11 +199,12 @@ export function wide(c: Ctx, W: number, H: number, playback: Playback | null, li
 export function tall(c: Ctx, W: number, H: number, playback: Playback | null, liked: boolean | null, upcoming: Upcoming[], problem: string) {
   const { t, z } = c
   const pad = z.s(20)
+  const edge = Math.max(pad, c.clear || 0)
   // The cover takes the height the rest leaves (437 px of it at 480x800).
-  const size = Math.round(Math.max(z.s(120), Math.min(W - 2 * pad, H - z.s(437) - (problem ? z.s(50) : 0))))
+  const size = Math.round(Math.max(z.s(120), Math.min(W - 2 * pad, H - z.s(437) - 2 * (edge - pad) - (problem ? z.s(50) : 0))))
   return (
-    <div className={`flex flex-col items-center justify-between gap-[${z.s(12)}px] p-[${pad}px] w-full h-full ${t.page}`}>
-      <TopRow c={c} playback={playback} />
+    <div className={`flex flex-col items-center justify-between gap-[${z.s(12)}px] px-[${pad}px] py-[${edge}px] w-full h-full ${t.page}`}>
+      <TopRow c={c} playback={playback} inset={edge - pad} />
       <Problem c={c} text={problem} />
       <Cover c={c} playback={playback} size={size} />
       <Words c={c} playback={playback} big={28} upcoming={upcoming} align="text-center" />
@@ -203,7 +212,7 @@ export function tall(c: Ctx, W: number, H: number, playback: Playback | null, li
         <Seek t={t} z={z} fast={c.fast} ms={playback?.track?.ms || 0} can={!playback?.no?.seek} app={c.app} />
         <Controls c={c} playback={playback} size={72} />
       </div>
-      <BottomRow c={c} playback={playback} liked={liked} />
+      <BottomRow c={c} playback={playback} liked={liked} inset={edge - pad} />
     </div>
   )
 }
@@ -212,10 +221,11 @@ export function tall(c: Ctx, W: number, H: number, playback: Playback | null, li
 export function square(c: Ctx, W: number, H: number, playback: Playback | null, liked: boolean | null, upcoming: Upcoming[], problem: string) {
   const { t, z } = c
   const pad = z.s(18)
+  const edge = Math.max(pad, c.clear || 0)
   const size = Math.round(Math.min(W * 0.36, H * 0.34))
   return (
-    <div className={`flex flex-col justify-between gap-[${z.s(10)}px] p-[${pad}px] w-full h-full ${t.page}`}>
-      <TopRow c={c} playback={playback} />
+    <div className={`flex flex-col justify-between gap-[${z.s(10)}px] px-[${pad}px] py-[${edge}px] w-full h-full ${t.page}`}>
+      <TopRow c={c} playback={playback} inset={edge - pad} />
       <Problem c={c} text={problem} />
       <div className={`flex items-center gap-[${z.s(14)}px] w-full`}>
         <Cover c={c} playback={playback} size={size} />
@@ -225,9 +235,10 @@ export function square(c: Ctx, W: number, H: number, playback: Playback | null, 
       </div>
       <div className={`flex flex-col w-full gap-[${z.s(4)}px]`}>
         <Seek t={t} z={z} fast={c.fast} ms={playback?.track?.ms || 0} can={!playback?.no?.seek} app={c.app} />
-        <Controls c={c} playback={playback} size={64} />
+        {/* On a small screen the buttons are the bottom row. */}
+        <Controls c={c} playback={playback} size={64} inset={c.compact ? edge - pad : 0} />
       </div>
-      <BottomRow c={c} playback={playback} liked={liked} />
+      <BottomRow c={c} playback={playback} liked={liked} inset={edge - pad} />
     </div>
   )
 }

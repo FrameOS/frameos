@@ -7,7 +7,7 @@
 // shuffle can be solved. The puzzle in progress and the best scores are kept.
 import { shuffle, slide, isSolved } from './logic'
 import { PICTURES, PictureDefs } from './pictures'
-import { highContrast, canvasOf, Button, OptionsPage, Title, titleSize, textH, roundOf, RoundTable, RoundKey, RoundButton } from './ui'
+import { highContrast, canvasOf, Button, OptionsPage, Title, titleSize, textH, fitWidth, roundOf, RoundTable, RoundKey, RoundButton } from './ui'
 
 const THEMES = {
   color: {
@@ -252,8 +252,8 @@ const Status = memo(({ ui, t }) => {
 })
 
 // New puzzle, lit once this one is solved.
-const NewButton = memo(({ ui, t, grow, onClick }) => (
-  <Button ui={ui} grow={grow} className={solved.value ? t.primary : t.button} onClick={onClick}>New puzzle</Button>
+const NewButton = memo(({ ui, t, grow, onClick, word }) => (
+  <Button ui={ui} grow={grow} className={solved.value ? t.primary : t.button} onClick={onClick}>{word || 'New puzzle'}</Button>
 ))
 
 // Round: the headline and its detail centred in the arc above the board.
@@ -316,9 +316,17 @@ export function get(app, context) {
     </div>
   )
 
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // board pad their ends, and New puzzle says New where that leaves it too
+  // little room (a watch).
+  const r = context.cornerRadius || 0
+  const rowW = ui.W - 2 * Math.max(ui.pad, Math.ceil(r * 0.6))
+  const row = r ? `w-[${rowW}px]` : 'w-full'
+  const newWord = !side && r && fitWidth('New puzzle', ui.text) > (rowW - ui.gap) / 2 ? 'New' : null
   const status = <Status ui={ui} t={t} />
   const buttons = [
-    <NewButton ui={ui} t={t} grow={!side} onClick={restartLast} />,
+    <NewButton ui={ui} t={t} grow={!side} onClick={restartLast} word={newWord} />,
     <Button ui={ui} grow={!side} className={t.button} onClick={() => frameos.remember('page', 'options')}>Options</Button>,
   ]
 
@@ -353,10 +361,10 @@ export function get(app, context) {
   }
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] items-center ${t.page}`}>
-      {ui.H > ui.W * 1.3 ? <span className={`w-full text-[${ui.title}px] font-bold leading-tight`}>Sliding puzzle</span> : null}
-      <div className={`flex items-center w-full h-[${ui.button}px]`}>{status}</div>
+      {ui.H > ui.W * 1.3 ? <span className={`${row} text-[${ui.title}px] font-bold leading-tight`}>Sliding puzzle</span> : null}
+      <div className={`flex items-center ${row} h-[${ui.button}px]`}>{status}</div>
       <div className="flex-1 flex items-center justify-center">{board}</div>
-      <div className={`flex w-full gap-[${ui.gap}px]`}>{buttons}</div>
+      <div className={`flex ${row} gap-[${ui.gap}px]`}>{buttons}</div>
     </div>
   )
 }

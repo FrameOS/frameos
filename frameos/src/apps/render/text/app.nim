@@ -81,10 +81,19 @@ proc roundCanvas(self: App, image: Image): bool =
   not self.frameConfig.isNil and panelIsRound(self.frameConfig.device) and
     image.width == self.frameConfig.renderWidth() and image.height == self.frameConfig.renderHeight()
 
+proc cornersOf(self: App, image: Image): int =
+  ## The glass's corners where this run draws the panel's whole canvas (as
+  ## `context.cornerRadius` says them, in the canvas's pixels); 0 elsewhere.
+  if self.frameConfig.isNil or
+      image.width != self.frameConfig.renderWidth() or image.height != self.frameConfig.renderHeight():
+    return 0
+  glassCorners(self.frameConfig.device, image.width, image.height)
+
 proc run*(self: App, context: ExecutionContext) =
   # What `frameos.text` draws too (utils/text.nim drawTextIn).
   let lay = self.layouts.drawTextIn(context.image, self.toOptions(context.image.width, context.image.height),
-    self.appConfig.offsetX, self.appConfig.offsetY, self.roundCanvas(context.image))
+    self.appConfig.offsetX, self.appConfig.offsetY, self.roundCanvas(context.image),
+    corners = self.cornersOf(context.image))
   if not lay.isNil:
     self.layout = some(lay)
     self.logStroke(lay)

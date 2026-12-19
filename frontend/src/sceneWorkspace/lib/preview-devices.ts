@@ -17,6 +17,10 @@ export type PreviewDevice = {
   /** Only the circle inside the panel shows: the preview is drawn round and
    * the runtime told so (`context.round`, docs/scene-guide.md "Round panels"). */
   round?: boolean;
+  /** The radius, in panel pixels, of the corners the glass cuts off: the preview
+   * is drawn with them and the runtime told so (`context.cornerRadius`,
+   * docs/scene-guide.md "Rounded corners"; frameos/panel_shape.nim `panelCorners`). */
+  corners?: number;
   /** The panel's diagonal where the frame's runtime knows it (its driver's name
    * says it): the automatic render scale goes by its density, as on the frame. */
   inches?: number;
@@ -40,10 +44,11 @@ export const previewDevices: PreviewDevice[] = [
   { group: "Screens", height: 480, key: "sensecap-indicator", label: 'Seeed SenseCAP Indicator, 4" LCD', panel: null, width: 480 },
   { group: "Screens", height: 480, key: "hyperpixel-4", label: "Pimoroni HyperPixel 4.0", panel: null, width: 800 },
   { group: "Screens", height: 480, key: "hyperpixel-2-round", label: "Pimoroni HyperPixel 2.1 Round", panel: null, round: true, width: 480 },
-  { group: "Screens", height: 296, key: "crowpanel-watch-2in01", label: 'Elecrow CrowPanel 2.01" watch', panel: null, width: 240 },
+  { corners: 66, group: "Screens", height: 296, key: "crowpanel-watch-2in01", label: 'Elecrow CrowPanel 2.01" watch', panel: null, width: 240 },
   { group: "Screens", height: 240, key: "crowpanel-advance-2in8", label: 'Elecrow CrowPanel Advance 2.8"', panel: null, width: 320 },
   { group: "Screens", height: 360, key: "crowpanel-rotary-1in46", label: 'Elecrow CrowPanel 1.46" rotary, round', panel: null, round: true, width: 360 },
   { group: "Screens", height: 466, key: "waveshare-amoled-1in75", label: 'Waveshare ESP32-S3-Touch-AMOLED-1.75, round', panel: null, round: true, width: 466 },
+  { corners: 76, group: "Screens", height: 480, key: "espressif-esp-mosaico", label: 'Espressif ESP-Mosaico, 2.16" AMOLED', panel: null, width: 480 },
   { group: "Screens", height: 480, key: "pi-touch-display", label: 'Raspberry Pi Touch Display, 7"', panel: null, width: 800 },
   { group: "Screens", height: 1280, key: "pi-touch-display-2", label: 'Raspberry Pi Touch Display 2, 7"', panel: null, width: 720 },
   { group: "Screens", height: 1080, key: "screen-1080p", label: "TV or monitor, 1080p", panel: null, width: 1920 },
@@ -52,13 +57,20 @@ export const previewDevices: PreviewDevice[] = [
 
 /** The Device menu entry a frame's own scene page starts its preview on, by
  * the frame's `device`: a round panel's, so its scenes are seen in the circle
- * (frameos/panel_shape.nim `panelIsRound`); undefined for any other. */
+ * (frameos/panel_shape.nim `panelIsRound`), and glass with rounded corners
+ * (`panelCorners`); undefined for any other. */
 export function previewDeviceKeyForFrame(device: string | null | undefined): string | undefined {
   if (device === "pimoroni.hyperpixel2r") {
     return "hyperpixel-2-round";
   }
   if (device === "amoled.co5300_466x466") {
     return "waveshare-amoled-1in75";
+  }
+  if (device === "amoled.co5300_480x480") {
+    return "espressif-esp-mosaico";
+  }
+  if (device === "lcd.gc9309_240x296") {
+    return "crowpanel-watch-2in01";
   }
   return undefined;
 }

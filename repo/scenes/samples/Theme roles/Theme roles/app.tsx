@@ -303,21 +303,23 @@ function getPage(app, context) {
 
   const left = [buttons, field, options, toggle]
   const right = [text, card, tiles, keyboard]
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's ends in, and the page
+  // stops short of the bottom corners.
+  const r = (context && context.cornerRadius) || 0
   return (
     <div look="page" className={`flex flex-col w-full h-full ${own.page}`}>
-      <div look="bar" className={`flex items-center gap-[${p(10)}px] h-[${p(48)}px] px-[${p(16)}px] shrink-0 ${own.bar}`}>
+      <div look="bar" className={`flex items-center justify-between gap-[${p(10)}px] h-[${p(48)}px] px-[${Math.max(p(16), Math.ceil(r * 0.6))}px] shrink-0 ${own.bar}`}>
         <span className={`text-[${p(17)}px] font-bold`}>Theme roles</span>
         {/* Where the bar has no room for it, the line goes over the page. */}
         {width >= 480 * scale ? (
           <span look="muted" className={`flex-1 min-w-0 truncate text-[${p(13)}px] ${own.muted}`}>
             Each role of the desktop's theme, by name
           </span>
-        ) : (
-          <span className="flex-1" />
-        )}
+        ) : null}
         <Name>page, bar</Name>
       </div>
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className={`flex-1 min-h-0 overflow-y-auto mb-[${Math.ceil(r * 0.35)}px]`}>
         {width >= 480 * scale ? null : (
           <div look="muted" className={`px-[${p(16)}px] pt-[${p(12)}px] text-[${p(13)}px] ${own.muted}`}>Each role of the desktop's theme, by name</div>
         )}

@@ -355,6 +355,11 @@ export function get(app, context) {
   const showWin = game.won && !game.keepPlaying
 
   const m = Math.round(Math.min(W, H) * 0.04)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the row of buttons under the
+  // board pads its ends, and a watch's rows that span the screen sit in from
+  // both edges.
+  const r = context.cornerRadius || 0
   const wide = W >= H * 1.25
   // Wide screens put the board left and the controls right; anything else stacks them.
   // A tall screen has room for two rows of controls under the board: the
@@ -362,6 +367,8 @@ export function get(app, context) {
   // (a watch) puts Undo and New beside the numbers over the board instead.
   const tall = !wide && H >= W * 1.3
   const compact = !wide && !tall && W - 2 * m < 6 * 48 + 5 * 8
+  const edge = compact ? Math.max(m, Math.ceil(r * 0.35)) : m
+  const rowW = W - 2 * Math.max(m, Math.ceil(r * 0.6))
   const headerH = wide ? 0 : compact ? Math.round(Math.max(40, Math.min(H * 0.15, 56))) : Math.round(Math.max(56, H * 0.11))
   const tallKey = Math.round(Math.max(52, Math.min(H * 0.085, 110)))
   const compactKey = Math.round(Math.max(36, Math.min(H * 0.135, 52)))
@@ -370,7 +377,7 @@ export function get(app, context) {
   // beside the board there is always room for arrows of at least 36 px.
   const g = Math.round(Math.max(6, Math.min(10, Math.min(W, H) * 0.025)))
   const minKey = 36
-  const board = round ? roundRoom(W, H).side : Math.floor(wide ? Math.min(H - 2 * m, (W - 3 * m) * 0.64, W - 3 * m - 3 * minKey - 2 * g) : Math.min(W - 2 * m, H - headerH - padH - 4 * m))
+  const board = round ? roundRoom(W, H).side : Math.floor(wide ? Math.min(H - 2 * m, (W - 3 * m) * 0.64, W - 3 * m - 3 * minKey - 2 * g) : Math.min(W - 2 * edge, H - headerH - padH - 2 * m - 2 * edge))
   const n = game.size
   const gap = Math.max(4, Math.round(board * (n >= 6 ? 0.018 : 0.025)))
   const tile = Math.floor((board - gap * (n + 1)) / n)
@@ -394,7 +401,7 @@ export function get(app, context) {
   // Buttons: at least 48 px, more on a bigger screen.
   const key = tall ? tallKey : compact ? compactKey : wide
     ? side === 'column' ? columnKey : side === 'split' ? Math.round(Math.min(wideKey, (colH - 2 * g) / 3)) : Math.floor(Math.min(keyFit, (colH - statH - g - 12) / 3))
-    : Math.round(Math.max(48, Math.min((panelW - 5 * 8) / 6, padH)))
+    : Math.round(Math.max(48, Math.min((rowW - 5 * 8) / 6, padH)))
   // "New game" has to fit in half the panel (or in its button when stacked).
   const font = Math.round(Math.max(16, Math.min(key * 0.3, 44, wide ? (panelW / 2 - 24) / 5 : 44)))
 
@@ -589,13 +596,13 @@ export function get(app, context) {
   if (compact) {
     // A small screen (a watch): Undo and New beside the numbers over the
     // board, the four arrows under it, both rows as wide as the screen.
-    const w = W - 2 * m
+    const w = W - 2 * edge
     const statW = Math.floor((w - 3 * g) * 0.28)
     const bw = Math.floor((w - 3 * g - 2 * statW) / 2)
     const bFont = Math.round(Math.max(13, Math.min(font, (bw - 8) / 2.6, headerH * 0.38)))
     const aw = Math.floor((w - 3 * g) / 4)
     return (
-      <div className={`flex flex-col w-full h-full p-[${m}px] gap-[${m}px] items-center justify-between ${t.page}`}>
+      <div className={`flex flex-col w-full h-full p-[${edge}px] gap-[${m}px] items-center justify-between ${t.page}`}>
         <div className={`flex w-[${w}px] h-[${headerH}px] items-center justify-between`}>
           <Stat label="Score" t={t} w={statW} h={headerH} font={Math.round(headerH * 0.38)} />
           <Stat label="Best" t={t} w={statW} h={headerH} font={Math.round(headerH * 0.38)} />
@@ -612,7 +619,7 @@ export function get(app, context) {
 
   // Stacked: score and best over the board, the arrows and buttons under it.
   const statW = Math.round(Math.min(tall ? 200 : 160, (W - 2 * m) * 0.26))
-  const wideButton = Math.round(Math.max(key, (panelW - 4 * key - 5 * 8) / 2))
+  const wideButton = Math.round(Math.max(key, (rowW - 4 * key - 5 * 8) / 2))
   const controls = tall ? (
     <div className={`flex flex-col gap-[10px] w-[${boardPx}px]`}>
       <div className="flex justify-between">

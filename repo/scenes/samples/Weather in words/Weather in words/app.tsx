@@ -271,6 +271,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const shortDate = `${WEEKDAYS[local.getUTCDay()].substring(0, 3)} ${local.getUTCDate()} ${MONTHS[local.getUTCMonth()].substring(0, 3)}`
   const label = `font-[PT_Sans] font-bold uppercase text-[${smallSize}px] text-[${SOFT}]`
   const inner = W - pad * 2
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the masthead and the figures at
+  // the foot sit in from their corners (their ends padded more would leave
+  // a watch's date and figures too little room).
+  const edge = Math.max(pad, Math.ceil((context.cornerRadius || 0) * 0.35))
+  const rowInner = W - edge * 2
 
   // The figures at the foot: all six where there is room (in a row, or two
   // rows of three on a tall panel), else the four the story does not already
@@ -286,8 +292,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const valueSize = Math.round(smallSize * 1.3)
   const figureWidth = ([name, value]: string[]) => Math.max(name.length * smallSize * 0.72, value.length * valueSize * 0.56)
   const allFit = portrait
-    ? Math.max(...allFigures.map(figureWidth)) <= inner * 0.33 - 4
-    : allFigures.reduce((sum, figure) => sum + figureWidth(figure), 0) + 5 * smallSize * 1.2 <= inner
+    ? Math.max(...allFigures.map(figureWidth)) <= rowInner * 0.33 - 4
+    : allFigures.reduce((sum, figure) => sum + figureWidth(figure), 0) + 5 * smallSize * 1.2 <= rowInner
   const figures = allFit ? allFigures : allFigures.slice(0, 4)
   const figureRows = portrait && figures.length > 4 ? 2 : 1
 
@@ -297,10 +303,10 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const dateWidth = (text: string) => text.length * smallSize * 0.66
   const dateLine = `${date} · ${weather.place}`
   const shortLine = `${shortDate} · ${weather.place}`
-  const besideTitle = inner - titleSize * 5.6
+  const besideTitle = rowInner - titleSize * 5.6
   // Beside the title in full, or said short; else under it.
   const besideDate = [dateLine, shortLine].find((text) => dateWidth(text) <= besideTitle)
-  const headerDate = besideDate || (dateWidth(dateLine) <= inner ? dateLine : shortLine)
+  const headerDate = besideDate || (dateWidth(dateLine) <= rowInner ? dateLine : shortLine)
   const stackedHeader = !besideDate
 
   // The headline and the paragraphs take the room the rest leaves them: the
@@ -333,14 +339,14 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const barH = Math.max(3, Math.round(smallSize * 0.3))
   const dayGap = Math.round(smallSize * 0.5)
   const dayRowH = dayH * (oneLine ? 1 : 2) + 3 + barH + Math.round(smallSize * 0.35) + 1
-  const weekRoom = portrait ? H * 0.42 : H - pad * 2 - header - footer - labelH - Math.round(pad * 0.25)
+  const weekRoom = portrait ? H * 0.42 : H - edge * 2 - header - footer - labelH - Math.round(pad * 0.25)
   let days = Math.min(week.length, Math.floor((weekRoom + dayGap) / (dayRowH + dayGap)))
   if (days < 3 || noWeek) days = 0
   const shown = week.slice(0, days)
   const weekH = portrait && days ? pad + labelH + Math.round(pad * 0.25) + days * dayRowH + (days - 1) * dayGap : 0
   const textW = Math.floor(portrait || !days ? inner : inner * (1 - weekShare) - pad)
 
-  const room = H - pad * 2 - header - footer - weekH
+  const room = H - edge * 2 - header - footer - weekH
   const headline0 = Math.min(H * (portrait ? 0.07 : 0.1), W * (portrait ? 0.1 : 0.06)) * (headline.length > 70 ? 0.8 : headline.length > 50 ? 0.9 : 1)
   const body0 = Math.min(H * (portrait ? 0.03 : 0.042), W * (portrait ? 0.045 : 0.032))
   const headlineClass = (size: number) => `font-[Cormorant_Garamond] font-bold text-[${size}px] leading-[1.02]`
@@ -442,14 +448,14 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   )
 
   return (
-    <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}] p-[${pad}px]`}>
+    <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}] p-[${pad}px] pt-[${edge}px] pb-[${edge}px]`}>
       {stackedHeader ? (
-        <div className="flex flex-col">
+        <div className={`flex flex-col px-[${edge - pad}px]`}>
           <div className={`font-[Cormorant_Garamond] font-bold text-[${titleSize}px] leading-none`}>The Weather</div>
           <div className={`${label} truncate mt-[2px]`}>{headerDate}</div>
         </div>
       ) : (
-        <div className="flex items-end justify-between">
+        <div className={`flex items-end justify-between px-[${edge - pad}px]`}>
           <div className={`font-[Cormorant_Garamond] font-bold text-[${titleSize}px] leading-none`}>The Weather</div>
           <div className={`${label} truncate`}>{headerDate}</div>
         </div>
@@ -472,7 +478,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
         {days ? weekList : null}
       </div>
       <div className={`h-[1px] bg-[${INK}] mt-[${Math.round(pad * 0.4)}px]`} />
-      <div className={`flex ${figureRows > 1 ? 'flex-wrap' : ''} justify-between mt-[${Math.round(pad * 0.3)}px]`}>
+      <div className={`flex ${figureRows > 1 ? 'flex-wrap' : ''} justify-between mt-[${Math.round(pad * 0.3)}px] px-[${edge - pad}px]`}>
         {figures.map(([name, value]) => (
           <div className={`flex flex-col ${figureRows > 1 ? 'w-[33%] mb-[6px]' : ''}`}>
             <div className={label}>{name}</div>
