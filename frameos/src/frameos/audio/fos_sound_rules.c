@@ -244,22 +244,55 @@ const char *fos_input_kind_name(int kind)
 
 /* Whether /proc/asound/pcm says card `card` captures: a line
  * "01-00: USB Audio : USB Audio : playback 1 : capture 1". */
-static bool card_captures(const char *pcm_text, int card)
+static bool card_has(const char *pcm_text, int card, const char *what)
 {
+    size_t what_len = strlen(what);
     if (pcm_text == NULL || card < 0 || card > 99) return false;
     const char *line = pcm_text;
     while (*line != '\0') {
         const char *end = strchr(line, '\n');
         size_t len = end ? (size_t)(end - line) : strlen(line);
         if (len > 3 && line[0] == (char)('0' + card / 10) && line[1] == (char)('0' + card % 10) && line[2] == '-') {
-            for (size_t j = 0; j + 9 <= len; j++) {
-                if (memcmp(line + j, "capture 1", 9) == 0) return true;
+            for (size_t j = 0; j + what_len <= len; j++) {
+                if (memcmp(line + j, what, what_len) == 0) return true;
             }
         }
         if (end == NULL) break;
         line = end + 1;
     }
     return false;
+}
+
+static int card_number(const char *line, size_t len)
+{
+    size_t i = 0;
+    int card = -1;
+    while (i < len && line[i] == ' ') i++;
+    if (i < len && line[i] >= '0' && line[i] <= '9') {
+        card = 0;
+        while (i < len && line[i] >= '0' && line[i] <= '9') card = card * 10 + (line[i++] - '0');
+    }
+    return card;
+}
+
+int fos_sound_parse_outputs(const char *cards_text, const char *pcm_text, fos_sound_output_t *out, int max)
+{
+    if (pcm_text == NULL || pcm_text[0] == '\0') return fos_sound_parse_cards(cards_text, out, max);
+    int n = 0;
+    if (cards_text == NULL || out == NULL) return 0;
+    const char *line = cards_text;
+    while (*line != '\0' && n < max) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        int card = card_number(line, len);
+        /* A card that only captures (a USB microphone, a webcam) is no output. */
+        if (card >= 0 && parse_card_line(line, len, &out[n]) &&
+            (out[n].kind == FOS_OUT_HDMI || card_has(pcm_text, card, "playback 1")))
+            n++;
+        if (end == NULL) break;
+        line = end + 1;
+    }
+    return n;
 }
 
 int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sound_input_t *out, int max)
@@ -278,7 +311,7 @@ int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sou
             while (i < len && line[i] >= '0' && line[i] <= '9') card = card * 10 + (line[i++] - '0');
         }
         fos_sound_output_t as_output;
-        if (card >= 0 && parse_card_line(line, len, &as_output) && card_captures(pcm_text, card)) {
+        if (card >= 0 && parse_card_line(line, len, &as_output) && card_has(pcm_text, card, "capture 1")) {
             fos_sound_input_t *in = &out[n++];
             memset(in, 0, sizeof(*in));
             memcpy(in->id, as_output.id, sizeof(in->id));

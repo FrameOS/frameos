@@ -1,8 +1,10 @@
 ## Sound for JS apps on a Linux frame (docs/audio.md "A scene's API"): what
 ## `app.frame` says of it, a video's soundtrack at the frame's volume (and
-## none when `muted`), `frameos.audio` paused while its scene is away. On a
-## frame of no device (fos_audio_test_mode): what the mixer hears is counted.
-## The players are skipped where there is no ffmpeg.
+## none when `muted`), `frameos.audio` playing on in the background (paused
+## while its scene is away only with `background: false`), found again by
+## its key, and ended at its stop time. On a frame of no device
+## (fos_audio_test_mode): what the mixer hears is counted. The players are
+## skipped where there is no ffmpeg.
 
 import std/[json, os, osproc, strutils, times, unittest]
 import pixie
@@ -95,8 +97,31 @@ export function get(app) {
 
 const radio = """
 export function get(app) {
-  const sound = frameos.audio('radio', { src: app.state.src || 'media/tone.wav', loop: true })
+  const options = { src: app.state.src || 'media/tone.wav', loop: true, background: app.state.background ?? true,
+    bars: 10 }
+  if (app.state.stopAt !== undefined) options.stopAt = app.state.stopAt
+  const sound = frameos.audio('radio', options)
   frameos.setState('audio', sound)
+  frameos.setState('sources', app.frame.sound.sources)
+  return <div className="w-full h-full" />
+}
+"""
+
+const memo = """
+export function get(app) {
+  const options = { bars: 8 }
+  if (app.state.format) options.format = app.state.format
+  if (app.state.paused) options.paused = true
+  const rec = app.state.stop ? frameos.stopRecord('memo') : frameos.record('memo', options)
+  frameos.setState('rec', rec)
+  frameos.setState('sound', app.frame.sound)
+  return <div className="w-full h-full" />
+}
+"""
+
+const finder = """
+export function get(app) {
+  frameos.setState('audio', frameos.audio('radio'))
   return <div className="w-full h-full" />
 }
 """
@@ -111,7 +136,9 @@ suite "sound in a JS app":
     let ui = newUi(facts, "tests/sound-facts", config)
     discard ui.render()
     check ui.scene.state{"video"}.getBool() == (findExe("ffmpeg").len > 0)
-    check ui.scene.state{"sound"} == %*{"volume": 70, "muted": false, "feedback": "hdmi", "media": "hdmi"}
+    check ui.scene.state{"sound"} == %*{"volume": 70, "muted": false, "feedback": "hdmi", "media": "hdmi",
+      "record": "", "microphoneOff": false, "sources": [{"source": "feedback", "scene": "", "key": "feedback", "kind": "feedback", "state": "paused",
+        "background": false, "volume": 100, "muted": false, "output": "hdmi", "peak": [0, 0]}]}
 
   test "a video's soundtrack plays at the frame's volume, and none when muted":
     if not haveFfmpeg:
@@ -130,7 +157,7 @@ suite "sound in a JS app":
       check quietFor(0.3) == 0
       releaseIdleJsAppRuntimes()
 
-  test "frameos.audio plays, and pauses while its scene is away":
+  test "frameos.audio plays on in the background, and pauses with its scene only when asked":
     if not haveFfmpeg:
       skip()
     else:
@@ -139,10 +166,32 @@ suite "sound in a JS app":
       check ui.scene.state{"audio"}{"state"}.getStr() == "playing"
       check ui.scene.state{"audio"}{"audible"}.getBool()
       check ui.scene.state{"audio"}{"id"}.getInt() > 0
+      check ui.scene.state{"audio"}{"source"}.getStr() == "tests/sound-radio/radio"
+      check ui.scene.state{"audio"}{"background"}.getBool()
+      check ui.scene.state{"audio"}{"mixer"} == %*{"volume": 100, "muted": false}
       ui.playFor(0.4)
       check quietFor(0.2) > 0
-      let heard = ui.scene.state{"audio"}{"time"}.getFloat()
-      check heard > 0
+      check ui.scene.state{"audio"}{"bars"}.len == 10
+      var listed = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-radio/radio":
+          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav"
+      check listed
+      # Away, it plays on: a radio in the background.
+      pauseSceneSounds("tests/sound-radio", true)
+      sleep(200)
+      check quietFor(0.3) > 0
+      # Its interpreter gone, the scene finds it again by its key.
+      let id = ui.scene.state{"audio"}{"id"}.getInt()
+      releaseIdleJsAppRuntimes()
+      let again = newUi(finder, "tests/sound-radio", config)
+      discard again.render()
+      check again.scene.state{"audio"}{"id"}.getInt() == id
+      check again.scene.state{"audio"}{"state"}.getStr() == "playing"
+      pauseSceneSounds("tests/sound-radio", false)
+      # With background: false it pauses while its scene is away.
+      ui.scene.state["background"] = %*false
+      discard ui.render()
       pauseSceneSounds("tests/sound-radio", true)
       sleep(200)
       check quietFor(0.3) == 0
@@ -155,6 +204,39 @@ suite "sound in a JS app":
       ui.playFor(0.4)
       check quietFor(0.2) > 0
       releaseIdleJsAppRuntimes()
+      stopAllSceneSounds()
+
+  test "a stop time the host keeps: faded, then stopped, without its scene; null clears it":
+    if not haveFfmpeg:
+      skip()
+    else:
+      let ui = newUi(radio, "tests/sound-sleep", config)
+      ui.playFor(20, proc(): bool = ui.scene.state{"audio"}{"state"}.getStr() == "playing")
+      let at = int64(epochTime() * 1000) + 800
+      ui.scene.state["stopAt"] = %at
+      discard ui.render()
+      check ui.scene.state{"audio"}{"stopAt"}.getBiggestInt() == at
+      var listed = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-sleep/radio":
+          listed = source{"stopAt"}.getBiggestInt() == at
+      check listed
+      # Its scene away and its interpreter gone: the mixer ends it all the same.
+      pauseSceneSounds("tests/sound-sleep", true)
+      releaseIdleJsAppRuntimes()
+      sleep(1200)
+      check quietFor(0.2) == 0
+      let back = newUi(finder, "tests/sound-sleep", config)
+      discard back.render()
+      check back.scene.state{"audio"}{"state"}.getStr() == "stopped"
+      # Stopped, the same src stays stopped; a seek starts it again.
+      pauseSceneSounds("tests/sound-sleep", false)
+      ui.scene.state["stopAt"] = newJNull()
+      discard ui.render()
+      check ui.scene.state{"audio"}{"state"}.getStr() == "stopped"
+      check ui.scene.state{"audio"}{"stopAt"}.kind == JNull
+      releaseIdleJsAppRuntimes()
+      stopAllSceneSounds()
 
   test "a sound that cannot play says why":
     let ui = newUi(radio, "tests/sound-missing", config)
@@ -163,6 +245,102 @@ suite "sound in a JS app":
     check ui.scene.state{"audio"}{"state"}.getStr() == "error"
     check ui.scene.state{"audio"}{"id"}.getInt() == 0
     check ui.scene.state{"audio"}{"error"}.getStr().len > 0
+    releaseIdleJsAppRuntimes()
+    stopAllSceneSounds()
+
+suite "recording in a JS app":
+  const
+    MicCards = """ 0 [vc4hdmi0      ]: vc4-hdmi - vc4-hdmi-0
+                      vc4-hdmi-0
+ 2 [Device         ]: USB-Audio - USB PnP Sound Device
+                      C-Media USB PnP Sound Device at usb-0000:01:00.0-1.3, full speed
+"""
+    MicPcm = "02-00: USB Audio : USB Audio : capture 1\n"
+
+  setup:
+    soundTestMode(MicCards, "1")
+    soundTestInputs(MicPcm)
+    applySound(config)
+
+  teardown:
+    stopAllSceneSounds()
+    soundTestInputs("")
+    soundTestMode(Pi4, "1")
+
+  test "without the microphone permission it records nothing":
+    let ui = newUi(memo, "tests/memo-none", config)
+    discard ui.render()
+    check ui.scene.state{"rec"}{"id"}.getInt() == 0
+    check ui.scene.state{"rec"}{"state"}.getStr() == "error"
+    check "microphone permission" in ui.scene.state{"rec"}{"error"}.getStr()
+    check not recording()
+    releaseIdleJsAppRuntimes()
+
+  test "a recording under recordings/, its meter, the mark, and a whole WAV at stopRecord":
+    let ui = newUi(memo, "tests/memo", config)
+    ui.runtime.microphoneGrant = true
+    discard ui.render()
+    let rec = ui.scene.state{"rec"}
+    check rec{"id"}.getInt() > 0
+    check rec{"state"}.getStr() in ["starting", "recording"]
+    check rec{"format"}.getStr() == "wav"
+    check rec{"input"}.getStr() == "usb"
+    check rec{"to"}.getStr().startsWith("recordings/memo ")
+    check rec{"to"}.getStr().endsWith(".wav")
+    check ui.scene.state{"sound"}{"record"}.getStr() == "usb"
+    check recording()
+    sleep(400)
+    discard ui.render()
+    check ui.scene.state{"rec"}{"state"}.getStr() == "recording"
+    check ui.scene.state{"rec"}{"time"}.getFloat() > 0.2
+    check ui.scene.state{"rec"}{"bars"}.len == 8
+    check ui.scene.state{"rec"}{"peak"}[0].getFloat() > 0.1
+    var listed = false
+    for source in ui.scene.state{"sound"}{"sources"}:
+      if source{"source"}.getStr() == "tests/memo/memo": listed = source{"kind"}.getStr() == "record"
+    check listed
+    ui.scene.state["stop"] = %*true
+    discard ui.render()
+    let done = ui.scene.state{"rec"}
+    check done{"state"}.getStr() == "done"
+    check not recording()
+    let file = assets / done{"to"}.getStr()
+    check fileExists(file)
+    let data = readFile(file)
+    check data[0 ..< 4] == "RIFF"
+    check data.len == done{"bytes"}.getInt()
+    if haveFfmpeg:
+      let probe = execCmdEx("ffprobe -v error -show_entries stream=sample_rate,channels -of csv=p=0 " &
+        quoteShell(file))
+      check probe.output.strip() == "16000,1"
+    releaseIdleJsAppRuntimes()
+
+  test "a recording ends when its scene stops showing, and with the microphone off":
+    let ui = newUi(memo, "tests/memo-away", config)
+    ui.runtime.microphoneGrant = true
+    discard ui.render()
+    check recording()
+    pauseSceneSounds("tests/memo-away", true)
+    check not recording()
+    pauseSceneSounds("tests/memo-away", false)
+    discard ui.render()
+    check recording()
+    sleep(100)
+    config.deviceConfig.microphoneOff = true
+    applySound(config)
+    sleep(100)
+    check not recording()
+    discard ui.render()
+    check ui.scene.state{"rec"}{"state"}.getStr() == "done"
+    check ui.scene.state{"sound"}{"microphoneOff"}.getBool()
+    ui.scene.state["stop"] = %*true
+    discard ui.render()
+    ui.scene.state["stop"] = %*false
+    discard ui.render()
+    check ui.scene.state{"rec"}{"id"}.getInt() == 0
+    check ui.scene.state{"rec"}{"error"}.getStr() == "the microphone is off"
+    config.deviceConfig.microphoneOff = false
+    applySound(config)
     releaseIdleJsAppRuntimes()
 
 removeDir(assets)

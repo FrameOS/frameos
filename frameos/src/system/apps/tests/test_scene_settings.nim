@@ -2156,6 +2156,79 @@ check "the_frame_page_offers_the_volume_mute_and_outputs":
   frameSettingsApply = nil
   echo "volume and outputs ok"
 
+check "the_frame_page_has_the_mixer_and_the_microphone":
+  # docs/audio.md "The mixer", "Microphones": every source with its own bar,
+  # its mute and, playing on in the background, Stop and when it stops by
+  # itself; a recording listed with no bar; the microphone's switch, its gain
+  # and the input that records, saved with Save.
+  var
+    applied {.global.}: seq[JsonNode]
+  let stops = 1767900600000 # 2026-01-08 19:30 UTC
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.7", "volume": 70, "muted": false,
+        "soundOutputs": [{"id": "alsa:vc4hdmi0", "kind": "hdmi", "name": "HDMI 1", "present": true,
+          "media": true, "feedback": true}],
+        "soundMedia": "", "soundFeedback": "",
+        "soundSources": [
+          {"source": "feedback", "scene": "", "key": "feedback", "kind": "feedback", "state": "paused",
+           "background": false, "volume": 100, "muted": false, "output": "hdmi", "peak": [0, 0]},
+          {"source": "internet-radio/radio", "scene": "internet-radio", "key": "radio", "kind": "audio",
+           "state": "playing", "background": true, "volume": 80, "muted": false, "output": "hdmi",
+           "peak": [0.2, 0.2], "label": "Night Harbor FM", "stopAt": stops},
+          {"source": "voice-memos/memo", "scene": "voice-memos", "key": "memo", "kind": "record", "state": "playing",
+           "background": false, "volume": 100, "muted": false, "output": "", "peak": [0.1, 0.1]}],
+        "soundInputs": [
+          {"id": "alsa:Device", "kind": "usb", "name": "USB PnP Sound Device", "present": true, "record": true,
+           "voice": true},
+          {"id": "alsa:seeed2micvoicec", "kind": "i2s", "name": "ReSpeaker 2-Mic", "present": true}],
+        "microphoneOff": false, "inputGain": 0, "soundRecord": ""}
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}: applied.add values.copy()
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "internet-radio", name: "Internet radio"),
+      SwitcherEntry(id: "voice-memos", name: "Voice memos")]
+  let scene = newSettings(frameConfig)
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard scene.draw()
+  doAssert "Sounds\n70% · Recording\n" in texts(scene.tree(480, 480, false, "", info = frameSettingsRead())),
+    texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  scene.openSection(SSounds)
+  let said = words(scene, 480, 1400)
+  if previews.len > 0: scene.drawSized(480, 1400).writeFile(previews / "settings-frame-mixer.png")
+  doAssert "Playing now" in said and "Microphone\n" in said and "Microphone gain" in said and
+    "Records with" in said and "Voice chat hears with" notin said, said
+  # By the scene's own name; what plays, and when it stops on a line of its
+  # own.
+  doAssert "Internet radio\nNight Harbor FM\nStops at " in said and "Voice memos\nRecording" in said and
+    "Volume 80%" in said, said
+  doAssert "Taps, keys and tones" in said, said
+  # In order: the frame's volume and Mute, what plays, where it plays, the
+  # microphone.
+  doAssert said.find("Mute") < said.find("Playing now") and said.find("Playing now") < said.find("Media plays on") and
+    said.find("Media plays on") < said.find("Microphone\n"), said
+  # Stop, once: the source ends by its key.
+  scene.tap(withText("Stop"))
+  doAssert applied[^1] == %*{"stopSource": "internet-radio/radio"}, $applied
+  # Its Mute (the first is the frame's switch): its own level, kept.
+  discard scene.drawSized(480, 1400)
+  scene.tap(withText("Mute", 2))
+  doAssert applied[^1] == %*{"sourceLevel": {"source": "internet-radio/radio", "volume": 80, "muted": true,
+    "live": false}}, $applied
+  # The microphone's switch, on while it works: off, and Save hands the
+  # host's `microphoneOff` alone over.
+  discard scene.drawSized(480, 1400)
+  scene.tap(regionWith(2000 + 3))
+  discard scene.drawSized(480, 1400)
+  scene.tap(regionWith(1))
+  doAssert applied[^1] == %*{"microphoneOff": true}, $applied
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+  echo "mixer and microphone ok"
+
 check "the_frame_page_offers_a_frontlight":
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for
   # its lamp's level and one for its color, as the brightness's: on the glass

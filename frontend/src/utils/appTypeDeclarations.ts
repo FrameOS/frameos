@@ -210,6 +210,8 @@ interface FrameOSAudioRef {
   audible?: boolean;
   /** True when it plays on after its scene stops showing (the default for frameos.audio). */
   background?: boolean;
+  /** When the frame's mixer ends it, in ms since 1970; null when it plays on (FrameOS 2026.12.7+). */
+  stopAt?: number | null;
   /** The owner's level for it (the frame page's mixer). */
   mixer?: FrameOSMixerLevel;
   meta?: FrameOSSoundMeta;
@@ -234,6 +236,12 @@ interface FrameOSSoundSource {
   muted: boolean;
   /** The kind of output it plays on now ("" none; a recording plays on none). */
   output: string;
+  /** What the frame page names it by (a file's name, a radio's host), when it has one. */
+  label?: string;
+  /** When it ends (frameos.audio's stopAt), in ms since 1970. */
+  stopAt?: number;
+  /** Each channel's level now, 0 to 1. */
+  peak?: [number, number];
   /** What its tags say, when they say it (never its src). */
   meta?: { title?: string; artist?: string; stream?: string; name?: string };
 }

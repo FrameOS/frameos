@@ -42,7 +42,11 @@ import net.frameos.kit.services.editableSettings
 import net.frameos.kit.services.epaperWaveform
 import net.frameos.kit.services.epaperWaveformChoice
 import net.frameos.kit.services.epaperWaveformOptions
+import net.frameos.kit.services.inputGain
+import net.frameos.kit.services.inputRoute
 import net.frameos.kit.services.lanAccess
+import net.frameos.kit.services.microphoneChoice
+import net.frameos.kit.services.microphoneOff
 import net.frameos.kit.services.muted
 import net.frameos.kit.services.renderMode
 import net.frameos.kit.services.renderOnServerChoice
@@ -196,8 +200,10 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                 SwitchRow("Mute", edits["muted"].strictBool ?: service.muted(frame), enabled) { edit("muted", JsonValue.Bool(it)) }
                 if (sound.linux) {
                     val (media, feedback) = edits["sound_route"]?.let { FrameSound.route(it) } ?: service.soundRoute(frame)
+                    // The route goes whole: the inputs chosen stay.
+                    val (record, voice) = edits["sound_route"]?.let { FrameSound.inputRoute(it) } ?: service.inputRoute(frame)
                     fun route(media: String, feedback: String) =
-                        edit("sound_route", JsonValue.of(mapOf("media" to media, "feedback" to feedback)))
+                        edit("sound_route", FrameSound.wholeRoute(media, feedback, record, voice))
                     ChoiceRow(
                         "Media plays on", FrameSound.choices(sound.outputs, media, "media").map { Choice(it.value, it.label) },
                         media, enabled = enabled,
@@ -207,6 +213,36 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                         FrameSound.choices(sound.outputs, feedback, "feedback").map { Choice(it.value, it.label) },
                         feedback, enabled = enabled,
                     ) { route(media, it) }
+                }
+            }
+        }
+
+        // The microphone (docs/audio.md "Inputs"), where the frame hears.
+        val microphone = service.microphoneChoice(frame)
+        if (microphone != null) {
+            val enabled = microphone.disabledReason == null
+            section("microphone", "Microphone", microphone.text) {
+                SwitchRow("Microphone off", edits["microphone_off"].strictBool ?: service.microphoneOff(frame), enabled) {
+                    edit("microphone_off", JsonValue.Bool(it))
+                }
+                GainRow("Input gain", edits["input_gain"]?.let { FrameSound.gain(it) } ?: service.inputGain(frame), enabled) {
+                    edit("input_gain", JsonValue.Num(it.toDouble()))
+                }
+                if (microphone.linux) {
+                    val (media, feedback) = edits["sound_route"]?.let { FrameSound.route(it) } ?: service.soundRoute(frame)
+                    val (record, voice) = edits["sound_route"]?.let { FrameSound.inputRoute(it) } ?: service.inputRoute(frame)
+                    fun route(record: String, voice: String) =
+                        edit("sound_route", FrameSound.wholeRoute(media, feedback, record, voice))
+                    ChoiceRow(
+                        "Record from",
+                        FrameSound.inputChoices(microphone.inputs, record, "record").map { Choice(it.value, it.label) },
+                        record, enabled = enabled,
+                    ) { route(it, voice) }
+                    ChoiceRow(
+                        "Voice chat hears",
+                        FrameSound.inputChoices(microphone.inputs, voice, "voice").map { Choice(it.value, it.label) },
+                        voice, enabled = enabled,
+                    ) { route(record, it) }
                 }
             }
         }

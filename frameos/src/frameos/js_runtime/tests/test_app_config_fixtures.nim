@@ -44,7 +44,7 @@ suite "app config.json (docs/app-config-fixtures.json)":
       if not fixture["config"].getBool():
         # No config: nothing asked, nothing read.
         check config.len == 0
-        check grantsFromConfig(config) == (agOwnFolder, false, false, false)
+        check grantsFromConfig(config) == (agOwnFolder, false, false, false, false)
         check settingsKeysFromConfig(config).len == 0
         continue
       let asked = names(fixture["permissions"])
@@ -53,7 +53,7 @@ suite "app config.json (docs/app-config-fixtures.json)":
         if "assets-write" in asked: agReadWrite
         elif "assets" in asked or "files" in asked: agRead
         else: agOwnFolder
-      check grants == (assets, "frame" in asked, "code" in asked, "store" in asked)
+      check grants == (assets, "frame" in asked, "code" in asked, "store" in asked, "microphone" in asked)
       check settingsKeysFromConfig(config) == names(fixture["settings"])
 
   test "an app with a config.json only this runtime could read gets nothing":
@@ -63,7 +63,7 @@ suite "app config.json (docs/app-config-fixtures.json)":
       "  \"settings\": [\"openAI\"],\n}"
     check parseJson(lenient)["permissions"].len == 4
     let config = configFromSources(%*{"config.json": lenient})
-    check grantsFromConfig(config) == (agOwnFolder, false, false, false)
+    check grantsFromConfig(config) == (agOwnFolder, false, false, false, false)
     check settingsKeysFromConfig(config).len == 0
 
   test "a config.json that is no string is no config":

@@ -52,6 +52,7 @@ type
     retryAt: float     ## not started again before this (monotonic seconds)
     none*: bool        ## the source has no sound: never tried again
     error*: string     ## why the last one stopped, if it failed
+    source*: string    ## its key in the frame's mixer, "<scene id>/<video key>"
 
 proc fos_av_init(av: ptr CAv) {.importc, header: "fos_sound_rules.h".}
 proc fos_av_look(av: ptr CAv, soundAt, pictureAt, duration: cdouble): CAvStep {.importc,
@@ -80,7 +81,7 @@ proc start(track: var Soundtrack, source: VideoSource, at: float, loop: bool, sh
   track.startedAt = max(at, 0)
   var error = ""
   track.player = startSound(ffmpegCommand(), soundArgs(source, track.startedAt, track.loopFile), skMedia,
-    share, paused = false, error)
+    share, paused = false, error, source = track.source, sourceKind = sourceVideo)
   fos_av_init(addr track.av)
   if track.player.isNil:
     track.error = error

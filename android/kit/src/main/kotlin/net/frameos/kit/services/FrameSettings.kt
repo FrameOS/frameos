@@ -9,6 +9,7 @@ import net.frameos.kit.contracts.CloudSettingsContract
 import net.frameos.kit.contracts.EpaperWaveform
 import net.frameos.kit.contracts.EpaperWaveforms
 import net.frameos.kit.contracts.FrameSound
+import net.frameos.kit.contracts.MicrophoneChoice
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
 import net.frameos.kit.contracts.SoundChoice
@@ -188,6 +189,8 @@ private val deviceConfigSettings = mapOf(
     "epaper_waveform_options" to "epaperWaveformOptions",
     // The frame's sound (docs/audio.md): a Pi's frame.json deviceConfig, an ESP32's settings poll.
     "volume" to "volume", "muted" to "muted", "sound_route" to "soundRoute",
+    // The microphone's switch and gain (docs/audio.md "Inputs"), the same two ways.
+    "microphone_off" to "microphoneOff", "input_gain" to "inputGain",
 )
 
 /**
@@ -362,13 +365,70 @@ fun FrameOsService.muted(frame: Frame): Boolean =
         JsonValue.Bool(true)
 
 /** Where each kind of sound goes, an output id each ("" automatic): media to signals. */
-fun FrameOsService.soundRoute(frame: Frame): Pair<String, String> = FrameSound.route(
+fun FrameOsService.soundRoute(frame: Frame): Pair<String, String> = FrameSound.route(soundRouteValue(frame))
+
+/** The input a recording and the voice chat hear, an input id each ("" automatic): record to voice. */
+fun FrameOsService.inputRoute(frame: Frame): Pair<String, String> = FrameSound.inputRoute(soundRouteValue(frame))
+
+private fun FrameOsService.soundRouteValue(frame: Frame): JsonValue? = if (kind == PlaneKind.CLOUD) {
+    frame["sound_route"].nonNull ?: frame.hardware["soundRoute"]
+} else {
+    frame.deviceConfig["soundRoute"].nonNull ?: frame.deviceConfig["sound_route"]
+}
+
+// region the microphone (Settings, Sound; docs/audio.md "Inputs")
+
+/**
+ * The microphone for this frame (the SPA's MicrophoneFields), or null where
+ * it hears nothing (FrameSound.hears). Cloud: gated on the firmware that
+ * takes `microphone_off`; which input hears on a Linux frame alone.
+ */
+fun FrameOsService.microphoneChoice(frame: Frame): MicrophoneChoice? {
+    if (!FrameSound.hears(frame, kind)) return null
+    if (kind == PlaneKind.BACKEND) {
+        val linux = frame.mode != "embedded"
+        return MicrophoneChoice(
+            linux = linux, inputs = FrameSound.inputs(frame),
+            appliedNote = if (linux) {
+                "The frame takes it with the next deploy, without a restart."
+            } else {
+                "The frame takes it at its next settings check, without a restart."
+            },
+        )
+    }
+    val contract = CloudSettingsContract.shared
+    val profile = CloudSettingsContract.profile(frame)
+    return MicrophoneChoice(
+        disabledReason = if ("microphone_off" in contract.keys(frame)) {
+            null
+        } else {
+            "The microphone's settings need FrameOS ${contract.since("microphone_off", profile).orEmpty()} or newer on the frame."
+        },
+        linux = profile != "esp32",
+        inputs = FrameSound.inputs(frame),
+        appliedNote = "Applies without a restart.",
+    )
+}
+
+/** Whether every microphone is off (cloud: else what the frame reports). */
+fun FrameOsService.microphoneOff(frame: Frame): Boolean = (
     if (kind == PlaneKind.CLOUD) {
-        frame["sound_route"].nonNull ?: frame.hardware["soundRoute"]
+        frame["microphone_off"].nonNull ?: frame.hardware["microphoneOff"]
     } else {
-        frame.deviceConfig["soundRoute"].nonNull ?: frame.deviceConfig["sound_route"]
+        frame.deviceConfig["microphoneOff"].nonNull ?: frame.deviceConfig["microphone_off"]
+    }
+    ) == JsonValue.Bool(true)
+
+/** The microphone's gain in dB, -12..24 (cloud: else what the frame reports), 0 by default. */
+fun FrameOsService.inputGain(frame: Frame): Int = FrameSound.gain(
+    if (kind == PlaneKind.CLOUD) {
+        frame["input_gain"].nonNull ?: frame.hardware["inputGain"]
+    } else {
+        frame.deviceConfig["inputGain"].nonNull ?: frame.deviceConfig["input_gain"]
     },
 )
+
+// endregion
 
 /**
  * "Waveform" for this frame (the SPA's EpaperWaveformField), or null: only a

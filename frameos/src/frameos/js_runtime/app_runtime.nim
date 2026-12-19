@@ -53,6 +53,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/sound
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  from frameos/utils/process import runProcessPiped
 when defined(frameosEmbedded):
   import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
 import frameos/js_runtime/jsx
@@ -120,20 +121,28 @@ type
       toldSound: bool ## its `video:sound` line said
 
   JsAudio = object
-    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): the app's
-    ## sound called `key`, a player with no picture. `id` 0: it failed.
+    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): a scene's
+    ## sound called `key`, a player with no picture, the host's (it outlives
+    ## the interpreter that started it). `id` 0: it failed.
     key, src, storage, headers: string
     id: int
     error: string
     when not defined(frameosEmbedded) and not defined(frameosWasm):
+      sceneId: string ## the scene it is of
+      mixKey: string ## its source in the frame's mixer, "<scene id>/<key>"
       player: SoundPlayer
       source: VideoSource
       startAt: float ## the source's time its ffmpeg started at
       loop, loopFile: bool
       paused: bool ## the app's
       away: bool ## its scene is not shown (runner.nim: closed, opened again)
+      background: bool ## plays on without its scene (the default)
+      stopped: bool ## stopped by its stop time or on the frame page: not again for the same src
+      stopAtMs: int64 ## it ends then (epoch ms), 0 never
       share: float
       muted: bool
+      preamp, balance: float
+      bands: array[10, float] ## its equalizer, dB
 
   JsonView = object
     ## What a plain object an app reads (`app.config`, `app.state`) was built
@@ -219,8 +228,8 @@ type
       ## installing, updating and removing the frame's scenes and choosing its
       ## layout (docs/scene-store.md).
     microphoneGrant*: bool
-      ## config.json `permissions` asks for "microphone": `frameos.record`
-      ## (docs/audio.md "Recording").
+      ## config.json `permissions` asks for "microphone": `frameos.record`,
+      ## recordings of what the frame hears (docs/audio.md "Privacy").
     js*: QuickJS
     ready*: bool
     initialized*: bool
@@ -275,8 +284,6 @@ type
       ## `frameos.video(key, ...)`: its videos, playing until the interpreter
       ## goes, the key plays something else or `frameos.releaseVideo`
       ## (MaxVideos at most; js_video.nim).
-    audios: seq[JsAudio]
-      ## `frameos.audio(key, ...)`: its sounds, as its videos are kept.
       ## `fetchImage(url, {keep: true})`'s pictures, oldest first: they stay
       ## for later renders until `frameos.releaseImage` or the interpreter
       ## goes (MaxKeptImages at most).
@@ -4978,6 +4985,7 @@ when not defined(frameosEmbedded):
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
+template microphoneGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).microphone
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
     reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =

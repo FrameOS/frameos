@@ -81,6 +81,7 @@ typedef struct {
     float share;            /* the app's, 0..1 */
     bool muted;             /* the app's */
     float balance;          /* -1 left alone .. 0 both .. 1 right alone */
+    float fade;             /* the host's, 0..1: a source that ends at a time fades out (1 none) */
     bool eq_on;
     fos_eq_t eq;
     uint16_t bands_on;      /* a bit a band that is not 0 dB */
@@ -131,6 +132,9 @@ void fos_mix_level(fos_mix_t *mix, int slot, uint8_t level, bool muted);
 void fos_mix_share(fos_mix_t *mix, int slot, float share, bool muted);
 void fos_mix_pause(fos_mix_t *mix, int slot, bool paused);
 void fos_mix_balance(fos_mix_t *mix, int slot, float balance);
+/* A fade the host moves with its clock (a source stopping at a time): 1 as it
+ * is, 0 silent. Ramped like any change of gain. */
+void fos_mix_fade(fos_mix_t *mix, int slot, float fade);
 void fos_mix_eq(fos_mix_t *mix, int slot, const fos_eq_t *eq); /* NULL: flat */
 /* Kept with a picture (fos_av_look): its pace, and a move: `frames` > 0 that
  * many output frames of silence first, < 0 that many of its own dropped. */
@@ -139,8 +143,8 @@ void fos_mix_shift(fos_mix_t *mix, int slot, int32_t frames);
 
 /* An output's next `frames` stereo frames into `out`: every source routed to
  * `output`, resampled, through its equalizer and balance, at its gain (the
- * frame's volume, its level, its share: fos_mix_gain), summed and held to 16
- * bits. The number of sources that sounded; `out` is silence when none. */
+ * frame's volume, its level, its share and its fade: fos_mix_gain), summed
+ * and held to 16 bits. The number of sources that sounded; `out` is silence when none. */
 int fos_mix_take(fos_mix_t *mix, uint8_t output, int16_t *out, uint32_t frames);
 /* A recording's frames as they come (kind FOS_SOURCE_RECORD): into its
  * history, for its meter, never into an output. */

@@ -8,8 +8,15 @@
 ##   change (`soundOutputsChanged`);
 ## - `frameos.tone()` on a Pi (`toneSink`: a triangle wave on the feedback
 ##   output);
-## - a player: one ffmpeg whose PCM is mixed (`SoundPlayer`), what a video's
-##   soundtrack (video/soundtrack.nim) and `frameos.audio` play.
+## - a player: one ffmpeg whose PCM is mixed (`SoundPlayer`), or the pipe of
+##   a video's ffmpeg (one read), what a video's soundtrack
+##   (video/soundtrack.nim) and `frameos.audio` play;
+## - the mixer's sources (docs/audio.md "The mixer"): each one's owner's
+##   level by its key, kept in state/sound_sources.json (`setSourceLevel`),
+##   and the list a scene and the frame page read (`soundSources`);
+## - the inputs (docs/audio.md "Inputs"): the cards that capture, which one
+##   a recording hears (`soundInputs`), the microphone's switch and gain
+##   (`setMicrophone`), and a recording into a file (`startRecording`).
 ##
 ## The rules (where a sound goes, the volume's curve, a command's effect)
 ## are C, one file each for every host: audio/fos_sound_rules.c and
@@ -21,6 +28,7 @@ import frameos/tones
 import frameos/config
 from frameos/channels import log
 from frameos/utils/process import lockSpawns, unlockSpawns
+from frameos/utils/system import writeFileAtomically
 
 const audioDir = currentSourcePath().parentDir / "audio"
 {.passC: "-I" & audioDir.}
@@ -39,6 +47,7 @@ when defined(linux):
 
 const
   OutputsMax = 12 ## FOS_SOUND_OUTPUTS_MAX
+  FeedbackSource* = "feedback" ## FOS_MIX_FEEDBACK_KEY: the frame's taps, keys, cues and tones
   VolumeDefault* = 100
   GainOne* = 65536'u32
 
@@ -67,7 +76,70 @@ type
     media*, feedback*: bool ## where that kind of sound goes now
 
   SoundPlayerState* = enum
-    spLoading, spPlaying, spEnded, spFailed
+    spLoading, spPlaying, spEnded, spFailed,
+    spStopped ## its stop time came (`stopAt`)
+
+  SourceKind* = enum
+    ## What a source of the mixer is (fos_source_kind_t).
+    sourceFeedback = 0, sourceAudio = 1, sourceVideo = 2, sourceRecord = 3
+
+  CSource {.importc: "fos_audio_source_t", header: "fos_audio_linux.h".} = object
+    key: array[80, char]
+    label: array[96, char]
+    kind: uint8
+    level: uint8
+    level_muted: bool
+    share: cfloat
+    background: bool
+    paused: bool
+    sounding: bool
+    stop_at_ms: int64
+    peak: array[2, cfloat]
+
+  CLevel {.importc: "fos_audio_level_t", header: "fos_audio_linux.h".} = object
+    key: array[80, char]
+    level: uint8
+    muted: bool
+
+  CInput {.importc: "fos_sound_input_t", header: "fos_sound_rules.h".} = object
+    id: array[48, char]
+    name: array[64, char]
+    kind: uint8
+    present: bool
+
+  SoundInput* = object
+    ## One input (docs/audio.md "Inputs"), and whether a recording and the
+    ## voice chat hear with it now.
+    id*, name*, kind*: string
+    present*, record*, voice*: bool
+
+  CRecorder = distinct pointer
+
+  Recording* = object
+    ## One recording into a file (`startRecording`).
+    handle: CRecorder
+
+  RecordState* = enum
+    rsStarting, rsRecording, rsPaused, rsDone, rsError
+
+  SoundHeard* = object
+    ## What is heard of a player or a recording now (`heardNow`).
+    bars*, wave*: seq[float]
+    peak*: array[2, float]
+
+  SoundSource* = object
+    ## One source of the mixer now (`soundSources`).
+    source*: string     ## its key, "<scene id>/<key>" or "feedback"
+    kind*: SourceKind
+    label*: string
+    level*: int         ## the owner's, 0..100
+    levelMuted*: bool
+    share*: float       ## the app's
+    background*: bool
+    paused*: bool
+    sounding*: bool
+    stopAt*: int64      ## epoch ms, 0 none
+    peak*: array[2, float]
 
   SoundPlayer* = object
     ## One ffmpeg's sound in the mixer. Its C side lets itself go once
@@ -82,8 +154,22 @@ proc fos_audio_outputs(outputs: ptr COutput, max: cint, media, feedback: ptr cin
   header: "fos_audio_linux.h".}
 proc fos_audio_can_play(kind: cint): bool {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_tone(hz, ms: ptr uint16, count: cint): bool {.importc, header: "fos_audio_linux.h".}
-proc fos_audio_player_start(argv: cstringArray, kind: cint, share: uint32, paused: bool): CPlayer {.importc,
+proc fos_audio_player_start(argv: cstringArray, key: cstring, sourceKind, kind: cint, share: uint32,
+                            paused: bool): CPlayer {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_player_adopt(fd: cint, key: cstring, sourceKind, kind: cint, share: uint32, paused: bool,
+                            duration: cdouble): CPlayer {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_set_level(key: cstring, level: uint8, muted: bool) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_levels(outp: ptr CLevel, max: cint): cint {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_stop_source(key: cstring, fadeMs: cint): bool {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_player_eq(player: CPlayer, preamp: cfloat, bands: ptr cfloat) {.importc,
   header: "fos_audio_linux.h".}
+proc fos_audio_player_balance(player: CPlayer, balance: cfloat) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_player_label(player: CPlayer, label: cstring, background: bool) {.importc,
+  header: "fos_audio_linux.h".}
+proc fos_audio_player_stop_at(player: CPlayer, epochMs: int64) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_player_analyse(player: CPlayer, bars: ptr cfloat, nbars: cint, wave: ptr cfloat, nwave: cint,
+                              peak: ptr cfloat) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_sources(outp: ptr CSource, max: cint): cint {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_pause(player: CPlayer, paused: bool) {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_set_share(player: CPlayer, share: uint32) {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_keepalive(player: CPlayer, seconds: cdouble) {.importc, header: "fos_audio_linux.h".}
@@ -100,6 +186,24 @@ proc fos_audio_player_error(player: CPlayer, buf: cstring, cap: csize_t) {.impor
 proc fos_audio_player_stop(player: CPlayer) {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_last_error(): cstring {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_test_mode(cards, hdmi: cstring) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_test_inputs(pcm: cstring) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_inputs(outp: ptr CInput, max: cint): cint {.importc, header: "fos_audio_linux.h".}
+proc fos_input_route(inputs: ptr CInput, n: cint, use: cint, chosen: cstring, microphoneOff: bool): cint {.importc,
+  header: "fos_sound_rules.h".}
+proc fos_input_kind_name(kind: cint): cstring {.importc, header: "fos_sound_rules.h".}
+proc fos_audio_configure_input(microphoneOff: bool, gainDb: cint) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_start(device, key, path: cstring, encoder: cstringArray, rate, channels: cuint,
+                            maxSeconds: cdouble, gainDb: cint): CRecorder {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_pause(r: CRecorder, paused: bool) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_state(r: CRecorder): cint {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_seconds(r: CRecorder): cdouble {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_bytes(r: CRecorder): uint64 {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_error(r: CRecorder, buf: cstring, cap: csize_t) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_analyse(r: CRecorder, bars: ptr cfloat, nbars: cint, wave: ptr cfloat, nwave: cint,
+                              peak: ptr cfloat) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_finish(r: CRecorder) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_record_free(r: CRecorder) {.importc, header: "fos_audio_linux.h".}
+proc fos_audio_recording(): cint {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_test_frames(): uint64 {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_test_peak(): cint {.importc, header: "fos_audio_linux.h".}
 proc fos_output_kind_name(kind: cint): cstring {.importc, header: "fos_sound_rules.h".}
@@ -109,6 +213,7 @@ proc fos_volume_command(level: ptr CVolume, command: cint, step, setVolume, setM
 proc fos_volume_gain_q16(volume: uint8): uint32 {.importc, header: "fos_volume.h".}
 
 proc isNil(player: CPlayer): bool {.borrow.}
+proc isNil(recorder: CRecorder): bool {.borrow.}
 
 proc text(chars: openArray[char]): string =
   for c in chars:
@@ -121,6 +226,9 @@ var
   started: bool
   toldGeneration: uint32
   toldOnce: bool
+
+proc loadSourceLevels()
+proc soundSourcesJson*(): JsonNode
 
 proc soundSettings*(config: FrameConfig): tuple[volume: int, muted: bool, media, feedback: string] =
   ## The frame's volume, mute and route as frame.json keeps them
@@ -153,6 +261,15 @@ proc playTone(notes: string): bool {.nimcall, gcsafe.} =
       discard
   count > 0 and fos_audio_tone(addr hz[0], addr ms[0], count.cint)
 
+proc microphoneSettings*(config: FrameConfig): tuple[off: bool, gain: int, record, voice: string] =
+  ## The microphone's switch and gain and the inputs chosen, as frame.json
+  ## keeps them (deviceConfig `microphoneOff`, `inputGain`, `soundRoute`):
+  ## on, 0 dB, automatic when unsaid.
+  if config.isNil or config.deviceConfig.isNil:
+    return
+  let device = config.deviceConfig
+  (device.microphoneOff, clamp(device.inputGain, -12, 24), device.soundRoute.record, device.soundRoute.voice)
+
 proc applySound*(config: FrameConfig) =
   ## The frame's volume, mute and route to the mixer: at the start and after
   ## every config reload (a plane's push, the frame page, a command).
@@ -160,8 +277,11 @@ proc applySound*(config: FrameConfig) =
     started = true
     fos_audio_set_spawn_lock(lockSpawns, unlockSpawns)
     toneSink = playTone
+    loadSourceLevels()
   let wanted = config.soundSettings()
   fos_audio_configure(uint8(wanted.volume), wanted.muted, wanted.media.cstring, wanted.feedback.cstring)
+  let microphone = config.microphoneSettings()
+  fos_audio_configure_input(microphone.off, microphone.gain.cint)
 
 proc soundOutputs*(): seq[SoundOutput] =
   ## The outputs as the mixer last read them, a chosen one that is gone
@@ -182,6 +302,52 @@ proc soundOutputsJson*(): JsonNode =
     result.add %*{"id": output.id, "kind": output.kind, "name": output.name, "present": output.present,
       "media": output.media, "feedback": output.feedback}
 
+const InputsMax = 8
+
+proc soundInputs*(config: FrameConfig): seq[SoundInput] =
+  ## The inputs (every card that captures), a chosen one that is gone among
+  ## them (not present), and which one a recording and the voice chat hear
+  ## with now (`fos_input_route`: none while the microphone is off).
+  var inputs: array[InputsMax, CInput]
+  var count = fos_audio_inputs(addr inputs[0], InputsMax.cint).int
+  let microphone = config.microphoneSettings()
+  for chosen in [microphone.record, microphone.voice]:
+    if chosen.len == 0 or chosen.len >= 48 or count >= InputsMax:
+      continue
+    var listed = false
+    for i in 0 ..< count:
+      if text(inputs[i].id) == chosen: listed = true
+    if listed:
+      continue
+    var gone = CInput(kind: 2, present: false) # FOS_IN_USB: what a person plugs in and pulls
+    let name = if chosen.startsWith("alsa:"): chosen[5 .. ^1] else: chosen
+    for i in 0 ..< min(chosen.len, 47): gone.id[i] = chosen[i]
+    for i in 0 ..< min(name.len, 63): gone.name[i] = name[i]
+    inputs[count] = gone
+    inc count
+  let record = if count > 0: fos_input_route(addr inputs[0], count.cint, 0, microphone.record.cstring,
+                                              microphone.off).int else: -1
+  let voice = if count > 0: fos_input_route(addr inputs[0], count.cint, 1, microphone.voice.cstring,
+                                             microphone.off).int else: -1
+  for i in 0 ..< count:
+    result.add SoundInput(id: text(inputs[i].id), name: text(inputs[i].name),
+      kind: $fos_input_kind_name(inputs[i].kind.cint), present: inputs[i].present,
+      record: i == record, voice: i == voice)
+
+proc soundInputsJson*(config: FrameConfig): JsonNode =
+  ## `soundInputs` as the planes and the frame page say it: `[{id, kind,
+  ## name, present, record, voice}]`.
+  result = newJArray()
+  for input in soundInputs(config):
+    result.add %*{"id": input.id, "kind": input.kind, "name": input.name, "present": input.present,
+      "record": input.record, "voice": input.voice}
+
+proc recordingInput*(config: FrameConfig): SoundInput =
+  ## The input a recording hears with now; `id` "" for none.
+  for input in soundInputs(config):
+    if input.record:
+      return input
+
 proc soundReport*(config: FrameConfig): JsonNode =
   ## What a cloud frame's hardware report says of its sound
   ## (hardware.volume, muted, soundRoute, soundOutputs).
@@ -189,17 +355,24 @@ proc soundReport*(config: FrameConfig): JsonNode =
   var route = newJObject()
   if wanted.media.len > 0: route["media"] = %wanted.media
   if wanted.feedback.len > 0: route["feedback"] = %wanted.feedback
-  %*{"volume": wanted.volume, "muted": wanted.muted, "soundRoute": route, "soundOutputs": soundOutputsJson()}
+  let microphone = config.microphoneSettings()
+  if microphone.record.len > 0: route["record"] = %microphone.record
+  if microphone.voice.len > 0: route["voice"] = %microphone.voice
+  %*{"volume": wanted.volume, "muted": wanted.muted, "soundRoute": route, "soundOutputs": soundOutputsJson(),
+    "soundInputs": soundInputsJson(config), "microphoneOff": microphone.off, "inputGain": microphone.gain}
 
 proc soundView*(config: FrameConfig): JsonNode =
-  ## `app.frame.sound`: the volume and mute, and the kind of output each kind
-  ## of sound goes to now ("" for none).
+  ## `app.frame.sound`: the volume and mute, the kind of output each kind
+  ## of sound goes to now ("" for none), the kind of input a recording hears
+  ## with ("" none, or the microphone off), and the mixer's sources.
   let wanted = config.soundSettings()
   var media, feedback = ""
   for output in soundOutputs():
     if output.media: media = output.kind
     if output.feedback: feedback = output.kind
-  %*{"volume": wanted.volume, "muted": wanted.muted, "feedback": feedback, "media": media}
+  %*{"volume": wanted.volume, "muted": wanted.muted, "feedback": feedback, "media": media,
+    "record": config.recordingInput().kind, "microphoneOff": config.microphoneSettings().off,
+    "sources": soundSourcesJson()}
 
 proc soundOutputsChanged*(): bool =
   ## The outputs moved since this last said true (an HDMI monitor plugged
@@ -271,6 +444,140 @@ proc setSoundRoute*(config: FrameConfig, media, feedback: string, origin: string
       log(%*{"event": "sound:error", "error": error.msg})
   log(%*{"event": "sound:route", "soundRoute": route, "origin": origin})
 
+proc setMicrophone*(config: FrameConfig, off: bool, gain: int, origin: string, save = true) =
+  ## The microphone's switch and gain, set on the frame (the frame page):
+  ## in the runtime's config, the mixer (off ends what records), frame.json
+  ## (unless `save` is false: a bar being dragged) and one `sound:input`
+  ## line a backend adopts.
+  if config.isNil or config.deviceConfig.isNil:
+    return
+  let gain = clamp(gain, -12, 24)
+  withLiveConfigLock:
+    config.deviceConfig.microphoneOff = off
+    config.deviceConfig.inputGain = gain
+  noteFrameConfigChanged()
+  applySound(config)
+  if not save:
+    return
+  if not soundSaver.isNil:
+    try:
+      soundSaver(%*{"microphone_off": off, "input_gain": gain})
+    except Exception as error:
+      log(%*{"event": "sound:error", "error": error.msg})
+  log(%*{"event": "sound:input", "microphoneOff": off, "inputGain": gain, "origin": origin})
+
+proc setInputRoute*(config: FrameConfig, record, voice: string, origin: string) =
+  ## Which input a recording and the voice chat hear with ("" automatic),
+  ## set on the frame: kept and said as the outputs' route is (`sound:route`).
+  if config.isNil or config.deviceConfig.isNil:
+    return
+  var outputs: SoundRoute
+  withLiveConfigLock:
+    outputs = config.deviceConfig.soundRoute
+    config.deviceConfig.soundRoute = SoundRoute(media: outputs.media, feedback: outputs.feedback, record: record,
+                                                voice: voice)
+  noteFrameConfigChanged()
+  applySound(config)
+  let route = %*{"media": outputs.media, "feedback": outputs.feedback, "record": record, "voice": voice}
+  if not soundSaver.isNil:
+    try:
+      soundSaver(%*{"sound_route": route})
+    except Exception as error:
+      log(%*{"event": "sound:error", "error": error.msg})
+  log(%*{"event": "sound:route", "soundRoute": route, "origin": origin})
+
+# ------------------------------------------------------------- recordings
+
+proc recording*(): bool =
+  ## Something hears now: the recording mark is drawn.
+  fos_audio_recording() > 0
+
+proc encoderArgs*(format: string, rate, channels: int, path: string): seq[string] =
+  ## ffmpeg making `format` ("opus", "m4a") of the PCM a recording writes to
+  ## its stdin.
+  result = @["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "s16le", "-ar", $rate, "-ac",
+    $channels, "-i", "pipe:0"]
+  case format
+  of "opus": result.add @["-c:a", "libopus", "-b:a", (if channels > 1: "48k" else: "24k"), "-f", "ogg"]
+  of "m4a": result.add @["-c:a", "aac", "-b:a", (if channels > 1: "128k" else: "64k"), "-f", "ipod"]
+  else: discard
+  result.add path
+
+proc startRecording*(config: FrameConfig, source, path, format: string, rate, channels: int, maxSeconds: float,
+    error: var string, command = "ffmpeg"): Recording =
+  ## A recording from the input a recording hears with, into `path` (16-bit
+  ## PCM WAV for "wav"; else ffmpeg `command` encodes it), the mixer's
+  ## source `source`. `isNil` when it could not start (`error` why).
+  let microphone = config.microphoneSettings()
+  if microphone.off:
+    error = "the microphone is off"
+    return
+  let input = config.recordingInput()
+  if input.id.len == 0:
+    error = "No microphone here"
+    return
+  if not input.present:
+    error = "the microphone is not connected"
+    return
+  # plughw: ALSA converts the card's own rate and channels to what is asked.
+  let device = "plughw:CARD=" & (if input.id.startsWith("alsa:"): input.id[5 .. ^1] else: input.id)
+  if format == "wav":
+    result.handle = fos_audio_record_start(device.cstring, source.cstring, path.cstring, nil, rate.cuint,
+      channels.cuint, maxSeconds.cdouble, microphone.gain.cint)
+  else:
+    let argv = allocCStringArray(@[command] & encoderArgs(format, rate, channels, path))
+    try:
+      result.handle = fos_audio_record_start(device.cstring, source.cstring, nil, argv, rate.cuint, channels.cuint,
+        maxSeconds.cdouble, microphone.gain.cint)
+    finally:
+      deallocCStringArray(argv)
+  if result.handle.isNil:
+    error = soundError()
+
+proc isNil*(recording: Recording): bool =
+  recording.handle.isNil
+
+proc state*(recording: Recording): RecordState =
+  if recording.handle.isNil: rsError else: RecordState(fos_audio_record_state(recording.handle))
+
+proc pause*(recording: Recording, paused: bool) =
+  if not recording.handle.isNil: fos_audio_record_pause(recording.handle, paused)
+
+proc seconds*(recording: Recording): float =
+  if recording.handle.isNil: 0.0 else: fos_audio_record_seconds(recording.handle).float
+
+proc bytes*(recording: Recording): int64 =
+  if recording.handle.isNil: 0 else: int64(fos_audio_record_bytes(recording.handle))
+
+proc error*(recording: Recording): string =
+  if recording.handle.isNil:
+    return ""
+  var buf: array[160, char]
+  fos_audio_record_error(recording.handle, cast[cstring](addr buf[0]), buf.len.csize_t)
+  text(buf)
+
+proc heardNow*(recording: Recording, bars, wave: int): SoundHeard =
+  ## What it hears now: its bars, its wave, each channel's peak (a meter).
+  let nb = clamp(bars, 0, 75)
+  let nw = clamp(wave, 0, 576)
+  var b: array[75, cfloat]
+  var w: array[576, cfloat]
+  var p: array[2, cfloat]
+  fos_audio_record_analyse(recording.handle, (if nb > 0: addr b[0] else: nil), nb.cint,
+    (if nw > 0: addr w[0] else: nil), nw.cint, addr p[0])
+  for i in 0 ..< nb: result.bars.add round(b[i].float * 1000) / 1000
+  for i in 0 ..< nw: result.wave.add round(w[i].float * 1000) / 1000
+  result.peak = [round(p[0].float * 1000) / 1000, round(p[1].float * 1000) / 1000]
+
+proc finish*(recording: Recording) =
+  ## It ends, its file whole when this returns.
+  if not recording.handle.isNil: fos_audio_record_finish(recording.handle)
+
+proc free*(recording: var Recording) =
+  if not recording.handle.isNil:
+    fos_audio_record_free(recording.handle)
+    recording.handle = CRecorder(nil)
+
 proc volumeCommand*(command: string): bool =
   ## volumeUp, volumeDown, setVolume, toggleMute.
   fos_volume_command_of(command.cstring) >= 0
@@ -316,15 +623,26 @@ proc gainOf*(share: float): uint32 =
   else: uint32(round(clamp(share, 0.0, 1.0) * GainOne.float))
 
 proc startSound*(command: string, args: seq[string], kind: SoundKind, share = 1.0, paused = false,
-    error: var string): SoundPlayer =
-  ## `command` (ffmpeg) with `args`, its PCM mixed as `kind`. A player whose
+    error: var string, source = "", sourceKind = sourceAudio): SoundPlayer =
+  ## `command` (ffmpeg) with `args`, its PCM mixed as `kind`, the mixer's
+  ## source `source` (one a key: what played under it stops). A player whose
   ## `isNil` says it could not start (`error` why).
   var argv = @[command] & args
   let arr = allocCStringArray(argv)
   try:
-    result.handle = fos_audio_player_start(arr, kind.cint, gainOf(share), paused)
+    result.handle = fos_audio_player_start(arr, source.cstring, sourceKind.cint, kind.cint, gainOf(share), paused)
   finally:
     deallocCStringArray(arr)
+  if result.handle.isNil:
+    error = soundError()
+
+proc adoptSound*(fd: cint, source: string, sourceKind: SourceKind, kind: SoundKind, share = 1.0,
+    paused = false, duration = -2.0, error: var string): SoundPlayer =
+  ## The PCM another process writes into the pipe `fd` (a video's ffmpeg:
+  ## one read, docs/audio.md), mixed as `startSound` mixes ffmpeg's. The pipe
+  ## is the player's: closed by it, read to its end once stopped.
+  result.handle = fos_audio_player_adopt(fd, source.cstring, sourceKind.cint, kind.cint, gainOf(share), paused,
+    duration.cdouble)
   if result.handle.isNil:
     error = soundError()
 
@@ -371,6 +689,40 @@ proc duration*(player: SoundPlayer): float =
 proc state*(player: SoundPlayer): SoundPlayerState =
   if player.handle.isNil: spFailed else: SoundPlayerState(fos_audio_player_state(player.handle))
 
+proc setEq*(player: SoundPlayer, preamp: float, bands: openArray[float]) =
+  ## Its equalizer, in dB (-12..12), Winamp's ten bands; all 0 is flat.
+  if player.handle.isNil: return
+  var b: array[10, cfloat]
+  for i in 0 ..< min(10, bands.len):
+    b[i] = cfloat(bands[i])
+  fos_audio_player_eq(player.handle, cfloat(preamp), addr b[0])
+
+proc setBalance*(player: SoundPlayer, balance: float) =
+  if not player.handle.isNil: fos_audio_player_balance(player.handle, cfloat(balance))
+
+proc setLabel*(player: SoundPlayer, label: string, background: bool) =
+  ## What the frame page says it plays, and whether it plays without its scene.
+  if not player.handle.isNil: fos_audio_player_label(player.handle, label.cstring, background)
+
+proc stopAt*(player: SoundPlayer, epochMs: int64) =
+  ## It ends then, faded over the 2 s before (0: never): the mixer's, so
+  ## whatever its scene does.
+  if not player.handle.isNil: fos_audio_player_stop_at(player.handle, epochMs)
+
+proc heardNow*(player: SoundPlayer, bars, wave: int): SoundHeard =
+  ## What is heard of it now: `bars` bars of its spectrum (0..1), `wave`
+  ## samples of its wave (-1..1), each channel's peak.
+  let nb = clamp(bars, 0, 75)
+  let nw = clamp(wave, 0, 576)
+  var b: array[75, cfloat]
+  var w: array[576, cfloat]
+  var p: array[2, cfloat]
+  fos_audio_player_analyse(player.handle, (if nb > 0: addr b[0] else: nil), nb.cint,
+    (if nw > 0: addr w[0] else: nil), nw.cint, addr p[0])
+  for i in 0 ..< nb: result.bars.add round(b[i].float * 1000) / 1000
+  for i in 0 ..< nw: result.wave.add round(w[i].float * 1000) / 1000
+  result.peak = [round(p[0].float * 1000) / 1000, round(p[1].float * 1000) / 1000]
+
 proc routed*(player: SoundPlayer): bool =
   not player.handle.isNil and fos_audio_player_routed(player.handle)
 
@@ -381,6 +733,138 @@ proc error*(player: SoundPlayer): string =
   fos_audio_player_error(player.handle, buf.cstring, buf.len.csize_t)
   buf.setLen(buf.cstring.len)
   buf
+
+# ------------------------------------------------- the mixer's sources
+
+const SourceLevelsPath* = "./state/sound_sources.json"
+  ## The owner's level of each source, by its key, the last 64 heard or set:
+  ## `{"levels": [{"source", "volume", "muted"}]}`, newest first.
+
+var
+  levelsPath = SourceLevelsPath
+  levelsLoaded: bool
+
+proc loadSourceLevels() =
+  ## state/sound_sources.json into the mixer, once: the oldest first, so the
+  ## newest is the last to be let go.
+  if levelsLoaded:
+    return
+  levelsLoaded = true
+  if not fileExists(levelsPath):
+    return
+  try:
+    let saved = parseFile(levelsPath){"levels"}
+    if saved.isNil or saved.kind != JArray:
+      return
+    for i in countdown(saved.len - 1, 0):
+      let item = saved[i]
+      if item.kind != JObject: continue
+      let key = item{"source"}.getStr()
+      if key.len == 0 or key.len >= 80: continue
+      fos_audio_set_level(key.cstring, uint8(clamp(item{"volume"}.getInt(100), 0, 100)), item{"muted"}.getBool())
+  except CatchableError as error:
+    log(%*{"event": "sound:error", "error": "state/sound_sources.json: " & error.msg})
+
+proc sourceLevels*(): seq[tuple[source: string, level: int, muted: bool]] =
+  ## The levels the mixer holds, newest first.
+  var held: array[64, CLevel]
+  let n = fos_audio_levels(addr held[0], 64)
+  for i in 0 ..< n.int:
+    result.add (text(held[i].key), held[i].level.int, held[i].muted)
+
+proc sourceLevel*(source: string): tuple[level: int, muted: bool] =
+  ## The owner's level of `source`: 100 and not muted unless set.
+  result = (100, false)
+  for held in sourceLevels():
+    if held.source == source:
+      return (held.level, held.muted)
+
+proc setSourceLevel*(source: string, level: int, muted: bool, origin: string, save = true) =
+  ## The owner's level of one source (the frame page's mixer), at once in
+  ## the mixer, and kept by its key in state/sound_sources.json (unless
+  ## `save` is false: a bar being dragged); a `sound:level` line says it.
+  if source.len == 0 or source.len >= 80:
+    return
+  loadSourceLevels()
+  fos_audio_set_level(source.cstring, uint8(clamp(level, 0, 100)), muted)
+  if not save:
+    return
+  var levels = newJArray()
+  for held in sourceLevels():
+    levels.add %*{"source": held.source, "volume": held.level, "muted": held.muted}
+  try:
+    createDir(parentDir(levelsPath))
+    writeFileAtomically(levelsPath, $(%*{"levels": levels}))
+  except CatchableError as error:
+    log(%*{"event": "sound:error", "error": "state/sound_sources.json: " & error.msg})
+  log(%*{"event": "sound:level", "source": source, "volume": clamp(level, 0, 100), "muted": muted,
+    "origin": origin})
+
+proc stopSource*(source: string, origin: string, fadeMs = 300): bool =
+  ## The frame page's Stop: the source ends, faded over `fadeMs`, whatever
+  ## its scene does; it starts again only when its scene asks again (a seek,
+  ## a new src). A `sound:stop` line says it.
+  result = fos_audio_stop_source(source.cstring, fadeMs.cint)
+  if result:
+    log(%*{"event": "sound:stop", "source": source, "origin": origin})
+
+proc soundTestInputs*(pcm: string) =
+  ## A test frame's /proc/asound/pcm: which of its cards capture, and play.
+  fos_audio_test_inputs(pcm.cstring)
+
+proc setSourceLevelsPathForTest*(path: string) =
+  levelsPath = path
+  levelsLoaded = false
+
+proc sourceKindName*(kind: SourceKind): string =
+  case kind
+  of sourceFeedback: "feedback"
+  of sourceAudio: "audio"
+  of sourceVideo: "video"
+  of sourceRecord: "record"
+
+proc soundSources*(): seq[SoundSource] =
+  ## The sources the mixer has now, the frame's feedback always first (one
+  ## source for its taps, keys and tones, with or without a sound now).
+  loadSourceLevels()
+  let feedback = sourceLevel(FeedbackSource)
+  result.add SoundSource(source: FeedbackSource, kind: sourceFeedback, level: feedback.level,
+    levelMuted: feedback.muted, share: 1.0)
+  var held: array[16, CSource]
+  let n = fos_audio_sources(addr held[0], 16)
+  for i in 0 ..< n.int:
+    let c = held[i]
+    result.add SoundSource(source: text(c.key), kind: SourceKind(clamp(c.kind.int, 0, 3)), label: text(c.label),
+      level: c.level.int, levelMuted: c.level_muted, share: c.share.float, background: c.background,
+      paused: c.paused, sounding: c.sounding, stopAt: c.stop_at_ms,
+      peak: [round(c.peak[0].float * 1000) / 1000, round(c.peak[1].float * 1000) / 1000])
+
+proc soundSourcesJson*(): JsonNode =
+  ## `soundSources` as `app.frame.sound.sources` and the frame page read
+  ## them (FrameOSSoundSource): `{source, scene, key, kind, state,
+  ## background, volume, muted, output, label, stopAt, peak}`.
+  var media, feedback = ""
+  for output in soundOutputs():
+    if output.media: media = output.kind
+    if output.feedback: feedback = output.kind
+  result = newJArray()
+  for s in soundSources():
+    let cut = s.source.find('/')
+    let item = %*{"source": s.source,
+      "scene": (if cut > 0: s.source[0 ..< cut] else: ""),
+      "key": (if cut > 0: s.source[cut + 1 .. ^1] else: s.source),
+      "kind": sourceKindName(s.kind),
+      "state": (if s.kind == sourceFeedback: (if s.sounding: "playing" else: "paused")
+                elif s.paused: "paused" elif s.sounding: "playing" else: "loading"),
+      "background": s.background, "volume": s.level, "muted": s.levelMuted,
+      "output": (case s.kind
+                 of sourceFeedback: feedback
+                 of sourceRecord: ""
+                 else: media),
+      "peak": [s.peak[0], s.peak[1]]}
+    if s.label.len > 0: item["label"] = %s.label
+    if s.stopAt > 0: item["stopAt"] = %s.stopAt
+    result.add item
 
 # ----------------------------------------------------------- tests
 

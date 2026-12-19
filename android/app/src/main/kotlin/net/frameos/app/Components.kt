@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import net.frameos.kit.contracts.FrameSound
 
 /** A form's group: a heading, its fields, a line of help under them (the iOS app's Section). */
 @Composable
@@ -274,6 +275,29 @@ fun VolumeRow(label: String, volume: Int, enabled: Boolean = true, onChange: (In
             onChange(Math.round(value))
         }, modifier = Modifier.weight(1f), enabled = enabled)
         Text("$volume%", Modifier.widthIn(min = 44.dp), textAlign = TextAlign.End)
+    }
+}
+
+/**
+ * The microphone's gain, -12 to 24 dB in steps of 1: the label, a slider,
+ * and the number with its sign.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GainRow(label: String, gain: Int, enabled: Boolean = true, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label)
+        val state = rememberSliderState(gain.toFloat(), 35, -12f..24f)
+        LaunchedEffect(gain) { if (Math.round(state.value) != gain) state.value = gain.toFloat() }
+        Slider(state, onValueChange = { value: Float ->
+            state.value = value
+            onChange(Math.round(value))
+        }, modifier = Modifier.weight(1f), enabled = enabled)
+        Text(FrameSound.gainLabel(gain), Modifier.widthIn(min = 56.dp), textAlign = TextAlign.End)
     }
 }
 
