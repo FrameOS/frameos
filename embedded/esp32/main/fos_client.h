@@ -42,6 +42,9 @@ void fos_client_render_recovery_boot(void);
 bool fos_client_render_paused(void);
 void fos_client_clear_render_pause(void);
 void fos_client_render_now(void);
+/* The microphone opened or shut (a recording, the voice chat): the recording
+ * mark goes on or comes off the glass (docs/audio.md "Privacy"). Any task. */
+void fos_client_hearing_changed(void);
 /* Someone is tapping or pressing (the input hold, fos_animation.h): slow
  * chores on any task wait. */
 bool fos_client_input_held(void);

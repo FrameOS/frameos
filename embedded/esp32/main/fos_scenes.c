@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 
 #include "cJSON.h"
+#include "fos_audio_player.h"
 #include "fos_backend_http.h"
 #include "fos_boot_scene.h"
 #include "fos_client.h"
@@ -829,6 +830,16 @@ static int slot_for_scene(const char *scene_id)
     return -1;
 }
 
+static bool scene_held(const char *scene_id) { return slot_for_scene(scene_id) >= 0; }
+
+/* A scene that left the frame takes its sounds with it (docs/audio.md
+ * "Background play"): asked of the index the render task just read, outside
+ * the store's lock. */
+static void sounds_follow_index(void)
+{
+    if (s_slot_count > 0) fos_player_keep_only(scene_held);
+}
+
 /* Element boundaries of a top-level JSON array, without parsing it.
  *
  * cJSON would allocate a node per token, and with
@@ -1180,6 +1191,7 @@ static bool load_scene_slot(int slot, const char *scene_id, const char *origin)
 static bool activate_from_index(const char *origin)
 {
     if (load_scene_index() == 0) return false;
+    sounds_follow_index();
 
     /* Not on the stack: 256 of them are 2 KB, and the first call is the boot's,
      * on the main task's 8 KB. */
@@ -1367,6 +1379,7 @@ static bool apply_index_change(void)
     store_lock();
     int count = load_scene_index();
     store_unlock();
+    sounds_follow_index();
 
     bool ok = count > 0;
     if (ok) {

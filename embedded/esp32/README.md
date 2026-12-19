@@ -518,6 +518,19 @@ for the two Spectra boards most of the bench work runs on:
   boards above too. A speaker-only `beep` sounded until a restart on IDF 6,
   whose `esp_timer_is_active` is true inside the timer's own callback
   (`fos_buzzer.c` ends a note by its end time).
+- **The codec boards play sound and every microphone records**
+  (docs/audio.md "Playing on a codec board", "Recording on an ESP32"):
+  `fos_audio_player.c` decodes MP3 (minimp3, `components/minimp3`) and WAV
+  from the assets or an http(s) stream into the shared mixer
+  (`frameos/src/frameos/audio/fos_mix.c`) and hands the codec a stream of
+  eight 512-sample DMA buffers at the sound's own rate
+  (`fos_codec_stream_*`, the MCLK's fractional divider); `fos_record.c`
+  writes IMA ADPCM WAV from `fos_mic.c` into `recordings/`. The pure parts
+  have host tests (`test_esp32_audio_player.py`: the ring, the stream and
+  playlist readers, ID3, the WAV reader, the PCM helpers and pacing). On
+  the console, `audio` says what plays (read ahead, late buffers, the
+  decoder's time a frame) and `audio play <url|path>` / `audio stop` /
+  `audio level <source> <0..100>` are the bench's.
 
 - **Seeed reTerminal E1003, and the IT8951** — the E1003's 10.3" 1872×1404
   sixteen-grey ED103TC2 sits behind an ITE IT8951 controller on the E-series

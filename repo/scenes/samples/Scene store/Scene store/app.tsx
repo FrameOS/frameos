@@ -210,17 +210,17 @@ function paramsFor(view, look, page, limit, needShelves) {
     if (prefer.length) parts.push('prefer=' + prefer.join(','))
   }
   // What this frame cannot run is not offered at all: what needs a fast
-  // screen on a slow one (e-paper), a program on a Linux frame, a video or a
-  // sound on an ESP32 (docs/audio.md: no media there yet), and a recording
-  // on an ESP32 (none there yet). Never what a Pi has plugged in now: a USB
-  // microphone or a speaker can come any minute, and a scene that needs one
-  // says when none is there.
+  // screen on a slow one (e-paper), a program or a video on an ESP32, a
+  // sound on an ESP32 with no speaker to play it (docs/audio.md "ESP32": a
+  // codec's speaker plays), and a recording on an ESP32 with no microphone.
+  // Never what a Pi has plugged in now: a USB microphone or a speaker can
+  // come any minute, and a scene that needs one says when none is there.
   const without = [
     !look.fast ? 'fast' : '',
     look.embedded ? 'linux' : '',
     look.embedded ? 'video' : '',
-    look.embedded ? 'sound' : '',
-    look.embedded ? 'microphone' : '',
+    look.silent ? 'sound' : '',
+    look.deaf ? 'microphone' : '',
   ].filter(Boolean)
   if (without.length) parts.push('without=' + without.join(','))
   parts.push('page=' + page, 'limit=' + limit)
@@ -397,6 +397,15 @@ function lookOf(frame, context) {
     // The frame has an accelerometer (the reTerminal Sticky, the round
     // AMOLED): the scenes moved by tilting it first.
     accelerometer: frame.accelerometer === true,
+    // An ESP32 that hears nothing: no microphone (app.frame.sound says the
+    // input a recording would use, "" for none, and whether the owner turned
+    // the microphone off: one that is only off is offered), or a runtime
+    // from before its recordings. A Pi never is: see `without` above.
+    deaf: embedded && (frame.sound ? frame.sound.record === '' && frame.sound.microphoneOff === false : true),
+    // An ESP32 that plays no media: no codec's speaker (app.frame.sound's
+    // media is "speaker" where one plays), or a runtime from before. A Pi
+    // plays wherever it has an output.
+    silent: embedded && !(frame.sound && frame.sound.media),
     embedded,
     width,
     height,

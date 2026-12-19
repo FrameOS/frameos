@@ -54,7 +54,30 @@ when defined(frameosEmbedded) or defined(frameosWasm):
 
 when defined(frameosEmbedded):
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
-    nimStringToJS(ctx, noVideoHere(toNimString(ctx, op)))
+    ## An ESP32's sound is its firmware's (frameos/sound_embedded.nim):
+    ## frameos.audio, frameos.record and seek and release on a sound's ref.
+    let what = toNimString(ctx, op)
+    if what in ["audio", "record", "stopRecord", "seek", "release"]:
+      let e = env(ctx)
+      if e == nil:
+        return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
+      let arg = optionsArg(ctx, argJson)
+      try:
+        case what
+        of "audio":
+          return nimStringToJS(ctx, embeddedAudio(e.runtime.sceneId, arg))
+        of "record", "stopRecord":
+          return nimStringToJS(ctx, embeddedRecord(e.runtime.sceneId, what == "stopRecord",
+                                                    e.runtime.microphoneGrant,
+                                                    e.runtime.assetGrant == agReadWrite, arg))
+        of "seek":
+          return nimStringToJS(ctx, if embeddedSeek(arg{"id"}.getInt(0), arg{"at"}.getFloat(0)): "true" else: "false")
+        else:
+          return nimStringToJS(ctx, if embeddedRelease(arg{"id"}.getInt(0)): "true" else: "false")
+      except CatchableError as err:
+        frameos_apps.logError(e.owner, "frameos." & what & " failed: " & err.msg)
+        return nimStringToJS(ctx, $(%*{"error": err.msg}))
+    nimStringToJS(ctx, noVideoHere(what))
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) = discard
 

@@ -60,6 +60,8 @@ when defined(frameosWasm):
   import frameos/sound # docs/audio.md "The browser": the page plays
   import frameos/sound_remote
   from frameos/utils/redacted_url import shownName
+when defined(frameosEmbedded):
+  import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -3329,6 +3331,10 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
           undef = true
       elif not defined(frameosEmbedded):
         result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+      elif defined(frameosEmbedded):
+        let view = embeddedSoundView()
+        if view.len == 0: undef = true
+        else: result = JS_ParseJSON(ctx, view.cstring, view.len.csize_t, "<sound>")
       else:
         undef = true
     of "status":
@@ -3655,7 +3661,8 @@ proc buildFrameView(e: JsAppEvalEnv) =
     live.incl slot("status")
   # The frame's sound (docs/audio.md), read when read: a volume key moves it,
   # and in the preview the page's players come and go. Every host has the
-  # slot; one with nothing to say answers undefined (`of "sound"`).
+  # slot (an ESP32's is `embeddedSoundView`); one with nothing to say answers
+  # undefined (`of "sound"`).
   live.incl slot("sound")
   let made = JS_NewObject(ctx)
   var at = 0

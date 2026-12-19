@@ -2418,6 +2418,42 @@ check "the_frame_page_lists_what_the_browser_plays":
     @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
   echo "browser sources ok"
 
+check "an_esp32_with_a_codec_has_its_one_speaker_and_microphone":
+  # What an ESP32 with a codec hands over (fos_frame_settings.c, the sources
+  # added by embedded_runtime.nim): one speaker, one microphone, so nothing to
+  # pick where sound plays or which input records; the mixer's sources as a
+  # Pi's.
+  let stops = 1767900600000 # 2026-01-08 19:30 UTC
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.7", "volume": 60, "muted": false,
+        "clickSounds": "normal",
+        "soundOutputs": [{"id": "speaker", "kind": "speaker", "name": "Speaker", "present": true,
+          "media": true, "feedback": true}],
+        "soundSources": [
+          {"source": "internet-radio/radio", "scene": "internet-radio", "key": "radio", "kind": "audio",
+           "state": "playing", "background": true, "volume": 70, "muted": false, "output": "speaker",
+           "peak": [0.3, 0.3], "label": "Night Harbor FM", "stopAt": stops}],
+        "microphoneOff": false, "inputGain": 6,
+        "soundInputs": [{"id": "codec", "kind": "codec", "name": "Microphone", "present": true}]}
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "internet-radio", name: "Internet radio")]
+  let scene = newSettings(frameConfig)
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard scene.draw()
+  scene.openSection(SSounds)
+  let said = words(scene, 480, 1000)
+  if previews.len > 0: scene.drawSized(480, 1000).writeFile(previews / "settings-frame-mixer-esp32.png")
+  doAssert "Playing now" in said and "Internet radio\nNight Harbor FM\nStops at " in said and "Volume 70%" in said, said
+  doAssert "Microphone\n" in said and "Microphone gain" in said, said
+  # One of each: no choice to make.
+  doAssert "Records with" notin said and "Media plays on" notin said and "Voice chat hears with" notin said, said
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+  echo "an ESP32's speaker and microphone ok"
+
 check "the_frame_page_offers_a_frontlight":
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for
   # its lamp's level and one for its color, as the brightness's: on the glass

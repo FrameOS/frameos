@@ -613,6 +613,9 @@ static void add_hardware_json(cJSON *parent)
     /* Parsed back, not added raw: cJSON_Parse is in the image already. */
     cJSON *sound_outputs = fos_sound_outputs_json(outputs, sizeof(outputs)) > 0 ? cJSON_Parse(outputs) : NULL;
     if (sound_outputs) cJSON_AddItemToObject(hw, "soundOutputs", sound_outputs);
+    /* What hears (docs/audio.md "Inputs"): its microphone, `[]` for none. */
+    cJSON *sound_inputs = fos_sound_inputs_json(outputs, sizeof(outputs)) > 0 ? cJSON_Parse(outputs) : NULL;
+    if (sound_inputs) cJSON_AddItemToObject(hw, "soundInputs", sound_inputs);
     /* The SD card: mounted, or why not (the status page's wording). */
     cJSON_AddBoolToObject(hw, "sdCard", fos_assets_sd_mounted());
     /* Local network access (docs/lan-access.md): the cloud has no column of
