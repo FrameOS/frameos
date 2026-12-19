@@ -30,7 +30,7 @@ type Ui = object
   owner: AppRoot
   scene: FrameScene
 
-proc newUi(source: string, id: string, width = 200, height = 100, tree = true): Ui =
+proc newUi(source: string, id: string, width = 200, height = 100): Ui =
   let config = FrameConfig(width: width, height: height, rotate: 0, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp")
   result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config),
@@ -38,7 +38,6 @@ proc newUi(source: string, id: string, width = 200, height = 100, tree = true): 
   result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
   result.runtime = newJsAppRuntime(category = "data", outputType = "image", source = source,
     sourceName = "app.tsx")
-  result.runtime.tree = tree
 
 proc context(ui: Ui): ExecutionContext =
   ExecutionContext(scene: ui.scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
@@ -445,40 +444,6 @@ suite "the retained tree":
     check image[20, 5] == red
     check image[100, 50] == green
 
-  test "the same UI, with the tree and without, is the same picture":
-    const source = """
-      const Card = memo(({ title, on }) => (
-        <div className={`flex flex-col p-2 rounded ${on ? 'bg-green-500' : 'bg-red-500'}`}>
-          <span className="text-xs text-white">{title}</span>
-          {on ? <span className="text-xs">on</span> : null}
-        </div>
-      ))
-      let on = false
-      export function get(app) {
-        return (
-          <div className="flex gap-2 p-2 bg-white" onClick={() => { on = !on }}>
-            {['a', 'b', 'c'].map((t, i) => <Card key={t} title={t} on={on && i === 1} />)}
-            <>
-              <span className="text-xs">{1}{'x'}</span>
-              {[<div key="k" className="w-4 h-4 bg-blue-500" />]}
-            </>
-          </div>
-        )
-      }
-    """
-    let
-      kept = newUi(source, "tests/tree-same-a")
-      classic = newUi(source, "tests/tree-same-b", tree = false)
-    for round in 0 .. 2:
-      if round > 0:
-        check kept.tap(20, 5)
-        check classic.tap(20, 5)
-      let
-        a = kept.render()
-        b = classic.render()
-      check dump(kept.runtime.lastJsxForTests()) == dump(classic.runtime.lastJsxForTests())
-      check differing(a, b) == 0
-
   test "a state set outside a handler asks for one render, of its component alone":
     let ui = newUi("""
       const runs = { app: 0, box: 0 }
@@ -740,9 +705,38 @@ suite "the retained tree":
     check transient.render()[20, 10] == rgbx(255, 0, 0, 255)
     check transient.render()[20, 10] == rgbx(255, 255, 255, 255)
 
+  test "a plain component that names a picture by its ref runs again from what kept its props":
+    # A component with no hook lets its props go once it ran (nothing runs it
+    # alone); one whose output names a picture by its ref is to run at every
+    # whole render, and it does from the component above it that kept its
+    # props, never alone with none (the Kitchen sink's Paint, 2026-12-19).
+    let picture = newImage(8, 8)
+    picture.fill(rgbx(255, 0, 0, 255))
+    let url = "data:image/png;base64," & base64.encode(encodeImage(picture, PngFormat))
+    let ui = newUi("""
+      let photo = null, runs = 0
+      globalThis.report = () => JSON.stringify(runs)
+      const Frame = ({ src, label }) => { runs++; return <div className="w-full h-full"><img className="w-full h-full" src={src} /></div> }
+      const Card = memo(({ src }) => <div className="w-full h-full"><Frame src={src} label="a" /></div>)
+      export function get(app) {
+        if (!photo) photo = frameos.fetchImage('URL', { keep: true }).image
+        return (
+          <div className="flex w-full h-full bg-white">
+            <div className="w-1/2 h-full"><Frame src={photo} label="b" /></div>
+            <div className="w-1/2 h-full"><Card src={photo} /></div>
+          </div>
+        )
+      }
+    """.replace("URL", url), "tests/tree-photo-plain", width = 40, height = 20)
+    for round in 1 .. 3:
+      let image = ui.render()
+      check image[10, 10] == rgbx(255, 0, 0, 255)
+      check image[30, 10] == rgbx(255, 0, 0, 255)
+      check ui.report() == %(2 * round)
+
   test "a hook where no tree keeps it is its first state":
-    # A drawing's component (an <svg> is read and let go), and an app that
-    # keeps no tree: useState is what it starts as, and its setter sets nothing.
+    # A drawing's component (an <svg> is read and let go): useState is what
+    # it starts as, and its setter sets nothing.
     let drawing = newUi("""
       const Dot = () => {
         const [fill, setFill] = useState('#22c55e')
@@ -757,17 +751,6 @@ suite "the retained tree":
     """, "tests/tree-static-svg")
     check drawing.render()[100, 50] == green
     check drawing.render()[100, 50] == green
-    let classic = newUi("""
-      const Box = () => {
-        const [on, setOn] = useState(false)
-        const [n, add] = useReducer((s, a) => s + a, 1)
-        return <div className={`w-10 h-10 ${on || n !== 1 ? 'bg-green-500' : 'bg-red-500'}`} onClick={() => { setOn(true); add(1) }} />
-      }
-      export function get(app) { return <div className="flex bg-white"><Box /></div> }
-    """, "tests/tree-static-classic", tree = false)
-    check classic.render()[20, 5] == red
-    check classic.tap(20, 5)
-    check classic.render()[20, 5] == red
 
 suite "effects and context":
   test "an effect runs once the tree is read, before it is drawn, and again when a dep changes":
@@ -941,60 +924,58 @@ suite "motion":
     motionClock = proc(): float64 = testClock
 
   test "a UI with motion under way asks for its next frame, which no get() draws":
-    for tree in [false, true]:
-      let ui = newUi("""
-        let gets = 0
-        globalThis.report = () => JSON.stringify(gets)
-        export function get(app) {
-          gets++
-          return <div className="relative w-full h-full bg-white"><div className="absolute left-10 top-10 w-10 h-10 bg-red-500 animate-spin" /></div>
-        }
-      """, "tests/motion-" & $tree, tree = tree)
-      testClock = 100.0
-      var ctx = ui.context
-      discard ui.runtime.get(ui.owner, %*{}, ctx)
-      check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
-      check motionFramesAsked
-      check ui.report() == %*1
-      # The next frame: a quarter turn later, drawn from the tree it has.
-      testClock = 100.125
-      ctx = ui.context
-      let turned = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
-      check ui.report() == %*1
-      check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
-      # An eighth of a turn: the square's corner sticks out past its edge.
-      check turned[39, 59] != rgbx(255, 255, 255, 255) or turned[60, 39] != rgbx(255, 255, 255, 255)
+    let ui = newUi("""
+      let gets = 0
+      globalThis.report = () => JSON.stringify(gets)
+      export function get(app) {
+        gets++
+        return <div className="relative w-full h-full bg-white"><div className="absolute left-10 top-10 w-10 h-10 bg-red-500 animate-spin" /></div>
+      }
+    """, "tests/motion")
+    testClock = 100.0
+    var ctx = ui.context
+    discard ui.runtime.get(ui.owner, %*{}, ctx)
+    check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
+    check motionFramesAsked
+    check ui.report() == %*1
+    # The next frame: a quarter turn later, drawn from the tree it has.
+    testClock = 100.125
+    ctx = ui.context
+    let turned = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+    check ui.report() == %*1
+    check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
+    # An eighth of a turn: the square's corner sticks out past its edge.
+    check turned[39, 59] != rgbx(255, 255, 255, 255) or turned[60, 39] != rgbx(255, 255, 255, 255)
 
   test "a transition starts when the classes change and ends without another get()":
-    for tree in [false, true]:
-      let ui = newUi("""
-        let gets = 0, on = false
-        globalThis.report = () => JSON.stringify(gets)
-        export function get(app) {
-          gets++
-          return (
-            <div className="flex w-20 h-10 bg-white" onClick={() => { on = true }}>
-              <div className={`w-10 h-10 bg-red-500 transition-opacity duration-500 ease-linear ${on ? 'opacity-100' : 'opacity-0'}`} />
-            </div>
-          )
-        }
-      """, "tests/motion-transition-" & $tree, tree = tree)
-      testClock = 200.0
-      var ctx = ui.context
-      discard ui.runtime.get(ui.owner, %*{}, ctx)
-      check ctx.nextSleep < 0 # nothing moves
-      check ui.tap(20, 5)
-      ctx = ui.context
-      discard ui.runtime.get(ui.owner, %*{}, ctx) # the class changed: it begins
-      check ui.report() == %*2
-      check ctx.nextSleep > 0
-      testClock = 200.25
-      ctx = ui.context
-      let half = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
-      check ui.report() == %*2
-      check half[20, 5].g.int in 140 .. 180
-      testClock = 201.0
-      ctx = ui.context
-      let done = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
-      check done[20, 5] == red
-      check ctx.nextSleep < 0 # over: no more frames
+    let ui = newUi("""
+      let gets = 0, on = false
+      globalThis.report = () => JSON.stringify(gets)
+      export function get(app) {
+        gets++
+        return (
+          <div className="flex w-20 h-10 bg-white" onClick={() => { on = true }}>
+            <div className={`w-10 h-10 bg-red-500 transition-opacity duration-500 ease-linear ${on ? 'opacity-100' : 'opacity-0'}`} />
+          </div>
+        )
+      }
+    """, "tests/motion-transition")
+    testClock = 200.0
+    var ctx = ui.context
+    discard ui.runtime.get(ui.owner, %*{}, ctx)
+    check ctx.nextSleep < 0 # nothing moves
+    check ui.tap(20, 5)
+    ctx = ui.context
+    discard ui.runtime.get(ui.owner, %*{}, ctx) # the class changed: it begins
+    check ui.report() == %*2
+    check ctx.nextSleep > 0
+    testClock = 200.25
+    ctx = ui.context
+    let half = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+    check ui.report() == %*2
+    check half[20, 5].g.int in 140 .. 180
+    testClock = 201.0
+    ctx = ui.context
+    let done = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+    check done[20, 5] == red
+    check ctx.nextSleep < 0 # over: no more frames
