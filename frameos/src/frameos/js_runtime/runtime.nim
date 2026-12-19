@@ -153,7 +153,7 @@ const __frameosSameProps = (a, b) => {
 // js_runtime/jsx_native.nim); setting it marks those calls dirty. A handler
 // that set signals and nothing else re-runs those components alone
 // (__frameosPartial) and the walker splices their elements into the tree it
-// read last (jsx.nim jsxSplice), with no get(). Outside a memo()'d component
+// read last (jsx.nim treeSplice), with no get(). Outside a memo()'d component
 // a read subscribes nothing.
 globalThis.__frameosDirty = [];
 globalThis.signal = (v) => {
