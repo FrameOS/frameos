@@ -157,6 +157,20 @@ export default function PrivacyPage() {
         <strong>performance of a contract</strong>.
       </p>
 
+      <h3>Sending files to a frame</h3>
+      <p className="copy">
+        upload.frameos.net carries files from a phone to a frame that shows
+        the Upload to frame scene, with no account. What you send is held in
+        our server&rsquo;s memory until the frame has it, 30 minutes at most,
+        and written to no disk or storage of ours on the way. The frame and
+        the phone that sent a file see its name and size; nobody else does.
+        To keep the service from being misused we count requests by IP
+        address, in memory, for at most an hour. The legal basis is{" "}
+        <strong>performance of a contract</strong> (the transfer you ask for)
+        and, for the counting, our <strong>legitimate interest</strong> (art.
+        6(1)(f)) in keeping it from being flooded.
+      </p>
+
       <h3>Security and abuse prevention</h3>
       <p className="copy">
         We record an audit trail of security-relevant actions (sign-ins, device
@@ -358,6 +372,10 @@ export default function PrivacyPage() {
         <li>
           <strong>Voice recordings</strong> — not kept. The text of what was
           said stays in the chat.
+        </li>
+        <li>
+          <strong>Files sent to a frame</strong> — not kept: in memory until
+          the frame has them, 30 minutes at most.
         </li>
         <li>
           <strong>AI replies you reported</strong> — the reply and your

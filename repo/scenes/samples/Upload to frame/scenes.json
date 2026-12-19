@@ -1,0 +1,176 @@
+[
+  {
+    "id": "upload-to-frame",
+    "name": "Upload to frame",
+    "settings": {
+      "category": "System",
+      "needs": [],
+      "execution": "interpreted",
+      "refreshInterval": 3600,
+      "backgroundColor": "#eef1f4",
+      "windowSize": "800x480",
+      "icon": "M9,16V10H5L12,3L19,10H15V16H9M5,20V18H19V20H5Z"
+    },
+    "fields": [
+      {
+        "name": "folder",
+        "label": "Folder in the assets",
+        "type": "string",
+        "value": "Uploads",
+        "hint": "Where files from phones go. Made when the first one comes in; empty for the assets folder itself. Change on the frame's screen picks one too.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "kinds",
+        "label": "Files it takes",
+        "type": "select",
+        "value": "any",
+        "options": [
+          {
+            "value": "any",
+            "label": "Any file"
+          },
+          {
+            "value": "pictures",
+            "label": "Pictures: .jpg .png .gif .webp .bmp .svg"
+          },
+          {
+            "value": "media",
+            "label": "Pictures and videos"
+          },
+          {
+            "value": "documents",
+            "label": "Documents: .pdf .epub .txt .md .json .csv .zip"
+          }
+        ],
+        "hint": "The phone's file picker offers these alone, and the upload service refuses the rest before they are sent.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "maxMb",
+        "label": "Largest file",
+        "type": "select",
+        "value": "25",
+        "options": [
+          {
+            "value": "5",
+            "label": "5 MB"
+          },
+          {
+            "value": "10",
+            "label": "10 MB"
+          },
+          {
+            "value": "25",
+            "label": "25 MB"
+          },
+          {
+            "value": "50",
+            "label": "50 MB"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "existing",
+        "label": "A file that is already there",
+        "type": "select",
+        "value": "rename",
+        "options": [
+          {
+            "value": "rename",
+            "label": "Keep both: number the new one"
+          },
+          {
+            "value": "overwrite",
+            "label": "Replace it"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "frameName",
+        "label": "Name on the phone",
+        "type": "string",
+        "value": "",
+        "placeholder": "Kitchen frame",
+        "hint": "Shown on the phone once it has the code, so it is clear where the files go.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "service",
+        "label": "Upload service",
+        "type": "string",
+        "value": "https://upload.frameos.net",
+        "hint": "Where phones send their files. The frame asks it for a code and takes the files from it; it holds a file in its memory until the frame has it. Run your own from cloud/apps/upload in the FrameOS repository.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "session",
+        "label": "Session",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "inbox",
+        "label": "Files in",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "app": "uploadToFrame",
+    "apps": {
+      "uploadToFrame": {
+        "name": "Upload to frame",
+        "category": "data",
+        "description": "Takes files from a phone: shows a QR code and a code for upload.frameos.net, and saves what comes into a folder of the assets.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Upload to frame/config.json",
+          "app.tsx": "./Upload to frame/app.tsx",
+          "uploads.ts": "./Upload to frame/uploads.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

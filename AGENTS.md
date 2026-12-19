@@ -2110,6 +2110,30 @@
   claim token (`scene_ids`, `starterScenes.ts`, installed by
   `frame-provisioning.ts` as the frame enrolls; docs/cloud-frames.md "A3").
 
+## Upload to frame: `docs/upload-to-frame.md`
+
+- **Upload to frame** is a scene (`repo/scenes/samples/Upload to frame`, one
+  JSX app) and **upload.frameos.net** its relay (`cloud/apps/upload`, a third
+  process on the cloud's host, no part of either control plane: a frame
+  reaches it whoever manages it, so it is one-sided by nature, and the
+  scene's Upload service field points at another). The frame shows a QR code
+  and a six-letter code; a phone opens the page, sends files; the frame takes
+  each a range at a time into a folder of its assets.
+- **The relay keeps everything in its memory and nothing anywhere else**: no
+  database, disk, object store or log of names, codes, tokens or addresses.
+  A file is held until its frame settles it, 30 minutes at most. Never give
+  it storage to "help" (the page and the privacy policy promise this, and
+  nginx must not buffer bodies to disk: cloud/docs/deployment.md "Upload
+  relay"). It restarts only when its bundle changed (`frameos-cloud-update`).
+- Every limit (file size, kinds, queue, memory, wrong codes, per-address
+  budgets) is the relay's model in `src/relay.ts` and `src/server.ts`, held by
+  their tests; a new one goes there and in the doc's table. A file goes out
+  as `application/octet-stream`, attachment, never as a page of the relay.
+- The frame never takes the relay's word for a name, a folder or a kind: it
+  cleans and checks them in `uploads.ts`. `test_upload_to_frame_scene.nim`
+  plays the relay through the HTTP hook; a change to the wire changes the
+  doc, both sides and that test together.
+
 ## Publishers: `cloud/docs/operational-runbooks.md` "Publisher Badges"
 
 - A publisher's name links to `/publishers/<account id>` wherever the store
@@ -2208,7 +2232,7 @@
 - `embedded/` – The ESP32 firmware (`embedded/esp32`, ESP-IDF + the Nim runtime compiled to C) and the Pico W / Pico 2 W thin client (`embedded/pico`, pico-sdk C; Pimoroni Inky Frames). Neither control plane builds firmware: both flash signed release images (a Pico's is a `.uf2` dragged onto the BOOTSEL drive, then provisioned over the same `usb_api` console as an ESP32). The Pico is a thin client by hardware — its PSRAM cannot be memory-mapped — so a plane renders for it. The cloud renders for thin clients (an ESP32-C3 links to it), but the Pico's firmware has no cloud client yet, so the self-hosted backend is its only plane for now (`embedded/pico/README.md` "Limitations", `docs/embedded-todo.md`). The IDF-free ESP32 modules have host tests (`embedded/esp32/main/tests`, see that README's Layout); the Pico's SDK-free modules have theirs in `embedded/pico/tests` (`make -C embedded/pico/tests`). The ESP32-S31 (the Espressif ESP-Mosaico, image `esp32-s31-generic`) is the one chip on ESP-IDF 6.1.1, a preview target built in Espressif's own image with a component lock of its own (README "Toolchain"), and its USB-C is the chip's OTG port: FrameOS's console and the ROM's download mode are two USB devices, so every browser flasher asks for the port again at each change (`s31DownloadPort.ts`, `askForPortAgain`, `PortAgainPrompt.tsx`). `'esp32-s31'` starts with `'esp32-s3'`: tell chips apart with `releaseChip` / `releasePlatformChip`, never a prefix.
 - `android-frame/` – The Android frame: an app (`net.frameos.frame`, "FrameOS Frame"; "FrameOS" alone is the phone app's, `android/`) that runs the bionic FrameOS runtime as its child and is the panel, touch and accelerometer for it (`docs/android-frame.md`). Every release publishes one APK per ABI (`ci-build.sh`, the release's `build-android-frame` job) and builds Google Play's App Bundle from the same runtimes (`build-android-bundle`: signed with the upload key, a workflow artifact the owner uploads, `continue-on-error` so Play never holds a release; docs "Google Play"); its runtime is the Linux one built for `--os:android`, so frame-facing work reaches it with no plane of its own. A new FrameOS is a new APK: neither plane offers it an update (`isAndroidFrame`); the release's APK updates itself from its settings, asking the runtime inside it which release is next (`upgrade --check`), and that code and its permission stay out of Play's bundle (`github/` and `play/`, docs "Updating itself"). A backend reaches it over its admin API alone, though its row says `rpios` (`frame_has_shell_access`, `is_android_frame`), and never writes its `rotate`, which is the app's. Its first start is the app's too ("The first start" there): the store's scenes to tick and Link to cloud, through the runtime's admin API, with `SceneStore.java`'s starters the flasher's (`starterScenes.ts`).
 - `ios/`, `android/` – The native phone apps (SwiftUI; Kotlin and Compose) for both control planes; `docs/mobile-apps.md` is how they stay in step with the SPA, `ios/README.md` and `android/README.md` how to build them. Every release attaches the Android app's APK (`frameos-<version>-app.apk`, the release's `build-android-app` job, signed in `github-release` with the app's own key, never the Android frame's) and keeps its Play App Bundle as a workflow artifact (`build-android-app-bundle`, `continue-on-error`): `docs/android-play.md`, as `docs/ios-app-store.md` is the iOS app's.
-- `cloud/` – FrameOS Cloud: the hosted service (Next.js + Drizzle/Postgres) behind `cloud.frameos.net` and `scenes.frameos.net` (legacy `account.frameos.net` redirects) — accounts, device/backend linking, and the scene store. Part of the monorepo's single pnpm workspace (one root lockfile, Turborepo builds); run pnpm commands from `cloud/`, see `cloud/README.md` and `cloud/docs/cloud-frames.md`. CI runs via `.github/workflows/cloud-ci.yml`.
+- `cloud/` – FrameOS Cloud: the hosted service (Next.js + Drizzle/Postgres) behind `cloud.frameos.net` and `scenes.frameos.net` (legacy `account.frameos.net` redirects) — accounts, device/backend linking, and the scene store — plus the frame hub (`apps/frame-hub`) and the upload relay behind `upload.frameos.net` (`apps/upload`, docs/upload-to-frame.md). Part of the monorepo's single pnpm workspace (one root lockfile, Turborepo builds); run pnpm commands from `cloud/`, see `cloud/README.md` and `cloud/docs/cloud-frames.md`. CI runs via `.github/workflows/cloud-ci.yml`.
 - Supporting files at the root include the Docker configuration (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`), the install/setup scripts under `scripts/`, and the version metadata (`versions.json`, `project-folders.json`, `buildroot-images.json`, `cross-toolchain-images.json`) for packaging and deployment. There is no Procfile any more.
 
 ## Backend notes
