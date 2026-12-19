@@ -3643,8 +3643,11 @@ proc buildFrameView(e: JsAppEvalEnv) =
     live.incl slot("scenes")
   if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("status")
-  when not defined(frameosEmbedded) and not defined(frameosWasm):
-    # The frame's sound (docs/audio.md), read when read: a volume key moves it.
+  when not defined(frameosWasm):
+    # The frame's sound (docs/audio.md), read when read: a volume key moves
+    # it. An ESP32 has it too (`embeddedSoundView`): left out here, its
+    # getter above was never asked and app.frame.sound was undefined on
+    # every board, so a scene took the board for one with no sound.
     live.incl slot("sound")
   let made = JS_NewObject(ctx)
   var at = 0
