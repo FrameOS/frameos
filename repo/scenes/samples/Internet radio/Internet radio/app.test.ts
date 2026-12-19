@@ -416,7 +416,7 @@ describe('playing', () => {
     let tree = when(NOW, () => get(app, makeContext()))
     press(tree, 'stop')
     tree = when(NOW + 1000, () => get(app, makeContext()))
-    expect(release.calls).toEqual([['radio']])
+    expect(release.calls).toEqual([[{ id: 1 }]])
     expect(app.state.tuned.on).toBe(false)
     expect(words(tree)).toContain('Stopped')
     expect(pressables(tree).some((each) => each.icons[0] === 'play')).toBe(true)
@@ -633,8 +633,11 @@ describe('the settings', () => {
   it('does a "Do once" command at the next render, says so, and empties the field', () => {
     directory()
     const { release } = speaker()
-    const app = piApp({ ...tunedTo(JAZZ[0]), command: 'stop' })
+    const app = piApp(tunedTo(JAZZ[0]))
+    when(NOW - 1000, () => get(app, makeContext()))
+    app.state.command = 'stop'
     let tree = when(NOW, () => get(app, makeContext()))
+    expect(release.calls).toEqual([[{ id: 1 }]])
     expect(app.state.command).toBe('')
     expect(app.state.tuned.on).toBe(false)
     expect(words(tree)).toContain('From the settings: Stopped')

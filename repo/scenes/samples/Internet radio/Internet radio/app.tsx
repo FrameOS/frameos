@@ -310,8 +310,12 @@ function playStream(options: { src: string; volume: number; background: boolean;
   if (options.stopAt !== undefined) asked.stopAt = options.stopAt
   return frameos.audio(KEY, asked)
 }
+// The stream is let go by its ref, which a render that stops it does not
+// have: the id the frame gave it is kept for that (a key alone names none).
 function release() {
-  if (typeof frameos.releaseVideo === 'function') frameos.releaseVideo(KEY)
+  const id = Number(frameos.recall('soundId') || 0)
+  if (id && typeof frameos.releaseVideo === 'function') frameos.releaseVideo({ id } as any)
+  frameos.remember('soundId', 0)
 }
 
 type Status = { text: string; live: boolean; problem: string }
@@ -436,6 +440,7 @@ export function get(app, context) {
       }
     }
     if (timer) frameos.remember('timer', false)
+    frameos.remember('soundId', (sound && sound.id) || 0)
     frameos.remember('stopsAt', (sound && sound.stopAt) || 0)
     frameos.remember('restart', false)
     frameos.remember('sounding', true)
