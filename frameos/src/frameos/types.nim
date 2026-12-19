@@ -863,6 +863,10 @@ type
     # code went onto the panel's copy of the last render, after it was stored:
     # the image sinks answer from the stored render while it is up.
     panelOverlayDrawn*: bool
+    # The recording mark went onto the panel's copy of the last render
+    # (docs/audio.md "Privacy"): the next pass after nothing hears takes it
+    # away. Runner thread only.
+    recordingMarkDrawn*: bool
     linkCodeRender*: AppRoot
     linkCodeQrRender*: AppRoot
     linkCodeQrData*: AppRoot

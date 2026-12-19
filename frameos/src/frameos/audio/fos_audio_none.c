@@ -198,3 +198,69 @@ void fos_audio_test_mode(const char *cards_text, const char *hdmi_connected) {
 }
 uint64_t fos_audio_test_frames(void) { return 0; }
 int fos_audio_test_peak(void) { return 0; }
+
+int fos_audio_inputs(fos_sound_input_t *out, int max) {
+    (void)out;
+    (void)max;
+    return 0;
+}
+fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
+                                             const char *const *encoder_argv, unsigned rate, unsigned channels,
+                                             double max_seconds, int gain_db) {
+    (void)device;
+    (void)key;
+    (void)path;
+    (void)encoder_argv;
+    (void)rate;
+    (void)channels;
+    (void)max_seconds;
+    (void)gain_db;
+    return NULL;
+}
+void fos_audio_record_pause(fos_audio_recorder_t *recorder, bool paused) {
+    (void)recorder;
+    (void)paused;
+}
+void fos_audio_record_gain(fos_audio_recorder_t *recorder, int gain_db) {
+    (void)recorder;
+    (void)gain_db;
+}
+int fos_audio_record_state(fos_audio_recorder_t *recorder) {
+    (void)recorder;
+    return FOS_RECORD_ERROR;
+}
+double fos_audio_record_seconds(fos_audio_recorder_t *recorder) {
+    (void)recorder;
+    return 0;
+}
+uint64_t fos_audio_record_bytes(fos_audio_recorder_t *recorder) {
+    (void)recorder;
+    return 0;
+}
+void fos_audio_record_error(fos_audio_recorder_t *recorder, char *buf, size_t cap) {
+    (void)recorder;
+    if (buf != NULL && cap > 0) buf[0] = '\0';
+}
+void fos_audio_record_analyse(fos_audio_recorder_t *recorder, float *bars, int nbars, float *wave, int nwave,
+                              float *peak) {
+    (void)recorder;
+    for (int i = 0; bars != NULL && i < nbars; i++) bars[i] = 0;
+    for (int i = 0; wave != NULL && i < nwave; i++) wave[i] = 0;
+    if (peak != NULL) peak[0] = peak[1] = 0;
+}
+void fos_audio_record_finish(fos_audio_recorder_t *recorder) {
+    (void)recorder;
+}
+void fos_audio_record_free(fos_audio_recorder_t *recorder) {
+    (void)recorder;
+}
+void fos_audio_configure_input(bool microphone_off, int gain_db) {
+    (void)microphone_off;
+    (void)gain_db;
+}
+int fos_audio_recording(void) {
+    return 0;
+}
+void fos_audio_test_inputs(const char *pcm_text) {
+    (void)pcm_text;
+}

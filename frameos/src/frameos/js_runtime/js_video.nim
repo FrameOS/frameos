@@ -597,6 +597,9 @@ else:
       dropSound(i)
     true
 
+  proc endSceneRecordings(sceneId: string)
+  proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
+
   proc pauseSceneSounds*(sceneId: string, paused: bool) =
     ## The scene `sceneId` was switched away from (paused) or opened again
     ## (runner.nim): its sounds of `background: false` stop and go on with
@@ -607,6 +610,8 @@ else:
         continue
       sound.away = paused
       sound.shapeAudio()
+    if paused:
+      endSceneRecordings(sceneId)
     if paused:
       for runtime in liveJsRuntimes:
         if runtime.sceneId != sceneId:
@@ -623,16 +628,200 @@ else:
         inc i
       else:
         dropSound(i)
+    endRecordingsUnless(isScene)
 
   proc stopAllSceneSounds*() =
     while sceneSounds.len > 0:
       dropSound(sceneSounds.high)
+    endRecordingsUnless(proc (sceneId: string): bool = false)
+
+  # ------------------------------------------------- frameos.record
+
+  type JsRecording = object
+    ## `frameos.record(key, {...})` (docs/audio.md "Recording"): a scene's
+    ## recording called `key`, the host's while its scene shows.
+    key, sceneId, mixKey, to, storage, format, input, path, error: string
+    id: int
+    recording: Recording
+    paused: bool
+
+  var sceneRecordings: seq[JsRecording]
+    ## Every scene's recordings: they end when their scene stops showing.
+
+  proc recordingAt(sceneId, key: string): int =
+    for i in 0 ..< sceneRecordings.len:
+      if sceneRecordings[i].sceneId == sceneId and sceneRecordings[i].key == key:
+        return i
+    -1
+
+  proc recordingJson(r: JsRecording, bars = 0, wave = 0): JsonNode =
+    result = %*{"__frameosType": "recording", "id": r.id, "record": r.key, "to": r.to, "storage": r.storage,
+      "format": r.format, "input": r.input}
+    if r.id == 0 or r.recording.isNil:
+      result["state"] = %"error"
+      result["time"] = %0
+      result["bytes"] = %0
+      result["error"] = %(if r.error.len > 0: r.error else: "the recording could not start")
+      return
+    let state = r.recording.state
+    result["state"] = %(case state
+      of rsStarting: "starting"
+      of rsRecording: "recording"
+      of rsPaused: "paused"
+      of rsDone: "done"
+      of rsError: "error")
+    result["time"] = %(round(r.recording.seconds * 1000) / 1000)
+    result["bytes"] = %r.recording.bytes
+    if (bars > 0 or wave > 0) and state in {rsStarting, rsRecording, rsPaused}:
+      let heard = r.recording.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
+    let said = r.recording.error
+    if said.len > 0:
+      result["error"] = %said
+
+  proc noRecordingJson(key, error: string): JsonNode =
+    %*{"__frameosType": "recording", "id": 0, "record": key, "to": "", "format": "wav", "state": "error",
+       "time": 0, "bytes": 0, "error": error}
+
+  proc endRecording(i: int, drop: bool) =
+    ## It ends, its file whole; `drop` lets it go from the list too.
+    sceneRecordings[i].recording.finish()
+    if drop:
+      sceneRecordings[i].recording.free()
+      sceneRecordings.delete(i)
+
+  var encoders: seq[tuple[format: string, can: bool]]
+    ## Which of the formats this frame's ffmpeg encodes, asked once.
+
+  proc canEncode(format: string): bool =
+    for known in encoders:
+      if known.format == format:
+        return known.can
+    var can = false
+    try:
+      let listed = runProcessPiped(ffmpegCommand(), @["-hide_banner", "-encoders"], timeoutMs = 10000).output
+      can = (format == "opus" and "libopus" in listed) or (format == "m4a" and " aac " in listed)
+    except CatchableError:
+      can = false
+    encoders.add (format, can)
+    can
+
+  proc recordingName(key: string): string =
+    ## "recordings/<key> <date> <time>" in the frame's time, a file name's
+    ## letters only.
+    var safe = ""
+    for ch in key:
+      safe.add(if ch in {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', ' '}: ch else: '_')
+    "recordings/" & safe & " " & now().format("yyyy-MM-dd HH-mm-ss")
+
+  proc startRecordingFor(e: JsAppEvalEnv, arg: JsonNode, key, sceneId: string): JsRecording =
+    result = JsRecording(key: key, sceneId: sceneId, mixKey: mixKeyOf(sceneId, key), storage: arg{"storage"}.getStr())
+    if not e.runtime.microphoneGrant:
+      result.error = "frameos.record needs the microphone permission"
+      return
+    let config = e.owner.frameConfig
+    var format = arg{"format"}.getStr("wav")
+    if format notin ["wav", "opus", "m4a"]: format = "wav"
+    if format != "wav" and (not videoAvailable() or not canEncode(format)):
+      format = "wav" # this frame's ffmpeg cannot: WAV, and the ref says so
+    result.format = format
+    var to = arg{"to"}.getStr().strip()
+    if to.len == 0: to = recordingName(key)
+    let ext = "." & format
+    if not to.toLowerAscii().endsWith(ext):
+      let dot = to.rfind('.')
+      if dot > to.rfind('/'): to = to[0 ..< dot]
+      to = to & ext
+    result.to = to
+    # Under recordings/ the microphone is enough; anywhere else is a write.
+    let full = resolveAssetPath(e, to, write = not to.startsWith("recordings/"), storage = result.storage)
+    if full.len == 0:
+      result.error = "frameos.record: " & to & AssetPathRefused.strip(chars = {':', ' '})
+      return
+    try:
+      createDir(full.parentDir())
+    except CatchableError as error:
+      result.error = "frameos.record: " & error.msg
+      return
+    result.path = full
+    result.input = config.recordingInput().kind
+    var error = ""
+    let rate = clamp(arg{"rate"}.getInt(16000), 8000, 48000)
+    let channels = if arg{"channels"}.getInt(1) == 2: 2 else: 1
+    let maxSeconds = clamp(arg{"maxSeconds"}.getFloat(300), 0.1, 3600)
+    result.recording = startRecording(config, result.mixKey, full, format, rate, channels, maxSeconds, error,
+      command = ffmpegCommand())
+    if result.recording.isNil:
+      result.error = error
+      return
+    inc lastSoundId
+    result.id = lastSoundId
+    if config != nil and config.debug:
+      frameos_apps.log(e.owner, %*{"event": "record:start", "to": to, "format": format, "input": result.input})
 
   proc recordJson(e: JsAppEvalEnv, what: string, arg: JsonNode): JsonNode =
-    ## frameos.record and stopRecord (docs/audio.md "Recording"): not built
-    ## yet, so every answer is a recording that cannot start.
-    %*{"__frameosType": "recording", "id": 0, "record": arg{"key"}.getStr("record"),
-       "state": "error", "error": "No microphone here"}
+    ## frameos.record and stopRecord (docs/audio.md "Recording").
+    let key = arg{"key"}.getStr("record")
+    let sceneId = if not e.owner.isNil and not e.owner.scene.isNil: e.owner.scene.id.string else: e.runtime.sceneId
+    let bars = clamp(arg{"bars"}.getInt(0), 0, 75)
+    let wave = clamp(arg{"wave"}.getInt(0), 0, 576)
+    var at = recordingAt(sceneId, key)
+    if what == "stopRecord":
+      if at < 0:
+        return noRecordingJson(key, "nothing records under " & key)
+      endRecording(at, drop = false)
+      result = sceneRecordings[at].recordingJson()
+      if e.owner.frameConfig != nil and e.owner.frameConfig.debug:
+        frameos_apps.log(e.owner, %*{"event": "record:stop", "to": sceneRecordings[at].to,
+          "seconds": result{"time"}})
+      endRecording(at, drop = true)
+      return
+    if arg.len <= 1:
+      # The key alone: the recording of that key, if any.
+      return if at < 0: noRecordingJson(key, "nothing records under " & key)
+             else: sceneRecordings[at].recordingJson(bars, wave)
+    let to = arg{"to"}.getStr().strip()
+    if at >= 0 and to.len > 0 and sceneRecordings[at].to != to and
+        not sceneRecordings[at].to.startsWith(to.changeFileExt("")):
+      # Another file: the one before ends whole, a new one starts.
+      endRecording(at, drop = true)
+      at = -1
+    if at < 0:
+      if sceneRecordings.len >= 4:
+        endRecording(0, drop = true)
+      let made = startRecordingFor(e, arg, key, sceneId)
+      if made.id == 0:
+        if made.error.len > 0 and made.error != "No microphone here":
+          frameos_apps.logError(e.owner, made.error)
+        return made.recordingJson()
+      sceneRecordings.add made
+      at = sceneRecordings.high
+    # Done (its longest, the microphone off) it stays done for its key until
+    # stopRecord: a scene that calls every render starts no second file.
+    let paused = arg{"paused"}.getBool(false)
+    if paused != sceneRecordings[at].paused:
+      sceneRecordings[at].paused = paused
+      sceneRecordings[at].recording.pause(paused)
+    sceneRecordings[at].recordingJson(bars, wave)
+
+  proc endSceneRecordings(sceneId: string) =
+    ## A recording is never in the background: its scene stopped showing.
+    var i = 0
+    while i < sceneRecordings.len:
+      if sceneRecordings[i].sceneId == sceneId:
+        endRecording(i, drop = true)
+      else:
+        inc i
+
+  proc endRecordingsUnless(isScene: proc (sceneId: string): bool) =
+    var i = 0
+    while i < sceneRecordings.len:
+      if isScene(sceneRecordings[i].sceneId):
+        inc i
+      else:
+        endRecording(i, drop = true)
 
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
     ## The prelude's one door for video: `op` and its options as JSON, JSON

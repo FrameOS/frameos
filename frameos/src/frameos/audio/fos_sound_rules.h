@@ -61,6 +61,10 @@ const char *fos_output_kind_name(int kind);
  * the jack, a USB-Audio card as USB, any other card as an I2S HAT, all of
  * them present but HDMI. The number of outputs, at most `max`. */
 int fos_sound_parse_cards(const char *text, fos_sound_output_t *out, int max);
+/* The same, but a card /proc/asound/pcm (`pcm_text`) lists no playback
+ * device of is left out: a USB microphone or a webcam plays nothing. With
+ * no `pcm_text` ("" or NULL), fos_sound_parse_cards. */
+int fos_sound_parse_outputs(const char *cards_text, const char *pcm_text, fos_sound_output_t *out, int max);
 
 /* A DRM connector's `status` file says something is plugged in. */
 bool fos_sound_drm_connected(const char *status_text);

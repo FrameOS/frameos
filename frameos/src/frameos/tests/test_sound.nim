@@ -465,6 +465,151 @@ suite "the mixer, on no device":
     check some > 10 # noise is everywhere
     player.stop()
 
+suite "the inputs and a recording, on no device":
+  const
+    MicPcm = "00-00: MAI PCM i2s-hifi-0 : MAI PCM i2s-hifi-0 : playback 1\n" &
+      "02-00: USB Audio : USB Audio : capture 1\n"
+    WithMic = """ 0 [vc4hdmi0      ]: vc4-hdmi - vc4-hdmi-0
+                      vc4-hdmi-0
+ 2 [Device         ]: USB-Audio - USB PnP Sound Device
+                      C-Media USB PnP Sound Device at usb-0000:01:00.0-1.3, full speed
+"""
+
+  setup:
+    soundTestMode(WithMic, "1")
+    soundTestInputs(MicPcm)
+
+  teardown:
+    soundTestInputs("")
+
+  test "a card that only captures is an input and no output":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    let outputs = soundOutputsJson()
+    check outputs.len == 1
+    check outputs[0]["id"].getStr() == "alsa:vc4hdmi0"
+    let inputs = soundInputsJson(config)
+    check inputs == %*[{"id": "alsa:Device", "kind": "usb", "name": "USB PnP Sound Device", "present": true,
+      "record": true, "voice": true}]
+    let view = soundView(config)
+    check view["record"].getStr() == "usb"
+    check not view["microphoneOff"].getBool()
+    let report = soundReport(config)
+    check report["soundInputs"].len == 1
+    check report["inputGain"].getInt() == 0
+
+  test "microphone off: no input hears, and nothing records":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100, microphoneOff: true))
+    applySound(config)
+    check not soundInputsJson(config)[0]["record"].getBool()
+    check soundView(config)["record"].getStr() == ""
+    var error = ""
+    let recording = startRecording(config, "tests/memo", getTempDir() / "frameos-off.wav", "wav", 16000, 1, 10,
+      error)
+    check recording.isNil
+    check error == "the microphone is off"
+
+  test "a chosen input that is gone stays on the list, not there, and the other one hears":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100,
+      soundRoute: SoundRoute(record: "alsa:Webcam")))
+    applySound(config)
+    let inputs = soundInputsJson(config)
+    check inputs.len == 2
+    check inputs[1]["id"].getStr() == "alsa:Webcam"
+    check not inputs[1]["present"].getBool()
+    check inputs[0]["record"].getBool()
+
+  test "a recording: a WAV whole when it ends, its meter while it runs, the mark while it hears":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100, inputGain: 6))
+    applySound(config)
+    let path = getTempDir() / "frameos-memo-" & $getCurrentProcessId() & ".wav"
+    var error = ""
+    var recording = startRecording(config, "tests/memo", path, "wav", 16000, 1, 10, error)
+    check not recording.isNil
+    check recording()
+    for i in 0 ..< 100:
+      if recording.state == rsRecording and recording.seconds > 0.3: break
+      sleep(10)
+    check recording.state == rsRecording
+    let heard = recording.heardNow(16, 32)
+    check heard.peak[0] > 0.3 # a quarter of full scale, and 6 dB more
+    check heard.bars.len == 16
+    var listed = false
+    for source in soundSources():
+      if source.source == "tests/memo": listed = source.kind == sourceRecord
+    check listed
+    recording.pause(true)
+    let held = recording.seconds
+    sleep(100)
+    check abs(recording.seconds - held) < 0.02
+    check recording.state == rsPaused
+    recording.pause(false)
+    sleep(150)
+    recording.finish()
+    check recording.state == rsDone
+    check not recording()
+    let seconds = recording.seconds
+    let bytes = recording.bytes
+    recording.free()
+    let data = readFile(path)
+    check data.len == int(bytes)
+    check data[0 ..< 4] == "RIFF"
+    check data[8 ..< 12] == "WAVE"
+    let frames = (data.len - 44) div 2
+    check abs(frames.float / 16000 - seconds) < 0.001
+    # ffmpeg reads it as what it says it is.
+    if findExe("ffprobe").len > 0:
+      let probe = execCmdEx("ffprobe -v error -show_entries stream=sample_rate,channels,codec_name -of csv=p=0 " &
+        quoteShell(path))
+      check probe.output.strip() == "pcm_s16le,16000,1"
+    removeFile(path)
+
+  test "a recording ends at its longest, and when the microphone is turned off":
+    let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+    applySound(config)
+    let path = getTempDir() / "frameos-short-" & $getCurrentProcessId() & ".wav"
+    var error = ""
+    var short = startRecording(config, "tests/short", path, "wav", 8000, 1, 0.2, error)
+    for i in 0 ..< 100:
+      if short.state == rsDone: break
+      sleep(10)
+    check short.state == rsDone
+    check abs(short.seconds - 0.2) < 0.011
+    short.free()
+    var long = startRecording(config, "tests/long", path, "wav", 8000, 2, 60, error)
+    sleep(150)
+    config.deviceConfig.microphoneOff = true
+    applySound(config)
+    for i in 0 ..< 100:
+      if long.state == rsDone: break
+      sleep(10)
+    check long.state == rsDone
+    check long.error == "the microphone was turned off"
+    check long.seconds > 0.05
+    long.free()
+    config.deviceConfig.microphoneOff = false
+    applySound(config)
+    removeFile(path)
+
+  test "opus and m4a: ffmpeg encodes what is heard":
+    if findExe("ffmpeg").len == 0 or findExe("ffprobe").len == 0:
+      skip()
+    else:
+      let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+      applySound(config)
+      for (format, codec) in [("opus", "opus"), ("m4a", "aac")]:
+        let path = getTempDir() / "frameos-enc-" & $getCurrentProcessId() & "." & format
+        var error = ""
+        var recording = startRecording(config, "tests/enc", path, format, 16000, 1, 10, error)
+        check not recording.isNil
+        sleep(400)
+        recording.finish()
+        check recording.state == rsDone
+        recording.free()
+        let probe = execCmdEx("ffprobe -v error -show_entries stream=codec_name -of csv=p=0 " & quoteShell(path))
+        check probe.output.strip() == codec
+        removeFile(path)
+
 # ------------------------------------------------------------ the core mixer
 
 type

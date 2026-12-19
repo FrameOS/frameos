@@ -107,6 +107,18 @@ export function get(app) {
 }
 """
 
+const memo = """
+export function get(app) {
+  const options = { bars: 8 }
+  if (app.state.format) options.format = app.state.format
+  if (app.state.paused) options.paused = true
+  const rec = app.state.stop ? frameos.stopRecord('memo') : frameos.record('memo', options)
+  frameos.setState('rec', rec)
+  frameos.setState('sound', app.frame.sound)
+  return <div className="w-full h-full" />
+}
+"""
+
 const finder = """
 export function get(app) {
   frameos.setState('audio', frameos.audio('radio'))
@@ -125,7 +137,7 @@ suite "sound in a JS app":
     discard ui.render()
     check ui.scene.state{"video"}.getBool() == (findExe("ffmpeg").len > 0)
     check ui.scene.state{"sound"} == %*{"volume": 70, "muted": false, "feedback": "hdmi", "media": "hdmi",
-      "sources": [{"source": "feedback", "scene": "", "key": "feedback", "kind": "feedback", "state": "paused",
+      "record": "", "microphoneOff": false, "sources": [{"source": "feedback", "scene": "", "key": "feedback", "kind": "feedback", "state": "paused",
         "background": false, "volume": 100, "muted": false, "output": "hdmi", "peak": [0, 0]}]}
 
   test "a video's soundtrack plays at the frame's volume, and none when muted":
@@ -235,5 +247,100 @@ suite "sound in a JS app":
     check ui.scene.state{"audio"}{"error"}.getStr().len > 0
     releaseIdleJsAppRuntimes()
     stopAllSceneSounds()
+
+suite "recording in a JS app":
+  const
+    MicCards = """ 0 [vc4hdmi0      ]: vc4-hdmi - vc4-hdmi-0
+                      vc4-hdmi-0
+ 2 [Device         ]: USB-Audio - USB PnP Sound Device
+                      C-Media USB PnP Sound Device at usb-0000:01:00.0-1.3, full speed
+"""
+    MicPcm = "02-00: USB Audio : USB Audio : capture 1\n"
+
+  setup:
+    soundTestMode(MicCards, "1")
+    soundTestInputs(MicPcm)
+    applySound(config)
+
+  teardown:
+    stopAllSceneSounds()
+    soundTestInputs("")
+    soundTestMode(Pi4, "1")
+
+  test "without the microphone permission it records nothing":
+    let ui = newUi(memo, "tests/memo-none", config)
+    discard ui.render()
+    check ui.scene.state{"rec"}{"id"}.getInt() == 0
+    check ui.scene.state{"rec"}{"state"}.getStr() == "error"
+    check "microphone permission" in ui.scene.state{"rec"}{"error"}.getStr()
+    check not recording()
+    releaseIdleJsAppRuntimes()
+
+  test "a recording under recordings/, its meter, the mark, and a whole WAV at stopRecord":
+    let ui = newUi(memo, "tests/memo", config)
+    ui.runtime.microphoneGrant = true
+    discard ui.render()
+    let rec = ui.scene.state{"rec"}
+    check rec{"id"}.getInt() > 0
+    check rec{"state"}.getStr() in ["starting", "recording"]
+    check rec{"format"}.getStr() == "wav"
+    check rec{"input"}.getStr() == "usb"
+    check rec{"to"}.getStr().startsWith("recordings/memo ")
+    check rec{"to"}.getStr().endsWith(".wav")
+    check ui.scene.state{"sound"}{"record"}.getStr() == "usb"
+    check recording()
+    sleep(400)
+    discard ui.render()
+    check ui.scene.state{"rec"}{"state"}.getStr() == "recording"
+    check ui.scene.state{"rec"}{"time"}.getFloat() > 0.2
+    check ui.scene.state{"rec"}{"bars"}.len == 8
+    check ui.scene.state{"rec"}{"peak"}[0].getFloat() > 0.1
+    var listed = false
+    for source in ui.scene.state{"sound"}{"sources"}:
+      if source{"source"}.getStr() == "tests/memo/memo": listed = source{"kind"}.getStr() == "record"
+    check listed
+    ui.scene.state["stop"] = %*true
+    discard ui.render()
+    let done = ui.scene.state{"rec"}
+    check done{"state"}.getStr() == "done"
+    check not recording()
+    let file = assets / done{"to"}.getStr()
+    check fileExists(file)
+    let data = readFile(file)
+    check data[0 ..< 4] == "RIFF"
+    check data.len == done{"bytes"}.getInt()
+    if haveFfmpeg:
+      let probe = execCmdEx("ffprobe -v error -show_entries stream=sample_rate,channels -of csv=p=0 " &
+        quoteShell(file))
+      check probe.output.strip() == "16000,1"
+    releaseIdleJsAppRuntimes()
+
+  test "a recording ends when its scene stops showing, and with the microphone off":
+    let ui = newUi(memo, "tests/memo-away", config)
+    ui.runtime.microphoneGrant = true
+    discard ui.render()
+    check recording()
+    pauseSceneSounds("tests/memo-away", true)
+    check not recording()
+    pauseSceneSounds("tests/memo-away", false)
+    discard ui.render()
+    check recording()
+    sleep(100)
+    config.deviceConfig.microphoneOff = true
+    applySound(config)
+    sleep(100)
+    check not recording()
+    discard ui.render()
+    check ui.scene.state{"rec"}{"state"}.getStr() == "done"
+    check ui.scene.state{"sound"}{"microphoneOff"}.getBool()
+    ui.scene.state["stop"] = %*true
+    discard ui.render()
+    ui.scene.state["stop"] = %*false
+    discard ui.render()
+    check ui.scene.state{"rec"}{"id"}.getInt() == 0
+    check ui.scene.state{"rec"}{"error"}.getStr() == "the microphone is off"
+    config.deviceConfig.microphoneOff = false
+    applySound(config)
+    releaseIdleJsAppRuntimes()
 
 removeDir(assets)
