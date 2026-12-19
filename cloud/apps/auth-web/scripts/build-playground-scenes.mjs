@@ -48,10 +48,6 @@ export const excludedTemplates = new Set([
   "Philips Hue",
   // A Plex account, signed in on the frame, and a Plex Media Server.
   "Plex",
-  // A recorder: the page plays a scene's sound (docs/audio.md "The browser"),
-  // but frameos.record is a Pi's and an ESP32's, and a playground has no
-  // memos to play.
-  "Voice memos",
   // Video plays on a Pi (docs/video.md): the browser's runtime has no ffmpeg.
   "Slow movie",
   // A Spotify account and an app of one's own on developer.spotify.com.

@@ -1078,8 +1078,9 @@ with the same calls and answers as on a Pi.
   an input, `browser` ("This browser"); without one, `frameos.record`
   answers "No microphone here". A browser gives a microphone only to a
   secure page (https, or this computer), so a backend served over plain
-  http from elsewhere has none, and nor has FrameOS Cloud while its pages
-  send `microphone=()`.
+  http from elsewhere has none. FrameOS Cloud's pages allow it for
+  themselves (`microphone=(self)` in auth-web's `next.config.ts`), so the
+  editor's preview, the store's and the playground record.
 - **The runtime writes the file**: a 16-bit PCM WAV (`audio/fos_wav.h`, the
   writer every host has) in the preview's assets, `recordings/` by default,
   so the Assets panel and the scene's own player find it like any other
