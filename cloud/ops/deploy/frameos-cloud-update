@@ -68,6 +68,7 @@ set -euo pipefail
 #   FRAMEOS_CLOUD_SERVICE_USER    owner of the release tree (frameos-cloud)
 #   FRAMEOS_CLOUD_LOCK_WAIT       seconds to wait for a concurrent deploy (900)
 #   FRAMEOS_CLOUD_FORCE_HUB_RESTART  restart the frame hub even if unchanged
+#   FRAMEOS_CLOUD_FORCE_UPLOAD_RESTART  restart the upload relay even if unchanged
 
 app_link="/opt/frameos-cloud"
 previous_link="/opt/frameos-cloud.previous"
@@ -85,6 +86,11 @@ upstream_file="/etc/nginx/conf.d/frameos-cloud-upstream.conf"
 unit_prefix="frameos-cloud-auth-web@"
 unit_dir="/etc/systemd/system"
 hub_unit="frameos-cloud-frame-hub.service"
+# The upload relay (upload.frameos.net, cloud/apps/upload): files on their way
+# from a phone to a frame, held in its memory alone. Same rule as the hub:
+# restarted only when its bundle changed, recorded as a hash.
+upload_unit="frameos-cloud-upload.service"
+upload_state_file="/etc/frameos-cloud/upload-bundle.sha256"
 # Where this script is installed. Not "$0": ssh runs it by bare name off
 # PATH, and usage() and the drift check need a path they can open. Both
 # files are installed by cloud/ops/deploy/install.sh (--scripts-only) from a
@@ -421,6 +427,43 @@ restart_frame_hub() {
   return 0
 }
 
+restart_upload_relay() {
+  # The relay keeps every session and every file on its way in memory, so a
+  # restart costs each frame showing the Upload to frame scene a new code and
+  # drops what was in flight. Like the hub, it is restarted only when the
+  # bundle it would run differs from the one it runs, and like the hub's, a
+  # failure is reported at the end rather than stopping a swap already made.
+  local release="$1"
+  if ! systemctl cat "$upload_unit" >/dev/null 2>&1; then
+    log "${upload_unit} is not installed; skipping (see cloud/docs/deployment.md)"
+    return 0
+  fi
+  local bundle="$release/cloud/apps/upload/dist/index.cjs"
+  local incoming="" recorded=""
+  if [ -f "$bundle" ]; then
+    incoming="$(sha256sum "$bundle" | cut -d' ' -f1)"
+  fi
+  [ -r "$upload_state_file" ] && recorded="$(tr -dc '0-9a-f' <"$upload_state_file")"
+  if [ -z "${FRAMEOS_CLOUD_FORCE_UPLOAD_RESTART:-}" ] &&
+    [ -n "$incoming" ] && [ "$incoming" = "$recorded" ] &&
+    systemctl is-active --quiet "$upload_unit"; then
+    log "upload relay bundle is unchanged; leaving it up (codes and files in flight stay)"
+    return 0
+  fi
+  log "restarting the upload relay (frames showing Upload to frame get new codes)"
+  if ! systemctl restart "$upload_unit" || ! systemctl is-active --quiet "$upload_unit"; then
+    log "WARNING: the upload relay did not come back"
+    systemctl status --no-pager --lines=30 "$upload_unit" >&2 || true
+    return 1
+  fi
+  if [ -n "$incoming" ]; then
+    printf '%s\n' "$incoming" >"$upload_state_file"
+  else
+    rm -f "$upload_state_file"
+  fi
+  return 0
+}
+
 # Can the frame hub in this release store a picture? Asked of the bundle about
 # to ship, before migrations and before anything is flipped, under the hub's
 # own sandbox, with the R2 keys from its env file and nothing else (the
@@ -656,6 +699,8 @@ activate_release() {
 
   local hub_ok=true
   restart_frame_hub "$release" || hub_ok=false
+  local upload_ok=true
+  restart_upload_relay "$release" || upload_ok=false
 
   # systemd will not start an instance that is enabled but was stopped, and
   # an enabled instance is what survives a reboot. Enable the live one and
@@ -682,6 +727,7 @@ activate_release() {
   # Reported last, and as a failure, but only after the swap is fully tidy:
   # auth-web is serving the new release either way.
   [ "$hub_ok" = true ] || die "auth-web is live but ${hub_unit} is down"
+  [ "$upload_ok" = true ] || die "auth-web is live but ${upload_unit} is down"
   return 0
 }
 
