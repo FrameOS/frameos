@@ -11,6 +11,7 @@ intptr_t fos_style_family(const char *s, size_t len);
 typedef struct {
     fos_box_t *box;
     fos_text_t *text;
+    fos_moves_t *moves;
     float width, height;
 } reader_t;
 
@@ -89,8 +90,10 @@ enum {
 };
 enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
 #define OF_TEXT 0x8000             /* `at` is in the text style */
+#define OF_MOVES 0x4000            /* `at` is in the motion */
 #define IN_BOX(field) offsetof(fos_box_t, field)
 #define IN_TEXT(field) (offsetof(fos_text_t, field) | OF_TEXT)
+#define IN_MOVES(field) (offsetof(fos_moves_t, field) | OF_MOVES)
 #define HEADS(H) \
     H("flex", FLEX) \
     H("inline", CHOICE, DISPLAYS, IN_BOX(display)) \
@@ -151,8 +154,8 @@ enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
     H("scale", SCALE) \
     H("rotate", ROTATE) \
     H("transition", TRANSITION) \
-    H("duration", MS, 0, IN_BOX(duration)) \
-    H("delay", MS, 0, IN_BOX(delay)) \
+    H("duration", MS, 0, IN_MOVES(duration)) \
+    H("delay", MS, 0, IN_MOVES(delay)) \
     H("ease", EASE) \
     H("animate", ANIMATE)
 
@@ -376,7 +379,10 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
     i = pick(s, head_end, k_heads);
     if (i < 0) return;
     const unsigned op = k_head[i].op, arg = k_head[i].arg;
-    char *at = k_head[i].at & OF_TEXT ? (char *)text + (k_head[i].at & ~OF_TEXT) : (char *)box + k_head[i].at;
+    char *at = k_head[i].at & OF_TEXT    ? (char *)text + (k_head[i].at & ~OF_TEXT)
+               : k_head[i].at & OF_MOVES ? (char *)c->moves + (k_head[i].at & ~OF_MOVES)
+                                         : (char *)box + k_head[i].at;
+    fos_moves_t *moves = c->moves;
     switch (op) {
     case SET:
         *at = arg;
@@ -571,7 +577,8 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
            a percentage is of its own size, as CSS's. */
         if ((i = pick(r, r_end, "x y ")) < 0 || !length(c, sub, end, i == 1, &l)) return;
         if (negative) l.v = -l.v;
-        box->translate[i] = l;
+        moves->translate[i] = l;
+        moves->any = 1;
         return;
     case SCALE: {
         /* scale-95, scale-x-110, scale-[1.7] */
@@ -585,8 +592,9 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
             return;
         }
         if (negative) v = -v;
-        if (i != 1) box->scale[0] = v;
-        if (i != 0) box->scale[1] = v;
+        if (i != 1) moves->scale[0] = v;
+        if (i != 0) moves->scale[1] = v;
+        moves->any = 1;
         return;
     }
     case ROTATE: {
@@ -597,7 +605,8 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
             if (e - r > 3 && !memcmp(e - 3, "deg", 3)) e -= 3;
         }
         if (!fos_style_number(r, e, &v)) return;
-        box->rotate = negative ? -v : v;
+        moves->rotate = negative ? -v : v;
+        moves->any = 1;
         return;
     }
     case TRANSITION:
@@ -607,8 +616,9 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
         if (r < end && i < 0) return;
         if (r >= end) i = 0;
         else i++;
-        box->transition = "\7\7\4\1\2\0"[i];
-        if (box->transition && !box->duration) box->duration = 150;
+        moves->transition = "\7\7\4\1\2\0"[i];
+        if (moves->transition && !moves->duration) moves->duration = 150;
+        moves->any = 1;
         return;
     case MS: {
         /* duration-300, delay-[2s]: in milliseconds, a minute at most. */
@@ -625,10 +635,10 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
         return;
     }
     case EASE:
-        if ((i = pick(r, end, "linear in out in-out ")) >= 0) box->ease = (uint8_t)(i + 1);
+        if ((i = pick(r, end, "linear in out in-out ")) >= 0) moves->ease = (uint8_t)(i + 1);
         return;
     case ANIMATE:
-        if ((i = pick(r, end, "none spin ping pulse bounce ")) >= 0) box->animate = (uint8_t)i;
+        if ((i = pick(r, end, "none spin ping pulse bounce ")) >= 0) moves->animate = (uint8_t)i, moves->any = 1;
         return;
     }
 }
@@ -650,10 +660,10 @@ static bool holds(const reader_t *c, const char *s, const char *end, unsigned st
     return states >> (i - 7) & 1;
 }
 
-void fos_style_apply(fos_box_t *box, fos_text_t *text, const char *classes, size_t len, float width, float height,
-                     uint8_t states)
+void fos_style_apply(fos_box_t *box, fos_text_t *text, fos_moves_t *moves, const char *classes, size_t len,
+                     float width, float height, uint8_t states)
 {
-    const reader_t c = {box, text, width, height};
+    const reader_t c = {box, text, moves, width, height};
     const char *s = classes, *end = classes + len;
     while (s < end) {
         if (is_space(*s)) {
@@ -706,10 +716,15 @@ void fos_style_init_box(fos_box_t *box)
     memset(box, 0, sizeof *box);
     for (int i = 0; i < 4; i++) box->margin[i].kind = FOS_LEN_PX; /* auto only when m-auto says so */
     box->shrink = box->opacity = 1;
-    box->scale[0] = box->scale[1] = 1;
-    box->translate[0].kind = box->translate[1].kind = FOS_LEN_PX;
     box->items = FOS_ALIGN_STRETCH;
     box->border_color = (fos_rgba_t){0xe5, 0xe7, 0xeb, 255}; /* gray-200, Tailwind's default */
+}
+
+void fos_style_init_moves(fos_moves_t *moves)
+{
+    memset(moves, 0, sizeof *moves);
+    moves->scale[0] = moves->scale[1] = 1;
+    moves->translate[0].kind = moves->translate[1].kind = FOS_LEN_PX;
 }
 
 void fos_style_init_text(fos_text_t *text)

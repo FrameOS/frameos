@@ -1455,12 +1455,13 @@
   splices, as it always has** (owner, 2026-12-19: no scene out there loses
   what it did). The tree was every UI's for a day and went back: on the UX
   bench's E1004 Visited world map lost its title after a scene switch (the
-  trees kept beside it took the room its text needed), World clock's peak
-  grew 140 KB, and a component runs after `get()` returns, so a scene that
-  collects in its components and reads it in `get()` changes. The tree
-  becomes the default only when the UX bench runs every sample on every
-  panel the same with it (`tools/ux-bench`, two runs of each build: the
-  games and clocks differ run to run), memory included. Both readers read
+  trees kept beside it took the room its text needed), and a component runs
+  after `get()` returns, so a scene that collects in its components and
+  reads it in `get()` changes. The tree becomes the default only when the UX
+  bench runs every sample on every panel the same with it (`tools/ux-bench`,
+  two runs of each build: the games and clocks differ run to run, and a
+  scene drawn by the hour, World clock, peaks by the hour: compare memory
+  run back to back), memory included. Both readers read
   an element through `jsx.nim` `element`: a new attribute goes there once.
   A kept node says what its element's props say and nothing else, so what a
   node takes from anywhere else (a picture by its ref, a theme's look) is

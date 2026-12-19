@@ -30,6 +30,11 @@ from frameos/cursor_shape import csPointer, cursorCode
 export keyboard.KeyboardPage
 
 const MaxHoles* = 8
+const KeptAnswers = 5
+  ## The layout answers a node keeps (UiNode.answers): a key of a keypad, a
+  ## flex item of a grid of flex rows, is asked five questions a layout (its
+  ## size in the room, then at the height its row first gives it, then at the
+  ## height the rows share out, each with one side fixed and with both).
   ## Past this many a `<Scene>` is a picture, as one that cannot be a hole is.
 
 type
@@ -155,12 +160,13 @@ type
     text*: string
 
   LayoutAnswer = object
-    ## A layout call's question (fixed sides, width, height) and its answer,
-    ## and the layout pass that worked it out.
-    fix: int
+    ## A layout call's question (width, height, and its fixed sides, a bit
+    ## each, the two low bits of `stamp`) and its answer, and the last layout
+    ## pass that asked it (`stamp` above them). 20 bytes; a stamp of 0 is
+    ## none.
     w, h: float32
     size: Vec2
-    gen: int
+    stamp: uint32
 
   UiMemo* = ref object
     ## What the last layout of a UI set in type, for the next one (one per
@@ -215,10 +221,15 @@ type
     bg, line: ColorRGBA
 
   Motion = ref object
-    ## A node's motion: its `animate-*` since `begun`, and a transition under
-    ## way (`easing`) from `start` at `at` (its delay counted) for `dur`
-    ## seconds, of the values `mask` says (Transition* bits). Seconds are
-    ## `motionNow`'s.
+    ## A node's motion: what its classes say of it (`style`), its
+    ## `animate-*` since `begun`, and a transition under way (`easing`) from
+    ## `start` at `at` (its delay counted) for `dur` seconds, of the values
+    ## `mask` says (Transition* bits). Seconds are `motionNow`'s. `shown`:
+    ## what its last emit showed, where a transition of the node built in its
+    ## place starts from. Only a node with a class of motion has one.
+    style: Moves
+    shown: MotionValues
+    shownSet: bool
     animate: uint8
     begun: float64
     easing: bool
@@ -236,42 +247,28 @@ type
     styles: seq[Text]     # ... in the style each was written in
     x, y: float32         # border box, from the parent's border box
     size: Vec2
-    # The last layout call: a container asks a child for its size before it
-    # places it, often with the same question twice.
-    lastW, lastH: float32
-    lastFix: int
-    lastSize: Vec2
-    # The layout before that (a flex item is measured, then placed: two
-    # calls, both the same the next time an unchanged item is laid out), and
-    # the call the node was asked for last, which its children are placed
-    # for before it is emitted (`placed`).
-    prevW, prevH: float32
-    prevFix: int
-    prevSize: Vec2
-    prevGen: int
-    # And two before those: an item of a grid or a wrapping row is asked
-    # three questions a layout (its size in the room offered, then at its
-    # width, then at its width and height), so two answers kept missed every
-    # time and every node of a UI was laid out again at every tap, ~14 ms of
-    # the Calculator sample's on a SenseCAP Indicator (2026-11-24).
-    older: array[2, LayoutAnswer]
-    asked: (int, float32, float32)
+    # The answers it gave, the last worked out first: a container asks a
+    # child for its size before it places it, often with the same question
+    # twice, and an item of a grid or a wrapping row is asked three a layout
+    # (its size in the room offered, then at its width, then at its width and
+    # height), so two answers kept missed every time and every node of a UI
+    # was laid out again at every tap, ~14 ms of the Calculator sample's on a
+    # SenseCAP Indicator (2026-11-24). The first is the call its children are
+    # placed for; `asked`, the call it was asked for last, which they are
+    # placed for before it is emitted (`placed`).
+    answers: array[KeptAnswers, LayoutAnswer]
+    asked: (int8, float32, float32)
     # The relayout boundary (`takesLastAnswers`). `was`: the node of the last
     # layout this one was built in place of, until its first layout call,
-    # when what it was built from but its children is the same. `asks`: the
-    # questions it was asked in layout pass `askGen` and what it answered,
-    # MaxAsks at most (`askN` -1: more). `lastGen`: the pass its last answer was
-    # worked out in, the one its children were placed for (`prevGen` and
-    # `older`'s `gen` the passes of the answers before).
-    motion: Motion       ## what moves of it by itself, nil when nothing does
-    shown: MotionValues  ## what its last emit showed of that, where a transition starts from ...
-    shownSet: bool       ## ... once it was emitted
-    moving: bool         ## it, or a node in it, has motion: its emit is never taken back whole
+    # when what it was built from but its children is the same. `askN`: how
+    # many questions it was asked in layout pass `askGen`, the answers stamped
+    # with that pass (-1: more than it keeps). `lastGen`: the pass its first
+    # answer was worked out in, the one its children were placed for.
     was: UiNode
-    asks: array[4, LayoutAnswer]
-    moreAsks: seq[LayoutAnswer] ## past four, MaxAsks in all (a key in a row in a column)
+    askGen, lastGen: uint32
     askN: int8
-    askGen, lastGen: int
+    moving: bool          ## it, or a node in it, has motion: its emit is never taken back whole
+    motion: Motion        ## what its classes of motion say and what moves of it, nil when it has none
     # An item's margins and sizes while its container lays it out.
     margins: array[4, float32]
     autos: set[0 .. 3]
@@ -317,7 +314,7 @@ type
       clipped, clipPages: bool
     emittedAt: array[7, float32]
     emittedOver: ColorRGBA  ## the backdrop its emit pre-blended against
-    emittedFor: (int, float32, float32)
+    emittedFor: (int8, float32, float32)
     emittedGradients: (int, int)
     # What the pointer can do to it (UiRegion).
     key: int
@@ -353,7 +350,6 @@ const
   GripKey = 1 shl 27     ## the frame's keyboard's bar, as a window (KeyboardDock)
   Unbounded = 1e9'f32
   MaxDepth = 64
-  MaxAsks = 16 ## questions a node keeps of a layout pass (`asks`)
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off, raises: [].}
 
@@ -492,8 +488,8 @@ proc addRuns(n: SvgNode, style: Text, into: UiNode, rootW, rootH: float32, depth
       child.addRuns(text, into, rootW, rootH, depth + 1, states)
 
 proc newUiNode(kind: UiKind, text: Text): UiNode =
-  UiNode(kind: kind, box: initBox(), text: text, lastFix: -1, prevFix: -1,
-    older: [LayoutAnswer(fix: -1), LayoutAnswer(fix: -1)], emittedFor: (-1, 0'f32, 0'f32))
+  UiNode(kind: kind, box: initBox(), text: text,
+    emittedFor: (-1'i8, 0'f32, 0'f32))
 
 proc sameTree(a, b: SvgNode): bool =
   ## Whether two element trees say the same: the very nodes (a walk that
@@ -544,47 +540,51 @@ proc layoutMotionLive*(): bool =
   ## a fast panel its next frame is due without the app's get().
   motionLive
 
-proc targetOf(b: Box, size: Vec2): MotionValues =
-  ## What a box shows when nothing moves it.
+proc targetOf(b: Box, s: ptr Moves, size: Vec2): MotionValues =
+  ## What a box shows when nothing moves it; `s` its classes of motion, nil
+  ## for none.
   result.opacity = b.opacity
-  result.tf = [b.translate[0].resolve(size.x), b.translate[1].resolve(size.y), b.scale[0], b.scale[1], b.rotate]
-  for i in 0 .. 1:
-    if b.translate[i].kind == lkAuto: result.tf[i] = 0
+  result.tf = [0'f32, 0, 1, 1, 0]
+  if not s.isNil:
+    result.tf = [s.translate[0].resolve(size.x), s.translate[1].resolve(size.y), s.scale[0], s.scale[1], s.rotate]
+    for i in 0 .. 1:
+      if s.translate[i].kind == lkAuto: result.tf[i] = 0
   result.bg = b.bg
   result.line = b.borderColor
 
-proc startMotion(n, prev: UiNode, slow: bool) =
-  ## `n`'s motion as it is built: its animation (its phase kept from the node
-  ## it replaces), and a transition when what its classes ease differs from
-  ## what the node it replaces showed last. A panel that is not fast draws
+proc startMotion(n, prev: UiNode, moves: Moves, slow: bool) =
+  ## `n`'s motion as it is built, when its classes have any: its animation
+  ## (its phase kept from the node it replaces), and a transition when what
+  ## its classes ease differs from what the node it replaces showed last (its
+  ## classes' values where nothing moved it). A panel that is not fast draws
   ## the end of a transition and no animation (docs/jsx-ui.md "Motion").
-  let b = n.box
   let pm = if prev.isNil or prev.key != n.key: nil else: prev.motion
-  var m: Motion
-  if b.animate != AnimateNone and not slow:
-    m = Motion(animate: b.animate, begun: (if not pm.isNil and pm.animate == b.animate: pm.begun else: motionNow))
-  if b.transition != 0 and not slow and not prev.isNil and prev.key == n.key and prev.shownSet:
+  let m = Motion(style: moves)
+  n.motion = m
+  if moves.animate != AnimateNone and not slow:
+    m.animate = moves.animate
+    m.begun = if not pm.isNil and pm.animate == moves.animate: pm.begun else: motionNow
+  if moves.transition != 0 and not slow and not prev.isNil and prev.key == n.key:
     let
-      was = prev.shown
-      to = targetOf(b, prev.size)
+      was = if pm.isNil: targetOf(prev.box, nil, prev.size)
+            elif pm.shownSet: pm.shown
+            else: targetOf(prev.box, addr pm.style, prev.size)
+      to = targetOf(n.box, addr m.style, prev.size)
     var mask = 0'u8
-    if (b.transition and TransitionOpacity) != 0 and was.opacity != to.opacity:
+    if (moves.transition and TransitionOpacity) != 0 and was.opacity != to.opacity:
       mask = mask or TransitionOpacity
-    if (b.transition and TransitionTransform) != 0 and was.tf != to.tf:
+    if (moves.transition and TransitionTransform) != 0 and was.tf != to.tf:
       mask = mask or TransitionTransform
-    if (b.transition and TransitionColors) != 0 and (was.bg != to.bg or was.line != to.line):
+    if (moves.transition and TransitionColors) != 0 and (was.bg != to.bg or was.line != to.line):
       mask = mask or TransitionColors
     if mask != 0:
-      if m.isNil:
-        m = Motion()
       m.easing = true
-      m.at = motionNow + b.delay.float64 / 1000
-      m.dur = max(b.duration.float64 / 1000, 0.001)
-      m.ease = b.ease
+      m.at = motionNow + moves.delay.float64 / 1000
+      m.dur = max(moves.duration.float64 / 1000, 0.001)
+      m.ease = moves.ease
       m.mask = mask
       m.start = was
-  n.motion = m
-  n.moving = not m.isNil
+  n.moving = m.animate != AnimateNone or m.easing
 
 var
   memo {.threadvar.}: UiMemo ## the layout's, while layoutUi runs
@@ -727,6 +727,7 @@ type
   ClassRead = object
     classes: string
     states: set[UiState]
+    moving: bool ## the classes have motion: read again for it (few do, and 128 of it were 4.6 KB)
     w, h: float32
     textIn, textOut: Text
     box: Box
@@ -736,24 +737,25 @@ type
 # the 80 KB of internal RAM a frame has.
 var classReads {.threadvar.}: seq[ClassRead]
 
-proc b2motion(b: Box): bool {.inline.} =
-  ## Whether a box's classes ask for motion of any kind.
-  b.animate != AnimateNone or b.transition != 0
-
-proc readClasses(box: var Box, text: var Text, classes: string, w, h: float32, states: set[UiState]) =
+proc readClasses(box: var Box, text: var Text, moves: var Moves, classes: string, w, h: float32,
+    states: set[UiState]) =
   if classReads.len == 0:
     classReads = newSeq[ClassRead](128)
   let slot = (hash(classes) !& hash(cast[uint8](states))).int and classReads.high
   template c: untyped = classReads[slot]
+  moves = initMoves()
   if c.classes.len > 0 and c.classes == classes and c.states == states and c.w == w and c.h == h and
       c.textIn == text:
-    box = c.box
-    text = c.textOut
+    if c.moving:
+      box.applyClasses(text, moves, classes, w, h, states)
+    else:
+      box = c.box
+      text = c.textOut
     return
   let textIn = text
-  box.applyClasses(text, classes, w, h, states)
+  box.applyClasses(text, moves, classes, w, h, states)
   classReads[slot] = ClassRead(classes: classes, states: states, w: w, h: h, textIn: textIn,
-    textOut: text, box: box)
+    textOut: text, box: box, moving: moves.any != 0)
 
 proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
     key: int, input: UiInput, groupHover: bool, prev: UiNode): UiNode =
@@ -804,7 +806,8 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
   if result.active and key in input.pressed: states.incl usActive
   if key == input.focus - 1 or key == input.ring - 1: states.incl usFocus
   result.states = states
-  result.box.readClasses(result.text, classes, rootW, rootH, states)
+  var moves {.noinit.}: Moves
+  result.box.readClasses(result.text, moves, classes, rootW, rootH, states)
   if not prev.isNil and prev.kind == ukBox and prev.key == key and not prev.src.isNil and
       prev.src.tag == n.tag and prev.src.attrs == n.attrs and prev.inherited == inherited and
       prev.inGroup == groupHover and prev.states == states and prev.box == result.box and
@@ -812,8 +815,8 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
     # Only what is in it can differ: laid out again, it may take the last
     # layout's answer (`answer`, the relayout boundary).
     result.was = prev
-  if b2motion(result.box) or (not prev.isNil and not prev.motion.isNil):
-    result.startMotion(prev, input.slow)
+  if moves.any != 0:
+    result.startMotion(prev, moves, input.slow)
   if result.box.overflowX != ovVisible or result.box.overflowY != ovVisible:
     result.pointer = true # a scroll builds it again (samePointer)
     # scrollTop={y}: scrolled there when the app changes it (a code editor
@@ -1210,7 +1213,7 @@ proc intrinsic(n: UiNode): Vec2 =
   vec2(box[2], box[3])
 
 proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 {.raises: [].}
-var layoutPass {.threadvar.}: int
+var layoutPass {.threadvar.}: uint32
   ## A layout's number (layoutUi), for what a node was asked in it.
 
 proc alignOf(parent, child: Box): Align {.inline.} =
@@ -1589,6 +1592,15 @@ proc layoutBoxSame(a, b: Box): bool =
     box.cursorBand = 0
   x == y
 
+proc fix(a: LayoutAnswer): int8 {.inline.} =
+  ## Its fixed sides; -1 for none kept.
+  if a.stamp == 0: -1'i8 else: int8(a.stamp and 3)
+
+proc gen(a: LayoutAnswer): uint32 {.inline.} = a.stamp shr 2
+
+proc stamp(a: var LayoutAnswer, pass: uint32) {.inline.} =
+  a.stamp = (pass shl 2) or (a.stamp and 3)
+
 proc takesLastAnswers(n, was: UiNode) =
   ## The relayout boundary. `n` was built in place of `was` from what `was`
   ## was built from but its children. Each child that is not the same node
@@ -1610,9 +1622,12 @@ proc takesLastAnswers(n, was: UiNode) =
     if c.kind != o.kind or c.key != o.key or o.askN <= 0 or o.askGen != pass or
         c.holds or not layoutBoxSame(c.box, o.box):
       return
-    for j in 0 ..< o.askN.int:
-      let a = if j < 4: o.asks[j] else: o.moreAsks[j - 4]
-      if c.layout(a.w, a.h, (a.fix and 1) != 0, (a.fix and 2) != 0) != a.size:
+    # Asked in the order the old one worked them out, oldest first: the last
+    # is the one it was placed for, and a focused field notes where its caret
+    # is as it is laid out (`revealLine`).
+    for k in countdown(KeptAnswers - 1, 0):
+      let a = o.answers[k]
+      if a.gen == pass and c.layout(a.w, a.h, (a.fix and 1) != 0, (a.fix and 2) != 0) != a.size:
         return
   for i in 0 ..< n.children.len:
     let c = n.children[i]
@@ -1624,50 +1639,70 @@ proc takesLastAnswers(n, was: UiNode) =
       c.asked = o.asked # placed for that before it is emitted (`placed`)
     elif c.askGen == pass:
       # Kept: what it was asked in that pass it would be asked in this one.
+      for a in c.answers.mitems:
+        if a.gen == pass: a.stamp(layoutPass)
       c.askGen = layoutPass
   # The answers of that pass, now this one's: its children are checked for them.
-  n.lastW = was.lastW
-  n.lastH = was.lastH
-  n.lastFix = was.lastFix
-  n.lastSize = was.lastSize
+  var count = 0'i8
+  for k in 0 ..< KeptAnswers:
+    if was.answers[k].gen == pass:
+      n.answers[k] = was.answers[k]
+      n.answers[k].stamp(layoutPass)
+      inc count
+  n.askGen = layoutPass
+  n.askN = if was.askN < 0 or was.askGen != pass: -1 else: count
   n.lastGen = layoutPass
-  if was.prevGen == pass:
-    n.prevW = was.prevW
-    n.prevH = was.prevH
-    n.prevFix = was.prevFix
-    n.prevSize = was.prevSize
-    n.prevGen = layoutPass
-  for k in 0 .. 1:
-    if was.older[k].gen == pass:
-      n.older[k] = was.older[k]
-      n.older[k].gen = layoutPass
   n.maxX = was.maxX
   n.maxY = was.maxY
 
+proc kept(n: UiNode, key: int8, w, h: float32): int {.inline.} =
+  ## Where the answer to that question is among those `n` keeps, or -1.
+  for i in 0 ..< KeptAnswers:
+    if n.answers[i].stamp != 0 and n.answers[i].fix == key and n.answers[i].w == w and n.answers[i].h == h:
+      return i
+  -1
+
+proc noteAsk(n: UiNode) {.inline.} =
+  ## One more question asked of `n` in this layout pass: -1 once it is more
+  ## than the answers it keeps, when no boundary can tell what it was asked.
+  if n.askGen != layoutPass:
+    n.askGen = layoutPass
+    n.askN = 0
+  if n.askN >= 0:
+    n.askN = if n.askN >= KeptAnswers: -1'i8 else: n.askN + 1
+
+proc keepAnswer(n: UiNode, a: LayoutAnswer) =
+  ## `a` first among the answers `n` keeps. It replaces the answer to the
+  ## same question, else the oldest asked in an earlier pass, else the last
+  ## (this pass asked more than it keeps: `noteAsk` has said so).
+  var e = n.kept(a.fix, a.w, a.h)
+  if e < 0:
+    e = KeptAnswers - 1
+    for i in countdown(KeptAnswers - 1, 0):
+      if n.answers[i].gen != layoutPass:
+        e = i
+        break
+  for i in countdown(e, 1):
+    n.answers[i] = n.answers[i - 1]
+  n.answers[0] = a
+
 proc answer(n: UiNode, w, h: float32, fixW, fixH: bool, force: bool): Vec2 =
   ## `layout`'s answer, worked out or kept.
-  let key = int(fixW) or (int(fixH) shl 1)
+  let key = int8(int(fixW) or (int(fixH) shl 1))
   n.asked = (key, w, h)
-  if not force:
-    if n.lastFix == key and n.lastW == w and n.lastH == h:
-      return n.lastSize
-    if n.prevFix == key and n.prevW == w and n.prevH == h:
-      return n.prevSize # its children are placed for it before it is emitted
-    for answer in n.older:
-      if answer.fix == key and answer.w == w and answer.h == h:
-        return answer.size # likewise
-  if not n.was.isNil:
+  if not n.was.isNil and (force or n.kept(key, w, h) < 0):
     let was = n.was
     n.was = nil
     n.takesLastAnswers(was)
-    if not force:
-      if n.lastFix == key and n.lastW == w and n.lastH == h:
-        return n.lastSize
-      if n.prevFix == key and n.prevW == w and n.prevH == h:
-        return n.prevSize
-      for answer in n.older:
-        if answer.fix == key and answer.w == w and answer.h == h:
-          return answer.size
+  if not force:
+    let i = n.kept(key, w, h)
+    if i >= 0:
+      # Its children are placed for the first; for the others, before it is
+      # emitted (`placed`).
+      if n.answers[i].gen != layoutPass:
+        n.answers[i].stamp(layoutPass)
+        n.noteAsk()
+      return n.answers[i].size
   when defined(testing):
     inc layoutsMadeForTest
   template b: untyped = n.box
@@ -1719,49 +1754,24 @@ proc answer(n: UiNode, w, h: float32, fixW, fixH: bool, force: bool): Vec2 =
             right = max(right, c.x + c.box.padX + c.arrangement.layoutBounds().x)
       n.maxX = max(right + b.pad[1] + b.border[1] - result.x, 0)
       n.maxY = max(bottom + b.pad[2] + b.border[2] - result.y, 0)
-  n.older[1] = n.older[0]
-  n.older[0] = LayoutAnswer(fix: n.prevFix, w: n.prevW, h: n.prevH, size: n.prevSize, gen: n.prevGen)
-  n.prevW = n.lastW
-  n.prevH = n.lastH
-  n.prevFix = n.lastFix
-  n.prevSize = n.lastSize
-  n.prevGen = n.lastGen
-  n.lastW = w
-  n.lastH = h
-  n.lastFix = key
-  n.lastSize = result
+  # Kept, the first, and stamped with this pass: the answers stamped with it
+  # are what it was asked in it, for the relayout boundary of the next
+  # (`takesLastAnswers`).
+  let again = n.kept(key, w, h)
+  if again < 0 or n.answers[again].gen != layoutPass:
+    n.noteAsk()
+  n.keepAnswer(LayoutAnswer(w: w, h: h, size: result, stamp: (layoutPass shl 2) or key.uint32))
   n.lastGen = layoutPass
 
 proc layout(n: UiNode, w, h: float32, fixW, fixH: bool, force = false): Vec2 =
   ## `n`'s border-box size: `w` x `h` where fixed, else the room it may take
-  ## at most, sized to its content. Lays its children out on the way. What
-  ## it was asked in this layout pass and answered is kept, four questions
-  ## at most, for the relayout boundary of the next (`takesLastAnswer`).
-  result = n.answer(w, h, fixW, fixH, force)
-  let key = int(fixW) or (int(fixH) shl 1)
-  if n.askGen != layoutPass:
-    n.askGen = layoutPass
-    n.askN = 0
-    n.moreAsks.setLen(0)
-  if n.askN >= 0:
-    for i in 0 ..< n.askN.int:
-      let a = if i < 4: n.asks[i].addr else: n.moreAsks[i - 4].addr
-      if a.fix == key and a.w == w and a.h == h:
-        return
-    if n.askN < 4:
-      n.asks[n.askN] = LayoutAnswer(fix: key, w: w, h: h, size: result)
-      inc n.askN
-    elif n.askN < MaxAsks:
-      n.moreAsks.add LayoutAnswer(fix: key, w: w, h: h, size: result)
-      inc n.askN
-    else:
-      n.askN = -1
+  ## at most, sized to its content. Lays its children out on the way.
+  n.answer(w, h, fixW, fixH, force)
 
 proc placed(n: UiNode) =
-  ## The children placed for the call `n` was asked for last: a call the
-  ## layout before the last answered (`prev`) left them where the last put
-  ## them.
-  if n.kind == ukBox and n.asked != (n.lastFix, n.lastW, n.lastH):
+  ## The children placed for the call `n` was asked for last: a call answered
+  ## by an answer it kept but the first left them where the first put them.
+  if n.kind == ukBox and n.asked != (n.answers[0].fix, n.answers[0].w, n.answers[0].h):
     let (key, w, h) = n.asked
     discard n.layout(w, h, (key and 1) != 0, (key and 2) != 0, force = true)
 
@@ -2017,10 +2027,10 @@ proc motionValues(n: UiNode, now: float64): MotionValues =
   ## What `n` shows at `now`: its classes' values, eased from where a
   ## transition began, moved by its animation (Tailwind's four, keyframe for
   ## keyframe). Notes in `motionLive` when it still moves.
-  result = targetOf(n.box, n.size)
   let m = n.motion
   if m.isNil:
-    return
+    return targetOf(n.box, nil, n.size)
+  result = targetOf(n.box, addr m.style, n.size)
   if m.easing:
     let p = float32(clamp((now - m.at) / m.dur, 0, 1))
     if p >= 1:
@@ -2534,8 +2544,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     regions: var seq[UiRegion]) =
   template b: untyped = n.box
   let mv = n.motionValues(motionNow)
-  n.shown = mv
-  n.shownSet = true
+  if not n.motion.isNil:
+    n.motion.shown = mv
+    n.motion.shownSet = true
   let op = opacity * mv.opacity
   if b.display == diNone or op <= 0:
     return
@@ -2580,7 +2591,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     n.scrollAt = (sx, sy)
   let
     at = [x, y, w, h, op, sx, sy]
-    call = (n.lastFix, n.lastW, n.lastH)
+    call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
   if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
       n.emittedOver == emitBackdrop and not n.moving:
     # Taken back unchanged (build), laid out by the same call and placed

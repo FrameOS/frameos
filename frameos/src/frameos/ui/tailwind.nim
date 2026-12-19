@@ -77,14 +77,18 @@ type
     # or `CursorEdges` for `cursor-resize`, `cursorBand` wide at its edges).
     cursor*: uint8
     cursorBand*: float32
-    # Motion (docs/jsx-ui.md "Motion"): a transform about its center, which
-    # of its values ease into a new one and how, and what it does by itself.
+
+  Moves* = object
+    ## Motion (docs/jsx-ui.md "Motion"): a transform about its center, which
+    ## of its values ease into a new one and how, and what it does by itself.
+    ## Apart from the box, which every node of a UI keeps: few have any.
     translate*: array[2, Len] ## x, y: px, or % of its own size
     scale*: array[2, float32] ## x, y: 1 none
     rotate*: float32          ## degrees, clockwise
     transition*: uint8        ## TransitionOpacity, TransitionTransform, TransitionColors bits
     ease*: uint8              ## EaseDefault ...
     animate*: uint8           ## AnimateNone ...
+    any*: uint8               ## a transform, transition or animate class set something
     duration*, delay*: uint16 ## ms
 
   Text* = object
@@ -157,6 +161,7 @@ const
 sameInC(Len, "fos_len_t")
 sameInC(Box, "fos_box_t")
 sameInC(Text, "fos_text_t")
+sameInC(Moves, "fos_moves_t")
 static:
   # The enums the C writes as numbers.
   doAssert [ord(diNone), ord(alStretch), ord(juEvenly), ord(fitCover), ord(ovScroll)] == [3, 4, 5, 2, 2]
@@ -166,7 +171,8 @@ static:
 {.push header: "fos_style.h", importc.}
 proc fos_style_init_box(box: pointer)
 proc fos_style_init_text(text: pointer)
-proc fos_style_apply(box, text: pointer, classes: cstring, len: csize_t, width, height: float32, states: uint8)
+proc fos_style_init_moves(moves: pointer)
+proc fos_style_apply(box, text, moves: pointer, classes: cstring, len: csize_t, width, height: float32, states: uint8)
 proc fos_style_flags(classes: cstring, len: csize_t): uint8
 proc fos_style_number(s, stop: pointer, value: pointer): bool
 {.pop.}
@@ -218,15 +224,25 @@ proc initBox*(): Box {.noinit.} = fos_style_init_box(addr result)
 
 proc initText*(): Text {.noinit.} = fos_style_init_text(addr result)
 
-proc applyClasses*(box: var Box, text: var Text, classes: string, width, height: float32,
+proc initMoves*(): Moves {.noinit.} = fos_style_init_moves(addr result)
+
+proc applyClasses*(box: var Box, text: var Text, moves: var Moves, classes: string, width, height: float32,
     states: set[UiState] = {}) =
-  ## Applies a `className` to `box` and `text`, left to right, so a later
-  ## class wins as it does when Tailwind's own order agrees. `width` x
+  ## Applies a `className` to `box`, `text` and `moves`, left to right, so a
+  ## later class wins as it does when Tailwind's own order agrees. `width` x
   ## `height` is the image's size; `states` what the pointer is doing to the
   ## element.
   if fontFamilies.len == 0:
     fontFamilies = @["", "serif", "monospace"]
-  fos_style_apply(addr box, addr text, classes.cstring, classes.len.csize_t, width, height, cast[uint8](states))
+  fos_style_apply(addr box, addr text, addr moves, classes.cstring, classes.len.csize_t, width, height,
+    cast[uint8](states))
+
+proc applyClasses*(box: var Box, text: var Text, classes: string, width, height: float32,
+    states: set[UiState] = {}) =
+  ## `applyClasses` where what moves is not wanted.
+  var moves {.noinit.}: Moves
+  fos_style_init_moves(addr moves)
+  box.applyClasses(text, moves, classes, width, height, states)
 
 proc classFlags*(classes: string): set[ClassFlag] =
   ## What a class string asks of the pointer.

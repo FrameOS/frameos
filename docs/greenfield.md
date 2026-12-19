@@ -767,8 +767,12 @@ switched on per scene until it carries every sample, then the old path goes.
     old node worked out in the pass that placed its children, once each
     changed child lays out as the old one did (`ui/layout.nim`
     `takesLastAnswers`). The Calculator's keypad
-    press: 13 layout calls where it made 55; on a host the layout part of a
-    press 6.5 → 3.0 µs, a cell of a 10 × 10 grid 4.0 → 2.1. Not yet measured on
+    press: 17 layout calls where it made 55; on a host the layout part of a
+    press 6.5 → 3.0 µs, a cell of a 10 × 10 grid 4.0 → 2.1. It costs no
+    memory the layout did not take: a node keeps five answers, each 20 bytes
+    with the pass that asked it in the bits beside its fixed sides, in the
+    room four took (a node of a UI is 992 bytes, 960 before; a first version
+    that kept its asks apart was 1,240, and Sudoku's peak 60 KB over). Not yet measured on
     a board.
 - **Begun 2026-12-08 (#1283, in 2026.12.3): 4.2 and the first half of
   4.3**, behind an app's `"jsx": "tree"` (docs/jsx-ui.md "The retained
@@ -862,7 +866,10 @@ switched on per scene until it carries every sample, then the old path goes.
     next frame a thirtieth of a second away, laid out from the last tree with
     the clock moved, no `get()` (an ESP32 and the browser preview see a
     frame's interval while it lasts, so an LCD's animation mode paces it). A
-    moved box is drawn again where it is: 4.5 would make it a blit. Not yet:
+    moved box is drawn again where it is: 4.5 would make it a blit. What
+    moves of a node is apart from its box (`fos_moves_t`, kept in its
+    `Motion`, which only a node with such a class has), so a UI without
+    motion keeps what it kept. Not yet:
     a `style` transform, the glide and the scroll move as cases of it,
     `origin-*`.
 - [ ] **4.7 Retire** the UI's path through `SvgNode`s in `jsx.nim`, the
@@ -879,9 +886,8 @@ switched on per scene until it carries every sample, then the old path goes.
     tree (every sample on 22 panels, two runs of each build against two of
     main: the games and clocks differ run to run): Visited world map on the
     E1004 lost its title after a scene switch (the trees kept beside it took
-    the room its text needed; with no ceiling it drew it), and World clock's
-    peak grew by 140 KB (the last render's long paths held while the next are
-    made). And by construction a component runs after `get()` returns, so a
+    the room its text needed; with no ceiling it drew it). And by
+    construction a component runs after `get()` returns, so a
     scene that collects in its components and reads that in `get()` changes,
     and a parent sees a component's element where it saw what it returned.
     What 4.7 needs first: a tree that costs no memory the classic walk did

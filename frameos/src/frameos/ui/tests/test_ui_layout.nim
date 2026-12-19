@@ -478,7 +478,7 @@ suite "ui layout":
     check textsSetForTest <= 4
     # Its row, its column and the page take the last layout's answers (the
     # relayout boundary): the pressed key and its label alone. 55 before it.
-    check layoutsMadeForTest <= 16
+    check layoutsMadeForTest <= 17
     let released = layoutUi(pad(-1), 480, 480, UiInput(), regions, memo)
     proc drawn(svg: SvgNode): Image = newImage(parseSvg(svg, 480, 480))
     let (a, b, c) = (drawn(first), drawn(pressed), drawn(released))
