@@ -16,11 +16,20 @@ the person chose, and so does the deploy baseline, so the drawer does not offer
 to deploy what the frame already has. The cloud follows the hello's hardware
 report instead (frames.ts `settingsWithReported`).
 
+The frame's volume and mute (docs/audio.md "One volume, one mute") change at
+the frame from more than its page: a key bound to `volumeUp`, a schedule's
+`setVolume`, the frame's own HTTP API. Each says so in one `sound:volume` line
+(`{"event": "sound:volume", "volume": 40, "muted": false, "origin": ...}`),
+whatever its origin, and the row adopts it the same way (`sound_log_changes`).
+A `sound:outputs` line is what the frame says of its outputs and is kept on
+the row's `sound` column, a report and no setting.
+
 The Wi-Fi network is never in the line: no plane is told it.
 """
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from app.models.frame import Frame
@@ -31,6 +40,15 @@ from app.utils.epaper_waveform import (
     epaper_waveform_options_text,
 )
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
+from app.utils.sound import (
+    VOLUME_DEFAULT,
+    device_config_muted,
+    device_config_volume,
+    normalize_muted,
+    normalize_sound_outputs,
+    normalize_sound_route,
+    normalize_volume,
+)
 
 ROTATIONS = (0, 90, 180, 270)
 CLICK_SOUNDS = ("silent", "normal")  # embedded_firmware.EMBEDDED_CLICK_SOUNDS
@@ -118,4 +136,48 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
                 baseline[key] = value
         if baseline != snapshot:
             changes["last_successful_deploy"] = baseline
+    return changes
+
+
+def sound_log_changes(frame: Frame, log: dict[str, Any], timestamp: datetime | None = None) -> dict[str, Any]:
+    """The row changes a `sound:volume` or `sound:outputs` line asks for
+    (docs/audio.md): the volume and mute the frame now has, adopted into
+    device_config and the deploy baseline as the frame page's settings are,
+    and the outputs it says it has, kept as its report."""
+    event = log.get("event")
+    if event == "sound:outputs":
+        outputs = normalize_sound_outputs(log.get("outputs"))
+        if outputs is None:
+            return {}
+        report: dict[str, Any] = {"outputs": outputs}
+        route = normalize_sound_route(log.get("route"))
+        if route is not None:
+            report["route"] = route
+        held = frame.sound if isinstance(frame.sound, dict) else {}
+        if {key: held.get(key) for key in report} == report and set(held) - {"at"} == set(report):
+            return {}
+        at = timestamp or datetime.now(timezone.utc)
+        report["at"] = (at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at.astimezone(timezone.utc)).isoformat()
+        return {"sound": report}
+    if event != "sound:volume":
+        return {}
+    device_config = frame.device_config if isinstance(frame.device_config, dict) else {}
+    sound: dict[str, Any] = {}
+    volume = normalize_volume(log.get("volume"))
+    held_volume = device_config_volume(device_config)
+    if volume is not None and volume != (VOLUME_DEFAULT if held_volume is None else held_volume):
+        sound["volume"] = volume
+    muted = normalize_muted(log.get("muted"))
+    if muted is not None and muted != (device_config_muted(device_config) is True):
+        sound["muted"] = muted
+    if not sound:
+        return {}
+    changes: dict[str, Any] = {"device_config": {**device_config, **sound}}
+    # The baseline takes the sound keys alone: any other change to
+    # device_config the frame has not had yet stays one to deploy.
+    snapshot = frame.last_successful_deploy if isinstance(frame.last_successful_deploy, dict) else None
+    if snapshot and isinstance(snapshot.get("device_config"), dict):
+        baseline_config = {**snapshot["device_config"], **sound}
+        if baseline_config != snapshot["device_config"]:
+            changes["last_successful_deploy"] = {**snapshot, "device_config": baseline_config}
     return changes

@@ -2086,6 +2086,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
         embedded_usb_disk_settings,
     )
     from app.utils.epaper_waveform import EPAPER_WAVEFORM_IDS, epaper_waveform_options_text
+    from app.utils.sound import normalize_volume
 
     device_config = embedded_device_config(frame)
 
@@ -2124,6 +2125,11 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("touchBeep", ("touchBeep", "touch_beep"), "bool"),
             # The sounds of a tap and a press: silent, or the buzzer's own.
             ("clickSounds", ("clickSounds", "click_sounds"), "click_sounds"),
+            # The frame's volume and mute (docs/audio.md): live, applied to
+            # every sound the board makes. Set at the frame too, and adopted
+            # back from its `sound:volume` line (frame_settings_adopt.py).
+            ("volume", ("volume",), "volume"),
+            ("muted", ("muted",), "bool"),
             # Auto-rotate by the accelerometer (docs/accelerometer.md): live.
             ("autoRotate", ("autoRotate", "auto_rotate"), "bool"),
             # The chip's clock (main.c, at boot: the device restarts for it).
@@ -2158,6 +2164,9 @@ def embedded_frame_settings(frame: Frame) -> dict:
                     break
                 if kind == "led_type" and isinstance(value, str) and value in EMBEDDED_LED_TYPES:
                     extra[out_key] = value
+                    break
+                if kind == "volume" and (level := normalize_volume(value)) is not None:
+                    extra[out_key] = level
                     break
                 if kind == "click_sounds" and isinstance(value, str) and value in EMBEDDED_CLICK_SOUNDS:
                     extra[out_key] = value
