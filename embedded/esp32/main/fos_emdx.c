@@ -628,7 +628,11 @@ static bool push(conn_t *c, const picture_t *p, serve_t *s, const char **why)
     time_t now = time(NULL);
     struct tm tm;
     gmtime_r(&now, &tm);
-    strftime(created, sizeof(created), "%Y-%m-%d %H:%M:%S", &tm);
+    /* Not strftime: it alone would bring newlib's locale tables into the
+     * image (about 13 KB). */
+    snprintf(created, sizeof(created), "%04u-%02u-%02u %02u:%02u:%02u", (unsigned)(tm.tm_year + 1900) % 10000u,
+             (unsigned)(tm.tm_mon + 1) % 100u, (unsigned)tm.tm_mday % 100u, (unsigned)tm.tm_hour % 100u,
+             (unsigned)tm.tm_min % 100u, (unsigned)tm.tm_sec % 100u);
     s->content = content;
     s->content_len = fos_mdc_content_json(content, 1024, picture_url, file_id, v->name, v->file_bytes, created);
     uint8_t command[FOS_MDC_COMMAND_MAX];
