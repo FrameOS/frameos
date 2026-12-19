@@ -1,0 +1,10 @@
+{
+  "name": "Budget for YNAB",
+  "description": "Your YNAB plan (budget) on the frame, to look through: Ready to Assign and Age of Money, what the month has assigned, spent and still available, and every category group with a bar colored the way YNAB colors it (available, funded, a target that needs money, overspent). Tap a group to see its categories and their targets, a category to see its transactions, the bank to see your accounts, and the arrows to go from month to month. A rotary knob or the frame's keys walk it too, and a frame with no touch shows what its settings pick, or walks through every view by itself. A switch hides every amount for a frame in a shared room. Read only: it never changes anything in YNAB. Needs a YNAB personal access token (the frame shows where to make one), and keeps to YNAB's 200 requests an hour. Made for YNAB, not by it: YNAB does not make or endorse this scene.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

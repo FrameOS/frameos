@@ -1,0 +1,10 @@
+{
+  "name": "Electricity prices (Europe)",
+  "description": "Today's and tomorrow's electricity prices for your part of Europe, in 15-minute slots from cheap to dear, with the slot now marked: tap a bar or turn a knob to read any slot's price, its rank in the day and how long until it. The Best time view finds the cheapest hours to run the dishwasher, the washing machine or the car's charge, with a countdown, and Grid now shows where your country's power comes from as a ring and over the last day, its renewable share and the traffic light ahead. Open data from Energy-Charts (Fraunhofer ISE): no account, no key. Set your supplier's add-on and VAT to see what a dynamic tariff charges, and let it walk the views by itself on a frame nobody touches.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

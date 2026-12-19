@@ -1,0 +1,222 @@
+[
+  {
+    "id": "home-assistant-thermostat",
+    "name": "Home Assistant thermostat",
+    "fields": [
+      {
+        "name": "entity",
+        "label": "Thermostat",
+        "type": "string",
+        "value": "",
+        "placeholder": "climate.living_room",
+        "hint": "The thermostat to show and set: its entity id in Home Assistant (Settings, Devices & services, Entities), or its name. Leave it empty to see every thermostat as a tile and pick one on the frame (Back returns to the tiles). A pick made on the frame holds until this changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "setTo",
+        "label": "Set the temperature to",
+        "type": "string",
+        "value": "",
+        "placeholder": "21.5 or 19-24",
+        "hint": "One temperature (21.5), or for a thermostat in Heat/Cool the two ends of the range (19-24), in Home Assistant's unit. The frame does it once at its next render, says what it did, and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "mode",
+        "label": "Set the mode",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Leave it as it is"
+          },
+          {
+            "value": "heat",
+            "label": "Heat"
+          },
+          {
+            "value": "cool",
+            "label": "Cool"
+          },
+          {
+            "value": "heat_cool",
+            "label": "Heat/Cool"
+          },
+          {
+            "value": "auto",
+            "label": "Auto"
+          },
+          {
+            "value": "dry",
+            "label": "Dry"
+          },
+          {
+            "value": "fan_only",
+            "label": "Fan only"
+          },
+          {
+            "value": "off",
+            "label": "Off"
+          }
+        ],
+        "hint": "The thermostat's mode, if it has it. With a temperature above, both go in one change. The frame does it once at its next render, says what it did, and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "preset",
+        "label": "Set the preset",
+        "type": "string",
+        "value": "",
+        "placeholder": "eco",
+        "hint": "A preset the thermostat offers, by name (eco, away, boost, comfort, home, sleep...). The frame does it once at its next render, says what it did, and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "fan",
+        "label": "Set the fan speed",
+        "type": "string",
+        "value": "",
+        "placeholder": "auto",
+        "hint": "A fan mode the thermostat offers, by name (auto, low, medium, high...). The frame does it once at its next render, says what it did, and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "cycle",
+        "label": "Show each thermostat in turn (minutes)",
+        "type": "integer",
+        "value": 0,
+        "hint": "With no thermostat named above, the frame shows each of them for this many minutes, one after the other, instead of the tiles: for a frame nobody taps. 0 is off.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "knob",
+        "label": "Knob and arrow keys set the temperature",
+        "type": "boolean",
+        "value": true,
+        "hint": "On: each turn of a rotary knob, each press of the frame's next or previous key, an arrow key or a mouse wheel moves the temperature one step, and pressing the knob (the Action key) picks the other end of a heat/cool range. Off: they move between the buttons on the screen instead.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read Home Assistant every (seconds)",
+        "type": "float",
+        "value": 120,
+        "hint": "How often the thermostat is read again. Each read is one small request to your Home Assistant. A change made on the frame shows at once, whatever this says.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk",
+        "hint": "Auto: in color where the panel has color, black on white where it has none. High contrast is black on white on any panel, easier to read from across a room."
+      },
+      {
+        "name": "picked",
+        "label": "Thermostat picked on the frame",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seenEntity",
+        "label": "Thermostat setting last seen",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "last",
+        "label": "Last reading",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "list",
+        "label": "Every thermostat",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "unit",
+        "label": "Home Assistant's unit",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "note",
+        "label": "What the frame last did",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 120,
+      "backgroundColor": "#0b1222",
+      "windowSize": "800x480",
+      "icon": "M6 5a3 3 0 0 1 6 0v8.8a4.5 4.5 0 1 1-6 0zM8 5v5h2V5a1 1 0 0 0-2 0zM14 5h7v2h-7zM14 9.5h5v2h-5zM14 14h7v2h-7z"
+    },
+    "app": "haThermostat",
+    "apps": {
+      "haThermostat": {
+        "name": "Home Assistant thermostat",
+        "category": "data",
+        "description": "Any thermostat Home Assistant knows, on the frame: the room's temperature as a level that rises and falls, what it is set to as a line across it (two for a heat/cool range), the mode, preset, fan speed and humidity. A rotary knob, the frame's keys, the arrow keys or a tap set it; modes, presets and fan speeds are a tap away, or set once from the scene's settings.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Home Assistant thermostat/config.json",
+          "app.tsx": "./Home Assistant thermostat/app.tsx",
+          "ha.ts": "./Home Assistant thermostat/ha.ts",
+          "ui.tsx": "./Home Assistant thermostat/ui.tsx",
+          "app.test.ts": "./Home Assistant thermostat/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

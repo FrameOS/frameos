@@ -1,0 +1,10 @@
+{
+  "name": "Formula 1",
+  "description": "The Formula 1 season on your frame, from open data with no account or key: the next race weekend with a countdown to its next session in your time zone, the drivers' and teams' standings with team colors, the last race's podium and gaps, the calendar with every winner, and a driver's season race by race as a chart. Tap a row to open it, or walk it with a rotary knob or the frame's keys. Pick a favorite driver or team to see them highlighted everywhere, choose what to show and let it cycle through the screens from the settings (for frames with no touch or keys), or explore any season back to 1950.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

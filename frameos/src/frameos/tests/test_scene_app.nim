@@ -209,7 +209,10 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "Archive films",
   # tado°'s sign-in, asked for a new code at the first render of a frame
   # never signed in
-  "Tado thermostat"])
+  "Tado thermostat",
+  # Bluesky's, Formula 1's and Energy-Charts' public APIs, Plex's sign-in,
+  # Philips' bridge discovery
+  "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue"])
 
 # What draws the frame's error picture until it is given a key, an album, a
 # server, a folder of photos or a camera, and the two that fetch a

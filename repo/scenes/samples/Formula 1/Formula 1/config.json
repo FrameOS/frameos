@@ -1,0 +1,22 @@
+{
+  "name": "Formula 1",
+  "category": "data",
+  "description": "The Formula 1 season from open data (Jolpica-F1, no key): the next race weekend with a countdown, the drivers' and teams' standings, a race's results, the calendar with its winners, and a driver's or a team's season round by round. Tap, or walk it with a knob or the frame's keys; a favorite driver or team is highlighted everywhere.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "forward",
+    "swipe",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

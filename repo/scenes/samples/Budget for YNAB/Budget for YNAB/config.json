@@ -1,0 +1,19 @@
+{
+  "name": "Budget for YNAB",
+  "category": "data",
+  "description": "A YNAB plan (budget) to look through on the frame: Ready to Assign, Age of Money, the month's assigned, spent and available, every category group with a bar of its money, a group's categories and their targets, a category's transactions, the accounts, and month by month. Read only. Reads with a personal access token and keeps to YNAB's 200 requests an hour.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown"
+  ],
+  "permissions": []
+}
