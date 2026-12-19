@@ -13,7 +13,7 @@ the same swipe, one up from the bottom or one in from the left (the frame's
 |---|---|
 | The event that opens it, `sceneSettings` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
 | The scene, `system/sceneSettings` (the contract's `scenes.settings`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSettings/` (`app.tsx`, the page and its words; `scene.json`; `config.json`), one app for every host, deflated bytecode in an ESP32's image |
-| What the page asks of the runtime besides the host's facts (the layouts, a layout's own settings, the service keys typed on the frame, a scene's live state on a desktop) | `frameos/src/frameos/frame_page.nim`: operations of `frameos.frame` that a system app alone is given (`jsFrame` in `js_runtime/app_runtime.nim`) |
+| What the page asks of the runtime besides the host's facts (the layouts, a layout's own settings, another scene's picked on the form, the service keys typed on the frame, a scene's live state on a desktop) | `frameos/src/frameos/frame_page.nim`: operations of `frameos.frame` that a system app alone is given (`jsFrame` in `js_runtime/app_runtime.nim`) |
 | The fields, the keyboard on the screen, the list that scrolls | the JSX layer's (`docs/jsx-ui.md` "Fields and the keyboard", "Scrolling and clipping") |
 | The default bindings | every touch board's swipe down from the top (`{page: "frame"}`: the frame page), a Home key held, the scene list's gear (docs/buttons.md): `TOUCH_EDGE_SWIPES` in `backend/app/utils/button_standard.py`, generated into the firmware's `fos_board_keys_gen.h`, the SPA's `boardKeys.gen.ts` and the Linux devices' `device_event_map_gen.nim` |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the actions "Scene settings" and "Frame settings", `{page: "frame"}`); the cloud contract's `event_map` rule allows the emit |
@@ -721,6 +721,13 @@ number for `integer` and `float` (a text that is no number is not sent, and
 the scene keeps what it had), a boolean for `boolean`, the text for the
 rest (a `json` field's text the scene parses).
 
+Another scene picked at the top of the form ("Another scene", below) is
+where Save goes: `setCurrentScene {sceneId: <that scene>, state: values}`,
+the frame switching to it, with the fields edited there alone. The rest is
+what the scene starts with anyway, and a value it holds as it runs (a Pi
+keeps its scenes in memory) is newer than the one the form read off what it
+saved. Nothing edited, Save is that switch alone.
+
 ## The form
 
 Drawn by the app's JSX in the system runtime, like the switcher: a header
@@ -744,6 +751,25 @@ gets a dark form that shows presses; e-paper black on white, no press shown
 (a key is a refresh there) and a scroll shown when the finger lifts.
 
 A scene with no field to show says so: "This scene has no settings."
+
+**Another scene.** Over the fields, where the frame has more than one scene
+(`app.frame.scenes`), a select box says which scene the form is of: the
+frame's scenes in its order, the one it was opened over held. Picking another
+puts that scene's fields in place of these, with what it would start with:
+its fields' defaults and what it saved over them, asked of the runtime as the
+Layout section asks for a layout the frame does not wear
+(`frameos.frame('layout', id)`, `frame_page.nim`, `types.layoutToWear`; an
+ESP32 reads the scene off its slot beside the one it holds, `sceneLoader`).
+What was edited of the last one's is let go, and the scene it was opened over
+gets its own back as they were left, edits and all. The header names the
+scene picked, its code button opens that one's code, and Save is lit, as it
+goes there ("Saving", above); Cancel goes back to the scene it was opened
+over. Not on a desktop, where a scene's settings are a window of their own
+and the windows are how another scene comes forward. Each option is a node of
+the form's: with 256 scenes the form holds 77 KB more in the system runtime
+on a 64-bit host (`what_the_pages_hold` in `test_scene_settings.nim`), given
+back when it goes. Until 2026-12-19 the form was of the scene it was opened
+over alone, and the way to another was the scene list.
 
 **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
 2.1" Round, the Waveshare ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
