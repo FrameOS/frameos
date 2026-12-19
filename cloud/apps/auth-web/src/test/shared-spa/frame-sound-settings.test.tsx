@@ -4,9 +4,8 @@
 // and on a Linux frame where each kind of sound goes, among the outputs it
 // reported. The same section on both planes: FrameOS Cloud pushes `volume`,
 // `muted`, `sound_route` (cloud-frame-settings-panel.test.tsx); a backend
-// keeps `volume`, `muted`, `soundRoute` in device_config, which this pins,
-// with the helper that reads the outputs from either plane
-// (frontend/src/utils/frameSound.ts).
+// keeps `volume`, `muted`, `soundRoute` in device_config, which this pins.
+// The helpers that read them from either plane are frame-sound.test.ts.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,14 +20,6 @@ import { BindLogic } from "../../../../../../frontend/node_modules/kea";
 import { framesModel } from "../../../../../../frontend/src/models/framesModel";
 import { frameLogic } from "../../../../../../frontend/src/scenes/frame/frameLogic";
 import { FrameSettings } from "../../../../../../frontend/src/scenes/frame/panels/FrameSettings/FrameSettings";
-import {
-  PI_SOUND_OUTPUTS,
-  automaticSoundLabel,
-  frameSoundOutputs,
-  soundOutputChoices,
-  soundRouteOf,
-  volumeOf,
-} from "../../../../../../frontend/src/utils/frameSound";
 import type { FrameType } from "../../../../../../frontend/src/types";
 
 type TestWindow = Window & {
@@ -120,47 +111,6 @@ function backendFrame(fields: Partial<FrameType>): FrameType {
 const form = () => frameLogic({ frameId: frameRow.id }).values.frameForm;
 const routeSelect = (label: string) =>
   screen.getByText(label).closest("div")!.querySelector("select")!;
-
-describe("the frame's sound, read from either plane", () => {
-  it("holds the volume to 0..100, 100 when unset", () => {
-    expect(volumeOf(undefined)).toBe(100);
-    expect(volumeOf("40")).toBe(40);
-    expect(volumeOf(" ")).toBe(100);
-    expect(volumeOf(-5)).toBe(0);
-    expect(volumeOf(140)).toBe(100);
-    expect(volumeOf(33.4)).toBe(33);
-  });
-
-  it("reads the outputs from the cloud's hardware report or a backend's `sound`, each once", () => {
-    const hdmi = { id: "alsa:vc4hdmi0", kind: "hdmi", name: "HDMI 1", present: true, media: true };
-    expect(frameSoundOutputs({ hardware: { soundOutputs: [hdmi] } })).toEqual([hdmi]);
-    expect(frameSoundOutputs({ sound: { outputs: [hdmi, hdmi, { nope: 1 }, { id: "x", kind: "usb" }] } })).toEqual([
-      hdmi,
-      // A name left out is its id; present unless it says not.
-      { id: "x", kind: "usb", name: "x", present: true },
-    ]);
-    expect(frameSoundOutputs({})).toEqual([]);
-  });
-
-  it("offers Automatic, the outputs, a Pi's usual three when it said none, and keeps a choice off the list", () => {
-    expect(soundOutputChoices([], "")).toEqual([
-      { value: "", label: "Automatic" },
-      ...PI_SOUND_OUTPUTS.map((output) => ({ value: output.id, label: output.name })),
-    ]);
-    expect(PI_SOUND_OUTPUTS.map((output) => output.id)).toEqual(["alsa:vc4hdmi0", "alsa:vc4hdmi1", "alsa:Headphones"]);
-    const outputs = [{ id: "speaker", kind: "speaker", name: "Speaker", present: false, feedback: true }];
-    expect(soundOutputChoices(outputs, "bt:00:11")).toEqual([
-      { value: "", label: "Automatic" },
-      { value: "speaker", label: "Speaker (not connected)" },
-      { value: "bt:00:11", label: "bt:00:11 (not seen)" },
-    ]);
-    expect(automaticSoundLabel(outputs, "feedback", "")).toBe("Automatic (now Speaker)");
-    expect(automaticSoundLabel(outputs, "feedback", "speaker")).toBe("Automatic");
-    expect(automaticSoundLabel(outputs, "media", "")).toBe("Automatic");
-    expect(soundRouteOf({ media: "alsa:vc4hdmi0", other: 1 })).toEqual({ media: "alsa:vc4hdmi0", feedback: "" });
-    expect(soundRouteOf(null)).toEqual({ media: "", feedback: "" });
-  });
-});
 
 describe("Sound on a backend's frame", () => {
   it("keeps the volume, the mute and where sounds go in device_config", () => {
