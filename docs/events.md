@@ -484,6 +484,13 @@ console) says: an e-paper's front light goes off, and on again at the level it
 had (docs/buttons.md "The light"). Nothing is drawn and no scene hears of it;
 a host with no light logs it as unsupported.
 
+**The volume.** `volumeUp`, `volumeDown`, `setVolume` and `toggleMute` are
+device commands that change the frame's one volume and mute
+(docs/audio.md "Commands"): from a frame-map rule, a schedule, the HTTP API,
+the frame page or the system, never from a scene, whose sound is a share of
+the frame's. No preset binds them; a frame-map rule that does takes its key
+from every scene. A plane sets `volume` and `muted` as settings instead.
+
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A

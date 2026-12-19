@@ -18,8 +18,8 @@ is decided here so that it lands without a redesign.
 - A sound is one of **two kinds**: `feedback` (short signals: a tap, a key, a
   chirp, the voice chat's cues, a scene's tones) or `media` (a soundtrack, a
   radio, a podcast, later a spoken reply).
-- **Where each kind goes** is a choice the frame keeps (`feedback_output`,
-  `media_output`, "" for automatic), and one rule turns the choice and the
+- **Where each kind goes** is a choice the frame keeps (`sound_route`:
+  `{media, feedback}`, "" for automatic), and one rule turns the choice and the
   list into an output: `fos_sound_route` (`frameos/src/frameos/audio/fos_sound.c`).
 - **One volume and one mute for the frame** (`volume` 0 to 100, `muted`),
   applied last, to every sound of every kind on every output, by one curve
@@ -60,7 +60,7 @@ is decided here so that it lands without a redesign.
 - **How a host says so.** To the planes: `hardware.soundOutputs` in the hello
   and the state (each output with `media: true` / `feedback: true` where that
   kind goes now), `hardware.volume`, `hardware.muted`, and on Linux
-  `hardware.mediaOutput` / `hardware.feedbackOutput` (the choices). To a
+  `hardware.soundRoute` (the choices). To a
   scene: `app.frame.sound` (below). To a backend: the same facts in a
   `sound:outputs` log line at start and whenever the list changes (it learns a
   Linux frame's other facts the same way).
@@ -86,10 +86,13 @@ Two kinds, not one and not more:
 
 The settings (both planes, the frame page, the phone apps):
 
-| key | what | default |
+`sound_route`, one setting of two fields (one key, so the Linux-only part of
+the contract grows by one):
+
+| field | what | default |
 |---|---|---|
-| `media_output` | the output id media plays on | "" automatic |
-| `feedback_output` | the output id signals sound on | "" automatic |
+| `media` | the output id media plays on | "" automatic |
+| `feedback` | the output id signals sound on | "" automatic |
 
 **The rule** (`fos_sound_route`, one C function, host-tested):
 
@@ -111,7 +114,7 @@ An ESP32 board has one output that sounds (its buzzer or its codec's
 speaker; the status LED follows the notes but is no sound), so there is
 nothing to choose: it reports that one and the two keys are Linux's
 (`parity` in the contract says so). A board with both a buzzer and a speaker
-would take `feedback_output` as a row in its settings store.
+would take `sound_route` as a row in its settings store.
 
 ## One volume, one mute
 
@@ -154,7 +157,8 @@ Where it lives:
 | SPA, phone apps | Frame settings, "Sound" | |
 | on the frame | the frame page's Sounds section: a bar, live as the finger moves, and a Mute switch | |
 
-`media_output` and `feedback_output` go the same ways, Linux only.
+`sound_route` goes the same ways, Linux only (frame.json
+`deviceConfig.soundRoute`).
 
 A backend keeps them in `device_config` beside `cpuMode`, `brightness` and
 `clickSounds`, as it keeps every device setting a deploy carries: no column
@@ -183,8 +187,12 @@ never delivered to a scene:
 | `toggleMute` | | muted when it is not, unmuted when it is |
 
 - **Who may send them**: the frame's event map (a key, a knob, a gesture), a
-  schedule, the HTTP API, a plane (`scene_event`, as `button` goes), the
-  frame page (`panel`) and the system. **Not a scene**: a store scene that
+  schedule, the HTTP API (a backend's event route and Home Assistant), the
+  frame page (`panel`) and the system. A plane changes the volume as the
+  `volume` and `muted` settings (the cloud's `set_settings`, a backend's
+  deploy of `device_config`), which the MCP's `frame_settings_update` and the
+  phone apps go through too: `scene_event` refuses every device command, and
+  stays so. **Not a scene**: a store scene that
   could turn the frame up could wake a bedroom. A scene sets its own share.
 - After a change the frame sounds one short signal at the new level on the
   feedback output (unless muted, or the tap and click sounds are silent), so a
@@ -444,7 +452,7 @@ speaker out of range falls back and comes back by itself.
   `AudioTrack`, at Android's own media volume times the frame's. Later; until
   then it lists no output.
 - **Spoken voice replies**, later: the plane's answer as speech (a TTS's PCM
-  or Opus) is a media sound, played where `media_output` goes: on a Pi by the
+  or Opus) is a media sound, played where `sound_route.media` goes: on a Pi by the
   mixer, on a codec ESP32 once it plays PCM (WAV first). The words on the
   panel stay.
 
@@ -465,8 +473,8 @@ for scenes that sound by themselves at times nobody is there.
 
 ## The first slice
 
-- The contract: `volume`, `muted` (both profiles), `media_output`,
-  `feedback_output` (Linux); the four commands in the events contract.
+- The contract: `volume`, `muted` (both profiles), `sound_route` (Linux);
+  the four commands in the events contract.
 - The rules in C, one place each: `fos_volume.c` (the curve, a step, the
   duty) for every host, `fos_sound.c` (the route, the card list, the synth,
   the mix, the A/V rule) for Linux and any host after it.

@@ -76,6 +76,15 @@ export const cloudFramesContractSettings = {
       "since": "2026.9.23",
       "restart": true
     },
+    "volume": {
+      "since": "2026.12.7"
+    },
+    "muted": {
+      "since": "2026.12.7"
+    },
+    "sound_route": {
+      "since": "2026.12.7"
+    },
     "cpu_mode": {
       "since": "2026.11.15"
     },
@@ -173,6 +182,12 @@ export const cloudFramesContractSettings = {
     },
     "click_sounds": {
       "since": "2026.11.15"
+    },
+    "volume": {
+      "since": "2026.12.7"
+    },
+    "muted": {
+      "since": "2026.12.7"
     },
     "auto_rotate": {
       "since": "2026.11.17"

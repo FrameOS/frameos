@@ -100,6 +100,8 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 20, 2, 0, 0, 0, 0, 0.0f, 0.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 100.0f},
+    {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_BOOL, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, 63, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, 1, 63, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
@@ -165,7 +167,7 @@ static const fos_rule_key_t k_fos_rule_keys[] = {
     {"as", 53, 0},
     {"emit", 54, 0},
 };
-static const int16_t k_fos_rule_children[] = {7, 8, 14, 16, 41, 46, 50, 74, 75, 77, 78, };
+static const int16_t k_fos_rule_children[] = {7, 8, 14, 16, 41, 46, 50, 76, 77, 79, 80, };
 static const int32_t k_fos_rule_int_enums[] = {0, 90, 180, 270, 0, 0, };
 static const char *const k_fos_rule_str_enums[] = {"contain", "cover", "stretch", "center", "default", "on", "off", "render", "setCurrentScene", "setSceneState", "turnOn", "turnOff", "toggleScreen", "toggleLight", "screenLock", "sceneSwitcher", "sceneSettings", "back", "forward", "voiceChat", "silent", "normal", "rgb", "spectra6", "usb", "network", "keep", "off", "on", "auto", "battery", "performance", "stock", "fastwave", "spectra6-fast", "pulse", "local", "remote", "gpio", "gpio_inverted", "ws2812", };
 
@@ -196,31 +198,33 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"voice_chat", 65, 0, NULL},
     {"touch_beep", 66, 0, NULL},
     {"click_sounds", 67, 0, NULL},
-    {"auto_rotate", 68, 0, NULL},
-    {"usb_folder", 69, 0, NULL},
-    {"usb_file", 70, 0, NULL},
-    {"usb_replug_ms", 71, 0, NULL},
-    {"usb_inks", 72, 0, NULL},
-    {"usb_width", 73, 1, NULL},
-    {"usb_height", 76, 1, NULL},
-    {"picture_via", 79, 1, NULL},
-    {"emdx_host", 80, 0, NULL},
-    {"emdx_pin", 81, 0, NULL},
-    {"emdx_standby", 82, 0, NULL},
-    {"brightness", 83, 0, NULL},
-    {"dim_after_seconds", 84, 0, NULL},
-    {"dim_brightness", 85, 0, NULL},
-    {"cpu_mode", 86, 1, NULL},
-    {"epaper_waveform", 87, 1, NULL},
-    {"epaper_waveform_options", 88, 1, NULL},
-    {"render_mode", 89, 0, NULL},
-    {"mic_clk_pin", 90, 0, NULL},
-    {"mic_data_pin", 91, 0, NULL},
-    {"mic_pwr_pin", 92, 0, NULL},
-    {"led_pin", 93, 0, NULL},
-    {"led_type", 94, 0, NULL},
+    {"volume", 68, 0, NULL},
+    {"muted", 69, 0, NULL},
+    {"auto_rotate", 70, 0, NULL},
+    {"usb_folder", 71, 0, NULL},
+    {"usb_file", 72, 0, NULL},
+    {"usb_replug_ms", 73, 0, NULL},
+    {"usb_inks", 74, 0, NULL},
+    {"usb_width", 75, 1, NULL},
+    {"usb_height", 78, 1, NULL},
+    {"picture_via", 81, 1, NULL},
+    {"emdx_host", 82, 0, NULL},
+    {"emdx_pin", 83, 0, NULL},
+    {"emdx_standby", 84, 0, NULL},
+    {"brightness", 85, 0, NULL},
+    {"dim_after_seconds", 86, 0, NULL},
+    {"dim_brightness", 87, 0, NULL},
+    {"cpu_mode", 88, 1, NULL},
+    {"epaper_waveform", 89, 1, NULL},
+    {"epaper_waveform_options", 90, 1, NULL},
+    {"render_mode", 91, 0, NULL},
+    {"mic_clk_pin", 92, 0, NULL},
+    {"mic_data_pin", 93, 0, NULL},
+    {"mic_pwr_pin", 94, 0, NULL},
+    {"led_pin", 95, 0, NULL},
+    {"led_type", 96, 0, NULL},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 49
+#define FOS_CONTRACT_SETTINGS_COUNT 51
 
 /* Every verb in the contract, with the scope it requires (NULL = none) and
  * whether it is a content verb (refused `backend_managed` when a backend owns the frame). */

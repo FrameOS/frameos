@@ -16,13 +16,13 @@ BUILT_IN_SCENE_IDS: frozenset[str] = frozenset({SCENE_SWITCHER_ID, SCENE_SETTING
 # origin -> contract events it may not emit. `http:write` is the frame access
 # key: what it is refused needs an admin session or the serverApiKey instead.
 REFUSED_BY_ORIGIN: dict[str, frozenset[str]] = {
-    "driver": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight"}),
-    "preview": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight"}),
-    "scene": frozenset({"init", "open", "close", "uiTimer", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight"}),
+    "driver": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
+    "preview": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
+    "scene": frozenset({"init", "open", "close", "uiTimer", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
     "schedule": frozenset({"init", "open", "close", "uiTimer", "uploadScenes", "voiceChat", "toggleLight"}),
     "http:write": frozenset({"init", "open", "close", "uiTimer", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight"}),
     "http:admin": frozenset({"uiTimer", "voiceChat", "toggleLight"}),
-    "cloud": frozenset({"init", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "toggleScreen", "gpio", "sceneSwitcher", "sceneSettings", "back", "forward", "reload", "voiceChat", "screenLock", "toggleLight"}),
+    "cloud": frozenset({"init", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "toggleScreen", "gpio", "sceneSwitcher", "sceneSettings", "back", "forward", "reload", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
     "system": frozenset({"voiceChat"}),
     "eventMap": frozenset({"init", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "gpio", "button", "metrics", "reload", "restart", "reboot", "uploadScenes"}),
     "panel": frozenset({"init", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "turnOn", "turnOff", "toggleScreen", "gpio", "button", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "uploadScenes", "voiceChat", "screenLock", "toggleLight"}),
@@ -31,10 +31,10 @@ REFUSED_BY_ORIGIN: dict[str, frozenset[str]] = {
 # Origins a scene opts into per custom event: `origins` on its declaration.
 CUSTOM_EVENT_DECLARABLE_ORIGINS: frozenset[str] = frozenset({"schedule", "cloud"})
 
-DEVICE_COMMAND_EVENTS: frozenset[str] = frozenset({"metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight"})
+DEVICE_COMMAND_EVENTS: frozenset[str] = frozenset({"metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"})
 
 # Every event the contract names; anything else a producer says is a custom event.
-CONTRACT_EVENTS: frozenset[str] = frozenset({"init", "render", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "turnOn", "turnOff", "toggleScreen", "gpio", "button", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight"})
+CONTRACT_EVENTS: frozenset[str] = frozenset({"init", "render", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "turnOn", "turnOff", "toggleScreen", "gpio", "button", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"})
 
 # Events the frame event route accepts and the command-queue verb each becomes
 # (the contract's `cloud` column; the cloud's cloudEventRouteVerbs). `profiles`:

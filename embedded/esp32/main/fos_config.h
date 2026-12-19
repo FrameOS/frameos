@@ -356,7 +356,13 @@ typedef struct {
                                     * of touch_beep. The frame's own (its frame
                                     * page, the console): no plane sets it.
                                     * Default normal. */
-    bool bluetooth;                /* Bluetooth LE keyboards and mice
+    uint8_t volume;                /* the frame's volume in percent, applied
+                                    * to every sound (fos_volume.h, docs/audio.md):
+                                    * the buzzer's duty, the codec's tone ring.
+                                    * Default 100, as loud as before. Live. */
+    bool muted;                    /* nothing sounds (the LED still follows the
+                                    * notes); `volume` is kept. Live. */
+    bool bluetooth;               /* Bluetooth LE keyboards and mice
                                     * (fos_bt.c), read at boot. Default off. */
     uint8_t cpu_mode;              /* fos_cpu_mode_t, read at boot */
     uint8_t epaper_waveform;       /* the experimental e-paper waveform, an

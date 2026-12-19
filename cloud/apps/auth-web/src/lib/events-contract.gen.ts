@@ -6,7 +6,7 @@ export const customEventMaxNameLength = 63;
 export const sceneYieldId = "system/yield";
 
 /** Every built-in event name. Any other name is a custom scene event. */
-export const contractEventNames: readonly string[] = ["init", "render", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "turnOn", "turnOff", "toggleScreen", "gpio", "button", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight"];
+export const contractEventNames: readonly string[] = ["init", "render", "open", "close", "keyDown", "keyUp", "textInput", "pointerMove", "pointerDown", "pointerUp", "pointerCancel", "uiTimer", "mouseMove", "mouseDown", "mouseUp", "tap", "doubleTap", "longPress", "swipe", "pinch", "edgeSwipe", "wheel", "tilt", "flick", "shake", "orientation", "turnOn", "turnOff", "toggleScreen", "gpio", "button", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"];
 
 export type CloudEventRoute = {
   verb: string;

@@ -915,6 +915,55 @@ export const cloudFramesContract = {
         }
       }
     },
+    "volume": {
+      "rule": {
+        "type": "int",
+        "min": 0,
+        "max": 100
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.7"
+        },
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "muted": {
+      "rule": {
+        "type": "bool"
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.7"
+        },
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "sound_route": {
+      "rule": {
+        "type": "object",
+        "keys": {
+          "media": {
+            "type": "string",
+            "maxLen": 64
+          },
+          "feedback": {
+            "type": "string",
+            "maxLen": 64
+          }
+        },
+        "minKeys": 1
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.7"
+        }
+      }
+    },
     "auto_rotate": {
       "rule": {
         "type": "bool"
