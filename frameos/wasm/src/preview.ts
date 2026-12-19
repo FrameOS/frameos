@@ -8,6 +8,7 @@ import { attachKeyboardInput, attachPointerInput, previewHasGesture, writeHostCl
 import { PreviewCursor, type CursorSprite } from './cursor'
 import { pageHasGesture, pickFiles, safeFileName, saveFile, type PreviewFileRequest } from './files'
 import { playTones } from './tones'
+import { soundForPage, type SoundFile, type SoundOwner, type SoundPlay } from './sound'
 import type {
   FrameOSScene,
   PreviewAssetEntry,
@@ -195,6 +196,12 @@ export interface FrameOSPreviewOptions {
    * absent, the preview plays them with Web Audio, as the frame's buzzer
    * would. */
   onTone?: (notes: string) => void
+  /** Play the scenes' `frameos.audio` with the page's speakers (docs/audio.md
+   * "The browser"): files from the browser asset folder and http(s) streams,
+   * a radio included, each source at its own level, at the page's volume.
+   * On by default; false and every scene hears "No sound here", as on a
+   * plane's render. `runtimeInfo.sound` says whether the bundle plays. */
+  sound?: boolean
 }
 
 interface PendingFrame {
@@ -244,6 +251,8 @@ export class FrameOSPreview {
   private fileRequestData: ArrayBuffer | null = null
   /** Whether `onFileRequest` was told of the request waiting. */
   private fileRequestShown = false
+  /** What the page's player knows this preview by (./sound). */
+  private soundOwner: SoundOwner | null = null
 
   /** Latest scene info from the runtime (set once `ready` fires). */
   sceneInfo: SceneInfo | null = null
@@ -259,6 +268,7 @@ export class FrameOSPreview {
     resize: false,
     cursor: false,
     fileTransfer: false,
+    sound: false,
   }
   /** Latest public state of the current scene. */
   state: Record<string, unknown> = {}
@@ -288,6 +298,16 @@ export class FrameOSPreview {
       options.onError?.(event.message || 'FrameOS preview worker failed to load')
     }
     this.worker.onmessage = (event: MessageEvent) => this.handleMessage(event.data ?? {})
+    if (options.sound !== false) {
+      this.soundOwner = {
+        report: (report, samples) =>
+          this.toRuntime(
+            { type: 'soundReport', report, samples },
+            samples.map((heard) => heard.data)
+          ),
+        wantFile: (path) => this.toRuntime({ type: 'soundFile', path }),
+      }
+    }
     this.worker.postMessage({
       type: 'init',
       width: options.width,
@@ -312,6 +332,7 @@ export class FrameOSPreview {
       framePage: options.framePage === true,
       fileTransfer: options.fileTransfer !== false,
       ...(options.storeUrl ? { storeUrl: options.storeUrl } : {}),
+      ...(this.soundOwner ? { sound: true, soundRate: soundForPage().rate || 48000 } : {}),
     })
   }
 
@@ -335,6 +356,7 @@ export class FrameOSPreview {
           resize: msg.resize === true,
           cursor: msg.cursor === true,
           fileTransfer: msg.fileTransfer === true,
+          sound: msg.sound === true,
         }
         this.options.onReady?.(msg.sceneInfo, this.assetsInfo, this.runtimeInfo)
         break
@@ -422,6 +444,16 @@ export class FrameOSPreview {
           this.options.onTone(String(msg.notes ?? ''))
         } else {
           playTones(String(msg.notes ?? ''))
+        }
+        break
+      case 'sound':
+        // What the scenes' frameos.audio plays now: the page plays it.
+        if (this.soundOwner) {
+          soundForPage().play(
+            this.soundOwner,
+            Array.isArray(msg.plays) ? (msg.plays as SoundPlay[]) : [],
+            Array.isArray(msg.files) ? (msg.files as SoundFile[]) : []
+          )
         }
         break
       case 'fileRequest':
@@ -826,6 +858,11 @@ export class FrameOSPreview {
   /** Terminate the worker; the instance cannot be reused afterwards. */
   destroy(): void {
     this.destroyed = true
+    // Its sounds play on a moment, for a preview made in its place (./sound).
+    if (this.soundOwner) {
+      soundForPage().release(this.soundOwner)
+      this.soundOwner = null
+    }
     this.worker?.terminate()
     this.worker = null
     this.pendingFrame = null

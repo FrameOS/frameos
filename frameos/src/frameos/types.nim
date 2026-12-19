@@ -332,10 +332,12 @@ type
       ## docs "Options": `stock_every=100 stock_quiet_ms=1000`), read by the
       ## driver's C with the waveform. "" = the waveform's own values.
       epaperWaveformOptions*: string
+    when not defined(frameosEmbedded):
       ## The frame's sound (docs/audio.md; the contract's `volume`, `muted`
       ## and `sound_route`): 0..100 (100 unless said), the mute, and the
       ## output each kind of sound goes to ("" automatic). Applied on a
-      ## reload (sound.nim), never a restart.
+      ## reload (sound.nim), never a restart. The browser preview's is the
+      ## page's level: 100, not muted (wasm_main.nim).
       volume*: int
       muted*: bool
       soundRoute*: SoundRoute

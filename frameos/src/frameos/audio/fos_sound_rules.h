@@ -236,6 +236,38 @@ typedef enum {
  * the last error). */
 fos_log_kind_t fos_sound_log_line(fos_sound_meta_t *meta, const char *line, char *error, size_t error_size);
 
+/* The owner's level of each source of the mixer, by its key (docs/audio.md
+ * "The mixer"): every host's engine holds one table, the last
+ * FOS_SOUND_LEVELS_MAX keys set or heard, and lets the one used longest ago
+ * go first. The host takes its own lock around these. */
+#define FOS_SOUND_LEVELS_MAX 64
+#define FOS_SOUND_LEVEL_KEY 80 /* FOS_MIX_KEY_MAX */
+typedef struct {
+    char key[FOS_SOUND_LEVEL_KEY];
+    uint8_t level;         /* 0..100 */
+    bool muted;
+    uint32_t used;         /* the order it was last set or heard in */
+} fos_sound_level_t;
+typedef struct {
+    fos_sound_level_t at[FOS_SOUND_LEVELS_MAX];
+    uint32_t clock;
+} fos_sound_levels_t;
+
+/* The level held for `key`, NULL for none (100, not muted). `heard`: a
+ * source plays under it now, which makes it the last to be let go. */
+fos_sound_level_t *fos_sound_levels_find(fos_sound_levels_t *levels, const char *key, bool heard);
+/* The level of `key` set (0..100), in a free place or the one used longest ago. */
+void fos_sound_levels_set(fos_sound_levels_t *levels, const char *key, uint8_t level, bool muted);
+/* The levels held, newest first, into `out`: their count, at most `max`. */
+int fos_sound_levels_list(const fos_sound_levels_t *levels, fos_sound_level_t *out, int max);
+
+/* A source that stops at a time (docs/audio.md "Stopping at a time") fades
+ * out over the FOS_SOUND_STOP_FADE_MS before it: its fade at `now_ms` (1 as
+ * it is, 0 silent) into `fade`, and true once its time came. `stop_at_ms` 0
+ * never stops: 1, false. */
+#define FOS_SOUND_STOP_FADE_MS 2000
+bool fos_sound_stop_fade(int64_t stop_at_ms, int64_t now_ms, float *fade);
+
 #ifdef __cplusplus
 }
 #endif

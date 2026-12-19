@@ -150,6 +150,15 @@ describe("Next.js security headers", () => {
     }
   });
 
+  it("lets the preview play https streams and its own files", async () => {
+    // frameos.audio in the preview plays a station's https stream and the
+    // preview's assets as blob: URLs (frameos/wasm/src/sound.ts).
+    for (const phase of [PHASE_PRODUCTION_SERVER, PHASE_DEVELOPMENT_SERVER]) {
+      const policy = await contentSecurityPolicy(phase);
+      expect(policy).toContain("media-src 'self' blob: https:;");
+    }
+  });
+
   it("allows the dev hub's second port in the development CSP", async () => {
     const policy = await contentSecurityPolicy(PHASE_DEVELOPMENT_SERVER);
 

@@ -688,3 +688,79 @@ double fos_sound_parse_duration(const char *line)
     }
     return seconds;
 }
+
+/* ---------------------------------------------- the owner's levels, by key */
+
+fos_sound_level_t *fos_sound_levels_find(fos_sound_levels_t *levels, const char *key, bool heard)
+{
+    if (levels == NULL || key == NULL || key[0] == '\0') return NULL;
+    for (int i = 0; i < FOS_SOUND_LEVELS_MAX; i++) {
+        fos_sound_level_t *at = &levels->at[i];
+        if (at->key[0] != '\0' && strncmp(at->key, key, FOS_SOUND_LEVEL_KEY) == 0) {
+            /* Heard again: the last to be let go. */
+            if (heard) at->used = ++levels->clock;
+            return at;
+        }
+    }
+    return NULL;
+}
+
+void fos_sound_levels_set(fos_sound_levels_t *levels, const char *key, uint8_t level, bool muted)
+{
+    if (levels == NULL || key == NULL || key[0] == '\0') return;
+    fos_sound_level_t *at = fos_sound_levels_find(levels, key, false);
+    if (at == NULL) {
+        /* A free one, else the one set longest ago. */
+        at = &levels->at[0];
+        for (int i = 0; i < FOS_SOUND_LEVELS_MAX; i++) {
+            if (levels->at[i].key[0] == '\0') {
+                at = &levels->at[i];
+                break;
+            }
+            if (levels->at[i].used < at->used) at = &levels->at[i];
+        }
+        copy_text(at->key, sizeof(at->key), key, strlen(key));
+    }
+    at->level = level > 100 ? 100 : level;
+    at->muted = muted;
+    at->used = ++levels->clock;
+}
+
+int fos_sound_levels_list(const fos_sound_levels_t *levels, fos_sound_level_t *out, int max)
+{
+    int n = 0;
+    if (levels == NULL || out == NULL) return 0;
+    uint32_t below = UINT32_MAX;
+    /* Newest first: each round the newest older than the last one taken. */
+    while (n < max) {
+        const fos_sound_level_t *best = NULL;
+        for (int i = 0; i < FOS_SOUND_LEVELS_MAX; i++) {
+            const fos_sound_level_t *at = &levels->at[i];
+            if (at->key[0] == '\0' || at->used >= below) continue;
+            if (best == NULL || at->used > best->used) best = at;
+        }
+        if (best == NULL) break;
+        out[n++] = *best;
+        below = best->used;
+    }
+    return n;
+}
+
+/* ---------------------------------------------------- a stop at a time */
+
+bool fos_sound_stop_fade(int64_t stop_at_ms, int64_t now_ms, float *fade)
+{
+    float f = 1.0f;
+    bool came = false;
+    if (stop_at_ms > 0) {
+        int64_t left = stop_at_ms - now_ms;
+        if (left <= 0) {
+            f = 0.0f;
+            came = true;
+        } else if (left < FOS_SOUND_STOP_FADE_MS) {
+            f = (float)left / FOS_SOUND_STOP_FADE_MS;
+        }
+    }
+    if (fade) *fade = f;
+    return came;
+}

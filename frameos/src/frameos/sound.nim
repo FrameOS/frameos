@@ -20,29 +20,48 @@
 ##
 ## The rules (where a sound goes, the volume's curve, a command's effect)
 ## are C, one file each for every host: audio/fos_sound_rules.c and
-## audio/fos_volume.c. Nothing here is on an ESP32 or in the preview.
+## audio/fos_volume.c. Nothing here is on an ESP32.
+##
+## The browser preview has the same players, sources and levels, played by
+## the page (docs/audio.md "The browser"): audio/fos_audio_remote.c answers
+## the engine's calls there, and `startRemoteSound` starts a player the page
+## plays. It keeps no frame.json and runs one thread. A host test asks for
+## the same with `-d:frameosRemoteSound` (tests/test_sound_remote.nim).
 
 import std/[json, math, os, strutils]
 import frameos/types
 import frameos/tones
-import frameos/config
 from frameos/channels import log
-from frameos/utils/process import lockSpawns, unlockSpawns
 from frameos/utils/system import writeFileAtomically
+when defined(frameosWasm):
+  template withLiveConfigLock(body: untyped) = body
+  proc noteFrameConfigChanged() = discard
+  proc lockSpawns() {.cdecl, gcsafe.} = discard
+  proc unlockSpawns() {.cdecl, gcsafe.} = discard
+else:
+  import frameos/config
+  from frameos/utils/process import lockSpawns, unlockSpawns
 
-const audioDir = currentSourcePath().parentDir / "audio"
+const
+  audioDir = currentSourcePath().parentDir / "audio"
+  remoteSound* = defined(frameosWasm) or defined(frameosRemoteSound)
+    ## The page plays (audio/fos_audio_remote.c): the browser preview, and a
+    ## host test of it.
 {.passC: "-I" & audioDir.}
 {.compile: "audio/fos_volume.c".}
 {.compile: "audio/fos_sound_rules.c".}
 {.compile: "audio/fos_mix.c".}
 {.compile: "audio/fos_wav.c".}
-when defined(android):
+when remoteSound:
+  # The browser preview: the page plays (docs/audio.md "The browser").
+  {.compile: "audio/fos_audio_remote.c".}
+elif defined(android):
   # The Android frame has no sound yet (docs/audio.md "Other hosts"): no ALSA,
   # and bionic has no posix_spawn before API 28.
   {.compile: "audio/fos_audio_none.c".}
 else:
   {.compile: "audio/fos_audio_linux.c".}
-when defined(linux):
+when defined(linux) and not defined(frameosWasm):
   {.passL: "-ldl".}
 
 const
@@ -228,6 +247,11 @@ proc fos_volume_gain_q16(volume: uint8): uint32 {.importc, header: "fos_volume.h
 
 proc isNil(player: CPlayer): bool {.borrow.}
 proc isNil(recorder: CRecorder): bool {.borrow.}
+
+when remoteSound:
+  proc fos_audio_remote_play(src: cstring, start: cdouble, loop: bool, key: cstring, sourceKind: cint,
+                             share: uint32, paused: bool): CPlayer {.importc, header: "fos_audio_remote.h".}
+  proc fos_audio_player_note(player: CPlayer, buf: cstring, cap: csize_t) {.importc, header: "fos_audio_remote.h".}
 
 proc text(chars: openArray[char]): string =
   for c in chars:
@@ -650,6 +674,27 @@ proc startSound*(command: string, args: seq[string], kind: SoundKind, share = 1.
   if result.handle.isNil:
     error = soundError()
 
+when remoteSound:
+  proc startRemoteSound*(src: string, start: float, loop: bool, share = 1.0, paused = false, error: var string,
+      source = "", sourceKind = sourceAudio): SoundPlayer =
+    ## A player the page plays (audio/fos_audio_remote.h): `src` a URL, or a
+    ## path in the runtime's files, from `start` seconds, the mixer's source
+    ## `source` (one a key). `isNil` when it could not start (`error` why).
+    result.handle = fos_audio_remote_play(src.cstring, start.cdouble, loop, source.cstring, sourceKind.cint,
+      gainOf(share), paused)
+    if result.handle.isNil:
+      error = soundError()
+
+  proc note*(player: SoundPlayer): string =
+    ## What the page says a person may want to know of it ("" none): that it
+    ## waits for a click, that it plays without its equalizer.
+    if player.handle.isNil:
+      return ""
+    var buf = newString(160)
+    fos_audio_player_note(player.handle, buf.cstring, buf.len.csize_t)
+    buf.setLen(buf.cstring.len)
+    buf
+
 proc adoptSound*(fd: cint, source: string, sourceKind: SourceKind, kind: SoundKind, share = 1.0,
     paused = false, duration = -2.0, error: var string): SoundPlayer =
   ## The PCM another process writes into the pipe `fd` (a video's ffmpeg:
@@ -869,9 +914,11 @@ proc soundSources*(): seq[SoundSource] =
   ## The sources the mixer has now, the frame's feedback always first (one
   ## source for its taps, keys and tones, with or without a sound now).
   loadSourceLevels()
-  let feedback = sourceLevel(FeedbackSource)
-  result.add SoundSource(source: FeedbackSource, kind: sourceFeedback, level: feedback.level,
-    levelMuted: feedback.muted, share: 1.0)
+  when not remoteSound:
+    # (The preview's tones are the page's own, at no level of the mixer.)
+    let feedback = sourceLevel(FeedbackSource)
+    result.add SoundSource(source: FeedbackSource, kind: sourceFeedback, level: feedback.level,
+      levelMuted: feedback.muted, share: 1.0)
   var held: array[16, CSource]
   let n = fos_audio_sources(addr held[0], 16)
   for i in 0 ..< n.int:

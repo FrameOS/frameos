@@ -1203,14 +1203,17 @@ without sounding anything. It is new: check
   control plane gets the tone with its picture.
 - Every sound plays at the frame's volume and none while it is muted: a
   scene never sets those (`app.frame.sound` reads them). A Raspberry Pi
-  with a speaker (FrameOS 2026.12.7+) also plays a sound with no picture:
+  with a speaker and the browser's preview (FrameOS 2026.12.7+) also play a
+  sound with no picture:
   `frameos.audio(key, { src, loop, paused, start, volume, muted, headers })`,
   a file in the assets or an `http(s)` stream (an internet radio, a
   podcast), called every render like `frameos.video`; it says `state`,
-  `time`, `duration` and `audible`, pauses while another scene shows and
-  stops with `frameos.releaseVideo(sound)`. Ask
-  `app.frame.sound?.media` (where media plays, "" where nowhere) before
-  offering it.
+  `time`, `duration` and `audible`, plays on while another scene shows
+  (`background: false` pauses it) and stops with
+  `frameos.releaseVideo(sound)`. Ask `app.frame.sound?.media` (where media
+  plays, "" where nowhere) before offering it. In the preview the page
+  plays it, and the sound's `note` says what it cannot do there (wait for
+  a click on the page, play without its bars): show it.
 
 ## Events
 
@@ -1397,8 +1400,8 @@ interface FrameOSSoundMeta {
 }
 /**
  * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32
- * before FrameOS 2026.12.7, the preview, a missing file): error says why; and 0 with state "stopped" when asked by
- * key alone and nothing plays under it.
+ * before FrameOS 2026.12.7, a plane's render, a missing file): error says why; and 0 with state "stopped" when asked
+ * by key alone and nothing plays under it.
  */
 interface FrameOSAudioRef {
   __frameosType: "audio";
@@ -1431,6 +1434,8 @@ interface FrameOSAudioRef {
   wave?: number[];
   peak?: [number, number];
   error?: string;
+  /** What it cannot do where it plays, in words a scene can show: in the browser's preview, that it waits for a click on the page, or plays without its equalizer and bars where its server does not let a page read it (FrameOS 2026.12.7+). */
+  note?: string;
 }
 /** One sound the frame's mixer has now (app.frame.sound.sources). */
 interface FrameOSSoundSource {
@@ -1798,17 +1803,18 @@ interface FrameOSApp {
     tone?: boolean;
     /** The frame's sound (docs/audio.md): its volume, 0 to 100, which every sound on the frame plays at, whether it is
      * muted, and the kind of output each kind of sound goes to now ("hdmi", "headphones", "usb", "i2s", "speaker",
-     * "buzzer"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
+     * "buzzer", "browser"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
      * kind of input frameos.record hears now ("usb", "i2s", "pdm", "codec"; "" for none, or the microphone off),
      * microphoneOff the owner's switch that stops every microphone.
      * sources are the sounds the frame's mixer has now, each with the owner's level for it: a player shows what plays
      * in the background. A scene shows the levels or says when nothing will be heard; it never sets the frame's or
-     * another sound's. Undefined where the frame says nothing of it (FrameOS 2026.12.7+, a Raspberry Pi). */
+     * another sound's. Undefined where the frame says nothing of it: a Raspberry Pi and the browser's preview, where the
+     * page plays and media is "browser", have it (FrameOS 2026.12.7+); a plane's render never does. */
     sound?: { volume: number; muted: boolean; feedback: string; media: string; record: string; microphoneOff: boolean; sources: FrameOSSoundSource[] };
     /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
      * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
-     * frameos.audio plays where it is true too, heard where app.frame.sound.media is not "" (FrameOS 2026.12.7+;
-     * undefined before). */
+     * frameos.audio plays where it is true too, and in the browser's preview, heard where app.frame.sound.media is
+     * not "" (FrameOS 2026.12.7+; undefined before). */
     video?: boolean;
     /** The id of the scene showing; a layout's app gets the id of the scene it wraps, the one its <yield />
      * shows (FrameOS 2026.11.8+; undefined before). */
@@ -2391,8 +2397,10 @@ declare const frameos: {
    * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
    * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
    * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
-   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it; the preview
-   * answers state "error". 4 at most an app.
+   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, and so does
+   * the browser's preview (2026.12.7+: the page plays an https stream or a file of the preview's assets, whatever
+   * the browser decodes, and note says what it cannot do there); a plane's render answers state "error". 4 at
+   * most an app.
    */
   audio(
     key: string,
@@ -2699,9 +2707,9 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `frameos.code()` | all | `code` |
 | `frameos.transfer()` | preview |  |
 | `frameos.video()` | Pi |  |
-| `frameos.audio()` | Pi |  |
-| `frameos.seekVideo()` | Pi |  |
-| `frameos.releaseVideo()` | Pi |  |
+| `frameos.audio()` | Pi, preview |  |
+| `frameos.seekVideo()` | Pi, preview |  |
+| `frameos.releaseVideo()` | Pi, preview |  |
 | `frameos.record()` | Pi | `microphone` |
 | `frameos.stopRecord()` | Pi | `microphone` |
 | `frameos.videoInfo()` | Pi |  |
@@ -2722,7 +2730,7 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `app.frame.wifiRssi` | ESP32 |  |
 | `app.frame.accelerometer` | ESP32 |  |
 | `app.frame.tone` | Pi, ESP32, preview |  |
-| `app.frame.sound` | Pi |  |
+| `app.frame.sound` | Pi, preview |  |
 <!-- END GENERATED: js-api -->
 
 ## Checklist

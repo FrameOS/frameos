@@ -94,17 +94,18 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
     tone?: boolean;
     /** The frame's sound (docs/audio.md): its volume, 0 to 100, which every sound on the frame plays at, whether it is
      * muted, and the kind of output each kind of sound goes to now ("hdmi", "headphones", "usb", "i2s", "speaker",
-     * "buzzer"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
+     * "buzzer", "browser"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
      * kind of input frameos.record hears now ("usb", "i2s", "pdm", "codec"; "" for none, or the microphone off),
      * microphoneOff the owner's switch that stops every microphone.
      * sources are the sounds the frame's mixer has now, each with the owner's level for it: a player shows what plays
      * in the background. A scene shows the levels or says when nothing will be heard; it never sets the frame's or
-     * another sound's. Undefined where the frame says nothing of it (FrameOS 2026.12.7+, a Raspberry Pi). */
+     * another sound's. Undefined where the frame says nothing of it: a Raspberry Pi and the browser's preview, where the
+     * page plays and media is "browser", have it (FrameOS 2026.12.7+); a plane's render never does. */
     sound?: { volume: number; muted: boolean; feedback: string; media: string; record: string; microphoneOff: boolean; sources: FrameOSSoundSource[] };
     /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
      * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
-     * frameos.audio plays where it is true too, heard where app.frame.sound.media is not "" (FrameOS 2026.12.7+;
-     * undefined before). */
+     * frameos.audio plays where it is true too, and in the browser's preview, heard where app.frame.sound.media is
+     * not "" (FrameOS 2026.12.7+; undefined before). */
     video?: boolean;
     /** The id of the scene showing; a layout's app gets the id of the scene it wraps, the one its <yield />
      * shows (FrameOS 2026.11.8+; undefined before). */
@@ -564,8 +565,10 @@ export const frameosDeclarations = `declare const frameos: {
    * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
    * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
    * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
-   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it; the preview
-   * answers state "error". 4 at most an app.
+   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, and so does
+   * the browser's preview (2026.12.7+: the page plays an https stream or a file of the preview's assets, whatever
+   * the browser decodes, and note says what it cannot do there); a plane's render answers state "error". 4 at
+   * most an app.
    */
   audio(
     key: string,
