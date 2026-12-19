@@ -7,10 +7,11 @@
 // The screens: `home` (now playing, continue watching, recently added),
 // `playing` (what plays, a player at a time), `list` (a poster grid: a
 // library, continue watching or recently added, a page at a time),
-// `libraries`, and `item` (a title's page, with its seasons or episodes).
+// `libraries`, `item` (a title's page, with its seasons or episodes) and
+// `player` (a movie or an episode playing on the frame itself).
 
 export type Screen = {
-  v: 'home' | 'playing' | 'list' | 'libraries' | 'item'
+  v: 'home' | 'playing' | 'list' | 'libraries' | 'item' | 'player'
   // A list's source ("continue", "recent", "library") and a library's key
   // or, from the settings, its name.
   src?: string
@@ -19,6 +20,10 @@ export type Screen = {
   // A title's ratingKey, or, from the settings, words to find it by.
   key?: string
   find?: string
+  // The player's start: where in the title (ms), and whether it already
+  // played (a frame started again then takes the server's place for it).
+  at?: number
+  played?: boolean
   page?: number
   // What the keys are on (undefined: nothing, until a key is pressed).
   focus?: number
@@ -42,13 +47,15 @@ export type Nav = {
 
 // What a press of the knob does on each thing the keys can be on.
 export type Target = {
-  a: 'open' | 'list' | 'libraries' | 'playing' | 'page' | 'signIn' | 'refresh' | 'shift'
+  a: 'open' | 'list' | 'libraries' | 'playing' | 'page' | 'signIn' | 'refresh' | 'shift' | 'play'
   key?: string
   src?: string
   id?: string
   name?: string
   by?: number
   row?: number
+  // Where a title starts playing (ms).
+  at?: number
 }
 
 export function navNow(app?: any): Nav | null {
@@ -143,6 +150,12 @@ export function act(target: Target | undefined, keys = false) {
   if (!target) return false
   const focus = keys ? 0 : undefined
   if (target.a === 'open') return push({ v: 'item', key: target.key, focus })
+  if (target.a === 'play') {
+    // The glass is the video's from this render on: a layout gives it before
+    // the scene draws (docs/scene-layouts.md "Full screen").
+    frameos.setState('fullScreen', true)
+    return push({ v: 'player', key: target.key, at: target.at || 0 })
+  }
   if (target.a === 'list') return push({ v: 'list', src: target.src, id: target.id, name: target.name, focus })
   if (target.a === 'libraries') return push({ v: 'libraries', focus })
   if (target.a === 'playing') return push({ v: 'playing', focus: target.by || 0 })
