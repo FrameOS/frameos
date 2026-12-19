@@ -28,12 +28,11 @@ import { jsonError } from "./device-flow";
 import { moderateStoreContent } from "./moderation";
 import { identityRateLimitResponse } from "./rate-limit";
 import { storeBanRefusal } from "./store-ban";
-import { newSceneDailyLimit } from "./store-publish-limit";
+import { newSceneDailyLimit, sceneCountLimit } from "./store-publish-limit";
 import {
   nimSceneHint,
   nimSceneNames,
   maxSceneZipBytes,
-  maxScenesPerAccount,
   rebuildZip,
   sceneSummary,
   slugifyName,
@@ -121,14 +120,17 @@ async function forkStoreSceneLocked(db: Database, input: ForkInput) {
 
   // Same per-account quotas as publishing a new scene. Forks are born
   // private, so their bytes always count against the private-scene quota.
-  const [quota] = await db
-    .select({ scenes: sql<number>`count(*)::int` })
-    .from(storeScenes)
-    .where(eq(storeScenes.accountId, accountId));
-  if ((quota?.scenes ?? 0) >= maxScenesPerAccount) {
-    return jsonError("scene_quota_exceeded", 403, {
-      max_scenes: maxScenesPerAccount,
-    });
+  const sceneLimit = await sceneCountLimit(accountId);
+  if (sceneLimit !== null) {
+    const [quota] = await db
+      .select({ scenes: sql<number>`count(*)::int` })
+      .from(storeScenes)
+      .where(eq(storeScenes.accountId, accountId));
+    if ((quota?.scenes ?? 0) >= sceneLimit) {
+      return jsonError("scene_quota_exceeded", 403, {
+        max_scenes: sceneLimit,
+      });
+    }
   }
   const privateBytes = await privateSceneBytesForAccount(db, accountId);
   const dailyLimit = await newSceneDailyLimit(accountId);
