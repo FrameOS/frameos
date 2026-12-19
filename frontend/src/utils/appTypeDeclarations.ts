@@ -188,8 +188,8 @@ interface FrameOSSoundMeta {
 }
 /**
  * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32
- * before FrameOS 2026.12.7, the preview, a missing file): error says why; and 0 with state "stopped" when asked by
- * key alone and nothing plays under it.
+ * before FrameOS 2026.12.7, a plane's render, a missing file): error says why; and 0 with state "stopped" when asked
+ * by key alone and nothing plays under it.
  */
 interface FrameOSAudioRef {
   __frameosType: "audio";
@@ -222,6 +222,8 @@ interface FrameOSAudioRef {
   wave?: number[];
   peak?: [number, number];
   error?: string;
+  /** What it cannot do where it plays, in words a scene can show: in the browser's preview, that it waits for a click on the page, or plays without its equalizer and bars where its server does not let a page read it (FrameOS 2026.12.7+). */
+  note?: string;
 }
 /** One sound the frame's mixer has now (app.frame.sound.sources). */
 interface FrameOSSoundSource {

@@ -39,8 +39,6 @@ extern char **environ;
 #define KILL_AFTER_US 1500000
 #define HISTORY_FRAMES 8192                   /* what is heard of a source, for its meter: 170 ms */
 #define TONE_RING_FRAMES 4800                 /* a tone, made 100 ms ahead */
-#define LEVELS_MAX 64                         /* the owner's levels the engine holds, by key */
-#define STOP_FADE_MS 2000                     /* a source that stops at a time fades out over this */
 
 /* ---------------------------------------------------------- the state */
 
@@ -97,14 +95,7 @@ static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER;
 static fos_audio_stream_t *g_streams;
 static fos_mix_t g_mix;
 static bool g_mix_ready;
-typedef struct {
-    char key[FOS_MIX_KEY_MAX];
-    uint8_t level;
-    bool muted;
-    uint32_t used;         /* the order it was last set or heard in: the oldest goes first */
-} level_t;
-static level_t g_levels[LEVELS_MAX];
-static uint32_t g_levels_clock;
+static fos_sound_levels_t g_levels;   /* the owner's, by key (fos_sound_rules.h) */
 static char g_chosen[2][FOS_SOUND_ID_MAX];
 static fos_sound_output_t g_outputs[FOS_SOUND_OUTPUTS_MAX];
 static int g_count;
@@ -432,20 +423,11 @@ static void mix_ready_locked(void)
 
 /* ------------------------------------------------------- the owner's levels */
 
-static level_t *level_find_locked(const char *key)
-{
-    for (int i = 0; i < LEVELS_MAX; i++) {
-        if (g_levels[i].key[0] != '\0' && strncmp(g_levels[i].key, key, FOS_MIX_KEY_MAX) == 0) return &g_levels[i];
-    }
-    return NULL;
-}
-
 static void level_apply_locked(fos_audio_stream_t *s)
 {
     if (s->slot < 0) return;
-    level_t *level = level_find_locked(s->key);
     /* Heard again: the last to be let go of the 64. */
-    if (level != NULL) level->used = ++g_levels_clock;
+    fos_sound_level_t *level = fos_sound_levels_find(&g_levels, s->key, true);
     fos_mix_level(&g_mix, s->slot, level ? level->level : 100, level ? level->muted : false);
 }
 
@@ -454,22 +436,7 @@ void fos_audio_set_level(const char *key, uint8_t level, bool muted)
     if (key == NULL || key[0] == '\0') return;
     pthread_mutex_lock(&g_lock);
     mix_ready_locked();
-    level_t *at = level_find_locked(key);
-    if (at == NULL) {
-        /* A free one, else the one set longest ago. */
-        at = &g_levels[0];
-        for (int i = 0; i < LEVELS_MAX; i++) {
-            if (g_levels[i].key[0] == '\0') {
-                at = &g_levels[i];
-                break;
-            }
-            if (g_levels[i].used < at->used) at = &g_levels[i];
-        }
-        snprintf(at->key, sizeof(at->key), "%s", key);
-    }
-    at->level = level > FOS_VOLUME_MAX ? FOS_VOLUME_MAX : level;
-    at->muted = muted;
-    at->used = ++g_levels_clock;
+    fos_sound_levels_set(&g_levels, key, level > FOS_VOLUME_MAX ? FOS_VOLUME_MAX : level, muted);
     for (fos_audio_stream_t *s = g_streams; s != NULL; s = s->next) {
         if (!s->closed && strncmp(s->key, key, FOS_MIX_KEY_MAX) == 0) level_apply_locked(s);
     }
@@ -501,13 +468,9 @@ static bool live_locked(const fos_audio_stream_t *s, int64_t now)
 static void stop_time_locked(fos_audio_stream_t *s, int64_t wall)
 {
     if (s->stop_at_ms <= 0 || s->slot < 0) return;
-    int64_t left = s->stop_at_ms - wall;
-    if (left <= 0) {
-        s->expired = true;
-        fos_mix_fade(&g_mix, s->slot, 0.0f);
-    } else {
-        fos_mix_fade(&g_mix, s->slot, left >= STOP_FADE_MS ? 1.0f : (float)left / STOP_FADE_MS);
-    }
+    float fade;
+    if (fos_sound_stop_fade(s->stop_at_ms, wall, &fade)) s->expired = true;
+    fos_mix_fade(&g_mix, s->slot, fade);
 }
 
 /* The test device: takes 10 ms every 10 ms by the clock. */
@@ -1365,24 +1328,16 @@ bool fos_audio_stop_source(const char *key, int fade_ms)
 
 int fos_audio_levels(fos_audio_level_t *out, int max)
 {
-    int n = 0;
+    fos_sound_level_t held[FOS_SOUND_LEVELS_MAX];
+    if (max > FOS_SOUND_LEVELS_MAX) max = FOS_SOUND_LEVELS_MAX;
     pthread_mutex_lock(&g_lock);
-    uint32_t below = UINT32_MAX;
-    /* Newest first: each round the newest older than the last one taken. */
-    while (n < max) {
-        level_t *best = NULL;
-        for (int i = 0; i < LEVELS_MAX; i++) {
-            if (g_levels[i].key[0] == '\0' || g_levels[i].used >= below) continue;
-            if (best == NULL || g_levels[i].used > best->used) best = &g_levels[i];
-        }
-        if (best == NULL) break;
-        snprintf(out[n].key, sizeof(out[n].key), "%s", best->key);
-        out[n].level = best->level;
-        out[n].muted = best->muted;
-        n++;
-        below = best->used;
-    }
+    int n = fos_sound_levels_list(&g_levels, held, max);
     pthread_mutex_unlock(&g_lock);
+    for (int i = 0; i < n; i++) {
+        snprintf(out[i].key, sizeof(out[i].key), "%s", held[i].key);
+        out[i].level = held[i].level;
+        out[i].muted = held[i].muted;
+    }
     return n;
 }
 

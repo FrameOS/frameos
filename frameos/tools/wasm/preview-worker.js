@@ -20,6 +20,9 @@
 //        Upload and Download (frameos/file_transfer_preview.nim). `ready`'s `fileTransfer` says the bundle took it.
 //        lanAccess: the previewed cloud frame's local network access (docs/lan-access.md); `false` makes the
 //        runtime refuse private hosts the way that frame would. Absent = nothing to copy, nothing refused.
+//        sound: the page plays what `frameos.audio` plays (docs/audio.md "The browser"), mixing at `soundRate`
+//        (its AudioContext's, 48000 until it has one): `sound` messages out, `soundReport` in. Absent or
+//        false: `frameos.audio` answers "No sound here", as on a plane's render. `ready`'s `sound` says it took.
 //   {type: 'render'}                       force a render now
 //   {type: 'event', name, payload}         dispatch a scene event. Pointer input is three of them, shaped the way
 //                                          frameos/src/drivers/evdev sends it on a frame: 'mouseMove' {x, y} with
@@ -39,6 +42,11 @@
 //                                          (data an ArrayBuffer), written into the folder request `id` named
 //   {type: 'fileTransferDone', id, ok, error?}  the page's end of request `id` without files: a download saved
 //                                          (ok), or the picker or the save given up (error 'cancelled')
+//   {type: 'soundReport', report, samples}  how each sound goes, as the page plays it: `report` is
+//                                          {rate, waiting, players: [{id, state, time, duration, error, note, meta}]}
+//                                          (frameos/sound_remote.nim remoteHeard), `samples` [{id, frames, data}]
+//                                          what was heard of each lately, `data` an ArrayBuffer of `frames` stereo s16
+//   {type: 'soundFile', path}              the page let go of a file's bytes that a sound plays: sent again
 // Messages out:
 //   {type: 'ready', sceneInfo, sceneStateSeeded, browserAssets, runtimeVersion, pointerEvents, inputEvents, gpioEvents,
 //    clipboard}
@@ -65,6 +73,11 @@
 //   {type: 'clipboard', text}                 a Copy or a Cut in a JSX field: for the browser's clipboard
 //   {type: 'tone', notes}                     the scene's frameos.tone() (docs/tones.md): "hz:ms,..." with 0 Hz
 //                                            a rest, for the page to play as the frame's buzzer would
+//   {type: 'sound', plays, files}            what the page plays now (docs/audio.md "The browser"): `plays` is
+//                                            [{id, key, src, start, loop, paused, analyse, gain, preamp, bands:
+//                                            [{hz, q, db}], left, right}] (frameos/sound_remote.nim remotePlays), a
+//                                            `src` that starts with "/" a file of the runtime's, whose bytes come in
+//                                            `files` [{path, signature, data}] the first time (`data` an ArrayBuffer)
 //   {type: 'fileRequest', id, op, name, data?} the Files scene asks the page: op 'upload' (pick files from the
 //                                            computer for the folder `name`, answered with `fileUpload`) or
 //                                            'download' (save `data`, an ArrayBuffer, as `name`, answered with
@@ -1005,6 +1018,7 @@ function renderNow() {
     postState()
     postCursor()
     postTones()
+    postSound()
     postMemory(0)
   } catch (e) {
     post({ type: 'error', message: 'render crashed: ' + errorText(e) })
@@ -1227,6 +1241,15 @@ async function init(msg) {
     } catch (e) {
       // older bundle without the export
     }
+    // The page plays what `frameos.audio` plays, before the first render
+    // asks for any (docs/audio.md "The browser"). Off unless the page says.
+    soundOn = false
+    soundFilesSent.clear()
+    soundPlays = []
+    if (msg.sound === true && typeof Module._frameos_wasm_set_sound === 'function') {
+      call('frameos_wasm_set_sound', null, ['number'], [Math.floor(Number(msg.soundRate) || 48000)])
+      soundOn = true
+    }
     const loaded = call('frameos_wasm_load_scenes', 'number', ['string'], [msg.scenesJson])
     if (!loaded) {
       throw new Error('no scenes loaded: ' + lastError())
@@ -1277,6 +1300,8 @@ async function init(msg) {
       // Upload and Download in the Files scene (2026.11.14): `fileRequest` out, `fileUpload` and
       // `fileTransferDone` in.
       fileTransfer: fileTransferOn,
+      // The page plays `frameos.audio` (2026.12.7): `sound` out, `soundReport` in.
+      sound: soundOn,
     })
     clipboardChanges = hasClipboard() ? call('frameos_wasm_clipboard_changes', 'number', [], []) : -1
     renderNow()
@@ -1320,6 +1345,100 @@ function postTones() {
   }
 }
 
+// ------------------------------------------------------------------ sound
+
+// `frameos.audio` (docs/audio.md "The browser"): the runtime keeps the
+// sources, their levels and stop times, and says what the page plays; the
+// page plays it and says how it goes. A file of the runtime's (the browser
+// asset folder) is sent as its bytes, once for each version of it.
+let soundOn = false
+const soundFilesSent = new Map()
+let soundPlays = []
+
+function soundSignature(stat) {
+  const mtime = stat.mtime && typeof stat.mtime.getTime === 'function' ? stat.mtime.getTime() : Number(stat.mtime || 0)
+  return stat.size + ':' + mtime
+}
+
+function postSound(again) {
+  if (!soundOn || !Module) {
+    return
+  }
+  let text = ''
+  try {
+    text = call('frameos_wasm_sound', 'string', [], [])
+  } catch (e) {
+    return
+  }
+  let plays = soundPlays
+  if (text) {
+    try {
+      plays = JSON.parse(text)
+    } catch (e) {
+      return
+    }
+    soundPlays = plays
+  } else if (!again) {
+    return
+  }
+  const files = []
+  const transfer = []
+  for (const play of plays) {
+    const path = String(play.src || '')
+    if (!path.startsWith('/')) {
+      continue
+    }
+    try {
+      const signature = soundSignature(Module.FS.stat(path))
+      play.file = signature
+      if (soundFilesSent.get(path) === signature) {
+        continue
+      }
+      const bytes = Module.FS.readFile(path)
+      const data = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer
+      files.push({ path, signature, data })
+      transfer.push(data)
+      soundFilesSent.set(path, signature)
+    } catch (e) {
+      // gone since: the page says it failed
+    }
+  }
+  post({ type: 'sound', plays, files }, transfer)
+}
+
+function soundFileWanted(path) {
+  soundFilesSent.delete(String(path || ''))
+  postSound(true)
+}
+
+function soundReport(msg) {
+  if (!soundOn || !Module || outOfMemory) {
+    return
+  }
+  try {
+    call('frameos_wasm_sound_report', null, ['string'], [JSON.stringify(msg.report || {})])
+    for (const heard of Array.isArray(msg.samples) ? msg.samples : []) {
+      const frames = Math.min(Math.floor(Number(heard.frames) || 0), 4096)
+      if (frames <= 0 || !(heard.data instanceof ArrayBuffer) || heard.data.byteLength < frames * 4) {
+        continue
+      }
+      const ptr = Module._malloc(frames * 4)
+      if (!ptr) {
+        continue
+      }
+      try {
+        Module.HEAPU8.set(new Uint8Array(heard.data, 0, frames * 4), ptr)
+        call('frameos_wasm_sound_samples', null, ['number', 'number', 'number'], [Number(heard.id) >>> 0, ptr, frames])
+      } finally {
+        Module._free(ptr)
+      }
+    }
+  } catch (e) {
+    post({ type: 'log', message: 'sound report failed: ' + errorText(e) })
+  }
+  postSound()
+}
+
 function setClipboard(text) {
   if (!hasClipboard()) {
     return
@@ -1337,6 +1456,7 @@ function dispatchEvent(name, payload) {
     call('frameos_wasm_event', 'boolean', ['string', 'string'], [name, JSON.stringify(payload || {})])
     postClipboardIfChanged()
     postTones()
+    postSound()
   } catch (e) {
     post({ type: 'error', message: 'event failed: ' + errorText(e) })
   }
@@ -1428,6 +1548,8 @@ const RUNTIME_MESSAGES = new Set([
   'clipboard',
   'fileUpload',
   'fileTransferDone',
+  'soundReport',
+  'soundFile',
 ])
 
 self.onmessage = (ev) => {
@@ -1506,6 +1628,12 @@ self.onmessage = (ev) => {
       break
     case 'fileTransferDone':
       handleFileTransferDone(msg)
+      break
+    case 'soundReport':
+      soundReport(msg)
+      break
+    case 'soundFile':
+      soundFileWanted(msg.path)
       break
     case 'runAppTests':
       handleRunAppTests(msg)

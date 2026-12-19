@@ -54,6 +54,10 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
   from frameos/utils/process import runProcessPiped
+when defined(frameosWasm):
+  import frameos/sound # docs/audio.md "The browser": the page plays
+  import frameos/sound_remote
+  from frameos/utils/redacted_url import shownName
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -125,11 +129,14 @@ type
     key, src, storage, headers: string
     id: int
     error: string
-    when not defined(frameosEmbedded) and not defined(frameosWasm):
+    when not defined(frameosEmbedded):
       sceneId: string ## the scene it is of
       mixKey: string ## its source in the frame's mixer, "<scene id>/<key>"
       player: SoundPlayer
-      source: VideoSource
+      when defined(frameosWasm):
+        source: string ## what the page plays: a URL, or a path in the runtime's files
+      else:
+        source: VideoSource
       startAt: float ## the source's time its ffmpeg started at
       loop, loopFile: bool
       paused: bool ## the app's
@@ -3311,7 +3318,14 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
     of "sound":
       # `{volume, muted, feedback, media}` (docs/audio.md "A scene's API"):
       # the frame's level, and the kind of output each kind of sound goes to.
-      when not defined(frameosEmbedded) and not defined(frameosWasm):
+      when defined(frameosWasm):
+        # The page plays (docs/audio.md "The browser"); a runtime nobody
+        # plays for (a plane's render) says nothing of it.
+        if remoteSoundOn():
+          result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+        else:
+          undef = true
+      elif not defined(frameosEmbedded):
         result = jsonToJS(ctx, soundView(e.owner.frameConfig))
       else:
         undef = true
@@ -3637,9 +3651,10 @@ proc buildFrameView(e: JsAppEvalEnv) =
     live.incl slot("scenes")
   if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("status")
-  when not defined(frameosEmbedded) and not defined(frameosWasm):
-    # The frame's sound (docs/audio.md), read when read: a volume key moves it.
-    live.incl slot("sound")
+  # The frame's sound (docs/audio.md), read when read: a volume key moves it,
+  # and in the preview the page's players come and go. Every host has the
+  # slot; one with nothing to say answers undefined (`of "sound"`).
+  live.incl slot("sound")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:
