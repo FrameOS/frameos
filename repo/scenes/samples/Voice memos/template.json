@@ -1,0 +1,10 @@
+{
+  "name": "Voice memos",
+  "description": "Voice memos on the frame: tap the big red button to record and again to stop (or hold it and talk, on a fast screen), or press the Action key. A level meter and the time show while it records, and it stops by itself at the limit you set. The memos are listed newest first, by day; open one to play it, pause it, go 10 seconds back or on, set how loud it plays, give it a name with the frame's keyboard, star it or delete it. Next and previous walk the list, Back goes back. Every memo is a file in the frame's assets, under recordings/, so the Assets panel lists them and any one can be downloaded there. Records on a frame with a microphone (a USB microphone or a HAT on a Raspberry Pi) and plays on one with a speaker; a frame with one but not the other does what it can and says so.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.7"
+}
