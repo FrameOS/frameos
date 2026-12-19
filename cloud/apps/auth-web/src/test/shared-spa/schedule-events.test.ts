@@ -2,14 +2,19 @@ import { describe, expect, it } from "vitest";
 import { cloudFrameSupportsSettingsFrom } from "../../../../../../frontend/src/utils/cloudFrameSettings";
 import {
   isScheduledCustomEvent,
+  isScheduledSettingEvent,
   isScheduledSystemEvent,
   schedulableCustomEventGroups,
   scheduledEventIsSceneChange,
   scheduledEventOptions,
   scheduledEventTitle,
+  scheduledSettingEvents,
   scheduledSystemEvents,
   scheduledSystemEventsMinVersion,
+  scheduledVolumeChoice,
+  scheduledVolumePayload,
 } from "../../../../../../frontend/src/utils/scheduleEvents";
+import { withEventType } from "../../../../../../frontend/src/scenes/frame/panels/Schedule/scheduleLogic";
 
 // The SPA's schedule-entry vocabulary (frontend/src/utils/scheduleEvents.ts):
 // a scene change or one of two maintenance actions. Every surface that lists
@@ -27,11 +32,39 @@ describe("scheduled system events", () => {
       "setCurrentScene",
       "restart",
       "reboot",
+      "setVolume",
     ]);
     expect(isScheduledSystemEvent("restart")).toBe(true);
     expect(isScheduledSystemEvent("reboot")).toBe(true);
     expect(isScheduledSystemEvent("setCurrentScene")).toBe(false);
     expect(isScheduledSystemEvent(undefined)).toBe(false);
+  });
+
+  it("set the volume or the mute at a time, never as a scene change (docs/audio.md)", () => {
+    expect(scheduledSettingEvents.map(({ value, label, since }) => ({ value, label, since }))).toEqual([
+      { value: "setVolume", label: "Set the volume", since: "2026.12.7" },
+    ]);
+    expect(isScheduledSettingEvent("setVolume")).toBe(true);
+    expect(isScheduledSystemEvent("setVolume")).toBe(false);
+    expect(isScheduledCustomEvent("setVolume")).toBe(false);
+    expect(scheduledEventIsSceneChange({ event: "setVolume", payload: { muted: true } })).toBe(false);
+    // Quiet hours: Mute at night, Unmute or a volume in the morning.
+    expect(scheduledVolumePayload("mute")).toEqual({ muted: true });
+    expect(scheduledVolumePayload("unmute")).toEqual({ muted: false });
+    expect(scheduledVolumePayload("volume", 32.6)).toEqual({ volume: 33, muted: false });
+    expect(scheduledVolumePayload("volume", 140)).toEqual({ volume: 100, muted: false });
+    expect(scheduledVolumeChoice({ muted: true })).toBe("mute");
+    expect(scheduledVolumeChoice({ muted: false })).toBe("unmute");
+    expect(scheduledVolumeChoice({ volume: 30, muted: false })).toBe("volume");
+    expect(scheduledVolumeChoice({})).toBe("mute");
+    const title = (payload: Record<string, unknown>) =>
+      scheduledEventTitle({ event: "setVolume", payload }, () => "Morning news");
+    expect(title({ muted: true })).toBe("Mute");
+    expect(title({ muted: false })).toBe("Unmute");
+    expect(title({ volume: 30, muted: false })).toBe("Volume 30%");
+    // Switching an entry to it drops the scene and starts on Mute.
+    const scene = { id: "e", hour: 7, minute: 0, weekday: 0, event: "setCurrentScene", payload: { sceneId: "a", state: {} } };
+    expect(withEventType(scene, "setVolume")).toEqual({ ...scene, event: "setVolume", payload: { muted: true } });
   });
 
   it("title a scene change by scene name and a maintenance entry by its label", () => {

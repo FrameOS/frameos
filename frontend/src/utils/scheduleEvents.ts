@@ -7,7 +7,9 @@
 // `schedule` block (docs/events-contract.json): `setCurrentScene` is handled
 // by the runner, `restart` exits the runtime (systemd brings it back),
 // `reboot` runs the device's privileged reboot. On the ESP32 the last two are
-// the same esp_restart(). What a device *accepts* from a schedule is wider —
+// the same esp_restart(). `setVolume` sets the frame's volume or its mute
+// (docs/audio.md "Commands"): two entries of it are quiet hours. What a
+// device *accepts* from a schedule is wider —
 // every event whose `origins` list "schedule" — so this is still a UI list,
 // only no longer a second one.
 //
@@ -18,12 +20,14 @@
 import { isContractEvent, schedulableContractEvents } from './eventsContract'
 import { CUSTOM_EVENT_MAX_NAME_LENGTH } from './eventsContract.gen'
 
-export type ScheduledEventName = 'setCurrentScene' | 'restart' | 'reboot'
-export type ScheduledSystemEventName = Exclude<ScheduledEventName, 'setCurrentScene'>
+export type ScheduledEventName = 'setCurrentScene' | 'restart' | 'reboot' | 'setVolume'
+export type ScheduledSystemEventName = 'restart' | 'reboot'
+/** A schedulable device command that changes a setting of the frame and leaves the scene be. */
+export type ScheduledSettingEventName = 'setVolume'
 
 export interface ScheduledEventLike {
   event: string
-  payload?: { sceneId?: string | null } | null
+  payload?: { sceneId?: string | null; volume?: number | null; muted?: boolean | null } | null
 }
 
 /** Schedulable events that are not a scene change: they end the runtime. */
@@ -35,6 +39,25 @@ export const scheduledSystemEvents: { value: ScheduledSystemEventName; label: st
       label: spec.schedule?.label ?? name,
       description: spec.schedule?.description ?? '',
     }))
+
+/**
+ * Schedulable events that change a setting of the frame and leave the scene
+ * be: the contract's schedulable device commands that do not end the runtime
+ * (`setVolume`, docs/audio.md). Each carries its payload.
+ */
+export const scheduledSettingEvents: {
+  value: ScheduledSettingEventName
+  label: string
+  description: string
+  since: string
+}[] = schedulableContractEvents()
+  .filter(({ name, spec }) => name !== 'setCurrentScene' && !spec.schedule?.endsRuntime)
+  .map(({ name, spec }) => ({
+    value: name as ScheduledSettingEventName,
+    label: spec.schedule?.label ?? name,
+    description: spec.schedule?.description ?? '',
+    since: spec.schedule?.since ?? spec.since ?? '',
+  }))
 
 export const scheduledEventOptions: { value: ScheduledEventName; label: string }[] = schedulableContractEvents().map(
   ({ name, spec }) => ({ value: name as ScheduledEventName, label: spec.schedule?.label ?? name })
@@ -55,13 +78,57 @@ export function isScheduledSystemEvent(event: string | null | undefined): event 
   return scheduledSystemEvents.some((option) => option.value === event)
 }
 
+export function isScheduledSettingEvent(event: string | null | undefined): event is ScheduledSettingEventName {
+  return scheduledSettingEvents.some((option) => option.value === event)
+}
+
+/** What a Set the volume entry does, as its select shows it. */
+export type ScheduledVolumeChoice = 'mute' | 'unmute' | 'volume'
+
+/** The volume a new Set the volume entry sets when it sets one. */
+export const scheduledVolumeDefault = 50
+
+/** A Set the volume entry's choice, read from its payload: a volume wins, then the mute, else Mute. */
+export function scheduledVolumeChoice(payload: ScheduledEventLike['payload']): ScheduledVolumeChoice {
+  if (typeof payload?.volume === 'number') {
+    return 'volume'
+  }
+  return payload?.muted === false ? 'unmute' : 'mute'
+}
+
+/**
+ * The payload of a Set the volume entry: Mute and Unmute set the mute alone,
+ * a volume sets the volume and unmutes (a volume that is heard is what a
+ * morning entry means).
+ */
+export function scheduledVolumePayload(
+  choice: ScheduledVolumeChoice,
+  volume: number = scheduledVolumeDefault
+): { volume?: number; muted: boolean } {
+  if (choice === 'volume') {
+    const level = Number.isFinite(volume) ? Math.max(0, Math.min(100, Math.round(volume))) : scheduledVolumeDefault
+    return { volume: level, muted: false }
+  }
+  return { muted: choice === 'mute' }
+}
+
+/** A Set the volume entry's title: "Mute", "Unmute" or "Volume 30%". */
+export function scheduledVolumeTitle(payload: ScheduledEventLike['payload']): string {
+  const choice = scheduledVolumeChoice(payload)
+  return choice === 'volume' ? `Volume ${payload?.volume}%` : choice === 'mute' ? 'Mute' : 'Unmute'
+}
+
 /** An entry that fires a scene's custom event: any name that is not the contract's. */
 export function isScheduledCustomEvent(event: string | null | undefined): boolean {
   return !!event && !isContractEvent(event)
 }
 
 export function scheduledEventIsSceneChange(event: ScheduledEventLike): boolean {
-  return !isScheduledSystemEvent(event.event) && !isScheduledCustomEvent(event.event)
+  return (
+    !isScheduledSystemEvent(event.event) &&
+    !isScheduledSettingEvent(event.event) &&
+    !isScheduledCustomEvent(event.event)
+  )
 }
 
 export interface SceneCustomEventsLike {
@@ -126,6 +193,9 @@ export function scheduledEventTitle(
 ): string {
   if (isScheduledSystemEvent(event.event)) {
     return scheduledSystemEventLabel(event.event)
+  }
+  if (event.event === 'setVolume') {
+    return scheduledVolumeTitle(event.payload)
   }
   if (isScheduledCustomEvent(event.event)) {
     return event.event

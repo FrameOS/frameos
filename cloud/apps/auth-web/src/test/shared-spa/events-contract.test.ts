@@ -80,8 +80,13 @@ describe("the helpers", () => {
     expect(eventOffersSceneState("nextPage")).toBe(false);
   });
 
-  it("offer the schedule panel a scene change, then what ends the runtime", () => {
-    expect(schedulableContractEvents().map(({ name }) => name)).toEqual(["setCurrentScene", "restart", "reboot"]);
+  it("offer the schedule panel a scene change, what ends the runtime, then the volume", () => {
+    expect(schedulableContractEvents().map(({ name }) => name)).toEqual([
+      "setCurrentScene",
+      "restart",
+      "reboot",
+      "setVolume",
+    ]);
   });
 
   it("read the log lines a control plane follows a frame by", () => {
