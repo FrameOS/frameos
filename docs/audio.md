@@ -247,6 +247,36 @@ never delivered to a scene:
   frame makes sounds; a rule with a `step`, or a mute beside a volume, is the
   owner's own and kept as written (`docs/button-map-fixtures.json`).
 
+### Volume keys on a board rendered on the server
+
+On an ESP32 whose scenes its plane renders (docs/server-rendering.md) the
+dispatcher is the plane's: a key's `gpio` edges are relayed, and the plane
+makes the press and runs the frame's map. A volume key would go there and
+back to change the board's own volume, and do nothing without a network, so
+the board keeps such a key:
+
+- A key is a volume key when the first rule of the frame's map that matches
+  the `button` its press or long press makes emits `volumeUp`,
+  `volumeDown`, `setVolume` or `toggleMute` (`fos_voice_binding_volume`,
+  host-tested beside the voice keys: values compared in their string form,
+  as `event_map.nim` compares them). The board knows the key's label, role,
+  pin and the action; a rule that names anything else (a role the board does
+  not give the key, `durationMs`) leaves the key to the plane, and so does a
+  key whose double or triple press a rule binds (its press waits for a
+  second there).
+- Its down waits on the board (`fos_buttons.c`); at its up the board takes
+  the press (or the long press, held `longPressMs`) as the map says: logged
+  `event:mapped` (scope `frame`, the rule's index and `as`) and dispatched
+  from the origin `eventMap`, so it is kept, logged and heard as any
+  `volumeUp` is. When the map says something else for that action, the down
+  and the up go to the plane as they came, stamped, and make the same press
+  there. Another key down at the same time (Back, the lock), a voice hold
+  or a locked screen: the plane's.
+- The crown's detents and the toggle key (presses the board makes whole)
+  go the same way.
+- A board that renders its own scenes needs none of this: its dispatcher
+  runs the map.
+
 ## A scene's API
 
 Kept small, one native for the player (`jsVideo`, as before):
