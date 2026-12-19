@@ -28,7 +28,8 @@ While a record is running and not stale:
   stage;
 - a deploy toast started in this tab fills its bar from the same record.
   The sidebar's "Update all" starts no toasts: its rows already draw the
-  bars, and only a failure gets one.
+  bars, and only a failure gets one. Before it starts, it asks once about
+  every scene update whose new version gains a permission or a service key.
 
 A finished record shows "deployed" (or "restarted", "rebooted", "upgraded",
 "firmware updated") for `record.doneShownSeconds`, a failed one shows
