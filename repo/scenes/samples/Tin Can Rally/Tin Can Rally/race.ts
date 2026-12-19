@@ -8,9 +8,9 @@
 import { DRIVERS, ITEM_ODDS, SODA, SODA3, JELLY as I_JELLY, HOPCAN as I_HOPCAN, BUBBLE as I_BUBBLE } from './data'
 import {
   BUBBLE, DRIVER, DUST, FLAME, HOPCAN_S, HUD, HUD_TEXT, ICONS, INK, JELLY_S, KARTS, PAD, PAD_B, RIM, SPARK_B, SPARK_O,
-  SPARK_W, TITLE, TITLE_SH, WHITE, GOLD,
+  SPARK_W, TITLE, TITLE_SH, WHITE, GOLD, PLACE,
 } from './art'
-import { blit, dot, headline, num, rect, setClip, text, textC, textR, textW } from './draw'
+import { blit, dot, headline, num, rect, setClip, text, textR, textW } from './draw'
 import {
   CAM_BACK, NA, NP, NX, NZ, PJ_S, PJ_X, PJ_Y, ROAD_W, addThing, addTrackThings, bearing,
   clearThings, crateWait, crateX, crateZ, crates, drawMini, drawThings, drawWorld, inSight, isRoad, nearestAll,
@@ -739,22 +739,30 @@ export function hud(now: number, extra: string) {
     const lapNow = Math.max(1, Math.min(R.laps, klap[0]))
     const words = [time, 'LAP ' + lapNow + '/' + R.laps]
     if (extra) words.push(extra)
+    hudLeft = bx + box
+    hudRight = right
+    hudBottom = top + Math.max(box, words.length * line)
     for (let k = 0; k < words.length; k++) {
       const w = textW(words[k], small)
       const y = top + k * line
       rect(right - w - 2, y, w + 2, line, HUD)
       textR(words[k], right - 1, y + 1, small, k === 2 ? GOLD : HUD_TEXT)
+      hudRight = Math.min(hudRight, right - w - 2)
     }
     // The place, bottom right, big (on a round panel under the item).
     if (R.karts > 1) {
+      // On a dark plate of its own, as the track under it may be any color.
       const p = kpos[0]
       const big = Math.max(2, Math.min(5, Math.floor(UH / (corners ? 22 : 30))))
+      const off = Math.max(1, big >> 1)
       const word = ORD[p]
-      const w = 3 * big + 1 + textW(word, small)
-      const px = corners ? UX + UW - w - 3 : bx
-      const py = corners ? UY + UH - 5 * big - 3 : top + box + 3
-      headline(String(p + 1), px + ((3 * big) >> 1), py, big, p === 0 ? TITLE : TITLE + 2, TITLE_SH)
-      text(word, px + 3 * big + 2, py + 5 * big - 5 * small, small, p === 0 ? GOLD : WHITE)
+      const w = 3 * big + off + 1 + textW(word, small) + 4
+      const h = 5 * big + off + 4
+      const px = corners ? UX + UW - w - 2 : bx
+      const py = corners ? UY + UH - h - 2 : top + box + 3
+      rect(px, py, w, h, HUD)
+      headline(String(p + 1), px + 2 + ((3 * big) >> 1), py + 2, big, p === 0 ? TITLE : PLACE, TITLE_SH)
+      text(word, px + 2 + 3 * big + off + 1, py + 2 + 5 * big - 5 * small, small, p === 0 ? GOLD : WHITE)
     }
   }
   // The map, bottom left (on a round panel under the time).
@@ -767,26 +775,47 @@ export function hud(now: number, extra: string) {
   let word = ''
   if (R.count > 0 && R.mode !== M_DEMO) word = R.count > 2.2 ? '3' : R.count > 1.2 ? '2' : R.count > 0.2 ? '1' : 'GO!'
   else if (R.messageFor > 0) word = R.message
-  if (R.count > 0 && R.mode !== M_DEMO) lights(R.count, top + 3 * line)
+  // The words go below the lights, on a plate of their own, as they may be over a kart.
+  let wordY = UY + Math.floor(UH * 0.3)
+  if (R.count > 0 && R.mode !== M_DEMO) wordY = Math.max(wordY, lights(R.count, top) + 3)
   if (word) {
-    const s = Math.max(1, Math.min(5, Math.floor((UW - 6) / (word.length * 4))))
-    headline(word, UX + (UW >> 1), UY + Math.floor(UH * 0.3), s, TITLE, TITLE_SH)
+    const s = Math.max(1, Math.min(4, Math.floor((UW - 12) / (word.length * 4)), Math.floor(UH / 20)))
+    wordY = plate(word, wordY, s)
   }
-  if (R.rocket && R.t < 1.2 && R.count <= 0 && R.mode !== M_DEMO) {
-    textC('ROCKET START!', UX + (UW >> 1), UY + Math.floor(UH * 0.3) + 6 * Math.max(1, Math.min(5, Math.floor((UW - 6) / 16))), small, GOLD)
-  }
+  if (R.rocket && R.t < 1.2 && R.count <= 0 && R.mode !== M_DEMO) plate('ROCKET START!', wordY + 2, small)
 }
 
-/** The start lights: three red, then green. */
-function lights(count: number, y: number) {
+/** `t` as a headline on a dark plate, centered; answers where the plate ends. */
+function plate(t: string, y: number, s: number): number {
+  const off = Math.max(1, s >> 1)
+  const pad = Math.max(2, s)
+  const w = textW(t, s) + off + 2 * pad
+  const h = 5 * s + off + 2 * pad
+  const x = UX + ((UW - w) >> 1)
+  rect(x, y, w, h, INK)
+  rect(x + 1, y + 1, w - 2, h - 2, HUD)
+  headline(t, x + pad + (textW(t, s) >> 1), y + pad, s, TITLE, TITLE_SH)
+  return y + h
+}
+
+// What the item box and the time take at the top, for the lights to keep clear of.
+let hudLeft = 0
+let hudRight = 0
+let hudBottom = 0
+
+/** The start lights: three red, then green, at the top between the item and
+ *  the time where they fit, else under them. Answers where they end. */
+function lights(count: number, top: number): number {
   const s = Math.max(1, Math.floor(UW / 60))
   const w = 3 * (3 * s + 2) + 2
   const x = UX + (UW >> 1) - (w >> 1)
+  const y = x >= hudLeft + 2 && x + w <= hudRight - 2 ? top : hudBottom + 2
   rect(x, y, w, 3 * s + 4, INK)
   for (let k = 0; k < 3; k++) {
     const on = count <= 3 - k
     rect(x + 2 + k * (3 * s + 2), y + 2, 3 * s, 3 * s, on ? (count < 0.25 ? 63 : 62) : RIM)
   }
+  return y + 3 * s + 4
 }
 
 /** The player's item, once the roulette has stopped (0 for none). */

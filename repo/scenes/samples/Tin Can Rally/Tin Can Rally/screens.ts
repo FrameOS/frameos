@@ -69,12 +69,14 @@ export function backdrop(a: Area) {
 /** The screen's name along the top, and a Back button: answers where the content starts. */
 export function header(a: Area, title: string, back: boolean): number {
   const u = a.u
-  const h = 11 * u
+  // As tall as the biggest title and its shadow with a cell of room above and below.
+  const h = 13 * u
   rect(a.x, a.y, a.w, h, PANEL)
   rect(a.x, a.y + h, a.w, u, RIM)
   const room = a.w - (back ? 24 * u : 4 * u)
   const s = Math.max(1, Math.min(2 * u, fit(title, room, 2 * u)))
-  headline(title, a.x + (a.w >> 1) + (back ? 8 * u : 0), a.y + ((h - 5 * s) >> 1), s, TITLE, TITLE_SH)
+  const off = Math.max(1, s >> 1)
+  headline(title, a.x + (a.w >> 1) + (back ? 8 * u : 0), a.y + ((h - 5 * s - off) >> 1), s, TITLE, TITLE_SH)
   if (back) {
     button(a.x + 2 * u, a.y + 2 * u, 15 * u, h - 4 * u, '<', false, u)
     addHit(a.x, a.y, 19 * u, h + u, BACK_ID)
@@ -181,14 +183,17 @@ export function drivers(a: Area, sel: number, go: string) {
   const u = a.u
   const top = header(a, 'PICK A DRIVER', true)
   const k0 = KARTS[0].front
-  const wide = a.w >= a.h * 1.35
+  const wide = a.w >= a.h * 1.3
   const gridW = wide ? Math.floor(a.w * 0.6) : a.w - 4 * u
   const cellW = Math.floor(gridW / 4)
-  const sc = Math.max(1, Math.min(3 * u, Math.floor((cellW - 2) / k0.w)))
+  // Under the grid the details need a name, three bars and the button.
+  const room = 44 * u
+  let sc = Math.max(1, Math.min(3 * u, Math.floor((cellW - 2) / k0.w)))
+  while (sc > 1 && !wide && top + 2 * (k0.h * sc + 10 * u) + room > a.y + a.h) sc--
   const cellH = k0.h * sc + 9 * u
   const gridH = 2 * (cellH + u)
   // Where the grid does not fit, one driver at a time.
-  if (cellW < k0.w + 2 || (!wide && top + gridH + 34 * u > a.y + a.h)) return carousel(a, top, sel, go)
+  if (cellW < k0.w + 2 || (!wide && top + gridH + room > a.y + a.h)) return carousel(a, top, sel, go)
   const gx = a.x + (wide ? 2 * u : (a.w - cellW * 4) >> 1)
   for (let i = 0; i < 8; i++) {
     const x = gx + (i % 4) * cellW
@@ -361,14 +366,24 @@ export function card(a: Area, head: string, lines: string[], buttons: string[], 
   for (const b of buttons) widest = Math.max(widest, b.length + 4)
   const w = Math.min(a.w - 4 * u, (widest * 4 + 8) * u)
   const hs = Math.max(1, Math.min(2 * u, fit(head, w - 6 * u, 2 * u)))
-  const h = 6 * u + 5 * hs + 5 * u + lines.length * 7 * u + buttons.length * 12 * u + 2 * u
+  // A line too long for the card goes on two.
+  const chars = Math.floor((w - 4 * u) / (4 * u))
+  const rows: string[] = []
+  const inks: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    for (const part of wrap(lines[i], chars)) {
+      rows.push(part)
+      inks.push(ink[i] ?? TEXT)
+    }
+  }
+  const h = 6 * u + 5 * hs + 5 * u + rows.length * 7 * u + buttons.length * 12 * u + 2 * u
   const x = a.x + ((a.w - w) >> 1)
   const y = a.y + Math.max(0, (a.h - h) >> 1)
   panel(x, y, w, Math.min(h, a.h), PANEL, RIM)
   headline(head, x + (w >> 1), y + 4 * u, hs, TITLE, TITLE_SH)
   let ty = y + 6 * u + 5 * hs + 3 * u
-  for (let i = 0; i < lines.length; i++) {
-    textC(lines[i], x + (w >> 1), ty, u, ink[i] ?? TEXT)
+  for (let i = 0; i < rows.length; i++) {
+    textC(rows[i], x + (w >> 1), ty, u, inks[i])
     ty += 7 * u
   }
   ty += u
@@ -430,7 +445,8 @@ export function podium(a: Area, cup: string, top3: number[], line: string, troph
     textC(DRIVERS[top3[p]].name, x + (colW >> 1), base - h - kart.h * sc - 8 * u, u, p === 0 ? GOLD : TEXT)
   }
   if (trophy) blit(TROPHIES[trophy - 1], a.x + (a.w >> 1) - ((9 * 2 * u) >> 1), t, 2 * u)
-  textC(line, a.x + (a.w >> 1), base + 4 * u, u, trophy ? GOLD : TEXT)
+  const parts = wrap(line, Math.floor((a.w - 4 * u) / (4 * u)))
+  for (let i = 0; i < parts.length; i++) textC(parts[i], a.x + (a.w >> 1), base + (4 + 7 * i) * u, u, trophy ? GOLD : TEXT)
   addHit(a.x, a.y, a.w, a.h, 0)
 }
 

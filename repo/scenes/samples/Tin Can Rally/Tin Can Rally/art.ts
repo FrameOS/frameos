@@ -87,6 +87,8 @@ export const SEL = 124
 export const STAND = 125
 export const STAND_D = 126
 export const BAR_OFF = 127
+// The place in a race below first, white to grey down its rows.
+export const PLACE = 128 // .. 132
 
 const FIXED = [
   0x1a1622, 0xf8f8f8, 0x24222a, 0xb0b4c0, 0x70748a, 0xc07a3a, 0x7a4a22, 0xffd23a, 0xf0c040, 0xa87a18,
@@ -99,6 +101,8 @@ const MENU = [
   0x2a3660, 0xffb43a, 0xf4f4f8, 0x9aa4c4, 0xffb43a, 0xf4f4f8, 0x10121c, 0xf4f8ff, 0x58d068, 0xff5a5a,
   0xffd23a, 0x8a90a8, 0x5a6078, 0x343c58,
 ]
+
+const PLACE_RAMP = [0xffffff, 0xeef0f6, 0xd4d8e6, 0xb4bad0, 0x9098b4]
 
 function lum(c: number): number {
   return ((c >> 16) & 255) * 0.3 + ((c >> 8) & 255) * 0.59 + (c & 255) * 0.11
@@ -126,6 +130,7 @@ export function baseColors(pal: Uint32Array, hc: boolean) {
     for (let k = 0; k < 5; k++) pal[DRIVER + d * 5 + k] = DRIVERS[d].colors[k]
   }
   for (let i = 0; i < MENU.length; i++) pal[TITLE + i] = MENU[i]
+  for (let i = 0; i < PLACE_RAMP.length; i++) pal[PLACE + i] = hc ? 0xffffff : PLACE_RAMP[i]
   if (hc) {
     ink(pal, INK, DRIVER + 40, [WHITE, BUBBLE, SPARK_W, STAR, GOLD, SILVER, BRONZE], [INK, TYRE])
     for (let d = 0; d < DRIVERS.length; d++) {

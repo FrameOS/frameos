@@ -192,9 +192,43 @@ function settings(app: any, w: number, h: number, now: number) {
   layoutKey = key
   width = w
   height = h
+  racePx = size
+  // The menus want 108 cells across and 96 down where the menus go: finer cells
+  // where the race's leave fewer (a square, a portrait or a round panel).
+  const side = round ? Math.min(w, h) * 0.72 : 0
+  menuPx = Math.max(1, Math.min(size, Math.floor((round ? side : w) / 108), Math.floor((round ? side : h) / 96)))
+  grid(gridOf(mode))
+  setHitTest(hitTest)
+  if (!fast) {
+    mode = 'slow'
+    paperColors(pal, !hc)
+    slowCard(A, P.cups, P.medals, starCount())
+    return
+  }
+  if (fresh) {
+    idleFrom = now
+    toTitle()
+  } else if (mode === 'race') {
+    // A new size mid-race: the view again, and a pause.
+    raceView()
+    pauseRace()
+  } else if (mode === 'title') demoView()
+  dirty = true
+}
+
+let racePx = 5
+let menuPx = 5
+
+/** The race and the title's race have the race's cells; the menus theirs. */
+function gridOf(m: Mode): number {
+  return m === 'race' || m === 'title' || m === 'pause' || m === 'done' || m === 'slow' ? racePx : menuPx
+}
+
+/** Cells of `size` pixels over the canvas, and the area the menus and numbers keep to. */
+function grid(size: number) {
   px = size
-  cols = Math.max(48, Math.floor(w / px))
-  rows = Math.max(48, Math.floor(h / px))
+  cols = Math.max(48, Math.floor(width / px))
+  rows = Math.max(48, Math.floor(height / px))
   cells = new Uint8Array(cols * rows)
   opts.width = cols
   opts.height = rows
@@ -215,21 +249,15 @@ function settings(app: any, w: number, h: number, now: number) {
   }
   A.u = Math.max(1, Math.floor(Math.min(A.w, A.h) / 120))
   setScreen(0, 0, cols, rows)
-  setHitTest(hitTest)
-  if (!fast) {
-    mode = 'slow'
-    paperColors(pal, !hc)
-    slowCard(A, P.cups, P.medals, starCount())
-    return
-  }
-  if (fresh) {
-    idleFrom = now
-    toTitle()
-  } else if (mode === 'race') {
-    // A new size mid-race: the view again, and a pause.
-    raceView()
-    pauseRace()
-  } else if (mode === 'title') demoView()
+}
+
+/** Moves to the cells the mode draws in, when they are not the ones there are. */
+function ensureGrid() {
+  const want = gridOf(mode)
+  if (want === px) return
+  grid(want)
+  if (mode === 'title') demoView()
+  else if (want === racePx) raceView()
   dirty = true
 }
 
@@ -627,6 +655,7 @@ function controls(now: number): Controls {
 const NONE: Controls = { steer: 0, gas: true, brake: false, drift: false, item: false, lane: 0 }
 
 function frame(now: number) {
+  ensureGrid()
   if (mode === 'title') {
     run(stepsDue(now), NONE)
     draw(now)
@@ -659,14 +688,20 @@ function frame(now: number) {
   else if (mode === 'pause') {
     draw(now)
     hud(now, extraLine())
-    card(A, 'PAUSED', [TRACKS[runTrack].name], ['GO ON', 'START AGAIN', 'QUIT'], sel)
+    card(above(), 'PAUSED', [TRACKS[runTrack].name], ['GO ON', 'START AGAIN', 'QUIT'], sel)
   } else if (mode === 'results') resultsTable()
   else if (mode === 'standings') standingsTable()
   else if (mode === 'podium') podium(A, CUPS[P.gp ? P.gp.cup : lastCup].name, podiumTop, podiumLine, podiumTrophy)
   else if (mode === 'done') {
     draw(now)
-    card(A, doneHead, doneLines, ['TRY AGAIN', runKind === M_TT ? 'OTHER TRACKS' : 'OTHER CHALLENGES'], sel, doneInk)
+    card(above(), doneHead, doneLines, ['TRY AGAIN', runKind === M_TT ? 'OTHER TRACKS' : 'CHALLENGES'], sel, doneInk)
   }
+}
+
+/** The menus' area above the race's buttons, for a card over the race. */
+function above(): Area {
+  setClip(0, 0, cols, rows)
+  return { x: A.x, y: A.y, w: A.w, h: barY - A.y, u: A.u }
 }
 
 function extraLine(): string {
@@ -777,6 +812,6 @@ function nextRace() {
     save()
   }
   podiumLine = podiumTrophy ? ['GOLD', 'SILVER', 'BRONZE'][podiumTrophy - 1] + ' TROPHY, ' + CLASSES[g.cls] + ' CLASS!'
-    : 'PLACE ' + (place + 1) + '. THE PODIUM NEXT TIME!'
+    : 'PLACE ' + (place + 1) + '. TRY AGAIN!'
   mode = 'podium'
 }
