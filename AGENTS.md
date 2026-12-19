@@ -830,6 +830,10 @@
   task's copy (`s_slots`) stays valid until it re-reads the index and sweeps.
   A reader that is not the render task reads the index on flash under the store
   lock. Never overwrite a slot in place, never unlink one from another task.
+  The one exception: a removal on a `/state` too full for the index's two
+  copies empties the removed scene's file first (`fos_scene_store_apply`,
+  where that file is at least both copies' size), or a full board could
+  never remove a scene; a load of it meanwhile fails as a missing slot does.
   A whole payload is split by the same `fos_scene_store_apply` (`replace_all`),
   so what the index keeps of a scene (`isLayout`, the `default` mark) is decided
   in one place, `make_entry`.

@@ -127,6 +127,8 @@ typedef struct {
                                          * of its lock there, so a render reads the scene file it waits for) */
     bool (*has_room)(size_t bytes);     /* whether /state takes this much more beside what it holds;
                                          * NULL = not known (a whole set then goes one scene at a time) */
+    bool (*no_room)(size_t bytes);      /* a write's file just opened: whether it fails for room before a
+                                         * byte (a host test's full partition); NULL = the write says */
 } fos_scene_store_hooks_t;
 
 void fos_scene_store_set_dir(const char *dir);
