@@ -1,6 +1,6 @@
 {
   "name": "Bluesky",
-  "description": "Bluesky on the frame, no account needed: Discover, trending topics, any feed or list from bsky.app and the people you name, as tabs. Posts come with their pictures, quoted posts and link cards; tap one for its thread, an avatar for the person's profile, and Back goes up. Keys and a knob walk the posts. For a frame nobody touches, One post at a time shows the feed a post at a time, big, the next one every few minutes, which reads well on e-paper. Posts and accounts labeled for adults are left out by default. Reads Bluesky's public API straight from the frame.",
+  "description": "Bluesky as a client on the frame. Signed out it reads Discover, trending topics, any feed or list from bsky.app and the people you name. Sign in with an app password, in the settings or on the frame's own screen, for the Following timeline, your pinned feeds and lists as tabs, notifications, search, chat, and to like, repost, reply, follow and post with the frame's keyboard. On a screen you touch, lists scroll on and on and offer newer posts at the top; on e-paper they turn a page at a time with the keys or a knob. For a frame nobody touches, One post at a time shows the feed big, the next one every few minutes, and the settings can open a post or a search, or post a line. Posts labeled for adults are left out by default, and so is what the account muted. Reads Bluesky straight from the frame.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,
