@@ -55,8 +55,15 @@ proc parseBmpHeader(
   if bits notin [1, 4, 8, 24, 32]:
     raise newException(PixieError, "Unsupported BMP bit count")
 
-  if compression notin [0, 3]:
+  if compression notin 0 .. 3:
     raise newException(PixieError, "Unsupported BMP compression format")
+
+  # BI_RLE8 (1) is for 8 bits a pixel and BI_RLE4 (2) for 4, and both are
+  # stored bottom up only: Windows refuses a top-down RLE bitmap, and so
+  # does this.
+  if compression in 1 .. 2 and
+      (bits != 12 - 4 * compression or width <= 0 or height <= 0):
+    failInvalid()
 
   result.redMask = 0x00FF0000.uint32
   result.greenMask = 0x0000FF00.uint32
@@ -218,6 +225,136 @@ proc bmpRowToPixels(
   else:
     failInvalid()
 
+# ------------------------------------------------------------------------
+# Run-length encoded bitmaps (BI_RLE8, BI_RLE4): Winamp's own skin and many
+# old Windows bitmaps. A row has no fixed size in the file, so the stream is
+# read in order and handed on a row at a time, bottom row first.
+
+type BmpRleInput = object
+  ## The RLE stream, a byte at a time: `data[pos ..< len]`, then, when
+  ## `source` is not nil, what it pulls into `buffer`, a block at a time.
+  data, buffer: ptr UncheckedArray[uint8]
+  pos, len, bufferLen: int
+  source: ptr ImageSourceProc
+
+proc isRle(header: BmpHeader): bool {.inline.} =
+  header.compression in 1 .. 2
+
+# Every index below is checked by hand (a row's against its width, a
+# palette's against its size, a byte's against what was read), so a release
+# drops the checks Nim would add, as pixie's other decoders do. The fuzzer
+# (tests/fuzz_bmp.nim) is built without -d:release and keeps them.
+when defined(release):
+  {.push checks: off.}
+
+proc readByte(input: var BmpRleInput, value: var int): bool =
+  ## The next byte, or false where the stream ends.
+  if input.pos >= input.len:
+    if input.source == nil:
+      return false
+    let got = input.source[](input.buffer, input.bufferLen)
+    if got <= 0:
+      input.source = nil
+      return false
+    input.data = input.buffer
+    input.pos = 0
+    input.len = min(got, input.bufferLen)
+  value = input.data[input.pos].int
+  inc input.pos
+  true
+
+proc decodeBmpRle(
+  header: BmpHeader, input: var BmpRleInput, target: Image,
+  fit: ScaledDecodeFit, sampled: bool
+) {.raises: [PixieError].} =
+  ## Reads a BI_RLE8 or BI_RLE4 stream, its rows in file order (bottom up),
+  ## into `target`: through the row sampler of the scaled decodes when
+  ## `sampled`, else as they are (`target` is then the bitmap's size). Every
+  ## row is written once, whatever the stream says.
+  ##
+  ## A pixel the stream skips (a delta, an end of line or of the bitmap
+  ## before the row or the image is full, a stream cut short) is
+  ## transparent: Windows leaves such pixels undrawn, so what was under the
+  ## bitmap shows (Wine draws through a clip of the runs alone), and Chrome
+  ## and Firefox make them transparent too. A run past the end of its row
+  ## is clipped there and the stream read on past it, as Windows does; an
+  ## index past the palette is refused, as it is in an uncompressed row.
+  ## Memory: one row, and the sampler's. (parseBmpHeader has refused an RLE
+  ## bitmap with no rows or columns.)
+  let
+    width = header.width
+    height = header.height
+    rle4 = header.compression == 2
+  var sampler: RowBoxSampler
+  if sampled:
+    checkDecodeBudget(header,
+      width.int64 * 4 + input.bufferLen.int64 + target.width.int64 * 4 * 8 * 2)
+    sampler = initRowBoxSampler(width, height, target.width, target.height, fit)
+  var
+    row = newSeq[ColorRGBX](width)
+    x, y, rows, count, value, run, dx, dy: int
+    ended = false
+
+  while y < height:
+    if rows > 0 or ended:
+      # This row is done: hand it on and start the next one up
+      let imageY = height - 1 - y
+      if sampled:
+        sampler.feedRow(target, imageY, row)
+      else:
+        copyMem(target.data[target.dataIndex(0, imageY)].addr, row[0].addr,
+          width * sizeof(ColorRGBX))
+      zeroMem(row[0].addr, width * sizeof(ColorRGBX))
+      inc y
+      dec rows
+      continue
+    if not input.readByte(count) or not input.readByte(value):
+      ended = true
+      continue
+    run = count
+    if count == 0:
+      case value
+      of 0: # End of line
+        rows = 1
+        x = 0
+      of 1: # End of bitmap
+        ended = true
+      of 2: # Delta: so many pixels right and rows up
+        if input.readByte(dx) and input.readByte(dy):
+          x = min(x + dx, width)
+          rows = dy
+        else:
+          ended = true
+      else: # Absolute
+        run = value
+    # Encoded: `count` pixels of one index (RLE4: two, in turn). Absolute:
+    # `value` indices as they are (RLE4: two a byte), the bytes padded to an
+    # even count.
+    var bits = value
+    for i in 0 ..< run:
+      if count == 0 and (not rle4 or (i and 1) == 0) and
+          not input.readByte(bits):
+        ended = true
+        break
+      let index =
+        if not rle4: bits
+        elif (i and 1) == 0: bits shr 4
+        else: bits and 15
+      if index >= header.palette.len:
+        failInvalid()
+      if x < width: # Past the end of the row: clipped
+        # The palette is opaque, so its RGBA is its premultiplied RGBX
+        row[x] = cast[ColorRGBX](header.palette[index])
+        inc x
+    if count == 0 and run > 2 and
+        ((if rle4: (run + 1) shr 1 else: run) and 1) == 1:
+      discard input.readByte(bits)
+  if sampled:
+    sampler.finish(target)
+
+when defined(release):
+  {.pop.}
+
 proc decodeDib*(
   data: pointer, len: int, lpBitmapInfo = false
 ): Image {.raises: [PixieError].} =
@@ -228,6 +365,11 @@ proc decodeDib*(
   checkFullDecodeBudget(header)
 
   result = newImage(header.width, header.height)
+
+  if header.isRle:
+    var input = BmpRleInput(data: data, pos: header.startOffset, len: len)
+    decodeBmpRle(header, input, result, fitStretch, sampled = false)
+    return
 
   var rowPixels = newSeq[ColorRGBX](header.width)
   for fileY in 0 ..< header.height:
@@ -344,6 +486,10 @@ proc decodeDibScaledInto(
 ) {.raises: [PixieError].} =
   ## The streaming scaled decode over DIB data resident in memory.
   let header = parseBmpHeader(data, len)
+  if header.isRle:
+    var input = BmpRleInput(data: data, pos: header.startOffset, len: len)
+    decodeBmpRle(header, input, target, fit, sampled = true)
+    return
   var fileY = 0
   decodeBmpScaledIntoStreaming(header, target, fit,
     proc (dst: ptr UncheckedArray[uint8], skip: bool) {.
@@ -460,8 +606,9 @@ proc decodeBmpStreamScaledInto*(
   ## memory: one small read buffer plus one raw row and one row of RGBX
   ## pixels — the file is never resident. On downscales, rows no target row
   ## samples are skipped without conversion, and reading stops after the
-  ## last sampled row. Pass the input size as totalLen for bounds checks,
-  ## or <= 0 when unknown.
+  ## last sampled row (an RLE bitmap's are not a fixed size apart, so it is
+  ## read to its end, a block at a time). Pass the input size as totalLen
+  ## for bounds checks, or <= 0 when unknown.
   validateScaledBmpTarget(target)
   if source == nil:
     failInvalid()
@@ -522,6 +669,13 @@ proc decodeBmpStreamScaledInto*(
     failInvalid()
 
   # The reader is now positioned exactly at the first pixel byte.
+  if header.isRle:
+    # Read on from there a block at a time, until the end of the bitmap.
+    var input = BmpRleInput(
+      buffer: cast[ptr UncheckedArray[uint8]](buffer[0].addr),
+      bufferLen: buffer.len, source: source.unsafeAddr)
+    decodeBmpRle(header, input, target, fit, sampled = true)
+    return
   if r.totalLen > 0:
     let needed = 14.int64 + header.startOffset.int64 +
       (header.height - 1).int64 * header.rowStride.int64 +

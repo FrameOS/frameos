@@ -92,7 +92,8 @@
           "app.tsx": "./Classic Mac/app.tsx"
         },
         "events": [
-          "keyDown"
+          "keyDown",
+          "button"
         ]
       }
     }

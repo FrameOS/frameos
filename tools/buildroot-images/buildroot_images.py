@@ -63,6 +63,7 @@ from app.tasks.buildroot_image import (  # noqa: E402
     BUILDROOT_USERS_TABLE_WORK_PATH,
     buildroot_frameos_service_user_for_platform,
     stage_buildroot_privileged_units,
+    stage_buildroot_bluetooth,
 )
 from app.tasks.buildroot_platforms import (  # noqa: E402
     BuildrootPlatform,
@@ -508,6 +509,7 @@ def write_base_bootstrap_overlay(overlay: Path, platform: BuildrootPlatform | No
             link.unlink()
         link.symlink_to(f"/usr/lib/systemd/system/{service}")
     stage_buildroot_network_manager_state(overlay)
+    stage_buildroot_bluetooth(overlay)
     resize_script = overlay / BUILDROOT_EXPAND_SD_CARD_SCRIPT_PATH.lstrip("/")
     resize_script.parent.mkdir(parents=True, exist_ok=True)
     resize_script.write_text(render_expand_sd_card_script(), encoding="utf-8")

@@ -129,7 +129,9 @@ export type Processor = {
 // docs/deployment.md "Operational Notifications": PostHog workflows post
 // them, auth-web never talks to Discord. A notice holds what its event holds,
 // so no event names a person: no name, no email address
-// (signup-notifications.ts is the rule; the scene report follows it).
+// (signup-notifications.ts is the rule; the scene report follows it). One
+// workflow posts in public: a scene that goes public is announced in the
+// FrameOS Discord's #new-scenes by its name and store link alone.
 export const processors: Processor[] = [
   {
     data: "Everything you store: account, frames, scenes, uploaded files, backups.",
@@ -155,12 +157,12 @@ export const processors: Processor[] = [
       "Product analytics and error tracking (how the service is used and what breaks), and passing on the notices we get about events in the service.",
   },
   {
-    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. Never your name or your email address.",
+    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. For a scene you made public, its name and the link to its store page, in a public channel. Never your name or your email address.",
     location: "United States",
     name: "Discord",
     privacyUrl: "https://discord.com/privacy",
     purpose:
-      "The private channel where we read the notices described under “Notices to us”.",
+      "The private channel where we read the notices described under “Notices to us”, and the public #new-scenes channel where a scene that goes public is announced.",
   },
   {
     data: "Your email address and the message body.",

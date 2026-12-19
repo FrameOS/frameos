@@ -18,9 +18,11 @@
 // with the focus) and floating (windows with a title bar, opened at their scene's
 // own size where there is room, moved and sized with the mouse, and a dock along
 // the bottom with the frame's own apps and the windows open). A press in a tile
-// gives it the focus. Super+Space opens the menu: the frame's own apps and scenes
-// by category, and Setup, the theme, the layout, the window's own commands and the
-// key bindings, with a field that filters all of it. The keys are Omarchy's,
+// gives it the focus. Super+Space opens the menu: the frame's own apps, a row for
+// each category of scenes (its page, Back over its scenes: Right or Enter opens
+// it, Left or Escape goes back, as a frame's buttons do: menuKeyOf), and Setup,
+// the theme, the layout, the window's own commands and the key bindings, with a
+// field that filters all of it (every scene, whatever its category). The keys are Omarchy's,
 // Super being the key the field `superKey` says (Super, Ctrl, Alt, or Super or
 // Ctrl, the default: a browser keeps Cmd+W and Cmd+Space, and no Mac binds
 // Ctrl): Super+1 to 9 a workspace (with Shift, the window goes there), Super+Tab the next
@@ -102,6 +104,30 @@ function ownIcon(scene, size) {
     </svg>
   )
 }
+// ------------------------------------------------------------------- submenus
+//
+// A menu of the frame's scenes has a row for each category (grouped()), which
+// opens a submenu of its scenes beside it, as the cascading menus of the day
+// did: a tap or a click opens it, and so does the pointer resting on it where
+// the menu has room for every row. Where no scene has a category, the menu
+// lists the scenes as it always did. These are the same text in every desktop
+// that has such a menu (docs/scene-layouts.md "Submenus"): `cascaded` makes
+// its rows, a category's {title, scenes} or a scene.
+function cascaded(scenes) {
+  const groups = grouped(scenes)
+  return groups.length === 1 && !groups[0].title ? groups[0].scenes : groups
+}
+// What a key typed or a frame's button pressed is to a menu that is open: the
+// key, or the button by its role (docs/buttons.md): Next and Prev, or a key that
+// points down or up, walk it, Action picks and opens, Back goes back. Nothing
+// ('') for a key with Ctrl, Alt or Cmd, or a long press, which is the frame's.
+function menuKeyOf(context) {
+  const p = context.payload || {}
+  if (context.event === 'keyDown') return p.ctrl === true || p.alt === true || p.meta === true ? '' : String(p.key || '')
+  if (context.event !== 'button' || (p.action && p.action !== 'press')) return ''
+  return { next: 'ArrowDown', down: 'ArrowDown', prev: 'ArrowUp', up: 'ArrowUp', primary: 'Enter', refresh: 'Enter', back: 'Escape' }[p.role] || ''
+}
+
 const findScene = (app, test) => (Array.isArray(app.frame.scenes) ? app.frame.scenes.find(test) : undefined)
 const storeOf = (app) => findScene(app, isStore)
 const filesOf = (app) => findScene(app, isFiles)
@@ -354,6 +380,13 @@ const SearchGlyph = ({ c }) => (
     <circle cx="6.5" cy="6.5" r="4.6" fill="none" stroke={c} strokeWidth="1.8" />
     <path d="M10 10L14.5 14.5" fill="none" stroke={c} strokeWidth="1.8" />
   </Glyph>
+)
+
+// A category in the menu: a folder's outline.
+const FolderGlyph = ({ c }) => (
+  <svg viewBox="0 0 16 16" className={`shrink-0 w-[${px(16)}] h-[${px(16)}]`}>
+    <path d="M1.5 3.5H6L7.5 5H14.5V13H1.5Z" fill="none" stroke={c} strokeWidth="1.4" strokeLinejoin="round" />
+  </svg>
 )
 
 // The frame's own apps and a scene with no icon of its own: its first letter in a
@@ -848,11 +881,13 @@ function actions(app) {
     if (next) focus(next.id)
     return !!next
   }
-  // The menu, on one of its pages, the filter empty.
-  const palette = (page) => {
+  // The menu, on one of its pages (a category's: `sub`, its name), the filter
+  // empty.
+  const palette = (page, sub) => {
     frameos.setState('query', '')
     frameos.setState('pick', 0)
     frameos.setState('page', page || null)
+    frameos.setState('sub', sub || null)
     frameos.setState('menu', 'palette')
   }
   const setScheme = (id) => frameos.setState('scheme', id)
@@ -898,6 +933,10 @@ const matches = (label, query) => {
 
 // The menu's runnable rows as the last render drew them, for its keys.
 let paletteRows = []
+// Which of them opens a page (a category's, a command with more), and whether the
+// page has a way back.
+let paletteMore = []
+let paletteBack = false
 
 function desktop(app, now, width, height) {
   const t = schemeOf(app)
@@ -1284,8 +1323,9 @@ function desktop(app, now, width, height) {
   )
 
   // The menu: a field that filters, and its rows. With no filter: the frame's own
-  // apps, its scenes by category, and the desktop's commands; a filter goes through
-  // all of it. A command with more opens a page of its own.
+  // apps, its scenes (a category a row that opens a page of its scenes, as a
+  // command with more does, or the scenes where none has a category), and the
+  // desktop's commands; a filter goes through all of it, every scene by name.
   const page = app.state.page || null
   const query = String(app.state.query || '').trim().toLowerCase()
   const back = { label: 'Back', more: null, back: true }
@@ -1301,7 +1341,11 @@ function desktop(app, now, width, height) {
     run: () => open(scene.id),
     check: isOpen(scene.id),
   }))
-  const sceneRows = grouped(programs).flatMap((group) => [...(group.title ? [{ heading: group.title }] : []), ...group.scenes.map(sceneRow)])
+  const sceneRows = cascaded(programs).map((row) =>
+    row.title
+      ? { label: row.title, icon: <FolderGlyph c={t.muted} />, more: 'category', sub: row.title, count: row.scenes.length }
+      : sceneRow(row),
+  )
   const S = superName(app)
   const sc = withCtrl(app)
   const windowRows = focused
@@ -1356,8 +1400,12 @@ function desktop(app, now, width, height) {
     if (page === 'window') return [back, ...windowRows]
     if (page === 'keys') return [back, { heading: superIs }, ...keyRows]
     if (page === 'apps') return [...appRows, ...sceneRows]
+    if (page === 'category') {
+      const group = cascaded(programs).find((row) => row.title === app.state.sub)
+      return [back, ...(group ? group.scenes.map(sceneRow) : [])]
+    }
     if (query) {
-      const all = [...appRows, ...sceneRows.filter((row) => !row.heading), ...commands.filter((row) => row.run), ...windowRows, ...keyRows]
+      const all = [...appRows, ...programs.map(sceneRow), ...commands.filter((row) => row.run), ...windowRows, ...keyRows]
       return all.filter((row) => matches(row.label, query))
     }
     return [...appRows, ...sceneRows, { heading: 'Omarchy' }, ...commands]
@@ -1367,6 +1415,8 @@ function desktop(app, now, width, height) {
     const runnable = rows.filter((row) => !row.heading)
     const pick = Math.max(0, Math.min(Number(app.state.pick) || 0, runnable.length - 1))
     paletteRows = runnable.map((row) => () => runRow(row))
+    paletteMore = runnable.map((row) => !!row.more)
+    paletteBack = rows.some((row) => row.back)
     const rowH = size(28)
     const headH = size(22)
     const fieldH = size(44)
@@ -1375,7 +1425,7 @@ function desktop(app, now, width, height) {
     const h = Math.min(Math.round(deskH * 0.86), 2 * border() + fieldH + size(8) + Math.max(rowH, listH))
     const x = Math.round((width - w) / 2)
     const y = deskTop + Math.max(size(8), Math.round((deskH - h) / 4))
-    const titles = { theme: 'Theme', layout: 'Layout', window: shown || 'Window', keys: 'Keybindings', apps: 'Apps' }
+    const titles = { theme: 'Theme', layout: 'Layout', window: shown || 'Window', keys: 'Keybindings', apps: 'Apps', category: app.state.sub }
     return (
       <div
         className={`absolute left-[${x}px] top-[${y}px] w-[${w}px] h-[${h}px] flex flex-col bg-[${t.bg}] text-[${t.fg}] text-[${px(14)}] border-[${border()}px] border-[${t.accent}]`}
@@ -1411,6 +1461,7 @@ function desktop(app, now, width, height) {
                   <div className={`flex items-center justify-center shrink-0 w-[${size(16)}px]`}>{row.icon || null}</div>
                   <span className="flex-1 min-w-0 truncate">{row.back ? '‹ Back' : row.more ? `${row.label} ›` : row.label}</span>
                   {row.check ? <div className={`w-[${size(6)}px] h-[${size(6)}px] rounded-full bg-[${t.accent}]`} /> : null}
+                  {row.count ? <span className={`shrink-0 text-[${px(12)}] text-[${t.muted}]`}>{row.count}</span> : null}
                   {row.keys ? <span className={`shrink-0 text-[${px(12)}] text-[${t.muted}]`}>{row.keys}</span> : null}
                 </div>
               ),
@@ -1424,7 +1475,7 @@ function desktop(app, now, width, height) {
   }
   function runRow(row) {
     if (row.back) return a.palette(null)
-    if (row.more) return a.palette(row.more)
+    if (row.more) return a.palette(row.more, row.sub)
     if (row.run) row.run()
     if (!row.stay) a.shut()
   }
@@ -1484,7 +1535,38 @@ function desktop(app, now, width, height) {
 // Super+Shift+Ctrl+Space the next theme, Alt+Tab the next window. In the menu,
 // the arrows pick a row, Enter runs it, Escape closes it. The scene heard the key
 // first.
+// In the menu, Down and Up walk its rows, Enter (or Right, the filter empty)
+// runs the one picked or opens its page, and Left (the filter empty) or, on a
+// category's page, Escape goes back to the first page; a frame's buttons do the
+// same while it is open (menuKeyOf: Back is Escape, which closes the menu there).
+function paletteKey(app, key) {
+  const pick = Number(app.state.pick) || 0
+  const empty = !String(app.state.query || '')
+  if (key === 'ArrowDown' || key === 'ArrowUp') {
+    const n = paletteRows.length
+    if (n) frameos.setState('pick', (pick + (key === 'ArrowDown' ? 1 : n - 1)) % n)
+    return true
+  }
+  if ((key === 'Enter' || (key === 'ArrowRight' && empty && paletteMore[pick])) && paletteRows[pick]) {
+    paletteRows[pick]()
+    return true
+  }
+  if ((key === 'ArrowLeft' && empty && paletteBack) || (key === 'Escape' && app.state.page === 'category')) {
+    actions(app).palette(null)
+    return true
+  }
+  return false
+}
+
 export function onEvent(app, context) {
+  if (context.event === 'button') {
+    if (app.state.menu !== 'palette' || !Array.isArray(app.frame.scenes) || !windowsOn(app)) return false
+    const walked = menuKeyOf(context)
+    if (paletteKey(app, walked)) return true
+    if (walked !== 'Escape') return false
+    actions(app).shut()
+    return true
+  }
   if (context.event !== 'keyDown' || !Array.isArray(app.frame.scenes) || !windowsOn(app)) return false
   const p = context.payload || {}
   const key = String(p.key || '')
@@ -1499,22 +1581,11 @@ export function onEvent(app, context) {
   const front = winsOf(app).find((w) =>
     w.id === app.frame.sceneId && (w.ws || 1) === wsOf(app) && !(w.min && layoutOf(app, wsOf(app)) === 'floating'))
   const id = front ? front.id : null
+  if (app.state.menu === 'palette' && !chord.sup && paletteKey(app, key)) return true
   if (key === 'Escape' && (app.state.menu || on(app.state.full))) {
     a.shut()
     frameos.setState('full', false)
     return true
-  }
-  if (app.state.menu === 'palette' && !chord.sup) {
-    const pick = Number(app.state.pick) || 0
-    if (key === 'ArrowDown' || key === 'ArrowUp') {
-      const n = paletteRows.length
-      if (n) frameos.setState('pick', (pick + (key === 'ArrowDown' ? 1 : n - 1)) % n)
-      return true
-    }
-    if (key === 'Enter' && paletteRows[pick]) {
-      paletteRows[pick]()
-      return true
-    }
   }
   if (key === 'Tab' && chord.alt && !chord.sup) return a.cycle(chord.shift)
   if (!chord.sup) return false
