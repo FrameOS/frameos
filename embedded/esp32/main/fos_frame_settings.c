@@ -53,6 +53,7 @@
 #include "fos_rtc.h"
 #include "fos_scenes.h"
 #include "fos_settings.h"
+#include "fos_sound.h"
 #include "fos_wifi.h"
 #include "frameos_display.h"
 #include "frameos_nim.h"
@@ -259,6 +260,19 @@ char *fos_frame_settings_json(void)
      * follows them) offers its Tap and click sounds; the page has the words. */
     if (fos_buzzer_sounds()) {
         put_pair(&out, "clickSounds", fos_config_click_sounds_name(config->click_sounds));
+    }
+    /* A frame that is heard (a buzzer, a codec's speaker) offers its volume
+     * and mute, and says where it sounds (docs/audio.md); the page has the
+     * words. */
+    if (fos_sound_present()) {
+        char outputs[256];
+        snprintf(line, sizeof(line), ",\"volume\":%u,\"muted\":%s", (unsigned)config->volume,
+                 config->muted ? "true" : "false");
+        put(&out, line);
+        if (fos_sound_outputs_json(outputs, sizeof(outputs)) > 0) {
+            put(&out, ",\"soundOutputs\":");
+            put(&out, outputs);
+        }
     }
     /* A frame that deep-sleeps offers how long a tap keeps it up; the page
      * has the words. */
@@ -538,6 +552,20 @@ void fos_frame_settings_apply(const char *json)
         fos_client_apply_brightness();
         bright = !live;
     }
+    /* The volume, the same way: heard at the next note, kept and adopted
+     * (the `sound:volume` line, fos_sound.c) once the finger lifts. The mute
+     * at once. */
+    bool level = false;
+    const cJSON *volume = cJSON_GetObjectItem(root, "volume");
+    if (cJSON_IsNumber(volume) && volume->valuedouble >= 0 && volume->valuedouble <= 100) {
+        config->volume = (uint8_t)volume->valuedouble;
+        level = !live;
+    }
+    const cJSON *muted = cJSON_GetObjectItem(root, "muted");
+    if (cJSON_IsBool(muted) && cJSON_IsTrue(muted) != config->muted) {
+        config->muted = cJSON_IsTrue(muted);
+        level = true;
+    }
     /* The frontlight, the same way, and the frame's own (no plane adopts
      * it). What a drag passes through on its way to off is not the level
      * `toggleLight` comes back to. */
@@ -602,6 +630,9 @@ void fos_frame_settings_apply(const char *json)
         }
     }
     cJSON_Delete(root);
+    /* Saved, logged for a backend and reported to the cloud by itself, with
+     * a signal at the new level: never in the settings:frame line. */
+    if (level) fos_sound_level_changed("panel");
 
     if (cloud) strlcat(changes, "cloudUrl,", sizeof(changes));
     if (bluetooth_changed) strlcat(changes, "bluetooth,", sizeof(changes));

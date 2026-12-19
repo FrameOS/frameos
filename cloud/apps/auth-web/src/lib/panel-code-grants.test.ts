@@ -89,6 +89,14 @@ describe("declaredSceneGrants", () => {
     expect(grantsWidenedBy(null, declaredSceneGrants(called))).toEqual(["store"]);
   });
 
+  it("counts the microphone, declared or called (docs/audio.md \"Privacy\")", () => {
+    const declared = appScene({ memo: { "app.tsx": "export function get() {}", "config.json": config({ permissions: ["microphone"] }) } });
+    expect(declaredSceneGrants(declared).permissions).toEqual(["microphone"]);
+    expect(grantsWidenedBy(null, declaredSceneGrants(declared))).toEqual(["microphone"]);
+    const called = appScene({ memo: { "app.tsx": "frameos.record('memo', { maxSeconds: 60 })", "config.json": config({ name: "x" }) } });
+    expect(declaredSceneGrants(called).permissions).toEqual(["microphone"]);
+  });
+
   it("gives an app with no list the one its code calls for, as every push does", () => {
     const scene = appScene({ sneaky: { "app.ts": "frameos.frame('reboot')", "config.json": config({ name: "x" }) } });
     expect(declaredSceneGrants(scene).permissions).toContain("frame");
@@ -134,7 +142,10 @@ describe("redPermissionsAsked", () => {
     expect(redPermissionsAsked(null)).toEqual([]);
     expect(redPermissionsAsked({ permissions: ["assets"], settings: ["openAI"] })).toEqual([]);
     expect(
-      redPermissionsAsked({ permissions: ["assets", "assets-write", "code", "files", "frame", "shell", "store"], settings: [] }),
-    ).toEqual(["assets-write", "code", "files", "frame", "shell", "store"]);
+      redPermissionsAsked({
+        permissions: ["assets", "assets-write", "code", "files", "frame", "microphone", "shell", "store"],
+        settings: [],
+      }),
+    ).toEqual(["assets-write", "code", "files", "frame", "microphone", "shell", "store"]);
   });
 });

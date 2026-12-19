@@ -194,8 +194,65 @@ static void test_the_way_to_the_frame_page(void)
     CHECK(strlen(small) == sizeof(small) - 1, "cut to %zu, got %zu", sizeof(small) - 1, strlen(small));
 }
 
+/* Volume keys on a board rendered on the server: the first rule that
+ * matches the plane's `button` decides, and only a volume command is the
+ * board's. */
+static void test_volume_keys(void)
+{
+    const char *map = "[" ARROWS ","
+                      "{\"event\":\"button\",\"match\":{\"label\":\"LEFT\",\"action\":\"press\"},"
+                      "\"emit\":\"volumeDown\",\"as\":{\"step\":5}},"
+                      "{\"event\":\"button\",\"match\":{\"label\":\"RIGHT\",\"action\":\"press\"},"
+                      "\"emit\":\"volumeUp\"},"
+                      "{\"event\":\"button\",\"match\":{\"label\":\"REFRESH\",\"action\":\"press\"},"
+                      "\"emit\":\"toggleMute\",\"as\":{}}," VOICE_REFRESH "]";
+    fos_volume_binding_t b;
+    CHECK(fos_voice_binding_volume(map, "LEFT", "left", 4, "press", &b), "LEFT pressed is volume down");
+    CHECK(strcmp(b.emit, "volumeDown") == 0 && strcmp(b.as, "{\"step\":5}") == 0 && b.rule == 2, "%s %s %d",
+          b.emit, b.as, b.rule);
+    CHECK(fos_voice_binding_volume(map, "RIGHT", "right", 5, "press", &b) && strcmp(b.as, "{}") == 0 &&
+              b.rule == 3,
+          "an emit with no as is an empty payload");
+    CHECK(fos_voice_binding_volume(map, "REFRESH", "", 3, "press", &b) && strcmp(b.emit, "toggleMute") == 0,
+          "REFRESH pressed mutes");
+    /* Held, the arrows walk the scenes and REFRESH talks: the plane's, and
+     * the voice key's. */
+    CHECK(!fos_voice_binding_volume(map, "LEFT", "left", 4, "longPress", &b), "LEFT held is a scene");
+    CHECK(!fos_voice_binding_volume(map, "REFRESH", "", 3, "longPress", &b), "REFRESH held is voice");
+    /* Labels are compared as the dispatcher compares them. */
+    CHECK(!fos_voice_binding_volume(map, "left", "left", 4, "press", &b), "a label in another case");
+    /* An earlier rule that matches wins, a rewrite included. */
+    const char *rewrite = "[{\"event\":\"button\",\"match\":{\"label\":\"A\"},\"as\":{\"label\":\"B\"}},"
+                          "{\"event\":\"button\",\"match\":{\"label\":\"A\",\"action\":\"press\"},"
+                          "\"emit\":\"volumeUp\",\"as\":{}}]";
+    CHECK(!fos_voice_binding_volume(rewrite, "A", "primary", 1, "press", &b), "the rewrite first");
+    /* By role and by pin, in their string form. */
+    const char *by_role = "[{\"event\":\"button\",\"match\":{\"role\":\"next\",\"action\":\"press\"},"
+                          "\"emit\":\"setVolume\",\"as\":{\"volume\":50}},"
+                          "{\"event\":\"button\",\"match\":{\"pin\":17},\"emit\":\"volumeUp\",\"as\":{}}]";
+    CHECK(fos_voice_binding_volume(by_role, "RIGHT", "next", 5, "press", &b) && strcmp(b.emit, "setVolume") == 0 &&
+              strcmp(b.as, "{\"volume\":50}") == 0,
+          "a role");
+    CHECK(fos_voice_binding_volume(by_role, "X", "", 17, "longPress", &b) && strcmp(b.emit, "volumeUp") == 0 &&
+              b.rule == 1,
+          "a pin, any action");
+    /* A key with no role of the board's: the plane gives it the label's
+     * default, so a rule on a role is the plane's call, and so is every rule
+     * after it. */
+    CHECK(!fos_voice_binding_volume(by_role, "X", "", 17, "press", &b), "an unknown role stops the walk");
+    const char *duration = "[{\"event\":\"button\",\"match\":{\"label\":\"A\",\"durationMs\":\"900\"},"
+                           "\"emit\":\"volumeUp\",\"as\":{}}]";
+    CHECK(!fos_voice_binding_volume(duration, "A", "primary", 1, "press", &b), "what the board cannot say");
+    /* No map, no rule, another event. */
+    CHECK(!fos_voice_binding_volume("", "A", "", 1, "press", &b), "no map");
+    CHECK(!fos_voice_binding_volume("not json", "A", "", 1, "press", &b), "no map either");
+    const char *shake = "[{\"event\":\"shake\",\"emit\":\"toggleMute\",\"as\":{}}]";
+    CHECK(!fos_voice_binding_volume(shake, "A", "", 1, "press", &b), "not a key's");
+}
+
 int main(void)
 {
+    test_volume_keys();
     test_the_reterminal_map();
     test_nothing_without_a_map();
     test_the_first_matching_rule_wins();

@@ -492,6 +492,16 @@ export const FRAME_KEYS: (keyof FrameType)[] = [
   // 2026.12.6; a backend keeps them in device_config.
   'epaper_waveform',
   'epaper_waveform_options',
+  // The frame's volume and mute (both profiles) and where each kind of sound
+  // goes (a Pi's), cloud settings since 2026.12.7 (docs/audio.md); a backend
+  // keeps them in device_config.
+  'volume',
+  'muted',
+  'sound_route',
+  // The microphone's switch and gain (both profiles, docs/audio.md "Inputs"),
+  // cloud settings since 2026.12.7; a backend keeps them in device_config.
+  'microphone_off',
+  'input_gain',
   'network',
   'agent',
   'mountpoints',
@@ -534,6 +544,11 @@ const FRAME_KEY_INTRODUCED_FRAMEOS_VERSION: Partial<Record<keyof FrameType, stri
   cpu_mode: '2026.11.7',
   epaper_waveform: '2026.12.6',
   epaper_waveform_options: '2026.12.6',
+  volume: '2026.12.7',
+  muted: '2026.12.7',
+  sound_route: '2026.12.7',
+  microphone_off: '2026.12.7',
+  input_gain: '2026.12.7',
   render_mode: '2026.11.7',
   awake_after_input_seconds: '2026.11.6',
   sleep_mark: '2026.12.3',
@@ -661,6 +676,11 @@ const FRAME_KEY_LABELS: Partial<Record<keyof FrameType, string>> = {
   cpu_mode: 'Processor speed',
   epaper_waveform: 'Waveform',
   epaper_waveform_options: 'Waveform options',
+  volume: 'Volume',
+  muted: 'Mute',
+  sound_route: 'Where sounds play',
+  microphone_off: 'Microphone off',
+  input_gain: 'Input gain',
   render_mode: 'Render scenes',
   mic_clk_pin: 'Microphone clock GPIO',
   mic_data_pin: 'Microphone data GPIO',

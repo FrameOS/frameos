@@ -8,8 +8,11 @@ import net.frameos.kit.contracts.ButtonBindings
 import net.frameos.kit.contracts.CloudSettingsContract
 import net.frameos.kit.contracts.EpaperWaveform
 import net.frameos.kit.contracts.EpaperWaveforms
+import net.frameos.kit.contracts.FrameSound
+import net.frameos.kit.contracts.MicrophoneChoice
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
+import net.frameos.kit.contracts.SoundChoice
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.array
@@ -184,6 +187,10 @@ fun FrameOsService.editableSettings(frame: Frame): Set<String> {
 private val deviceConfigSettings = mapOf(
     "render_mode" to "renderMode", "cpu_mode" to "cpuMode", "epaper_waveform" to "epaperWaveform",
     "epaper_waveform_options" to "epaperWaveformOptions",
+    // The frame's sound (docs/audio.md): a Pi's frame.json deviceConfig, an ESP32's settings poll.
+    "volume" to "volume", "muted" to "muted", "sound_route" to "soundRoute",
+    // The microphone's switch and gain (docs/audio.md "Inputs"), the same two ways.
+    "microphone_off" to "microphoneOff", "input_gain" to "inputGain",
 )
 
 /**
@@ -318,6 +325,110 @@ fun FrameOsService.cpuMode(frame: Frame): String {
     }
     return value.strictString?.takeIf { mode -> CpuModeChoice.options.any { it.value == mode } } ?: "auto"
 }
+
+// region the frame's sound (Settings, Sound; docs/audio.md)
+
+/**
+ * "Sound" for this frame (the SPA's SoundSection), or null where it makes
+ * none (FrameSound.present). Cloud: gated on the firmware that takes
+ * `volume`; where each kind of sound goes on a Linux frame alone.
+ */
+fun FrameOsService.soundChoice(frame: Frame): SoundChoice? {
+    if (!FrameSound.present(frame, kind)) return null
+    if (kind == PlaneKind.BACKEND) {
+        val linux = frame.mode != "embedded"
+        return SoundChoice(
+            linux = linux, outputs = FrameSound.outputs(frame),
+            appliedNote = if (linux) {
+                "The frame takes it with the next deploy, without a restart."
+            } else {
+                "The frame takes it at its next settings check, without a restart."
+            },
+        )
+    }
+    return SoundChoice(
+        disabledReason = needsNewer(frame, "volume", "The volume"),
+        linux = CloudSettingsContract.profile(frame) != "esp32",
+        outputs = FrameSound.outputs(frame),
+        appliedNote = "Applies without a restart.",
+    )
+}
+
+/** The frame's volume, 0..100 (cloud: else what it reports), 100 by default. */
+fun FrameOsService.volume(frame: Frame): Int = FrameSound.volume(
+    if (kind == PlaneKind.CLOUD) frame["volume"].nonNull ?: frame.hardware["volume"] else frame.deviceConfig["volume"],
+)
+
+/** Whether the frame is muted (cloud: else what it reports). */
+fun FrameOsService.muted(frame: Frame): Boolean =
+    (if (kind == PlaneKind.CLOUD) frame["muted"].nonNull ?: frame.hardware["muted"] else frame.deviceConfig["muted"]) ==
+        JsonValue.Bool(true)
+
+/** Where each kind of sound goes, an output id each ("" automatic): media to signals. */
+fun FrameOsService.soundRoute(frame: Frame): Pair<String, String> = FrameSound.route(soundRouteValue(frame))
+
+/** The input a recording and the voice chat hear, an input id each ("" automatic): record to voice. */
+fun FrameOsService.inputRoute(frame: Frame): Pair<String, String> = FrameSound.inputRoute(soundRouteValue(frame))
+
+private fun FrameOsService.soundRouteValue(frame: Frame): JsonValue? = if (kind == PlaneKind.CLOUD) {
+    frame["sound_route"].nonNull ?: frame.hardware["soundRoute"]
+} else {
+    frame.deviceConfig["soundRoute"].nonNull ?: frame.deviceConfig["sound_route"]
+}
+
+// region the microphone (Settings, Sound; docs/audio.md "Inputs")
+
+/**
+ * The microphone for this frame (the SPA's MicrophoneFields), or null where
+ * it hears nothing (FrameSound.hears). Cloud: gated on the firmware that
+ * takes `microphone_off`; which input hears on a Linux frame alone.
+ */
+fun FrameOsService.microphoneChoice(frame: Frame): MicrophoneChoice? {
+    if (!FrameSound.hears(frame, kind)) return null
+    if (kind == PlaneKind.BACKEND) {
+        val linux = frame.mode != "embedded"
+        return MicrophoneChoice(
+            linux = linux, inputs = FrameSound.inputs(frame),
+            appliedNote = if (linux) {
+                "The frame takes it with the next deploy, without a restart."
+            } else {
+                "The frame takes it at its next settings check, without a restart."
+            },
+        )
+    }
+    val contract = CloudSettingsContract.shared
+    val profile = CloudSettingsContract.profile(frame)
+    return MicrophoneChoice(
+        disabledReason = if ("microphone_off" in contract.keys(frame)) {
+            null
+        } else {
+            "The microphone's settings need FrameOS ${contract.since("microphone_off", profile).orEmpty()} or newer on the frame."
+        },
+        linux = profile != "esp32",
+        inputs = FrameSound.inputs(frame),
+        appliedNote = "Applies without a restart.",
+    )
+}
+
+/** Whether every microphone is off (cloud: else what the frame reports). */
+fun FrameOsService.microphoneOff(frame: Frame): Boolean = (
+    if (kind == PlaneKind.CLOUD) {
+        frame["microphone_off"].nonNull ?: frame.hardware["microphoneOff"]
+    } else {
+        frame.deviceConfig["microphoneOff"].nonNull ?: frame.deviceConfig["microphone_off"]
+    }
+    ) == JsonValue.Bool(true)
+
+/** The microphone's gain in dB, -12..24 (cloud: else what the frame reports), 0 by default. */
+fun FrameOsService.inputGain(frame: Frame): Int = FrameSound.gain(
+    if (kind == PlaneKind.CLOUD) {
+        frame["input_gain"].nonNull ?: frame.hardware["inputGain"]
+    } else {
+        frame.deviceConfig["inputGain"].nonNull ?: frame.deviceConfig["input_gain"]
+    },
+)
+
+// endregion
 
 /**
  * "Waveform" for this frame (the SPA's EpaperWaveformField), or null: only a

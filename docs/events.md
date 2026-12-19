@@ -484,6 +484,13 @@ console) says: an e-paper's front light goes off, and on again at the level it
 had (docs/buttons.md "The light"). Nothing is drawn and no scene hears of it;
 a host with no light logs it as unsupported.
 
+**The volume.** `volumeUp`, `volumeDown`, `setVolume` and `toggleMute` are
+device commands that change the frame's one volume and mute
+(docs/audio.md "Commands"): from a frame-map rule, a schedule, the HTTP API,
+the frame page or the system, never from a scene, whose sound is a share of
+the frame's. No preset binds them; a frame-map rule that does takes its key
+from every scene. A plane sets `volume` and `muted` as settings instead.
+
 **Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A
@@ -1000,7 +1007,12 @@ the dispatcher could (which leaves that key's long press to its `up`:
 (`gpio.claimed`), so the rule never fires for it; a
 `voiceChat` that does reach a dispatcher (a `button` said over HTTP, a Pi) is
 a device command its host logs as unsupported. Only the `eventMap` origin may
-emit it, and only the ESP32 host has it.
+emit it, and only the ESP32 host has it. The other keys an ESP32 acts on
+itself are the volume keys of a board rendered on the server: a key whose
+press or long press the frame's map binds to `volumeUp`, `volumeDown`,
+`setVolume` or `toggleMute` changes the board's volume there, logged
+`event:mapped` as the dispatcher logs a rule, and is not relayed to the
+plane (docs/audio.md "Volume keys on a board rendered on the server").
 
 **Motion** (docs/accelerometer.md) is bound the same way on a frame with an
 accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED: the board's

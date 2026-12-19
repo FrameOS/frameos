@@ -18,6 +18,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 
 /* The reTerminal's labels are a word; the config's own slot is 32. */
@@ -61,3 +62,23 @@ typedef enum {
 } fos_voice_page_way_t;
 
 fos_voice_page_way_t fos_voice_binding_page_way(const char *event_map_json, char *out, size_t out_len);
+
+/* Volume keys on a board rendered on the server (docs/audio.md "Volume keys
+ * on a board rendered on the server"): there the dispatcher is the plane's,
+ * and a key the frame's map binds to the frame's volume would go there and
+ * back, and nowhere without a network, to change the board's own volume.
+ * So such a key is the board's: the first rule of the map that matches the
+ * `button` the plane would make of the press (`press` or `longPress`), when
+ * it emits volumeUp, volumeDown, setVolume or toggleMute. The board knows
+ * the key's label, role and pin and the action: a rule that names anything
+ * else (`durationMs`, a role the board does not give the key) leaves the key
+ * to the plane, so the first rule that matches is the one the plane would
+ * have run. Values are compared in their string form, as event_map.nim's. */
+typedef struct {
+    char emit[16];  /* the command */
+    char as[160];   /* its payload, the rule's `as` ("{}" when it has none) */
+    int rule;       /* the rule's place in the map, for event:mapped */
+} fos_volume_binding_t;
+
+bool fos_voice_binding_volume(const char *event_map_json, const char *label, const char *role, int pin,
+                              const char *action, fos_volume_binding_t *out);

@@ -290,6 +290,14 @@ type
     name*: string
     value*: string
 
+  SoundRoute* = object
+    ## Where each kind of sound goes, an output's id (`alsa:vc4hdmi0`), ""
+    ## for automatic (docs/audio.md "Where sounds go").
+    media*, feedback*: string
+    ## And where sound comes from, an input's id (`alsa:Device`), "" for
+    ## automatic (docs/audio.md "Inputs"): a scene's recording, the voice chat.
+    record*, voice*: string
+
   PinOverrides* = ref object
     ## GPIO remap for SPI panel drivers; -1 = keep the driver's default pin.
     rst*, dc*, cs*, busy*, sclk*, mosi*, pwr*: int
@@ -324,6 +332,18 @@ type
       ## docs "Options": `stock_every=100 stock_quiet_ms=1000`), read by the
       ## driver's C with the waveform. "" = the waveform's own values.
       epaperWaveformOptions*: string
+      ## The frame's sound (docs/audio.md; the contract's `volume`, `muted`
+      ## and `sound_route`): 0..100 (100 unless said), the mute, and the
+      ## output each kind of sound goes to ("" automatic). Applied on a
+      ## reload (sound.nim), never a restart.
+      volume*: int
+      muted*: bool
+      soundRoute*: SoundRoute
+      ## Every microphone off (the contract's `microphone_off`) and the gain
+      ## added to what one hears, -12..24 dB (`input_gain`): docs/audio.md
+      ## "Inputs". Applied on a reload.
+      microphoneOff*: bool
+      inputGain*: int
 
   SerializedLog* = object
     timestamp*: float
@@ -843,6 +863,10 @@ type
     # code went onto the panel's copy of the last render, after it was stored:
     # the image sinks answer from the stored render while it is up.
     panelOverlayDrawn*: bool
+    # The recording mark went onto the panel's copy of the last render
+    # (docs/audio.md "Privacy"): the next pass after nothing hears takes it
+    # away. Runner thread only.
+    recordingMarkDrawn*: bool
     linkCodeRender*: AppRoot
     linkCodeQrRender*: AppRoot
     linkCodeQrData*: AppRoot

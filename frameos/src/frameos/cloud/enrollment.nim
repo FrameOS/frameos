@@ -55,6 +55,7 @@ import frameos/types
 import frameos/upgrade
 from frameos/config import getConfigFilename
 from frameos/cpu_mode_linux import cpuModeReport
+from frameos/sound import soundReport
 from frameos/epaper_waveforms import normalizeEpaperWaveform
 from frameos/local_access import lanAccessEnabled
 import frameos/utils/http_client
@@ -211,6 +212,10 @@ proc hardwarePayload*(frameConfig: FrameConfig): JsonNode =
   result["epaperWaveformOptions"] =
     %(if frameConfig != nil and frameConfig.deviceConfig != nil: frameConfig.deviceConfig.epaperWaveformOptions
       else: "")
+  # The sound (docs/audio.md): its volume, mute and route as set, and the
+  # outputs the frame has, which the provider's page offers the route from.
+  for key, value in soundReport(frameConfig).pairs:
+    result[key] = value
   # "color" only lives in raw frame.json (device color variant); include it
   # when present, drop it otherwise — providers must drop unknown/missing
   # optional fields anyway.

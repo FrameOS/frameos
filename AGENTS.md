@@ -983,8 +983,8 @@
   queue (`frameos_wasm_tones`: the browser preview plays it with Web Audio,
   `frameos/wasm/src/tones.ts`; a plane hands it to a board it renders for as
   `X-FrameOS-Tone`, once, the backend's kept pre-render and the cloud's
-  `prerender_tones` included). A Pi has none: it answers false. A new host
-  sets `toneSink`; a new limit changes `tones.nim`, `fos_tone.c` and both
+  `prerender_tones` included), and a Pi's mixer (`sound.nim` `playTone`, on
+  the feedback output: docs/audio.md). A new host sets `toneSink`; a new limit changes `tones.nim`, `fos_tone.c` and both
   tests together.
 - A scene's tone is not behind Tap and click sounds, and a deep sleep waits
   for it (`fos_buzzer_wait_quiet`). A reminder rings once and remembers it
@@ -992,6 +992,38 @@
 - A JSX render that runs no `get()` (a tap's signals, the pointer) carries on
   the sleep the last whole `get()` asked for, and once that has run out the
   next render is a whole `get()` (`keepOwnSleep` in `app_runtime.nim`).
+
+## Sound: `docs/audio.md` is the model
+
+- A frame's sound is one model on every host: its outputs are a LIST
+  (`{id, kind, name, present}`), each kind of sound (`feedback`: taps, keys,
+  tones; `media`: a soundtrack, `frameos.audio`) goes to the output chosen
+  for it or, when that is not there, the first present one in an order
+  (`fos_sound_route` in `frameos/audio/fos_sound_rules.c`, the ONE place
+  that rule lives: a new kind of output, Bluetooth included, is a case
+  there and a row in the doc), and ONE volume and ONE mute that every sound
+  obeys (`fos_volume.c`, the curve for every host). The settings are
+  contract rows (`volume`, `muted` on both profiles, `sound_route` on
+  Linux), set wherever the volume is; the outputs reach the planes as a
+  hardware fact (`hardware.soundOutputs`, a backend's `frame.sound`), never
+  as a setting. A change made at the frame says `sound:volume` /
+  `sound:route`, which a backend adopts.
+- The commands (`volumeUp`, `volumeDown`, `setVolume`, `toggleMute`) are
+  device commands with no `scene` and no cloud origin: no scene may move the
+  frame's volume (a scene sets its own share, `volume` 0 to 1), and a plane
+  changes the settings instead. No preset's map binds them.
+- On a Pi the runtime is the mixer (`audio/fos_audio_linux.c`: ALSA opened
+  with dlopen, a thread an output in use, PCM from ffmpeg children; no
+  `dmix`, no PulseAudio). A video's soundtrack is a second ffmpeg moved to
+  the picture's clock after each take (`video/soundtrack.nim`, the rule
+  `fos_av_look`): the picture's paths stay as they were. A new sound
+  source plays through `startSound` (`sound.nim`); a new rule of timing or
+  routing is C with a case in `tests/test_sound.nim`.
+- `frameos.audio` (a sound with no picture) needs `sound` in the store
+  (`utils/sceneNeeds.ts`, `_scenes_use_ffmpeg`, an ESP32's store asks
+  `without=sound`): keep the three alike, as `video`'s. `app.frame.sound`
+  says the volume and where each kind goes, `app.frame.video` whether
+  `frameos.video` plays at all: a scene asks them, never an error's words.
 
 ## Home Assistant: `docs/home-assistant.md`
 
@@ -1826,7 +1858,7 @@
   player's image is a registered canvas, so a frame repaints the video's box
   alone, and the scene's `nextSleep` is the next frame's time
   (`js_runtime/js_video.nim` `fillVideos`, after the layout).
-- JS: `frameos.video(key, {src, loop, paused, start, fps, fit, headers})`
+- JS: `frameos.video(key, {src, loop, paused, start, fps, fit, headers, volume, muted})`
   drawn with `<img src={video}>`, `seekVideo`, `releaseVideo`, `videoInfo`,
   `videoFrame`; one native, `jsVideo(op, json)`. An ESP32 and the preview
   answer "cannot play it" (`id` 0, `state` `error`) and draw nothing: keep the
@@ -1835,7 +1867,8 @@
   plays it. A new source of frames goes through the same guard.
 - Scenes that call these need `video` (`utils/sceneNeeds.ts` `VIDEO_CALL`,
   the backend's `_scenes_use_ffmpeg` installs `ffmpeg` on Raspberry Pi OS, an
-  ESP32's store asks `without=video`): keep the three alike. A scene that
+  ESP32's store asks `without=video`; `frameos.audio` the same with
+  `sound`): keep the three alike. A scene that
   states `settings.needs` is taken at its word, `video` included: Files plays
   video on a Pi, lists none on an ESP32 and states its needs without it. The samples are
   Video player, Files (its viewer), Immich videos, Camera wall, Video from

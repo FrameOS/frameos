@@ -14,6 +14,7 @@
 #include "fos_config.h"
 #include "fos_i2c.h"
 #include "fos_i2s.h"
+#include "fos_volume.h"
 
 static const char *TAG = "fos_codec";
 
@@ -292,9 +293,9 @@ static void tx_run_locked(bool run)
     s_tx_running = run;
 }
 
-static void fill_tone(uint32_t freq_hz)
+static void fill_tone(uint32_t freq_hz, int16_t amplitude)
 {
-    if (freq_hz == 0) {
+    if (freq_hz == 0 || amplitude == 0) {
         memset(s_tone, 0, TONE_BYTES);
         return;
     }
@@ -305,7 +306,7 @@ static void fill_tone(uint32_t freq_hz)
     if (periods > TONE_SAMPLES / 2) periods = TONE_SAMPLES / 2;
     uint32_t half = TONE_SAMPLES / (2 * periods);
     for (uint32_t i = 0; i < TONE_SAMPLES; i++) {
-        s_tone[i] = ((i / half) & 1) ? (int16_t)-TONE_AMPLITUDE : (int16_t)TONE_AMPLITUDE;
+        s_tone[i] = ((i / half) & 1) ? (int16_t)-amplitude : amplitude;
     }
 }
 #endif /* FOS_CODEC_I2S */
@@ -428,8 +429,14 @@ void fos_codec_tone(uint32_t freq_hz)
     (void)freq_hz;
 #else
     if (!fos_codec_has_speaker()) return;
+    /* The frame's volume and mute (docs/audio.md), read at every note; muted
+     * or at 0 the amplifier stays off, as for a rest. */
+    const fos_config_t *config = fos_config();
+    const fos_volume_t level = {config->volume, config->muted};
+    const int16_t amplitude = fos_volume_scale(TONE_AMPLITUDE, fos_volume_effective_q16(level, FOS_GAIN_ONE));
+    if (amplitude == 0) freq_hz = 0;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    fill_tone(freq_hz);
+    fill_tone(freq_hz, amplitude);
     s_tone_on = freq_hz != 0;
     if (s_pa_pin >= 0) gpio_set_level((gpio_num_t)s_pa_pin, s_tone_on ? 1 : 0);
     tx_run_locked(s_tone_on || s_rx_on);

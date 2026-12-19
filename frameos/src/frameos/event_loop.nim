@@ -1170,6 +1170,10 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
       result = true
   fos_dispatch_gate_end(addr loop.c)
 
+var commandOrigin* {.threadvar.}: EventOrigin
+  ## Who sent the device command a host's `runtimeCommand` is running: what
+  ## a frame's own log line says of a change it made (`sound:volume`).
+
 proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   ## False when the event came to nothing: refused, or no scene to take it.
   let policy = eventPolicy(envelope.id)
@@ -1184,6 +1188,7 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
     loop.logEvent(envelope.name, envelope.origin, envelope.payload)
 
   if policy.class == ecDeviceCommand:
+    commandOrigin = envelope.origin
     loop.host.runtimeCommand(runtimeCommandOf(envelope.name).get(), envelope.payload)
     return true
   case envelope.id

@@ -56,7 +56,7 @@ ASKS_PER_HOUR = 20
 # utils/sceneAccess.ts sceneAccessFlagIsRisky): a new scene saved from the
 # frame may ask for none of them, and a frame installs or previews no store
 # scene that asks for one (panel_scenes.py).
-RED_PERMISSIONS = ("shell", "files", "assets-write", "frame", "code", "store")
+RED_PERMISSIONS = ("shell", "files", "assets-write", "frame", "code", "store", "microphone")
 # What an app whose config.json is no config counts as asking for: all a
 # JavaScript app can be given (the SPA's UNREADABLE_CONFIG_PERMISSIONS). A
 # frame from before the strict reader read such a file its own way.
@@ -70,6 +70,7 @@ _CODE_CALLS = (
     (re.compile(r"\bframeos\s*\.\s*frame\s*\("), "frame"),
     (re.compile(r"\bframeos\s*\.\s*code\s*\("), "code"),
     (re.compile(r"\bframeos\s*\.\s*storeAction\s*\("), "store"),
+    (re.compile(r"\bframeos\s*\.\s*(record|stopRecord)\s*\("), "microphone"),
     (re.compile(r"\b(writeAsset|appendAsset|deleteAsset|makeAssetFolder)\b"), "assets-write"),
     (re.compile(r"\b(listAssets|assetExists|assetSize|readAsset|loadAssetImage)\b"), "assets"),
     # `storage: "files"`: a folder anywhere on the frame, by its whole path.

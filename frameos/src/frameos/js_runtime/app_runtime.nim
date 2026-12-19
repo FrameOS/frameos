@@ -49,8 +49,11 @@ when not defined(frameosEmbedded):
 when not defined(frameosEmbedded) and not defined(frameosWasm):
   from std/httpcore import pairs # a Pi's response headers
   import frameos/video/player # docs/video.md: ffmpeg on a Linux frame
+  import frameos/video/soundtrack # docs/audio.md: its sound
+  import frameos/sound
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  from frameos/utils/process import runProcessPiped
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -109,6 +112,35 @@ type
       toldFallbacks: int ## the player's fallbacks to ffmpeg's own already logged
       playbackLogged: float ## when its last `video:playback` line was (js_video.nim logPlayback)
       spotAt: tuple[x, y, w, h: int] ## where its <img> was on the panel the last render (a plane's)
+      source: VideoSource ## where it plays from, for its sound
+      sound: Soundtrack ## its sound (docs/audio.md "A video's soundtrack")
+      share: float ## the app's `volume`, 0 to 1 of the frame's
+      muted: bool ## the app's `muted`: no sound at all
+      toldSound: bool ## its `video:sound` line said
+
+  JsAudio = object
+    ## `frameos.audio(key, {src})` (js_video.nim, docs/audio.md): a scene's
+    ## sound called `key`, a player with no picture, the host's (it outlives
+    ## the interpreter that started it). `id` 0: it failed.
+    key, src, storage, headers: string
+    id: int
+    error: string
+    when not defined(frameosEmbedded) and not defined(frameosWasm):
+      sceneId: string ## the scene it is of
+      mixKey: string ## its source in the frame's mixer, "<scene id>/<key>"
+      player: SoundPlayer
+      source: VideoSource
+      startAt: float ## the source's time its ffmpeg started at
+      loop, loopFile: bool
+      paused: bool ## the app's
+      away: bool ## its scene is not shown (runner.nim: closed, opened again)
+      background: bool ## plays on without its scene (the default)
+      stopped: bool ## stopped by its stop time or on the frame page: not again for the same src
+      stopAtMs: int64 ## it ends then (epoch ms), 0 never
+      share: float
+      muted: bool
+      preamp, balance: float
+      bands: array[10, float] ## its equalizer, dB
 
   JsonView = object
     ## What a plain object an app reads (`app.config`, `app.state`) was built
@@ -135,7 +167,7 @@ type
 
   FrameViewFlag = enum
     fvDebug, fvEmbedded, fvFast, fvPaper, fvRound, fvColor, fvSystemScene, fvTyping, fvFullScreen,
-    fvWentBack, fvTone, fvListing
+    fvWentBack, fvTone, fvVideo, fvListing
 
   GraphOwnApp* = object
     ## One of a scene's own apps in its graph: its node, the folder its files
@@ -193,6 +225,9 @@ type
       ## config.json `permissions` asks for "store": `frameos.storeAction`,
       ## installing, updating and removing the frame's scenes and choosing its
       ## layout (docs/scene-store.md).
+    microphoneGrant*: bool
+      ## config.json `permissions` asks for "microphone": `frameos.record`,
+      ## recordings of what the frame hears (docs/audio.md "Privacy").
     js*: QuickJS
     ready*: bool
     initialized*: bool
@@ -3273,6 +3308,13 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = jsonToJS(ctx, listing())
       else:
         undef = true
+    of "sound":
+      # `{volume, muted, feedback, media}` (docs/audio.md "A scene's API"):
+      # the frame's level, and the kind of output each kind of sound goes to.
+      when not defined(frameosEmbedded) and not defined(frameosWasm):
+        result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+      else:
+        undef = true
     of "status":
       # What the frame says of itself where it has no scene to show: a
       # system app's alone (the status screen), its setup hotspot's
@@ -3334,6 +3376,21 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
   if undef:
     result = jsUndefined(ctx)
 
+
+when defined(frameosEmbedded) or defined(frameosWasm):
+  template videoPlaysHere(): bool = false
+else:
+  var videoLooked {.threadvar.}: bool
+  var videoFound {.threadvar.}: bool
+
+  proc videoPlaysHere(): bool =
+    ## `app.frame.video`: an ffmpeg to play with, looked for once a thread
+    ## (a deploy that installs it restarts the runtime).
+    if not videoLooked:
+      videoLooked = true
+      videoFound = videoAvailable()
+    videoFound
+
 proc frameShown(e: JsAppEvalEnv): FrameView =
   ## `app.frame`'s plain values for the app in `e` (FrameView).
   let config = e.owner.frameConfig
@@ -3393,6 +3450,9 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
   # Something plays frameos.tone() (docs/tones.md): a buzzer, a speaker or
   # the status LED, the browser preview, a board rendered on its plane.
   flag(fvTone, canPlayTones(), false)
+  # Whether frameos.video plays here (docs/video.md): a Linux frame with
+  # ffmpeg; never an ESP32, the preview or an Android frame without it.
+  flag(fvVideo, videoPlaysHere())
   # The scenes a layout can open side by side, and how many of them may run
   # at once where there is a limit (windowLimit): not on every host.
   flag(fvListing, not windowSceneListing.isNil, false)
@@ -3402,11 +3462,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi accelerometer tone theme " &
-    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status"
+    "eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 33
+  FrameKeyCount = 35
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3428,7 +3488,7 @@ const
     ## no value for them; the rest only where they have one.
   FrameFlagSlots: array[FrameViewFlag, int] = [slot("debug"), slot("embedded"), slot("fast"), slot("paper"),
     slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
-    slot("tone"), slot("scenes")]
+    slot("tone"), slot("video"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
   FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi accelerometer theme eventMap arrowless " &
     "inWindow framePage")
@@ -3577,6 +3637,9 @@ proc buildFrameView(e: JsAppEvalEnv) =
     live.incl slot("scenes")
   if not frameStatus.isNil and not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("status")
+  when not defined(frameosEmbedded) and not defined(frameosWasm):
+    # The frame's sound (docs/audio.md), read when read: a volume key moves it.
+    live.incl slot("sound")
   let made = JS_NewObject(ctx)
   var at = 0
   for i in 0 ..< FrameKeyCount:
@@ -4884,10 +4947,11 @@ proc settingsKeysFromConfig*(config: JsonNode): seq[string] =
       if key.kind == JString and key.getStr().len > 0:
         result.add(key.getStr())
 
-proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store: bool] =
+proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store, microphone: bool] =
   ## config.json `permissions`: exactly what the app asks for. No list, or a
   ## value that is not one, asks for nothing. "frame" is `frameos.frame`,
-  ## "code" `frameos.code`, "store" `frameos.storeAction`.
+  ## "code" `frameos.code`, "store" `frameos.storeAction`, "microphone"
+  ## `frameos.record`.
   ## One pass for them all: a second walk of the list cost 0.5 KB of ESP32 flash.
   result.assets = agOwnFolder
   let declared = config{"permissions"}
@@ -4899,6 +4963,7 @@ proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, cod
       of "frame": result.frame = true
       of "code": result.code = true
       of "store": result.store = true
+      of "microphone": result.microphone = true
       else: discard
 
 template assetGrantFromConfig*(config: JsonNode): JsAssetGrant = grantsFromConfig(config).assets
@@ -4914,6 +4979,7 @@ when not defined(frameosEmbedded):
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
+template microphoneGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).microphone
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
     reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =
@@ -4934,6 +5000,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
+  runtime.microphoneGrant = grants.microphone
   if config{"jsx"}.getStr() == "tree":
     runtime.tree = true
   runtime.reload = reload
@@ -5116,6 +5183,9 @@ const appJsPrelude* = compactJs("""
     text: jsPaint.bind(null, 3),
     splitBox: jsPaint.bind(null, 4),
     video: (key, o) => __frameosVideo("play", { ...o, key: String(key || "video") }),
+    audio: (key, o) => __frameosVideo("audio", { ...o, key: String(key || "audio") }),
+    record: (key, o) => __frameosVideo("record", { ...o, key: String(key || "record") }),
+    stopRecord: (key) => __frameosVideo("stopRecord", { key: String(key || "record") }),
     seekVideo: (v, at) => __frameosVideo("seek", { id: (v && v.id) || 0, at: Number(at || 0) }) === true,
     releaseVideo: (v) => __frameosVideo("release", { id: (v && v.id) || 0 }) === true,
     videoInfo: (src, o) => __frameosVideo("info", { ...o, src: String(src || "") }),

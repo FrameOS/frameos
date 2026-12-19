@@ -119,6 +119,10 @@ describe("a schedule entry that fires a custom event", () => {
     expect(custom).toEqual({ id: "e1", hour: 7, minute: 30, weekday: 8, event: "nextPage", payload: {} });
     expect(withEventType(custom, "setCurrentScene").payload).toEqual({ sceneId: "", state: {} });
   });
+
+  it("drops the scene when switched to the volume, and starts on Mute (docs/audio.md)", () => {
+    expect(withEventType(entry, "setVolume")).toEqual({ ...entry, event: "setVolume", payload: { muted: true } });
+  });
 });
 
 describe("eventsLogic: setCustomEventOrigin", () => {

@@ -203,7 +203,11 @@ a 128 x 96 JPEG made with sharp (230 KB for all of them; the originals are
 The list is grouped by category ("System" first, then the store's shelves),
 with a search. The Scene store is always on the frame and cannot be unticked.
 Any scene may go on any panel: a fast scene runs on e-paper too (the DVD logo
-on a fast e-paper, the kitchen sink), so nothing is held back by it. Every
+on a fast e-paper, the kitchen sink), so nothing is held back by it. A scene
+that records (`microphone` in its needs) is the one held back: a board with
+no microphone (`voiceChat.ts` `EMBEDDED_PRESETS_WITH_MICROPHONE`, which
+`standaloneBoardKind` reads) is not offered it, in the list, in a preset or
+in what is sent (`samplesForBoard`). Every
 sample shows that picture and is listed by its template name, what the scene
 is called (a folder can be named otherwise: `Books` is the ePub reader; the
 folder stays what a pick and a preset name). One the store carries opens its

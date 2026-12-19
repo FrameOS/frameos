@@ -369,6 +369,12 @@ export function SceneInfoPanel({
           plane&apos;s AI to write scenes. Installing it allows that.
         </p>
       ) : null}
+      {scene.riskFlags.includes("microphone") ? (
+        <p className="notice notice-error" role="alert">
+          This scene can record what the frame&apos;s microphone hears into a file on the frame.
+          The frame shows its recording mark while it does. Installing it allows that.
+        </p>
+      ) : null}
       {keyTitles.length > 0 ? (
         <p className="notice">
           This scene&apos;s apps read these keys from the frame&apos;s settings:{" "}
