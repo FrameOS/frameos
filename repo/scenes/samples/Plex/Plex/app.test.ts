@@ -8,14 +8,20 @@ import { refusal, sizeFor, upNext } from './watch'
 // (MediaContainer with Metadata, Hub or Directory). The titles are made up.
 const NOW = new Date(2026, 11, 19, 20, 0, 0).getTime()
 const MIN = 60000
+// The test's clock, held for the whole test: a press between two clock()
+// calls is stamped on it too, never on today's clock.
+let clockAt = NOW
+const realNow = Date.now
+beforeEach(() => {
+  clockAt = NOW
+  Date.now = () => clockAt
+})
+afterEach(() => {
+  Date.now = realNow
+})
 function clock<T>(when: number, run: () => T): T {
-  const was = Date.now
-  Date.now = () => when
-  try {
-    return run()
-  } finally {
-    Date.now = was
-  }
+  clockAt = when
+  return run()
 }
 
 // The words in a drawn tree, function components run as they would be.
