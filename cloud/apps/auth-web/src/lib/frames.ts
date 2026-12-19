@@ -736,7 +736,17 @@ export const esp32SleepMarkFrameSettingKeys = new Set<string>(
 // and `emdx_standby` live (read again at once), `picture_via` at a restart.
 export const esp32EmdxFrameSettingsMinVersion = "2026.12.7";
 export const esp32EmdxFrameSettingKeys = new Set<string>(
-  contractSettingKeysSince("esp32", esp32EmdxFrameSettingsMinVersion),
+  [...contractSettingKeysSince("esp32", esp32EmdxFrameSettingsMinVersion)].filter(
+    (key) => key.startsWith("emdx_") || key === "picture_via",
+  ),
+);
+// 2026.12.7: the frame's volume and mute (docs/audio.md), live: the next
+// sound is at the new level.
+export const esp32SoundFrameSettingsMinVersion = "2026.12.7";
+export const esp32SoundFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", esp32SoundFrameSettingsMinVersion)].filter(
+    (key) => key === "volume" || key === "muted",
+  ),
 );
 
 // An IANA zone name as the device console and fos_tz accept it

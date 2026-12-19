@@ -277,7 +277,7 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   }
   if (needs.includes("fast")) {
     tags.push("lcd");
-  } else if (!needs.includes("linux") && !needs.includes("video")) {
+  } else if (!needs.includes("linux") && !needs.includes("video") && !needs.includes("sound")) {
     tags.push("e-ink");
   }
   if (needs.includes("keys")) {
@@ -292,7 +292,8 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   if (needs.includes("video")) {
     tags.push("video");
   }
-  if (needs.includes("linux") || needs.includes("video")) {
+  // A scene that plays sound (frameos.audio) plays it on a Pi alone (docs/audio.md).
+  if (needs.includes("linux") || needs.includes("video") || needs.includes("sound")) {
     tags.push("raspberry-pi");
   }
   for (const [pattern, tag] of keywordTags) {

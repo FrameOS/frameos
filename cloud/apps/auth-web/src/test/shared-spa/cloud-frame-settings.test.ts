@@ -125,6 +125,7 @@ import {
   esp32AutoRotateFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingKeys,
   esp32EmdxFrameSettingKeys,
+  esp32SoundFrameSettingKeys,
   esp32EmdxFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingsMinVersion,
   esp32UsbDiskFrameSettingKeys,
@@ -249,6 +250,7 @@ describe("cloud settings push", () => {
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
         !esp32EmdxFrameSettingKeys.has(key) &&
+        !esp32SoundFrameSettingKeys.has(key) &&
         !esp32EpaperWaveformFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
