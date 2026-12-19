@@ -24,6 +24,7 @@ struct fos_audio_player {
     int16_t history[HISTORY_FRAMES * 2];
     char key[FOS_MIX_KEY_MAX];
     char *src;
+    char host[FOS_REMOTE_HOST_MAX];
     double start;
     bool loop;
     int source_kind;
@@ -54,6 +55,9 @@ static fos_audio_player_t *g_players[FOS_MIX_SOURCES];
 static uint32_t g_next_id;
 static uint32_t g_generation;
 static uint32_t g_outputs_generation;
+static uint8_t g_volume = 100;
+static bool g_muted;
+static uint32_t g_volume_generation;
 static char g_error[160];
 
 static int64_t wall_ms(void)
@@ -147,12 +151,15 @@ void fos_audio_remote_start(uint32_t rate, int kind, const char *name)
             }
         }
     }
+    fos_sound_output_t was = g_output;
     memset(&g_output, 0, sizeof(g_output));
     snprintf(g_output.id, sizeof(g_output.id), "%s", fos_output_kind_name(kind));
     snprintf(g_output.name, sizeof(g_output.name), "%s", name && name[0] ? name : fos_output_kind_name(kind));
     g_output.kind = (uint8_t)kind;
     g_output.present = true;
-    if (!g_on) g_outputs_generation++;
+    /* A new output, or the same one by a new name (headphones plugged in):
+     * the frame's `sound:outputs` line and the planes' report say so. */
+    if (!g_on || was.kind != g_output.kind || strcmp(was.name, g_output.name) != 0) g_outputs_generation++;
     g_on = true;
     changed_locked();
     pthread_mutex_unlock(&g_lock);
@@ -189,11 +196,15 @@ void fos_audio_remote_waiting(bool waiting)
     pthread_mutex_unlock(&g_lock);
 }
 
-fos_audio_player_t *fos_audio_remote_play(const char *src, double start, bool loop, const char *key,
-                                          int source_kind, uint32_t share_q16, bool paused)
+fos_audio_player_t *fos_audio_remote_play(const char *src, const char *host, double start, bool loop,
+                                          const char *key, int source_kind, uint32_t share_q16, bool paused)
 {
     if (src == NULL || src[0] == '\0' || key == NULL || key[0] == '\0') {
         set_error("no src");
+        return NULL;
+    }
+    if (strlen(src) >= FOS_REMOTE_SRC_MAX || (host != NULL && strlen(host) >= FOS_REMOTE_HOST_MAX)) {
+        set_error("its src is too long");
         return NULL;
     }
     pthread_mutex_lock(&g_lock);
@@ -228,6 +239,7 @@ fos_audio_player_t *fos_audio_remote_play(const char *src, double start, bool lo
     }
     p->id = ++g_next_id;
     snprintf(p->key, sizeof(p->key), "%s", key);
+    snprintf(p->host, sizeof(p->host), "%s", host ? host : "");
     p->start = start > 0 ? start : 0;
     p->time = p->start;
     p->loop = loop;
@@ -261,7 +273,9 @@ int fos_audio_remote_plays(fos_remote_play_t *out, int max, int64_t now_ms)
         memset(o, 0, sizeof(*o));
         o->id = p->id;
         snprintf(o->key, sizeof(o->key), "%s", p->key);
-        o->src = p->src;
+        /* Copied while held: the runner may let the player go at once. */
+        snprintf(o->src, sizeof(o->src), "%s", p->src);
+        snprintf(o->host, sizeof(o->host), "%s", p->host);
         o->start = p->start;
         o->loop = p->loop;
         o->paused = p->paused;
@@ -355,11 +369,28 @@ void fos_audio_set_spawn_lock(void (*lock)(void), void (*unlock)(void))
 void fos_audio_configure(uint8_t volume, bool muted, const char *media_output, const char *feedback_output)
 {
     /* The frame's volume and mute are the player's own (a page's level,
-     * Android's media volume): never applied here as well. */
-    (void)volume;
-    (void)muted;
+     * Android's media volume): never applied here as well, only kept for a
+     * player that is told them (fos_audio_remote_volume). */
     (void)media_output;
     (void)feedback_output;
+    if (volume > 100) volume = 100;
+    pthread_mutex_lock(&g_lock);
+    if (volume != g_volume || muted != g_muted) {
+        g_volume = volume;
+        g_muted = muted;
+        g_volume_generation++;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+uint32_t fos_audio_remote_volume(uint8_t *volume, bool *muted)
+{
+    pthread_mutex_lock(&g_lock);
+    if (volume) *volume = g_volume;
+    if (muted) *muted = g_muted;
+    uint32_t generation = g_volume_generation;
+    pthread_mutex_unlock(&g_lock);
+    return generation;
 }
 
 void fos_audio_refresh(void) {}
@@ -385,13 +416,14 @@ int fos_audio_outputs(fos_sound_output_t *out, int max, int *media_at, int *feed
 
 bool fos_audio_can_play(fos_sound_kind_t kind)
 {
-    (void)kind;
-    return fos_audio_remote_on();
+    /* A sound, where the player is there; never a tone here (below). */
+    return kind != FOS_SOUND_FEEDBACK && fos_audio_remote_on();
 }
 
 bool fos_audio_tone(const uint16_t *hz, const uint16_t *ms, int count)
 {
-    /* A host's tones go their own way (the preview's: frameos_wasm_tones). */
+    /* A host's tones go their own way (the preview's: frameos_wasm_tones);
+     * the Android frame has none yet (docs/audio.md "The Android frame"). */
     (void)hz;
     (void)ms;
     (void)count;

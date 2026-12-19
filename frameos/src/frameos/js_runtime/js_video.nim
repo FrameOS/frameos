@@ -22,7 +22,10 @@
 ## stopped or its scene leaves the frame. Neither where there is no ffmpeg.
 ## The browser preview has `frameos.audio` too, played by the page
 ## (docs/audio.md "The browser"; sound_remote.nim): the same sounds, keys
-## and levels, a player the page plays in ffmpeg's place.
+## and levels, a player the page plays in ffmpeg's place. So has the Android
+## frame, played by its app (docs/audio.md "The Android frame"): a URL goes
+## through the network guard as a Pi's does, and the app connects to the
+## address it pinned.
 
 const
   MaxVideos = 4
@@ -476,6 +479,12 @@ when not defined(frameosEmbedded):
       sound.player = startRemoteSound(sound.source, sound.startAt, sound.loopFile, sound.share,
         paused = sound.paused or (sound.away and not sound.background), error, source = sound.mixKey,
         sourceKind = sourceAudio)
+    elif defined(android):
+      # The app plays (drivers/androidFrame/sound_link.nim): the pinned
+      # address and the name to say there, or the file's path.
+      sound.player = startRemoteSound(sound.source.input, sound.startAt, sound.loopFile, sound.share,
+        paused = sound.paused or (sound.away and not sound.background), error, source = sound.mixKey,
+        sourceKind = sourceAudio, host = sound.source.hostHeader)
     else:
       sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
         skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
@@ -547,15 +556,16 @@ when not defined(frameosEmbedded):
       result["peak"] = %[heard.peak[0], heard.peak[1]]
     if state == spFailed:
       let said = sound.player.error
-      when defined(frameosWasm):
+      when remoteSound:
         result["error"] = %(if said.len > 0: said else: "the sound could not be played")
       else:
         result["error"] = %(if soundless(said): "no sound in it" elif said.len > 0: said
                             else: "the sound could not be played")
-    when defined(frameosWasm):
-      # What the page says a person may want to know (docs/audio.md "The
-      # browser"): that nothing is heard until a click, that a stream plays
-      # without its equalizer, balance and meters.
+    when remoteSound:
+      # What the page or the app says a person may want to know
+      # (docs/audio.md "The browser", "The Android frame"): that nothing is
+      # heard until a click, that a stream plays without its equalizer,
+      # balance and meters, that another app has the sound.
       let note = sound.player.note
       if note.len > 0:
         result["note"] = %note
@@ -629,6 +639,13 @@ when not defined(frameosEmbedded):
         let source = if remoteSoundOn(): audioSourceFor(e, arg, error) else: ""
         if not remoteSoundOn():
           error = "No sound here"
+      elif defined(android):
+        # The app plays what Android decodes, from a file or over http(s).
+        let source = videoSourceFor(e, arg, error)
+        if error.len == 0 and source.scheme notin ["", "http", "https"]:
+          error = "the Android frame plays files and http(s) streams"
+        elif error.len == 0 and not remoteSoundOn():
+          error = "No sound here: the frame's app is not playing yet"
       else:
         let source = videoSourceFor(e, arg, error)
         if error.len == 0 and not videoAvailable():

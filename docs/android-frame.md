@@ -92,6 +92,30 @@ with the wire scale of `docs/events-contract.json`, and `g x y z` in
 thousandths of g for the accelerometer (the section below). The driver writes
 one line back, `s`: show the app's settings ("The panel's own settings").
 
+**The frame's sound** shares the socket (docs/audio.md "The Android frame";
+`drivers/androidFrame/sound_link.nim`, `Sound.java`). From the app:
+
+| line | what it says |
+| --- | --- |
+| `o <rate> <name>` | it plays, mixing at `<rate>`, to the route named `<name>`; again when the route moves |
+| `r <json>` | how each sound goes: `{rate, waiting, players: [{id, state, time, duration, error, note, meta}]}` |
+| `h <id> <frames>` | then `<frames>` x 4 bytes, stereo s16 little-endian: what was heard of a sound, for its bars |
+| `v <volume> <muted>` | Android's media volume (0 to 100) and mute (0, 1), at the start and when it settled after a change |
+| `v - <muted>` | muted before the frame told it a volume (a muted stream reads 0 on newer Android): the mute alone, the frame keeps its volume |
+| `v fixed` | this device's volume is fixed: the app applies the frame's in its mix |
+
+From the runtime, beside `s`:
+
+| line | what it says |
+| --- | --- |
+| `P <json>` | what plays now, each player's id, key, `src` (a URL, the pinned address with `host`, or a file's path), start, loop, paused, analyse, gain, preamp, bands, left, right |
+| `V <volume> <muted>` | the frame's volume, when the runtime moved it |
+
+The driver's input thread reads the socket with a `poll` of 50 ms while
+something plays (250 ms while nothing does, 1 s with no app), so the plays
+reach the app between touches; every write to the socket, the app's and the
+runtime's, is one whole line under one lock on its side.
+
 ## The driver
 
 `frameos/src/drivers/androidFrame/androidFrame.nim`, registered as the
@@ -119,8 +143,11 @@ this device.
 
 ## The app
 
-`android-frame/` — one Activity, no libraries, ~700 lines, built with the SDK
-tools (`android-frame/build.sh`; no Gradle, no signing key in the repository).
+`android-frame/` — one Activity, no libraries, built with the SDK tools
+(`android-frame/build.sh`; no Gradle, no signing key in the repository). Two
+JNI libraries: `libframeosshm.so` (the region's fd and its mapping) and
+`libframeossound.so` (the runtime's mixer core, `fos_mix.c`, for the frame's
+sound: docs/audio.md "The Android frame").
 
 - the newest frame is copied into a free bitmap and painted by a plain `View`
   (not a `SurfaceView`: its layer is not caught by `screencap` and it sits
@@ -631,6 +658,13 @@ edge swipes if the frame should change scenes from the screen:
 
 ## Known limits
 
+- **Sound plays while the app is on screen**, which a frame is: there is no
+  foreground service of type `mediaPlayback` (its permission, a Play Console
+  declaration and a media notification), so Android may stop a radio once the
+  frame app is closed or another app is in front for long. No microphone
+  either: an `android` input needs `RECORD_AUDIO`, asked at run time. Both
+  are in docs/audio.md "Next".
+
 - **No 32-bit ARM emulator on Apple Silicon** (above): the armeabi-v7a build is
   verified as an ELF and on the live frame, not in an emulator here.
 - **A scheduled scene switch can wedge the runtime.** Seen on the DPF103
@@ -707,7 +741,10 @@ there is no init, no root and no Wi-Fi daemon:
 
 `backend/app/drivers/tests/test_devices.py` pins the device → driver mapping
 (the driver alone, no evdev). `frameos/src/frameos/tests/test_panel_motion.nim`
-is the accelerometer bridge (the rules' own tests are `fos_motion.c`'s, in
+is the accelerometer bridge, `drivers/androidFrame/tests/test_sound_link.nim`
+the sound's lines (the plays, the reports, the volume both ways), and
+`test_sound.nim`'s "a source shaped elsewhere" holds the app's core to the
+runtime's (the rules' own tests are `fos_motion.c`'s, in
 `embedded/esp32/main/tests`). The `android-frame` job of
 `pull-request-tests.yml` builds the APK on every pull request that touches the
 app or the runtime.

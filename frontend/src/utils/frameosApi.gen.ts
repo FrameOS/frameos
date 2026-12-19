@@ -567,8 +567,9 @@ export const frameosDeclarations = `declare const frameos: {
    * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
    * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, and so does
    * the browser's preview (2026.12.7+: the page plays an https stream or a file of the preview's assets, whatever
-   * the browser decodes, and note says what it cannot do there); a plane's render answers state "error". 4 at
-   * most an app.
+   * the browser decodes, and note says what it cannot do there), and so does the Android frame's app (2026.12.7+:
+   * a file or an http(s) stream, whatever Android decodes); a plane's render answers state "error". 4 at most an
+   * app.
    */
   audio(
     key: string,

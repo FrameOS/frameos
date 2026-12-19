@@ -168,12 +168,13 @@ static float clamp_db(float db) {
     return db > FOS_MIX_EQ_DB ? FOS_MIX_EQ_DB : db;
 }
 
-/* A peaking filter (the RBJ cookbook's) of `db` at `hz`, for `rate`. */
-static fos_biquad_t peaking(float hz, float db, float rate) {
+/* A peaking filter (the RBJ cookbook's) of `db` at `hz`, `width` its Q, for
+ * `rate`. */
+static fos_biquad_t peaking(float hz, float width, float db, float rate) {
     fos_biquad_t q;
     float a = powf(10.0f, db / 40.0f);
     float w0 = 2.0f * MIX_PI * hz / rate;
-    float alpha = sinf(w0) / (2.0f * MIX_BAND_Q);
+    float alpha = sinf(w0) / (2.0f * width);
     float c = cosf(w0);
     float a0 = 1.0f + alpha / a;
     q.b0 = (1.0f + alpha * a) / a0;
@@ -199,7 +200,7 @@ void fos_mix_eq(fos_mix_t *mix, int slot, const fos_eq_t *eq) {
         /* A band at or past half the rate cannot be made: it is left out. */
         if (db != 0.0f && fos_mix_band_hz[b] < (float)mix->rate * 0.45f) {
             bool was = (s->bands_on >> b) & 1u;
-            s->band[b] = peaking(fos_mix_band_hz[b], db, (float)mix->rate);
+            s->band[b] = peaking(fos_mix_band_hz[b], MIX_BAND_Q, db, (float)mix->rate);
             if (!was) memset(s->eq_z[b], 0, sizeof(s->eq_z[b]));
             on |= (uint16_t)(1u << b);
         }
@@ -322,6 +323,13 @@ static uint32_t pull(const fos_mix_t *mix, fos_mix_source_t *s, float *out, uint
 static void sides(float balance, float *left, float *right) {
     *left = balance > 0 ? 1.0f - balance : 1.0f;
     *right = balance < 0 ? 1.0f + balance : 1.0f;
+}
+
+/* The balance whose sides are `left` and `right`: sides() the other way. */
+static float balance_of(float left, float right) {
+    if (left < 1.0f && left >= 0.0f) return 1.0f - left;
+    if (right < 1.0f && right >= 0.0f) return right - 1.0f;
+    return 0.0f;
 }
 
 static void shape(fos_mix_source_t *s, float *buf, uint32_t n) {
@@ -565,6 +573,50 @@ int fos_mix_shape_of(const fos_mix_t *mix, int slot, fos_mix_shape_t *out) {
         out->bands++;
     }
     return out->bands;
+}
+
+void fos_mix_shape(fos_mix_t *mix, int slot, const fos_mix_shape_t *shape) {
+    if (!slot_ok(mix, slot) || !shape) return;
+    fos_mix_source_t *s = &mix->source[slot];
+    /* The gain is the whole of it: the owner's level, the share and the fade
+     * were the runtime's to put in. */
+    s->level = FOS_VOLUME_MAX;
+    s->level_muted = false;
+    s->muted = false;
+    s->fade = 1.0f;
+    s->share = shape->gain >= 0.0f ? (shape->gain > 1.0f ? 1.0f : shape->gain) : 0.0f;
+    float preamp = shape->preamp >= 0.0f ? shape->preamp : 1.0f;
+    float most = powf(10.0f, FOS_MIX_EQ_DB / 20.0f);
+    if (preamp > most) preamp = most;
+    s->preamp = preamp;
+    s->eq.preamp_db = preamp > 0.0f ? 20.0f * log10f(preamp) : -FOS_MIX_EQ_DB;
+    /* Each band in the place of the band of its centre, so a filter that
+     * stays on keeps its state as the others come and go. */
+    uint16_t on = 0;
+    int n = shape->bands < 0 ? 0 : (shape->bands > FOS_MIX_BANDS ? FOS_MIX_BANDS : shape->bands);
+    for (int i = 0; i < n; i++) {
+        float hz = shape->hz[i], q = shape->q[i], db = clamp_db(shape->db[i]);
+        if (!(hz > 0.0f) || hz >= (float)mix->rate * 0.45f || !(q > 0.0f) || db == 0.0f) continue;
+        int at = -1;
+        for (int b = 0; b < FOS_MIX_BANDS && at < 0; b++) {
+            if (!((on >> b) & 1u) && fabsf(fos_mix_band_hz[b] - hz) < 0.5f) at = b;
+        }
+        for (int b = 0; b < FOS_MIX_BANDS && at < 0; b++) {
+            if (!((on >> b) & 1u)) at = b;
+        }
+        if (at < 0) break;
+        bool was = (s->bands_on >> at) & 1u;
+        s->band[at] = peaking(hz, q, db, (float)mix->rate);
+        if (!was) memset(s->eq_z[at], 0, sizeof(s->eq_z[at]));
+        s->eq.band_db[at] = db;
+        on |= (uint16_t)(1u << at);
+    }
+    for (int b = 0; b < FOS_MIX_BANDS; b++) {
+        if (!((on >> b) & 1u)) s->eq.band_db[b] = 0.0f;
+    }
+    s->bands_on = on;
+    s->eq_on = on != 0 || s->preamp != 1.0f;
+    s->balance = balance_of(shape->left, shape->right);
 }
 
 uint32_t fos_input_gain_q16(int db) {

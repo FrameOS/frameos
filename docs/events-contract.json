@@ -973,14 +973,14 @@
     {
       "name": "setVolume",
       "class": "device-command",
-      "description": "Set the frame's volume (`volume`, 0 to 100) or its mute (`muted`), or both (docs/audio.md \"Commands\"): mute and unmute are this. Kept, logged and heard as `volumeUp` is. Two schedule rows of it are quiet hours.",
+      "description": "Set the frame's volume (`volume`, 0 to 100) or its mute (`muted`), or both (docs/audio.md \"Commands\"): mute and unmute are this. Kept, logged and heard as `volumeUp` is. Two schedule rows of it are quiet hours. From `driver`, the Android frame's media volume moved by its keys or slider (docs/audio.md \"The Android frame\").",
       "listen": false,
       "dispatch": false,
       "payload": [
         {"name": "volume", "label": "Volume (percent)", "type": "integer", "required": false},
         {"name": "muted", "label": "Muted", "type": "boolean", "required": false}
       ],
-      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel"],
+      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel", "driver"],
       "schedule": {"label": "Set the volume", "description": "Set the frame's volume or mute it at a time: mute at night, unmute in the morning.", "since": "2026.12.7"},
       "renderAfter": "never",
       "coalesce": "none",
