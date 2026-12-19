@@ -1507,55 +1507,41 @@
   plane's `set_frame` panel name), so never key a speed decision on paper.
   In the firmware, `fos_display_fast` is the speed (every LCD, that one
   too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
-- **The retained tree** (`docs/jsx-ui.md` of that name; `docs/greenfield.md`
-  step 4.2 and 4.3; experimental, off by default): an app whose config.json
-  says `"jsx": "tree"` keeps the tree it rendered: its components, in C
+- **Every app keeps the tree it rendered** (`docs/jsx-ui.md` "Components
+  and their state"; `docs/greenfield.md` step 4): its components, in C
   (`js_runtime/jsx_native.nim`: fibers matched by key, else place and
   function; hooks `useState` / `useReducer` / `useMemo` / `useCallback` /
   `useRef`, `useEffect` run before the tree is drawn, `createContext` /
-  `useContext`; `get()` its root component). An element is no fiber: it is
-  the node it is read into, matched by its place and what it says (its tag
-  and props hashed in C as they are read, `frameos_tree_props`, kept as
-  the node's `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
+  `useContext`; `get()` its root component; a component's record made at
+  its first hook, signal or context read). `memo(Component)` is the tree's
+  props comparison and `signal()` marks the components that read it: a
+  handler that set states and signals alone runs the marked components
+  where they stand, no `get()`. An element is no fiber: it is the node it
+  is read into, matched by its place and what it says (its tag and props
+  hashed in C as they are read, `frameos_tree_props`, kept as the node's
+  `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
   placeholder where a component of its own stands and put together
   (`assemble`), so a node is the object it was unless something under it
   changed. A handler is numbered by its component (blocks of 32 of the
-  tree's table, `frameos_tree_block`), never by the render. **One reader
-  for every app**, and **an app without the switch keeps what it does** (owner,
-  2026-12-19: no scene out there loses what it did, even where old code is
-  slower): its components run where they are written, `get()` is its tree's
-  one component (`treeRead` `classic`), a `memo()`'d element is taken back
-  by its number with its handlers (`takeBack`), and a render in which only
-  signals were set reads what their `memo()`'d calls made where the old
-  elements stood (`treeSplice`), no `get()`. An `<svg>` an app returns,
-  `frameos.draw` and `frameos.measure` are drawings, read once by the same
-  reader with no tree (`jsxDrawing`). The classic walker is gone (its slots
-  and splices with it): a new way into the reader is one of these, never a
-  second walker. The tree was every UI's for a day and went back: on the UX
-  bench's E1004 Visited world map lost its title after a scene switch (the
-  trees kept beside it took the room its text needed), and a component runs
-  after `get()` returns, so a scene that collects in its components and
-  reads it in `get()` changes. The tree becomes the default only when the UX
-  bench runs every sample on every panel the same with it (`tools/ux-bench`,
-  two runs of each build: the games and clocks differ run to run, and a
-  scene drawn by the hour, World clock, peaks by the hour: compare memory
-  run back to back), memory included. The reader reads an element in full
-  through `jsx.nim` `element`: a new attribute goes there once.
-  A kept node says what its element said and nothing else, so what a node
-  takes from anywhere else (a picture by its ref, a theme's look) runs its
-  component again (`CompOut.volatile`, `JsxMemo.themed`): a new one of
-  those gets a mark, or a kept node shows the old one. A handler is found
-  through its component at the call (`treeHandler`).
-  Scene code runs wherever the tree reads props and components: the C
-  holds what it walks, and `test_jsx_tree.nim` has the hostile cases, run
-  under ASan when the C changes (`-d:useMalloc
-  --passC:-fsanitize=address --passL:-fsanitize=address`). Every test that draws JSX
-  must also pass with `FRAMEOS_JSX_TREE=1`, which forces the tree on for
-  every app (but for the four in `test_jsx_events.nim` that count the
-  classic `memo()`'s calls), and `-d:frameosJsxTreeAll` does it for a bench
-  image. The prelude's `__frameosJsx` is a property of the global object,
-  never a `const`: a global lexical binding hides the C factory that is
-  installed as that property (it did until 2026-12-08).
+  tree's table, `frameos_tree_block`), never by the render. A component
+  runs after `get()` returns, as in React (2026-12-19: the owner's choice,
+  for one model; what the UX bench found first is in `docs/greenfield.md`
+  4.7). An `<svg>` an app returns, `frameos.draw` and `frameos.measure`
+  are drawings, read once by the same reader with no tree (`jsxDrawing`),
+  and so are an app's own tests' calls of `get()` (`treeKept`). One reader,
+  no second walker: a new attribute goes in `jsx.nim` `element` once, a new
+  way into the reader is a drawing or the tree. A kept node says what its
+  element said and nothing else, so what a node takes from anywhere else (a
+  picture by its ref, a theme's look) runs its component again
+  (`CompOut.volatile`, `JsxMemo.themed`): a new one of those gets a mark,
+  or a kept node shows the old one. A handler is found through its
+  component at the call (`treeHandler`). Scene code runs wherever the tree
+  reads props and components: the C holds what it walks, and
+  `test_jsx_tree.nim` has the hostile cases, run under ASan when the C
+  changes (`-d:useMalloc --passC:-fsanitize=address
+  --passL:-fsanitize=address`). The prelude's `__frameosJsx` is a property
+  of the global object, never a `const`: a global lexical binding hides the
+  C factory that is installed as that property (it did until 2026-12-08).
 - Flash is the budget: the layer cost +37.3 KB on the ESP32-S3 image. A new
   class goes in `ui/fos_style.c` (a row of its table where it sets one field),
   an element in `layout.nim`, and either in `docs/jsx-ui.md`

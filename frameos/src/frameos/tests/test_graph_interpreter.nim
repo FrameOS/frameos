@@ -535,7 +535,7 @@ proc feeds(url: string): tuple[code: int, body: string] {.nimcall, gcsafe.} =
 
 suite "a value with a component in it":
   test "is made again when its interpreter comes back, never read back from text":
-    # An app that keeps a tree leaves its components as elements, and a
+    # An app's tree leaves its components as elements, and a
     # function has no word in text: a node's value kept through the text
     # that M is handed on in (a board short of memory lets the interpreter
     # go) lost them, and an <svg> drew without the parts a component drew
@@ -545,7 +545,7 @@ suite "a value with a component in it":
       "      <rect x=\"0\" y=\"0\" width=\"64\" height=\"48\" fill=\"#ffffff\" />\n      <Mark fill=\"#000000\" />\n    </svg>\n  )\n}\n"
     let scene = %*{"id": "tests/graph/component", "name": "component",
       "apps": {"mark": {"sources": {"app.tsx": drawing, "config.json": $(%*{"name": "Mark", "category": "data",
-        "jsx": "tree", "fields": [], "output": [{"name": "image", "type": "image"}]})}}},
+        "fields": [], "output": [{"name": "image", "type": "image"}]})}}},
       "nodes": [{"id": "r", "type": "event", "data": {"keyword": "render"}},
         {"id": "i", "type": "app", "data": {"keyword": "render/image", "config": {}}},
         {"id": "a", "type": "app", "data": {"keyword": "mark", "config": {},

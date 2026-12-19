@@ -43,12 +43,12 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.7 Native allocations that can fail | not started | |
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
-| 4.2 Component state | behind a switch | React's hooks, `useEffect` and context, for an app that says `"jsx": "tree"` (#1283, #1413); not in the scene guide |
-| 4.3 The retained node tree | behind a switch | reconciled by key and place (#1283); relayout boundaries for every UI (#1413); one node per element, no fiber (stacked on #1421) |
+| 4.2 Component state | every app's | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7); not in the scene guide yet |
+| 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
-| 4.7 Retire the old path | begun | one reader for every app, the classic walker gone, every app's semantics kept (2026-12-19); the tree's semantics stay an app's choice |
+| 4.7 Retire the old path | begun | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the change detectors wait for 4.4 and 4.5 |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
@@ -112,7 +112,7 @@ What that says of the estimates:
 | No JSON inside the device | input is values (2.4, 2.5); events, state and the C shell's 1,255 cJSON calls are JSON |
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
-| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: in an app that says `"jsx": "tree"` (4.2, 4.3) and in one written with `memo()` and signals; nothing is dropped (4.4) |
+| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: in every app (4.2, 4.3); nothing is dropped (4.4) |
 | What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a move is drawn again, not blitted (4.5) |
 | A scene that runs out of memory stops alone, on every board | no (3.6) |
 | The image under the 90 % line with every feature, uncompressed and executed in place | **holds**, by 1,872 B (v2026.12.6) |
@@ -754,8 +754,8 @@ switched on per scene until it carries every sample, then the old path goes.
     hook) and `createContext` / `useContext` beside the hooks of #1283, in C,
     for an app that says `"jsx": "tree"`. Effects run once the tree is read
     and before it is drawn, so what they set is drawn by the same render: no
-    second refresh of a slow panel. The hooks stay out of the declarations
-    and the scene guide while the tree is a switch (4.7). With them published
+    second refresh of a slow panel. The hooks stayed out of the declarations
+    and the scene guide while the tree was a switch (4.7). With them published
     and the tree every UI's, the AI evals against main the same day
     (gpt-6.1-terra, 28 cases) were 28/28 and judge 4.90 against 27/28 and
     4.76.
@@ -952,3 +952,29 @@ switched on per scene until it carries every sample, then the old path goes.
     is 38 ms against the release's 47 (no walk; half the layout). The ESP32
     image: +112 B for the step (the reader's classic support about what the
     walker was), +6,672 B over #1413 in all.
+  - **The tree every app's (2026-12-19, stacked on #1438).** The owner's
+    call, for one model: every app keeps its tree, a component runs where it
+    stands after `get()` returns (React's order), `memo(Component)` is the
+    tree's props comparison and `signal()` marks the components that read it.
+    The `memo()` slots by turn, the records' elements and parents, the
+    partial render's splice (`__frameosPartial`, `treeSplice`), `takeBack`,
+    the reader's classic way and `"jsx"` in config.json go. Where no tree
+    keeps it (a drawing, an app's own tests) a component runs where it is
+    written and `memo()` is the component. Two things the switch had hidden:
+    a plain component that names a picture by its ref is marked at every
+    whole reading, and one that let its props go ran with none (the Kitchen
+    sink's Paint; a mark now goes up to the nearest component that kept its
+    props); and a component pays a fiber, a record at its first hook or
+    signal read, and its output, so a template's placeholder is one shared
+    node and a component with none of its own keeps no second list. The UX
+    bench, every sample on 22 panels, two runs against three of the classic
+    walker (the build of #1413), the flagged ones run again back to back: no
+    sample draws or answers differently; peaks median +8 B, Colors +12.2 KB
+    at its first render (about 35 `memo()`'d swatches that read signals: the
+    one sample above the walker), Theme roles −17 KB, Word guess −10 KB,
+    Minesweeper −59 KB, Memory match −11 KB, World clock level (its +750 KB
+    in the full runs was the hour they ran at). On a host, Colors holds
+    16 KB less JavaScript (the walker kept each `memo()`'d element) and
+    2 KB more Nim. The ESP32 image: −8,688 B against #1438 (the slots,
+    splices and partial in C, Nim and the prelude), −2,016 B against #1413.
+    What is left of 4.7 is the change detectors 4.4 and 4.5 replace.
