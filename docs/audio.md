@@ -721,7 +721,7 @@ PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
   radio's Icecast or SHOUTcast stream with its ICY titles (`meta.stream`)
   and name (`meta.name`), an ID3 tag's title, artist and album, a `.pls` or
   `.m3u` followed to its stream. AAC and HLS answer an error that says so
-  (a SomaFM station offers MP3 beside its AAC). Not Ogg, FLAC or Opus.
+  (most radio stations offer MP3 beside their AAC). Not Ogg, FLAC or Opus.
 - **The mixer is the core every host compiles** (`audio/fos_mix.c`): each
   sound a source under `<scene id>/<key>`, the owner's level and mute kept in
   NVS by that key (namespace `fos_sound`), the app's share, balance, the

@@ -57,8 +57,8 @@ static void test_codecs(void)
     CHECK_INT(fos_audio_codec_of_type("audio/mpeg3x"), FOS_AUDIO_CODEC_UNKNOWN);
 
     CHECK_INT(fos_audio_codec_of_path("music/Song.MP3"), FOS_AUDIO_CODEC_MP3);
-    CHECK_INT(fos_audio_codec_of_path("https://ice1.somafm.com/groovesalad-128-mp3"), FOS_AUDIO_CODEC_UNKNOWN);
-    CHECK_INT(fos_audio_codec_of_path("https://somafm.com/groovesalad.pls?x=1#y"), FOS_AUDIO_CODEC_PLAYLIST);
+    CHECK_INT(fos_audio_codec_of_path("https://ice1.radio.example/station-128-mp3"), FOS_AUDIO_CODEC_UNKNOWN);
+    CHECK_INT(fos_audio_codec_of_path("https://radio.example/station.pls?x=1#y"), FOS_AUDIO_CODEC_PLAYLIST);
     CHECK_INT(fos_audio_codec_of_path("live.m3u8"), FOS_AUDIO_CODEC_PLAYLIST);
     CHECK_INT(fos_audio_codec_of_path("memo.wav"), FOS_AUDIO_CODEC_WAV);
     CHECK_INT(fos_audio_codec_of_path("a.b/c"), FOS_AUDIO_CODEC_UNKNOWN);
@@ -89,11 +89,11 @@ static void test_codecs(void)
 static void test_urls(void)
 {
     fos_audio_url_t url;
-    CHECK_INT(fos_audio_url_parse("http://ice1.somafm.com/groovesalad-128-mp3", &url), 1);
+    CHECK_INT(fos_audio_url_parse("http://ice1.radio.example/station-128-mp3", &url), 1);
     CHECK_INT(url.tls, 0);
-    CHECK_STR(url.host, "ice1.somafm.com");
+    CHECK_STR(url.host, "ice1.radio.example");
     CHECK_INT(url.port, 80);
-    CHECK_STR(url.path, "/groovesalad-128-mp3");
+    CHECK_STR(url.path, "/station-128-mp3");
     CHECK_INT(fos_audio_url_parse("HTTPS://Host:8443?a=b#frag", &url), 1);
     CHECK_INT(url.tls, 1);
     CHECK_STR(url.host, "Host");
@@ -113,27 +113,27 @@ static void test_urls(void)
     CHECK_INT(fos_audio_url_parse("http://[fd00::1/x", &url), 0);
 
     char out[FOS_AUDIO_URL_MAX];
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a/b.pls?x", "c.mp3", out, sizeof(out)), 1);
-    CHECK_STR(out, "https://somafm.com/a/c.mp3");
-    CHECK_INT(fos_audio_url_join("https://somafm.com:444/a/b.pls", "/root", out, sizeof(out)), 1);
-    CHECK_STR(out, "https://somafm.com:444/root");
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "//ice2.somafm.com/x", out, sizeof(out)), 1);
-    CHECK_STR(out, "https://ice2.somafm.com/x");
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", " http://ice4.somafm.com/y \r", out, sizeof(out)), 1);
-    CHECK_STR(out, "http://ice4.somafm.com/y");
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "file:///etc/passwd", out, sizeof(out)), 0);
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "data:audio/mpeg,xx", out, sizeof(out)), 0);
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "", out, sizeof(out)), 0);
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "http://x/y", out, 10), 0);
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a", "a:b/c", out, sizeof(out)), 0);
-    CHECK_INT(fos_audio_url_join("https://somafm.com/a/", "x/y:z", out, sizeof(out)), 1);
-    CHECK_STR(out, "https://somafm.com/a/x/y:z");
+    CHECK_INT(fos_audio_url_join("https://radio.example/a/b.pls?x", "c.mp3", out, sizeof(out)), 1);
+    CHECK_STR(out, "https://radio.example/a/c.mp3");
+    CHECK_INT(fos_audio_url_join("https://radio.example:444/a/b.pls", "/root", out, sizeof(out)), 1);
+    CHECK_STR(out, "https://radio.example:444/root");
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "//ice2.radio.example/x", out, sizeof(out)), 1);
+    CHECK_STR(out, "https://ice2.radio.example/x");
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", " http://ice4.radio.example/y \r", out, sizeof(out)), 1);
+    CHECK_STR(out, "http://ice4.radio.example/y");
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "file:///etc/passwd", out, sizeof(out)), 0);
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "data:audio/mpeg,xx", out, sizeof(out)), 0);
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "", out, sizeof(out)), 0);
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "http://x/y", out, 10), 0);
+    CHECK_INT(fos_audio_url_join("https://radio.example/a", "a:b/c", out, sizeof(out)), 0);
+    CHECK_INT(fos_audio_url_join("https://radio.example/a/", "x/y:z", out, sizeof(out)), 1);
+    CHECK_STR(out, "https://radio.example/a/x/y:z");
 
     char request[512];
-    fos_audio_url_parse("http://ice1.somafm.com:8000/groovesalad", &url);
+    fos_audio_url_parse("http://ice1.radio.example:8000/station", &url);
     int n = fos_audio_http_request(&url, 0, request, sizeof(request));
     CHECK_INT(n, (int)strlen(request));
-    CHECK_STR(request, "GET /groovesalad HTTP/1.0\r\nHost: ice1.somafm.com:8000\r\nUser-Agent: FrameOS\r\n"
+    CHECK_STR(request, "GET /station HTTP/1.0\r\nHost: ice1.radio.example:8000\r\nUser-Agent: FrameOS\r\n"
                        "Accept: */*\r\nIcy-MetaData: 1\r\nConnection: close\r\n\r\n");
     fos_audio_url_parse("https://h/f.mp3", &url);
     fos_audio_http_request(&url, 1234, request, sizeof(request));
@@ -152,7 +152,7 @@ static size_t feed_bytewise(fos_audio_http_head_t *head, const char *text)
 static void test_heads(void)
 {
     const char *icecast = "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nicy-br:128\r\n"
-                          "icy-metaint:16000\r\nicy-name:Groove Salad: a nicely chilled plate\r\n"
+                          "icy-metaint:16000\r\nicy-name:Night Harbor FM: slow songs after dark\r\n"
                           "Server: Icecast 2.4.0\r\n\r\nAUDIO";
     fos_audio_http_head_t head;
     fos_audio_http_head_init(&head);
@@ -164,7 +164,7 @@ static void test_heads(void)
     CHECK_INT(head.metaint, 16000);
     CHECK_INT(head.bitrate_kbps, 128);
     CHECK_STR(head.content_type, "audio/mpeg");
-    CHECK_STR(head.name, "Groove Salad: a nicely chilled plate");
+    CHECK_STR(head.name, "Night Harbor FM: slow songs after dark");
     CHECK_INT(head.content_length, -1);
     /* The same a byte at a time. */
     fos_audio_http_head_init(&head);
@@ -181,12 +181,12 @@ static void test_heads(void)
     CHECK_STR(head.content_type, "audio/aacp");
     CHECK_INT(head.metaint, 8192);
 
-    const char *redirect = "HTTP/1.1 302 Found\r\nLocation: https://ice6.somafm.com/x\r\nContent-Length: 0\r\n"
+    const char *redirect = "HTTP/1.1 302 Found\r\nLocation: https://ice6.radio.example/x\r\nContent-Length: 0\r\n"
                            "Transfer-Encoding: chunked\r\n\r\n";
     fos_audio_http_head_init(&head);
     fos_audio_http_head_feed(&head, (const uint8_t *)redirect, strlen(redirect));
     CHECK_INT(head.status, 302);
-    CHECK_STR(head.location, "https://ice6.somafm.com/x");
+    CHECK_STR(head.location, "https://ice6.radio.example/x");
     CHECK_INT(head.content_length, 0);
     CHECK_INT(head.chunked, 1);
 
@@ -291,11 +291,11 @@ static void test_icy(void)
 static void test_playlists(void)
 {
     char out[FOS_AUDIO_URL_MAX];
-    const char *pls = "[playlist]\r\nnumberofentries=2\r\nFile1=https://ice1.somafm.com/groovesalad-128-aac\r\n"
-                      "Title1=SomaFM: Groove Salad\r\nLength1=-1\r\nFile2=https://ice2.somafm.com/x\r\nVersion=2\r\n";
-    CHECK_INT(fos_audio_playlist_first(pls, strlen(pls), "https://somafm.com/groovesalad.pls", out, sizeof(out)),
+    const char *pls = "[playlist]\r\nnumberofentries=2\r\nFile1=https://ice1.radio.example/station-128-aac\r\n"
+                      "Title1=Night Harbor FM\r\nLength1=-1\r\nFile2=https://ice2.radio.example/x\r\nVersion=2\r\n";
+    CHECK_INT(fos_audio_playlist_first(pls, strlen(pls), "https://radio.example/station.pls", out, sizeof(out)),
               FOS_PLAYLIST_URL);
-    CHECK_STR(out, "https://ice1.somafm.com/groovesalad-128-aac");
+    CHECK_STR(out, "https://ice1.radio.example/station-128-aac");
     const char *m3u = "#EXTM3U\n#EXTINF:-1,Radio\n\nstream/live.mp3\n";
     CHECK_INT(fos_audio_playlist_first(m3u, strlen(m3u), "http://radio.example/lists/a.m3u", out, sizeof(out)),
               FOS_PLAYLIST_URL);
