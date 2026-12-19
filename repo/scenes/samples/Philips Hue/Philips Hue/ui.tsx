@@ -242,6 +242,11 @@ export function LevelRing({ t, D, level, color, width }: { t: Theme; D: number; 
 // A Hue Bridge as it stands on a shelf: a rounded square, the round link
 // button in its middle, its three lights along the front. `calling` rings
 // the button, to say: press this.
+// The bridge drawing's own units: the picture is drawn at `size` pixels
+// wide, whatever the panel, and keeps this shape.
+const BRIDGE_W = 200
+const BRIDGE_H = 170
+
 export function BridgePicture({ t, size, calling }: { t: Theme; size: number; calling: boolean }) {
   const screen = t.look === 'screen'
   const body = screen ? '#eceaf0' : '#ffffff'
@@ -249,7 +254,7 @@ export function BridgePicture({ t, size, calling }: { t: Theme; size: number; ca
   const edge = screen ? '#8f8a9b' : '#000000'
   const ring = screen ? t.accent : t.look === 'ink' ? '#ff0000' : '#000000'
   return (
-    <svg viewBox="0 0 200 170" className={`w-[${size}px] h-[${Math.round(size * 0.85)}px]`}>
+    <svg viewBox={`0 0 ${BRIDGE_W} ${BRIDGE_H}`} className={`w-[${size}px] h-[${Math.round((size * BRIDGE_H) / BRIDGE_W)}px]`}>
       {screen ? (
         <defs>
           <radialGradient id="hueBridgeHalo" gradientUnits="userSpaceOnUse" cx="100" cy="74" r="96">
