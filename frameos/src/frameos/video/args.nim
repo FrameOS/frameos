@@ -42,6 +42,7 @@ type
     rotation*: int       ## degrees clockwise the picture is turned to be shown (0, 90, 180, 270), as
                          ## ffmpeg's autorotate turns it
     audio*: bool         ## it has a sound stream (docs/audio.md "One read": its launch carries it)
+    title*, artist*: string ## its tags, where the file says them (docs/audio.md "What a sound says of itself")
 
   DecodeCaps* = object
     ## What this machine's ffmpeg can decode in hardware (docs/video.md
@@ -405,7 +406,10 @@ proc soundArgs*(source: VideoSource, startAt: float, loopFile: bool): seq[string
   ## (soundOutputArgs). `loopFile` as for a picture: a file plays again from
   ## its start for ever. A source with no sound fails at once: "matches no
   ## streams".
-  result = @["-hide_banner", "-loglevel", "info", "-nostdin", "-nostats"]
+  # Every line tagged with its level: its tags and a radio's song are read
+  # off the "[info]" dump and the http reader's "[verbose]" updates, its
+  # reason off "[error]" (audio/fos_sound_rules.c fos_sound_log_line).
+  result = @["-hide_banner", "-loglevel", "level+verbose", "-nostdin", "-nostats"]
   result.add source.inputArgs(formats = SoundFormats)
   if startAt > 0.001:
     result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
@@ -596,7 +600,8 @@ proc startSkip*(keyframeAt, startAt, srcFps: float): int =
 proc probeArgs*(source: VideoSource): seq[string] =
   ## Every stream (the picture's, and whether there is a sound: one read).
   result = @["-v", "error", "-print_format", "json",
-    "-show_entries", "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate" &
+    "-show_entries", "format=duration:format_tags=title,artist" &
+      ":stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate" &
       ":stream_tags=rotate:stream_side_data=rotation"]
   result.add source.inputArgs()
   result.add source.input
@@ -683,6 +688,15 @@ proc parseProbe*(text: string): ProbeResult =
   let duration = jsonFloat(root{"format"}{"duration"})
   if duration > 0 and duration.classify notin {fcNan, fcInf}:
     result.duration = duration
+  # Its tags, whatever their case (an MKV's TITLE).
+  let formatTags = root{"format"}{"tags"}
+  if not formatTags.isNil and formatTags.kind == JObject:
+    for key, value in formatTags.pairs:
+      if value.kind == JString and value.getStr().len > 0:
+        case key.toLowerAscii()
+        of "title": result.title = value.getStr()[0 ..< min(value.getStr().len, 95)]
+        of "artist": result.artist = value.getStr()[0 ..< min(value.getStr().len, 95)]
+        else: discard
   result.ok = result.width > 0 and result.height > 0
   if not result.ok:
     result.error = "no video in it"

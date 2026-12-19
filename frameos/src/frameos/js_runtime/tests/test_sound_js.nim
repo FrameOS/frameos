@@ -23,10 +23,10 @@ if haveFfmpeg:
   # Three seconds of red with a 440 Hz tone, and two of a tone alone.
   var made = execCmdEx("ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=red:size=160x90:rate=10:duration=3 " &
     "-f lavfi -i sine=frequency=440:duration=3 -map 0:v -map 1:a -pix_fmt yuv420p -c:v mpeg4 -c:a aac -shortest " &
-    quoteShell(assets / "media" / "tone.mp4"))
+    "-metadata title='Red' " & quoteShell(assets / "media" / "tone.mp4"))
   doAssert made.exitCode == 0, made.output
   made = execCmdEx("ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=660:duration=2 " &
-    quoteShell(assets / "media" / "tone.wav"))
+    "-metadata title='A tone' -metadata artist='The tests' " & quoteShell(assets / "media" / "tone.wav"))
   doAssert made.exitCode == 0, made.output
 
 const Pi4 = """ 0 [vc4hdmi0      ]: vc4-hdmi - vc4-hdmi-0
@@ -95,7 +95,8 @@ const film = """
 export function get(app) {
   const video = frameos.video('main', { src: 'media/tone.mp4', loop: true, muted: !!app.state.muted,
     volume: app.state.volume ?? 1 })
-  frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null })
+  frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null,
+    title: video.meta?.title ?? null })
   return (
     <div className="w-full h-full">
       <img className="w-[100px] h-[56px]" src={video} />
@@ -156,6 +157,7 @@ suite "sound in a JS app":
       let ui = newUi(film, "tests/sound-film", config)
       ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
       check ui.scene.state{"video"}{"audio"}.getBool()
+      check ui.scene.state{"video"}{"title"}.getStr() == "Red"
       ui.playFor(0.5)
       check soundTestPeak() > 0
       # Read once (docs/audio.md "One read"): one ffmpeg opens the file for
@@ -185,6 +187,11 @@ suite "sound in a JS app":
       check ui.scene.state{"audio"}{"state"}.getStr() == "playing"
       check ui.scene.state{"audio"}{"audible"}.getBool()
       check ui.scene.state{"audio"}{"id"}.getInt() > 0
+      # What it says of itself: its tags and its format.
+      let meta = ui.scene.state{"audio"}{"meta"}
+      check meta{"title"}.getStr() == "A tone" and meta{"artist"}.getStr() == "The tests"
+      check meta{"codec"}.getStr() == "pcm_s16le" and meta{"rate"}.getInt() == 44100
+      check meta{"channels"}.getInt() == 1
       check ui.scene.state{"audio"}{"source"}.getStr() == "tests/sound-radio/radio"
       check ui.scene.state{"audio"}{"background"}.getBool()
       check ui.scene.state{"audio"}{"mixer"} == %*{"volume": 100, "muted": false}

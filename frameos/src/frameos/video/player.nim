@@ -172,6 +172,8 @@ type
     # Told by the reader:
     soundHas: int          ## the source has a sound: -1 not probed yet, 0 no, 1 yes
     soundAsked: bool       ## the running launch was started with its sound
+    title, artist: array[96, char] ## its tags, from the probe
+    titleLen, artistLen: int
     soundGiven: bool       ## ... and the render thread took it
     sound: SoundPlayer     ## a launch's sound in the mixer, not taken by the render thread yet
     soundAt: float         ## ... from this time in the video
@@ -1770,6 +1772,10 @@ proc readerMain(arg: ReaderArg) {.thread.} =
       s.srcHeight = probe.height
       s.srcFps = probe.fps
       s.soundHas = if probe.audio: 1 else: 0
+      s.titleLen = min(probe.title.len, s.title.len)
+      for i in 0 ..< s.titleLen: s.title[i] = probe.title[i]
+      s.artistLen = min(probe.artist.len, s.artist.len)
+      for i in 0 ..< s.artistLen: s.artist[i] = probe.artist[i]
       if not probe.ok:
         s.setMessage(probe.error)
       broadcast(s.cond)
@@ -2650,6 +2656,7 @@ type VideoStatus* = object
   probed*: bool
   decoder*: string    ## what decodes it: "software", "h264_v4l2m2m", "vaapi" (docs/video.md "Hardware")
   fast*: bool         ## with a slow decoder's shortcuts
+  title*, artist*: string ## its tags, where the file says them
 
 proc status*(player: VideoPlayer): VideoStatus =
   result.state = player.state()
@@ -2669,6 +2676,10 @@ proc status*(player: VideoPlayer): VideoStatus =
     for i in 0 ..< s.decoderLen:
       result.decoder[i] = s.decoder[i]
     result.fast = s.fast
+    result.title = newString(s.titleLen)
+    for i in 0 ..< s.titleLen: result.title[i] = s.title[i]
+    result.artist = newString(s.artistLen)
+    for i in 0 ..< s.artistLen: result.artist[i] = s.artist[i]
     if player.planeMode and s.planeShown and s.shownGen == player.gen:
       result.time = s.shownMedia
     if result.state == "error":

@@ -415,14 +415,24 @@ For the music players (a Winamp, a radio), the same options on
 
 ### What a sound says of itself
 
-`meta` in what `frameos.audio` and `frameos.video` return, where the source
-says it: a file's tags (ID3, Vorbis comments, MP4: `title`, `artist`,
-`album`, `genre`, `date`, `track`), a radio's `name` and `genre` (icy-name,
-icy-genre) and its current song (`stream`, the ICY `StreamTitle`, as it
-changes), and the codec, bitrate (kbit/s), rate and channels. `duration` is
-on the ref as before. On a Pi ffmpeg reads them from the stream's head; a
-radio's `StreamTitle` comes in the stream itself every few seconds, and the
-runtime reads it there (ffmpeg's command line never shows it).
+`meta` in what `frameos.audio` returns, where the source says it: a file's
+tags (ID3, Vorbis comments, MP4: `title`, `artist`, `album`, `genre`,
+`date`, `track`), a radio's `name` and `genre` (icy-name, icy-genre) and its
+current song (`stream`, the ICY `StreamTitle`, as it changes), and the
+`codec`, `bitrate` (kbit/s), `rate` and `channels`. `duration` is on the ref
+as before. `frameos.video` has its file's `title` and `artist` (ffprobe's
+format tags, read with its probe).
+
+- On a Pi a sound's ffmpeg logs with `-loglevel level+verbose`, every line
+  tagged with its level, and one C reader (`fos_sound_log_line`,
+  `fos_sound_rules.c`, host-tested) takes the tags, codec, rate and channels
+  off the "[info]" dump of its input (its first sound stream's tags fill
+  what the input left empty: an Ogg file's), a radio's song off the http
+  reader's "[verbose] Metadata update for StreamTitle" (said at each
+  metadata block, every few seconds), and its reason for failing off the
+  "[error]" and "[fatal]" lines (the first fatal one, else the last error).
+  Nothing is downloaded or parsed twice.
+- A sound with no tags has no `meta`.
 
 ### One read
 

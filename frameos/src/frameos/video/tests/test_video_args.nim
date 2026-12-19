@@ -143,6 +143,10 @@ suite "video args":
       {"codec_type": "video", "codec_name": "h264", "width": 1280, "height": 720,
       "avg_frame_rate": "25/1", "r_frame_rate": "25/1"}], "format": {"duration": "60"}}""")
     check film.ok and film.audio and film.codec == "h264" and film.width == 1280
+    let tagged = parseProbe("""{"streams": [{"codec_type": "video", "codec_name": "h264", "width": 64,
+      "height": 64, "avg_frame_rate": "25/1"}], "format": {"duration": "1", "tags": {"TITLE": "A film",
+      "artist": "Somebody", "encoder": "x"}}}""")
+    check tagged.title == "A film" and tagged.artist == "Somebody"
     let silent = parseProbe("""{"streams": [{"codec_type": "video", "codec_name": "vp9", "width": 640,
       "height": 360, "avg_frame_rate": "30/1", "r_frame_rate": "30/1"}], "format": {"duration": "4"}}""")
     check silent.ok and not silent.audio

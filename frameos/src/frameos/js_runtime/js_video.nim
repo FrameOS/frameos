@@ -176,6 +176,13 @@ else:
     if status.decoder.len > 0:
       result["decoder"] = %status.decoder
       result["fast"] = %status.fast
+    # Its tags, where the file says them (docs/audio.md "What a sound says
+    # of itself").
+    if status.title.len > 0 or status.artist.len > 0:
+      let meta = newJObject()
+      if status.title.len > 0: meta["title"] = %status.title
+      if status.artist.len > 0: meta["artist"] = %status.artist
+      result["meta"] = meta
     if status.error.len > 0:
       result["error"] = %status.error
 
@@ -451,6 +458,10 @@ else:
     result["time"] = %(round((if state == spEnded and duration > 0: duration else: sound.audioTime()) * 1000) / 1000)
     result["duration"] = (if duration > 0: %(round(duration * 1000) / 1000) else: newJNull())
     result["live"] = %(duration == -1.0)
+    # What it says of itself: its tags, a radio's name and song (docs/audio.md).
+    let meta = sound.player.meta
+    if not meta.isNil:
+      result["meta"] = meta
     # Heard: an output takes it (an output could be missing: nothing hears it).
     result["audible"] = %(sound.player.routed and not sound.muted and not level.muted and level.level > 0)
     if bars > 0 or wave > 0:

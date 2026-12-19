@@ -100,6 +100,8 @@ bool fos_audio_player_settled(fos_audio_player_t *player);
 double fos_audio_player_buffered(fos_audio_player_t *player);
 /* Seconds ffmpeg said its input lasts, -1 for a live stream, -2 not said yet. */
 double fos_audio_player_duration(fos_audio_player_t *player);
+/* What its ffmpeg said of it so far: tags, codec, a radio's song. */
+void fos_audio_player_meta(fos_audio_player_t *player, fos_sound_meta_t *out);
 
 typedef enum {
     FOS_PLAYER_LOADING = 0, /* nothing heard yet */

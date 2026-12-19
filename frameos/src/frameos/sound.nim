@@ -179,6 +179,16 @@ proc fos_audio_player_rate(player: CPlayer, rate: uint32) {.importc, header: "fo
 proc fos_audio_player_settled(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_fresh(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_duration(player: CPlayer): cdouble {.importc, header: "fos_audio_linux.h".}
+type CMeta {.importc: "fos_sound_meta_t", header: "fos_sound_rules.h".} = object
+  title, artist, album: array[96, char]
+  genre: array[48, char]
+  date: array[24, char]
+  track: array[16, char]
+  stream: array[128, char]
+  name: array[96, char]
+  codec: array[24, char]
+  bitrate, rate, channels: cint
+proc fos_audio_player_meta(player: CPlayer, meta: ptr CMeta) {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_buffered(player: CPlayer): cdouble {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_state(player: CPlayer): cint {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_routed(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
@@ -688,6 +698,34 @@ proc duration*(player: SoundPlayer): float =
 
 proc state*(player: SoundPlayer): SoundPlayerState =
   if player.handle.isNil: spFailed else: SoundPlayerState(fos_audio_player_state(player.handle))
+
+proc meta*(player: SoundPlayer): JsonNode =
+  ## What it says of itself (docs/audio.md "What a sound says of itself"):
+  ## its tags, a radio's name and current song, its codec, bitrate, rate and
+  ## channels; only what was said. nil when nothing was.
+  if player.handle.isNil:
+    return nil
+  var m: CMeta
+  fos_audio_player_meta(player.handle, addr m)
+  result = newJObject()
+  template text(key: string, field: untyped) =
+    let value = $cast[cstring](addr field[0])
+    if value.len > 0:
+      result[key] = %value
+  text("title", m.title)
+  text("artist", m.artist)
+  text("album", m.album)
+  text("genre", m.genre)
+  text("date", m.date)
+  text("track", m.track)
+  text("stream", m.stream)
+  text("name", m.name)
+  text("codec", m.codec)
+  if m.bitrate > 0: result["bitrate"] = %m.bitrate.int
+  if m.rate > 0: result["rate"] = %m.rate.int
+  if m.channels > 0: result["channels"] = %m.channels.int
+  if result.len == 0:
+    result = nil
 
 proc setEq*(player: SoundPlayer, preamp: float, bands: openArray[float]) =
   ## Its equalizer, in dB (-12..12), Winamp's ten bands; all 0 is flat.

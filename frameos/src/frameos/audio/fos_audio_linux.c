@@ -86,6 +86,7 @@ struct fos_audio_player {
     bool stop, released, exited;
     int exit_code;
     double duration;
+    fos_sound_meta_t meta; /* what ffmpeg's log said of it (fos_sound_log_line) */
     char error[160];
 };
 
@@ -885,19 +886,16 @@ static void note_error_line(fos_audio_player_t *p, const char *line, size_t len)
 {
     while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ')) len--;
     if (len == 0) return;
-    char text[256];
+    char text[512];
     size_t n = len < sizeof(text) - 1 ? len : sizeof(text) - 1;
     memcpy(text, line, n);
     text[n] = '\0';
     double duration = fos_sound_parse_duration(text);
     pthread_mutex_lock(&g_lock);
-    if (duration > -2) {
-        if (p->duration <= -2) p->duration = duration;
-    } else if (strstr(text, "Input #") == NULL && strncmp(text, "  ", 2) != 0 && strstr(text, "Output #") == NULL &&
-               strstr(text, "Stream mapping") == NULL && strstr(text, "Press [q]") == NULL) {
-        /* ffmpeg's own words, not the dump of what it reads: the reason it failed. */
-        snprintf(p->error, sizeof(p->error), "%s", text);
-    }
+    if (duration > -2 && p->duration <= -2) p->duration = duration;
+    /* Its tags and a radio's song, and ffmpeg's reason when it fails: the
+     * log's levels say which is which (`-loglevel repeat+level+verbose`). */
+    fos_sound_log_line(&p->meta, text, p->error, sizeof(p->error));
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -1202,6 +1200,18 @@ double fos_audio_player_buffered(fos_audio_player_t *p)
     double seconds = p->stream->slot >= 0 ? (double)fos_mix_buffered(&g_mix, p->stream->slot) / FOS_AUDIO_RATE : 0;
     pthread_mutex_unlock(&g_lock);
     return seconds;
+}
+
+void fos_audio_player_meta(fos_audio_player_t *p, fos_sound_meta_t *out)
+{
+    if (out == NULL) return;
+    if (p == NULL) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    *out = p->meta;
+    pthread_mutex_unlock(&g_lock);
 }
 
 double fos_audio_player_duration(fos_audio_player_t *p)
