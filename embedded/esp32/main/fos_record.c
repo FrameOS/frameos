@@ -264,8 +264,15 @@ int32_t fos_record(const fos_record_args_t *a, fos_record_view_t *out)
         xSemaphoreGive(s_lock);
         return r->id;
     }
-    if (same && !fos_record_active()) {
-        /* Done (or failed): it stays so until another key or stopRecord. */
+    /* Done (or failed after it recorded): it stays so until another key or
+     * stopRecord, so a scene that calls every render starts no second file.
+     * As on a Pi, one stopped is let go (stopRecord lets it go once the file
+     * is whole; this is for one whose file was still being written then), and
+     * so is one that failed before it heard anything (its file could not be
+     * opened, the microphone did not start): the next call starts again.
+     * Kept, one take answered every later press of Voice memos. */
+    const bool let_go = r->finished && (r->stop || (r->state == FOS_REC_ERROR && r->frames == 0));
+    if (same && !fos_record_active() && !let_go) {
         view_of(r, out);
         xSemaphoreGive(s_lock);
         return r->id;
@@ -331,6 +338,9 @@ int32_t fos_record_find(const char *scene, const char *key, bool stop, fos_recor
     }
     if (same) view_of(r, out);
     int32_t id = same ? r->id : 0;
+    /* Stopped and whole, the take is let go, as on a Pi: its key records
+     * anew at the next call, and asked alone it is gone. */
+    if (same && stop && r->finished) r->used = false;
     xSemaphoreGive(s_lock);
     return id;
 }
