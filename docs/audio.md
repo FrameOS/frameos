@@ -620,7 +620,11 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   board with one. A Pi's runner draws it on every pass while `recording()`
   says so, and a recording that ends between passes asks for a render, which
   takes it away (`drawRecordingMark`, `recordingMarkDrawn` in runner.nim).
-  An ESP32 draws the same mark, the same size and place, into the packed
+  The browser's preview draws it the same way on the copy of the picture it
+  hands the page (`frameos_wasm_buffer`), never into the canvas a board
+  keeps between renders, and renders again when a recording ends; the
+  painting is one proc for both (`recording_mark.nim`), the browser's own
+  sign that a page listens besides. An ESP32 draws the same mark, the same size and place, into the packed
   panel buffer after the snapshot is copied (`fos_panel_draw_record_mark`,
   `record_mark_begin` in fos_client.c, beside the local network access
   code), red where the panel has a red (an LCD, the 7-color and Spectra 6
@@ -1100,6 +1104,13 @@ with the same calls and answers as on a Pi.
   (IndexedDB), like every asset of the preview, and no plane hears it. The
   folder is written to IndexedDB once the recording ends, not at every
   render while it grows. A plane's render has no page and no microphone.
+- **The mark shows here too**: on the picture the page is handed while
+  anything records (Privacy, above).
+- **Tests**: `preview-sound.test.ts` (the page's microphone and `Resampler`),
+  `preview_worker_files.test.mjs` (the worker), `test_sound_remote.nim` and
+  `test_record_remote.nim` (the runtime), and `tools/wasm_record.mjs` in CI:
+  Voice memos through the real worker and bundle, a whole WAV of what was
+  heard and the mark while it records and not after.
 
 ## The Android frame
 

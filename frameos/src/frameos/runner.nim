@@ -22,6 +22,7 @@ import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
 import frameos/panel_shape
+import frameos/recording_mark
 import frameos/driver_render_hint
 import frameos/render_stats
 import frameos/scene_snapshot_writer
@@ -327,13 +328,7 @@ proc drawRecordingMark(image: Image, round: bool): bool =
   ## it is on the picture.
   if image.isNil or not recording():
     return false
-  let (x, y, r) = recordingMarkAt(image.width, image.height, round)
-  let at = vec2(x, y)
-  let ctx = newContext(image)
-  ctx.fillStyle = rgba(255, 255, 255, 255)
-  ctx.fillCircle(circle(at, r * 1.4'f32))
-  ctx.fillStyle = rgba(220, 0, 0, 255)
-  ctx.fillCircle(circle(at, r))
+  image.paintRecordingMark(round)
   if image.isPanelCanvas:
     notePanelCanvasWritten()
   true

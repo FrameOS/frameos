@@ -34,7 +34,8 @@ import frameos/utils/memory
 import frameos/utils/dither
 import frameos/utils/asset_colors
 from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, panelNameIsFast,
-  panelNameIsPaper
+  panelNameIsPaper, panelIsRound
+import frameos/recording_mark
 from frameos/scene_rhythm import rhythmForgetCanvases
 from frameos/utils/svg_frames import forgetPanelFrames
 import frameos/js_runtime/runtime as jsRuntime
@@ -1198,12 +1199,20 @@ proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
       lastImage = nil
       2
 
+proc markedPicture(): bool =
+  ## While anything hears (a recording), the page's picture carries the
+  ## recording mark (docs/audio.md "Privacy"): drawn on the copy the page
+  ## gets, never into the canvas, which a board keeps between renders.
+  not lastImage.isNil and recording()
+
 proc frameos_wasm_buffer(): pointer {.exportc, cdecl.} =
   ## The last frame as RGBA, width * height * 4 bytes: an RGBX image's own
-  ## pixels, a 565 or luma canvas expanded into `rgbaOut` (opaque).
+  ## pixels, a 565 or luma canvas expanded into `rgbaOut` (opaque), and a
+  ## picture with the recording mark copied there first.
   if lastImage.isNil or lastImage.width <= 0 or lastImage.height <= 0:
     return nil
-  if lastImage.format == pfRgbx:
+  let marked = markedPicture()
+  if lastImage.format == pfRgbx and not marked:
     if lastImage.dataLen == 0 or not lastImage.isContiguous:
       return nil
     return addr lastImage.data[0]
@@ -1219,11 +1228,17 @@ proc frameos_wasm_buffer(): pointer {.exportc, cdecl.} =
     let row = y * lastImage.width
     for x in 0 ..< lastImage.width:
       rgbaOut[row + x] = lastImage.unsafe[x, y]
+  if marked:
+    try:
+      newImageOver(lastImage.width, lastImage.height, rgbaOut).paintRecordingMark(
+        panelIsRound(if frameConfig.isNil: "" else: frameConfig.device))
+    except CatchableError:
+      discard
   rgbaOut
 
 proc frameos_wasm_buffer_len(): cint {.exportc, cdecl.} =
   if lastImage.isNil: 0.cint
-  elif lastImage.format == pfRgbx: (lastImage.dataLen * 4).cint
+  elif lastImage.format == pfRgbx and not markedPicture(): (lastImage.dataLen * 4).cint
   else: (lastImage.width * lastImage.height * 4).cint
 
 proc frameos_wasm_width(): cint {.exportc, cdecl.} =
