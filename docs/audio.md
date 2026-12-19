@@ -327,6 +327,14 @@ each has its own level.
   0 to 1): `fos_mix_gain`. The frame's mute, the owner's mute of the source
   and the app's `muted` each silence it. No app sets the owner's level or
   another source's.
+- **The frame page's Sounds section** lists them under **Playing now**
+  (shown once anything but the frame's own signals plays): each by its
+  scene's name (and its key, where the app named one), what it plays (its
+  `label`) and when it stops by itself, with a bar of its own, Mute and, for
+  a background source, Stop. A host hands them over as `soundSources` (the
+  same objects as `app.frame.sound.sources`) and takes `sourceLevel:
+  {source, volume, muted, live}` (a bar being dragged is `live`: set, not
+  kept) and `stopSource: "<key>"` (docs/scene-settings.md).
 - **Stop** on the frame page ends a background source now. It stays stopped
   for its scene's calls with the same `src` (state `stopped`, so the app
   shows it stopped), and starts again when the app asks anew: another `src`,
@@ -464,9 +472,13 @@ What a frame hears through, beside what it sounds through.
   (`voice_chat`, an ESP32's): microphone off means no voice chat and no
   recording, voice chat off means no voice chat. Set on the frame page, from
   either plane and the phone apps; reported as `hardware.microphoneOff`.
-- The frame page's Sounds section lists the inputs, a level meter of the one
-  that records (heard while the page shows it, with the recording mark), the
-  gain and the switch.
+- The frame page's Sounds section has the switch, the gain (-12 to +24 dB in
+  6 dB steps) and, where there is more than one input, **Records with**
+  (Automatic saying the one that records now). It opens no microphone of its
+  own: a recording that runs is listed under **Playing now** as "Recording",
+  and its meter is the scene's (`bars`, `peak`). A meter on the page would
+  be a microphone open with nobody recording, under the mark, for a level
+  nobody asked for.
 
 ### Recording
 
@@ -514,11 +526,13 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   owner, never by the store on the frame), and `microphone` is a store need
   beside `sound` (`utils/sceneNeeds.ts`, both planes' filters: a frame with
   no input is not offered such a scene).
-- **The recording mark**: while anything hears (a recording, the page's
-  meter), the runtime draws a red dot with a ring in the panel's top right,
-  after the scene's render and over everything, where no scene can cover or
-  hide it, and lights the LED on a board with one. The render after it ends
-  takes it away.
+- **The recording mark**: while anything hears (a recording), the runtime
+  draws a red dot in a white ring in the picture's top right, after the
+  scene's render is stored (so no snapshot or image route has it) and over
+  everything, where no scene can cover or hide it, and lights the LED on a
+  board with one. A Pi's runner draws it on every pass while `recording()`
+  says so, and a recording that ends between passes asks for a render, which
+  takes it away (`drawRecordingMark`, `recordingMarkDrawn` in runner.nim).
 - Nothing hears while the microphone is off, and nothing a scene can do
   turns it on.
 

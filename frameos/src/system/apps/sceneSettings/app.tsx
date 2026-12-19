@@ -109,6 +109,10 @@ const VOLUME_BAR = 3
 // Where each kind of sound goes, on a frame that lists its outputs: the field,
 // its words, and the flag an output has while that kind goes to it.
 const ROUTES = [['soundMedia', 'Media plays on', 'media'], ['soundFeedback', 'Signals sound on', 'feedback']]
+// Which input hears what (the host's `soundInputs`), the same way.
+const INPUT_ROUTES = [['soundRecord', 'Records with', 'record'], ['soundVoice', 'Voice chat hears with', 'voice']]
+// The microphone's gain, in dB (sound.nim microphoneSettings: -12 to 24).
+const GAINS = [-12, -6, 0, 6, 12, 18, 24]
 // What to do, by plane (cloud, backend) and whether a QR code shows.
 const LINK_HINTS = [
   'Open the page above and enter the code.',
@@ -504,6 +508,25 @@ function frameFields(read) {
       route.options = [option('', now ? `Automatic (now ${str(now.name)})` : 'Automatic')]
       for (const output of outputs)
         route.options.push(option(str(output.id), `${str(output.name)}${output.present === true ? '' : ' (not connected)'}`))
+      fields.push(route)
+    }
+  }
+  // The microphone, where there is one or was (docs/audio.md "Microphones"):
+  // its switch, its gain and which one hears what.
+  if (sect === S_SOUNDS && typeof read.microphoneOff === 'boolean') {
+    fields.push(field('microphoneOff', 'Microphone off', 'boolean'))
+    if (typeof read.inputGain === 'number') {
+      const gain = field('inputGain', 'Microphone gain', 'integer')
+      gain.options = GAINS.map((db) => option(String(db), `${db > 0 ? '+' : ''}${db} dB`))
+      fields.push(gain)
+    }
+    const inputs = arr(read.soundInputs).filter(isObj)
+    for (const [name, label, flag] of INPUT_ROUTES) {
+      if (typeof read[name] !== 'string' || inputs.length < 2) continue
+      const route = field(name, label, 'string')
+      const now = inputs.find((input) => input[flag] === true)
+      route.options = [option('', now ? `Automatic (now ${str(now.name)})` : 'Automatic')]
+      for (const input of inputs) route.options.push(option(str(input.id), `${str(input.name)}${input.present === true ? '' : ' (not connected)'}`))
       fields.push(route)
     }
   }
@@ -1093,14 +1116,20 @@ function menuRow(label, summary, onClick) {
 // reach those): set as it moves, no Save.
 function barRow(index, pct) {
   const words = BARS[index][1] + (index === 1 && pct === 0 ? 'off' : `${pct}${index === 2 ? '% warm' : '%'}`)
+  return slider(words, pct, (to, live) => setBar(index, to, live), () => int(info()[BARS[index][0]], 100))
+}
+
+// A bar to drag: `setTo(percent, live)` as it moves (live) and when it lifts,
+// `nowOf()` what the host has for a step.
+function slider(words, pct, setTo, nowOf) {
   // Set as the finger moves, so the glass shows it; saved when it lifts.
-  const drag = handler((e) => setBar(index, Math.trunc((e.width > 0 ? e.localX / e.width : 0) * 20 + 0.5) * 5, e.type !== 'pointerUp'))
+  const drag = handler((e) => setTo(Math.trunc((e.width > 0 ? e.localX / e.width : 0) * 20 + 0.5) * 5, e.type !== 'pointerUp'))
   // 10 % steps, 5 from 10 % down, saved at each.
   const step = (up) =>
     press(() => {
-      const now = int(info()[BARS[index][0]], 100)
+      const now = nowOf()
       const by = now + up <= 10 ? 5 : 10
-      setBar(index, div(up ? now + by : now - 1, by) * by, false)
+      setTo(div(up ? now + by : now - 1, by) * by, false)
     })
   // The fill is a pill of its own, a little inside: overflow-hidden clips to a
   // rectangle, and its square corners stood out of the round end.
@@ -1122,6 +1151,62 @@ function barRow(index, pct) {
         </div>
         {iconButton(false, PLUS, step(1))}
       </div>
+    </div>
+  )
+}
+
+// The frame's sources of sound (docs/audio.md "The mixer"; the host's
+// `soundSources`): each by its name, what it plays, its own bar and mute, and
+// Stop for one that plays on in the background, with when it stops by itself.
+// A recording is listed with no bar: the microphone's switch ends it.
+function sourceName(source) {
+  if (source.kind === 'feedback') return 'Taps, keys and tones'
+  const scene = scenes().find((s) => str(s.id) === str(source.scene))
+  const named = scene ? str(scene.name) : str(source.scene) || str(source.source)
+  const key = str(source.key)
+  return key && key !== 'audio' && key !== 'video' && key !== 'record' ? `${named}: ${key}` : named
+}
+
+const clock = (ms) => {
+  const at = new Date(ms)
+  return `${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+}
+
+function sourcesCard(sources) {
+  const rows = [<span className="font-bold">Playing now</span>]
+  for (const source of sources) {
+    const key = str(source.source)
+    const quiet = source.muted === true
+    const pct = clamp(int(source.volume, 100), 0, 100)
+    const level = (to, live, mute) => host('apply', { sourceLevel: { source: key, volume: clamp(to, 0, 100), muted: mute, live } })
+    let about = source.kind === 'record' ? 'Recording' : str(source.label)
+    if (source.state === 'paused' && source.kind !== 'feedback') about = about ? `${about}, paused` : 'Paused'
+    if (typeof source.stopAt === 'number' && source.stopAt > 0) about += `${about ? ', s' : 'S'}tops at ${clock(source.stopAt)}`
+    rows.push(
+      <div className="flex items-center gap-3">
+        <div className="grow min-w-0 flex flex-col">
+          <span className="truncate">{sourceName(source)}</span>
+          {about ? (
+            <span className={`truncate ${grey()}`} look="muted">
+              {about}
+            </span>
+          ) : null}
+        </div>
+        {source.kind === 'record' ? null : pressButton(quiet ? 'Unmute' : 'Mute', () => level(pct, false, !quiet))}
+        {source.background === true ? pressButton('Stop', () => host('apply', { stopSource: key })) : null}
+      </div>
+    )
+    if (source.kind !== 'record')
+      rows.push(
+        slider(`Volume ${quiet ? 'muted' : `${pct}%`}`, pct, (to, live) => level(to, live, quiet), () => {
+          const now = arr(info()?.soundSources).find((s) => isObj(s) && s.source === key)
+          return int(now?.volume, 100)
+        })
+      )
+  }
+  return (
+    <div className={cardClass()} look="card">
+      {rows}
     </div>
   )
 }
@@ -1365,6 +1450,8 @@ function frameList(read, fields, width, height) {
         const words = []
         if (typeof read.volume === 'number') words.push(read.muted === true ? 'Muted' : `${Math.trunc(read.volume)}%`)
         if (clicks) words.push(CLICK_SOUNDS.find(([value]) => value === clicks)?.[1] ?? clicks)
+        if (arr(read.soundSources).some((source) => isObj(source) && source.kind === 'record')) words.push('Recording')
+        else if (read.microphoneOff === true) words.push('Microphone off')
         s = words.join(' · ')
         shown = !!s
       } else if (i === S_POWER) {
@@ -1442,6 +1529,10 @@ function frameList(read, fields, width, height) {
   // The keyboards and mice, under their switch while it is on.
   const bluetooth = read.bluetooth
   if (sect === S_BLUETOOTH && isObj(bluetooth) && bluetooth.on === true && bluetooth.devices != null) page.push(bluetoothCard(bluetooth))
+  // What sounds now, each at its own level, but for the frame's own taps when
+  // nothing else does.
+  const sources = arr(read.soundSources).filter(isObj)
+  if (sect === S_SOUNDS && sources.some((source) => source.kind !== 'feedback')) page.push(sourcesCard(sources))
   return list(page)
 }
 
