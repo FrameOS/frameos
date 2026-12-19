@@ -82,11 +82,10 @@ function settingsOf(app): Settings {
 // ---------------------------------------------------------------- what is kept
 
 // The station tuned to and whether it should play; the favorites; the list
-// picked on the frame; the sleep timer. Each is a private field on the
+// picked on the frame. Each is a private field on the
 // frame's disk, and is also remembered, so presses that come before the
 // next render (quick taps, a knob turned on e-paper) build on each other.
 type Tuned = { s: Station | null; on: boolean }
-type Sleep = { m: number; at: number }
 function held<T>(app, key: string, empty: T): T {
   const kept = frameos.recall(key)
   if (kept !== undefined && kept !== null) return kept as T
@@ -99,7 +98,6 @@ function hold(key: string, value: any) {
 const tunedOf = (app): Tuned => held<Tuned>(app, 'tuned', { s: null, on: false })
 const favoritesOf = (app): Station[] => held<Station[]>(app, 'favorites', [])
 const shelfOf = (app): Shelf => held<Shelf>(app, 'shelf', { kind: 'votes', arg: '' })
-const sleepOf = (app): Sleep => held<Sleep>(app, 'sleep', { m: 0, at: 0 })
 const listedOf = (app): { key: string; at: number; items: Station[] } => stored(app, 'listed', { key: '', at: 0, items: [] })
 // This radio's share of the frame's volume: a press of - or + is
 // remembered until the field says it.
@@ -133,8 +131,8 @@ function play(app) {
 function stopRadio(app) {
   const tuned = tunedOf(app)
   frameos.remember('letGo', true)
+  frameos.remember('timer', false)
   hold('tuned', { s: tuned.s, on: false })
-  hold('sleep', { m: 0, at: 0 })
   return 'Stopped'
 }
 function playOrStop(app) {
@@ -178,12 +176,35 @@ function toggleFavorite(app, keep?: boolean) {
   hold('favorites', withFavorite(favorites, station))
   return isOne ? `${station.n} left the favorites` : `${station.n} is a favorite`
 }
+// The sleep timer is the frame's: a stop time handed to frameos.audio, which
+// the mixer keeps and ends the radio at (faded over its last 2 s), whether
+// this scene shows or not. A press here is handed over at the next render
+// (`timer`); what shows is the stop time the radio says it has, so a timer
+// set on the frame page shows too.
 export function nextSleep(m: number) {
   return SLEEPS[(SLEEPS.indexOf(m) + 1) % SLEEPS.length]
 }
+// The step a stop time stands at: the longest that is not more than what is
+// left (and a minute), so a press goes on to the next one.
+export function sleepStep(stopAt: number, now: number) {
+  const left = stopAt > now ? (stopAt - now) / 60000 : 0
+  let step = 0
+  for (const each of SLEEPS) if (each <= left + 1) step = each
+  return step
+}
 function setSleep(app, m: number) {
-  hold('sleep', m ? { m, at: Date.now() + m * 60000 } : { m: 0, at: 0 })
+  const tuned = tunedOf(app)
+  if (!tuned.s || !tuned.on) return 'The radio is not playing: play a station first'
+  const here = soundHere(app)
+  if (!here.ok) return here.why
+  frameos.remember('timer', { m, at: m ? Date.now() + m * 60000 : 0 })
   return m ? `The radio stops in ${m} minutes` : 'Sleep timer off'
+}
+function cycleSleep(app) {
+  const pending = frameos.recall('timer') as any
+  const now = Date.now()
+  const step = pending ? pending.m : sleepStep(Number(frameos.recall('stopsAt') || 0), now)
+  return setSleep(app, nextSleep(step))
 }
 function nudgeVolume(app, by: number) {
   const v = clampVolume(volumeOf(app) + by)
@@ -281,8 +302,13 @@ export function soundHere(app): { ok: boolean; why: string } {
 // The one place the scene asks the frame for sound: this radio's stream at
 // its share of the frame's volume, in the background unless the settings
 // say not, and the spectrum when the levels show.
-function playStream(options: { src: string; volume: number; background: boolean; bars: number }) {
-  return frameos.audio(KEY, { src: options.src, volume: options.volume, background: options.background, paused: false, bars: options.bars || undefined })
+// A stop time goes along only when one was set or cleared here: left out,
+// the frame keeps the one it has.
+function playStream(options: { src: string; volume: number; background: boolean; bars: number; stopAt?: number | null }) {
+  const asked: any = { src: options.src, volume: options.volume, background: options.background, paused: false }
+  if (options.bars) asked.bars = options.bars
+  if (options.stopAt !== undefined) asked.stopAt = options.stopAt
+  return frameos.audio(KEY, asked)
 }
 function release() {
   if (typeof frameos.releaseVideo === 'function') frameos.releaseVideo(KEY)
@@ -376,13 +402,6 @@ export function get(app, context) {
     for (const id of clicks.slice(-3)) click(api, id)
   }
 
-  // ------------------------------------------------ the sleep timer
-  const sleepBefore = sleepOf(app)
-  if (sleepBefore.at && at >= sleepBefore.at) {
-    stopRadio(app)
-    notes.push('The sleep timer stopped the radio')
-  }
-
   // ------------------------------------------------ the sound
   let tuned = tunedOf(app)
   const view0 = viewOf(app)
@@ -394,24 +413,37 @@ export function get(app, context) {
       frameos.remember('retry', false)
       release()
     }
-    const options = { src: tuned.s.u, volume: shareOf(volumeOf(app)), background: s.background, bars: showLevels ? BARS : 0 }
+    const timer = frameos.recall('timer') as any
+    const options = {
+      src: tuned.s.u,
+      volume: shareOf(volumeOf(app)),
+      background: s.background,
+      bars: showLevels ? BARS : 0,
+      stopAt: timer ? timer.at || null : undefined,
+    }
     sound = playStream(options)
     if (sound && sound.state === 'stopped') {
-      // Stopped on the frame page: it stays stopped until Play here starts it again.
+      // Stopped by its stop time or on the frame page: it stays stopped
+      // until Play here starts it again.
       if (frameos.recall('restart') && typeof frameos.seekVideo === 'function') {
         frameos.seekVideo(sound, 0)
         sound = playStream(options)
       } else {
+        const stopsAt = Number(frameos.recall('stopsAt') || 0)
+        if (stopsAt && stopsAt <= at + 5000) notes.push('The sleep timer stopped the radio')
         hold('tuned', { s: tuned.s, on: false })
         tuned = { s: tuned.s, on: false }
       }
     }
+    if (timer) frameos.remember('timer', false)
+    frameos.remember('stopsAt', (sound && sound.stopAt) || 0)
     frameos.remember('restart', false)
     frameos.remember('sounding', true)
   } else if (frameos.recall('sounding') || frameos.recall('letGo')) {
-    // Stopped here: the stream is let go, in the background too.
+    // Stopped here: the stream is let go, in the background too, and its stop time with it.
     release()
     frameos.remember('sounding', false)
+    frameos.remember('stopsAt', 0)
   }
   frameos.remember('letGo', false)
   const status = statusOf(tuned, sound, here)
@@ -461,8 +493,9 @@ export function get(app, context) {
   if (status.live) wake = fast ? (showLevels && levels ? 0.2 : 10) : 30
   else if (tuned.on && here.ok && !status.problem) wake = fast ? 1 : 5
   if (listProblem) wake = Math.min(wake, RETRY_MS / 1000)
-  const sleep = sleepOf(app)
-  if (sleep.at > at) wake = Math.min(wake, Math.max(1, (sleep.at - at) / 1000 + 0.5))
+  // The mixer stops it; the screen says so right after.
+  const stopsAt = tuned.on && sound && sound.stopAt ? Number(sound.stopAt) : 0
+  if (stopsAt > at) wake = Math.min(wake, Math.max(1, (stopsAt - at) / 1000 + 2.5))
   frameos.setNextSleep(wake)
 
   // What the settings did shows once, at the render that did it.
@@ -483,7 +516,7 @@ export function get(app, context) {
         app={app} t={t} z={z} W={rw} H={rh} round={round} station={station} tuned={tuned} status={status}
         song={status.live ? songOf(sound) : null}
         levels={showLevels && status.live ? levels : undefined} favorite={favorites.some((each) => sameStation(each, station))}
-        sleep={sleep} volume={volumeOf(app)} muted={muteOf(app, sound)} pictures={s.pictures}
+        stopsAt={stopsAt} volume={volumeOf(app)} muted={muteOf(app, sound)} pictures={s.pictures}
         note={[said, problem, status.problem].filter((x) => x).join(' ')}
       />
     )
@@ -522,10 +555,10 @@ const aboutOf = (station: Station) => [station.t, station.c, kbpsText(station)].
 
 function NowPlaying(props: {
   app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; station: Station; tuned: Tuned; status: Status
-  song: { artist: string; title: string } | null; levels: number[] | null | undefined; favorite: boolean; sleep: Sleep; volume: number
+  song: { artist: string; title: string } | null; levels: number[] | null | undefined; favorite: boolean; stopsAt: number; volume: number
   muted: string; pictures: boolean; note: string
 }) {
-  const { app, t, z, W, H, round, station, tuned, status, song, favorite, sleep, volume } = props
+  const { app, t, z, W, H, round, station, tuned, status, song, favorite, stopsAt, volume } = props
   const s = z.s
   const tall = H > W * 1.25
   const narrow = W < 640 || round
@@ -537,7 +570,7 @@ function NowPlaying(props: {
   )
   const big = s(narrow ? 64 : 76)
   const small = s(narrow ? 48 : 56)
-  const sleepText = sleep.at ? `Stops ${clockAt(sleep.at)}` : 'Sleep'
+  const sleepText = stopsAt ? `Stops ${clockAt(stopsAt)}` : 'Sleep'
   const chip = status.live ? `bg-[${t.accent}] text-[${t.onAccent}]` : t.button
 
   const top = (
@@ -568,7 +601,7 @@ function NowPlaying(props: {
     </div>
   )
   const heart = <IconButton t={t} icon={favorite ? 'heart' : 'heartLine'} size={small} on={favorite} onClick={() => toggleFavorite(app)} />
-  const timer = <Pill t={t} icon="timer" text={sleepText} size={s(15)} on={!!sleep.at} onClick={() => setSleep(app, nextSleep(sleep.m))} />
+  const timer = <Pill t={t} icon="timer" text={sleepText} size={s(15)} on={!!stopsAt} onClick={() => cycleSleep(app)} />
   const loudness = (
     <div className={`flex items-center gap-[${s(6)}px]`}>
       <IconButton t={t} icon="quieter" size={s(44)} onClick={() => nudgeVolume(app, -VOLUME_STEP)} />

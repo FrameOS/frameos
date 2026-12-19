@@ -1,4 +1,4 @@
-import { GENRES, dialOf, get, nextSleep, onEvent, shelfTitle, soundHere, statusOf, stepFrom, withFavorite } from './app'
+import { GENRES, dialOf, get, nextSleep, onEvent, shelfTitle, sleepStep, soundHere, statusOf, stepFrom, withFavorite } from './app'
 import {
   ALL, UA, ask, countriesOf, findStation, isHls, isPlaylist, levelsOf, maxKbpsOf, playable, searchPath, serverNames, shareOf,
   shuffled, songOf, splitSong, stationFromStream, stationOf, stationsOf, streamIn,
@@ -110,20 +110,40 @@ function directory(answers: Answers = {}) {
 }
 const asked = (http: any, part: string) => http.calls.filter(([url]: any) => url.includes(part)).length
 
-// A frame with a speaker: frameos.audio answers as a Pi's player does.
+// A frame with a speaker: frameos.audio answers as a Pi's player does. Its
+// stop time is kept as the mixer keeps it: left out it stays, null or 0
+// clears it, and once it has come the sound is stopped (and has none) until
+// a seek starts it again.
 function speaker(ref: any = {}) {
-  const audio = mock.fn((key: string, options: any) => ({
-    __frameosType: 'audio', id: 1, audio: key, source: `internet-radio/${key}`, src: options?.src, state: 'playing', live: true,
-    duration: null, audible: true, background: options?.background !== false, mixer: { volume: 100, muted: false },
-    meta: { stream: 'Ella Fitzgerald - Misty', name: 'Some station' }, bars: options?.bars ? [0.2, 0.9, 0.5, 0.1] : undefined, ...ref,
-  }))
-  const release = mock.fn(() => true)
-  const seek = mock.fn(() => true)
+  const kept = { stopAt: null as number | null, stopped: false }
+  const audio = mock.fn((key: string, options: any) => {
+    if (!kept.stopped && kept.stopAt && Date.now() >= kept.stopAt) {
+      kept.stopped = true
+      kept.stopAt = null
+    }
+    if (options && 'stopAt' in options && !kept.stopped) kept.stopAt = options.stopAt || null
+    return {
+      __frameosType: 'audio', id: 1, audio: key, source: `internet-radio/${key}`, src: options?.src, state: kept.stopped ? 'stopped' : 'playing',
+      live: true, duration: null, audible: !kept.stopped, background: options?.background !== false, stopAt: kept.stopAt,
+      mixer: { volume: 100, muted: false }, meta: { stream: 'Ella Fitzgerald - Misty', name: 'Some station' },
+      bars: options?.bars ? [0.2, 0.9, 0.5, 0.1] : undefined, ...ref,
+    }
+  })
+  const release = mock.fn(() => {
+    kept.stopAt = null
+    kept.stopped = false
+    return true
+  })
+  const seek = mock.fn(() => {
+    kept.stopped = false
+    return true
+  })
   frameos.audio = audio
   frameos.releaseVideo = release
   frameos.seekVideo = seek
-  return { audio, release, seek }
+  return { audio, release, seek, kept }
 }
+const lastAsked = (audio: any) => audio.calls[audio.calls.length - 1][1]
 const PI = { fast: true, paper: false, color: true, video: true, sound: { volume: 60, muted: false, feedback: 'speaker', media: 'speaker' } }
 const EPAPER = { ...PI, fast: false, paper: true }
 const piApp = (state: any = {}, frame: any = PI) => makeApp({ state, frame })
@@ -480,20 +500,85 @@ describe('playing', () => {
     expect(audio.calls[audio.calls.length - 1][1].volume).toBe(shareOf(75))
   })
 
-  it('stops by its sleep timer, and the timer button walks 15, 30, 60, 90 and off', () => {
+  it('hands the sleep timer to the frame, and shows the stop time the radio has', () => {
     directory()
-    const { release } = speaker()
+    const { audio, kept } = speaker()
     const app = piApp({ ...tunedTo(JAZZ[0]), levels: false })
-    const tree = when(NOW, () => get(app, makeContext()))
+    let tree = when(NOW, () => get(app, makeContext()))
+    expect('stopAt' in lastAsked(audio)).toBe(false)
     when(NOW, () => press(tree, 'Sleep'))
-    expect(app.state.sleep).toEqual({ m: 15, at: NOW + 15 * 60000 })
-    const later = when(NOW + 60000, () => get(app, makeContext()))
-    expect(words(later)).toContain('Stops 21:15')
+    tree = when(NOW + 1000, () => get(app, makeContext()))
+    expect(lastAsked(audio).stopAt).toBe(NOW + 15 * 60000)
+    expect(words(tree)).toContain('Stops 21:15')
     expect(app.nextSleep).toBe(10)
-    when(NOW + 15 * 60000 + 1000, () => get(app, makeContext()))
-    expect(app.state.tuned.on).toBe(false)
-    expect(release.calls.length).toBe(1)
+    // A render with no press leaves it as it is.
+    tree = when(NOW + 2000, () => get(app, makeContext()))
+    expect('stopAt' in lastAsked(audio)).toBe(false)
+    expect(kept.stopAt).toBe(NOW + 15 * 60000)
+    expect(app.state).not.toHaveProperty('sleep')
+  })
+
+  it('walks the timer 15, 30, 60, 90 and off, and clears it with null', () => {
+    directory()
+    const { audio, kept } = speaker()
+    const app = piApp({ ...tunedTo(JAZZ[0]), levels: false })
+    let tree = when(NOW, () => get(app, makeContext()))
+    const seen: any[] = []
+    for (let i = 0; i < 5; i++) {
+      when(NOW + i * 1000, () => press(tree, 'timer'))
+      tree = when(NOW + i * 1000 + 500, () => get(app, makeContext()))
+      seen.push(lastAsked(audio).stopAt)
+    }
+    expect(seen.map((at) => (at ? Math.round((at - NOW) / 60000) : at))).toEqual([15, 30, 60, 90, null])
+    expect(kept.stopAt).toBe(null)
+    expect(words(tree)).toContain('Sleep')
+    expect(words(tree)).not.toContain('Stops')
     expect([0, 15, 30, 60, 90].map(nextSleep)).toEqual([15, 30, 60, 90, 0])
+    expect(sleepStep(NOW + 14.5 * 60000, NOW)).toBe(15)
+    expect(sleepStep(NOW + 3 * 60000, NOW)).toBe(0)
+    expect(sleepStep(0, NOW)).toBe(0)
+  })
+
+  it('shows a stop time set on the frame page, and sets none for a radio that is not playing', () => {
+    directory()
+    const { audio } = speaker({ stopAt: NOW + 45 * 60000 })
+    const app = piApp(tunedTo(JAZZ[0]))
+    const tree = when(NOW, () => get(app, makeContext()))
+    expect(words(tree)).toContain('Stops 21:45')
+    const off = piApp(tunedTo(JAZZ[0], false))
+    let stopped = when(NOW, () => get(off, makeContext()))
+    when(NOW, () => press(stopped, 'Sleep'))
+    off.state.command = 'sleep30'
+    stopped = when(NOW + 1000, () => get(off, makeContext()))
+    expect(words(stopped)).toContain('The radio is not playing')
+    expect(audio.calls.every(([, options]: any) => options.src !== JAZZ[0].url_resolved || !('stopAt' in options) || off.state.tuned.on)).toBe(true)
+  })
+
+  it('is stopped by the frame at its time while another scene shows, and plays again with Play', () => {
+    directory()
+    const { audio, seek, release } = speaker()
+    const app = piApp({ ...tunedTo(JAZZ[0]), command: 'sleep30' })
+    when(NOW, () => get(app, makeContext()))
+    expect(lastAsked(audio).stopAt).toBe(NOW + 30 * 60000)
+    // The scene is away for an hour; the mixer stops the radio at its time.
+    let tree = when(NOW + 60 * 60000, () => get(app, makeContext()))
+    expect(words(tree)).toContain('Stopped')
+    expect(words(tree)).toContain('The sleep timer stopped the radio')
+    expect(app.state.tuned.on).toBe(false)
+    expect(seek.calls.length).toBe(0)
+    expect(release.calls.length).toBe(0)
+    // It stays stopped, with no stop time, and the stopped stream is let go;
+    // Play starts it again.
+    tree = when(NOW + 61 * 60000, () => get(app, makeContext()))
+    expect(words(tree)).not.toContain('The sleep timer stopped the radio')
+    expect(words(tree)).toContain('Sleep')
+    expect(release.calls.length).toBe(1)
+    press(tree, 'play')
+    tree = when(NOW + 62 * 60000, () => get(app, makeContext()))
+    expect(words(tree)).toContain('On air')
+    expect(lastAsked(audio).src).toBe(JAZZ[0].url_resolved)
+    expect('stopAt' in lastAsked(audio)).toBe(false)
+    expect(app.state.tuned.on).toBe(true)
   })
 
   it('draws no levels on e-paper and looks for a new song every half minute', () => {
@@ -545,12 +630,14 @@ describe('the settings', () => {
     expect(app.state.command).toBe('')
     expect(app.state.tuned.on).toBe(false)
     expect(words(tree)).toContain('From the settings: Stopped')
-    app.state.command = 'sleep30'
-    tree = when(NOW + 1000, () => get(app, makeContext()))
-    expect(app.state.sleep.m).toBe(30)
     app.state.command = 'play'
-    when(NOW + 2000, () => get(app, makeContext()))
+    when(NOW + 1000, () => get(app, makeContext()))
     expect(app.state.tuned.on).toBe(true)
+    app.state.command = 'sleep30'
+    tree = when(NOW + 2000, () => get(app, makeContext()))
+    expect(words(tree)).toContain('The radio stops in 30 minutes')
+    app.state.command = 'sleepOff'
+    when(NOW + 2500, () => get(app, makeContext()))
     app.state.command = 'dance'
     tree = when(NOW + 3000, () => get(app, makeContext()))
     expect(words(tree)).toContain('"dance" is not something the radio does')

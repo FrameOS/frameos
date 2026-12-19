@@ -167,7 +167,7 @@
         "label": "Keep playing in other scenes",
         "type": "boolean",
         "value": true,
-        "hint": "On: the radio plays on while the frame shows other scenes, until it is stopped here, on the frame page's Sounds, or this scene leaves the frame. Off: it pauses while another scene shows, and goes on when this one is back. The sleep timer counts only while this scene shows.",
+        "hint": "On: the radio plays on while the frame shows other scenes, until it is stopped here, on the frame page's Sounds, or this scene leaves the frame. Off: it pauses while another scene shows, and goes on when this one is back. A sleep timer stops it at its time whether this scene shows or not.",
         "access": "public",
         "persist": "disk"
       },
@@ -267,14 +267,6 @@
       {
         "name": "shelf",
         "label": "The list picked on the frame",
-        "type": "json",
-        "value": "",
-        "access": "private",
-        "persist": "disk"
-      },
-      {
-        "name": "sleep",
-        "label": "The sleep timer",
         "type": "json",
         "value": "",
         "access": "private",
