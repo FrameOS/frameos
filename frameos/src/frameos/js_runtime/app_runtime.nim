@@ -4562,6 +4562,9 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   ## mode. Either way it is fitted into the panel's range where it landed
   ## (`autoFit: false` leaves it as drawn: a picture made to be placed
   ## again, which is fitted there, and the view the Zoom & Pan app drew).
+  ## `pixelated` (without a fit) takes each pixel of the box from the one
+  ## pixel of the part under its centre, unmixed: pixel art and a skin's
+  ## sprites enlarged by a whole number stay sharp blocks.
   ## The target comes back (the canvas of this render as the app's picture,
   ## as a boxed fetch gives it); null with no such picture, no target, or the
   ## target itself for a picture.
@@ -4592,6 +4595,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
   readWords(ctx, o, Words, w)
   readNums(ctx, o, Nums, n)
   let autoFit = optFlag(ctx, o, "autoFit", true)
+  let pixelated = optFlag(ctx, o, "pixelated", false)
   if w[0].len > 0:
     try:
       if not given:
@@ -4608,7 +4612,7 @@ proc paintPlaceImage(e: JsAppEvalEnv, ctx: ptr JSContext, a1, picture, o: JSValu
       r[1] = 0
       r[2] = source.width.float32
       r[3] = source.height.float32
-    drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float)
+    drawRectBilinear(into, source, r[0].float, r[1].float, r[2].float, r[3].float, pixelated)
     if not given and autoFit and not isImageGraded(source): e.fitPlaced(into)
   if given:
     target.drewIn(0, 0, into.width, into.height)

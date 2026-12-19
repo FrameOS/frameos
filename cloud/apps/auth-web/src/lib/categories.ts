@@ -62,6 +62,15 @@ export const storeCategories: StoreCategory[] = [
     needs: "video",
   },
   {
+    slug: "audio",
+    title: "Audio",
+    description:
+      "Music, radio and voice memos on a frame with a speaker: your own songs, internet radio, a classic skinned player and the sound around a scene.",
+    hint: "plays sound or records it: music players, internet radio, podcasts, voice memos, alarms that ring (a remote for another speaker, or a now-playing display that plays nothing, is a dashboard)",
+    kind: "scene",
+    needs: "sound",
+  },
+  {
     slug: "clocks",
     title: "Clocks & time",
     description: "Clocks of every kind, timers and the year at a glance.",

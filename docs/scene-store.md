@@ -155,7 +155,7 @@ copy `frontend/src/utils/storeCategories.ts`, the phone apps'
 **Scenes | Layouts**: what a scene is (`settings.isLayout`, `settings.desktop`,
 `settings.devices`),
 never a category it states. The scenes' shelves say what a scene is about:
-Photos, AI sample images, Video, Clocks & time, Calendars & agendas, Weather, Transit,
+Photos, AI sample images, Video, Audio, Clocks & time, Calendars & agendas, Weather, Transit,
 Home & dashboards, Games, Fun & animations, Notes & tools, AI & generative, Demos &
 examples, System (the frame's own apps, only for a scene that names it: the
 classifier never picks it). AI sample images (slug `art`, "Art & galleries"
@@ -163,7 +163,11 @@ until 2026-12-07) is the FrameOS gallery's AI pictures, there to try a frame
 with; the store has no artwork shelf. Video is films and clips played (migration 0086
 moved the video scenes off Photos and Art & galleries; a live camera stays a
 tool), and a frame that plays no video (`without=video`, an ESP32) is not
-offered the shelf at all: a category's `needs` (`storeDeviceCategories`). Transit is
+offered the shelf at all: a category's `needs` (`storeDeviceCategories`).
+Audio is sound played or recorded (music, radio, voice memos; `needs`
+`sound`, so a frame that says `without=sound` is not offered it either); a
+remote for another speaker or a now-playing display that plays nothing is
+Home & dashboards. Transit is
 departures from public transport stops, one scene per country or city it
 covers (and one for any agency's GTFS-Realtime feed). The layouts' are Multi app layouts, Single app layouts and Device
 layouts (one made for a device: `settings.devices` names it, docs/scene-layouts.md),
