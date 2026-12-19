@@ -21,15 +21,16 @@
  *   it where it can and does without elsewhere states its needs without it
  *   (Files lists no videos on an ESP32).
  * - `sound`: it plays sound (`frameos.audio`: docs/audio.md), which takes a
- *   Raspberry Pi with a speaker. An ESP32 plays no media yet: its store
- *   leaves such a scene out (`without=sound`). A tone (`frameos.tone`) plays
- *   everywhere and a video's soundtrack is part of the video: neither is
- *   this need.
+ *   frame with a speaker: a Raspberry Pi with an output, or an ESP32 with a
+ *   codec's speaker (MP3 and WAV, docs/audio.md "ESP32"). An ESP32 with a
+ *   buzzer alone plays no media: its store leaves such a scene out
+ *   (`without=sound`). A tone (`frameos.tone`) plays everywhere and a
+ *   video's soundtrack is part of the video: neither is this need.
  * - `microphone`: it records what the frame hears (`frameos.record`:
- *   docs/audio.md "Recording"), which takes a frame with a microphone: a
- *   Raspberry Pi with one for now. An ESP32 records nothing yet, so its store
- *   leaves such a scene out (`without=microphone`), as a Pi with no
- *   microphone does. It is a red permission too (sceneAccess.ts).
+ *   docs/audio.md "Recording"), which takes a frame with a microphone: a Pi
+ *   with one, or an ESP32 with a PDM microphone or a codec's. A frame with
+ *   none leaves such a scene out of its store (`without=microphone`). It is a
+ *   red permission too (sceneAccess.ts).
  * - `accelerometer`: it is moved by tilting, flicking or shaking the frame
  *   (`frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and
  *   `orientation` events: docs/accelerometer.md), which a frame with an
@@ -107,8 +108,8 @@ const needDescriptions: Record<SceneNeed, string> = {
   linux:
     'Runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32 or a cloud-managed frame.',
   video: 'Plays video: a Raspberry Pi frame with FFmpeg (every FrameOS image has it), not an ESP32.',
-  sound: 'Plays sound: a Raspberry Pi frame with a speaker, not an ESP32.',
-  microphone: 'Records sound: a frame with a microphone, a Raspberry Pi for now, not an ESP32.',
+  sound: 'Plays sound: a frame with a speaker (a Raspberry Pi, or an ESP32 with a codec).',
+  microphone: 'Records sound: a frame with a microphone.',
   round: 'Made for round screens too: it keeps inside the circle. It looks the same on any other screen.',
 }
 
@@ -365,9 +366,9 @@ export interface FrameFit {
   linux?: boolean
   /** Plays video: a Pi frame (docs/video.md), cloud-managed or not. */
   video?: boolean
-  /** Plays sound: a Pi frame (docs/audio.md), cloud-managed or not; no ESP32 yet. */
+  /** Plays sound: a Pi frame (docs/audio.md), cloud-managed or not, or an ESP32 with a codec's speaker. */
   sound?: boolean
-  /** Records sound: a frame with a microphone (docs/audio.md "Inputs"); no ESP32 yet. */
+  /** Records sound: a frame with a microphone (docs/audio.md "Inputs"), a Pi's or an ESP32's. */
   microphone?: boolean
 }
 
