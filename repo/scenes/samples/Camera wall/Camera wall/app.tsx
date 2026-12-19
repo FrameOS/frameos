@@ -19,8 +19,7 @@ function Label({ name, live, k }) {
 }
 
 function Camera({ camera, k, fit, fps, onClick }) {
-  // No sound: four feeds would be four voices, and four more streams from the cameras.
-  const video = frameos.video(`camera${camera.n}`, { src: camera.url, loop: true, fps, fit, muted: true })
+  const video = frameos.video(`camera${camera.n}`, { src: camera.url, loop: true, fps, fit })
   const live = video.state === 'playing'
   return (
     <div className="relative flex-1 h-full bg-neutral-900 overflow-hidden" onClick={onClick}>

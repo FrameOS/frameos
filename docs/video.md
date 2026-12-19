@@ -569,10 +569,9 @@ clock, and the sound is moved to it after each take of the picture (held
 back, skipped or played 0.5 % faster or slower, `fos_av_look` in
 `audio/fos_sound_rules.c`). It plays while its picture is drawn and stops
 2.5 s after the last take, so a scene switched away from or a list over it
-silences it. `muted: true` carries no sound at all: a camera wall, where
-four feeds would be four sounds. A video unmuted while it plays starts
-again where it is, with its sound. `frameos.audio` (docs/audio.md) is the
-same mixer with no picture.
+silences it. `muted: true` carries no sound at all, none decoded. A video
+unmuted while it plays starts again where it is, with its sound.
+`frameos.audio` (docs/audio.md) is the same mixer with no picture.
 
 ## Network
 
@@ -643,8 +642,7 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
 - **Immich videos**: random videos from the frame's Immich server (the
   library, an album, the favorites), Immich's own stream of each with the
   key, when and where at the start.
-- **Camera wall**: up to four live feeds, a tap for one on the whole screen,
-  none of them heard (`muted`).
+- **Camera wall**: up to four live feeds, a tap for one on the whole screen.
 - **Video from URL**: one file, stream or camera on the whole screen, looped.
 - **Archive films**: films from an Internet Archive collection, from its
   most watched, the title and year at the start.

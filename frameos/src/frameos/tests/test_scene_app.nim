@@ -213,6 +213,9 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   # Bluesky's, Formula 1's and Energy-Charts' public APIs, Plex's sign-in,
   # Philips' bridge discovery
   "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue",
+  # upload.frameos.net, asked for a session at the first render
+  # (test_upload_to_frame_scene.nim plays the relay)
+  "Upload to frame",
   # Radio Browser's station directory, read at the first render
   "Internet radio"])
 
