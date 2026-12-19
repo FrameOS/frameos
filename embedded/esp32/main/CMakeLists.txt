@@ -16,6 +16,10 @@ idf_component_register(
         "fos_buzzer.c"
         "fos_frontlight.c"
         "fos_tone.c"
+        "fos_sound.c"
+        # The frame's volume, one file for every host: frameos/src/frameos/audio
+        # (docs/audio.md "One volume, one mute").
+        "../../../frameos/src/frameos/audio/fos_volume.c"
         "fos_restart.c"
         "fos_led.c"
         "fos_i2c.c"
@@ -106,6 +110,7 @@ idf_component_register(
         "fos_cxx_new.c"
     PRIV_INCLUDE_DIRS
         "../../../frameos/src/frameos/motion"
+        "../../../frameos/src/frameos/audio"
     PRIV_REQUIRES
         nvs_flash
         esp_wifi

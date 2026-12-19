@@ -17,6 +17,7 @@
 #include "fos_input.h"
 #include "fos_json_guard.h"
 #include "fos_scenes.h"
+#include "fos_sound.h"
 #include "frameos_nim.h"
 
 /* Deliberately IDF-light: FreeRTOS for the restart task and esp_restart() are
@@ -256,6 +257,17 @@ static bool run_runtime_command(fos_event_origin_t origin, const char *command,
         char line[48];
         snprintf(line, sizeof(line), "{\"event\":\"frontlight\",\"level\":%d}", level);
         frameos_nim_log_hook(line);
+        return true;
+    }
+    /* The frame's volume and mute (docs/audio.md "Commands": volumeUp,
+     * volumeDown, setVolume, toggleMute): the rule is fos_volume.c's, the
+     * keeping fos_sound.c's, which answers false for any other command. What
+     * the runtime's hook
+     * hands over comes as `scene` (runtime_command below), and a scene may
+     * not say these (the dispatcher refused it there): it is a frame-map
+     * rule's, whose own event line has the origin. */
+    if (fos_sound_command(origin == FOS_ORIGIN_SCENE ? "eventMap" : fos_event_origin_name(origin), command,
+                          payload)) {
         return true;
     }
     /* `metrics` (hosts.esp32: false): this firmware samples on its own clock

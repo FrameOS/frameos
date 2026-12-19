@@ -60,6 +60,7 @@
 #include "fos_url_guard.h"
 #include "fos_settings.h"
 #include "fos_settings_table.h"
+#include "fos_sound.h"
 #include "fos_wifi.h"
 #include "fos_netguard.h"
 #include "frameos_display.h"
@@ -606,6 +607,12 @@ static void add_hardware_json(cJSON *parent)
     cJSON_AddBoolToObject(hw, "imu", fos_imu_present());
     cJSON_AddBoolToObject(hw, "touch", fos_touch_present());
     cJSON_AddBoolToObject(hw, "speaker", fos_codec_has_speaker());
+    /* Where it sounds (docs/audio.md "Outputs"); `volume` and `muted` are
+     * the table's reported rows above. */
+    char outputs[256];
+    /* Parsed back, not added raw: cJSON_Parse is in the image already. */
+    cJSON *sound_outputs = fos_sound_outputs_json(outputs, sizeof(outputs)) > 0 ? cJSON_Parse(outputs) : NULL;
+    if (sound_outputs) cJSON_AddItemToObject(hw, "soundOutputs", sound_outputs);
     /* The SD card: mounted, or why not (the status page's wording). */
     cJSON_AddBoolToObject(hw, "sdCard", fos_assets_sd_mounted());
     /* Local network access (docs/lan-access.md): the cloud has no column of
