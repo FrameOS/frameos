@@ -1,4 +1,15 @@
-import { MakeLogicType, actions, afterMount, connect, kea, listeners, path, reducers, selectors } from 'kea'
+import {
+  MakeLogicType,
+  actions,
+  afterMount,
+  beforeUnmount,
+  connect,
+  kea,
+  listeners,
+  path,
+  reducers,
+  selectors,
+} from 'kea'
 import { framesModel } from '../../models/framesModel'
 import { longRunningTasksModel, reportTaskOutcome } from '../../models/longRunningTasksModel'
 import type { LongRunningTask } from '../../models/longRunningTasksModel'
@@ -14,7 +25,13 @@ import type { FrameId, FrameScene, FrameType, RepositoryType, TemplateType } fro
 import { apiFetch } from '../../utils/apiFetch'
 import { isCloudMode } from '../../utils/cloudMode'
 import { fetchStoreSceneScenesJson } from '../../utils/cloudFrameApi'
-import { describeGainedAccess, sceneAccessChanges } from '../../utils/sceneAccess'
+import {
+  type SceneAccessChanges,
+  type SceneAccessFlag,
+  keyFlagNamespace,
+  sceneAccessChanges,
+  sceneAccessFlagIsRisky,
+} from '../../utils/sceneAccess'
 import type { SceneUpdatePatch } from '../../utils/sceneTemplateUpdate'
 import { deviceUpgradeInFlight, frameLogic, pendingFrameosUpgrade, sanitizeScene } from '../frame/frameLogic'
 import { cloudDriveLogic } from '../frame/panels/Templates/cloudDriveLogic'
@@ -25,6 +42,7 @@ import {
   cloudPendingSceneUpdates,
   loadBackendSceneUpdate,
   sceneUpdateRepositories,
+  settleWithin,
   updateCloudScenes,
 } from '../frame/panels/Scenes/sceneUpdatesLogic'
 import { embeddedOtaSupported, frameAdminLoginIsOnlyAccess } from '../frame/frameDeployUtils'
@@ -110,6 +128,9 @@ export const FLEET_SCENE_DEPLOY_WAIT_MS = 3 * 60 * 1000
 // How the catalogs are kept fresh for the backend's scene updates (sceneUpdatesLogic's age).
 const CATALOG_MAX_AGE_MS = 15 * 60 * 1000
 
+/** How long "Update all" waits for one new scene version's content before calling it unchecked. */
+const SCENE_UPDATE_CHECK_WAIT_MS = 15_000
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -131,6 +152,120 @@ export function fleetSceneUpdatesForFrame(
   return backendPendingSceneUpdates(scenes, backendSceneUpdateVersions(scenes, updateRepositories), updateRepositories)
 }
 
+/**
+ * A scene update "Update all" would take, read before anything starts: what
+ * its new version may do that the installed one could not, and (backend) what
+ * it writes into the frame's saved scenes.
+ */
+export interface CheckedSceneUpdate {
+  update: PendingSceneUpdate
+  /** Null when the new version's content could not be read: such an update is never taken. */
+  changes: SceneAccessChanges | null
+  /** Backend: the template's new content under each installed copy's id (templateUpdatePatches). */
+  patches?: Map<string, SceneUpdatePatch>
+}
+
+/** One line of the question "Update all" asks first: a scene update that gains something, or could not be checked. */
+export interface FleetSceneUpdateAsk {
+  frameId: FrameId
+  frameName: string
+  /** The update's key (sceneUpdatesLogic's PendingSceneUpdate). */
+  key: string
+  name: string
+  /** What the new version gains, permissions and service keys (sceneAccess.ts); empty when it could not be checked. */
+  gained: SceneAccessFlag[]
+  checked: boolean
+}
+
+/** The question itself, open while the user decides. */
+export interface FleetUpdatePermissionRequest {
+  asks: FleetSceneUpdateAsk[]
+  /** A gain that reaches past the frame's own data: the allow button is red. */
+  risky: boolean
+  /** A new version reads a service key it did not. */
+  keys: boolean
+}
+
+/** "Allow and update all", "Update without these scenes", or neither. */
+export type FleetUpdateAnswer = 'all' | 'without' | 'cancel'
+
+/** The scene updates of every frame "Update all" goes to, each read once: a store version shared by frames is fetched once. */
+async function checkFleetSceneUpdates(
+  frames: FrameType[],
+  sceneUpdatesByFrame: Record<FrameId, PendingSceneUpdate[]>,
+  updateRepositories: RepositoryType[]
+): Promise<Record<FrameId, CheckedSceneUpdate[]>> {
+  const storeVersions = new Map<string, Promise<FrameScene[] | null>>()
+  const storeVersion = (update: PendingSceneUpdate): Promise<FrameScene[] | null> => {
+    const key = `${update.key}@${update.toVersion}`
+    let loading = storeVersions.get(key)
+    if (!loading) {
+      loading = settleWithin(
+        fetchStoreSceneScenesJson(update.key, Number(update.toVersion)),
+        SCENE_UPDATE_CHECK_WAIT_MS
+      )
+      storeVersions.set(key, loading)
+    }
+    return loading
+  }
+  const checkOne = async (frame: FrameType, update: PendingSceneUpdate): Promise<CheckedSceneUpdate> => {
+    const installed = frame.scenes ?? []
+    if (isCloudMode()) {
+      const after = await storeVersion(update)
+      const before = installed.filter((scene) => update.sceneIds.includes(scene.id))
+      return { update, changes: after ? sceneAccessChanges(before, after) : null }
+    }
+    const loaded = await settleWithin(
+      loadBackendSceneUpdate(installed, update, updateRepositories),
+      SCENE_UPDATE_CHECK_WAIT_MS
+    )
+    return loaded
+      ? { update, changes: sceneAccessChanges(loaded.before, loaded.after), patches: loaded.patches }
+      : { update, changes: null }
+  }
+  const entries = await Promise.all(
+    frames.map(
+      async (frame): Promise<[FrameId, CheckedSceneUpdate[]]> => [
+        frame.id,
+        await Promise.all((sceneUpdatesByFrame[frame.id] ?? []).map((update) => checkOne(frame, update))),
+      ]
+    )
+  )
+  return Object.fromEntries(entries)
+}
+
+/** What to ask before "Update all" starts, or null when every update was read and gains nothing. */
+export function fleetUpdatePermissionRequest(
+  frames: FrameType[],
+  checked: Record<FrameId, CheckedSceneUpdate[]>
+): FleetUpdatePermissionRequest | null {
+  const asks: FleetSceneUpdateAsk[] = []
+  for (const frame of frames) {
+    for (const { update, changes } of checked[frame.id] ?? []) {
+      if (changes && changes.gained.length === 0) {
+        continue
+      }
+      asks.push({
+        frameId: frame.id,
+        frameName: frame.name || frame.frame_host || `Frame ${frame.id}`,
+        key: update.key,
+        name: update.name,
+        gained: changes?.gained ?? [],
+        checked: changes !== null,
+      })
+    }
+  }
+  if (asks.length === 0) {
+    return null
+  }
+  const gained = asks.flatMap((ask) => ask.gained)
+  return {
+    asks,
+    risky: gained.some(sceneAccessFlagIsRisky),
+    keys: gained.some((flag) => keyFlagNamespace(flag) !== null),
+  }
+}
+
 // Generated by kea-typegen. Update if you're an agent, ignore if you're human.
 export interface fleetUpdateLogicValues {
   driveRepository: RepositoryType // cloudDriveLogic
@@ -144,14 +279,27 @@ export interface fleetUpdateLogicValues {
   sceneUpdatesByFrame: Record<FrameId, PendingSceneUpdate[]>
   startedFrameIds: Record<FrameId, number>
   updateAllButtonTitle: string
+  updateAllPermissionFrames: {
+    asks: FleetSceneUpdateAsk[]
+    frameId: FrameId
+    frameName: string
+  }[]
+  updateAllPermissionRequest: FleetUpdatePermissionRequest | null
   updateAllSceneCount: number
   updateAllTitle: string
+  updateAllUncheckedAsks: FleetSceneUpdateAsk[]
   updateRepositories: RepositoryType[]
   updatingAll: boolean
 }
 
 // Generated by kea-typegen. Update if you're an agent, ignore if you're human.
 export interface fleetUpdateLogicActions {
+  answerUpdateAll: (answer: FleetUpdateAnswer) => {
+    answer: FleetUpdateAnswer
+  }
+  askUpdateAllPermission: (request: FleetUpdatePermissionRequest) => {
+    request: FleetUpdatePermissionRequest
+  }
   finishUpdateAll: () => {
     value: true
   }
@@ -187,6 +335,12 @@ export interface fleetUpdateLogicMeta {
       updateRepositories: RepositoryType[]
     ) => Record<FrameId, PendingSceneUpdate[]>
     updateAllSceneCount: (sceneUpdatesByFrame: Record<FrameId, PendingSceneUpdate[]>) => number
+    updateAllPermissionFrames: (updateAllPermissionRequest: FleetUpdatePermissionRequest | null) => {
+      asks: FleetSceneUpdateAsk[]
+      frameId: FrameId
+      frameName: string
+    }[]
+    updateAllUncheckedAsks: (updateAllPermissionRequest: FleetUpdatePermissionRequest | null) => FleetSceneUpdateAsk[]
     updateAllButtonTitle: (updateAllTitle: string, updateAllSceneCount: number) => string
   }
 }
@@ -203,10 +357,13 @@ export type fleetUpdateLogicType = MakeLogicType<fleetUpdateLogicValues, fleetUp
  * refresh shows the request landed (queued) or the frame moved on.
  *
  * Each frame's scenes with a newer version go along (sceneUpdatesByFrame),
- * as its own drawer would take them: but never one whose new version gains a
- * permission (utils/sceneAccess.ts), which stays for the frame's own Update
- * dialog, where the gain is shown. The phone apps' "Update all" updates
- * FrameOS alone for now: they have no port of that permission check.
+ * as its own drawer would take them. Every new version is read first, and
+ * when one gains a permission or a service key (utils/sceneAccess.ts), or
+ * could not be read, nothing starts until the user answers one question that
+ * lists them all (FleetUpdatePermissionModal): allow them, update without
+ * those scenes, or cancel. One that could not be read is never taken. The
+ * phone apps' "Update all" updates FrameOS alone for now: they have no port
+ * of that permission check.
  */
 export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
   path(['src', 'scenes', 'workspace', 'fleetUpdateLogic']),
@@ -226,6 +383,8 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
   }),
   actions({
     updateAllFrames: true,
+    askUpdateAllPermission: (request: FleetUpdatePermissionRequest) => ({ request }),
+    answerUpdateAll: (answer: FleetUpdateAnswer) => ({ answer }),
     markFrameUpdateStarted: (frameId: FrameId) => ({ frameId }),
     finishUpdateAll: true,
   }),
@@ -235,6 +394,14 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
       {
         updateAllFrames: () => true,
         finishUpdateAll: () => false,
+      },
+    ],
+    updateAllPermissionRequest: [
+      null as FleetUpdatePermissionRequest | null,
+      {
+        askUpdateAllPermission: (_, { request }) => request,
+        answerUpdateAll: () => null,
+        finishUpdateAll: () => null,
       },
     ],
     startedFrameIds: [
@@ -324,6 +491,33 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
           .flat()
           .reduce((count, update) => count + update.sceneIds.length, 0),
     ],
+    // The question's scenes that gain something, by frame, in the frames' order.
+    updateAllPermissionFrames: [
+      (s) => [s.updateAllPermissionRequest],
+      (
+        updateAllPermissionRequest: fleetUpdateLogicValues['updateAllPermissionRequest']
+      ): { frameId: FrameId; frameName: string; asks: FleetSceneUpdateAsk[] }[] => {
+        const frames: { frameId: FrameId; frameName: string; asks: FleetSceneUpdateAsk[] }[] = []
+        for (const ask of updateAllPermissionRequest?.asks ?? []) {
+          if (!ask.checked) {
+            continue
+          }
+          const frame = frames.find((candidate) => candidate.frameId === ask.frameId)
+          if (frame) {
+            frame.asks.push(ask)
+          } else {
+            frames.push({ frameId: ask.frameId, frameName: ask.frameName, asks: [ask] })
+          }
+        }
+        return frames
+      },
+    ],
+    // The question's scenes whose new version could not be read: they stay as they are.
+    updateAllUncheckedAsks: [
+      (s) => [s.updateAllPermissionRequest],
+      (updateAllPermissionRequest: fleetUpdateLogicValues['updateAllPermissionRequest']): FleetSceneUpdateAsk[] =>
+        (updateAllPermissionRequest?.asks ?? []).filter((ask) => !ask.checked),
+    ],
     updateAllButtonTitle: [
       (s) => [s.updateAllTitle, s.updateAllSceneCount],
       (updateAllTitle: string, updateAllSceneCount: number): string =>
@@ -341,17 +535,30 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
       }
       cache.updatingAll = true
       try {
-        const frames = values.framesNeedingUpdate
         // Read now: a frame the loop has asked leaves both lists.
-        const sceneUpdatesByFrame = values.sceneUpdatesByFrame
-        const updateRepositories = values.updateRepositories
+        const frames = values.framesNeedingUpdate
+        const checked = await checkFleetSceneUpdates(frames, values.sceneUpdatesByFrame, values.updateRepositories)
+        let takes = (scene: CheckedSceneUpdate): boolean => scene.changes !== null
+        const request = fleetUpdatePermissionRequest(frames, checked)
+        if (request) {
+          const answer = await new Promise<FleetUpdateAnswer>((resolve) => {
+            cache.answer = resolve
+            actions.askUpdateAllPermission(request)
+          })
+          if (answer === 'cancel') {
+            return
+          }
+          if (answer === 'without') {
+            takes = (scene) => scene.changes !== null && scene.changes.gained.length === 0
+          }
+        }
         for (const [index, frame] of frames.entries()) {
           if (index > 0) {
             await sleep(FLEET_UPDATE_STAGGER_MS)
           }
           actions.markFrameUpdateStarted(frame.id)
           try {
-            await startFrameUpdate(frame, sceneUpdatesByFrame[frame.id] ?? [], updateRepositories)
+            await startFrameUpdate(frame, (checked[frame.id] ?? []).filter(takes))
           } catch (error) {
             // The per-verb listener already reported the failure as a task
             // toast; the loop moves on to the next frame.
@@ -363,7 +570,18 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
         actions.finishUpdateAll()
       }
     },
+    answerUpdateAll: ({ answer }) => {
+      const resolve = cache.answer as ((answer: FleetUpdateAnswer) => void) | undefined
+      cache.answer = undefined
+      resolve?.(answer)
+    },
   })),
+  beforeUnmount(({ cache }) => {
+    // Nobody is left to answer: the run that asked ends.
+    const resolve = cache.answer as ((answer: FleetUpdateAnswer) => void) | undefined
+    cache.answer = undefined
+    resolve?.('cancel')
+  }),
   afterMount(() => {
     // A backend finds scene updates in the catalogs (sceneUpdatesLogic does
     // the same for one frame); the cloud's come with each frame's scene list.
@@ -380,16 +598,15 @@ export const fleetUpdateLogic = kea<fleetUpdateLogicType>([
  * with it, and wait for the requests to be sent. Quietly: the sidebar row
  * draws each frame's progress, so only a failure gets a toast.
  */
-async function startFrameUpdate(
-  frame: FrameType,
-  sceneUpdates: PendingSceneUpdate[],
-  updateRepositories: RepositoryType[]
-): Promise<void> {
+async function startFrameUpdate(frame: FrameType, sceneUpdates: CheckedSceneUpdate[]): Promise<void> {
   switch (fleetUpdateVerbForFrame(frame)) {
     case 'cloudNotify':
       // Scenes first, as the frame's own firmware card sends them: the
       // update's reboot redelivers a queued push when the frame reconnects.
-      await pushCloudSceneUpdates(frame, sceneUpdates)
+      await pushCloudSceneUpdates(
+        frame,
+        sceneUpdates.map((scene) => scene.update)
+      )
       await framesModel.asyncActions.updateFrameFirmware(frame.id, { quiet: true })
       // updateFrameFirmware does not refetch: the row's pending_command_types
       // is what keeps the frame out of the list once startedFrameIds is stale.
@@ -398,13 +615,13 @@ async function startFrameUpdate(
     case 'embeddedOta':
       // Saved is enough: the board pulls its scenes by itself, and its first
       // boot on the new release records what it pulled as deployed.
-      await saveBackendSceneUpdates(frame, sceneUpdates, updateRepositories)
+      await saveBackendSceneUpdates(frame, sceneUpdates)
       await framesModel.asyncActions.applyEmbeddedFirmwareOta(frame.id, { quiet: true })
       return
     case 'deviceUpgrade': {
       // Its admin API is the only way in for scenes, and the upgrade restarts
       // what serves it: the scenes are deployed first and the upgrade waits.
-      if (await saveBackendSceneUpdates(frame, sceneUpdates, updateRepositories)) {
+      if (await saveBackendSceneUpdates(frame, sceneUpdates)) {
         await framesModel.asyncActions.deployFrame(frame.id, true, { quiet: true })
         await deployToSettle(frame.id, FLEET_SCENE_DEPLOY_WAIT_MS)
       }
@@ -421,7 +638,7 @@ async function startFrameUpdate(
     }
     case 'fullDeploy':
       // The full deploy sends the saved scenes along with FrameOS.
-      await saveBackendSceneUpdates(frame, sceneUpdates, updateRepositories)
+      await saveBackendSceneUpdates(frame, sceneUpdates)
       await framesModel.asyncActions.deployFrame(frame.id, false, { quiet: true })
       return
     case null:
@@ -429,62 +646,13 @@ async function startFrameUpdate(
   }
 }
 
-/** An update "Update all" leaves for the frame's own dialog, and why. */
-interface HeldSceneUpdate {
-  update: PendingSceneUpdate
-  /** What the new version gains (describeGainedAccess), or null when its content could not be read. */
-  gain: string | null
-}
-
-/** What a new version gains over the installed scenes it replaces, "" for nothing. */
-function gainedAccess(before: readonly FrameScene[], after: readonly FrameScene[]): string {
-  return describeGainedAccess(sceneAccessChanges(before, after))
-}
-
-/**
- * Say once per frame which updates stay on its tiles, so "Update all" leaving
- * them is not a mystery. Its own kind: a task of a frame's kind replaces the
- * one before it, and the update goes on with a deploy, a scene push or an OTA.
- */
-function reportHeldSceneUpdates(frameId: FrameId, held: HeldSceneUpdate[]): void {
-  if (held.length === 0) {
-    return
-  }
-  const reasons = held.map(({ update, gain }) =>
-    gain ? `"${update.name}" would gain ${gain}` : `"${update.name}" could not be checked`
-  )
-  reportTaskOutcome('success', {
-    frameId,
-    kind: 'save',
-    title: held.length === 1 ? 'One scene update left for you' : `${held.length} scene updates left for you`,
-    detail: `${reasons.join('; ')}. Update ${held.length === 1 ? 'it' : 'them'} from the frame to see what changes.`,
-  })
-}
-
 /**
  * Cloud: the frame's scene updates in one quiet push ("Update all scenes",
- * POST /api/frames/{id}/scenes/update), but for one whose new version gains
- * a permission, read from the version's own content.
+ * POST /api/frames/{id}/scenes/update), the scene on screen kept.
  */
 async function pushCloudSceneUpdates(frame: FrameType, sceneUpdates: PendingSceneUpdate[]): Promise<void> {
-  if (sceneUpdates.length === 0) {
-    return
-  }
   const installed = frame.scenes ?? []
-  const held: HeldSceneUpdate[] = []
-  const take: PendingSceneUpdate[] = []
-  for (const update of sceneUpdates) {
-    const after = await fetchStoreSceneScenesJson(update.key, Number(update.toVersion))
-    const before = installed.filter((scene) => update.sceneIds.includes(scene.id))
-    const gain = after ? gainedAccess(before, after) : null
-    if (gain === '') {
-      take.push(update)
-    } else {
-      held.push({ update, gain })
-    }
-  }
-  reportHeldSceneUpdates(frame.id, held)
-  const scenes = installed.filter((scene) => take.some((update) => update.sceneIds.includes(scene.id)))
+  const scenes = installed.filter((scene) => sceneUpdates.some((update) => update.sceneIds.includes(scene.id)))
   if (scenes.length === 0) {
     return
   }
@@ -505,39 +673,18 @@ async function pushCloudSceneUpdates(frame: FrameType, sceneUpdates: PendingScen
 /**
  * Backend: write the frame's scene updates into its SAVED scenes (the
  * template's new content under each copy's id, its field values kept:
- * templateUpdatePatches), but for one whose new version gains a permission.
- * True when something was saved, for the deploy that sends it.
+ * templateUpdatePatches, read by the check). True when something was saved,
+ * for the deploy that sends it.
  */
-async function saveBackendSceneUpdates(
-  frame: FrameType,
-  sceneUpdates: PendingSceneUpdate[],
-  updateRepositories: RepositoryType[]
-): Promise<boolean> {
-  if (sceneUpdates.length === 0) {
-    return false
-  }
-  const installed = frame.scenes ?? []
-  const held: HeldSceneUpdate[] = []
+async function saveBackendSceneUpdates(frame: FrameType, sceneUpdates: CheckedSceneUpdate[]): Promise<boolean> {
   const patches = new Map<string, SceneUpdatePatch>()
-  for (const update of sceneUpdates) {
-    try {
-      const loaded = await loadBackendSceneUpdate(installed, update, updateRepositories)
-      const gain = gainedAccess(loaded.before, loaded.after)
-      if (gain) {
-        held.push({ update, gain })
-        continue
-      }
-      loaded.patches.forEach((patch, sceneId) => patches.set(sceneId, patch))
-    } catch (error) {
-      console.error(error)
-      held.push({ update, gain: null })
-    }
+  for (const scene of sceneUpdates) {
+    scene.patches?.forEach((patch, sceneId) => patches.set(sceneId, patch))
   }
   if (patches.size === 0) {
-    reportHeldSceneUpdates(frame.id, held)
     return false
   }
-  const scenes = installed.map((scene) => {
+  const scenes = (frame.scenes ?? []).map((scene) => {
     const patch = patches.get(scene.id)
     return patch ? sanitizeScene({ ...scene, ...patch } as FrameScene, frame) : scene
   })
@@ -559,7 +706,6 @@ async function saveBackendSceneUpdates(
     })
     return false
   }
-  reportHeldSceneUpdates(frame.id, held)
   // A frame open with unsaved edits keeps its own copy of every scene: the
   // updates go into it too, or its next save would undo them.
   const mounted = frameLogic.findMounted({ frameId: frame.id })

@@ -43,7 +43,7 @@ const REHYDRATE_WAIT_MS = 20_000
 const UPDATE_ACCESS_WAIT_MS = 3_000
 
 /** `promise`'s value, or null when it fails or takes longer than `ms`. */
-function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+export function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise<T | null>((resolve) => {
     const timer = window.setTimeout(() => resolve(null), ms)
     promise.then(

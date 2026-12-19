@@ -4,8 +4,8 @@
 // it counts, which verb each control plane uses for one frame, and that a
 // click asks the frames one after another with a pause in between, spins
 // until the last request went out, and refuses to run twice at once; and that
-// each frame's scene updates go along, but for one whose new version gains a
-// permission. The logic lives in frontend/src (the shared SPA, no test runner
+// each frame's scene updates go along, a new version that gains a permission
+// asked about first, in one question for the lot. The logic lives in frontend/src (the shared SPA, no test runner
 // of its own), so it is tested from auth-web like the other shared-spa suites.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -345,8 +345,41 @@ describe("fleetUpdateLogic takes the scene updates along on the cloud", () => {
     );
   });
 
-  it("pushes the scenes before the FrameOS update, and leaves one that gains a permission", async () => {
+  it("asks first when a new version gains a permission, then pushes every scene before the FrameOS update", async () => {
     fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    // Nothing goes out while the question is open.
+    expect(commandPosts()).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest).toEqual({
+      asks: [
+        { frameId: "with-scenes", frameName: "Frame with-scenes", key: FILES, name: "Files", gained: ["files"], checked: true },
+      ],
+      risky: true,
+      keys: false,
+    });
+    expect(fleetUpdateLogic.values.updateAllPermissionFrames.map((frame) => frame.frameName)).toEqual([
+      "Frame with-scenes",
+    ]);
+    expect(fleetUpdateLogic.values.updatingAll).toBe(true);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest).toBeNull();
+    expect(commandPosts()).toEqual([
+      "/api/frames/with-scenes/scenes/update",
+      "/api/frames/with-scenes/command",
+      "/api/frames/without/command",
+    ]);
+    const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
+    // One push for both, and the frame keeps the scene it shows.
+    expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_ids: [CLOCK, FILES], active_scene_id: "files" });
+    expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
+    expect(fleetUpdateLogic.values.updatingAll).toBe(false);
+  });
+
+  it("updates without the scenes that gain a permission when asked to", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
     await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
     expect(commandPosts()).toEqual([
       "/api/frames/with-scenes/scenes/update",
@@ -354,16 +387,34 @@ describe("fleetUpdateLogic takes the scene updates along on the cloud", () => {
       "/api/frames/without/command",
     ]);
     const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
-    // The frame keeps the scene it shows.
     expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_id: CLOCK, active_scene_id: "files" });
-    // The scene left behind says why, once; the rest stays quiet.
-    expect(longRunningTasksModel.values.visibleTasks.map((task) => [task.title, task.detail])).toEqual([
-      [
-        "One scene update left for you",
-        '"Files" would gain reads all files. Update it from the frame to see what changes.',
-      ],
-    ]);
+  });
+
+  it("starts nothing when the question is cancelled", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("cancel");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    expect(commandPosts()).toEqual([]);
     expect(fleetUpdateLogic.values.updatingAll).toBe(false);
+    expect(fleetUpdateLogic.values.framesNeedingUpdate.map((frame) => frame.id)).toEqual(["with-scenes", "without"]);
+  });
+
+  it("names a version it could not read, and never takes it", async () => {
+    const answer = apiFetchMock.getMockImplementation();
+    apiFetchMock.mockImplementation(async (url, init) =>
+      url.startsWith(`/api/store/scenes/${FILES}/scenes.json`) ? new Response("null", { status: 500 }) : answer!(url, init)
+    );
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fleetUpdateLogic.values.updateAllPermissionFrames).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllUncheckedAsks.map((ask) => [ask.name, ask.checked])).toEqual([
+      ["Files", false],
+    ]);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
+    expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_id: CLOCK, active_scene_id: "files" });
   });
 });
 
@@ -444,6 +495,13 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     expect(fleetUpdateLogic.values.updateAllSceneCount).toBe(2);
     fleetUpdateLogic.actions.updateAllFrames();
     await vi.advanceTimersByTimeAsync(10);
+    // Files' new version reads every file: asked first, and left as it is.
+    expect(commandPosts()).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest?.asks.map((ask) => [ask.name, ask.gained])).toEqual([
+      ["Files", ["files"]],
+    ]);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
+    await vi.advanceTimersByTimeAsync(10);
     const posts = commandPosts();
     expect(posts[0]).toBe("/api/frames/7");
     expect(posts[1]).toMatch(/^\/api\/frames\/7\/deploy\?task_id=/);
@@ -456,12 +514,22 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     expect(clock.nodes).toMatchObject([{ id: "n", type: "event", data: { keyword: "render" } }]);
     expect(clock.fields).toEqual([{ name: "color", type: "string", value: "red" }]);
     expect(clock.origin.version).toBe("v2");
-    // The one that would read every file stays as it was, for the frame's own dialog.
+    // The one that would read every file stays as it was.
     expect(files.nodes).toEqual([]);
     expect(files.origin.version).toBe("v1");
-    expect(longRunningTasksModel.values.visibleTasks.map((task) => task.title)).toEqual([
-      "One scene update left for you",
-    ]);
+    expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
+  });
+
+  it("saves the one that gains a permission too once it is allowed", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(10);
+    const save = apiFetchMock.mock.calls.find(([url, init]) => url === "/api/frames/7" && init?.method === "POST");
+    const [clock, files] = JSON.parse(String(save?.[1]?.body)).scenes;
+    expect(clock.origin.version).toBe("v2");
+    expect(files.nodes).toMatchObject(READS_ALL_FILES);
+    expect(files.origin.version).toBe("v2");
   });
 
   it("deploys an admin-only card's scenes first, and its upgrade waits for that deploy", async () => {
@@ -475,6 +543,8 @@ describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
     } as FrameType);
     expect(fleetUpdateVerbForFrame(fleetUpdateLogic.values.framesNeedingUpdate[0])).toBe("deviceUpgrade");
     fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
     await vi.advanceTimersByTimeAsync(10);
     const posts = commandPosts();
     expect(posts[0]).toBe("/api/frames/7");

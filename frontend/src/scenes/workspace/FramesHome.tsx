@@ -64,6 +64,7 @@ import { newFrameForm } from '../frames/newFrameForm'
 import { frameLogic } from '../frame/frameLogic'
 import { frameEditorsLogic } from '../frame/frameEditorsLogic'
 import { fleetUpdateLogic } from './fleetUpdateLogic'
+import { FleetUpdatePermissionModal } from './FleetUpdatePermissionModal'
 import { NimSceneTag } from '../frame/panels/Scenes/NimSceneTag'
 import { sceneCarriesNim } from '../../utils/sceneApps'
 import { SceneAccessTags } from '../frame/panels/Scenes/SceneAccessTags'
@@ -220,6 +221,7 @@ function FrameTree(): JSX.Element {
 
   return (
     <div className="space-y-5">
+      <FleetUpdatePermissionModal />
       {framesLoading && activeFramesList.length + inactiveFramesList.length + archivedFramesList.length === 0 ? (
         <FrameTreeLoadingPlaceholder />
       ) : (

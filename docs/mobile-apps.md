@@ -155,10 +155,10 @@ active frames are behind, **Update all** stands above the list, names what it
 is about to do and asks them one after another. A frame that cannot be updated
 from its control plane (a virtual or Android frame, a Pico, a 4 MB board) is
 offered nothing. The releases are looked up once an hour. The web's Update all
-also takes each frame's scene updates along, but for one that gains a
-permission (`fleetUpdateLogic.ts`); the apps' updates FrameOS alone, because
-they have no port of that check (`utils/sceneAccess.ts`) to leave such a
-scene out by.
+also takes each frame's scene updates along, and first asks about every new
+version that gains a permission or a service key (`fleetUpdateLogic.ts`,
+`FleetUpdatePermissionModal.tsx`); the apps' updates FrameOS alone, because
+they have no port of that check (`utils/sceneAccess.ts`) to ask by.
 
 ## What the apps leave to the web
 
