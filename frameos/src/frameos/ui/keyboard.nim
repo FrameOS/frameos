@@ -32,7 +32,9 @@
 ## On a round panel (frameos/panel_shape.nim) the keyboard sits higher, its
 ## last row where the circle is still wide enough for it, and every row is
 ## cut to the chord it sits on, its keys narrower where the circle is. No
-## round ESP32 board (the Waveshare 1.75" AMOLED) gets the same.
+## round ESP32 board (the Waveshare 1.75" AMOLED) gets the same. On glass
+## with rounded corners (the ESP-Mosaico, a watch) a row the corners reach
+## is as wide as the glass is at its lower edge, its keys narrower there.
 
 import std/unicode
 import pixie/fileformats/svg
@@ -204,7 +206,7 @@ proc typed*(code: int, shift: int): string =
     result[0] = chr(code - 32)
 
 proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bool,
-    round = false, top = 0, canvasHeight = 0, held = 0, flash = 0): SvgNode =
+    round = false, top = 0, canvasHeight = 0, held = 0, flash = 0, corners = 0): SvgNode =
   ## The keyboard for a `width` x `height` box: `page`'s keys, letters in
   ## capitals while `shift` is 1 (the next letter) or 2 (caps lock). On an
   ## LCD dark keys that light while pressed; on e-paper outlined keys and no
@@ -214,6 +216,8 @@ proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bo
   ## whose accents are showing (its byte), drawn lit like shift. `flash`:
   ## the key just typed, drawn as it was while pressed for a moment after
   ## (ui/events.nim times it), so a quick tap shows which key it was.
+  ## `corners`: the box is `top` px down glass `canvasHeight` tall whose
+  ## corners are rounded off that much, and each row stays clear of them.
   let
     pad = max(height div 40, 4)
     gap = max(height div 36, 3)
@@ -254,13 +258,23 @@ proc keyboardTree*(width, height: int, page: KeyboardPage, shift: int, paper: bo
       var across = 0
       if round:
         # As wide as the circle is at the row's edge farther from its
-        # centre, and the row's keys in units that fit there: a character
-        # one, enter two, the others one and a half, space at least three
-        # (every key one on the number pad, a grid of four by four).
+        # centre.
         let
           radius = max(min(width, canvasHeight) div 2 - RoundInset, 8)
           y0 = top + pad + rowIndex * (rowH + gap) - canvasHeight div 2
         across = min(max(2 * chordHalf(radius, max(abs(y0), abs(y0 + rowH))) - 4, 8), width - 2 * pad)
+      elif corners > 0:
+        # Clear of the glass's rounded corners where they reach the row: as
+        # wide as the glass is at its lower edge.
+        let
+          below = canvasHeight - (top + pad + rowIndex * (rowH + gap) + rowH)
+          room = width - 2 * max(pad, cornerCut(corners, below) + 2)
+        if room < cols * unit + (cols - 1) * gap:
+          across = max(room, 8)
+      if across > 0:
+        # The row's keys in units that fit there: a character one, enter
+        # two, the others one and a half, space at least three (every key
+        # one on the number pad, a grid of four by four).
         var
           halves = 0
           keys = 0

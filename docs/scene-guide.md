@@ -1121,6 +1121,42 @@ export function get(app, context) {
 }
 ```
 
+## Rounded corners
+
+Some glass cuts its corners off: a rectangle with rounded corners (the
+ESP-Mosaico's 480×480 AMOLED, the CrowPanel 2.01" watch's 240×296).
+`context.cornerRadius` is how round they are, in the app's pixels, when the
+app draws the panel's whole canvas (0 in a window, a split's cell or a
+layout's hole, on square glass and on a round panel, which has
+[its own rules](#round-panels)); `app.frame.cornerRadius` is the panel's. With
+`r` that radius, keep text, numbers and buttons out of the corners, and only
+there:
+
+- A row along the top or bottom edge (a header, a footer, a tab bar) keeps
+  its background to the edges and pads its ends by `Math.ceil(r * 0.6)`,
+  which clears the corners for anything more than a few pixels in from the
+  edge.
+- Anything else at a corner (a badge, a board, a card) sits
+  `Math.ceil(r * 0.35)` in from both edges.
+- The rest may run to the edges, and a picture or a background colour may fill
+  the whole canvas: the corners are drawn, just never seen. On square glass
+  `r` is 0 and nothing moves.
+- The frame's own keyboard, a list's scroll bar and the Text app keep clear of
+  the corners by themselves.
+
+```tsx
+export function get(app, context) {
+  const r = context.cornerRadius || 0
+  const ends = Math.max(16, Math.ceil(r * 0.6))
+  return (
+    <div className="flex flex-col w-full h-full bg-slate-900 text-white">
+      <div className={`flex items-center justify-between py-2 bg-slate-800 px-[${ends}px]`}>…</div>
+      <div className="flex-1 p-4">…</div>
+    </div>
+  )
+}
+```
+
 ## Small frames
 
 The scene that runs on a Raspberry Pi with hundreds of MB also gets installed
@@ -1607,6 +1643,12 @@ interface FrameOSApp {
      * whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS
      * 2026.11.15+; undefined before, so treat undefined as square). */
     round?: boolean;
+    /** How round the glass's corners are, in the app's pixels: 0 where they are square, half the shorter side on a
+     * round panel, and in between where the glass cuts its corners off (the ESP-Mosaico, a watch). An app that
+     * draws the whole panel keeps text and buttons clear of them: a box at a corner sits
+     * Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch the edges (FrameOS 2026.12.7+;
+     * undefined before, so treat undefined as 0). */
+    cornerRadius?: number;
     /** The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;
      * undefined before). */
     sceneName?: string;
@@ -1805,6 +1847,8 @@ interface FrameOSContext {
   round?: boolean;
   /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
   repainting?: boolean;
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), half the shorter side on a round panel, else 0. Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
+  cornerRadius?: number;
   [key: string]: any;
 }
 
@@ -2487,5 +2531,6 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
   string; its `<svg>` uses only the supported tags, and gradients use
   `userSpaceOnUse`.
 - Sizes come from the frame, not from constants.
-- On a round panel (`context.round`) what matters stays inside the circle.
+- On a round panel (`context.round`) what matters stays inside the circle,
+  and on glass with rounded corners (`context.cornerRadius`) out of them.
 - Nothing big is embedded as an object literal or kept alive between renders.

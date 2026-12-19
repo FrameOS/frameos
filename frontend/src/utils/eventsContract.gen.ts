@@ -1283,8 +1283,8 @@ export const keyboardLayouts: readonly { id: string; label: string }[] = [
 export const defaultKeyboardLayout = 'us'
 
 /** `context` keys per JavaScript sandbox. */
-export const codeContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "imageWidth", "imageHeight", "round"]
-export const appContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "nextSleep", "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "round", "repainting"]
+export const codeContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "imageWidth", "imageHeight", "round", "cornerRadius"]
+export const appContextKeys: readonly string[] = ["event", "payload", "loopIndex", "loopKey", "hasImage", "nextSleep", "image", "imageWidth", "imageHeight", "targetWidth", "targetHeight", "targetFit", "round", "repainting", "cornerRadius"]
 
 /** Ambient declarations for the Monaco editors: event names and payloads. */
 export const eventTypeDeclarations = `/** What each built-in scene event carries in \`context.payload\` (docs/events.md). */
@@ -1383,6 +1383,8 @@ export const codeContextMembers = `  /** The name of the event this run is handl
   imageHeight?: number;
   /** Whether this app draws a round panel's whole canvas: only the circle inside it shows and takes touches, so keep what matters inside that circle (docs/scene-guide.md "Round panels"). False in a window, a split's cell or a layout's hole, and on every other panel; undefined before FrameOS 2026.11.15. */
   round?: boolean;
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
+  cornerRadius?: number;
 `
 
 /** The members of a JavaScript app's `FrameOSContext`. */
@@ -1414,4 +1416,6 @@ export const appContextMembers = `  /** The name of the event this run is handli
   round?: boolean;
   /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
   repainting?: boolean;
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
+  cornerRadius?: number;
 `

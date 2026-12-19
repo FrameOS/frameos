@@ -321,6 +321,35 @@ suite "the setup hotspot's screen":
               inc outside
         check outside == 0
 
+  test "glass with rounded corners keeps the screens clear of them":
+    # The CrowPanel 2.01" watch (66 px corners on 240x296) and the
+    # ESP-Mosaico (76 px on 480x480): no ink where the glass is cut away.
+    for (w, h, radius) in [(240, 296, 66), (480, 480, 76)]:
+      panel(lcd = true)
+      boardPanelCorners = radius
+      # The panel's whole canvas, as on the board: the corners are its glass's.
+      frameConfig.width = w
+      frameConfig.height = h
+      status(ip = "192.168.1.20", version = "2026.12.7")
+      for portal in [false, true]:
+        let canvas = if portal: drawPortal(w, h) else: drawStatus(w, h)
+        let name = (if portal: "portal_" else: "status_") & $w & "x" & $h & "_corners"
+        canvas.shot(name)
+        checkpoint(name)
+        var cut = 0
+        for y in 0 ..< h:
+          for x in 0 ..< w:
+            # The status screen is black on white; the hotspot's, on an LCD,
+            # white on black.
+            let drawn = if portal: not canvas.ink(x, y) else: canvas.ink(x, y)
+            if drawn and min(x, w - 1 - x) < cornerCut(radius, min(y, h - 1 - y)):
+              inc cut
+        check cut == 0
+        if not portal: statusScreenGone()
+      boardPanelCorners = 0
+    frameConfig.width = 800
+    frameConfig.height = 480
+
   test "a panel too small for a code gets the facts as text":
     let (plan, code, _) = codeFor(72, 40)
     check plan.code == 0 and code.isNil

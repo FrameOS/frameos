@@ -1231,6 +1231,11 @@ export function get(app) {
   laid out above it (`keyboardBox`, `UiInput.round`). The same on the round
   ESP32 boards (the Waveshare 1.75" AMOLED, the CrowPanel 1.46" rotary:
   `boardPanelRound`).
+- **On glass with rounded corners** (the ESP-Mosaico, the CrowPanel 2.01"
+  watch: `panel_shape.nim` `panelCorners`, `boardPanelCorners`) a row the
+  corners reach is as wide as the glass is at its lower edge, its keys
+  narrower there (`keyboardTree`'s `corners`, which `layoutUi` is handed for
+  a UI that is the whole canvas, and the frame's docked keyboard too).
 - **Inside a layout** the keyboard is the frame's, not the scene's
   ([The frame's keyboard](#the-frames-keyboard)): on a small screen it takes
   the bottom of the panel and the whole layout, its bars included, is laid
@@ -1613,7 +1618,7 @@ export function get(app) {
   closes the list, a tap anywhere else, the frame's `back` or Escape closes
   it. A drag scrolls the list and picks nothing.
 - **On a round panel** it keeps an eighth of the height from the top and the
-  bottom.
+  bottom; on glass with rounded corners, `cornerInset` of them.
 
 How: `<select>` is a region of the layout (`UiRegion.field` 4), and which one
 is open is kept with the UI's input (`UiInput.open`). `layoutUi` builds the
@@ -1691,7 +1696,9 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   centre is an arc along the rim instead, `RoundInset` and a little in from
   it, across the box's height as far as 45° either side of 3 o'clock
   (`rimBar` in `ui/layout.nim`): every UI that scrolls gets it, the built-in
-  scenes' and every app's. The app does nothing for it.
+  scenes' and every app's. On glass with rounded corners it runs between
+  them, from where the arc reaches its right edge (`cornerFree`). The app
+  does nothing for either.
 - **A finger drags it**: once a press on it moves past the tap's slop
   along the way it scrolls, the content follows the finger and nothing is
   pressed (from where the box is at each move, so a `scrollTop` the app set

@@ -4,7 +4,7 @@
 ## as every host runs it. FRAMEOS_SWITCHER_PREVIEWS=<dir> also writes the
 ## pictures.
 
-import std/[algorithm, json, options, os, sequtils, strutils, times, unicode]
+import std/[algorithm, json, math, options, os, sequtils, strutils, times, unicode]
 import pixie
 import frameos/channels
 import frameos/types
@@ -749,6 +749,69 @@ block a_round_panel_scrolls_inside_its_square:
   scene.send("tap", touchAt(240, float(grid.y0 + grid.side + grid.gap div 2 + 10)))
   doAssert sent.len == 1 and sent[0][0] == evSceneSwitcher, "Close at 6 o'clock: " & $sent
   doAssert grid.tileW >= 80 and grid.tileH >= 64, $grid
+
+proc clearOfCorners(width, height, radius: int, where: string) =
+  ## Every element there is to press or type in, where it shows, on glass
+  ## whose corners are rounded off `radius` round (panel_shape.cornerCut), but
+  ## for a tile the bottom edge cuts while the list is scrolled part way.
+  for r in target().regions:
+    let v = r.visible
+    if r.handlers[ueClick] == 0 and r.field == 0:
+      continue # the list's box, which only scrolls
+    if v[3] >= float32(height - 1) and r.y + r.h > v[3]:
+      continue
+    if r.y < 64 and r.w >= r.h:
+      # The header's search, gear and Close are pills: each round end inside
+      # the corner's arc.
+      let half = r.h / 2
+      for cx in [r.x + half, r.x + r.w - half]:
+        let
+          cy = r.y + half
+          kx = clamp(cx, radius.float32, float32(width - radius))
+          ky = clamp(cy, radius.float32, float32(height - radius))
+        doAssert hypot(cx - kx, cy - ky) + half <= radius.float32 + 1,
+          where & ": a pill's end reaches a corner " & $r
+      continue
+    for (x, y) in [(v[0], v[1]), (v[2] - 1, v[1]), (v[0], v[3] - 1), (v[2] - 1, v[3] - 1)]:
+      let dx = min(int(x), width - 1 - int(x))
+      let dy = min(int(y), height - 1 - int(y))
+      doAssert dx >= cornerCut(radius, dy), where & ": a region reaches a corner at " & $(x, y) & " " & $r
+
+lcdBoard = true
+block glass_with_rounded_corners_keeps_the_header_and_tiles_clear_of_them:
+  # The ESP-Mosaico's AMOLED (76 px corners) and the CrowPanel watch's IPS
+  # (66 px on 240x296): Close and the search sit where the glass is at their
+  # top, the tiles far enough in that none has a corner off the glass.
+  for (device, width, height, radius) in [("amoled.co5300_480x480", 480, 480, 76),
+      ("lcd.gc9309_240x296", 240, 296, 66)]:
+    for count in [5, 20]:
+      listed = entries(count)
+      let scene = newSwitcher(config(width, height, device), opener = "scene-1")
+      let where = device & ", " & $count & " scenes"
+      preview("switcher-" & $width & "x" & $height & "-corners-" & $count, scene.draw(newImage(width, height)))
+      clearOfCorners(width, height, radius, where)
+      # Scrolled to its end, the last row stands clear of the bottom corners.
+      scene.state["highlight"] = %order()[count - 1].id
+      scene.send("button", %*{"label": "LEFT", "role": "prev", "action": "press"})
+      scene.send("button", %*{"label": "RIGHT", "role": "next", "action": "press"})
+      discard scene.draw(newImage(width, height))
+      clearOfCorners(width, height, radius, where & ", at the end")
+      # Close is still in the header's right end.
+      sent.setLen(0)
+      var closed = false
+      for r in target().regions:
+        if r.handlers[ueClick] > 0 and r.y < 40 and r.x > float32(width div 2) and not closed:
+          scene.tapRegion(r)
+          closed = sent.anyIt(it[0] == evSceneSwitcher)
+      doAssert closed, where & ": Close in the header"
+  # A square panel's header is as it was.
+  listed = entries(5)
+  let square = newSwitcher(config(480, 480, "framebuffer"), opener = "scene-1")
+  discard square.draw(newImage(480, 480))
+  var rightmost = 0'f32
+  for r in target().regions:
+    if r.y < 40: rightmost = max(rightmost, r.x + r.w)
+  doAssert rightmost >= 480 - 24, "square: Close at the edge, " & $rightmost
 
 proc offered(): JsonNode {.nimcall, gcsafe, raises: [].} =
   {.cast(gcsafe).}:

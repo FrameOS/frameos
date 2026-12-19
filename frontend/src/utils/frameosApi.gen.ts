@@ -53,6 +53,12 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * whole panel keeps its text and buttons inside the circle, or inside the square inside it (FrameOS
      * 2026.11.15+; undefined before, so treat undefined as square). */
     round?: boolean;
+    /** How round the glass's corners are, in the app's pixels, where it cuts them off (the ESP-Mosaico, a watch):
+     * 0 where they are square, and on a round panel, which is round. An app that draws the whole panel keeps
+     * text and buttons clear of them: a bar along the top or bottom pads its ends by Math.ceil(cornerRadius *
+     * 0.6), anything else at a corner sits Math.ceil(cornerRadius * 0.35) in from both edges, the rest may touch
+     * the edges (FrameOS 2026.12.7+; undefined before, so treat undefined as 0). */
+    cornerRadius?: number;
     /** The name of the scene showing. A layout's app gets the name of the scene it wraps (FrameOS 2026.11.5+;
      * undefined before). */
     sceneName?: string;

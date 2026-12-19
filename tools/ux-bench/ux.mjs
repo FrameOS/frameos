@@ -267,6 +267,7 @@ async function boot(under) {
     gpioButtons: panel.gpioButtons || [],
     rotate: panel.rotate || 0,
     round: !!panel.round,
+    corners: panel.corners || 0,
     panel: panel.panel,
   }
   if (!call('frameos_wasm_set_frame', 'boolean', ['string'], [JSON.stringify(frame)])) {
@@ -511,6 +512,19 @@ function resolveRole(role) {
 }
 const elementId = (e) => `${e.scene}#${e.node}:${e.key}`
 
+// Glass with its corners rounded off `panel.corners` round (the ESP-Mosaico,
+// the CrowPanel watch): how far past the arc a point of the canvas is, 0 on
+// the glass.
+function pastCorner(x, y) {
+  const r = panel.corners || 0
+  const dx = Math.min(x, W - x)
+  const dy = Math.min(y, H - y)
+  if (r <= 0 || dx >= r || dy >= r) return 0
+  return Math.max(Math.hypot(r - dx, r - dy) - r, 0)
+}
+// The most any corner of box [x0, y0, x1, y1] is past the arc.
+const boxPastCorner = (b) => Math.max(pastCorner(b[0], b[1]), pastCorner(b[2], b[1]), pastCorner(b[0], b[3]), pastCorner(b[2], b[3]))
+
 // Every UI element of the last render, whole (frameos_wasm_ui_elements):
 // one that reaches past the canvas and sits in no box that scrolls is out of
 // reach (the press map is cut at the canvas, so it cannot say); on a round
@@ -539,6 +553,16 @@ function elementProblems(sceneId) {
       if (past > 2) {
         const offAll = x1 <= 0 || y1 <= 0 || x0 >= W || y0 >= H
         out.push({ kind: offAll ? 'elementOffCanvas' : 'elementPastCanvas', past: Math.round(past), box: round2(e.box), takes: e.takes })
+      }
+    }
+    if (panel.corners && e.takes) {
+      // A button's corner off glass with rounded corners (past what a pill's
+      // own round end leaves empty). A row or a page that spans the panel
+      // shows its corner cut, which hides nothing: its text is the texts' check.
+      const [v0, v1, v2, v3] = e.visible
+      const past = boxPastCorner(e.visible)
+      if (v2 - v0 <= W / 2 && v3 - v1 <= H / 2 && past > 6) {
+        out.push({ kind: 'elementCutByCorner', past: Math.round(past), box: round2(e.visible) })
       }
     }
     if (panel.round && e.takes) {
@@ -619,6 +643,13 @@ function textProblems(sceneId) {
       if (past <= 2 && ((iw > 4 && vw < iw - 3) || (ih > 4 && vh < ih - 3))) {
         out.push({ kind: 'textClipped', text: label, shown: Math.round((Math.max(vw, 0) * Math.max(vh, 0)) / Math.max(iw * ih, 1) * 100) / 100, box: round2(t.ink) })
       }
+    }
+    if (panel.corners) {
+      // A corner of its letters off glass with rounded corners.
+      const v = onPanel(t.visible)
+      const ink = [Math.max(t.ink[0], v[0]), Math.max(t.ink[1], v[1]), Math.min(t.ink[2], v[2]), Math.min(t.ink[3], v[3])]
+      const past = ink[2] > ink[0] && ink[3] > ink[1] ? boxPastCorner(ink) : 0
+      if (past > 3) out.push({ kind: 'textCutByCorner', text: label, past: Math.round(past), box: round2(ink) })
     }
     if (panel.round) {
       const [v0, v1, v2, v3] = onPanel(t.visible)

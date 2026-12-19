@@ -99,6 +99,11 @@ bool fos_display_usb_disk(void);
  * Waveshare 1.75" AMOLED): the runtime keeps what it draws by itself inside
  * it (frameos/panel_shape.nim `boardPanelRound`). */
 bool fos_display_round(void);
+/* The radius, in panel pixels, of the corners the glass cuts off its
+ * rectangle (the ESP-Mosaico's AMOLED, the CrowPanel 2.01" watch's IPS): what
+ * the runtime draws by itself keeps out of them, and scenes are told
+ * (frameos/panel_shape.nim `boardPanelCorners`). 0 where they are square. */
+int fos_display_corners(void);
 /* The selected panel's name in the panel table ("EPD_10in3"), "" when
  * headless: the runtime reads its size from it for the automatic render
  * scale (frameos/render_scale.nim `panelInches`). */

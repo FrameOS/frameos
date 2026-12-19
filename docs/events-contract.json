@@ -94,6 +94,13 @@
         "optional": true,
         "sandboxes": ["app"],
         "description": "Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+)."
+      },
+      {
+        "name": "cornerRadius",
+        "type": "integer",
+        "optional": true,
+        "sandboxes": ["code", "app"],
+        "description": "How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md \"Rounded corners\"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7."
       }
     ]
   },

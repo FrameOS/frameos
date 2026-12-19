@@ -86,14 +86,25 @@ function grouped(scenes) {
 // of them, never larger ones. On a round panel the list is the square inside
 // the circle that stays ROUND_INSET in from the rim, so no cell shows a corner
 // off the glass. `unit`: what the sizes are a share of (the panel's shorter
-// edge, 400 in a desktop's window).
-function grid(width, height, round, unit) {
+// edge, 400 in a desktop's window). On glass with rounded corners (`corners`
+// their radius) the list keeps far enough in that no cell's corner is off it,
+// and the header's ends are where the glass is at its buttons' top.
+function grid(width, height, round, unit, corners) {
   unit = Math.min(unit > 0 ? unit : Math.min(width, height), 480)
   const cu = Math.min(unit, 400)
   const g = { round: false, lift: 0, beside: false, listX: 0, cx: 0, cy: 0, radius: 0, side: 0 }
   g.pad = clamp(permille(unit, 35), 4, 24)
   g.gap = clamp(permille(cu, 10), 2, 8)
   g.headerH = clamp(permille(unit, 110), 18, 64)
+  g.buttonH = clamp(div(g.headerH * 3, 4), 14, 48)
+  g.ends = g.pad
+  g.foot = 0
+  if (corners > 0 && !round) {
+    g.pad = Math.max(g.pad, cornerInset(corners))
+    g.ends = Math.max(g.pad, pillClear(corners, div(g.headerH - g.buttonH, 2), g.buttonH))
+    // A tile the keys bring into sight stops that far above the bottom too.
+    g.foot = g.pad
+  }
   g.headingH = clamp(permille(cu, 55), 14, 36)
   g.x0 = g.pad
   g.y0 = g.headerH + clamp(permille(unit, 25), 3, 16)
@@ -163,6 +174,16 @@ function lens(g, top, scroll) {
 }
 
 const chordHalf = (radius, dy) => (Math.abs(dy) >= radius ? 0 : Math.floor(Math.sqrt(radius * radius - dy * dy)))
+// Glass with its corners rounded off `r` round (context.cornerRadius,
+// panel_shape.nim): how far in from both edges a box at a corner keeps clear,
+// and how far in from a side a pill `h` tall, its top `top` from the glass's
+// top or bottom, keeps its round end on the glass.
+const cornerInset = (r) => Math.ceil(r * 0.35)
+const pillClear = (r, top, h) => {
+  const a = r - h / 2
+  const b = r - top - h / 2
+  return a <= 0 || b <= 0 ? 0 : Math.ceil(a - Math.sqrt(Math.max(a * a - b * b, 0)))
+}
 
 // ------------------------------------------------------------------ the model
 
@@ -208,8 +229,8 @@ function model(app) {
   const room = Array.isArray(app.state.room) ? app.state.room : null
   const round = !!app.frame.round
   let g
-  if (room) g = grid(room[0], room[1], round, room[2])
-  else g = grid(app.frame.width, app.frame.height, round, unitOf(app))
+  if (room) g = grid(room[0], room[1], round, room[2], room[3] || 0)
+  else g = grid(app.frame.width, app.frame.height, round, unitOf(app), app.frame.cornerRadius || 0)
   const m = {
     app, query, entries, paper, slow, keysOnly, home, round, g,
     headed: entries.length > 0 && entries[0].category !== '',
@@ -301,7 +322,7 @@ function reveal(m, index, centred) {
   const margin = g.y0 - g.listY
   let top = tileTop - margin
   if (heads(m, index - col)) top -= g.headingH
-  const bottom = tileTop + g.tileH + margin
+  const bottom = tileTop + g.tileH + Math.max(margin, g.foot)
   const y = scrolled(m)
   if (centred && (top < y || bottom > y + g.listH)) {
     // To the middle, then up to where a row starts, its heading's strip with
@@ -722,10 +743,11 @@ function header(m, width, size, small, button, lit) {
   const g = m.g
   const count = m.entries.length
   // The search, the gear and Close stand in one line, one height.
-  const buttonH = clamp(div(g.headerH * 3, 4), 14, 48)
+  const buttonH = g.buttonH
   let search = null
   if (!m.keysOnly) {
-    let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5), 64, Math.max(small * 16, 64)))}`
+    // What rounded corners take of the header comes off the search's width.
+    let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5) - 2 * (g.ends - g.pad), 64, Math.max(small * 16, 64)))}`
     c += px('h', buttonH) + px('px', Math.max(6, small)) + px('text', small)
     c += m.paper ? ' border-2 border-black bg-white text-black' : ' bg-zinc-800 focus:bg-zinc-700 placeholder:text-zinc-500'
     search = (
@@ -757,7 +779,7 @@ function header(m, width, size, small, button, lit) {
   }
   return (
     <div
-      className={`${at(0, 0, width, g.headerH)} flex items-center${m.paper ? ' border-b-2 border-black' : ''}${px('gap', g.gap)}${px('px', g.pad)}`}
+      className={`${at(0, 0, width, g.headerH)} flex items-center${m.paper ? ' border-b-2 border-black' : ''}${px('gap', g.gap)}${px('px', g.ends)}`}
       look="bar"
     >
       <span className={`grow truncate font-bold${px('text', size)}`}>Scenes</span>
@@ -824,9 +846,12 @@ export function get(app, context) {
   const width = context.targetWidth || context.imageWidth || app.frame.width
   const height = context.targetHeight || context.imageHeight || app.frame.height
   const unit = unitOf(app)
+  // The glass's rounded corners where this is the panel's whole canvas; none in
+  // a window or a layout's hole.
+  const corners = context.cornerRadius || 0
   const room = app.state.room
-  if (!Array.isArray(room) || room[0] !== width || room[1] !== height || room[2] !== unit)
-    frameos.setState('room', [width, height, unit])
+  if (!Array.isArray(room) || room[0] !== width || room[1] !== height || room[2] !== unit || (room[3] || 0) !== corners)
+    frameos.setState('room', [width, height, unit, corners])
   const m = model(app)
   if (m.opener && !m.entries.some((e) => e.id === m.opener)) {
     // Gone from the list since it opened: Close goes to the list's first.

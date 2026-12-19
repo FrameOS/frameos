@@ -110,6 +110,13 @@ int main(void)
     fos_lcd_qspi_size(&w, &h);
     CHECK(w == 466 && h == 466, "panel size %dx%d", w, h);
     CHECK(fos_lcd_qspi_round(), "the 1.75\" glass is round");
+    CHECK(fos_lcd_qspi_corners() == 0, "a round glass has no corners of its own");
+    fos_lcd_qspi_select_board("espressif_esp_mosaico", NULL);
+    CHECK(!fos_lcd_qspi_round() && fos_lcd_qspi_corners() == 76, "the Mosaico's corners: %d", fos_lcd_qspi_corners());
+    fos_lcd_qspi_select_board(NULL, "LCD_GC9309_240x296");
+    CHECK(fos_lcd_qspi_corners() == 66, "the watch's corners: %d", fos_lcd_qspi_corners());
+    fos_lcd_qspi_select_board(NULL, "LCD_ST7789_320x240");
+    CHECK(fos_lcd_qspi_corners() == 0, "the Advance 2.8\"'s are square");
     CHECK(fos_lcd_qspi_init() != 0, "the stub has no panel");
 
     if (failures) {

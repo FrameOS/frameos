@@ -19,7 +19,8 @@ import embedded_scene
 import embedded_runtime
 import frameos/scene_rhythm
 from frameos/apps import applyServiceSettings
-from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, PanelFormatRgb565
+from frameos/panel_shape import boardPanelCorners, boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound,
+  PanelFormatRgb565
 import frameos/utils/asset_colors
 import frameos/utils/dither
 from frameos/utils/http_client import releaseStrandedHttp
@@ -676,6 +677,7 @@ proc renderBufferFree(p: pointer) {.importc: "frameos_nim_free_render_buffer".}
 proc displayPresent(): bool {.importc: "fos_display_present", cdecl.}
 proc displayFormat(): cint {.importc: "fos_display_format", cdecl.}
 proc displayRound(): bool {.importc: "fos_display_round", cdecl.}
+proc displayCorners(): cint {.importc: "fos_display_corners", cdecl.}
 proc displayFast(): bool {.importc: "fos_display_fast", cdecl.}
 proc displayPaper(): bool {.importc: "fos_display_paper", cdecl.}
 proc displayName(): cstring {.importc: "fos_display_name", cdecl.}
@@ -695,6 +697,9 @@ proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes:
   # Only the circle inside the square shows (the Waveshare 1.75" AMOLED): the
   # built-in scenes, the keyboard and the edge swipes keep inside it.
   boardPanelRound = displayPresent() and displayRound()
+  # Glass with its corners rounded off (the ESP-Mosaico, the CrowPanel
+  # watch): scenes are told, and what the frame draws keeps out of them.
+  boardPanelCorners = if displayPresent(): displayCorners().int else: 0
   # A picture shows as it is written on every LCD, the RLCD's 1-bit
   # reflective glass among them, which is paper by its format.
   boardPanelFast = displayPresent() and displayFast()

@@ -30,6 +30,9 @@ typedef struct {
      * column part; this glass is wired from its sixth). */
     int x_gap, y_gap;
     bool round; /* only the circle inside the square is glass */
+    /* The radius, in pixels, of the corners the glass cuts off its rectangle
+     * (frameos/panel_shape.nim `panelCorners`, which names the same). */
+    uint8_t corners;
     int cs, sclk, data[4], rst;
     /* -1: QSPI, the CO5300's framing (an opcode and the command in an
      * address); else one lane, `data[0]`, and this GPIO low for a command. */
@@ -150,6 +153,9 @@ static const qspi_board_t k_boards[] = {
         .preset = "espressif_esp_mosaico",
         .panel = "AMOLED_CO5300_480x480",
         .width = 480, .height = 480,
+        /* A rounded square: a 6.1 mm arc on the 38.39 mm active area
+         * (Huaxia's H0216F002AMT004-1 drawing). */
+        .corners = 76,
         .cs = 50, .sclk = 42, .data = {36, 51, 35, 9}, .rst = 44,
         .dc = -1, .backlight = -1,
         .spi_hz = 40 * 1000 * 1000,
@@ -159,6 +165,9 @@ static const qspi_board_t k_boards[] = {
         .preset = "elecrow_crowpanel_watch_2in01",
         .panel = "LCD_GC9309_240x296",
         .width = 240, .height = 296,
+        /* A watch's glass: an 8.85 mm arc on the 32.04 x 39.52 mm active
+         * area (Elecrow's 3D model of the watch). */
+        .corners = 66,
         .cs = 9, .sclk = 7, .data = {8, -1, -1, -1}, .rst = 6,
         .dc = 10, .backlight = 13,
         .spi_hz = 80 * 1000 * 1000,
@@ -224,6 +233,11 @@ void fos_lcd_qspi_size(int *width, int *height)
 bool fos_lcd_qspi_round(void)
 {
     return s_board->round;
+}
+
+int fos_lcd_qspi_corners(void)
+{
+    return s_board->corners;
 }
 
 /* The S3's and the S31's SPI masters drive four lanes with DMA: both run the
