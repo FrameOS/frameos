@@ -361,7 +361,12 @@
   and the relative mouse as well (`movementX` / `movementY`). Bluetooth
   stays off by default and FrameOS is no Bluetooth-qualified product: no
   Bluetooth logo, no "certified" / "qualified", and never a paid plan's
-  feature (`embedded/esp32/README.md` "Qualification and licences"). `docs/events.md` "Input" is the spec; `test_input_state.nim` and the
+  feature (`embedded/esp32/README.md` "Qualification and licences"). A Linux
+  frame pairs them on the same frame page through BlueZ
+  (`frameos/bluetooth_linux.nim`, its C `bluetooth/fos_bluez.c` on sd-bus
+  loaded at run time: the ESP32's `bluetooth` facts and `bt*` actions, never
+  a page of its own) and reads them through evdev like USB ones; a Buildroot
+  image ships BlueZ with its bonds on the state partition. `docs/events.md` "Input" is the spec; `test_input_state.nim` and the
   evdev translator's `test_translate.nim` are where a rule gets its test.
   A JS app subscribes in its `config.json` (`events`, `"*"` per the contract's
   `heardByAll`) and hears through `onEvent`: `appsHear` beside `eventListeners`,
@@ -1870,9 +1875,10 @@
   ESP32's store asks `without=video`; `frameos.audio` the same with
   `sound`): keep the three alike. A scene that
   states `settings.needs` is taken at its word, `video` included: Files plays
-  video on a Pi, lists none on an ESP32 and states its needs without it. The samples are
-  Video player, Files (its viewer), Immich videos, Camera wall, Video from
-  URL, Archive films and Slow movie, all out of the playground.
+  video on a Pi, lists none on an ESP32 and states its needs without it, and
+  so do Plex and Jellyfin (their players). The samples are Video player,
+  Files (its viewer), Immich videos, Camera wall, Video from URL, Archive
+  films, Slow movie, Plex and Jellyfin, all out of the playground.
 
 ## ESP32 memory: `docs/esp32-memory.md`
 

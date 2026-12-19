@@ -479,7 +479,11 @@ kept.
   seen again draws at once) and renders again as each comes in, a render
   drawing the ones in (`fos_wasm_picture` in `tools/wasm/frameos_library.js`,
   `urlImage` in `js_async.nim`). One a render, at the preview's one render a
-  second, took 24 s for a page (2026-11-25).
+  second, took 24 s for a page (2026-11-25). The scene a picture came to runs
+  again at that render, in a window of a desktop too (`wasmPicturesCame`, as
+  a Pi's or an ESP32's is when its answer lands): until 2026-12-19 the
+  playground's store on Windows 98, whose window was not due, drew only the
+  covers it had seen before, and the rest at a tap or a scroll.
 - **The desktop's look.** Its header, tabs, buttons, search field and tiles
   name their role (`look="bar"`, `"selected"`, `"button"`, `"primary"`,
   `"field"`, `"option"`, `"page"`), so in a desktop's window it wears that

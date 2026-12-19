@@ -650,6 +650,14 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
   further on (`videoFrame`): made for e-paper.
+- **Plex** and **Jellyfin**: a movie or an episode from one's own media
+  server, which transcodes it to H.264 at the size it is laid out in, as one
+  progressive file (Plex's `start.mkv`, Jellyfin's `stream.mp4`: never HLS,
+  which the guard refuses), or plays the file as it is when it is H.264
+  already. Resumed where it was left, a seek on a transcode is a new
+  stream from there, and progress goes back to the server, so Continue
+  watching and watched marks follow. Both browse on every frame and offer
+  Play only where video plays: they state their needs without `video`.
 
 `frameos/src/frameos/tests/test_video_scenes.nim` plays them over clips made
 with lavfi (Video from URL over a local HTTP server); the player has its own

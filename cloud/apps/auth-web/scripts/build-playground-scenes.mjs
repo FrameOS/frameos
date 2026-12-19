@@ -40,6 +40,8 @@ export const excludedTemplates = new Set([
   "Homey remote",
   "Immich",
   "Immich videos",
+  // A Jellyfin server of one's own, signed in on the frame.
+  "Jellyfin",
   "MiniGPT",
   "OpenAI image",
   // A Hue Bridge on the home network, paired by its button.
