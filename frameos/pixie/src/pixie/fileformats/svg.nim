@@ -2319,6 +2319,27 @@ proc paintBounds(element: SvgElement): Rect {.raises: [PixieError].} =
       element.bounds = element.bounds.intersect(element.props.clip)
   element.bounds
 
+proc parsedRows*(node: SvgNode, rows: var tuple[y0, y1: float32]): bool =
+  ## The rows what the node's last parse draws can touch, into `rows`
+  ## (empty: none); false when that is not known (no parse kept, an element
+  ## not measured).
+  if node.parsedUnder.isNil:
+    return false
+  rows = (0'f32, 0'f32)
+  for element in node.parsed:
+    var b: Rect
+    try:
+      b = element.paintBounds()
+    except PixieError:
+      return false
+    if b.w <= 0 or b.h <= 0:
+      continue
+    if rows.y1 <= rows.y0:
+      rows = (b.y, b.y + b.h)
+    else:
+      rows = (min(rows.y0, b.y), max(rows.y1, b.y + b.h))
+  true
+
 proc join(a, b: Rect): Rect =
   let
     x = min(a.x, b.x)

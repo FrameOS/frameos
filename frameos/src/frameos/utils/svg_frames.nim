@@ -504,6 +504,54 @@ proc drawRows(layer: ScrollLayer, parsed: Svg, y0, y1: int) {.raises: [PixieErro
     parsed.renderInto(layer.image.view(0, at, layer.image.width, n), 0, y)
     y += n
 
+proc foundFrom(nodes: seq[SvgNode], node: SvgNode, at: var int): int =
+  ## `node`'s place in `nodes` (-1: none), looked for from `at` on and round:
+  ## in a list kept in order, one step.
+  let n = nodes.len
+  for k in 0 ..< n:
+    let i = (at + k) mod n
+    if nodes[i] == node:
+      at = i + 1
+      return i
+  -1
+
+proc rowsOf(r: tuple[y0, y1: float32], width: int): tuple[x, y, w, h: int] =
+  ## Whole rows around `r`: content rows are never above 0.
+  let y0 = max(int(r.y0), 0)
+  let y1 = int(r.y1) + (if r.y1 > float32(int(r.y1)): 1 else: 0)
+  (0, y0, width, max(y1 - y0, 0))
+
+proc changedRows(layer: ScrollLayer, nodes: seq[SvgNode], kept: seq[bool],
+    rows: var seq[tuple[x, y, w, h: int]]): bool =
+  ## The rows of the content its nodes changed: the rows of each node that is
+  ## new or was parsed again, and of each that went, read off the parse each
+  ## kept (pixie's, per node). A list building its next piece is that piece,
+  ## not a compare of every element (86 ms of a frame on an ESP32-S3). False
+  ## when a node changed in place, its old rows gone with its parse.
+  var found = newSeq[bool](layer.nodes.len)
+  var at = 0
+  for i, node in nodes:
+    let was = layer.nodes.foundFrom(node, at)
+    if was >= 0:
+      found[was] = true
+      if kept[i]:
+        continue
+      return false
+    var r: tuple[y0, y1: float32]
+    if not node.parsedRows(r):
+      return false
+    if r.y1 > r.y0:
+      rows.add rowsOf(r, layer.image.width)
+  for i, node in layer.nodes:
+    if found[i]:
+      continue
+    var r: tuple[y0, y1: float32]
+    if not node.parsedRows(r):
+      return false
+    if r.y1 > r.y0:
+      rows.add rowsOf(r, layer.image.width)
+  true
+
 proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, vh, sy, maxY: int,
     backdrop: ColorRGBA, like: Image, room: int): int =
   ## The box at `key` of `owner`'s UI as a layer: its content (`view`, the
@@ -576,27 +624,41 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
       # of them new (a piece of a list built), would be damage whole.
       let doc = SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
         ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+      # Which nodes come with their parse, before this one gives the others theirs.
+      var kept = newSeq[bool](view.children.len)
+      for i, node in view.children:
+        kept[i] = node.parseKept
       parsed = parseSvg(doc, vw, total, true)
       if layer.held.isNil or layer.total != total:
         layer.lo = 0
         layer.hi = 0
-      else:
+      elif not layer.changedRows(view.children, kept, rects):
+        rects.setLen(0)
         rects = damageRects(layer.held, parsed, vw, total, MaxRepaints).rects
       layer.held = parsed
       layer.nodes = view.children
       layer.total = total
     rects.add canvasRects(layer.canvases, parsed, vw, total)
     layer.canvases = parsed.canvasesShown
-    # What changed, where it is held.
+    # What changed, where it is held: drawn where it shows; elsewhere no longer
+    # held, drawn when it comes into sight (a list building its next piece a
+    # row ahead draws nothing for it now).
+    let (a, b) = (sy, sy + vh)
     for r in rects:
       let
         y0 = max(r.y, layer.lo)
         y1 = min(r.y + r.h, layer.hi)
-      if y1 > y0:
-        layer.drawRows(parsed, y0, y1)
-        drew.add (y0, y1)
+      if y1 <= y0:
+        continue
+      let (s0, s1) = (max(y0, a), min(y1, b))
+      if s1 > s0:
+        layer.drawRows(parsed, s0, s1)
+        drew.add (s0, s1)
+      if y0 < a:
+        layer.lo = max(layer.lo, min(y1, a))
+      if y1 > b:
+        layer.hi = min(layer.hi, max(y0, b))
     # The rows in sight, and those it holds about them.
-    let (a, b) = (sy, sy + vh)
     if a < layer.lo or b > layer.hi:
       var lo, hi: int
       if layer.hi > layer.lo and b > layer.hi and a < layer.hi:
