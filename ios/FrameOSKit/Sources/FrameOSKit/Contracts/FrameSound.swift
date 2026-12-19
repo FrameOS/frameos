@@ -1,0 +1,133 @@
+import Foundation
+
+/// One output a frame can sound through (`hardware.soundOutputs`, docs/audio.md "Outputs").
+public struct SoundOutput: Hashable, Sendable, Identifiable {
+    /// Stable: `buzzer`, `speaker`, a Pi's `alsa:<card id>`, later `bt:<address>`.
+    public var id: String
+    public var kind: String
+    public var name: String
+    /// Whether it can be heard now.
+    public var present: Bool
+    /// Where media / signals go now.
+    public var media: Bool
+    public var feedback: Bool
+
+    public init(id: String, kind: String, name: String, present: Bool = true, media: Bool = false, feedback: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.present = present
+        self.media = media
+        self.feedback = feedback
+    }
+}
+
+/// A frame's sound in its settings (docs/audio.md): one volume and one mute,
+/// and on a Linux frame where each kind of sound goes. A port of
+/// frontend/src/utils/frameSound.ts and of `frameHasSounds`
+/// (utils/clickSounds.ts), which decide where the SPA shows its Sound section.
+public enum FrameSound {
+    /// The board presets that make sounds: a buzzer, or the codec's speaker
+    /// (the SPA's SOUND_HARDWARE_PRESETS, the backend's EMBEDDED_SOUND_PRESETS).
+    public static let hardwarePresets: Set<String> = [
+        "seeed_reterminal_sticky", "seeed_reterminal_e1001", "seeed_reterminal_e1002", "seeed_reterminal_e1003",
+        "seeed_reterminal_e1004", "waveshare_esp32_s3_photopainter", "waveshare_esp32_s3_epaper_13_3e6",
+        "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_advance_2in8", "espressif_esp_mosaico",
+    ]
+
+    /// The outputs a Raspberry Pi has before it said anything (the SPA's PI_SOUND_OUTPUTS).
+    public static let piOutputs: [SoundOutput] = [
+        SoundOutput(id: "alsa:vc4hdmi0", kind: "hdmi", name: "HDMI 1"),
+        SoundOutput(id: "alsa:vc4hdmi1", kind: "hdmi", name: "HDMI 2"),
+        SoundOutput(id: "alsa:Headphones", kind: "headphones", name: "Headphone jack"),
+    ]
+
+    /// Whether the frame makes sounds, so its settings offer the volume: any
+    /// Linux frame but a virtual one, and an ESP32 board that reports sounds
+    /// (else its preset, or a buzzer pin someone set).
+    public static func present(_ frame: Frame, plane: PlaneKind) -> Bool {
+        if frame.hardware["platform"]?.stringValue == "virtual" { return false }
+        switch plane {
+        case .cloud:
+            if CloudSettingsContract.profile(for: frame) != "esp32" { return true }
+            if let reported = frame.hardware["sounds"], case .bool(let sounds) = reported { return sounds }
+            let preset = frame.hardware["hardwarePreset"]?.stringValueIfString ?? ""
+            if hardwarePresets.contains(preset) { return true }
+            return (frame["buzzer_pin"].nonNull?.intValue ?? frame.hardware["buzzerPin"]?.intValue ?? -1) >= 0
+        case .backend:
+            guard frame.mode == "embedded" else { return true }
+            let config = frame.deviceConfig
+            let preset = frame["embedded"]?["hardwarePreset"]?.stringValueIfString
+                ?? config["hardwarePreset"]?.stringValueIfString ?? ""
+            if hardwarePresets.contains(preset) { return true }
+            return ((config["buzzerPin"].nonNull ?? config["buzzer_pin"].nonNull)?.intValue ?? -1) >= 0
+        }
+    }
+
+    /// The volume, held to 0...100, 100 when unset.
+    public static func volume(_ value: JSONValue?) -> Int {
+        guard let number = value?.doubleValue, number.isFinite else { return 100 }
+        return max(0, min(100, Int(number.rounded())))
+    }
+
+    /// The outputs the frame said it has, each once: the cloud's
+    /// `hardware.soundOutputs`, else a backend's `sound.outputs`.
+    public static func outputs(_ frame: Frame) -> [SoundOutput] {
+        let raw = frame.hardware["soundOutputs"]?.arrayValue ?? frame["sound"]?["outputs"]?.arrayValue ?? []
+        var seen = Set<String>()
+        var outputs: [SoundOutput] = []
+        for item in raw {
+            guard let id = item["id"]?.stringValueIfString, !id.isEmpty, id.count <= 64, !seen.contains(id) else { continue }
+            seen.insert(id)
+            let name = item["name"]?.stringValueIfString?.trimmingCharacters(in: .whitespaces) ?? ""
+            outputs.append(SoundOutput(
+                id: id, kind: item["kind"]?.stringValueIfString ?? "", name: name.isEmpty ? id : name,
+                present: item["present"] != .bool(false), media: item["media"] == .bool(true),
+                feedback: item["feedback"] == .bool(true)
+            ))
+        }
+        return outputs
+    }
+
+    /// A "plays on" picker's choices: Automatic, the outputs (a Pi's usual
+    /// three when it reported none), "(not connected)" beside one that is
+    /// not there now, and a chosen id on no list.
+    public static func choices(_ outputs: [SoundOutput], chosen: String, kind: String) -> [(value: String, label: String)] {
+        let list = outputs.isEmpty ? piOutputs : outputs
+        let now = chosen.isEmpty ? outputs.first { kind == "media" ? $0.media : $0.feedback } : nil
+        var choices: [(value: String, label: String)] = [("", now.map { "Automatic (now \($0.name))" } ?? "Automatic")]
+        choices += list.map { ($0.id, $0.present ? $0.name : "\($0.name) (not connected)") }
+        if !chosen.isEmpty && !choices.contains(where: { $0.value == chosen }) {
+            choices.append((chosen, "\(chosen) (not seen)"))
+        }
+        return choices
+    }
+
+    /// `sound_route` as two ids, "" automatic.
+    public static func route(_ value: JSONValue?) -> (media: String, feedback: String) {
+        let id = { (text: JSONValue?) -> String in
+            guard let text = text?.stringValueIfString, text.count <= 64 else { return "" }
+            return text
+        }
+        return (id(value?["media"]), id(value?["feedback"]))
+    }
+}
+
+/// "Sound" as the settings offer it (the SPA's SoundSection).
+public struct SoundChoice: Sendable, Equatable {
+    public var disabledReason: String?
+    /// A Linux frame: where each kind of sound goes is chosen too.
+    public var linux: Bool
+    public var outputs: [SoundOutput]
+    /// When the frame takes a change.
+    public var appliedNote: String
+
+    public static let volumeHelp = "How loud the frame is: its tones, its tap and click sounds, a video's sound and "
+        + "anything a scene plays. A scene can make its own sound quieter, never louder."
+    public static let mediaHelp = "Where a video's sound and other longer sounds play. Automatic picks a USB speaker "
+        + "or a sound card first, then HDMI, then the headphone jack."
+    public static let signalsHelp = "Where short sounds play: a scene's tones and reminders. Automatic uses the same "
+        + "output as media."
+
+    public var text: String { disabledReason ?? "\(Self.volumeHelp) \(appliedNote)" }
+}

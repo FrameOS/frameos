@@ -143,6 +143,41 @@ struct FrameSettingsView: View {
                     }
                 }
 
+                if let sound = service.soundChoice(frame) {
+                    let volume = volumeBinding(frame, service)
+                    Section {
+                        LabeledContent("Volume") {
+                            HStack {
+                                Slider(value: volume, in: 0...100, step: 5)
+                                Text("\(Int(volume.wrappedValue))%").monospacedDigit().frame(minWidth: 44, alignment: .trailing)
+                            }
+                        }
+                        .disabled(sound.disabledReason != nil)
+                        Toggle("Mute", isOn: mutedBinding(frame, service))
+                            .disabled(sound.disabledReason != nil)
+                        if sound.linux {
+                            let media = soundRouteBinding("media", frame, service)
+                            Picker("Media plays on", selection: media) {
+                                ForEach(FrameSound.choices(sound.outputs, chosen: media.wrappedValue, kind: "media"), id: \.value) {
+                                    Text($0.label).tag($0.value)
+                                }
+                            }
+                            .disabled(sound.disabledReason != nil)
+                            let signals = soundRouteBinding("feedback", frame, service)
+                            Picker("Signals sound on", selection: signals) {
+                                ForEach(FrameSound.choices(sound.outputs, chosen: signals.wrappedValue, kind: "feedback"), id: \.value) {
+                                    Text($0.label).tag($0.value)
+                                }
+                            }
+                            .disabled(sound.disabledReason != nil)
+                        }
+                    } header: {
+                        Text("Sound")
+                    } footer: {
+                        Text(sound.text)
+                    }
+                }
+
                 if let wave = service.epaperWaveformChoice(frame) {
                     let picked = epaperWaveformBinding(frame, service)
                     Section {
@@ -281,6 +316,32 @@ struct FrameSettingsView: View {
 
     func cpuModeBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<String> {
         Binding { edits["cpu_mode"]?.stringValue ?? service.cpuMode(frame) } set: { edits["cpu_mode"] = .string($0) }
+    }
+
+    /// The frame's sound, edited under the cloud's names; a backend keeps them
+    /// in device_config (SettingsService.saveSettings moves them there).
+    func volumeBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<Double> {
+        Binding { Double(edits["volume"]?.intValue ?? service.volume(frame)) } set: {
+            edits["volume"] = .number($0.rounded())
+        }
+    }
+
+    func mutedBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<Bool> {
+        Binding { edits["muted"]?.boolValue ?? service.muted(frame) } set: { edits["muted"] = .bool($0) }
+    }
+
+    /// One kind's output in `sound_route`, the other kept as it is.
+    func soundRouteBinding(_ kind: String, _ frame: Frame, _ service: FrameOSService) -> Binding<String> {
+        func route() -> (media: String, feedback: String) {
+            edits["sound_route"].map { FrameSound.route($0) } ?? service.soundRoute(frame)
+        }
+        return Binding { kind == "media" ? route().media : route().feedback } set: { value in
+            let current = route()
+            edits["sound_route"] = .object([
+                "media": .string(kind == "media" ? value : current.media),
+                "feedback": .string(kind == "feedback" ? value : current.feedback),
+            ])
+        }
     }
 }
 
@@ -493,6 +554,10 @@ struct ButtonMapView: View {
                 triple: app.frame(frameId).map { ButtonBindings.supportsTriplePress($0, cloud: app.current?.kind != .backend) } ?? false,
                 motion: app.frame(frameId).map { Accelerometer.present($0) } ?? false,
                 light: app.frame(frameId).map { Frontlight.present($0) } ?? false,
+                sound: app.frame(frameId).map {
+                    FrameSound.present($0, plane: app.current?.kind ?? .cloud)
+                        && ButtonBindings.supportsVolumeActions($0, cloud: app.current?.kind != .backend)
+                } ?? false,
                 lockLook: app.frame(frameId).map { ButtonBindings.supportsLockScreenLook($0, cloud: app.current?.kind != .backend) } ?? false
             ) { binding in
                 bindings.append(binding)
@@ -512,6 +577,9 @@ struct AddBindingSheet: View {
     let motion: Bool
     /// The frame has a light of its own (Frontlight.present): a press may turn it off and on.
     let light: Bool
+    /// The frame makes sounds (FrameSound.present) on a FrameOS that takes
+    /// the volume commands: a press may turn it up, down, set it or mute it.
+    let sound: Bool
     /// The frame's FrameOS shows a lock screen scene
     /// (ButtonBindings.supportsLockScreenLook).
     let lockLook: Bool
@@ -530,6 +598,8 @@ struct AddBindingSheet: View {
     /// lock's marks show is not asked: they are drawn where a rule says its
     /// keys are, which only a preset's rule does, never one added here.
     @State private var lockScene = ""
+    /// The volume a Set volume press sets.
+    @State private var setVolume = Double(ButtonBindings.defaultSetVolume)
     /// The Show scene's settings set here, by field name (the SPA's row of
     /// the scene's public fields): a field left alone keeps the scene's own.
     @State private var settings: [String: JSONValue] = [:]
@@ -575,8 +645,17 @@ struct AddBindingSheet: View {
                 }
                 Section("Do") {
                     Picker("Action", selection: $kind) {
-                        ForEach(ButtonBindings.actionKinds + (light ? ["toggleLight"] : []) + ["showScene"] + (voice ? ["voiceChat"] : []), id: \.self) {
+                        ForEach(ButtonBindings.actionKinds + (light ? ["toggleLight"] : [])
+                            + (sound ? ButtonBindings.soundActionKinds : []) + ["showScene"] + (voice ? ["voiceChat"] : []), id: \.self) {
                             Text(ButtonBindings.actionTitles[$0] ?? $0).tag($0)
+                        }
+                    }
+                    if kind == "setVolume" {
+                        LabeledContent("Volume") {
+                            HStack {
+                                Slider(value: $setVolume, in: 0...100, step: 5)
+                                Text("\(Int(setVolume))%").monospacedDigit().frame(minWidth: 44, alignment: .trailing)
+                            }
                         }
                     }
                     if kind == "showScene" {
@@ -620,7 +699,8 @@ struct AddBindingSheet: View {
                         let state = kind == "showScene" ? SceneForm.applyState(sceneFields, values: settings) : [:]
                         let locks = kind == "screenLock" && lockLook
                         add(ButtonBinding(gesture: gesture, kind: kind, sceneId: kind == "showScene" ? sceneId : nil, state: state,
-                                          lockScene: locks && !lockScene.isEmpty ? lockScene : nil))
+                                          lockScene: locks && !lockScene.isEmpty ? lockScene : nil,
+                                          volume: kind == "setVolume" ? Int(setVolume.rounded()) : nil))
                         dismiss()
                     }
                     .disabled((input == 0 && label.trimmingCharacters(in: .whitespaces).isEmpty) || (kind == "showScene" && sceneId.isEmpty))
