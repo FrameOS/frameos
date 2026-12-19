@@ -266,7 +266,9 @@ Content-Type: audio/L16; rate=16000; channels=1
   process's memory on both planes (like the cloud's AI turns): a restart
   mid-sentence loses the sentence, which the frame reports as an error.
 - Transcription: OpenAI `POST /v1/audio/transcriptions`, model
-  `gpt-4o-mini-transcribe`, the PCM wrapped as a WAV, the frame's scene names
+  `gpt-transcribe` (since 2026-12-18; `gpt-4o-mini-transcribe` before it
+  shuts down on 2027-02-26), billed by the second of audio and metered on the
+  cloud as one input unit a second, the PCM wrapped as a WAV, the frame's scene names
   as the `prompt` (so "the bird journal" is heard as the scene it is). The
   key is the one the plane's AI chat uses (backend: Settings → OpenAI
   `backendApiKey`; cloud: the account's key or the shared operator key

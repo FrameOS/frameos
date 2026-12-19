@@ -157,8 +157,14 @@ function keywordOf(node: SceneNode | undefined): string {
   return typeof keyword === "string" ? keyword : node?.type ?? "?";
 }
 
-function addUsage(total: ModelUsage, part: ModelUsage): ModelUsage {
+export function emptyModelUsage(): ModelUsage {
+  return { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+}
+
+export function addUsage(total: ModelUsage, part: ModelUsage): ModelUsage {
   return {
+    cacheWriteTokens: total.cacheWriteTokens + part.cacheWriteTokens,
+    cachedInputTokens: total.cachedInputTokens + part.cachedInputTokens,
     inputTokens: total.inputTokens + part.inputTokens,
     outputTokens: total.outputTokens + part.outputTokens,
     reasoningTokens: total.reasoningTokens + part.reasoningTokens,
@@ -221,7 +227,7 @@ class SceneConverter {
   private readonly nodesById = new Map<string, SceneNode>();
   private readonly items: ConversionItem[] = [];
   private modelCalls = 0;
-  private usage: ModelUsage = { inputTokens: 0, outputTokens: 0, reasoningTokens: 0 };
+  private usage: ModelUsage = emptyModelUsage();
   private modelName: string | undefined;
   private readonly instructions: string;
   private readonly maxAttempts: number;

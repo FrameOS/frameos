@@ -52,8 +52,9 @@ export interface AiUsageInput {
   // The turn's id, and the idempotency handle. One row per turn, forever.
   turnId: string;
   // As the provider reported it: `inputTokens` still INCLUDING the cached
-  // ones. splitProviderUsage does the separating.
+  // reads and the cache writes. splitProviderUsage does the separating.
   usage: {
+    cacheWriteTokens?: number | undefined;
     cachedInputTokens?: number | undefined;
     inputTokens?: number | undefined;
     outputTokens?: number | undefined;
@@ -165,6 +166,7 @@ export async function recordAiUsage(
     .insert(aiUsageRecords)
     .values({
       accountId: input.accountId ?? null,
+      cacheWriteTokens: usage.cacheWriteTokens,
       cachedInputTokens: usage.cachedInputTokens,
       chatId: input.chatId ?? null,
       context: input.context ?? null,
@@ -256,6 +258,7 @@ export async function postUsageRecord(
         rounds: row.rounds,
         surface: row.surface,
         tokens: {
+          cacheWrite: row.cacheWriteTokens,
           cachedInput: row.cachedInputTokens,
           input: row.inputTokens,
           output: row.outputTokens,
@@ -404,6 +407,7 @@ function toRecord(row: UsageRow): AiUsageRecord {
     priceMicros: row.priceMicros,
     turnId: row.turnId,
     usage: {
+      cacheWriteTokens: row.cacheWriteTokens,
       cachedInputTokens: row.cachedInputTokens,
       inputTokens: row.inputTokens,
       outputTokens: row.outputTokens,
@@ -426,6 +430,7 @@ function emptyRecord(turnId: string, currency: string): AiUsageRecord {
     priceMicros: 0n,
     turnId,
     usage: {
+      cacheWriteTokens: 0,
       cachedInputTokens: 0,
       inputTokens: 0,
       outputTokens: 0,

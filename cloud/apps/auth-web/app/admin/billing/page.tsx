@@ -157,7 +157,7 @@ export default async function AdminBillingPage() {
               { key: "surface", label: "Surface" },
               { key: "mode", label: "Mode" },
               { align: "right", key: "turns", label: "Turns" },
-              { align: "right", key: "tokens", label: "Tokens (in / cached / out)" },
+              { align: "right", key: "tokens", label: "Tokens (in / cached / written / out)" },
               { align: "right", key: "list", label: "At list prices" },
               { align: "right", key: "cost", label: "Our cost" },
               { align: "right", key: "price", label: "Priced to customers" },
@@ -189,7 +189,7 @@ export default async function AdminBillingPage() {
                   row.turns.toString(),
                   <span className="copy">
                     {row.inputTokens.toString()} / {row.cachedInputTokens.toString()} /{" "}
-                    {row.outputTokens.toString()}
+                    {row.cacheWriteTokens.toString()} / {row.outputTokens.toString()}
                   </span>,
                   formatMicrosUsd(row.listCostMicros),
                   formatMicrosUsd(row.costMicros),
@@ -201,7 +201,7 @@ export default async function AdminBillingPage() {
                   row.surface,
                   row.meteringMode,
                   Number(row.turns),
-                  Number(row.inputTokens + row.cachedInputTokens + row.outputTokens),
+                  Number(row.inputTokens + row.cachedInputTokens + row.cacheWriteTokens + row.outputTokens),
                   Number(row.listCostMicros),
                   Number(row.costMicros),
                   Number(row.priceMicros),

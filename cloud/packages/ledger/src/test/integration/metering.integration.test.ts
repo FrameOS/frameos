@@ -80,6 +80,7 @@ describe("AI metering", () => {
     // Cached input separated out of the provider's total, reasoning kept as
     // the subset of output it is.
     expect(result.record.usage).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 12_000,
       inputTokens: 40_000,
       outputTokens: 30_000,
@@ -321,6 +322,56 @@ describe("AI metering", () => {
 
     expect(before.record.costMicros).toBe(442_400n);
     expect(after.record.costMicros).toBe(884_800n);
+  });
+
+  // GPT-5.6 and later bill a token written to the prompt cache at 1.25x
+  // the input rate and report it inside input_tokens, like the cached reads.
+  // A gpt-6.1-terra scene turn writes a fifth of its input: priced as plain
+  // input it metered about 19% low (migration 0092).
+  it("prices the cache writes at their own rate, and every report counts them", async () => {
+    await goLive();
+    const accountId = await createAccount();
+    const result = await recordAiUsage(db, {
+      ...turn(accountId, uuid(40)),
+      model: "gpt-6.1-terra",
+      usage: { cacheWriteTokens: 20_000, cachedInputTokens: 270_000, inputTokens: 300_000, outputTokens: 1_500 },
+    });
+    // 10,000 plain x $1 + 270,000 cached x $0.05 + 20,000 written x $1.25
+    // + 1,500 out x $5, in micro-dollars.
+    expect(result.record.usage).toMatchObject({ cacheWriteTokens: 20_000, cachedInputTokens: 270_000, inputTokens: 10_000 });
+    expect(result.record.costMicros).toBe(10_000n + 13_500n + 25_000n + 7_500n);
+    expect(result.record.priceMicros).toBe(72_800n);
+    expect(result.entries[0]?.metadata).toMatchObject({
+      pricing: { cacheWriteMicrosPerMtok: "1250000", model: "gpt-6.1-terra", priceSource: "table" },
+    });
+    // The page's and the books' list cost are worked out again from the row
+    // and its snapshot: the writes are in both.
+    const usage = await accountAiUsage(db, accountId, utcDayWindow());
+    expect(usage.listCostMicros).toBe(56_000n);
+    const [summary] = await aiUsageSummary(db, utcDayWindow());
+    expect(summary).toMatchObject({ cacheWriteTokens: 20_000n, listCostMicros: 56_000n });
+  });
+
+  // The promotional gpt-5.6-sol price ran through 2026-11-21; the list price
+  // is a row of its own from the day after (migration 0092).
+  it("prices gpt-5.6-sol at its promotion before 2026-11-22 and at list after", async () => {
+    await goLive();
+    const accountId = await createAccount();
+    const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    const before = await recordAiUsage(db, {
+      ...turn(accountId, uuid(41)),
+      model: "gpt-5.6-sol",
+      occurredAt: new Date("2026-11-21T12:00:00Z"),
+      usage,
+    });
+    const after = await recordAiUsage(db, {
+      ...turn(accountId, uuid(42)),
+      model: "gpt-5.6-sol",
+      occurredAt: new Date("2026-11-22T12:00:00Z"),
+      usage,
+    });
+    expect(before.record.costMicros).toBe(24_000_000n);
+    expect(after.record.costMicros).toBe(35_000_000n);
   });
 
   // The provider reports the dated snapshot it served (`gpt-5.5` comes back

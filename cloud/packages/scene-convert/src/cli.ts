@@ -1,5 +1,5 @@
 // frameos-scene-convert <scene.json> [--out converted.json] [--openai-key KEY]
-//                       [--model gpt-5.5] [--dry-run] [--types ai-context.json]
+//                       [--model gpt-6.3-astra] [--dry-run] [--types ai-context.json]
 //
 // The same conversion the cloud runs at POST /api/scenes/convert, offline:
 // a self-hoster's scene in, a JavaScript scene out, the OpenAI bill on

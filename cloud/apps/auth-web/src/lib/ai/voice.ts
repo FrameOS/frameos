@@ -62,9 +62,11 @@ export const VOICE_SESSIONS_PER_FRAME_PER_15_MIN = 20;
 // Under this much audio nobody said anything a transcription could hear.
 export const VOICE_MIN_AUDIO_BYTES = Math.round(0.3 * VOICE_BYTES_PER_SECOND);
 export const VOICE_SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-// The model that hears: OpenAI's small transcription model, priced per audio
-// token (pricing.ts), fine on a sentence.
-export const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
+// The model that hears: OpenAI's file transcription model, billed by the
+// second of audio ($0.0045 a minute; the ledger meters a second as one input
+// unit, pricing.ts). gpt-4o-mini-transcribe, before it, shuts down on
+// 2027-02-26. The same on the backend (app/utils/voice_chat.py).
+export const TRANSCRIPTION_MODEL = "gpt-transcribe";
 export const TRANSCRIPTION_URL = "https://api.openai.com/v1/audio/transcriptions";
 export const MAX_TRANSCRIPT_CHARS = 4000;
 export const MAX_VOICE_ROUNDS = 6;
@@ -219,6 +221,9 @@ export function pcmToWav(pcm: Uint8Array, sampleRate = VOICE_SAMPLE_RATE_HZ): Ui
   return out;
 }
 
+// What the meter is handed: for a model billed by duration (gpt-transcribe:
+// `usage: {type: "duration", seconds}`) the seconds of audio as input, for
+// one billed by token its tokens.
 export type TranscriptionUsage = { inputTokens: number; outputTokens: number };
 
 /** What was said, as text, and what OpenAI charged for hearing it. Throws
@@ -262,17 +267,31 @@ export async function transcribePcm(
   }
   const payload = (await response.json()) as {
     text?: unknown;
-    usage?: { input_tokens?: unknown; output_tokens?: unknown } | undefined;
+    usage?:
+      | { input_tokens?: unknown; output_tokens?: unknown; seconds?: unknown; type?: unknown }
+      | undefined;
   };
   const text = typeof payload.text === "string" ? payload.text.trim().slice(0, MAX_TRANSCRIPT_CHARS) : "";
-  const usage =
-    payload.usage && typeof payload.usage.input_tokens === "number"
-      ? {
-          inputTokens: payload.usage.input_tokens,
-          outputTokens: typeof payload.usage.output_tokens === "number" ? payload.usage.output_tokens : 0,
-        }
+  return { text, usage: transcriptionUsage(payload.usage) };
+}
+
+export function transcriptionUsage(
+  usage: { input_tokens?: unknown; output_tokens?: unknown; seconds?: unknown; type?: unknown } | undefined,
+): TranscriptionUsage | null {
+  if (!usage) {
+    return null;
+  }
+  if (usage.type === "duration") {
+    return typeof usage.seconds === "number" && Number.isFinite(usage.seconds)
+      ? { inputTokens: Math.max(0, Math.ceil(usage.seconds)), outputTokens: 0 }
       : null;
-  return { text, usage };
+  }
+  return typeof usage.input_tokens === "number"
+    ? {
+        inputTokens: usage.input_tokens,
+        outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : 0,
+      }
+    : null;
 }
 
 // ----------------------------------------------------------------- prompt

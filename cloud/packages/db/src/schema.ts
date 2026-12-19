@@ -1869,10 +1869,16 @@ export const aiModelPrices = pgTable(
     cachedInputMicrosPerMtok: bigint("cached_input_micros_per_mtok", {
       mode: "bigint",
     }).notNull(),
-    // Reasoning tokens bill as output; there is deliberately no third price.
+    // Reasoning tokens bill as output; there is deliberately no price of
+    // their own.
     outputMicrosPerMtok: bigint("output_micros_per_mtok", {
       mode: "bigint",
     }).notNull(),
+    // A token written to the prompt cache (GPT-5.6 and later: 1.25x input).
+    // Null is a model that charges nothing for a write: the input price.
+    cacheWriteMicrosPerMtok: bigint("cache_write_micros_per_mtok", {
+      mode: "bigint",
+    }),
     currency: text("currency").default("USD").notNull(),
     effectiveFrom: timestamp("effective_from", {
       withTimezone: true,
@@ -1910,8 +1916,9 @@ export const billingSettings = pgTable("billing_settings", {
 // the pricing snapshot behind both numbers.
 //
 // Token counts here are DISJOINT, unlike the provider's: `inputTokens` is
-// the UNCACHED input, `cachedInputTokens` the rest of what was sent, so each
-// multiplies by its own price without a subtraction anybody can forget.
+// the plain input, `cachedInputTokens` what was read from the prompt cache
+// and `cacheWriteTokens` what was written to it, so each multiplies by its
+// own price without a subtraction anybody can forget.
 // `reasoningTokens` stays a subset of `outputTokens` and is recorded for
 // analysis only — it bills as output, which is how the provider bills it.
 export const aiUsageRecords = pgTable(
@@ -1936,6 +1943,7 @@ export const aiUsageRecords = pgTable(
     credentialSource: text("credential_source").notNull(),
     inputTokens: integer("input_tokens").default(0).notNull(),
     cachedInputTokens: integer("cached_input_tokens").default(0).notNull(),
+    cacheWriteTokens: integer("cache_write_tokens").default(0).notNull(),
     outputTokens: integer("output_tokens").default(0).notNull(),
     reasoningTokens: integer("reasoning_tokens").default(0).notNull(),
     rounds: integer("rounds").default(0).notNull(),

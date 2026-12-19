@@ -1,7 +1,9 @@
 export {
+  addUsage,
   convertScene,
   convertScenes,
   describeReport,
+  emptyModelUsage,
   hasJavaScriptAppSource,
   hasNimOnlyAppSource,
   ModelBudgetExceededError,
@@ -15,6 +17,7 @@ export {
   DEFAULT_CONVERT_REASONING_EFFORT,
   ModelRequestError,
   openAiModelPort,
+  supportsReasoning,
   type ModelPort,
   type ModelRequest,
   type ModelResult,
