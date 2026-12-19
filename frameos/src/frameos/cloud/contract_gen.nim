@@ -311,9 +311,23 @@ const CloudContractSettings* = @[
       KeyRule(name: "media", rule:
         Rule(kind: rkString, maxLen: 64)),
       KeyRule(name: "feedback", rule:
+        Rule(kind: rkString, maxLen: 64)),
+      KeyRule(name: "record", rule:
+        Rule(kind: rkString, maxLen: 64)),
+      KeyRule(name: "voice", rule:
         Rule(kind: rkString, maxLen: 64))]),
   profiles: @[
     ProfileSpec(profile: "linux", since: "2026.12.7")]),
+  SettingSpec(key: "microphone_off", rule:
+    Rule(kind: rkBool),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "input_gain", rule:
+    Rule(kind: rkInt, hasMin: true, min: -12.0, hasMax: true, max: 24.0),
+  profiles: @[
+    ProfileSpec(profile: "linux", since: "2026.12.7"),
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
   SettingSpec(key: "auto_rotate", rule:
     Rule(kind: rkBool),
   profiles: @[

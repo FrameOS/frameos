@@ -39,6 +39,8 @@ when defined(frameosEmbedded) or defined(frameosWasm):
       elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
         NoVideoHere & """"}"""
       elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
+      elif what == "record" or what == "stopRecord":
+        """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
       elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
       else: """{"error":"""" & NoVideoHere & """"}""")
 
@@ -466,6 +468,12 @@ else:
         for video in runtime.videos.mitems:
           video.sound.pause()
 
+  proc recordJson(e: JsAppEvalEnv, what: string, arg: JsonNode): JsonNode =
+    ## frameos.record and stopRecord (docs/audio.md "Recording"): not built
+    ## yet, so every answer is a recording that cannot start.
+    %*{"__frameosType": "recording", "id": 0, "record": arg{"key"}.getStr("record"),
+       "state": "error", "error": "No microphone here"}
+
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
     ## The prelude's one door for video: `op` and its options as JSON, JSON
     ## text back.
@@ -494,6 +502,8 @@ else:
           e.runtime.images.del(e.runtime.videos[i].id)
           e.runtime.videos.delete(i)
         return nimStringToJS(ctx, "true")
+      of "record", "stopRecord":
+        return nimStringToJS(ctx, $recordJson(e, what, arg))
       of "info":
         return nimStringToJS(ctx, $videoInfoJson(e, arg))
       of "frame":

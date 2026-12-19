@@ -150,6 +150,9 @@ enum CloudFramesContractSource {
         },
         "since": "2026.8.31"
       },
+      "input_gain": {
+        "since": "2026.12.7"
+      },
       "led_pin": {
         "since": "2026.10.20"
       },
@@ -173,6 +176,9 @@ enum CloudFramesContractSource {
       },
       "mic_pwr_pin": {
         "since": "2026.10.20"
+      },
+      "microphone_off": {
+        "since": "2026.12.7"
       },
       "muted": {
         "since": "2026.12.7"
@@ -288,6 +294,9 @@ enum CloudFramesContractSource {
         "restart": true,
         "since": "2026.8.31"
       },
+      "input_gain": {
+        "since": "2026.12.7"
+      },
       "input_settings": {
         "restart": true,
         "since": "2026.9.23"
@@ -297,6 +306,9 @@ enum CloudFramesContractSource {
       },
       "metrics_interval": {
         "since": "2026.8.30"
+      },
+      "microphone_off": {
+        "since": "2026.12.7"
       },
       "muted": {
         "since": "2026.12.7"
@@ -779,6 +791,11 @@ enum CloudFramesContractSource {
       "maxItems": 16,
       "type": "array"
     },
+    "input_gain": {
+      "max": 24,
+      "min": -12,
+      "type": "int"
+    },
     "input_settings": {
       "keys": {
         "grabKeyboard": {
@@ -839,6 +856,9 @@ enum CloudFramesContractSource {
       "max": 48,
       "min": -1,
       "type": "int"
+    },
+    "microphone_off": {
+      "type": "bool"
     },
     "muted": {
       "type": "bool"
@@ -938,6 +958,14 @@ enum CloudFramesContractSource {
           "type": "string"
         },
         "media": {
+          "maxLen": 64,
+          "type": "string"
+        },
+        "record": {
+          "maxLen": 64,
+          "type": "string"
+        },
+        "voice": {
           "maxLen": 64,
           "type": "string"
         }

@@ -954,12 +954,48 @@ export const cloudFramesContract = {
           "feedback": {
             "type": "string",
             "maxLen": 64
+          },
+          "record": {
+            "type": "string",
+            "maxLen": 64
+          },
+          "voice": {
+            "type": "string",
+            "maxLen": 64
           }
         },
         "minKeys": 1
       },
       "profiles": {
         "linux": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "microphone_off": {
+      "rule": {
+        "type": "bool"
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.7"
+        },
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "input_gain": {
+      "rule": {
+        "type": "int",
+        "min": -12,
+        "max": 24
+      },
+      "profiles": {
+        "linux": {
+          "since": "2026.12.7"
+        },
+        "esp32": {
           "since": "2026.12.7"
         }
       }

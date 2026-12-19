@@ -29,6 +29,21 @@ is decided here so that it lands without a redesign.
 - Four **device commands** change the volume and the mute
   (`volumeUp`, `volumeDown`, `setVolume`, `toggleMute`), from a key, a
   schedule, a plane, the MCP or a phone. A scene cannot send them.
+- **Every sound that plays is a source** of the frame's mixer ("The mixer"):
+  a scene's `frameos.audio` and a video's soundtrack by scene and key, the
+  frame's own signals as one more. Each has a volume and a mute of the
+  owner's, kept by its key, under the frame's. A sound with no picture plays
+  on in the background until it is stopped; it belongs to the mixer, not to
+  the scene's interpreter.
+- **One core mixes them**, portable C every host compiles
+  (`audio/fos_mix.c`): the levels, a 10-band equalizer and a balance a
+  source, and what is heard of it for a meter, a spectrum and a wave.
+- A frame also has a **list of inputs** (microphones), each
+  `{id, kind, name, present}`, one rule for which one hears
+  (`fos_input_route`), one gain, and one **microphone off** switch that
+  nothing gets past ("Inputs"). A scene records with `frameos.record`, a red
+  permission, and the frame draws its recording mark while it does
+  ("Recording").
 
 ## Outputs
 
@@ -243,21 +258,26 @@ Kept small, one native for the player (`jsVideo`, as before):
   plays its soundtrack with no change. What it returns says `audio` (true
   while its sound plays: the source has a sound and the frame has a media
   output).
-- **`frameos.audio(key, {src, storage, loop, paused, start, volume, muted, headers})`**:
+- **`frameos.audio(key, {src, storage, loop, paused, start, background, volume, muted, eq, balance, bars, wave, headers})`**:
   a sound with no picture (an internet radio, a podcast, an alarm sound): the
-  same sources and the same network guard as a video, the same player
-  without its picture. It returns `{ __frameosType: "audio", id, audio, src,
-  state, time, duration, live, volume, muted, audible, error }` and draws
-  nothing (`audible`: an output takes it). It plays while its scene shows:
-  the runner pauses it when another scene is switched to and lets it go on
-  when its scene comes back (`pauseSceneSounds`). On a desktop of windows a
-  window that loses the focus hears that too, so a radio in a window that is
-  not in front pauses (background music across scenes is later). A sibling,
-  not a video with no picture: an author looking for a radio looks for
-  `audio`, and an image ref that is never an image is a trap (an `<img>` of
-  it draws nothing, silently). `seekVideo` and `releaseVideo` take it too:
-  they act on the app's player of that key, whichever it is. 4 at most an app,
-  as for videos.
+  same sources and the same network guard as a video. It returns
+  `{ __frameosType: "audio", id, audio, source, src, state, time, duration,
+  live, volume, muted, audible, background, mixer, meta, bars, wave, peak,
+  error }` and draws nothing (`audible`: an output takes it). It is a source
+  of the mixer, `<scene id>/<key>`, and plays in the background by default
+  ("Background play"); `background: false` pauses it while its scene does
+  not show, as 2026.12.7 did. Called with the key alone it is what plays
+  under that key. A sibling, not a video with no picture: an author looking
+  for a radio looks for `audio`, and an image ref that is never an image is
+  a trap (an `<img>` of it draws nothing, silently). `seekVideo` and
+  `releaseVideo` take it too: they act on the app's player of that key,
+  whichever it is. 4 at most an app, as for videos.
+- **`eq`, `balance`, `bars`, `wave`** on both calls ("Equalizer, balance and
+  what is heard"); **`meta`** in what both return ("What a sound says of
+  itself").
+- **`frameos.record(key, {...})` and `frameos.stopRecord(key)`**: a
+  recording into the frame's assets, under the red permission `microphone`
+  ("Recording").
 - **`frameos.tone()`** plays on a Pi now: the same notes as a triangle wave
   (the browser preview's) on the feedback output, at the frame's volume.
   `app.frame.tone` is true there when a feedback output is present.
@@ -265,12 +285,20 @@ Kept small, one native for the player (`jsVideo`, as before):
   (a Linux frame with ffmpeg), false on an ESP32, in the preview, on an
   Android frame and on a Pi without ffmpeg. A scene asks it before it offers
   a film, never an error's words.
-- **`app.frame.sound`**: `{ volume, muted, feedback, media }`, the frame's
-  volume and mute and the KIND of output each kind of sound goes to now
-  (`buzzer`, `speaker`, `hdmi`, `headphones`, `i2s`, `usb`, `browser`), ""
-  where none. Undefined on a runtime before it. A scene asks
-  `app.frame.sound?.media` before it offers a soundtrack. Read when read: a
-  volume changed while a scene shows is the next read's.
+- **`app.frame.sound`**: `{ volume, muted, feedback, media, record,
+  microphoneOff, sources }`, the frame's volume and mute, the KIND of output
+  each kind of sound goes to now (`buzzer`, `speaker`, `hdmi`, `headphones`,
+  `i2s`, `usb`, `browser`, "" where none), the kind of input a recording
+  hears with (`usb`, `i2s`, `pdm`, `codec`; "" none or the microphone off),
+  and the mixer's sources now: `{source, scene, key, kind, state,
+  background, volume, muted, output, meta}` each, `kind` one of `audio`,
+  `video`, `feedback`, `record`, `volume` and `muted` the owner's level for
+  it, `meta` its title, artist, stream title and station name where it has
+  them. Never a source's `src`: a URL may hold a token. Undefined on a
+  runtime before it. A scene asks `app.frame.sound?.media` before it offers
+  a soundtrack, and a player lists what plays in the background from
+  `sources`. Read when read: a volume changed while a scene shows is the
+  next read's.
 - **A need, not a permission.** Sound reaches nothing of the owner's (no
   data, no network, no device but the speaker), and the frame's volume, mute
   and outputs are the owner's ceiling, so there is nothing to grant. What
@@ -279,6 +307,207 @@ Kept small, one native for the player (`jsVideo`, as before):
   Raspberry Pi frame with a speaker", left out of an ESP32's store
   (`without=sound`) until an ESP32 plays media. A video's soundtrack adds no
   need: a video plays without it.
+
+## The mixer
+
+Every sound that plays is a **source**: a scene's `frameos.audio` (kind
+`audio`), a video's soundtrack (`video`), the frame's own signals, its taps,
+keys, cues and a scene's tones (`feedback`, one source for all of them), and
+a recording, which is heard nowhere but has a meter (`record`). The frame
+lists them (`app.frame.sound.sources`, the frame page's Sounds section), and
+each has its own level.
+
+- **A source's key is stable**: `<scene id>/<key>` for a scene's sound (the
+  key its app named), `feedback` for the frame's. The owner's level for it
+  (0 to 100, and a mute) is kept by that key, so a radio comes back at the
+  level it had, after a restart too: a Linux frame keeps the last 64 keys
+  heard in `state/sound_sources.json`, an ESP32 in NVS.
+- **How loud** is the frame's volume, times the owner's level for the source
+  (the same curve, `fos_volume_gain_q16`), times the app's share (`volume`,
+  0 to 1): `fos_mix_gain`. The frame's mute, the owner's mute of the source
+  and the app's `muted` each silence it. No app sets the owner's level or
+  another source's.
+- **Stop** on the frame page ends a background source now. It stays stopped
+  for its scene's calls with the same `src` (state `stopped`, so the app
+  shows it stopped), and starts again when the app asks anew: another `src`,
+  or `seekVideo` on its ref (a player's Play; 0 for a radio).
+- **The core is one file of portable C**, `frameos/src/frameos/audio/fos_mix.c`
+  (header `fos_mix.h`): no allocation, no threads, no I/O, no ALSA, no
+  FreeRTOS. The host owns the memory (one `fos_mix_t`, each source's ring and
+  history), takes its lock round each call, writes each source's PCM in
+  (`fos_mix_write`, at the source's own rate: the core resamples) and takes
+  each output's mix out (`fos_mix_take`, an ALSA period, an I2S buffer). The
+  Linux engine (`fos_audio_linux.c`) is its first host and the ESP32's
+  player its second. 12 sources at once, the feedback included.
+
+### Background play
+
+A sound with no picture is the frame's once it plays, not its scene's.
+
+- `frameos.audio` plays on when its scene is switched away from, when its
+  window loses the focus, and when its scene's interpreter goes (an ESP32 lets
+  interpreters go; a Pi when memory is short). It stops at `releaseVideo`, at
+  a new `src`, at its end (without `loop`), at Stop on the frame page, and
+  when its scene leaves the frame (removed, or a new set without it).
+- **Its scene finds it again by key**: the host keeps the playing source
+  under `<scene id>/<key>`, and the app's next `frameos.audio(key, ...)` in
+  any interpreter is that source (the same `src` goes on where it is). With
+  the key alone (`frameos.audio(key)`) it is what plays, or `id` 0 and state
+  `stopped`: a player shows the radio that plays when its scene comes back
+  without starting one.
+- `background: false` ties it to its scene: it pauses while its scene does
+  not show and goes on when it does (2026.12.7's only way).
+- **A video's soundtrack is never in the background**: it plays only while
+  its picture is drawn (a picture of a film nobody sees is no radio).
+- At most 8 sources of scenes play at once on a frame; a ninth stops the
+  background one started first.
+
+### Equalizer, balance and what is heard
+
+For the music players (a Winamp, a radio), the same options on
+`frameos.audio` and `frameos.video`:
+
+- **`eq: {preamp, bands}`**: Winamp's ten bands (60, 170, 310, 600 Hz, 1, 3,
+  6, 12, 14, 16 kHz), each -12 to 12 dB, and a preamp in dB before them. A
+  band is a peaking filter (a biquad, Q about 1.4) in the core; a flat one is
+  not run. Changed at once, smoothed over a few milliseconds so it does not
+  click.
+- **`balance`**: -1 the left alone, 0 both, 1 the right alone (the other side
+  turned down, never panned across).
+- **`bars: n`** (up to 75) asks for the spectrum of what is heard now, `n`
+  bars from 40 Hz to 16 kHz on a log scale, 0 to 1 (a 512-point FFT of the
+  source's history); **`wave: n`** (up to 576) for its wave, -1 to 1, and
+  `peak` (each channel, 0 to 1) for a meter. They are what the speaker plays
+  now (what the device still holds is taken off), before the frame's volume:
+  a quiet frame still shows the music. One analysis is a few hundred
+  microseconds on a Pi Zero, so a player that draws 25 times a second asks
+  25 times.
+
+### What a sound says of itself
+
+`meta` in what `frameos.audio` and `frameos.video` return, where the source
+says it: a file's tags (ID3, Vorbis comments, MP4: `title`, `artist`,
+`album`, `genre`, `date`, `track`), a radio's `name` and `genre` (icy-name,
+icy-genre) and its current song (`stream`, the ICY `StreamTitle`, as it
+changes), and the codec, bitrate (kbit/s), rate and channels. `duration` is
+on the ref as before. On a Pi ffmpeg reads them from the stream's head; a
+radio's `StreamTitle` comes in the stream itself every few seconds, and the
+runtime reads it there (ffmpeg's command line never shows it).
+
+### One read
+
+A video's URL is read once: one ffmpeg reads the source and demuxes it, the
+picture's packets as they are (`-c:v copy`) on its stdout and the sound
+decoded to PCM on a second pipe; nothing downloads it twice.
+
+- The runtime reads the picture's packets ahead into memory (up to 8 MB,
+  about 8 s of a 1080p film) whatever the picture's ring holds, so a file
+  whose sound lies seconds after its picture in the file (a Matroska
+  cluster) never stops the sound, and hands them to the picture's decoder:
+  the Pi's hardware, as the ISP and zero-copy launches did already (their one
+  ffmpeg gains the sound's pipe and nothing else), or for every other video a
+  second ffmpeg that decodes from its stdin (`-f nut`), as the one ffmpeg
+  did from the source.
+- The sound's PCM goes into its source in the mixer, and the A/V rule
+  ("A video's soundtrack" below) keeps it with the picture as before.
+- A video with no sound to play (`muted`, none in the file, no media output)
+  is one ffmpeg as before. A video unmuted while it plays starts its launch
+  again where it is.
+
+## Inputs
+
+What a frame hears through, beside what it sounds through.
+
+| kind | what it is | where | id |
+| --- | --- | --- | --- |
+| `pdm` | a PDM microphone | ESP32: the reTerminals, the Sticky, the CrowPanels (`fos_mic.c`) | `pdm` |
+| `codec` | a codec's ADC: an ES7210, an ES8311's own | ESP32: the Waveshare boards, the ESP-Mosaico (`fos_codec.c`) | `codec` |
+| `usb` | a USB microphone, a webcam's | a Pi (ALSA capture) | `alsa:<card id>` |
+| `i2s` | a microphone HAT on the I2S pins | a Pi (ALSA capture) | `alsa:<card id>` |
+| `bluetooth` | a headset (HFP) | later | |
+| `android` | the Android frame's | later | |
+
+- A Pi lists every ALSA card with a capture device (`/proc/asound/pcm`,
+  "capture 1"), with the same `dlopen` of libasound as the outputs: none, no
+  inputs. An ESP32 lists the one its board has.
+- **Which input hears** is one rule, `fos_input_route` (`fos_sound_rules.c`),
+  for each use: `record` (a scene's recording) and `voice` (the voice chat).
+  The chosen one (`sound_route.record`, `sound_route.voice`: an input's id,
+  "" automatic) when present, else a USB microphone, an I2S HAT, a codec, a
+  PDM microphone: what a person added beats what the board came with.
+- **One gain** (`input_gain`, -12 to 24 dB, default 0), after the board's own,
+  for every use.
+- **Microphone off** (`microphone_off`, both profiles, default off): nothing
+  on the frame hears anything, no voice chat and no recording; a recording
+  that runs ends, its file whole. It is the switch over the voice chat's own
+  (`voice_chat`, an ESP32's): microphone off means no voice chat and no
+  recording, voice chat off means no voice chat. Set on the frame page, from
+  either plane and the phone apps; reported as `hardware.microphoneOff`.
+- The frame page's Sounds section lists the inputs, a level meter of the one
+  that records (heard while the page shows it, with the recording mark), the
+  gain and the switch.
+
+### Recording
+
+`frameos.record(key, {to, storage, format, rate, channels, maxSeconds, paused, bars, wave})`
+records from the frame's input into a file in its assets, and the Assets
+panel lists it like any other file.
+
+- It starts at the first call and goes on while the app calls it every
+  render, with the options as they are now (`paused` holds it). It ends at
+  `frameos.stopRecord(key)` (the file is whole when that returns), at
+  `maxSeconds` (300 by default, 3600 at most), when its scene stops showing,
+  when the microphone is turned off, and when the frame's storage is full. A
+  recording is never in the background.
+- **The format rule: WAV is what every host makes and plays.** `format:
+  "wav"` (the default) is 16-bit PCM WAV on a Pi and IMA ADPCM WAV on an
+  ESP32 (a quarter of the bytes: an SD card's write speed and room), and the
+  ref says which (`wav`, `wav-adpcm`). ffmpeg plays both on a Pi, the
+  ESP32's player plays both, a browser plays PCM. `opus` (Ogg Opus) and `m4a`
+  (AAC) are a Pi's (ffmpeg encodes them): a host that cannot make one writes
+  WAV and the ref's `format` and `to` say so. 16 kHz mono by default
+  (speech), 8 to 48 kHz. The header: `audio/fos_wav.h`, one writer for every
+  host.
+- **Where it goes**: `to` is a path in the assets, its extension the
+  format's; left out, `recordings/<key> <date> <time>.wav`. A recording under
+  `recordings/` needs only `microphone`; anywhere else needs `assets-write`
+  too.
+- It returns `{ __frameosType: "recording", id, record, to, storage, format,
+  state, time, bytes, input, bars, wave, peak, error }`, with `bars`, `wave`
+  and `peak` for a meter as for a sound; it is a source of kind `record` while
+  it runs.
+- One microphone, one listener: while the voice chat listens a recording
+  waits (state `starting`), and while a scene records the voice key is
+  declined.
+
+### Privacy
+
+Sound out reaches nothing of the owner's; a microphone does. So:
+
+- **`microphone` is a red permission** (`utils/sceneAccess.ts`, detected on
+  save from `frameos.record(` / `frameos.stopRecord(`, the permission column
+  of docs/frameos-api.json, the generator refuses a mismatch). An app
+  without it gets `id` 0 and state `error`.
+- **The frame's own store refuses it** like the other red tags
+  (`needs_owner`: a scene that asks for it is installed from a plane by its
+  owner, never by the store on the frame), and `microphone` is a store need
+  beside `sound` (`utils/sceneNeeds.ts`, both planes' filters: a frame with
+  no input is not offered such a scene).
+- **The recording mark**: while anything hears (a recording, the page's
+  meter), the runtime draws a red dot with a ring in the panel's top right,
+  after the scene's render and over everything, where no scene can cover or
+  hide it, and lights the LED on a board with one. The render after it ends
+  takes it away.
+- Nothing hears while the microphone is off, and nothing a scene can do
+  turns it on.
+
+### The voice key and a recording scene
+
+The voice key stays the voice chat's (docs/buttons.md): a recording scene
+starts and stops with a tap, its own keys, or the Action key's press, never
+its hold. While it records, holding the voice key is declined with the dull
+cue. An owner who wants a key's hold to record maps it in the scene's "Map
+buttons" on a key the frame's map leaves free.
 
 ## Linux
 
@@ -388,12 +617,11 @@ Turned down:
   child): no live volume (a filter fixed at launch), no clock to take the
   frames by, and two videos would fight for the device. It is the simplest and
   the worst.
-- **The same ffmpeg writing the PCM as a second pipe**: one read of the
-  source, but one process: a ring full of pictures stops ffmpeg, and with it
-  the sound, whenever the file's sound comes later in it than the picture it
-  goes with (a Matroska file's clusters: seconds). It is the right shape once
-  the picture's side reads ahead in compressed packets (the ISP and zero-copy
-  launches already demux), which is the next step ("Next").
+- **The same ffmpeg decoding the picture and writing the PCM as a second
+  pipe**: one read of the source, but a ring full of pictures stops ffmpeg,
+  and with it the sound, whenever the file's sound comes later in it than the
+  picture it goes with (a Matroska file's clusters: seconds). "One read"
+  above reads ahead in compressed packets instead.
 
 ### What it costs a Pi Zero W
 
@@ -498,10 +726,14 @@ speaker out of range falls back and comes back by itself.
 - **A board rendered on its plane** (docs/server-rendering.md): its tones
   ride `X-FrameOS-Tone` as before, and the board plays them at its own volume
   and mute (its settings store row). Nothing else a plane renders sounds.
-- **The Android frame**: the app is the panel; it would be the sound too
-  (`android` output), the runtime handing PCM over its socket to an
-  `AudioTrack`, at Android's own media volume times the frame's. Later; until
-  then it lists no output.
+- **The Android frame**: today it has no sound. Its runtime is the Linux one
+  built for `--os:android`, and the ALSA engine is left out of that build
+  (no ALSA, and bionic has no `posix_spawn` before API 28): no outputs, no
+  inputs, `frameos.audio` answers state `error`, a video plays without its
+  soundtrack, `frameos.tone` answers false and `app.frame.sound` lists
+  nothing. Later the app is the sound too (`android` output and input), the
+  runtime handing PCM over its socket to an `AudioTrack`, at Android's own
+  media volume times the frame's.
 - **Spoken voice replies**, later: the plane's answer as speech (a TTS's PCM
   or Opus) is a media sound, played where `sound_route.media` goes: on a Pi by the
   mixer, on a codec ESP32 once it plays PCM (WAV first). The words on the
@@ -541,9 +773,6 @@ for scenes that sound by themselves at times nobody is there.
 
 ## Next
 
-- **One read**: the picture's launches read ahead in compressed packets and
-  the same ffmpeg writes the sound, so a URL is downloaded once (the Pi Zero's
-  Wi-Fi). The ISP and zero-copy launches demux already.
 - A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
   USB speaker.
 - A per-output trim; Quiet hours; the preview playing a soundtrack.

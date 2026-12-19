@@ -362,6 +362,10 @@ typedef struct {
                                     * Default 100, as loud as before. Live. */
     bool muted;                    /* nothing sounds (the LED still follows the
                                     * notes); `volume` is kept. Live. */
+    bool microphone_off;           /* nothing hears: no voice chat, no recording
+                                    * (docs/audio.md "Inputs"). Live. */
+    int8_t input_gain;             /* dB added to what the microphone hears,
+                                    * -12..24, after the board's own. Live. */
     bool bluetooth;               /* Bluetooth LE keyboards and mice
                                     * (fos_bt.c), read at boot. Default off. */
     uint8_t cpu_mode;              /* fos_cpu_mode_t, read at boot */

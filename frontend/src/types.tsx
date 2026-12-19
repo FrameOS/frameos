@@ -110,6 +110,9 @@ export type ClickSounds = 'silent' | 'normal'
 export interface SoundRoute {
   media?: string
   feedback?: string
+  /** Where sound comes from (docs/audio.md "Inputs"): an input id from `soundInputs` for a scene's recording and the voice chat. */
+  record?: string
+  voice?: string
 }
 
 /** One output a frame can sound through (`hardware.soundOutputs`, docs/audio.md "Outputs"). */
@@ -623,6 +626,10 @@ export interface FrameType {
   muted?: boolean
   /** Linux: where each kind of sound goes (`sound_route`, 2026.12.7+); unset = automatic. */
   sound_route?: SoundRoute
+  /** Every microphone off, no voice chat and no recording (docs/audio.md "Inputs"), both profiles (2026.12.7+). */
+  microphone_off?: boolean
+  /** dB added to what the microphone hears, -12 to 24 (2026.12.7+); unset = 0. */
+  input_gain?: number
   /** The experimental e-paper waveform (docs/epaper-waveforms.md); unset = stock. */
   epaper_waveform?: string
   /** That waveform's options as text (`name=value` pairs); unset or "" = the waveform's own. */
@@ -1284,10 +1291,11 @@ export interface AppConfig {
    * What the app may do on the frame (utils/sceneAccess.ts): "shell", "files" (read any file),
    * "assets" (read the assets folder), "assets-write" (write it), "frame" (frameos.frame: the
    * frame page's settings and powers, FrameOS 2026.11.8+), "code" (frameos.code), "store"
-   * (frameos.storeAction: the scenes on the frame and its layout, FrameOS 2026.11.15+). Filled
+   * (frameos.storeAction: the scenes on the frame and its layout, FrameOS 2026.11.15+), "microphone"
+   * (frameos.record: recordings of what the frame hears, FrameOS 2026.12.7+). Filled
    * from a JS app's code on every save; the frame gives the app exactly this list (FrameOS 2026.10.16+).
    */
-  permissions?: ('shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store')[]
+  permissions?: ('shell' | 'files' | 'assets' | 'assets-write' | 'frame' | 'code' | 'store' | 'microphone')[]
   /**
    * The events a JS app's onEvent hears, without an event node: contract names, the scene's
    * custom events, or "*" (docs/events.md "Apps that subscribe"; FrameOS 2026.11+).
