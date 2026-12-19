@@ -28,8 +28,9 @@
  * - `microphone`: it records what the frame hears (`frameos.record`:
  *   docs/audio.md "Recording"), which takes a frame with a microphone: a
  *   Raspberry Pi with one for now. An ESP32 records nothing yet, so its store
- *   leaves such a scene out (`without=microphone`), as a Pi with no
- *   microphone does. It is a red permission too (sceneAccess.ts).
+ *   leaves such a scene out (`without=microphone`). A Pi's never does: a USB
+ *   microphone can come any minute, and such a scene says when none is
+ *   there. It is a red permission too (sceneAccess.ts).
  * - `accelerometer`: it is moved by tilting, flicking or shaking the frame
  *   (`frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and
  *   `orientation` events: docs/accelerometer.md), which a frame with an
