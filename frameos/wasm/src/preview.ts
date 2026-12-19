@@ -8,7 +8,7 @@ import { attachKeyboardInput, attachPointerInput, previewHasGesture, writeHostCl
 import { PreviewCursor, type CursorSprite } from './cursor'
 import { pageHasGesture, pickFiles, safeFileName, saveFile, type PreviewFileRequest } from './files'
 import { playTones } from './tones'
-import { soundForPage, type SoundFile, type SoundOwner, type SoundPlay } from './sound'
+import { soundForPage, type SoundFile, type SoundOwner, type SoundPlay, type SoundRecord } from './sound'
 import type {
   FrameOSScene,
   PreviewAssetEntry,
@@ -300,10 +300,10 @@ export class FrameOSPreview {
     this.worker.onmessage = (event: MessageEvent) => this.handleMessage(event.data ?? {})
     if (options.sound !== false) {
       this.soundOwner = {
-        report: (report, samples) =>
+        report: (report, samples, recorded = []) =>
           this.toRuntime(
-            { type: 'soundReport', report, samples },
-            samples.map((heard) => heard.data)
+            { type: 'soundReport', report, samples, recorded },
+            [...samples.map((heard) => heard.data), ...recorded.map((heard) => heard.data)]
           ),
         wantFile: (path) => this.toRuntime({ type: 'soundFile', path }),
       }
@@ -452,7 +452,8 @@ export class FrameOSPreview {
           soundForPage().play(
             this.soundOwner,
             Array.isArray(msg.plays) ? (msg.plays as SoundPlay[]) : [],
-            Array.isArray(msg.files) ? (msg.files as SoundFile[]) : []
+            Array.isArray(msg.files) ? (msg.files as SoundFile[]) : [],
+            Array.isArray(msg.records) ? (msg.records as SoundRecord[]) : []
           )
         }
         break

@@ -42,10 +42,13 @@
 //                                          (data an ArrayBuffer), written into the folder request `id` named
 //   {type: 'fileTransferDone', id, ok, error?}  the page's end of request `id` without files: a download saved
 //                                          (ok), or the picker or the save given up (error 'cancelled')
-//   {type: 'soundReport', report, samples}  how each sound goes, as the page plays it: `report` is
-//                                          {rate, waiting, players: [{id, state, time, duration, error, note, meta}]}
+//   {type: 'soundReport', report, samples, recorded}  how each sound goes, as the page plays it: `report` is
+//                                          {rate, waiting, microphone: {present, name}, players: [{id, state, time,
+//                                          duration, error, note, meta}], records: [{id, opened, error}]}
 //                                          (frameos/sound_remote.nim remoteHeard), `samples` [{id, frames, data}]
-//                                          what was heard of each lately, `data` an ArrayBuffer of `frames` stereo s16
+//                                          what was heard of each lately, `data` an ArrayBuffer of `frames` stereo s16,
+//                                          `recorded` [{id, frames, data}] what the microphone heard for a recording,
+//                                          `frames` of s16 at the recording's rate and channels
 //   {type: 'soundFile', path}              the page let go of a file's bytes that a sound plays: sent again
 // Messages out:
 //   {type: 'ready', sceneInfo, sceneStateSeeded, browserAssets, runtimeVersion, pointerEvents, inputEvents, gpioEvents,
@@ -73,11 +76,13 @@
 //   {type: 'clipboard', text}                 a Copy or a Cut in a JSX field: for the browser's clipboard
 //   {type: 'tone', notes}                     the scene's frameos.tone() (docs/tones.md): "hz:ms,..." with 0 Hz
 //                                            a rest, for the page to play as the frame's buzzer would
-//   {type: 'sound', plays, files}            what the page plays now (docs/audio.md "The browser"): `plays` is
+//   {type: 'sound', plays, files, records}   what the page plays now (docs/audio.md "The browser"): `plays` is
 //                                            [{id, key, src, start, loop, paused, analyse, gain, preamp, bands:
 //                                            [{hz, q, db}], left, right}] (frameos/sound_remote.nim remotePlays), a
 //                                            `src` that starts with "/" a file of the runtime's, whose bytes come in
-//                                            `files` [{path, signature, data}] the first time (`data` an ArrayBuffer)
+//                                            `files` [{path, signature, data}] the first time (`data` an ArrayBuffer);
+//                                            `records` [{id, rate, channels, paused}] the recordings its microphone
+//                                            hears for (remoteRecords), answered in `soundReport`'s `recorded`
 //   {type: 'fileRequest', id, op, name, data?} the Files scene asks the page: op 'upload' (pick files from the
 //                                            computer for the folder `name`, answered with `fileUpload`) or
 //                                            'download' (save `data`, an ArrayBuffer, as `name`, answered with
@@ -346,7 +351,7 @@ async function persistAssets() {
 // After a render: did the scene write into the folder (saveAsset in apps,
 // a downloaded photo, an OpenAI image)? Then persist and tell the page.
 async function persistAssetsIfChanged() {
-  if (!assetsMounted) return
+  if (!assetsMounted || soundRecords.length > 0) return
   let signature
   try {
     signature = computeAssetsSignature()
@@ -1246,6 +1251,7 @@ async function init(msg) {
     soundOn = false
     soundFilesSent.clear()
     soundPlays = []
+    soundRecords = []
     if (msg.sound === true && typeof Module._frameos_wasm_set_sound === 'function') {
       call('frameos_wasm_set_sound', null, ['number'], [Math.floor(Number(msg.soundRate) || 48000)])
       soundOn = true
@@ -1351,9 +1357,13 @@ function postTones() {
 // sources, their levels and stop times, and says what the page plays; the
 // page plays it and says how it goes. A file of the runtime's (the browser
 // asset folder) is sent as its bytes, once for each version of it.
+// `frameos.record`: the page listens and hands over what it heard; the
+// runtime writes the file into the asset folder, which is kept in IndexedDB
+// once the recording ends, not at every render while it grows.
 let soundOn = false
 const soundFilesSent = new Map()
 let soundPlays = []
+let soundRecords = []
 
 function soundSignature(stat) {
   const mtime = stat.mtime && typeof stat.mtime.getTime === 'function' ? stat.mtime.getTime() : Number(stat.mtime || 0)
@@ -1371,13 +1381,23 @@ function postSound(again) {
     return
   }
   let plays = soundPlays
+  let records = soundRecords
   if (text) {
     try {
-      plays = JSON.parse(text)
+      const said = JSON.parse(text)
+      plays = Array.isArray(said.plays) ? said.plays : []
+      records = Array.isArray(said.records) ? said.records : []
     } catch (e) {
       return
     }
+    const recordingEnded = soundRecords.length > 0 && records.length === 0
     soundPlays = plays
+    soundRecords = records
+    if (recordingEnded) {
+      // Its file is whole: kept, and the recording mark goes from the picture.
+      void persistAssetsIfChanged()
+      setRenderTimer(SOON_MS)
+    }
   } else if (!again) {
     return
   }
@@ -1403,7 +1423,7 @@ function postSound(again) {
       // gone since: the page says it failed
     }
   }
-  post({ type: 'sound', plays, files }, transfer)
+  post({ type: 'sound', plays, files, records }, transfer)
 }
 
 function soundFileWanted(path) {
@@ -1416,7 +1436,13 @@ function soundReport(msg) {
     return
   }
   try {
-    call('frameos_wasm_sound_report', null, ['string'], [JSON.stringify(msg.report || {})])
+    // True when the frame's inputs moved (the page's microphone, reported
+    // after the first render): a scene that read them renders again.
+    if (call('frameos_wasm_sound_report', 'boolean', ['string'], [JSON.stringify(msg.report || {})])) {
+      if (!(renderTimer && renderDueAt <= Date.now() + SOON_MS)) {
+        setRenderTimer(SOON_MS)
+      }
+    }
     for (const heard of Array.isArray(msg.samples) ? msg.samples : []) {
       const frames = Math.min(Math.floor(Number(heard.frames) || 0), 4096)
       if (frames <= 0 || !(heard.data instanceof ArrayBuffer) || heard.data.byteLength < frames * 4) {
@@ -1429,6 +1455,25 @@ function soundReport(msg) {
       try {
         Module.HEAPU8.set(new Uint8Array(heard.data, 0, frames * 4), ptr)
         call('frameos_wasm_sound_samples', null, ['number', 'number', 'number'], [Number(heard.id) >>> 0, ptr, frames])
+      } finally {
+        Module._free(ptr)
+      }
+    }
+    for (const heard of Array.isArray(msg.recorded) ? msg.recorded : []) {
+      const record = soundRecords.find((r) => r.id === heard.id)
+      const channels = record && record.channels === 2 ? 2 : 1
+      const frames = Math.min(Math.floor(Number(heard.frames) || 0), 96000)
+      const bytes = frames * channels * 2
+      if (!record || frames <= 0 || !(heard.data instanceof ArrayBuffer) || heard.data.byteLength < bytes) {
+        continue
+      }
+      const ptr = Module._malloc(bytes)
+      if (!ptr) {
+        continue
+      }
+      try {
+        Module.HEAPU8.set(new Uint8Array(heard.data, 0, bytes), ptr)
+        call('frameos_wasm_record_samples', null, ['number', 'number', 'number'], [record.id >>> 0, ptr, frames])
       } finally {
         Module._free(ptr)
       }

@@ -23,6 +23,14 @@
 // One player for the page: a preview made again (an edit, a resize) takes
 // over the sounds of the one before when its runtime plays the same key and
 // src, so a radio plays on through an edit.
+//
+// It is also the frame's microphone (docs/audio.md "The browser",
+// "Recording"): where the page may ask for one, the runtime lists it as its
+// input, and a scene's frameos.record makes the page listen. The page hands
+// over what it hears at the recording's rate and channels; the runtime
+// writes the file into the preview's asset folder (the browser's IndexedDB),
+// and nothing of it leaves the browser. The microphone is open while any
+// recording runs, and the browser shows that it is.
 
 /** One sound as the runtime hands it over (sound_remote.nim remotePlays). */
 export interface SoundPlay {
@@ -88,6 +96,8 @@ export interface SoundReport {
   rate?: number
   waiting: boolean
   players: SoundHeard[]
+  microphone?: SoundMicrophone
+  records?: SoundRecordHeard[]
 }
 
 /** What was heard of one sound lately: `frames` stereo frames of s16. */
@@ -97,9 +107,45 @@ export interface SoundSamples {
   data: ArrayBuffer
 }
 
+/** A recording the page's microphone hears for (sound_remote.nim remoteRecords). */
+export interface SoundRecord {
+  id: number
+  rate: number
+  /** 1 or 2. */
+  channels: number
+  /** Nothing is kept meanwhile. */
+  paused: boolean
+}
+
+/** What the page says of a recording: its microphone opened, or why not. */
+export interface SoundRecordHeard {
+  id: number
+  opened: boolean
+  /** The recording ends with these words. */
+  error?: string
+}
+
+/** What the microphone heard for a recording: `frames` of s16 at its rate, interleaved at its channels. */
+export interface SoundRecorded {
+  id: number
+  frames: number
+  data: ArrayBuffer
+}
+
+/** Whether the page may ask for a microphone, and the input's name. */
+export interface SoundMicrophone {
+  present: boolean
+  name: string
+}
+
+/** The microphone, open. */
+export interface MicrophoneHandle {
+  close(): void
+}
+
 /** A preview whose runtime the page plays for. */
 export interface SoundOwner {
-  report(report: SoundReport, samples: SoundSamples[]): void
+  report(report: SoundReport, samples: SoundSamples[], recorded?: SoundRecorded[]): void
   /** The bytes of a file of the runtime's that a sound plays, which the page let go of: sent again. */
   wantFile(path: string): void
 }
@@ -117,6 +163,97 @@ export const SOUND_WORDS = {
   unsupported: 'The browser could not play it: not found, or not a format it knows.',
   ownServer: 'The preview plays no sound from its own server.',
 } as const
+
+/** Why the microphone did not open, in words a scene shows after "The recording stopped: ". */
+export const MICROPHONE_WORDS = {
+  refused: "the browser was not allowed the microphone (the site's settings in the address bar allow it)",
+  none: 'this computer has no microphone',
+  busy: 'the microphone is in use by another program',
+  insecure: 'a browser lets a page use the microphone only over https or on this computer',
+  went: 'the microphone went',
+  other: 'the microphone would not open',
+} as const
+
+/** The words for a failed getUserMedia, by its DOMException's name. */
+export function microphoneErrorWords(error: unknown): string {
+  const name = String((error as { name?: string } | null)?.name ?? '')
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return MICROPHONE_WORDS.refused
+  if (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError') return MICROPHONE_WORDS.none
+  if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') return MICROPHONE_WORDS.busy
+  if (name === 'SecurityError') return MICROPHONE_WORDS.insecure
+  const message = String((error as { message?: string } | null)?.message ?? '')
+  return message ? `${MICROPHONE_WORDS.other}: ${message}`.slice(0, 150) : MICROPHONE_WORDS.other
+}
+
+/**
+ * What a microphone hears, at its rate, as s16 at a recording's rate and
+ * channels: each output the mean of the input over its span where there
+ * are fewer (a box filter against aliasing, enough for a voice), the line
+ * between two inputs where there are more. One channel is the mean of the
+ * two.
+ */
+export class Resampler {
+  private readonly step: number
+  private left = 0
+  private sum = [0, 0]
+  private count = 0
+  private at = 0
+  private prev = [0, 0]
+
+  constructor(
+    readonly inRate: number,
+    readonly outRate: number,
+    readonly channels: number
+  ) {
+    this.step = inRate / outRate
+    this.left = this.step
+  }
+
+  push(l: Float32Array, r: Float32Array): Int16Array {
+    const n = Math.min(l.length, r.length)
+    const out = new Int16Array((Math.ceil(n / this.step) + 2) * this.channels)
+    let o = 0
+    const emit = (a: number, b: number) => {
+      if (this.channels === 2) {
+        out[o++] = toS16(a)
+        out[o++] = toS16(b)
+      } else {
+        out[o++] = toS16((a + b) / 2)
+      }
+    }
+    if (this.step >= 1) {
+      for (let i = 0; i < n; i++) {
+        this.sum[0] += l[i]
+        this.sum[1] += r[i]
+        this.count++
+        this.left -= 1
+        if (this.left <= 0) {
+          emit(this.sum[0] / this.count, this.sum[1] / this.count)
+          this.sum[0] = 0
+          this.sum[1] = 0
+          this.count = 0
+          this.left += this.step
+        }
+      }
+    } else if (n > 0) {
+      // Positions past the sample before the block (0), the block's at 1..n.
+      const at = (side: Float32Array, k: number, prev: number) => (k === 0 ? prev : side[k - 1])
+      while (this.at < n) {
+        const k = Math.floor(this.at)
+        const f = this.at - k
+        emit(
+          at(l, k, this.prev[0]) * (1 - f) + at(l, k + 1, this.prev[0]) * f,
+          at(r, k, this.prev[1]) * (1 - f) + at(r, k + 1, this.prev[1]) * f
+        )
+        this.at += this.step
+      }
+      this.at -= n
+      this.prev[0] = l[n - 1]
+      this.prev[1] = r[n - 1]
+    }
+    return out.slice(0, o)
+  }
+}
 
 const REPORT_MS = 250
 // While a scene draws what it hears (bars, a wave, a peak), the runtime is
@@ -417,6 +554,10 @@ export interface SoundEnvironment {
   onGesture(fn: () => void): void
   pageProtocol(): string
   pageOrigin(): string
+  /** Whether the page may ask for a microphone (no browser asks before a recording). */
+  microphone(): SoundMicrophone
+  /** The microphone, open: `heard` gets each block it hears, a channel each (two), at `rate`. */
+  openMicrophone(heard: (left: Float32Array, right: Float32Array, rate: number) => void): Promise<MicrophoneHandle>
 }
 
 interface Graph {
@@ -434,6 +575,20 @@ interface Graph {
   heard: [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]
   gain: GainNode
 }
+
+interface Recorder {
+  owner: SoundOwner
+  record: SoundRecord
+  resampler: Resampler | null
+  /** What it heard since the last report, s16 at its rate and channels. */
+  heard: Int16Array[]
+  heardFrames: number
+  opened: boolean
+  error: string
+}
+
+/** Heard and not yet handed over, at most: the runtime may be busy (a render). */
+const RECORDED_MAX_S = 10
 
 interface Player {
   owner: SoundOwner | null
@@ -490,6 +645,67 @@ function browserEnvironment(): SoundEnvironment {
     },
     pageProtocol: () => (typeof location !== 'undefined' ? location.protocol : 'https:'),
     pageOrigin: () => (typeof location !== 'undefined' ? location.origin : ''),
+    microphone() {
+      const media = g.navigator?.mediaDevices
+      // No getUserMedia: a page over plain http (not this computer), or a browser with none.
+      if (!media || typeof media.getUserMedia !== 'function') return { present: false, name: '' }
+      // A policy of the page's (a Permissions-Policy header, a frame's `allow`) that forbids it.
+      const policy = g.document?.permissionsPolicy ?? g.document?.featurePolicy
+      if (policy && typeof policy.allowsFeature === 'function' && !policy.allowsFeature('microphone')) {
+        return { present: false, name: '' }
+      }
+      return { present: true, name: 'This browser' }
+    },
+    async openMicrophone(heard) {
+      const stream: MediaStream = await g.navigator.mediaDevices.getUserMedia({ audio: true })
+      const Context = g.AudioContext ?? g.webkitAudioContext
+      if (!Context) {
+        for (const track of stream.getTracks()) track.stop()
+        throw new Error('this browser has no Web Audio')
+      }
+      const context: AudioContext = new Context()
+      const source = context.createMediaStreamSource(stream)
+      // A ScriptProcessorNode needs no module file: an AudioWorklet's would be
+      // one more file beside the runtime, and a page newer than a release's
+      // runtime would ask for one it does not have.
+      const node = context.createScriptProcessor(4096, 2, 1)
+      const silent = context.createGain()
+      silent.gain.value = 0
+      node.onaudioprocess = (event: AudioProcessingEvent) => {
+        const input = event.inputBuffer
+        const left = input.getChannelData(0)
+        heard(left, input.numberOfChannels > 1 ? input.getChannelData(1) : left, input.sampleRate)
+      }
+      source.connect(node)
+      node.connect(silent)
+      silent.connect(context.destination)
+      if (context.state !== 'running') {
+        // A tap asked for the recording, so the page may start audio now;
+        // else at its next click or key.
+        void context.resume().catch(() => undefined)
+        if (typeof window !== 'undefined') {
+          const again = () => {
+            for (const name of ['pointerdown', 'keydown', 'touchend']) window.removeEventListener(name, again, true)
+            if (context.state !== 'closed') void context.resume().catch(() => undefined)
+          }
+          for (const name of ['pointerdown', 'keydown', 'touchend']) window.addEventListener(name, again, true)
+        }
+      }
+      return {
+        close() {
+          node.onaudioprocess = null
+          for (const track of stream.getTracks()) track.stop()
+          try {
+            source.disconnect()
+            node.disconnect()
+            silent.disconnect()
+          } catch {
+            // gone already
+          }
+          void context.close().catch(() => undefined)
+        },
+      }
+    },
   }
 }
 
@@ -502,6 +718,11 @@ export class PageSound {
   private timer: unknown = null
   private gestureAsked = false
   private titlesRefused = new Set<string>()
+  /** Every preview heard from, and the microphone each was last told of. */
+  private told = new Map<SoundOwner, string>()
+  private recorders: Recorder[] = []
+  private microphoneOpen: MicrophoneHandle | null = null
+  private microphoneOpening = false
 
   constructor(env: SoundEnvironment = browserEnvironment()) {
     this.env = env
@@ -518,8 +739,12 @@ export class PageSound {
     return this.context !== null && this.context.state !== 'running'
   }
 
-  /** What `owner`'s runtime plays now: every sound of it not in `plays` stops. */
-  play(owner: SoundOwner, plays: SoundPlay[], files: SoundFile[] = []): void {
+  /** What `owner`'s runtime plays now, and the recordings it listens for:
+   * every sound of it not in `plays` stops, every recording not in
+   * `records` ends. */
+  play(owner: SoundOwner, plays: SoundPlay[], files: SoundFile[] = [], records: SoundRecord[] = []): void {
+    if (!this.told.has(owner)) this.told.set(owner, '')
+    this.listen(owner, records)
     for (const file of files) this.takeFile(file)
     const wanted = new Set(plays.map((play) => play.id))
     const mine = this.players.filter((player) => player.owner === owner)
@@ -563,6 +788,8 @@ export class PageSound {
    * a preview made in its place, then stop. */
   release(owner: SoundOwner): void {
     const now = this.env.now()
+    this.told.delete(owner)
+    this.listen(owner, [])
     for (const player of this.players) {
       if (player.owner === owner) {
         player.owner = null
@@ -584,7 +811,124 @@ export class PageSound {
     for (const player of this.players) {
       if (player.owner === owner) report.players.push(this.heard(player))
     }
+    report.microphone = this.env.microphone()
+    const records: SoundRecordHeard[] = []
+    for (const recorder of this.recorders) {
+      if (recorder.owner !== owner) continue
+      const heard: SoundRecordHeard = { id: recorder.record.id, opened: recorder.opened }
+      if (recorder.error) heard.error = recorder.error
+      records.push(heard)
+    }
+    if (records.length > 0) report.records = records
     return report
+  }
+
+  /** Whether the microphone is open now. */
+  get listening(): boolean {
+    return this.microphoneOpen !== null
+  }
+
+  // --------------------------------------------------------- the microphone
+
+  private listen(owner: SoundOwner, records: SoundRecord[]): void {
+    const wanted = new Map(records.map((record) => [record.id, record]))
+    this.recorders = this.recorders.filter((recorder) => recorder.owner !== owner || wanted.has(recorder.record.id))
+    for (const record of records) {
+      const recorder = this.recorders.find((r) => r.owner === owner && r.record.id === record.id)
+      if (recorder) {
+        recorder.record = record
+        if (record.paused) this.dropHeard(recorder)
+      } else {
+        this.recorders.push({ owner, record, resampler: null, heard: [], heardFrames: 0, opened: false, error: '' })
+      }
+    }
+    this.keepMicrophone()
+    this.schedule()
+  }
+
+  /** Open while any recording runs, closed (the browser's mark gone) once none does. */
+  private keepMicrophone(): void {
+    if (this.recorders.length === 0) {
+      if (this.microphoneOpen) {
+        this.microphoneOpen.close()
+        this.microphoneOpen = null
+      }
+      return
+    }
+    if (this.microphoneOpen) {
+      for (const recorder of this.recorders) if (!recorder.error) recorder.opened = true
+      return
+    }
+    if (this.microphoneOpening || !this.recorders.some((r) => !r.error)) return
+    if (!this.env.microphone().present) {
+      this.failRecorders(MICROPHONE_WORDS.insecure)
+      return
+    }
+    this.microphoneOpening = true
+    this.env.openMicrophone((left, right, rate) => this.heardMicrophone(left, right, rate)).then(
+      (handle) => {
+        this.microphoneOpening = false
+        if (this.recorders.length === 0) {
+          handle.close()
+          return
+        }
+        this.microphoneOpen = handle
+        for (const recorder of this.recorders) if (!recorder.error) recorder.opened = true
+        this.schedule()
+      },
+      (error) => {
+        this.microphoneOpening = false
+        this.failRecorders(microphoneErrorWords(error))
+      }
+    )
+  }
+
+  private failRecorders(words: string): void {
+    for (const recorder of this.recorders) {
+      if (!recorder.error) recorder.error = words
+      recorder.opened = false
+    }
+    this.schedule()
+  }
+
+  private heardMicrophone(left: Float32Array, right: Float32Array, rate: number): void {
+    for (const recorder of this.recorders) {
+      if (recorder.error || recorder.record.paused) continue
+      const { rate: outRate, channels } = recorder.record
+      if (!recorder.resampler || recorder.resampler.inRate !== rate || recorder.resampler.outRate !== outRate ||
+          recorder.resampler.channels !== channels) {
+        recorder.resampler = new Resampler(rate, outRate, channels === 2 ? 2 : 1)
+      }
+      const pcm = recorder.resampler.push(left, right)
+      const frames = pcm.length / recorder.resampler.channels
+      if (frames <= 0) continue
+      if (recorder.heardFrames + frames > outRate * RECORDED_MAX_S) continue
+      recorder.heard.push(pcm)
+      recorder.heardFrames += frames
+    }
+  }
+
+  private dropHeard(recorder: Recorder): void {
+    recorder.heard = []
+    recorder.heardFrames = 0
+  }
+
+  /** What `owner`'s recordings heard since the last report, each as one block. */
+  private recordedFor(owner: SoundOwner): SoundRecorded[] {
+    const recorded: SoundRecorded[] = []
+    for (const recorder of this.recorders) {
+      if (recorder.owner !== owner || recorder.heardFrames === 0) continue
+      const total = recorder.heard.reduce((sum, block) => sum + block.length, 0)
+      const pcm = new Int16Array(total)
+      let at = 0
+      for (const block of recorder.heard) {
+        pcm.set(block, at)
+        at += block.length
+      }
+      recorded.push({ id: recorder.record.id, frames: recorder.heardFrames, data: pcm.buffer as ArrayBuffer })
+      this.dropHeard(recorder)
+    }
+    return recorded
   }
 
   // ----------------------------------------------------------- privately
@@ -977,21 +1321,34 @@ export class PageSound {
     }
   }
 
+  /** A preview not told of the microphone as it is now. */
+  private untold(): boolean {
+    const key = microphoneKey(this.env.microphone())
+    for (const told of this.told.values()) if (told !== key) return true
+    return false
+  }
+
   private schedule(): void {
-    if (this.timer !== null || this.players.length === 0) return
+    if (this.timer !== null) return
+    if (this.players.length === 0 && this.recorders.length === 0 && !this.untold()) return
     const fast = this.players.some((player) => player.play.analyse && player.routed)
     this.timer = this.env.setTimeout(() => this.tick(), fast ? ANALYSE_REPORT_MS : REPORT_MS)
   }
 
-  /** Every so often while anything plays: each owner told how its sounds go. */
+  /** Every so often while anything plays or records: each owner told how
+   * its sounds go and handed what its recordings heard; and each preview,
+   * once, of the microphone. */
   tick(): void {
     this.timer = null
     const now = this.env.now()
     for (const player of [...this.players]) {
       if (player.owner === null && now - player.orphanedAt >= ORPHAN_MS) this.drop(player)
     }
+    const key = microphoneKey(this.env.microphone())
     const owners = new Set<SoundOwner>()
     for (const player of this.players) if (player.owner) owners.add(player.owner)
+    for (const recorder of this.recorders) owners.add(recorder.owner)
+    for (const [owner, told] of this.told) if (told !== key) owners.add(owner)
     for (const owner of owners) {
       const samples: SoundSamples[] = []
       for (const player of this.players) {
@@ -1000,14 +1357,19 @@ export class PageSound {
         const heard = this.samplesOf(player, now)
         if (heard) samples.push(heard)
       }
+      if (this.told.has(owner)) this.told.set(owner, key)
       try {
-        owner.report(this.reportFor(owner), samples)
+        owner.report(this.reportFor(owner), samples, this.recordedFor(owner))
       } catch {
         // a preview going
       }
     }
     this.schedule()
   }
+}
+
+function microphoneKey(microphone: SoundMicrophone): string {
+  return `${microphone.present ? 1 : 0}:${microphone.name}`
 }
 
 let pageSound: PageSound | null = null

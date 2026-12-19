@@ -159,6 +159,18 @@ describe("Next.js security headers", () => {
     }
   });
 
+  it("lets our own pages ask for the microphone and the location, and nothing else", async () => {
+    // The preview and the playground record frameos.record from the page's
+    // microphone, into the preview's folder in the browser (docs/audio.md
+    // "Recording in the browser"); "Use my location" fills a scene's place.
+    // Neither for a page that frames ours: the camera and payments for none.
+    const config = createNextConfig(PHASE_PRODUCTION_SERVER);
+    const rules = (await config.headers?.()) ?? [];
+    const catchAll = rules.find((rule) => rule.source === "/(.*)");
+    const policy = catchAll?.headers.find((header) => header.key === "Permissions-Policy")?.value;
+    expect(policy).toBe("camera=(), microphone=(self), geolocation=(self), payment=()");
+  });
+
   it("allows the dev hub's second port in the development CSP", async () => {
     const policy = await contentSecurityPolicy(PHASE_DEVELOPMENT_SERVER);
 

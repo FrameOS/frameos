@@ -531,6 +531,7 @@ What a frame hears through, beside what it sounds through.
 | `codec` | a codec's ADC: an ES7210, an ES8311's own | ESP32: the Waveshare boards, the ESP-Mosaico (`fos_codec.c`) | `codec` |
 | `usb` | a USB microphone, a webcam's | a Pi (ALSA capture) | `alsa:<card id>` |
 | `i2s` | a microphone HAT on the I2S pins | a Pi (ALSA capture) | `alsa:<card id>` |
+| `browser` | the computer's microphone, through the page | the browser's preview ("The browser") | `browser` |
 | `bluetooth` | a headset (HFP) | later | |
 | `android` | the Android frame's (it needs `RECORD_AUDIO`) | later | |
 
@@ -619,7 +620,11 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   board with one. A Pi's runner draws it on every pass while `recording()`
   says so, and a recording that ends between passes asks for a render, which
   takes it away (`drawRecordingMark`, `recordingMarkDrawn` in runner.nim).
-  An ESP32 draws the same mark, the same size and place, into the packed
+  The browser's preview draws it the same way on the copy of the picture it
+  hands the page (`frameos_wasm_buffer`), never into the canvas a board
+  keeps between renders, and renders again when a recording ends; the
+  painting is one proc for both (`recording_mark.nim`), the browser's own
+  sign that a page listens besides. An ESP32 draws the same mark, the same size and place, into the packed
   panel buffer after the snapshot is copied (`fos_panel_draw_record_mark`,
   `record_mark_begin` in fos_client.c, beside the local network access
   code), red where the panel has a red (an LCD, the 7-color and Spectra 6
@@ -1060,7 +1065,53 @@ Stop, and says that there is no frame volume here.
   are its ID3 tags (MP3).
 
 A video's soundtrack still does not play in the preview (the preview plays
-no video), and nothing records there.
+no video).
+
+### Recording in the browser
+
+`frameos.record` records from the computer's microphone, through the page,
+with the same calls and answers as on a Pi.
+
+- **The page says whether it has a microphone** (`report.microphone`): it
+  has one where the browser offers `getUserMedia` and the page's
+  Permissions-Policy allows the microphone. Only then does the runtime list
+  an input, `browser` ("This browser"); without one, `frameos.record`
+  answers "No microphone here". A browser gives a microphone only to a
+  secure page (https, or this computer), so a backend served over plain
+  http from elsewhere has none. FrameOS Cloud's pages allow it for
+  themselves (`microphone=(self)` in auth-web's `next.config.ts`), so the
+  editor's preview, the store's and the playground record.
+- **The runtime writes the file**: a 16-bit PCM WAV (`audio/fos_wav.h`, the
+  writer every host has) in the preview's assets, `recordings/` by default,
+  so the Assets panel and the scene's own player find it like any other
+  file. `opus` and `m4a` are written as WAV and the ref's `format` and `to`
+  say so. Its rate, channels, `maxSeconds`, pause, gain, meter (`bars`,
+  `wave`, `peak`, a source of kind `record`) and the microphone switch are
+  the runtime's, as on a Pi (`fos_audio_remote.c`).
+- **The page listens while the runtime lists a recording**
+  (`frameos_wasm_sound`'s `records`: id, rate, channels, paused): it opens
+  the microphone, turns what it hears into the recording's rate and
+  channels (`Resampler` in `sound.ts`: the mean of the samples each one
+  stands for going down, the line between two going up) and hands it to
+  the runtime with its report (`recorded`; the worker calls
+  `frameos_wasm_record_samples`). It closes the microphone when the runtime
+  lists none, and the browser's own sign that a page listens goes with it.
+- **The browser asks first.** The first recording asks the person at the
+  computer for the microphone. A refusal ends that recording in state
+  `error` with words that say what happened (the page's `MICROPHONE_WORDS`:
+  not allowed, no microphone, in use by another program), and an empty file
+  is not kept.
+- **Nothing leaves the browser.** The file is in the preview's own folder
+  (IndexedDB), like every asset of the preview, and no plane hears it. The
+  folder is written to IndexedDB once the recording ends, not at every
+  render while it grows. A plane's render has no page and no microphone.
+- **The mark shows here too**: on the picture the page is handed while
+  anything records (Privacy, above).
+- **Tests**: `preview-sound.test.ts` (the page's microphone and `Resampler`),
+  `preview_worker_files.test.mjs` (the worker), `test_sound_remote.nim` and
+  `test_record_remote.nim` (the runtime), and `tools/wasm_record.mjs` in CI:
+  Voice memos through the real worker and bundle, a whole WAV of what was
+  heard and the mark while it records and not after.
 
 ## The Android frame
 
@@ -1200,7 +1251,8 @@ for scenes that sound by themselves at times nobody is there.
   section (the mixer, the outputs, the microphone), the inputs and
   `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
 - The browser's preview and the playground: `frameos.audio` played by the
-  page, its sources on the frame page ("The browser").
+  page, its sources on the frame page, and `frameos.record` from the page's
+  microphone into the preview's assets ("The browser").
 - The Android frame: `frameos.audio` played by the app through Android's
   decoders and the runtime's mixer core, the `android` output named by its
   route, Android's media volume as the frame's both ways, audio focus ("The

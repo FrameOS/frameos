@@ -610,6 +610,48 @@ suite "jsx events":
     check ui.scene.state{"over"}.getStr() == "20,20"
     check ui.scene.state{"level"}.getInt() == 20
 
+  test "a press whose element a render took away lets go: its release goes where it lands":
+    # Voice memos' record button: pressed, the screen becomes the recording's,
+    # whose own handler is where a release to stop it goes. Held by an element
+    # no longer there, the release went nowhere and hold to talk never
+    # stopped (2026-12-19).
+    let id = "tests/jsx-swap"
+    let ui = newUi("""
+      export const get = (app) => app.state.recording ? (
+        <div className="w-40 h-40 bg-white" onPointerUp={(e) => frameos.setState('up', `${e.localX},${e.localY}`)}>
+          <span>Recording</span>
+        </div>
+      ) : (
+        <div className="w-40 h-40 bg-white">
+          <div className="w-20 h-20 bg-red-500" onPointerDown={() => frameos.setState('recording', true)}
+            onPointerUp={() => frameos.setState('button', true)} />
+        </div>
+      )
+    """, id)
+    discard ui.render() # the button at 0,0 (80x80) in a page of 160x160
+    check dispatchUiEvent(id, "pointerDown", at(20, 20))
+    check ui.scene.state{"recording"}.getBool()
+    discard ui.render()
+    check dispatchUiEvent(id, "pointerUp", at(24, 28))
+    check ui.scene.state{"up"}.getStr() == "24,28"
+    check ui.scene.state{"button"}.isNil
+    # Still there after a render, the element keeps its press.
+    let kept = "tests/jsx-stays"
+    let still = newUi("""
+      export const get = (app) => (
+        <div className="w-40 h-40 bg-white" onPointerUp={() => frameos.setState('page', true)}>
+          <div className={`w-20 h-20 ${app.state.n ? 'bg-green-500' : 'bg-red-500'}`} onPointerDown={() => frameos.setState('n', 1)}
+            onPointerUp={() => frameos.setState('button', true)} />
+        </div>
+      )
+    """, kept)
+    discard still.render()
+    check dispatchUiEvent(kept, "pointerDown", at(20, 20))
+    discard still.render()
+    check dispatchUiEvent(kept, "pointerUp", at(120, 60))
+    check still.scene.state{"button"}.getBool()
+    check still.scene.state{"page"}.isNil
+
   test "a press lost without its release is its element's release: a drag lets go":
     # A pointerCancel (docs/events.md "Pointer": the input overflowed, the
     # device went away, the browser lost the capture) reached no handler, and

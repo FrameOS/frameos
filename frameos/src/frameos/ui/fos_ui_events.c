@@ -1497,9 +1497,17 @@ int fos_ui_button_key(const char *role, const char *action, bool *back, int *tim
 bool fos_ui_before(T *t, E *e, bool mine)
 {
     const int ev = e->kind;
-    if (mine && (ev == FOS_UI_POINTER_MOVE || ev == FOS_UI_POINTER_UP || ev == FOS_UI_POINTER_CANCEL) &&
-        fos_ui_capture_of(t, e->pointer) >= 0)
-        e->capturing = true;
+    if (mine && (ev == FOS_UI_POINTER_MOVE || ev == FOS_UI_POINTER_UP || ev == FOS_UI_POINTER_CANCEL)) {
+        const fos_int held = fos_ui_capture_of(t, e->pointer);
+        /* The element holding the press went with a render (a press that
+         * changed the screen: a record button held to talk): it lets go, as a
+         * browser's does when the element holding the pointer leaves the page,
+         * and the event goes where an unheld one would. */
+        if (held >= 0 && fos_ui_region_of(t, held) < 0)
+            release(t, e->pointer);
+        else if (held >= 0)
+            e->capturing = true;
+    }
     if (e->placed && !e->keys_only && (ev == FOS_UI_POINTER_DOWN || ev == FOS_UI_TAP)) {
         t->in.turn = 0;
         if (t->in.ring > 0) {

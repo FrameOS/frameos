@@ -34,7 +34,8 @@ import frameos/utils/memory
 import frameos/utils/dither
 import frameos/utils/asset_colors
 from frameos/panel_shape import boardPanelFast, boardPanelFormat, boardPanelPaper, boardPanelRound, panelNameIsFast,
-  panelNameIsPaper
+  panelNameIsPaper, panelIsRound
+import frameos/recording_mark
 from frameos/scene_rhythm import rhythmForgetCanvases
 from frameos/utils/svg_frames import forgetPanelFrames
 import frameos/js_runtime/runtime as jsRuntime
@@ -1011,15 +1012,17 @@ proc frameos_wasm_set_sound(rate: cint) {.exportc, cdecl.} =
   soundSent = ""
 
 proc frameos_wasm_sound(): cstring {.exportc, cdecl.} =
-  ## What the page plays now (sound_remote.remotePlays: `[{id, key, src,
-  ## start, loop, paused, analyse, gain, preamp, bands, left, right}]`) as
-  ## JSON, when it is not what the last call said; "" when it is. A `src`
-  ## that does not start with a scheme is a file of the runtime's: the
-  ## worker hands the page its bytes. Ask after every render and event, and
-  ## at every report of the page's.
+  ## What the page plays now and what it listens for, as JSON `{plays,
+  ## records}` (sound_remote.remotePlays: `[{id, key, src, start, loop,
+  ## paused, analyse, gain, preamp, bands, left, right}]`;
+  ## sound_remote.remoteRecords: `[{id, rate, channels, paused}]`), when it
+  ## is not what the last call said; "" when it is. A `src` that does not
+  ## start with a scheme is a file of the runtime's: the worker hands the
+  ## page its bytes. Ask after every render and event, and at every report
+  ## of the page's.
   soundBuffer = ""
   try:
-    let plays = $remotePlays(int64(epochTime() * 1000))
+    let plays = $(%*{"plays": remotePlays(int64(epochTime() * 1000)), "records": remoteRecords()})
     if plays != soundSent:
       soundSent = plays
       soundBuffer = plays
@@ -1027,10 +1030,12 @@ proc frameos_wasm_sound(): cstring {.exportc, cdecl.} =
     discard
   soundBuffer.cstring
 
-proc frameos_wasm_sound_report(report: cstring) {.exportc, cdecl.} =
+proc frameos_wasm_sound_report(report: cstring): bool {.exportc, cdecl.} =
   ## How each source goes, as the page says it (sound_remote.remoteHeard:
-  ## `{rate, waiting, players: [{id, state, time, duration, error, note,
-  ## meta}]}`).
+  ## `{rate, waiting, microphone: {present, name}, players: [{id, state,
+  ## time, duration, error, note, meta}], records: [{id, opened, error}]}`).
+  ## True when the frame's inputs moved: the page reports its microphone
+  ## after the first render, and a scene that read none renders again.
   try:
     let parsed = parseJson($report)
     let rate = parsed{"rate"}
@@ -1038,7 +1043,7 @@ proc frameos_wasm_sound_report(report: cstring) {.exportc, cdecl.} =
         rate.getInt() != soundRate:
       soundRate = rate.getInt()
       remoteSoundStart(soundRate)
-    remoteHeard(parsed)
+    result = remoteHeard(parsed)
   except Exception:
     discard
 
@@ -1046,6 +1051,11 @@ proc frameos_wasm_sound_samples(id: cuint, frames: ptr int16, count: cint) {.exp
   ## What the page heard of one source lately, `count` stereo frames of s16
   ## at its rate: what its bars, wave and peaks are worked out from here.
   remoteSamples(id.uint32, frames, count.int)
+
+proc frameos_wasm_record_samples(id: cuint, frames: ptr int16, count: cint) {.exportc, cdecl.} =
+  ## What the page's microphone heard for a recording, `count` frames of s16
+  ## at the recording's rate and channels: into its file.
+  remoteRecorded(id.uint32, frames, count.int)
 
 # ------------------------------------------------------------- the cursor
 
@@ -1189,12 +1199,20 @@ proc frameos_wasm_render_impl(): cint {.exportc, cdecl.} =
       lastImage = nil
       2
 
+proc markedPicture(): bool =
+  ## While anything hears (a recording), the page's picture carries the
+  ## recording mark (docs/audio.md "Privacy"): drawn on the copy the page
+  ## gets, never into the canvas, which a board keeps between renders.
+  not lastImage.isNil and recording()
+
 proc frameos_wasm_buffer(): pointer {.exportc, cdecl.} =
   ## The last frame as RGBA, width * height * 4 bytes: an RGBX image's own
-  ## pixels, a 565 or luma canvas expanded into `rgbaOut` (opaque).
+  ## pixels, a 565 or luma canvas expanded into `rgbaOut` (opaque), and a
+  ## picture with the recording mark copied there first.
   if lastImage.isNil or lastImage.width <= 0 or lastImage.height <= 0:
     return nil
-  if lastImage.format == pfRgbx:
+  let marked = markedPicture()
+  if lastImage.format == pfRgbx and not marked:
     if lastImage.dataLen == 0 or not lastImage.isContiguous:
       return nil
     return addr lastImage.data[0]
@@ -1210,11 +1228,17 @@ proc frameos_wasm_buffer(): pointer {.exportc, cdecl.} =
     let row = y * lastImage.width
     for x in 0 ..< lastImage.width:
       rgbaOut[row + x] = lastImage.unsafe[x, y]
+  if marked:
+    try:
+      newImageOver(lastImage.width, lastImage.height, rgbaOut).paintRecordingMark(
+        panelIsRound(if frameConfig.isNil: "" else: frameConfig.device))
+    except CatchableError:
+      discard
   rgbaOut
 
 proc frameos_wasm_buffer_len(): cint {.exportc, cdecl.} =
   if lastImage.isNil: 0.cint
-  elif lastImage.format == pfRgbx: (lastImage.dataLen * 4).cint
+  elif lastImage.format == pfRgbx and not markedPicture(): (lastImage.dataLen * 4).cint
   else: (lastImage.width * lastImage.height * 4).cint
 
 proc frameos_wasm_width(): cint {.exportc, cdecl.} =

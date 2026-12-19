@@ -224,14 +224,13 @@ describe("the playground's scenes", () => {
     expect(leadingTemplates).not.toContain("Asset browser");
   });
 
-  it("keep the scenes whose sound the page plays", () => {
-    // frameos.audio plays in the browser (docs/audio.md "The browser"): a
-    // radio and a music player need no Pi there.
-    for (const name of ["Internet radio", "Mixtape"]) {
+  it("keep the scenes whose sound the page plays and records", () => {
+    // frameos.audio plays in the browser and frameos.record records from its
+    // microphone (docs/audio.md "The browser"): a radio, a music player and
+    // a recorder need no Pi there.
+    for (const name of ["Internet radio", "Mixtape", "Voice memos"]) {
       expect(excludedTemplates.has(name), name).toBe(false);
     }
-    // A recorder is not one of them: the browser has no frameos.record.
-    expect(excludedTemplates.has("Voice memos")).toBe(true);
   });
 
   it("leave out what needs a key or a Pi", () => {
