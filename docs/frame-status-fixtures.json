@@ -164,6 +164,50 @@
       }
     },
     {
+      "name": "cloud USB disk board, gone with its display: asleep, back when the display wakes",
+      "plane": "cloud",
+      "frame": {
+        "id": "c8",
+        "status": "active",
+        "connected": false,
+        "last_seen_at": "2026-10-11T09:00:00Z",
+        "hardware": {
+          "platform": "esp32-s3",
+          "panel": "USB_DISK"
+        },
+        "scenes_checksum": "abc"
+      },
+      "expect": {
+        "label": "offline",
+        "activity": "asleep with its display · last seen 1 day ago",
+        "deploy": null,
+        "firmware": null,
+        "active": true
+      }
+    },
+    {
+      "name": "cloud USB disk board unseen for over a week is stale",
+      "plane": "cloud",
+      "frame": {
+        "id": "c9",
+        "status": "active",
+        "connected": false,
+        "last_seen_at": "2026-10-04T11:00:00Z",
+        "hardware": {
+          "platform": "esp32-s3",
+          "panel": "USB_DISK"
+        },
+        "scenes_checksum": "abc"
+      },
+      "expect": {
+        "label": "stale",
+        "activity": "last seen 8 days ago",
+        "deploy": null,
+        "firmware": null,
+        "active": false
+      }
+    },
+    {
       "name": "cloud frame never seen and never pushed",
       "plane": "cloud",
       "frame": {
@@ -328,6 +372,29 @@
         "deploy": null,
         "firmware": null,
         "active": false
+      }
+    },
+    {
+      "name": "backend USB disk board quiet for two days is asleep with its display",
+      "plane": "backend",
+      "frame": {
+        "id": 9,
+        "status": "ready",
+        "mode": "embedded",
+        "last_log_at": "2026-10-10T12:00:00",
+        "embedded": {
+          "lastBoot": {
+            "panel": "USB_DISK",
+            "renderMode": "remote"
+          }
+        }
+      },
+      "expect": {
+        "label": "ready",
+        "activity": "asleep with its display · last seen 2 days ago",
+        "deploy": null,
+        "firmware": null,
+        "active": true
       }
     },
     {
@@ -667,7 +734,7 @@
   ],
   "groups": [
     {
-      "name": "cloud: online and recently seen first, then stale and never seen, archived last; each by name",
+      "name": "cloud: online and recently seen first, then stale and never seen, archived last; each by name. A USB disk board is with its display, asleep, for a week",
       "plane": "cloud",
       "frames": [
         {
@@ -715,6 +782,16 @@
           "name": "Été",
           "status": "active",
           "connected": true
+        },
+        {
+          "id": "c-h",
+          "name": "Living room",
+          "status": "active",
+          "connected": false,
+          "last_seen_at": "2026-10-10T12:00:00Z",
+          "hardware": {
+            "panel": "USB_DISK"
+          }
         }
       ],
       "expect": [
@@ -723,7 +800,8 @@
           "ids": [
             "c-g",
             "c-a",
-            "c-b"
+            "c-b",
+            "c-h"
           ]
         },
         {

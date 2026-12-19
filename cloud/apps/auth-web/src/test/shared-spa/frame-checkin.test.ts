@@ -11,6 +11,7 @@ import {
   frameCheckin,
   frameIsStale,
   frameStatusDescription,
+  frameWhenItWakes,
 } from "../../../../../../frontend/src/decorators/frame";
 import { groupFramesByStatus } from "../../../../../../frontend/src/scenes/workspace/frameStatusGroups";
 import type { FrameType } from "../../../../../../frontend/src/types";
@@ -206,6 +207,65 @@ describe("estimating the wake from the power settings (older firmware)", () => {
     expect(
       frameCheckin(cloudFrame({ deep_sleep: false, deep_sleep_on_battery: false, last_seen_at: at(-60) }), now),
     ).toBeNull();
+  });
+});
+
+// A USB disk board (docs/usb-disk.md) runs on its display's USB port, which
+// has power only while the display is awake: an EM32DX's board is heard from
+// a minute a day or two, and nothing announces when the display wakes.
+describe("a board on its display's power", () => {
+  it("is asleep with its display, with no wake time, for a week", () => {
+    const frame = cloudFrame({
+      last_seen_at: at(-5 * 3600),
+      hardware: { platform: "esp32-s3", panel: "USB_DISK" },
+    });
+    expect(frameCheckin(frame, now)).toEqual({
+      announced: false,
+      kind: "sleeping",
+      reason: "display",
+      renderAt: null,
+      wakeAt: null,
+    });
+    expect(frameIsStale(frame)).toBe(false);
+    expect(frameActivityDescription(frame)).toBe(
+      "asleep with its display · last seen 5 hours ago",
+    );
+    expect(frameWhenItWakes(frameCheckin(frame, now)!)).toBe("when its display wakes");
+    expect(groupFramesByStatus([frame]).map((group) => group.key)).toEqual(["active"]);
+
+    const gone = cloudFrame({
+      last_seen_at: at(-8 * 86400),
+      hardware: { platform: "esp32-s3", panel: "USB_DISK" },
+    });
+    expect(frameCheckin(gone, now)).toBeNull();
+    expect(frameIsStale(gone)).toBe(true);
+    expect(groupFramesByStatus([gone]).map((group) => group.key)).toEqual(["inactive"]);
+  });
+
+  it("is online while its socket is open, and a wake it announced wins", () => {
+    const hardware = { platform: "esp32-s3", panel: "USB_DISK" };
+    expect(frameCheckin(cloudFrame({ connected: true, last_seen_at: at(-5), hardware }), now)).toBeNull();
+    const announced = frameCheckin(
+      cloudFrame({ last_seen_at: at(-60), next_wake_at: at(10 * 60), hardware }),
+      now,
+    );
+    expect(announced).toMatchObject({ announced: true, kind: "sleeping" });
+    expect(frameWhenItWakes(announced!)).toBe("when it wakes in 10 min");
+  });
+
+  it("reads the panel a backend frame's bootup line named", () => {
+    const frame = {
+      id: 1,
+      name: "EMDX",
+      status: "ready",
+      mode: "embedded",
+      last_log_at: at(-30 * 3600),
+      embedded: { lastBoot: { panel: "USB_DISK" } },
+    } as unknown as FrameType;
+    expect(frameCheckin(frame, now)?.reason).toBe("display");
+    expect(frameActivityDescription(frame)).toBe(
+      "asleep with its display · last seen 1 day ago",
+    );
   });
 });
 

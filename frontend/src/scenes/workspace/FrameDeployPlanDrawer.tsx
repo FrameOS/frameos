@@ -43,6 +43,7 @@ import {
   frameHost,
   frameIsActive,
   frameUpgradeIsQueued,
+  frameWhenItWakes,
   type FrameFirmwareUpdateOutcome,
   type FrameFirmwareUpdateProgress,
 } from '../../decorators/frame'
@@ -845,11 +846,7 @@ function PendingActionsSection({ frame, className }: { frame: FrameType; classNa
   const queueNote =
     frame.connected === false
       ? checkin?.kind === 'sleeping'
-        ? `Queued on the account. The frame is asleep and applies these when it wakes ${formatFrameRelativeFuture(
-            checkin.wakeAt,
-            Date.now(),
-            checkin.announced ? '' : '~'
-          )}.`
+        ? `Queued on the account. The frame is asleep and applies these ${frameWhenItWakes(checkin)}.`
         : checkin?.kind === 'overdue'
           ? `Queued on the account. The frame was expected back ${formatFrameRelativeTime(
               checkin.wakeAt
@@ -2868,7 +2865,23 @@ function CloudDeployStatus({
         tone="warn"
       />
     )
-  } else if (offline && checkin?.kind === 'sleeping' && checkin.reason === 'checkin') {
+  } else if (offline && checkin?.kind === 'sleeping' && checkin.wakeAt === null) {
+    // A USB disk board: the display's USB port is its power, on only while
+    // the display is awake (docs/usb-disk.md).
+    connection = (
+      <CloudStatusRow
+        label="Connection"
+        value="Asleep with its display"
+        detail={
+          "This board runs on its display's USB port, which has power only while the display is awake. " +
+          `It comes back when the display wakes; last seen ${
+            formatFrameRelativeTime(frame.last_seen_at) ?? 'never'
+          }. Pushes queue on the account and apply then.`
+        }
+        tone="muted"
+      />
+    )
+  } else if (offline && checkin?.kind === 'sleeping' && checkin.wakeAt !== null && checkin.reason === 'checkin') {
     // A board without PSRAM, awake: FrameOS Cloud draws its pictures, and its
     // one TLS session goes to the cloud's socket after each picture's pull.
     const checkinClock = new Date(checkin.wakeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -2884,7 +2897,7 @@ function CloudDeployStatus({
         tone="muted"
       />
     )
-  } else if (offline && checkin?.kind === 'sleeping') {
+  } else if (offline && checkin?.kind === 'sleeping' && checkin.wakeAt !== null) {
     // A battery frame between wakes: not a problem, just a schedule. Say
     // when the push lands rather than "offline".
     const wakeClock = new Date(checkin.wakeAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -3161,11 +3174,7 @@ function CloudScenesPushCard({ frame, onPushed }: { frame: FrameType; onPushed: 
           Saves this frame's settings and scenes to your cloud account, then pushes the scene list to the device.{' '}
           {offline
             ? checkin?.kind === 'sleeping'
-              ? `The frame is asleep — the deploy is queued and applied when it wakes ${formatFrameRelativeFuture(
-                  checkin.wakeAt,
-                  Date.now(),
-                  checkin.announced ? '' : '~'
-                )}.`
+              ? `The frame is asleep: the deploy is queued and applied ${frameWhenItWakes(checkin)}.`
               : checkin?.kind === 'overdue'
                 ? `The frame is overdue (expected back ${formatFrameRelativeTime(
                     checkin.wakeAt

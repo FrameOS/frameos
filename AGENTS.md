@@ -1215,6 +1215,11 @@
   lossless, made smaller only to fit the board's `X-FrameOS-Picture-Max`, never
   turned or dithered. The board holds no buffer and sends no snapshot, so each
   plane keeps what it served as the frame's image.
+- **A USB disk board runs on its display's power**, so it is gone whenever
+  the display sleeps, and nothing says when it wakes: not connected, the
+  frames list calls it asleep with its display for a week, then stale
+  (`frameRunsOnDisplayPower`, read off the panel the board reports; the phone
+  apps' `FrameStatus`; `docs/frame-status-fixtures.json`).
 - Folder, file name and replug are settings on both planes and the console
   (contract `usb_folder`, `usb_file`, `usb_replug_ms`, `usb_width`,
   `usb_height`; a backend's `usbFolder` / `usbFile` / `usbReplugMs`, where
