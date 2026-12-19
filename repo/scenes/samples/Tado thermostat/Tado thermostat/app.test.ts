@@ -1,5 +1,6 @@
 import { get, onEvent, readGap, settled, stepped } from './app'
 import { CLIENT_ID, quotaFrom, terminationOf } from './tado'
+import { THEMES, themeName, themeOf, tint } from './ui'
 
 // The answers are shaped as tado° gives them: the device code flow
 // (support.tado.com, "How do I authenticate to access the REST API"), a V3+
@@ -233,10 +234,16 @@ describe('a room', () => {
   })
 
   it('paces its reads to the daily limit tado° states', () => {
-    expect(readGap(600000, {})).toBe(600000)
+    // Before tado° has said what the account may do: 100 a day.
+    expect(Math.round(readGap(600000, {}) / 1000)).toBe(1016)
     expect(Math.round(readGap(600000, { q: 100, w: 86400, r: 80 }) / 1000)).toBe(1016)
+    // With Auto-Assist the setting rules.
     expect(readGap(600000, { q: 20000, w: 86400, r: 19000 })).toBe(600000)
     expect(readGap(600000, { q: 100, w: 86400, r: 10 })).toBe(3600000)
+    // 25 requests left (10 to spend) and 10 hours to go: one read an hour.
+    expect(Math.round(readGap(600000, { q: 100, w: 86400, r: 25, t: 36000, at: NOW }, NOW) / 1000)).toBe(3600)
+    // The same an hour later: 9 hours over 10.
+    expect(Math.round(readGap(600000, { q: 100, w: 86400, r: 25, t: 36000, at: NOW }, NOW + 3600000) / 1000)).toBe(3240)
     expect(quotaFrom(LIMITS, {}, NOW)).toEqual({ q: 100, w: 86400, r: 87, t: undefined, at: NOW })
     expect(quotaFrom({ ratelimit: '"perday";r=0;t=3600' }, {}, NOW)).toMatchObject({ r: 0, t: 3600, block: NOW + 3600000 })
   })
@@ -432,5 +439,47 @@ describe('tado X', () => {
     const [url, options] = http.calls[http.calls.length - 1]
     expect(url).toBe('https://hops.tado.com/homes/1234/rooms/1/manualControl')
     expect(JSON.parse(options.body)).toEqual({ setting: { power: 'ON', temperature: { value: 20.5 } }, termination: { type: 'MANUAL' } })
+  })
+})
+
+describe('themes', () => {
+  const screen = { color: true, paper: false }
+  const look = (state: any, frame: any = screen, when = NOW) => themeOf({ state, frame }, when)
+
+  it('dresses a screen in the theme picked, Midnight when none or an unknown one is', () => {
+    expect(look({}).page).toContain('#0b1120')
+    expect(look({ theme: 'nothing' }).page).toContain('#0b1120')
+    for (const name of Object.keys(THEMES)) {
+      const t = look({ theme: name })
+      expect(t.look).toBe('color')
+      expect(t.page).toContain(THEMES[name].page[0])
+    }
+  })
+
+  it('goes from Daylight to Midnight by the clock in Day and night', () => {
+    const day = new Date(2026, 11, 19, 12, 0, 0).getTime()
+    const evening = new Date(2026, 11, 19, 20, 30, 0).getTime()
+    expect(themeName({ state: { theme: 'dayNight' } }, day)).toBe('daylight')
+    expect(themeName({ state: { theme: 'dayNight' } }, evening)).toBe('midnight')
+  })
+
+  it('writes words in deeper colors on a light page, and none in Mono', () => {
+    const dark = look({ theme: 'midnight' })
+    const light = look({ theme: 'daylight' })
+    expect(tint(dark, 20)).toBe('text-[#facc15]')
+    expect(tint(light, 20)).not.toBe('text-[#facc15]')
+    expect(tint(look({ theme: 'mono' }), 20)).toBe('')
+    expect(look({ theme: 'mono' }).accent(25)).toBe('#ffffff')
+  })
+
+  it('puts color e-paper in its inks, on white for a light theme, and a panel with no color in black and white', () => {
+    const paper = { color: true, paper: true }
+    expect(look({ theme: 'midnight' }, paper).page).toBe('bg-black text-white')
+    expect(look({ theme: 'sand' }, paper).page).toBe('bg-white text-black')
+    // Yellow ink is for the dial, never for words on white.
+    expect(tint(look({ theme: 'sand' }, paper), 21)).toBe('text-[#ff0000]')
+    expect(look({ theme: 'mono' }, paper).look).toBe('high')
+    expect(look({ theme: 'neon' }, { color: false, paper: true }).look).toBe('high')
+    expect(look({ theme: 'neon', contrast: 'high' }).look).toBe('high')
   })
 })

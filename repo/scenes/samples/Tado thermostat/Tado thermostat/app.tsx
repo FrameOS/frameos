@@ -57,12 +57,22 @@ function settingsOf(app): Settings {
 }
 
 // How long between reads: the scene's own interval, longer where tado°'s
-// daily budget is small (100 a day: one read in about 17 minutes, the
-// reserve kept for changes), an hour apart once the reserve is reached.
-export function readGap(intervalMs: number, quota: Quota) {
-  let gap = intervalMs
-  if (quota.q && quota.w) gap = Math.max(gap, (quota.w * 1000) / Math.max(1, quota.q - RESERVE))
-  if (typeof quota.r === 'number' && quota.r <= RESERVE) gap = Math.max(gap, 3600 * 1000)
+// daily budget is small. tado° states it in every answer (100 a day without
+// its Auto-Assist subscription: one read in about 17 minutes, the reserve
+// kept for changes); until it has, 100 a day is assumed. What is left of
+// the day is spread over the time until it starts again, so a day of many
+// changes reads less, and once only the reserve is left, an hour apart.
+export function readGap(intervalMs: number, quota: Quota, now = Date.now()) {
+  const q = quota.q || 100
+  const w = quota.w || 86400
+  let gap = Math.max(intervalMs, (w * 1000) / Math.max(1, q - RESERVE))
+  if (typeof quota.r === 'number') {
+    if (quota.r <= RESERVE) gap = Math.max(gap, 3600 * 1000)
+    else if (quota.t && quota.at) {
+      const left = quota.t * 1000 - (now - quota.at)
+      if (left > 0) gap = Math.max(gap, left / (quota.r - RESERVE))
+    }
+  }
   return gap
 }
 
@@ -213,7 +223,7 @@ export function get(app, context) {
   const H = context.imageHeight ?? app.frame.height
   const round = context.round === true
   const now = Date.now()
-  const t = themeOf(app)
+  const t = themeOf(app, now)
   const s = settingsOf(app)
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
@@ -384,7 +394,7 @@ export function get(app, context) {
   }
 
   const shownIds = room ? [room.id] : (place.rooms || []).map((each) => each.id)
-  const gap = readGap(s.interval * 1000, api.quota)
+  const gap = readGap(s.interval * 1000, api.quota, now)
   const oldest = shownIds.length ? Math.min(...shownIds.map((id) => rooms[id]?.at || 0)) : now
   const due = resumed || asked === 'refresh' || (!sent && now - oldest >= gap)
   if (due && shownIds.length && !blocked) {

@@ -16,7 +16,8 @@ export type Sizes = ReturnType<typeof sizesOf>
 
 // The color of a temperature (°C) on a screen: cool blues through green at
 // 18° to amber and a warm red at the top.
-const STOPS: [number, number[]][] = [
+type Stops = [number, number[]][]
+const WARMTH: Stops = [
   [5, [96, 165, 250]],
   [14, [34, 211, 238]],
   [18, [52, 211, 153]],
@@ -25,25 +26,79 @@ const STOPS: [number, number[]][] = [
   [25, [244, 63, 94]],
   [30, [225, 29, 72]],
 ]
+// Neon's: cyan through violet to hot pink.
+const NEON: Stops = [
+  [5, [56, 189, 248]],
+  [14, [34, 211, 238]],
+  [18, [167, 139, 250]],
+  [21, [232, 121, 249]],
+  [24, [236, 72, 153]],
+  [30, [244, 63, 94]],
+]
+// Forest's: mint through lime to amber.
+const LEAF: Stops = [
+  [5, [125, 211, 252]],
+  [13, [94, 234, 212]],
+  [17, [134, 239, 172]],
+  [20, [190, 242, 100]],
+  [22, [250, 204, 21]],
+  [25, [251, 146, 60]],
+  [30, [220, 38, 38]],
+]
+// Ocean's: deep blue through teal and sand to coral.
+const TIDE: Stops = [
+  [5, [96, 165, 250]],
+  [13, [56, 189, 248]],
+  [17, [45, 212, 191]],
+  [20, [253, 224, 71]],
+  [22, [253, 186, 116]],
+  [25, [251, 113, 133]],
+  [30, [244, 63, 94]],
+]
+// Plum's: indigo through lavender to peach and coral, a dusk.
+const DUSK: Stops = [
+  [5, [129, 140, 248]],
+  [15, [196, 181, 253]],
+  [19, [253, 186, 140]],
+  [22, [251, 146, 60]],
+  [25, [244, 63, 94]],
+  [30, [225, 29, 72]],
+]
+// Ember's: cold slate through gold to a fire's red.
+const FIRE: Stops = [
+  [5, [148, 163, 184]],
+  [15, [253, 230, 138]],
+  [19, [251, 191, 36]],
+  [22, [249, 115, 22]],
+  [25, [239, 68, 68]],
+  [30, [185, 28, 28]],
+]
 const hex = (rgb: number[]) => '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
-function warmth(c: number) {
-  if (c <= STOPS[0][0]) return hex(STOPS[0][1])
-  for (let i = 1; i < STOPS.length; i++) {
-    const [to, b] = STOPS[i]
-    const [from, a] = STOPS[i - 1]
-    if (c <= to) {
-      const f = (c - from) / (to - from)
-      return hex([0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * f))
+function scale(stops: Stops, c: number, dim = 1) {
+  let rgb = stops[stops.length - 1][1]
+  if (c <= stops[0][0]) rgb = stops[0][1]
+  else {
+    for (let i = 1; i < stops.length; i++) {
+      const [to, b] = stops[i]
+      const [from, a] = stops[i - 1]
+      if (c <= to) {
+        const f = (c - from) / (to - from)
+        rgb = [0, 1, 2].map((j) => a[j] + (b[j] - a[j]) * f)
+        break
+      }
     }
   }
-  return hex(STOPS[STOPS.length - 1][1])
+  return hex(rgb.map((v) => v * dim))
 }
-// Color e-paper: the same scale in its inks, no shade between them.
+// Color e-paper: the same scale in its inks, no shade between them; on a
+// white page, words never in yellow.
 const ink = (c: number) => (c < 16 ? '#0000ff' : c < 19.5 ? '#00a000' : c < 22 ? '#ffff00' : '#ff0000')
+const inkOnWhite = (c: number) => (c < 16 ? '#0000ff' : c < 19.5 ? '#00a000' : '#ff0000')
 
-// `look`: what the panel shows. A screen gets the deep blue with the warm
-// scale and a glow; color e-paper the same on black in its inks; a panel
-// without color (or Contrast set to high) black on white, no greys.
+// `look`: what the panel shows. A screen gets one of the themes below, the
+// warm scale and a glow; color e-paper the same in its inks, on black or (a
+// light theme) on white; a panel without color (or Contrast set to high)
+// black on white, no greys.
 export type Theme = {
   look: 'color' | 'ink' | 'high'
   page: string
@@ -57,31 +112,122 @@ export type Theme = {
   track: string
   thin: boolean
   tick: string
+  label: string
   marker: string
   markerEdge: string
   thumb: string
   off: string
+  glow: number
+  // The color of a temperature on the dial, and in words (null: no color).
   accent: (c: number | null) => string
+  words: ((c: number | null) => string) | null
 }
 
-const COLOR: Theme = {
-  look: 'color',
-  page: 'bg-gradient-to-b from-[#0b1120] to-[#16213a] text-slate-50',
-  muted: 'text-slate-400',
-  card: 'bg-[#1b2640] text-slate-50',
-  button: 'bg-[#25324f] text-slate-50 active:bg-[#34446a]',
-  primary: 'bg-slate-50 text-[#0b1120] active:bg-slate-300',
-  chip: 'bg-[#1b2640] text-slate-200',
-  banner: 'bg-[#3b1d2a] text-rose-100',
-  qr: 'bg-white',
-  track: '#25324f',
-  thin: false,
-  tick: '#3a4a6e',
-  marker: '#ffffff',
-  markerEdge: '#0b1120',
-  thumb: '#ffffff',
-  off: '#64748b',
-  accent: (c) => (c === null ? '#64748b' : warmth(c)),
+// A screen's theme, from its colors.
+type Palette = {
+  label: string
+  light?: boolean
+  page: [string, string]
+  text: string
+  muted: string
+  card: string
+  button: string
+  pressed: string
+  primary: string
+  onPrimary: string
+  banner: [string, string]
+  track: string
+  tick: string
+  edge: string
+  thumb?: string
+  off: string
+  glow?: number
+  stops?: Stops
+  mono?: boolean
+}
+export const THEMES: Record<string, Palette> = {
+  midnight: {
+    label: 'Midnight', page: ['#0b1120', '#16213a'], text: '#f8fafc', muted: '#94a3b8', card: '#1b2640', button: '#25324f',
+    pressed: '#34446a', primary: '#f8fafc', onPrimary: '#0b1120', banner: ['#3b1d2a', '#ffe4e6'], track: '#25324f',
+    tick: '#3a4a6e', edge: '#0b1120', off: '#64748b',
+  },
+  graphite: {
+    label: 'Graphite', page: ['#000000', '#111113'], text: '#f5f5f5', muted: '#a1a1aa', card: '#18181b', button: '#27272a',
+    pressed: '#3f3f46', primary: '#fafafa', onPrimary: '#09090b', banner: ['#3f1d1d', '#fecaca'], track: '#27272a',
+    tick: '#3f3f46', edge: '#000000', off: '#71717a',
+  },
+  mono: {
+    label: 'Mono', mono: true, page: ['#000000', '#000000'], text: '#ffffff', muted: '#a3a3a3', card: '#141414',
+    button: '#262626', pressed: '#404040', primary: '#ffffff', onPrimary: '#000000', banner: ['#ffffff', '#000000'],
+    track: '#262626', tick: '#404040', edge: '#000000', off: '#737373', glow: 0,
+  },
+  daylight: {
+    label: 'Daylight', light: true, page: ['#f8fafc', '#e2e8f0'], text: '#0f172a', muted: '#64748b', card: '#ffffff',
+    button: '#e2e8f0', pressed: '#cbd5e1', primary: '#0f172a', onPrimary: '#f8fafc', banner: ['#ffe4e6', '#9f1239'],
+    track: '#dbe3ee', tick: '#b8c4d4', edge: '#0f172a', off: '#94a3b8', glow: 0.7,
+  },
+  frost: {
+    label: 'Frost', light: true, page: ['#eef6fb', '#d3e4f1'], text: '#0c2a43', muted: '#557790', card: '#f8fcff',
+    button: '#d4e4f0', pressed: '#bcd3e5', primary: '#0c2a43', onPrimary: '#eef6fb', banner: ['#fde2e4', '#9b1c31'],
+    track: '#cbdeec', tick: '#a3bfd3', edge: '#0c2a43', off: '#8aa4b8', glow: 0.7,
+  },
+  sand: {
+    label: 'Sand', light: true, page: ['#f7f1e7', '#eadfcd'], text: '#3b2f24', muted: '#85715d', card: '#fffaf2',
+    button: '#e6dacb', pressed: '#d8c8b4', primary: '#3b2f24', onPrimary: '#f7f1e7', banner: ['#f9dcd5', '#8c2a1c'],
+    track: '#e2d4c0', tick: '#c9b59c', edge: '#3b2f24', thumb: '#fffaf2', off: '#a8957f', glow: 0.7,
+  },
+  forest: {
+    label: 'Forest', page: ['#07130e', '#10261b'], text: '#ecfdf5', muted: '#8fb3a1', card: '#142c21', button: '#1d3a2c',
+    pressed: '#29503d', primary: '#ecfdf5', onPrimary: '#07130e', banner: ['#3a1d1d', '#fecaca'], track: '#1d3a2c',
+    tick: '#2f5442', edge: '#07130e', off: '#5f7f70', stops: LEAF,
+  },
+  ocean: {
+    label: 'Ocean', page: ['#03161c', '#0a2b36'], text: '#ecfeff', muted: '#86b4c0', card: '#0e3440', button: '#164452',
+    pressed: '#1f5a6b', primary: '#ecfeff', onPrimary: '#03161c', banner: ['#3b1d2a', '#ffe4e6'], track: '#164452',
+    tick: '#24596a', edge: '#03161c', off: '#5b8794', stops: TIDE,
+  },
+  plum: {
+    label: 'Plum', page: ['#140b1f', '#24143a'], text: '#faf5ff', muted: '#b39cc9', card: '#2a1a40', button: '#372350',
+    pressed: '#4a3069', primary: '#faf5ff', onPrimary: '#140b1f', banner: ['#3f1a2a', '#ffe4ef'], track: '#372350',
+    tick: '#4f3770', edge: '#140b1f', off: '#7d6a93', stops: DUSK,
+  },
+  ember: {
+    label: 'Ember', page: ['#150d09', '#2a1911'], text: '#fff7ed', muted: '#c4a389', card: '#301d14', button: '#3f271b',
+    pressed: '#573626', primary: '#fff7ed', onPrimary: '#150d09', banner: ['#45201a', '#ffe4d6'], track: '#3f271b',
+    tick: '#5c3d2c', edge: '#150d09', off: '#8a6f5c', stops: FIRE,
+  },
+  neon: {
+    label: 'Neon', page: ['#07000f', '#150028'], text: '#f5f3ff', muted: '#a594c8', card: '#1c0d33', button: '#2a1450',
+    pressed: '#3b1d6e', primary: '#f5f3ff', onPrimary: '#07000f', banner: ['#3d0a2a', '#ffe4f3'], track: '#24113f',
+    tick: '#3a2366', edge: '#07000f', off: '#6b5b8e', glow: 1.6, stops: NEON,
+  },
+}
+function screen(p: Palette): Theme {
+  const stops = p.stops || WARMTH
+  const accent = p.mono ? (c: number | null) => (c === null ? p.off : '#ffffff') : (c: number | null) => (c === null ? p.off : scale(stops, c))
+  return {
+    look: 'color',
+    page: `bg-gradient-to-b from-[${p.page[0]}] to-[${p.page[1]}] text-[${p.text}]`,
+    muted: `text-[${p.muted}]`,
+    card: `bg-[${p.card}] text-[${p.text}]`,
+    button: `bg-[${p.button}] text-[${p.text}] active:bg-[${p.pressed}]`,
+    primary: `bg-[${p.primary}] text-[${p.onPrimary}] active:bg-[${p.muted}]`,
+    chip: `bg-[${p.card}] text-[${p.text}]`,
+    banner: `bg-[${p.banner[0]}] text-[${p.banner[1]}]`,
+    qr: 'bg-white',
+    track: p.track,
+    thin: false,
+    tick: p.tick,
+    label: p.muted,
+    marker: '#ffffff',
+    markerEdge: p.edge,
+    thumb: p.thumb || '#ffffff',
+    off: p.off,
+    glow: p.glow ?? 1,
+    accent,
+    // On a light page the scale's yellows and greens are too pale for words.
+    words: p.mono ? null : p.light ? (c) => (c === null ? p.off : scale(stops, c, 0.72)) : accent,
+  }
 }
 const INK: Theme = {
   look: 'ink',
@@ -96,11 +242,36 @@ const INK: Theme = {
   track: '#ffffff',
   thin: true,
   tick: '#ffffff',
+  label: '#ffffff',
   marker: '#ffffff',
   markerEdge: '#000000',
   thumb: '#ffffff',
   off: '#ffffff',
+  glow: 0,
   accent: (c) => (c === null ? '#ffffff' : ink(c)),
+  words: (c) => (c === null ? '#ffffff' : ink(c)),
+}
+const INK_LIGHT: Theme = {
+  look: 'ink',
+  page: 'bg-white text-black',
+  muted: 'text-black',
+  card: 'bg-white text-black border-2 border-black',
+  button: 'bg-white text-black border-2 border-black',
+  primary: 'bg-black text-white',
+  chip: 'bg-white text-black border-2 border-black',
+  banner: 'bg-[#ff0000] text-white',
+  qr: 'bg-white border-2 border-black',
+  track: '#000000',
+  thin: true,
+  tick: '#000000',
+  label: '#000000',
+  marker: '#ffffff',
+  markerEdge: '#000000',
+  thumb: '#ffffff',
+  off: '#000000',
+  glow: 0,
+  accent: (c) => (c === null ? '#000000' : ink(c)),
+  words: (c) => (c === null ? '#000000' : inkOnWhite(c)),
 }
 const HIGH: Theme = {
   look: 'high',
@@ -115,20 +286,35 @@ const HIGH: Theme = {
   track: '#000000',
   thin: true,
   tick: '#000000',
+  label: '#000000',
   marker: '#ffffff',
   markerEdge: '#000000',
   thumb: '#ffffff',
   off: '#000000',
+  glow: 0,
   accent: () => '#000000',
+  words: null,
 }
 
-export function themeOf(app): Theme {
+// The theme setting's name, "dayNight" read by the frame's clock: Daylight
+// from 7:00 to 20:00, Midnight the rest.
+export function themeName(app, now: number) {
+  const name = String(app.state.theme || 'midnight')
+  if (name === 'dayNight') {
+    const hour = new Date(now).getHours()
+    return hour >= 7 && hour < 20 ? 'daylight' : 'midnight'
+  }
+  return THEMES[name] ? name : 'midnight'
+}
+export function themeOf(app, now = Date.now()): Theme {
+  const name = themeName(app, now)
   const mode = String(app.state.contrast || 'auto')
   if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
-  return app.frame.paper === true ? INK : COLOR
+  if (app.frame.paper === true) return THEMES[name].mono ? HIGH : THEMES[name].light ? INK_LIGHT : INK
+  return screen(THEMES[name])
 }
-// Text in a temperature's color, where the look has colors.
-export const tint = (t: Theme, c: number | null) => (t.look === 'high' ? '' : `text-[${t.accent(c)}]`)
+// Words in a temperature's color, where the look has colors.
+export const tint = (t: Theme, c: number | null) => (t.words ? `text-[${t.words(c)}]` : '')
 
 // ---------------------------------------------------------------- numbers
 
@@ -229,11 +415,11 @@ export function DialRing({ t, D, lo, hi, set, now, u }: DialProps) {
   const angleOf = (temp: number) => START + (SPAN * (Math.max(lo, Math.min(hi, temp)) - lo)) / (hi - lo)
   const parts: any[] = []
 
-  if (t.look === 'color' && set !== null) {
+  if (t.glow > 0 && set !== null) {
     parts.push(
       <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx={c} cy={c} r={R}>
-        <stop offset="0" stopColor={t.accent(set)} stopOpacity="0.26" />
-        <stop offset="0.75" stopColor={t.accent(set)} stopOpacity="0.06" />
+        <stop offset="0" stopColor={t.accent(set)} stopOpacity={String(Math.min(0.6, 0.26 * t.glow))} />
+        <stop offset="0.75" stopColor={t.accent(set)} stopOpacity={String(Math.min(0.2, 0.06 * t.glow))} />
         <stop offset="1" stopColor={t.accent(set)} stopOpacity="0" />
       </radialGradient>,
       <circle cx={c} cy={c} r={R} fill="url(#glow)" />,
@@ -295,7 +481,7 @@ export function DialRing({ t, D, lo, hi, set, now, u }: DialProps) {
   const size = Math.max(10, Math.round(D * 0.036))
   const [lx, ly] = point(c, labelR, START + 4)
   const [hx, hy] = point(c, labelR, START + SPAN - 4)
-  const fill = t.look === 'color' ? '#94a3b8' : t.tick
+  const fill = t.label
   parts.push(
     <text x={lx} y={ly + size * 0.35} fontSize={size} textAnchor="middle" fill={fill}>{`${degrees(lo, u).replace(/\.0$/, '')}°`}</text>,
     <text x={hx} y={hy + size * 0.35} fontSize={size} textAnchor="middle" fill={fill}>{`${degrees(hi, u).replace(/\.0$/, '')}°`}</text>,
