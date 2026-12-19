@@ -1,11 +1,13 @@
-import type { SoundOutput, SoundRoute } from '../types'
+import type { SoundInput, SoundOutput, SoundRoute } from '../types'
 
 /**
  * A frame's sound in the settings (docs/audio.md): its one volume and mute,
- * the outputs it reported, and where each kind of sound goes. One place reads
- * what a frame said of its outputs, whichever plane holds it: a cloud frame
- * reports `hardware.soundOutputs`, a backend keeps a Linux frame's last
- * `sound:outputs` line as `sound.outputs`.
+ * the outputs it reported, and where each kind of sound goes; the inputs it
+ * reported, which one a recording and the voice chat hear, the microphone's
+ * switch and its gain. One place reads what a frame said of its outputs and
+ * inputs, whichever plane holds it: a cloud frame reports
+ * `hardware.soundOutputs` and `hardware.soundInputs`, a backend keeps a Linux
+ * frame's last `sound:outputs` line as `sound.outputs` and `sound.inputs`.
  *
  * Deliberately import-free beyond types: the cloud's shared-spa tests run it
  * in node.
@@ -122,5 +124,122 @@ export function soundOutputChoices(
 /** "Automatic", with what it picks now while nothing is chosen and the frame said where that kind goes. */
 export function automaticSoundLabel(outputs: readonly SoundOutput[], kind: 'media' | 'feedback', chosen: string): string {
   const now = chosen ? undefined : outputs.find((output) => output[kind] === true)
+  return now ? `Automatic (now ${now.name})` : 'Automatic'
+}
+
+// ------------------------------------------------------------ the inputs
+
+/** The microphone's gain in dB (docs/cloud-frames-contract.json `input_gain`). */
+export const INPUT_GAIN_MIN = -12
+export const INPUT_GAIN_MAX = 24
+export const DEFAULT_INPUT_GAIN = 0
+
+/** The gain as the form holds it (a number, a string from an input, nothing): -12..24 dB, 0 when unset. */
+export function inputGainOf(value: unknown): number {
+  const parsed = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
+    return DEFAULT_INPUT_GAIN
+  }
+  return Math.max(INPUT_GAIN_MIN, Math.min(INPUT_GAIN_MAX, Math.round(parsed)))
+}
+
+/** "+6 dB", "0 dB", "-3 dB". */
+export function inputGainLabel(gain: number): string {
+  return `${gain > 0 ? '+' : ''}${gain} dB`
+}
+
+function inputOf(value: unknown): SoundInput | null {
+  const output = outputOf(value)
+  if (!output) {
+    return null
+  }
+  const item = value as Record<string, unknown>
+  return {
+    id: output.id,
+    kind: output.kind,
+    name: output.name,
+    present: output.present,
+    ...(item.record === true ? { record: true } : {}),
+    ...(item.voice === true ? { voice: true } : {}),
+  }
+}
+
+/**
+ * The inputs a frame said it has (microphones), in its order, each once: the
+ * cloud's `hardware.soundInputs` first, else a backend's `sound.inputs`.
+ * Empty when it said nothing: a frame that hears nothing, or one before
+ * 2026.12.7.
+ */
+export function frameSoundInputs(frame: {
+  hardware?: { soundInputs?: unknown } | null
+  sound?: { inputs?: unknown } | null
+}): SoundInput[] {
+  const raw = Array.isArray(frame.hardware?.soundInputs)
+    ? frame.hardware?.soundInputs
+    : Array.isArray(frame.sound?.inputs)
+      ? frame.sound?.inputs
+      : []
+  const seen = new Set<string>()
+  const inputs: SoundInput[] = []
+  for (const value of raw as unknown[]) {
+    const input = inputOf(value)
+    if (input && !seen.has(input.id)) {
+      seen.add(input.id)
+      inputs.push(input)
+    }
+  }
+  return inputs
+}
+
+/** The inputs half of `sound_route` as the form holds it: two ids, "" automatic. */
+export function inputRouteOf(value: unknown): { record: string; voice: string } {
+  const route = value && typeof value === 'object' && !Array.isArray(value) ? (value as SoundRoute) : {}
+  const id = (text: unknown): string => (typeof text === 'string' && text.length <= 64 ? text : '')
+  return { record: id(route.record), voice: id(route.voice) }
+}
+
+/**
+ * The whole `sound_route` a save sends: both outputs always ("" automatic, as
+ * before there were inputs), an input only when one is chosen. A frame takes
+ * the route whole, so an input left out is automatic there too.
+ */
+export function wholeSoundRoute(
+  outputs: { media: string; feedback: string },
+  inputs: { record: string; voice: string }
+): SoundRoute {
+  return {
+    media: outputs.media,
+    feedback: outputs.feedback,
+    ...(inputs.record ? { record: inputs.record } : {}),
+    ...(inputs.voice ? { voice: inputs.voice } : {}),
+  }
+}
+
+/**
+ * The choices of a "hears" select: Automatic, then each input the frame
+ * reported, "(not connected)" beside one that is not there now, and the id
+ * chosen before when it is on no list (a microphone since pulled).
+ */
+export function soundInputChoices(
+  inputs: readonly SoundInput[],
+  chosen: string,
+  automatic: string = 'Automatic'
+): { value: string; label: string }[] {
+  const choices = [
+    { value: '', label: automatic },
+    ...inputs.map((input) => ({
+      value: input.id,
+      label: input.present ? input.name : `${input.name} (not connected)`,
+    })),
+  ]
+  if (chosen && !choices.some((choice) => choice.value === chosen)) {
+    choices.push({ value: chosen, label: `${chosen} (not seen)` })
+  }
+  return choices
+}
+
+/** "Automatic", with what it hears now while nothing is chosen and the frame said which input that use hears. */
+export function automaticInputLabel(inputs: readonly SoundInput[], use: 'record' | 'voice', chosen: string): string {
+  const now = chosen ? undefined : inputs.find((input) => input[use] === true)
   return now ? `Automatic (now ${now.name})` : 'Automatic'
 }

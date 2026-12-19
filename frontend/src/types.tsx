@@ -130,6 +130,21 @@ export interface SoundOutput {
   feedback?: boolean
 }
 
+/** One input a frame can hear through (`hardware.soundInputs`, docs/audio.md "Inputs"). */
+export interface SoundInput {
+  /** Stable: an ESP32's `pdm` or `codec`, a Pi's `alsa:<card id>`. */
+  id: string
+  /** pdm, codec, usb, i2s, bluetooth, android; more may join. */
+  kind: string
+  /** What a person reads ("USB microphone", a card's own name). */
+  name: string
+  /** Whether it can hear now (the microphone plugged in). */
+  present: boolean
+  /** What a recording / the voice chat hears now. */
+  record?: boolean
+  voice?: boolean
+}
+
 /** Where an ESP32's scenes run (the contract's `render_mode`, docs/server-rendering.md):
  * on the frame's own runtime, or on its control plane, which hands it the finished picture. */
 export type RenderMode = 'local' | 'remote'
@@ -220,6 +235,11 @@ export interface FrameType {
     soundOutputs?: SoundOutput[] | null
     /** Linux only: where each kind of sound was chosen to go (`sound_route`), 2026.12.7+. */
     soundRoute?: SoundRoute | null
+    /** What the frame can hear through and what each use hears now (docs/audio.md "Inputs"), Linux 2026.12.7+. */
+    soundInputs?: SoundInput[] | null
+    /** The microphone's switch and its gain in dB (`microphone_off`, `input_gain`), 2026.12.7+. */
+    microphoneOff?: boolean | null
+    inputGain?: number | null
     /** ESP32 only: the board has an accelerometer (docs/accelerometer.md). */
     imu?: boolean | null
     /** ESP32 only: auto-rotate, the picture turned upright as the frame is turned (`auto_rotate`, 2026.11.17+). */
@@ -474,6 +494,12 @@ export interface FrameType {
     /** Linux: where each kind of sound goes (frame.json deviceConfig.soundRoute); unset = automatic. */
     soundRoute?: SoundRoute
     sound_route?: SoundRoute
+    /** Every microphone off, and the dB added to what one hears (docs/audio.md "Inputs"):
+     * a Pi's frame.json deviceConfig and an ESP32's settings poll. Unset = on, 0 dB. */
+    microphoneOff?: boolean
+    microphone_off?: boolean
+    inputGain?: number
+    input_gain?: number
     /** ESP32: the chip's clock (main.c, at boot); unset = auto. */
     cpuMode?: CpuMode
     cpu_mode?: CpuMode
@@ -777,9 +803,15 @@ export interface FrameType {
   embedded?: FrameEmbeddedConfig
   rpios?: FrameRpiOSConfig
   /** Backend only: what a Linux frame last said of its sound (its `sound:outputs`
-   * log line, docs/audio.md): the outputs and where each kind goes. Read through
-   * utils/frameSound.ts, never here. A cloud frame says it as `hardware.soundOutputs`. */
-  sound?: { outputs?: SoundOutput[] | null; route?: SoundRoute | null; at?: string | null } | null
+   * log line, docs/audio.md): the outputs, the inputs and where each kind goes. Read
+   * through utils/frameSound.ts, never here. A cloud frame says it as
+   * `hardware.soundOutputs` and `hardware.soundInputs`. */
+  sound?: {
+    outputs?: SoundOutput[] | null
+    inputs?: SoundInput[] | null
+    route?: SoundRoute | null
+    at?: string | null
+  } | null
   terminal_history?: string[]
   active_connections?: number
   // Cloud frames only: whether the device's management WebSocket is live on

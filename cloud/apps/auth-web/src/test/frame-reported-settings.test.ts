@@ -121,6 +121,23 @@ describe("settingsWithReported", () => {
     expect(settingsWithReported({}, { soundRoute: "alsa:vc4hdmi0" })).toBeUndefined();
   });
 
+  it("takes the input a Pi records and hears the voice chat from, and the microphone's switch and gain", () => {
+    // A frame reports only the kinds chosen: one it leaves out is automatic.
+    expect(
+      settingsWithReported({ sound_route: { media: "alsa:vc4hdmi0", feedback: "" } }, { soundRoute: { media: "alsa:vc4hdmi0" } }),
+    ).toBeUndefined();
+    expect(settingsWithReported({}, { soundRoute: { record: "alsa:Mic" } })).toEqual({ sound_route: { record: "alsa:Mic" } });
+    expect(
+      settingsWithReported(
+        { sound_route: { media: "", feedback: "", record: "alsa:Mic", voice: "" } },
+        { soundRoute: { media: "", record: "" } },
+      ),
+    ).toEqual({ sound_route: { media: "", record: "" } });
+    expect(settingsWithReported({}, { microphoneOff: false, inputGain: 0 })).toBeUndefined();
+    expect(settingsWithReported({}, { microphoneOff: true, inputGain: 6 })).toEqual({ microphone_off: true, input_gain: 6 });
+    expect(settingsWithReported({}, { inputGain: 30 })).toBeUndefined();
+  });
+
   it("ignores a report without them, as older firmware's, and nonsense", () => {
     expect(settingsWithReported({ rotate: 90 }, { platform: "esp32" })).toBeUndefined();
     expect(settingsWithReported({ rotate: 90 }, { rotate: 45 })).toBeUndefined();

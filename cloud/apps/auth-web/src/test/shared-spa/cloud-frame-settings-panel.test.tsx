@@ -305,6 +305,59 @@ describe("the Settings panel on a cloud-managed Linux frame", () => {
     expect(screen.queryByRole("heading", { name: "Sound" })).toBeNull();
   });
 
+  it("sets the microphone's switch and gain, and on a Pi the input that hears (docs/audio.md \"Inputs\")", () => {
+    const soundInputs = [
+      { id: "alsa:Mic", kind: "usb", name: "USB microphone", present: true, record: true, voice: true },
+      { id: "alsa:hat", kind: "i2s", name: "Mic HAT", present: true },
+    ];
+    const pi = cloudFrame("raspberry-pi-64", "2026.12.7", undefined, {
+      soundRoute: { media: "alsa:vc4hdmi0" },
+      soundInputs,
+      microphoneOff: false,
+      inputGain: 3,
+    });
+    renderPanel(pi);
+    expect((screen.getByTestId("input-gain-slider") as HTMLInputElement).value).toBe("3");
+    fireEvent.change(screen.getByTestId("input-gain-slider"), { target: { value: "-12" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.input_gain).toBe(-12);
+    const voice = screen.getByText("Voice chat hears").closest("div")!.querySelector("select")!;
+    expect(Array.from(voice.querySelectorAll("option")).map((option) => option.textContent)).toEqual([
+      "Automatic (now USB microphone)",
+      "USB microphone",
+      "Mic HAT",
+    ]);
+    fireEvent.change(voice, { target: { value: "alsa:hat" } });
+    // The route goes whole: the output chosen stays beside the input.
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.sound_route).toEqual({
+      media: "alsa:vc4hdmi0",
+      feedback: "",
+      voice: "alsa:hat",
+    });
+    const off = screen.getByText("Microphone off").closest("div")!.parentElement!.querySelector('[role="switch"]')!;
+    fireEvent.click(off);
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.microphone_off).toBe(true);
+    cleanup();
+
+    // A Pi that hears nothing has no microphone to set.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.7", undefined, { soundInputs: [] }));
+    expect(screen.queryByText("Microphone off")).toBeNull();
+    cleanup();
+
+    // Below the floor: drawn, disabled, and says why.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.6", undefined, { soundInputs }));
+    expect((screen.getByTestId("input-gain-slider") as HTMLInputElement).matches(":disabled")).toBe(true);
+    expect(screen.getByText(/The microphone's settings need FrameOS 2026\.12\.7 or newer/)).toBeTruthy();
+    cleanup();
+
+    // An ESP32 with a microphone: the switch and the gain, no input to pick,
+    // even on a board that makes no sound.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: false, microphone: true }));
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    expect(screen.getByText("Microphone off")).toBeTruthy();
+    expect(screen.queryByTestId("volume-slider")).toBeNull();
+    expect(screen.queryByText("Record from")).toBeNull();
+  });
+
   it("offers the display driver on firmware that takes it, showing the one the frame reports", () => {
     renderPanel(cloudFrame("raspberry-pi-32", displayDriverCloudFrameSettingsMinVersion, "framebuffer"));
     const driver = document.querySelector<HTMLSelectElement>('select[name="device"]');
