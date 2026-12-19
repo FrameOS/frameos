@@ -22,11 +22,13 @@
 ## are C, one file each for every host: audio/fos_sound_rules.c and
 ## audio/fos_volume.c. Nothing here is on an ESP32.
 ##
-## The browser preview has the same players, sources and levels, played by
-## the page (docs/audio.md "The browser"): audio/fos_audio_remote.c answers
-## the engine's calls there, and `startRemoteSound` starts a player the page
-## plays. It keeps no frame.json and runs one thread. A host test asks for
-## the same with `-d:frameosRemoteSound` (tests/test_sound_remote.nim).
+## The browser preview and the Android frame have the same players, sources
+## and levels, played by another program (docs/audio.md "The browser", "The
+## Android frame"): audio/fos_audio_remote.c answers the engine's calls
+## there, and `startRemoteSound` starts a player the page or the app plays.
+## The preview keeps no frame.json and runs one thread; the Android frame is
+## a Linux runtime in every other way. A host test asks for the same with
+## `-d:frameosRemoteSound` (tests/test_sound_remote.nim).
 
 import std/[json, math, os, strutils]
 import frameos/types
@@ -44,21 +46,19 @@ else:
 
 const
   audioDir = currentSourcePath().parentDir / "audio"
-  remoteSound* = defined(frameosWasm) or defined(frameosRemoteSound)
-    ## The page plays (audio/fos_audio_remote.c): the browser preview, and a
-    ## host test of it.
+  remoteSound* = defined(frameosWasm) or defined(android) or defined(frameosRemoteSound)
+    ## Another program plays (audio/fos_audio_remote.c): the browser preview's
+    ## page, the Android frame's app (drivers/androidFrame/sound_link.nim), and
+    ## a host test of it.
 {.passC: "-I" & audioDir.}
 {.compile: "audio/fos_volume.c".}
 {.compile: "audio/fos_sound_rules.c".}
 {.compile: "audio/fos_mix.c".}
 {.compile: "audio/fos_wav.c".}
 when remoteSound:
-  # The browser preview: the page plays (docs/audio.md "The browser").
+  # The browser preview's page plays, and the Android frame's app (no ALSA
+  # there, and bionic has no posix_spawn before API 28).
   {.compile: "audio/fos_audio_remote.c".}
-elif defined(android):
-  # The Android frame has no sound yet (docs/audio.md "Other hosts"): no ALSA,
-  # and bionic has no posix_spawn before API 28.
-  {.compile: "audio/fos_audio_none.c".}
 else:
   {.compile: "audio/fos_audio_linux.c".}
 when defined(linux) and not defined(frameosWasm):
@@ -249,7 +249,7 @@ proc isNil(player: CPlayer): bool {.borrow.}
 proc isNil(recorder: CRecorder): bool {.borrow.}
 
 when remoteSound:
-  proc fos_audio_remote_play(src: cstring, start: cdouble, loop: bool, key: cstring, sourceKind: cint,
+  proc fos_audio_remote_play(src, host: cstring, start: cdouble, loop: bool, key: cstring, sourceKind: cint,
                              share: uint32, paused: bool): CPlayer {.importc, header: "fos_audio_remote.h".}
   proc fos_audio_player_note(player: CPlayer, buf: cstring, cap: csize_t) {.importc, header: "fos_audio_remote.h".}
 
@@ -676,12 +676,14 @@ proc startSound*(command: string, args: seq[string], kind: SoundKind, share = 1.
 
 when remoteSound:
   proc startRemoteSound*(src: string, start: float, loop: bool, share = 1.0, paused = false, error: var string,
-      source = "", sourceKind = sourceAudio): SoundPlayer =
-    ## A player the page plays (audio/fos_audio_remote.h): `src` a URL, or a
-    ## path in the runtime's files, from `start` seconds, the mixer's source
-    ## `source` (one a key). `isNil` when it could not start (`error` why).
-    result.handle = fos_audio_remote_play(src.cstring, start.cdouble, loop, source.cstring, sourceKind.cint,
-      gainOf(share), paused)
+      source = "", sourceKind = sourceAudio, host = ""): SoundPlayer =
+    ## A player the page or the app plays (audio/fos_audio_remote.h): `src` a
+    ## URL, or a path in the runtime's files, from `start` seconds, the
+    ## mixer's source `source` (one a key). `host` the name to say where `src`
+    ## names the address the network guard pinned. `isNil` when it could not
+    ## start (`error` why).
+    result.handle = fos_audio_remote_play(src.cstring, host.cstring, start.cdouble, loop, source.cstring,
+      sourceKind.cint, gainOf(share), paused)
     if result.handle.isNil:
       error = soundError()
 

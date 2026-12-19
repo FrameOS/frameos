@@ -16,7 +16,7 @@ BUILT_IN_SCENE_IDS: frozenset[str] = frozenset({SCENE_SWITCHER_ID, SCENE_SETTING
 # origin -> contract events it may not emit. `http:write` is the frame access
 # key: what it is refused needs an admin session or the serverApiKey instead.
 REFUSED_BY_ORIGIN: dict[str, frozenset[str]] = {
-    "driver": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
+    "driver": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "setSceneState", "setCurrentScene", "sceneSwitcher", "sceneSettings", "back", "forward", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "toggleMute"}),
     "preview": frozenset({"init", "open", "close", "uiTimer", "turnOn", "turnOff", "toggleScreen", "metrics", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "screenLock", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
     "scene": frozenset({"init", "open", "close", "uiTimer", "reload", "restart", "reboot", "uploadScenes", "voiceChat", "toggleLight", "volumeUp", "volumeDown", "setVolume", "toggleMute"}),
     "schedule": frozenset({"init", "open", "close", "uiTimer", "uploadScenes", "voiceChat", "toggleLight"}),

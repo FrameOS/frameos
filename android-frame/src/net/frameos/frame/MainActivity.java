@@ -15,6 +15,7 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.LocalServerSocket;
@@ -130,6 +131,8 @@ public class MainActivity extends Activity {
 
     private Frame view;
     private volatile OutputStream out;
+    private final Object writing = new Object();   // one writer at a time on `out`
+    private Sound sound;                           // the frame's sound (Sound.java), null without its library
     private final Door inputDoor = new Door(SOCKET_NAME);
     private final Door shmDoor = new Door(SHM_SOCKET);
     private volatile LocalSocket driver;   // the runtime's end of the first, while there is one
@@ -257,6 +260,9 @@ public class MainActivity extends Activity {
         applyNight();
         startNightClock();
         applyKeepOn(prefs.getBoolean("keepOn", true));
+        // The volume keys are the frame's volume, whatever plays (docs/audio.md "The Android frame").
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        if (Sound.AVAILABLE) sound = new Sound(this, this::writeToRuntime);
         ensureInput();
         openFrameMemory();
         if (frameFd >= 0) new Thread(this::serveShm, "frame-shm").start();
@@ -673,6 +679,8 @@ public class MainActivity extends Activity {
         if (sensorManager != null && gravitySensor != null) {
             sensorManager.registerListener(gravityListener, gravitySensor, SensorManager.SENSOR_DELAY_GAME);
         }
+        // The sound another app took while the frame was away is asked back.
+        if (sound != null) sound.resumed();
     }
 
     /** Android's display size was changed: the runtime reads it as it starts. */
@@ -1220,30 +1228,61 @@ public class MainActivity extends Activity {
                 driver = client;
                 out = client.getOutputStream();
                 Log.i(TAG, "driver connected");
+                if (sound != null) sound.connected();
                 hearDriver(client);
             } catch (Exception e) {
                 Log.w(TAG, "driver: " + e);
             }
             out = null;
             driver = null;
+            if (sound != null) sound.disconnected();
             try { client.close(); } catch (Exception ignored) { }
         }
     }
 
     /**
-     * What the runtime says back over the touch socket, until it goes away:
-     * an `s` when somebody pressed Settings on one of its own screens
-     * (frameos/app_settings.nim).
+     * What the runtime says back over the touch socket, a line at a time,
+     * until it goes away: `s` when somebody pressed Settings on one of its own
+     * screens (frameos/app_settings.nim), and what to play and the frame's
+     * volume (`P`, `V`: Sound.java, drivers/androidFrame/sound_link.nim).
      */
     private void hearDriver(LocalSocket client) {
         try {
-            InputStream in = client.getInputStream();
+            InputStream in = new java.io.BufferedInputStream(client.getInputStream(), 16384);
+            java.io.ByteArrayOutputStream line = new java.io.ByteArrayOutputStream();
             int said;
             while (running && (said = in.read()) >= 0) {
-                if (said == 's') runOnUiThread(this::showPanel);
+                if (said != '\n') {
+                    if (said != '\r') line.write(said);
+                    continue;
+                }
+                String text = line.toString("UTF-8");
+                line.reset();
+                if (text.equals("s")) runOnUiThread(this::showPanel);
+                else if (sound != null) sound.heard(text);
             }
         } catch (Exception e) {
             Log.w(TAG, "driver left: " + e);
+        }
+    }
+
+    /**
+     * Everything the app says to the runtime goes through here, whole: the
+     * touches from the UI thread, the accelerometer, and the sound's reports
+     * from its own threads. Written and not flushed (see sendTouch).
+     */
+    boolean writeToRuntime(byte[] bytes) {
+        OutputStream stream = out;
+        if (stream == null) return false;
+        try {
+            synchronized (writing) {
+                stream.write(bytes);
+            }
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "the runtime went: " + e);
+            out = null;
+            return false;
         }
     }
 
@@ -1276,24 +1315,12 @@ public class MainActivity extends Activity {
         int ch = canvasH > 0 ? canvasH : h;
         int bx = Math.min(cw - 1, (int) (x * cw / w));
         int by = Math.min(ch - 1, (int) (y * ch / h));
-        try {
-            stream.write((kind + " " + event.getPointerId(index) + " " + bx + " " + by + "\n").getBytes());
-        } catch (Exception e) {
-            Log.w(TAG, "touch failed: " + e);
-            out = null;
-        }
+        writeToRuntime((kind + " " + event.getPointerId(index) + " " + bx + " " + by + "\n").getBytes());
     }
 
     /** Every finger up at once: the window lost the touch stream. */
     void sendCancel() {
-        OutputStream stream = out;
-        if (stream == null) return;
-        try {
-            stream.write("c\n".getBytes());
-        } catch (Exception e) {
-            Log.w(TAG, "cancel failed: " + e);
-            out = null;
-        }
+        writeToRuntime("c\n".getBytes());
     }
 
     /**
@@ -1313,17 +1340,11 @@ public class MainActivity extends Activity {
      * the tilt, flick, shake and orientation gestures.
      */
     void sendAccelerometer(float x, float y, float z) {
-        OutputStream stream = out;
-        if (stream == null) return;
+        if (out == null) return;
         if (Float.isNaN(x) || Float.isNaN(y) || Float.isNaN(z)) return;
         float scale = 1000f / 9.80665f;
-        try {
-            stream.write(("a " + Math.round(x * scale) + " " + Math.round(-y * scale)
-                    + " " + Math.round(z * scale) + "\n").getBytes());
-        } catch (Exception e) {
-            Log.w(TAG, "accelerometer failed: " + e);
-            out = null;
-        }
+        writeToRuntime(("a " + Math.round(x * scale) + " " + Math.round(-y * scale)
+                + " " + Math.round(z * scale) + "\n").getBytes());
     }
 
     void onTouch(MotionEvent event) {
@@ -2149,6 +2170,7 @@ public class MainActivity extends Activity {
         }
         inputDoor.close();
         shmDoor.close();
+        if (sound != null) sound.release();
         super.onDestroy();
     }
 }

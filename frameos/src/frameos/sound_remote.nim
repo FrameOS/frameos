@@ -1,14 +1,19 @@
 ## The runtime's side of a frame whose sound another program plays
-## (docs/audio.md "The browser"; audio/fos_audio_remote.h): the browser
-## page of the preview and the playground. What the player is told of each
-## source, as plain values (`remotePlays`), and what it says back of each
-## one (`remoteHeard`, `remoteSamples`). The players themselves are
-## sound.nim's (`startRemoteSound`), started by `frameos.audio` like a Pi's.
+## (docs/audio.md "The browser", "The Android frame";
+## audio/fos_audio_remote.h): the browser page of the preview and the
+## playground, and the Android frame's app (drivers/androidFrame/sound_link.nim).
+## What the player is told of each source, as plain values (`remotePlays`),
+## and what it says back of each one (`remoteHeard`, `remoteSamples`). The
+## players themselves are sound.nim's (`startRemoteSound`), started by
+## `frameos.audio` like a Pi's. Every call here may come from a thread of its
+## own (the Android driver's): the C holds its lock, and nothing here keeps a
+## ref.
 
 import std/[json, math]
 import frameos/sound
 
 const
+  OutputAndroid* = 7 ## FOS_OUT_ANDROID
   OutputBrowser* = 8 ## FOS_OUT_BROWSER
   PlaysMax = 12 ## FOS_MIX_SOURCES
 
@@ -22,7 +27,8 @@ type
   CPlay {.importc: "fos_remote_play_t", header: "fos_audio_remote.h".} = object
     id: uint32
     key: array[80, char]
-    src: cstring
+    src: array[2048, char]
+    host: array[256, char]
     start: cdouble
     loop, paused, analyse: bool
     shape: CShape
@@ -50,6 +56,7 @@ proc fos_audio_remote_heard(id: uint32, state: cint, time, duration: cdouble, er
 proc fos_audio_remote_said(id: uint32, meta: ptr CMeta) {.importc, header: "fos_audio_remote.h".}
 proc fos_audio_remote_samples(id: uint32, frames: ptr int16, count: uint32) {.importc,
   header: "fos_audio_remote.h".}
+proc fos_audio_remote_volume(volume: ptr uint8, muted: ptr bool): uint32 {.importc, header: "fos_audio_remote.h".}
 
 proc text(chars: openArray[char]): string =
   for c in chars:
@@ -80,6 +87,15 @@ proc remoteSoundFading*(nowMs: int64): bool =
   ## A stop time's fade runs: the player is asked again soon.
   fos_audio_remote_fading(nowMs)
 
+proc remoteVolume*(): tuple[generation: uint32, volume: int, muted: bool] =
+  ## The frame's volume and mute as the runtime last set them, and the count
+  ## of their changes: what a player whose own volume is the frame's is told.
+  var volume: uint8
+  var muted: bool
+  result.generation = fos_audio_remote_volume(addr volume, addr muted)
+  result.volume = volume.int
+  result.muted = muted
+
 proc rounded(value: cfloat | cdouble, places = 4): float =
   let scale = pow(10.0, places.float)
   round(value.float * scale) / scale
@@ -89,8 +105,10 @@ proc remotePlays*(nowMs: int64): JsonNode =
   ## `[{id, key, src, start, loop, paused, analyse, gain, preamp, bands:
   ## [{hz, q, db}], left, right}]` (fos_remote_play_t): `gain` and `preamp`
   ## as gains, each band that is on as a peaking filter. `src` is a URL, or
-  ## a path in the runtime's files the player is handed the bytes of.
-  var plays: array[PlaysMax, CPlay]
+  ## a path in the runtime's files (the page is handed its bytes, the app
+  ## opens it); `host`, only where there is one, the name to say where `src`
+  ## names the address the network guard pinned.
+  var plays = newSeq[CPlay](PlaysMax)
   let n = fos_audio_remote_plays(addr plays[0], PlaysMax.cint, nowMs).int
   result = newJArray()
   for i in 0 ..< n:
@@ -98,10 +116,14 @@ proc remotePlays*(nowMs: int64): JsonNode =
     var bands = newJArray()
     for b in 0 ..< clamp(p.shape.bands.int, 0, 10):
       bands.add %*{"hz": rounded(p.shape.hz[b], 1), "q": rounded(p.shape.q[b], 3), "db": rounded(p.shape.db[b], 2)}
-    result.add %*{"id": p.id.int, "key": text(p.key), "src": $p.src, "start": rounded(p.start, 3),
+    var play = %*{"id": p.id.int, "key": text(p.key), "src": text(p.src), "start": rounded(p.start, 3),
       "loop": p.loop, "paused": p.paused, "analyse": p.analyse, "gain": rounded(p.shape.gain),
       "preamp": rounded(p.shape.preamp), "bands": bands, "left": rounded(p.shape.left),
       "right": rounded(p.shape.right)}
+    let host = text(p.host)
+    if host.len > 0:
+      play["host"] = %host
+    result.add play
 
 proc stateOf(word: string): int =
   ## The player's word for a state as fos_player_state_t has it; -1 unknown.

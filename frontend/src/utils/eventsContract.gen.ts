@@ -1230,7 +1230,8 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "http:admin",
       "system",
       "eventMap",
-      "panel"
+      "panel",
+      "driver"
     ],
     "renderAfter": "never",
     "coalesce": "none",

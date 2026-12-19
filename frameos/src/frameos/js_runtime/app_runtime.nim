@@ -54,6 +54,8 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
   from frameos/utils/process import runProcessPiped
+  when defined(android):
+    import frameos/sound_remote # docs/audio.md "The Android frame": the app plays
 when defined(frameosWasm):
   import frameos/sound # docs/audio.md "The browser": the page plays
   import frameos/sound_remote
