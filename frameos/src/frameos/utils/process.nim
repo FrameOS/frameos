@@ -60,6 +60,16 @@ posix.signal(SIGPIPE, SIG_IGN)
 var spawnLock: Lock
 initLock(spawnLock)
 
+proc lockSpawns*() {.cdecl, gcsafe.} =
+  ## For a spawn in C (the sound's ffmpeg, audio/fos_audio_linux.c): the
+  ## same lock, so neither leaks its pipes into the other's child.
+  {.cast(gcsafe).}:
+    acquire(spawnLock)
+
+proc unlockSpawns*() {.cdecl, gcsafe.} =
+  {.cast(gcsafe).}:
+    release(spawnLock)
+
 proc startProcessSerialized*(command: string;
                              args: seq[string] = @[];
                              workingDir = "";

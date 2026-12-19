@@ -86,6 +86,14 @@ const
     ## concat), which ffmpeg would open without the guard seeing them (a
     ## playlist in the assets naming another file, a LAN address).
 
+const
+  SoundFormats* = PlaylistFreeFormats & ",mp3,flac,wav,aac,aiff,caf,w64,au,wv,ape,amr,dsf,mpc"
+    ## ... and for a sound alone (`frameos.audio`, docs/audio.md), the
+    ## containers of sound that read no further sources either.
+  SoundRate* = 48000
+    ## What every sound becomes for the frame's mixer: 48 kHz, 16-bit,
+    ## stereo (audio/fos_audio_linux.c).
+
 proc bytesPerPixel*(pixels: VideoPixels): int =
   case pixels
   of vpRgba: 4
@@ -173,7 +181,7 @@ proc stillWaitMs*(seconds: float): int =
   if seconds.classify in {fcNan, fcInf, fcNegInf} or seconds <= 0: 0
   else: int(clamp(seconds, 1.0, MaxStillWaitSeconds.float) * 1000)
 
-proc inputArgs*(source: VideoSource, waitMs = 0): seq[string] =
+proc inputArgs*(source: VideoSource, waitMs = 0, formats = PlaylistFreeFormats): seq[string] =
   ## The options before `-i`: what may be opened, the headers, the timeouts
   ## (`waitMs` of silence when the caller states a wait, else 15 s).
   let silence = if waitMs > 0: waitMs * 1000 else: NetworkTimeoutMicros
@@ -190,7 +198,7 @@ proc inputArgs*(source: VideoSource, waitMs = 0): seq[string] =
   else:
     discard
   if source.denyActive or source.scheme.len == 0:
-    result.add @["-format_whitelist", PlaylistFreeFormats]
+    result.add @["-format_whitelist", formats]
 
 proc frameSize*(width, height: int, fit: VideoFit, srcWidth, srcHeight: int): (int, int) =
   ## The size of the frames ffmpeg makes for a `width` x `height` box: the
@@ -352,6 +360,28 @@ proc decodeArgs*(source: VideoSource, width, height: int, fit: VideoFit, pixels:
   result.add @["-i", source.input, "-an", "-sn", "-dn",
     "-vf", "fps=" & fpsText(fps) & "," & fitFilter(width, height, fit, decode.fast, srcWidth, srcHeight),
     "-f", "rawvideo", "-pix_fmt", pixels.pixFmt, "pipe:1"]
+
+proc soundArgs*(source: VideoSource, startAt: float, loopFile: bool, alone = false): seq[string] =
+  ## ffmpeg playing the sound of `source` from `startAt` seconds as PCM on
+  ## stdout, as the frame's mixer takes it (SoundRate, s16le, stereo): a
+  ## video's soundtrack, a second ffmpeg beside its picture's (docs/audio.md
+  ## "A video's soundtrack"), or a sound alone (`alone`: `frameos.audio`,
+  ## which reads its length off ffmpeg's `Duration:` line, and may be any
+  ## container of sound). `loopFile` as for the picture: a file plays again
+  ## from its start for ever. A source with no sound fails at once: "matches
+  ## no streams".
+  result = @["-hide_banner", "-loglevel", (if alone: "info" else: "error"), "-nostdin", "-nostats"]
+  result.add source.inputArgs(formats = if alone: SoundFormats else: PlaylistFreeFormats)
+  if startAt > 0.001:
+    result.add @["-ss", formatFloat(startAt, ffDecimal, 3)]
+  if loopFile and source.scheme.len == 0:
+    result.add @["-stream_loop", "-1"]
+  result.add @["-i", source.input, "-map", "0:a:0", "-vn", "-sn", "-dn",
+    "-ac", "2", "-ar", $SoundRate, "-f", "s16le", "pipe:1"]
+
+proc soundless*(error: string): bool =
+  ## What ffmpeg says of a source that has no sound to play.
+  "matches no streams" in error or "does not contain any stream" in error
 
 proc stillArgs*(source: VideoSource, at: float, width, height: int, fit: VideoFit,
     pixels: VideoPixels, waitMs = 0): seq[string] =

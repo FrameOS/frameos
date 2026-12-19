@@ -427,6 +427,11 @@ proc frontendFramePayloadToRuntimeConfig*(payload: JsonNode, existing: JsonNode)
   if payload.hasKey("epaper_waveform_options"):
     result["deviceConfig"] = mergeDeviceConfig(
       result{"deviceConfig"}, %*{"epaperWaveformOptions": payload["epaper_waveform_options"]})
+  # The frame's sound (docs/audio.md): kept where a backend keeps it, applied
+  # on the reload (sound.nim).
+  for (wire, key) in [("volume", "volume"), ("muted", "muted"), ("sound_route", "soundRoute")]:
+    if payload.hasKey(wire):
+      result["deviceConfig"] = mergeDeviceConfig(result{"deviceConfig"}, %*{key: payload[wire]})
 
   # A scheme or port typed into the host field ("https://backend:8443") goes
   # to serverScheme / serverPort and wins over the payload's own; the host
@@ -752,13 +757,18 @@ proc canonicalDeviceConfig(node: JsonNode): JsonNode =
         pins[key] = value
     if pins.len > 0: result["pins"] = pins else: result.delete("pins")
 
+const ReloadedDeviceKeys = ["cpuMode", "volume", "muted", "soundRoute"]
+  ## deviceConfig's keys the runtime applies on a reload, never a restart:
+  ## the processor speed (cpu_mode_linux.nim) and the sound (sound.nim).
+
 proc withoutCpuMode(node: JsonNode): JsonNode =
-  ## deviceConfig as the drivers see it: the processor speed is the
-  ## runtime's, applied on a reload (cpu_mode_linux.nim), never a restart.
-  if node == nil or node.kind != JObject or not node.hasKey("cpuMode"):
+  ## deviceConfig as the drivers see it (ReloadedDeviceKeys are the runtime's).
+  if node == nil or node.kind != JObject:
     return node
   result = copy(node)
-  result.delete("cpuMode")
+  for key in ReloadedDeviceKeys:
+    if result.hasKey(key):
+      result.delete(key)
 
 proc runtimeVisibleConfig(node: JsonNode): JsonNode =
   ## frameApi is sync BOOKKEEPING, not runtime config: an echo of the last

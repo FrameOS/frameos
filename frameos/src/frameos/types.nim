@@ -290,6 +290,11 @@ type
     name*: string
     value*: string
 
+  SoundRoute* = object
+    ## Where each kind of sound goes, an output's id (`alsa:vc4hdmi0`), ""
+    ## for automatic (docs/audio.md "Where sounds go").
+    media*, feedback*: string
+
   PinOverrides* = ref object
     ## GPIO remap for SPI panel drivers; -1 = keep the driver's default pin.
     rst*, dc*, cs*, busy*, sclk*, mosi*, pwr*: int
@@ -324,6 +329,13 @@ type
       ## docs "Options": `stock_every=100 stock_quiet_ms=1000`), read by the
       ## driver's C with the waveform. "" = the waveform's own values.
       epaperWaveformOptions*: string
+      ## The frame's sound (docs/audio.md; the contract's `volume`, `muted`
+      ## and `sound_route`): 0..100 (100 unless said), the mute, and the
+      ## output each kind of sound goes to ("" automatic). Applied on a
+      ## reload (sound.nim), never a restart.
+      volume*: int
+      muted*: bool
+      soundRoute*: SoundRoute
 
   SerializedLog* = object
     timestamp*: float
