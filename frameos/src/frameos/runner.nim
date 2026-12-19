@@ -17,7 +17,7 @@ from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/layout_choice import takeAskedLayout
 from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped,
-  pauseSceneSounds
+  pauseSceneSounds, stopSceneSoundsUnless
 import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
@@ -1194,8 +1194,9 @@ proc selectScene(self: RunnerThread, payload: JsonNode): bool =
     # the one being drawn.
     if self.scenes.hasKey(self.currentSceneId):
       self.sceneEvents.deliverLifecycle(self.scenes[self.currentSceneId], "close", %*{})
-      # Its sounds stop with it, and go on when it opens again (docs/audio.md
-      # "A scene's API").
+      # Its sounds of `background: false` and its videos' stop with it, and
+      # go on when it opens again; the others play on (docs/audio.md "A
+      # scene's API").
       pauseSceneSounds(self.currentSceneId.string, true)
     self.carryLayout(self.currentSceneId, sceneId)
     if not self.scenes.hasKey(sceneId):
@@ -1249,6 +1250,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       self.logger.log(%*{"event": "reload:config:error", "error": e.msg, "stacktrace": e.getStackTrace()})
     reloadInterpretedScenes(self.logger)
     applyDeployToUploads()
+    # A sound in the background of a scene the frame no longer has stops.
+    stopSceneSoundsUnless(proc (sceneId: string): bool = hasExportedScene(sceneId.SceneId))
     # The layout a save named with them (`layout_choice`).
     takeAskedLayout()
     # Every scene is read again, the layouts too: what a desktop kept (its
@@ -1311,6 +1314,7 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
       if self.scenes.hasKey(sceneId):
         cleanupSceneRuntime(self.scenes[sceneId])
         self.scenes.del(sceneId)
+    stopSceneSoundsUnless(proc (sceneId: string): bool = hasExportedScene(sceneId.SceneId))
     self.currentSceneId = mainSceneId.get()
     self.forceSceneReload = true
     self.triggerRenderNext = true

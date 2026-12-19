@@ -1419,6 +1419,8 @@ interface FrameOSAudioRef {
   audible?: boolean;
   /** True when it plays on after its scene stops showing (the default for frameos.audio). */
   background?: boolean;
+  /** When the frame's mixer ends it, in ms since 1970; null when it plays on (FrameOS 2026.12.7+). */
+  stopAt?: number | null;
   /** The owner's level for it (the frame page's mixer). */
   mixer?: FrameOSMixerLevel;
   meta?: FrameOSSoundMeta;
@@ -1443,6 +1445,12 @@ interface FrameOSSoundSource {
   muted: boolean;
   /** The kind of output it plays on now ("" none; a recording plays on none). */
   output: string;
+  /** What the frame page names it by (a file's name, a radio's host), when it has one. */
+  label?: string;
+  /** When it ends (frameos.audio's stopAt), in ms since 1970. */
+  stopAt?: number;
+  /** Each channel's level now, 0 to 1. */
+  peak?: [number, number];
   /** What its tags say, when they say it (never its src). */
   meta?: { title?: string; artist?: string; stream?: string; name?: string };
 }
@@ -2376,7 +2384,7 @@ declare const frameos: {
    * a Pi, so any format it knows. It plays on the frame's media output at the frame's volume, times the owner's
    * level for it (the frame page's mixer), times volume. It is a source of the frame's mixer, "<scene id>/<key>"
    * (app.frame.sound.sources): with background (the default) it plays on when its scene is switched away from, its
-   * window loses the focus or its interpreter goes, until releaseVideo, a new src, its end or Stop on the frame
+   * window loses the focus or its interpreter goes, until releaseVideo, a new src, its end, its stopAt or Stop on the frame
    * page; background: false pauses it while its scene does not show. Call it every render: options apply at once,
    * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
    * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
@@ -2395,6 +2403,9 @@ declare const frameos: {
       start?: number;
       /** Plays on when its scene does not show, until it is stopped (true by default). */
       background?: boolean;
+      /** When it ends, in ms since 1970 (Date.now() + 30 * 60e3): the frame's mixer fades it out over the 2 s before
+       * and stops it, whether its scene shows or not. Left out it stays as it is; null or 0 clears it. */
+      stopAt?: number | null;
       /** Its share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
       volume?: number;
       muted?: boolean;
