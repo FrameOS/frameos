@@ -64,6 +64,8 @@ idf_component_register(
         "fos_render_relay.c"
         "fos_checkin.c"
         "fos_cloud.c"
+        "fos_mdc.c"
+        "fos_emdx.c"
         "fos_url_guard.c"
         "fos_cloud_contract.c"
         "fos_json_guard.c"

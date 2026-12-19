@@ -328,6 +328,22 @@ const CloudContractSettings* = @[
       Rule(kind: rkInt, hasMin: true, min: 64.0, hasMax: true, max: 8192.0)]),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.12.2", restart: true)]),
+  SettingSpec(key: "picture_via", rule:
+    Rule(kind: rkString, strEnum: @["usb", "network"]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.7", restart: true)]),
+  SettingSpec(key: "emdx_host", rule:
+    Rule(kind: rkString, maxLen: 63),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "emdx_pin", rule:
+    Rule(kind: rkString, maxLen: 16),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
+  SettingSpec(key: "emdx_standby", rule:
+    Rule(kind: rkString, strEnum: @["keep", "off", "on"]),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.7")]),
   SettingSpec(key: "brightness", rule:
     Rule(kind: rkInt, hasMin: true, min: 5.0, hasMax: true, max: 100.0),
   profiles: @[

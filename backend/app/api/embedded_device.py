@@ -2184,6 +2184,12 @@ def embedded_frame_settings(frame: Frame) -> dict:
             "usbWidth": usb_disk["width"],
             "usbHeight": usb_disk["height"],
             "usbInks": usb_disk["inks"],
+            # The EMDX on the network (fos_emdx.h): the poll carries the
+            # PIN to the frame it is the PIN of, as frame.json does a Pi's.
+            "pictureVia": usb_disk["pictureVia"],
+            "emdxHost": usb_disk["emdxHost"],
+            "emdxPin": usb_disk["emdxPin"],
+            "emdxStandby": usb_disk["emdxStandby"],
         }
         if usb_disk is not None
         else {}

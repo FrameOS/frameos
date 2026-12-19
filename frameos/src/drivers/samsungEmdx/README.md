@@ -10,7 +10,13 @@ An EM32DX can also be driven with no network at all, by an ESP32-S3 plugged
 into its USB port that poses as a USB stick: the devices "via an ESP32-S3
 thin client on its USB" and "native on an ESP32-S3 on its USB"
 (`docs/usb-disk.md`). The display must be removed from Samsung's E-Paper
-app for that.
+app for that. The same board can hand it the pictures over the network
+instead, from its USB port, which then only powers it (the two devices "over
+the network, from an ESP32-S3 on its USB"), and either way reads the display
+over MDC for its battery and sets its network standby (`docs/usb-disk.md`
+"The display on the network"; the protocol is written again in C there,
+`embedded/esp32/main/fos_mdc.c`, pinned to `backend/app/utils/samsung_mdc.py`
+by `test_esp32_mdc.py`).
 
 And a self-hosted backend can drive one with no frame at all: a virtual
 frame whose **Display** is the EMDX (below, "From a backend's virtual
@@ -76,12 +82,25 @@ does. A reading is as fresh as the last push. The frame never wakes the
 display just to ask, so a scene that changes once a day gets one reading a
 day.
 
+## The content source
+
+The display plays one source at a time, its **Content source** in Samsung's
+E-Paper app: Phone, USB, Samsung VXT or Custom. A picture sent over the
+network shows only on Phone: on another source the display downloads it,
+says `Successful` and keeps it. Each push reads the source (MDC `0xC7 0x81`:
+3 USB, 4 Phone on an EM32DX, software 1130.7), and a display on another one
+is put on Phone once it has the picture, on a second connection, so the
+switch shows the new picture. The push's log line says it: `contentSource`,
+and `contentSourceAfter` when the driver switched it. A display that does not
+answer the question is left as it is.
+
 ## What else the display answers
 
 Of the 66 read-only MDC queries in
 [samsung-mdc](https://github.com/vgavro/samsung-mdc), an EM32DX answers the
 serial number, software version, device name, model number, network standby,
-panel lock and a few picture settings that mean little on e-paper. It refuses
+panel lock, the content source and a few picture settings that mean little
+on e-paper. It refuses
 power state, temperature and error status, the clock and panel-on time. The
 display also runs a DLNA media renderer on TCP 9197 ("Samsung AllShare
 Server"), which refuses every control request (UPnP error 402), and a TLS

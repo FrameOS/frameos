@@ -1,6 +1,6 @@
 import { DrizzleQueryError } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
-import { errorField, errorReason, isDatabaseUnavailable } from "./log";
+import { describe, expect, it, vi } from "vitest";
+import { errorField, errorReason, isDatabaseUnavailable, logInfo } from "./log";
 
 // What postgres.js throws: an Error with the SQLSTATE in `code`.
 function postgresError(message: string, code: string) {
@@ -66,5 +66,20 @@ describe("isDatabaseUnavailable", () => {
     const refused = Object.assign(new Error("connect ECONNREFUSED 10.0.0.2:443"), { code: "ECONNREFUSED" });
     expect(isDatabaseUnavailable(new TypeError("fetch failed", { cause: refused }))).toBe(false);
     expect(isDatabaseUnavailable("boom")).toBe(false);
+  });
+});
+
+describe("logInfo", () => {
+  it("keeps a credential out of the line, an EMDX's PIN among them", () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(line);
+    });
+    try {
+      logInfo("settings.sent", { emdx_pin: "123456", emdx_host: "192.168.1.50", token: "t" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(JSON.parse(lines[0]!)).toMatchObject({ emdx_pin: "[redacted]", emdx_host: "192.168.1.50", token: "[redacted]" });
   });
 });

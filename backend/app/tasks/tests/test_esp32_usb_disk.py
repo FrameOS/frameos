@@ -24,6 +24,8 @@ from app.drivers.devices import (
     USB_DISK_DEVICE_FOLDERS,
     USB_DISK_DEVICE_INKS,
     USB_DISK_DEVICES,
+    USB_DISK_EMDX_DEVICES,
+    USB_DISK_NETWORK_DEVICES,
     USB_DISK_THIN_DEVICES,
     device_dimensions,
 )
@@ -39,6 +41,8 @@ from app.tasks.embedded_firmware import (
     embedded_provisioning_plan,
     embedded_render_mode_for_frame,
     embedded_usb_disk_settings,
+    emdx_host_ok,
+    emdx_pin_ok,
     ensure_embedded_frame_defaults,
     usb_disk_name_ok,
     usb_disk_pattern_ok,
@@ -105,6 +109,8 @@ def test_the_spa_knows_the_same_devices():
 
     assert strings("usbDiskDevices") == USB_DISK_DEVICES
     assert strings("usbDiskThinDevices") == USB_DISK_THIN_DEVICES
+    assert strings("usbDiskNetworkDevices") == USB_DISK_NETWORK_DEVICES
+    assert strings("usbDiskEmdxDevices") == USB_DISK_EMDX_DEVICES
     assert strings("usbDiskDeviceFolders") == set(USB_DISK_DEVICE_FOLDERS) | set(USB_DISK_DEVICE_FOLDERS.values())
     # The size the cloud's flasher tells a board, the backend's own.
     sizes = re.search(r"export const usbDiskDeviceSizes[^=]*= \{([^}]*)\}", source)
@@ -154,6 +160,10 @@ def test_the_samsung_drivers_read_its_folder_and_the_generic_one_the_root():
         "width": 1440,
         "height": 2560,
         "inks": "spectra6",
+        "pictureVia": "usb",
+        "emdxHost": "",
+        "emdxPin": "",
+        "emdxStandby": "off",
     }
     assert embedded_usb_disk_settings(_frame("usb.disk"))["folder"] == ""
     assert embedded_usb_disk_settings(_frame("usb.disk"))["inks"] == "rgb"
@@ -192,7 +202,7 @@ def test_a_native_one_fits_any_board_at_its_size_or_half_of_it():
 
 
 def test_the_thin_client_is_always_drawn_by_the_backend():
-    assert USB_DISK_THIN_DEVICES == {"samsung.em32dx_usb_thin"}
+    assert USB_DISK_THIN_DEVICES == {"samsung.em32dx_usb_thin", "samsung.em32dx_net_thin"}
     thin = _frame("samsung.em32dx_usb_thin", renderMode="local")
     assert embedded_render_mode_for_frame(thin) == EMBEDDED_RENDER_REMOTE
     assert embedded_render_mode_for_frame(_frame("samsung.em32dx_usb")) == EMBEDDED_RENDER_LOCAL
@@ -219,6 +229,44 @@ def test_the_provisioning_plan_tells_the_board_its_stick():
     table = {row.get("console") for row in json.loads((ESP32_DIR / "settings-store.json").read_text())["fields"]}
     for key in ["usb_folder", "usb_file", "usb_replug", "usb_width", "usb_height", "usb_inks"]:
         assert key in table or f'strcmp(key, "{key}") == 0' in console
+
+
+def test_an_emdx_on_the_network_is_named_to_the_board():
+    # Over the network (docs/usb-disk.md "The display on the network"): the
+    # same stick's settings, the pictures handed over by the board's MDC.
+    plan = embedded_provisioning_plan(
+        _frame("samsung.em32dx_net_thin", emdxHost=" 10.4.48.172 ", emdxPin="123456")
+    )
+    assert plan["supported"], plan["blockers"]
+    settings = {setting["key"]: setting for setting in plan["settings"]}
+    assert settings["panel"]["value"] == "USB_DISK"
+    assert settings["render_mode"]["value"] == "remote"
+    assert settings["picture_via"]["value"] == "network"
+    assert settings["emdx_host"]["value"] == "10.4.48.172"
+    # The PIN is a secret of the plan: no log or screen shows it.
+    assert settings["emdx_pin"] == {"key": "emdx_pin", "value": "123456", "secret": True}
+    # An EMDX's Wi-Fi sleeps with it unless the frame says otherwise.
+    assert settings["emdx_standby"]["value"] == "off"
+    assert embedded_render_mode_for_frame(_frame("samsung.em32dx_net")) == EMBEDDED_RENDER_LOCAL
+    # A stick too reads its display's battery over the network.
+    usb = embedded_usb_disk_settings(_frame("samsung.em32dx_usb", emdxHost="emdx.lan", emdxPin=123456, emdxStandby="on"))
+    assert (usb["pictureVia"], usb["emdxHost"], usb["emdxPin"], usb["emdxStandby"]) == ("usb", "emdx.lan", "123456", "on")
+    # What the firmware would refuse is not sent, and nothing is set empty
+    # (a `set` takes no empty value).
+    bad = _frame("samsung.em32dx_net", emdxHost="10.4.48.172:1515", emdxPin="12 34", emdxStandby="sometimes")
+    assert embedded_usb_disk_settings(bad)["emdxHost"] == "" and embedded_usb_disk_settings(bad)["emdxPin"] == ""
+    bad_keys = {setting["key"] for setting in embedded_provisioning_plan(bad)["settings"]}
+    assert "emdx_host" not in bad_keys and "emdx_pin" not in bad_keys
+    assert embedded_usb_disk_settings(bad)["emdxStandby"] == "off"
+    # A display that is no EMDX keeps its standby as it is.
+    assert embedded_usb_disk_settings(_frame("usb.disk"))["emdxStandby"] == "keep"
+    # Every key is the settings table's console name.
+    table = {row.get("console") for row in json.loads((ESP32_DIR / "settings-store.json").read_text())["fields"]}
+    for key in ["picture_via", "emdx_host", "emdx_pin", "emdx_standby"]:
+        assert key in table
+    assert emdx_host_ok("10.4.48.172") and emdx_host_ok("emdx-019r.lan")
+    assert not emdx_host_ok("") and not emdx_host_ok("-x") and not emdx_host_ok("http://x")
+    assert emdx_pin_ok("0") and not emdx_pin_ok("") and not emdx_pin_ok("1" * 17)
 
 
 def _plan(width: int, height: int, rotate: int = 0) -> _ThinClientPlan:

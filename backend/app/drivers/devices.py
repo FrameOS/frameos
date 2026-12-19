@@ -79,23 +79,44 @@ SAMSUNG_EMDX_DEVICES = {
 # A display that shows what it finds on a USB stick, behind an ESP32-S3 that is
 # the stick (embedded/esp32 USB_DISK, docs/usb-disk.md): any such display, and
 # Samsung's EMDX that way, its scenes rendered on the board (native) or by the
-# control plane (the thin client, always remote). No Pi driver.
+# control plane (the thin client, always remote). Or the EMDX with the board
+# on its USB port for power alone, the pictures handed over the network (the
+# board's own MDC, main/fos_emdx.c: picture_via network). No Pi driver.
 USB_DISK_DEVICES = {
     "usb.disk",
     "samsung.em32dx_usb",
     "samsung.em32dx_usb_thin",
+    "samsung.em32dx_net",
+    "samsung.em32dx_net_thin",
 }
-USB_DISK_THIN_DEVICES = {"samsung.em32dx_usb_thin"}
+USB_DISK_THIN_DEVICES = {"samsung.em32dx_usb_thin", "samsung.em32dx_net_thin"}
+# The ones whose board hands the display its pictures over the network.
+USB_DISK_NETWORK_DEVICES = {"samsung.em32dx_net", "samsung.em32dx_net_thin"}
+# The ones that are a Samsung EMDX, which the board reads over the network for
+# its battery and sets to the frame's network standby, wherever its pictures
+# go (emdx_host, emdx_pin, emdx_standby).
+USB_DISK_EMDX_DEVICES = {
+    "samsung.em32dx_usb",
+    "samsung.em32dx_usb_thin",
+    "samsung.em32dx_net",
+    "samsung.em32dx_net_thin",
+}
 # The folder each one's display reads (usb_folder), where it is not the root.
 USB_DISK_DEVICE_FOLDERS = {
     "samsung.em32dx_usb": "SAMSUNG_E-Paper",
     "samsung.em32dx_usb_thin": "SAMSUNG_E-Paper",
+    # Its pictures over the network have no folder, but the stick, if it is
+    # ever one again (picture_via usb), is the display's own.
+    "samsung.em32dx_net": "SAMSUNG_E-Paper",
+    "samsung.em32dx_net_thin": "SAMSUNG_E-Paper",
 }
 # The inks each one's display has (usb_inks), where it shows the picture in
 # inks FrameOS dithers for: the EMDX's six of Spectra 6.
 USB_DISK_DEVICE_INKS = {
     "samsung.em32dx_usb": "spectra6",
     "samsung.em32dx_usb_thin": "spectra6",
+    "samsung.em32dx_net": "spectra6",
+    "samsung.em32dx_net_thin": "spectra6",
 }
 VIRTUAL_OUTPUT_DEVICES = {
     "http.upload",
@@ -156,6 +177,8 @@ NATIVE_DEVICE_DIMENSIONS = {
     "usb.disk": (1920, 1080),
     "samsung.em32dx_usb": (1440, 2560),
     "samsung.em32dx_usb_thin": (1440, 2560),
+    "samsung.em32dx_net": (1440, 2560),
+    "samsung.em32dx_net_thin": (1440, 2560),
     # ESP32 thin-client OLED (embedded/esp32 OLED_SSD1306_72x40); no Pi driver.
     "oled.ssd1306_72x40": (72, 40),
     # The Seeed SenseCAP Indicator's RGB LCD (embedded/esp32 LCD_ST7701S_480x480); no Pi driver.

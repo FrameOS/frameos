@@ -209,6 +209,7 @@ unsigned fos_settings_apply_json(const cJSON *obj, fos_config_t *config, fos_set
         if (row->flags & FOS_SF_RESTART) out |= FOS_APPLY_RESTART;
         if (row->hook == FOS_SH_USB_DISK) out |= FOS_APPLY_USB_DISK;
         if (row->hook == FOS_SH_FRONTLIGHT) out |= FOS_APPLY_FRONTLIGHT;
+        if (row->hook == FOS_SH_EMDX) out |= FOS_APPLY_EMDX;
         continue;
     bad:
         /* The contract checked a cloud push: what is left is a buffer it

@@ -376,6 +376,30 @@
       "profiles": {"esp32": {"since": "2026.12.2", "restart": true}},
       "parity": {"only": "esp32", "why": "The USB disk is an ESP32-S3's USB port in device mode (usb_disk_panel.c); a Pi frame drives a display over its network instead (drivers/samsungEmdx)."}
     },
+    "picture_via": {
+      "$comment": "How a USB disk board (USB_DISK) hands its display the picture (docs/usb-disk.md \"The display on the network\"): `usb`, as the display's USB stick; `network`, over the LAN to the Samsung EMDX named by emdx_host and emdx_pin (its content download command, the picture served by the board), the USB port then only the board's power. Default usb. Takes a restart.",
+      "rule": {"type": "string", "enum": ["usb", "network"]},
+      "profiles": {"esp32": {"since": "2026.12.7", "restart": true}},
+      "parity": {"only": "esp32", "why": "The USB disk is an ESP32-S3's USB port in device mode (usb_disk_panel.c); a Pi frame drives a display over its network instead (drivers/samsungEmdx), set on a backend by device_config."}
+    },
+    "emdx_host": {
+      "$comment": "The Samsung EMDX a USB disk board talks to over the LAN (docs/usb-disk.md \"The display on the network\"): its IPv4 address or host name, no port (MDC is TCP 1515). With emdx_pin the board reads the display's battery, name, serial and software (`emdx:status`, the battery into the frame's metrics) and sets its network standby (emdx_standby); with picture_via network it sends the pictures there too. \"\": none. Live.",
+      "rule": {"type": "string", "maxLen": 63},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
+    },
+    "emdx_pin": {
+      "$comment": "The EMDX's PIN for network control (Samsung's E-Paper app sets it; MDCAUTH), 1 to 16 digits. Never logged or reported, and nothing a plane reads back. \"\": none. Live.",
+      "rule": {"type": "string", "maxLen": 16},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
+    },
+    "emdx_standby": {
+      "$comment": "The EMDX's network standby (MDC 0xB5), set by the board each time it reaches the display: `keep` leaves it as the display has it; `off` lets the display's Wi-Fi sleep with it, so its battery spends nothing on the network while it sleeps (the board reaches it only while it is awake anyway: the display powers its USB port then); `on` keeps it reachable while it sleeps, for a plane that pushes over the LAN at any time. Default keep. Live: applied at the next connection.",
+      "rule": {"type": "string", "enum": ["keep", "off", "on"]},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
+    },
     "brightness": {
       "$comment": "The glass's brightness in percent, on an ESP32 display whose firmware can set it (fos_display_brightness): the round AMOLED's own brightness register (CO5300 0x51) and the PWM of a backlit SPI LCD's backlight (the Elecrow CrowPanel 2.01\" watch's GPIO13, the CrowPanel 1.46\" rotary's GPIO46). Another display ignores it. Default 100. Live, no reboot; screen off (turnOff, toggleScreen) still turns the glass off, and on comes back at this level.",
       "rule": {"type": "int", "min": 5, "max": 100},

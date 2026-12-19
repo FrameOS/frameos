@@ -122,5 +122,9 @@ def test_single_plane_settings_carry_a_parity_reason():
     # board as a USB stick for a display is an ESP32-S3 panel,
     # docs/usb-disk.md; a Pi has a USB port of its own and no need to pose as
     # a stick); 30 with `sleep_mark` (2026.12.3: the moon a deep-sleeping
-    # e-paper frame draws over its picture; a Pi never sleeps).
-    assert by_plane.get("esp32", 0) <= 30, by_plane
+    # e-paper frame draws over its picture; a Pi never sleeps); 34 with the
+    # USB disk's Samsung EMDX on the network, `picture_via`, `emdx_host`,
+    # `emdx_pin`, `emdx_standby` (2026.12.7: the board on the display's USB
+    # port reads it over MDC; a Pi's EMDX is a display driver of its own,
+    # drivers/samsungEmdx, whose settings live in its device_config).
+    assert by_plane.get("esp32", 0) <= 34, by_plane

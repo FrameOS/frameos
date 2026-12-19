@@ -566,6 +566,11 @@ export const claimTokenSeedSettingKeys: ReadonlySet<string> = new Set([
   "usb_width",
   "usb_height",
   "render_mode",
+  // How the pictures go and the display's network standby; never its PIN,
+  // which the flasher sets on the board's console alone.
+  "picture_via",
+  "emdx_host",
+  "emdx_standby",
 ]);
 
 export function claimTokenSeedSettings(
@@ -725,6 +730,13 @@ export const esp32UsbDiskFrameSettingKeys = new Set<string>(
 export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";
 export const esp32SleepMarkFrameSettingKeys = new Set<string>(
   contractSettingKeysSince("esp32", esp32SleepMarkFrameSettingsMinVersion),
+);
+// 2026.12.7: a USB disk board's Samsung EMDX on the network
+// (docs/usb-disk.md "The display on the network"): `emdx_host`, `emdx_pin`
+// and `emdx_standby` live (read again at once), `picture_via` at a restart.
+export const esp32EmdxFrameSettingsMinVersion = "2026.12.7";
+export const esp32EmdxFrameSettingKeys = new Set<string>(
+  contractSettingKeysSince("esp32", esp32EmdxFrameSettingsMinVersion),
 );
 
 // An IANA zone name as the device console and fos_tz accept it

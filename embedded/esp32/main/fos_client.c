@@ -54,6 +54,7 @@
 #include "fos_checkin.h"
 #include "fos_config.h"
 #include "fos_rotation.h"
+#include "fos_emdx.h"
 #include "fos_events.h"
 #include "fos_framebuffer.h"
 #include "fos_frame_settings.h"
@@ -523,7 +524,7 @@ static void log_metrics_sample(void)
         "\"freeHeapKB\":%u,\"largestHeapBlockKB\":%u,"
         "\"freeHeapMallocKB\":%u,\"largestHeapMallocBlockKB\":%u,"
         "\"freePsramKB\":%u,\"largestPsramBlockKB\":%u,"
-        "\"renderStackFreeBytes\":%u,\"cloudStackFreeBytes\":%u,"
+        "\"cloudStackFreeBytes\":%u,"
         "\"wifiRssi\":%d,\"renders\":%lu,\"renderLastMs\":%lld,\"renderSceneMs\":%lld,"
         "\"loadedScenes\":%d,\"httpConnectRetries\":%lu",
         wake_cause_name(),
@@ -542,11 +543,6 @@ static void log_metrics_sample(void)
         (unsigned)(fos_heap_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DEFAULT | MALLOC_CAP_8BIT) / 1024),
         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
         psram_largest_kb_for_log(),
-        /* Stack high-water marks, in bytes. This sample runs on the client
-         * task itself, so NULL is the render task — the 40 KB
-         * CLIENT_TASK_STACK_BYTES that internal RAM pays for whether the
-         * renderer ever needed it or not. */
-        (unsigned)uxTaskGetStackHighWaterMark(NULL),
         (unsigned)fos_cloud_task_stack_free(),
         fos_wifi_rssi(), (unsigned long)s_render_count, s_last_render_ms,
         /* The picture alone (the scene here, or the pull), without the
@@ -554,6 +550,15 @@ static void log_metrics_sample(void)
         s_last_scene_ms,
         fos_scenes_loaded(),
         (unsigned long)(fos_http_connect_retries() + fos_nim_http_connect_retries()));
+    /* The render task's lowest-ever free stack, in bytes: the 40 KB
+     * CLIENT_TASK_STACK_BYTES that internal RAM pays for whether the renderer
+     * ever needed it or not. By its handle, because a sample may be taken on
+     * another task (fos_client_sample_metrics), and left out before the task
+     * runs. */
+    if (s_client_task != NULL && used < sizeof(json) - 40) {
+        used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"renderStackFreeBytes\":%u",
+                                 (unsigned)uxTaskGetStackHighWaterMark(s_client_task));
+    }
     /* The charger's word, where the board has one: USB in or not, charging
      * or not. It also decides onBattery below, as it does the deep sleep. */
     fos_charger_status_t charger;
@@ -585,6 +590,16 @@ static void log_metrics_sample(void)
             used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"batteryIdleMilliamps\":%d",
                                      s_idle_draw_ma);
         }
+    }
+    /* A USB disk board has no cell of its own: the frame's battery is its
+     * display's, as the display said over the network (fos_emdx.h), and on
+     * battery is off its charger. */
+    fos_emdx_status_t display;
+    if (battery_pct < 0 && fos_display_usb_disk() && fos_emdx_status(&display) && display.battery >= 0 &&
+        used < sizeof(json) - 96) {
+        used += (size_t)snprintf(json + used, sizeof(json) - used,
+                                 ",\"batteryPercent\":%d,\"onBattery\":%s,\"batterySource\":\"display\"",
+                                 display.battery, display.plugged_in ? "false" : "true");
     }
     if (charger_known && used < sizeof(json) - 48) {
         used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"usbPower\":%s,\"charging\":%s",
@@ -622,6 +637,11 @@ static void log_metrics_sample(void)
     s_metrics_next = (s_metrics_next + 1) % FOS_METRICS_RING_CAP;
     if (s_metrics_count < FOS_METRICS_RING_CAP) s_metrics_count++;
     xSemaphoreGive(s_metrics_lock);
+}
+
+void fos_client_sample_metrics(void)
+{
+    log_metrics_sample();
 }
 
 double fos_client_metrics_newest_timestamp(void)
@@ -2078,6 +2098,9 @@ static bool usb_disk_take_file(esp_http_client_handle_t client, remote_pull_t *p
     } else {
         s_usb_file_etag[0] = '\0';
     }
+    /* The display is awake to take it: its battery is read again (over the
+     * network a push reads it anyway). */
+    if (fos_config()->picture_via != FOS_PICTURE_VIA_NETWORK) fos_emdx_check();
     return true;
 }
 

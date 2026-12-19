@@ -1201,7 +1201,9 @@
   the volume `usb_disk_volume.c` is pure, `main/tests/test_fos_usb_disk.c`,
   run by `test_esp32_usb_disk.py`). Devices `usb.disk` (generic) and the
   EM32DX's `samsung.em32dx_usb` (native) and `samsung.em32dx_usb_thin`
-  (always remote, `USB_DISK_THIN_DEVICES`) beside the over-LAN driver.
+  (always remote, `USB_DISK_THIN_DEVICES`), and the same two over the network
+  (`samsung.em32dx_net`, `samsung.em32dx_net_thin`, `USB_DISK_NETWORK_DEVICES`),
+  beside the over-LAN driver.
 - **One buffer**: the canvas is the panel buffer, served as a BMP computed a
   sector at a time; never the LCD rule's copies. Its size is the frame's,
   upright (`fos_rotation()` is 0: the display turns a portrait picture),
@@ -1218,6 +1220,20 @@
   `usb_height`; a backend's `usbFolder` / `usbFile` / `usbReplugMs`, where
   empty is the device's folder and `/` the root), checked by the same name
   rules as the firmware's (`usb_disk_name_ok`, `usb_disk_pattern_ok`).
+- **The display on the network** (`docs/usb-disk.md` of that name): told an
+  EMDX's address and PIN (`emdx_host`, `emdx_pin`), a USB disk board reads it
+  over MDC (`main/fos_emdx.c`, on a task of its own; the bytes are the pure
+  `main/fos_mdc.c`, host-tested) for its battery (into the metrics as
+  `batterySource: "display"`) and sets its network standby (`emdx_standby`,
+  `off` on every EMDX device: the display powers the board only while it is
+  awake). With `picture_via` `network` (`samsung.em32dx_net`,
+  `samsung.em32dx_net_thin`) the picture goes over the network, served out of
+  the stick's volume (`fos_usb_volume_file`), and no stick is put in: the
+  panel's `sink`. The MDC bytes are also the backend's
+  (`app/utils/samsung_mdc.py`, a virtual frame on an EMDX): change both,
+  `test_esp32_mdc.py` holds them together. The board checks no certificate on
+  that link alone (the display's own, `test_esp32_tls_dates.py`), and the PIN
+  is never logged or reported (the hub's log redacts `emdx_pin`).
 - **The cloud offers the devices by name too**: its flasher tells the board
   `usbDiskDeviceSettings` (`utils/usbDiskDevices.ts`, pinned to the backend's
   tables) over the console and seeds the new frame with the same through the

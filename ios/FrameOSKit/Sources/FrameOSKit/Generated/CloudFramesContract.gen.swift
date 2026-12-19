@@ -58,6 +58,15 @@ enum CloudFramesContractSource {
       "dim_brightness": {
         "since": "2026.11.16"
       },
+      "emdx_host": {
+        "since": "2026.12.7"
+      },
+      "emdx_pin": {
+        "since": "2026.12.7"
+      },
+      "emdx_standby": {
+        "since": "2026.12.7"
+      },
       "epaper_waveform": {
         "restart": true,
         "since": "2026.12.6"
@@ -170,6 +179,10 @@ enum CloudFramesContractSource {
       },
       "palette": {
         "since": "2026.10.4"
+      },
+      "picture_via": {
+        "restart": true,
+        "since": "2026.12.7"
       },
       "render_mode": {
         "since": "2026.11.7"
@@ -592,6 +605,22 @@ enum CloudFramesContractSource {
       "min": 0,
       "type": "int"
     },
+    "emdx_host": {
+      "maxLen": 63,
+      "type": "string"
+    },
+    "emdx_pin": {
+      "maxLen": 16,
+      "type": "string"
+    },
+    "emdx_standby": {
+      "enum": [
+        "keep",
+        "off",
+        "on"
+      ],
+      "type": "string"
+    },
     "epaper_waveform": {
       "enum": [
         "stock",
@@ -827,6 +856,13 @@ enum CloudFramesContractSource {
         "colors"
       ],
       "type": "object"
+    },
+    "picture_via": {
+      "enum": [
+        "usb",
+        "network"
+      ],
+      "type": "string"
     },
     "render_mode": {
       "enum": [

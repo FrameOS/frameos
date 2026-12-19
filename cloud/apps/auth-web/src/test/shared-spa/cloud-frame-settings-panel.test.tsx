@@ -372,6 +372,42 @@ describe("the Settings panel on a cloud-managed ESP32", () => {
     expect(frameLogic({ frameId: sticky("2026.12.3").id }).values.frameForm.sleep_mark).toBe(false);
   });
 
+  it("offers a USB disk's Samsung display on the network, on firmware that knows it", () => {
+    // docs/usb-disk.md "The display on the network" (2026.12.7): how the
+    // pictures go, the display's address, PIN and network standby.
+    const board = (frameosVersion: string, fields: Partial<FrameType> = {}) =>
+      ({ ...cloudFrame("esp32-s3", frameosVersion, "USB_DISK", { panel: "USB_DISK" }), ...fields }) as FrameType;
+    const emdxFields = ["picture_via", "emdx_host", "emdx_pin", "emdx_standby"];
+
+    renderPanel(board("2026.12.7"));
+    expect(screen.getByRole("heading", { name: "Samsung display" })).toBeTruthy();
+    for (const name of emdxFields) {
+      expect(renderedFieldNames()).toContain(name);
+    }
+    expect(document.querySelector('input[name="emdx_pin"]')?.getAttribute("type")).toBe("password");
+    // As a stick, the stick's own settings show beside them.
+    expect(renderedFieldNames()).toContain("usb_folder");
+    cleanup();
+
+    // Over the network there is no stick: no folder, file or replug.
+    renderPanel(board("2026.12.7", { picture_via: "network" }));
+    expect(renderedFieldNames()).not.toContain("usb_folder");
+    expect(renderedFieldNames()).not.toContain("usb_replug_ms");
+    expect(renderedFieldNames()).toContain("usb_inks");
+    cleanup();
+
+    // Firmware from before the keys refuses the whole push on them.
+    renderPanel(board("2026.12.6"));
+    expect(screen.getByText(/network settings need FrameOS 2026\.12\.7/)).toBeTruthy();
+    expect((document.querySelector('input[name="emdx_host"]') as HTMLInputElement | null)?.matches(":disabled")).toBe(true);
+    expect((document.querySelector('input[name="usb_folder"]') as HTMLInputElement | null)?.matches(":disabled")).toBe(false);
+    cleanup();
+
+    // An ESP32 that is no USB disk draws none of it.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7"));
+    expect(screen.queryByRole("heading", { name: "Samsung display" })).toBeNull();
+  });
+
   it("offers no SSH keys: an ESP32 is flashed, not imaged", () => {
     renderPanel(cloudFrame("esp32-s3"));
 

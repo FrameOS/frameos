@@ -55,6 +55,16 @@ def test_no_client_verifies_any_other_way():
         clients += text.count(".crt_bundle_attach = esp_crt_bundle_attach")
         if path.name == "fos_tls.c":
             continue
+        if path.name == "fos_emdx.c":
+            # A Samsung EMDX on the LAN (docs/usb-disk.md "The display on the
+            # network"): its MDC certificate is its own, so no bundle can
+            # check it (the backend's samsung_mdc.py does not either). The
+            # one exception: no check at all, never another way of checking,
+            # and no other host.
+            assert text.count("mbedtls_ssl_conf_authmode(") == 1
+            assert "mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_NONE);" in text
+            assert "esp_crt_bundle_attach" not in text and "esp_http_client" not in text
+            text = text.replace("mbedtls_ssl_conf_authmode(&c->conf, MBEDTLS_SSL_VERIFY_NONE);", "")
         for other in ("mbedtls_ssl_conf_verify(", "skip_cert_common_name_check", "use_global_ca_store",
                       "mbedtls_ssl_conf_authmode("):
             assert other not in text, f"{path.name}: {other}"

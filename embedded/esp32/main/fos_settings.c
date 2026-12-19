@@ -22,6 +22,7 @@
 #include "fos_cloud.h"
 #include "fos_config.h"
 #include "fos_settings_table.h"
+#include "fos_emdx.h"
 #include "fos_rotation.h"
 #include "fos_mem.h"
 #include "fos_schedule.h"
@@ -571,6 +572,8 @@ static bool apply_frame_settings(const cJSON *frame)
         changed = true;
         if (fos_display_usb_disk()) s_restart_after_apply = true;
     }
+    /* The EMDX on the network (fos_emdx.h): read again with what changed. */
+    if (applied & FOS_APPLY_EMDX) fos_emdx_config_changed();
     /* GPIO buttons: [{pin, label}], the whole list replaced — the cloud's
      * set_settings shape (fos_cloud.c), through the console's spec parser so
      * the limits live in one place. Present only when the backend holds a

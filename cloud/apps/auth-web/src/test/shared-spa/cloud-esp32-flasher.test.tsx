@@ -3,7 +3,7 @@
 // The ESP32 browser flasher inside the workspace's "Add frame" panel. It lives
 // in cloud-frontend/, which has no test runner, so it is tested from auth-web's
 // vitest across the package boundary (see the other shared-spa tests).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   bootWaitFailureMessage,
@@ -831,6 +831,69 @@ describe("Esp32CloudFlasher", () => {
       usb_inks: "spectra6",
     });
     expect(fetchedUrls()).not.toContain("/api/account/usage");
+  });
+
+  it("offers the EM32DX over the network only from a release that knows the display's settings", async () => {
+    // docs/usb-disk.md "The display on the network" (2026.12.7): the board
+    // stays on the display's USB port for power and hands it the pictures
+    // over the network, reads its battery and turns its network standby off.
+    // The PIN goes to the board's console alone, never into the claim token.
+    mockCloudApi(undefined, { ...metadataPayload, release: "2026.12.7" });
+    const port = createHealthyPort();
+    stubSerial(port);
+    render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
+
+    const picker = await screen.findByLabelText("Frame hardware");
+    await waitFor(() =>
+      expect(picker.querySelector('option[value="usb:samsung.em32dx_net"]')).not.toBeNull(),
+    );
+    const usbGroup = picker.querySelector('optgroup[label^="An ESP32-S3 as a USB stick"]');
+    expect(Array.from(usbGroup?.querySelectorAll("option") ?? []).map((option) => option.getAttribute("value"))).toEqual([
+      "usb:samsung.em32dx_usb",
+      "usb:samsung.em32dx_usb_thin",
+      "usb:samsung.em32dx_net",
+      "usb:samsung.em32dx_net_thin",
+      "usb:usb.disk",
+    ]);
+
+    await fillRequiredFields("usb:samsung.em32dx_net");
+    clickFlash();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/display's address and PIN/);
+    expect(esptool.calls.main).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Display address"), { target: { value: "192.168.1.50" } });
+    fireEvent.change(screen.getByLabelText("Display PIN"), { target: { value: "654321" } });
+    clickFlash();
+    await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
+
+    expect(port.writes).toEqual([
+      `set cloud_url "${window.location.origin}"`,
+      'set claim_token "FRCT_minted"',
+      'set panel "USB_DISK"',
+      'set usb_folder "SAMSUNG_E-Paper"',
+      'set usb_width "1440"',
+      'set usb_height "2560"',
+      'set usb_inks "spectra6"',
+      'set picture_via "network"',
+      'set emdx_standby "off"',
+      'set emdx_host "192.168.1.50"',
+      'set emdx_pin "654321"',
+      ...timeZoneWrites(),
+      "restart",
+    ]);
+    const mint = fetchMock.mock.calls.find(([input]) => String(input) === "/api/frames/claim-tokens");
+    expect(JSON.parse(String(mint?.[1]?.body)).settings).toEqual({
+      usb_folder: "SAMSUNG_E-Paper",
+      usb_width: 1440,
+      usb_height: 2560,
+      usb_inks: "spectra6",
+      picture_via: "network",
+      emdx_standby: "off",
+      emdx_host: "192.168.1.50",
+    });
+    // The log says the PIN was set, never what it is.
+    expect(document.body.textContent ?? "").toContain("set emdx_pin (redacted)");
+    expect(document.body.textContent ?? "").not.toContain("654321");
   });
 
   it("has FrameOS Cloud draw the EM32DX thin client, when the plan has room for it", async () => {

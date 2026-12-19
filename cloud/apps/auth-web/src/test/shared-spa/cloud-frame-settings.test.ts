@@ -60,6 +60,9 @@ import {
   esp32UsbDiskCloudFrameSettingKeys,
   esp32UsbDiskCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32UsbDisk,
+  esp32EmdxCloudFrameSettingKeys,
+  esp32EmdxCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32Emdx,
   esp32RenderModeCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
   cloudFrameSupportsEsp32Led,
@@ -116,6 +119,8 @@ import {
   esp32AutoRotateFrameSettingKeys,
   esp32AutoRotateFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingKeys,
+  esp32EmdxFrameSettingKeys,
+  esp32EmdxFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingsMinVersion,
   esp32UsbDiskFrameSettingKeys,
   esp32UsbDiskFrameSettingsMinVersion,
@@ -238,6 +243,7 @@ describe("cloud settings push", () => {
         !esp32AutoRotateFrameSettingKeys.has(key) &&
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
+        !esp32EmdxFrameSettingKeys.has(key) &&
         !esp32EpaperWaveformFrameSettingKeys.has(key),
     );
     expect(new Set(esp32CloudFrameSettingKeys)).toEqual(new Set(ungated));
@@ -444,6 +450,27 @@ describe("cloud settings push", () => {
       minFrameosVersion: "2026.12.3",
     });
     expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.3" }, { sleep_mark: false })).toBeNull();
+  });
+
+  it("gates the USB disk's Samsung EMDX on the network on its floor, an ESP32-only batch", () => {
+    // 2026.12.7 (docs/usb-disk.md "The display on the network").
+    const keys = ["emdx_host", "emdx_pin", "emdx_standby", "picture_via"];
+    expect([...esp32EmdxFrameSettingKeys].sort()).toEqual(keys);
+    expect([...esp32EmdxCloudFrameSettingKeys].sort()).toEqual(keys);
+    expect(esp32EmdxCloudFrameSettingsMinVersion).toBe(esp32EmdxFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32Emdx("2026.12.6")).toBe(false);
+    expect(cloudFrameSupportsEsp32Emdx("2026.12.7")).toBe(true);
+    for (const key of keys) {
+      expect(esp32OnlySettableKeys.has(key)).toBe(true);
+      expect(esp32CloudFrameSettingKeysForVersion("2026.12.6")).not.toContain(key);
+      expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).toContain(key);
+    }
+    const board = { frameosVersion: "2026.12.6", hardware: { platform: "esp32-s3", panel: "USB_DISK" } };
+    expect(frameSettingsRefusal(board, { emdx_standby: "off" })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.7",
+    });
+    expect(frameSettingsRefusal({ ...board, frameosVersion: "2026.12.7" }, { emdx_standby: "off" })).toBeNull();
   });
 
   it("gates the USB disk's stick on its floor, an ESP32-only batch", () => {
