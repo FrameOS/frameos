@@ -16,6 +16,7 @@
 
 #include "fos_board.h"
 #include "fos_defaults.h"
+#include "fos_emdx.h"
 #include "fos_mem.h"
 #include "fos_settings_table.h"
 #include "usb_disk_panel.h"
@@ -547,6 +548,10 @@ void fos_usb_disk_config_changed(void)
         .turn = (uint16_t)(cfg->rotate == 90 || cfg->rotate == 180 || cfg->rotate == 270 ? cfg->rotate : 0),
         .inks = cfg->usb_inks,
         .next_number = usb_next_number,
+        /* Over the network to the EMDX (fos_emdx.h), the USB port left as
+         * the board's power: picture_via takes a restart, so the panel
+         * starts the way it goes on. */
+        .sink = cfg->picture_via == FOS_PICTURE_VIA_NETWORK ? fos_emdx_show : NULL,
     };
     strlcpy(usb.folder, cfg->usb_folder, sizeof(usb.folder));
     strlcpy(usb.file, cfg->usb_file[0] ? cfg->usb_file : FOS_USB_VOLUME_FILE_DEFAULT, sizeof(usb.file));

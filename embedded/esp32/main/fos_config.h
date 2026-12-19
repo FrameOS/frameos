@@ -72,6 +72,11 @@ typedef enum {
     FOS_RENDER_REMOTE = 1, /* thin client: fetch prerendered bitmap from backend */
 } fos_render_mode_t;
 
+/* How a USB disk board's pictures reach its display (picture_via; the
+ * contract's enum, in its order). */
+#define FOS_PICTURE_VIA_USB 0
+#define FOS_PICTURE_VIA_NETWORK 1
+
 typedef struct {
     int8_t rst;
     int8_t dc;
@@ -333,6 +338,16 @@ typedef struct {
                                     * 1920x1080 */
     uint8_t usb_inks;              /* FOS_USB_INKS_*: the display's inks,
                                     * which a render is dithered to. Live. */
+    uint8_t picture_via;           /* FOS_PICTURE_VIA_*: the USB disk's
+                                    * pictures on the stick or over the
+                                    * network to the EMDX (fos_emdx.h).
+                                    * Takes a restart. */
+    /* A Samsung EMDX on the network (fos_emdx.h): read for its battery and
+     * set to emdx_standby, and the pictures' way with picture_via network.
+     * Live. */
+    char emdx_host[64];            /* its address or name, "" none */
+    char emdx_pin[17];             /* its PIN, never logged */
+    uint8_t emdx_standby;          /* FOS_MDC_STANDBY_*: keep, off, on */
     bool touch_beep;               /* e-paper: a click when something takes a
                                     * press on the glass, and when it lifts.
                                     * Default on. */

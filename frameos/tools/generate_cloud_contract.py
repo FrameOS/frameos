@@ -507,7 +507,7 @@ def gen_swift(doc):
 STORE_TYPES = ["bool", "u8", "i8", "u16", "u32", "milli", "str", "enum"]
 STORE_FLAGS = ["restart", "pin", "clamp", "readCheck", "floor60", "dashClears", "eraseEmpty", "customLoad",
                "customSave", "customApply", "describe", "report", "enumFallback", "nvs32"]
-STORE_HOOKS = ["none", "usbDisk", "frontlight", "autoRotate"]
+STORE_HOOKS = ["none", "usbDisk", "frontlight", "autoRotate", "emdx"]
 STORE_TYPE_RANGES = {"bool": (0, 1), "u8": (0, 255), "i8": (-128, 127), "u16": (0, 65535), "u32": (0, 4294967295),
                      "milli": (0, 4294967), "str": (0, 0), "enum": (0, 0)}
 

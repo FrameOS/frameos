@@ -48,6 +48,8 @@ import {
 } from '../../../../utils/cloudFrameApi'
 import {
   cloudFrameSupportsEsp32UsbDisk,
+  cloudFrameSupportsEsp32Emdx,
+  esp32EmdxCloudFrameSettingsMinVersion,
   cloudFrameSupportsFrameSettingsOnScreen,
   cloudFrameSupportsRenderScale,
   esp32UsbDiskCloudFrameSettingsMinVersion,
@@ -245,9 +247,12 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    * that shows pictures from one. The form's `usb_folder`, `usb_file`,
    * `usb_replug_ms`, `usb_inks`, `usb_width` and `usb_height`; `disabledReason` the cloud
    * firmware floor. A backend frame keeps its own in device_config, drawn by
-   * the Device section for the USB disk display drivers.
+   * the Device section for the USB disk display drivers. `emdxDisabledReason`
+   * is the floor of the Samsung EMDX on the network (`picture_via`,
+   * `emdx_host`, `emdx_pin`, `emdx_standby`, docs/usb-disk.md "The display on
+   * the network").
    */
-  cloudUsbDisk: { disabledReason: string | undefined } | null
+  cloudUsbDisk: { disabledReason: string | undefined; emdxDisabledReason: string | undefined } | null
   /**
    * The experimental e-paper waveform (docs/epaper-waveforms.md), only for a
    * panel that offers more than its own (utils/epaperWaveform.ts), null
@@ -943,6 +948,9 @@ export function FrameSettingsProvider({
             : frame.frameos_version
               ? `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set them here.`
               : `The USB stick settings need FrameOS ${esp32UsbDiskCloudFrameSettingsMinVersion} or newer on the frame. They unlock once the frame connects and reports its version.`,
+          emdxDisabledReason: cloudFrameSupportsEsp32Emdx(frame.frameos_version)
+            ? undefined
+            : `The display's network settings need FrameOS ${esp32EmdxCloudFrameSettingsMinVersion} or newer on the frame${frame.frameos_version ? ` (this one reports ${frame.frameos_version})` : ''}. Update the frame to set them here.`,
         }
       : null
   // The experimental e-paper waveform: a panel in the table (a Pi's device, an

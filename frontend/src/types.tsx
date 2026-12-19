@@ -358,6 +358,11 @@ export interface FrameType {
     emdxPin?: string
     emdxMac?: string
     emdxServePort?: number
+    /** An ESP32 USB disk board's EMDX (`samsung.em32dx_usb*`, `samsung.em32dx_net*`;
+     * docs/usb-disk.md "The display on the network"): its network standby, set
+     * by the board at each connection (`off`, `on` or `keep`; unset = `off`).
+     * The board reads it at emdxHost with emdxPin, as the Pi driver does. */
+    emdxStandby?: string
     /** A virtual frame on an EMDX: how long a picture waits for a display that
      * does not take it (minutes; unset = a day). */
     emdxWaitMinutes?: number
@@ -567,6 +572,14 @@ export interface FrameType {
   usb_inks?: string
   usb_width?: number
   usb_height?: number
+  /** ESP32 USB disk: how the pictures go, `usb` (the stick) or `network` (a
+   * Samsung EMDX at emdx_host; docs/usb-disk.md "The display on the network"),
+   * a restart. The EMDX's address, its MDC PIN (never reported back) and the
+   * network standby the board sets (`keep`, `off`, `on`). */
+  picture_via?: string
+  emdx_host?: string
+  emdx_pin?: string
+  emdx_standby?: string
   /** ESP32: the chip's clock, 160 MHz (battery) or 240 (performance); unset = auto. */
   cpu_mode?: CpuMode
   /** The experimental e-paper waveform (docs/epaper-waveforms.md); unset = stock. */

@@ -65,11 +65,23 @@ export const devices: OptionGroup<Option>[] = [
       },
       {
         value: 'samsung.em32dx_usb_thin',
-        label: 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
+        label:
+          'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB as a stick, drawn by the server)',
       },
       {
         value: 'samsung.em32dx_usb',
-        label: 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
+        label:
+          'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB as a stick, drawn by the board)',
+      },
+      {
+        value: 'samsung.em32dx_net_thin',
+        label:
+          'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB, over the network, drawn by the server)',
+      },
+      {
+        value: 'samsung.em32dx_net',
+        label:
+          'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB, over the network, drawn by the board)',
       },
       {
         value: 'samsung.em13dx',
@@ -275,6 +287,9 @@ export const samsungEmdxDevices = new Set(['samsung.em32dx', 'samsung.em13dx'])
 export {
   usbDiskDevices,
   usbDiskThinDevices,
+  usbDiskEmdxDevices,
+  usbDiskNetworkDevices,
+  emdxStandbyOptions,
   usbDiskDeviceFolders,
   usbDiskDeviceInks,
   usbDiskInksOptions,

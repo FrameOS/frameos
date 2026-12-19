@@ -375,6 +375,10 @@ void fos_usb_disk_report(void)
 
 int fos_usb_disk_init(void)
 {
+    if (s_config.sink) {
+        if (!s_lock) s_lock = xSemaphoreCreateMutex();
+        return s_lock ? 0 : -1;
+    }
     return start_stick() ? 0 : -1;
 }
 
@@ -383,6 +387,17 @@ int fos_usb_disk_init(void)
  * buffer waits, the buffer being the canvas; a file the stick holds does not. */
 static bool show(const fos_usb_picture_t *pic, uint8_t *owned, void (*release)(void *), bool wait)
 {
+    if (s_config.sink) {
+        /* The same file the stick would have served, numbered the same. */
+        fos_usb_picture_t sent = *pic;
+        snprintf(s_folder, sizeof(s_folder), "%s", s_config.folder);
+        snprintf(s_file, sizeof(s_file), "%s", s_config.file);
+        sent.folder = s_folder;
+        sent.name = s_file;
+        sent.number = s_config.next_number ? s_config.next_number() : ++s_next_number;
+        sent.serial = 0x46524D00u ^ sent.number;
+        return s_config.sink(&sent, owned, release, wait);
+    }
     if (!s_running && !start_stick()) return false;
     /* Before the lock: a new block of numbers is a write to NVS. */
     uint32_t next = s_config.next_number ? s_config.next_number() : ++s_next_number;
@@ -431,7 +446,7 @@ void fos_usb_disk_display(uint8_t *buf)
 bool fos_usb_disk_show_file(uint8_t *bytes, size_t len, const char *extension, void (*release)(void *))
 {
     if (!bytes || !len) return false;
-    if (!s_running && !start_stick()) return false;
+    if (!s_config.sink && !s_running && !start_stick()) return false;
     snprintf(s_extension, sizeof(s_extension), "%s", extension && *extension ? extension : "png");
     fos_usb_picture_t pic = {
         .file = bytes,

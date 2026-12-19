@@ -30,6 +30,7 @@
 #include "fos_assets.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
+#include "fos_emdx.h"
 #include "fos_frontlight.h"
 #include "fos_battery.h"
 #include "fos_board.h"
@@ -273,6 +274,20 @@ static int cmd_status(int argc, char **argv)
     printf("ap_psk:      %s\n", config->ap_psk[0] ? config->ap_psk : "(minted when the setup network first starts)");
     printf("hardware:    %s\n", config->hardware_preset[0] ? config->hardware_preset : "(custom)");
     printf("panel:       %s (%dx%d)\n", config->panel, fos_display_width(), fos_display_height());
+    if (fos_display_usb_disk() || config->emdx_host[0]) {
+        /* The EMDX on the network (fos_emdx.h); its PIN said only as set. */
+        static const char *const standby[] = {"keep", "off", "on"};
+        fos_emdx_status_t display;
+        printf("emdx:        %s pin=%s standby=%s pictures=%s\n", config->emdx_host[0] ? config->emdx_host : "(none)",
+               config->emdx_pin[0] ? "set" : "(none)", standby[config->emdx_standby < 3 ? config->emdx_standby : 0],
+               config->picture_via == FOS_PICTURE_VIA_NETWORK ? "network" : "usb");
+        if (fos_emdx_status(&display)) {
+            printf("emdx_status: %s %s %s battery=%d%%%s network_standby=%s (%lus ago)\n", display.name,
+                   display.serial, display.software, display.battery, display.plugged_in ? " charging" : "",
+                   display.network_standby == 1 ? "on" : display.network_standby == 0 ? "off" : "?",
+                   (unsigned long)(esp_timer_get_time() / 1000000 - display.read_at_s));
+        }
+    }
     printf("pins:        %s\n", pins);
     if (config->gpio_button_count > 0) {
         printf("buttons:     ");
@@ -670,6 +685,7 @@ static int cmd_set(int argc, char **argv)
         }
         if (row->hook == FOS_SH_USB_DISK) fos_usb_disk_config_changed();
         if (row->hook == FOS_SH_FRONTLIGHT) fos_frontlight_apply();
+        if (row->hook == FOS_SH_EMDX) fos_emdx_config_changed();
     }
     else if (strcmp(key, "ap_psk") == 0) {
         size_t len = strlen(value);

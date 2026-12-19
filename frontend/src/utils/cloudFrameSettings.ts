@@ -375,6 +375,18 @@ export function cloudFrameSupportsEsp32UsbDisk(frameosVersion: string | null | u
   return cloudFrameSupportsSettingsFrom(esp32UsbDiskCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/**
+ * 2026.12.7: a USB disk board's Samsung EMDX on the network (docs/usb-disk.md
+ * "The display on the network"): its address, PIN and network standby (live)
+ * and whether the pictures go over the network (`picture_via`, a restart).
+ */
+export const esp32EmdxCloudFrameSettingsMinVersion = '2026.12.7'
+export const esp32EmdxCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysSince(esp32EmdxCloudFrameSettingsMinVersion)
+
+export function cloudFrameSupportsEsp32Emdx(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32EmdxCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.12.3: the moon a deep-sleeping e-paper frame draws over its picture (`sleep_mark`, utils/sleepMark.ts). Live. */
 export const esp32SleepMarkCloudFrameSettingsMinVersion = '2026.12.3'
 

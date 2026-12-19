@@ -102,5 +102,9 @@ void fos_usb_volume_read(fos_usb_volume_t *v, uint32_t lba, uint8_t *out);
 bool fos_usb_volume_write(fos_usb_volume_t *v, uint32_t lba, const uint8_t *in);
 /* Whether the host has read every sector of the picture. */
 bool fos_usb_volume_read_whole(const fos_usb_volume_t *v);
+/* `n` bytes of the picture's file from `off`, zeros past its end: the bytes
+ * handed in, or the BMP. What fos_emdx.c serves a display over the network,
+ * `v->file_bytes` long and named `v->name`. */
+void fos_usb_volume_file(const fos_usb_volume_t *v, uint32_t off, uint8_t *out, uint32_t n);
 /* The first sector of the picture's file, and how many it has. */
 uint32_t fos_usb_volume_file_lba(const fos_usb_volume_t *v);

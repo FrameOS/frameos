@@ -146,6 +146,12 @@ const OPTIONAL_ON_OLDER_FIRMWARE: ReadonlySet<EmbeddedUsbConfigKey> = new Set<Em
   'usb_inks',
   'usb_width',
   'usb_height',
+  // 2026.12.7: the USB disk's Samsung EMDX on the network (docs/usb-disk.md),
+  // on the settings pull too (`pictureVia`, `emdxHost`, `emdxPin`, `emdxStandby`).
+  'picture_via',
+  'emdx_host',
+  'emdx_pin',
+  'emdx_standby',
   // 2026.12.6: the experimental e-paper waveform and its options as text, on
   // the settings pull too (`epaperWaveform`, `epaperWaveformOptions`).
   'epaper_waveform',

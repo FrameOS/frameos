@@ -25,7 +25,15 @@ import { loadEsptool } from '../lib/esptool'
 import { fetchReleaseListing, releaseLookupErrorFromResponse } from '../lib/release-lookup'
 import { clearRememberedWifi, loadRememberedWifi, storeRememberedWifi } from '../lib/remembered-wifi'
 import { classicEsp32MaxPictureBytes, esp32Panels } from '../lib/generated-devices'
-import { usbDiskDeviceSettings, usbDiskThinDevices } from '../../../frontend/src/utils/usbDiskDevices'
+import {
+  emdxHostOk,
+  emdxPinOk,
+  usbDiskDeviceSettings,
+  usbDiskEmdxDevices,
+  usbDiskNetworkDevices,
+  usbDiskThinDevices,
+} from '../../../frontend/src/utils/usbDiskDevices'
+import { cloudFrameSupportsEsp32Emdx } from '../../../frontend/src/utils/cloudFrameSettings'
 import { cloudFrameUrl } from '../routes'
 import { TOUCH_PRESETS } from '../flasher/touchPresets'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
@@ -76,17 +84,44 @@ const spiPanels = esp32Panels.filter((panel) => panel.key !== 'USB_DISK')
 // (docs/usb-disk.md), by the display, as a backend offers them: the board is
 // told its panel (USB_DISK) and what the display reads, and the new frame
 // starts with the same settings (the claim token's `settings`,
-// usbDiskDeviceSettings). The EM32DX twice: drawn by the board, or by
-// FrameOS Cloud at its whole size (one of the plan's frames drawn by FrameOS
-// Cloud).
+// usbDiskDeviceSettings). The EM32DX four times: its pictures as a USB stick
+// or over the network (the board on its USB port for power), each drawn by
+// the board or by FrameOS Cloud at its whole size (one of the plan's frames
+// drawn by FrameOS Cloud). Over the network needs a release that knows the
+// display's settings (cloudFrameSupportsEsp32Emdx).
 const usbDiskChoices = [
-  { label: 'Samsung EM32DX 32" color e-paper, drawn by the board', value: 'usb:samsung.em32dx_usb' },
+  { label: 'Samsung EM32DX 32" color e-paper, as a USB stick, drawn by the board', value: 'usb:samsung.em32dx_usb' },
   {
-    label: 'Samsung EM32DX 32" color e-paper, drawn by FrameOS Cloud (paid plans)',
+    label: 'Samsung EM32DX 32" color e-paper, as a USB stick, drawn by FrameOS Cloud (paid plans)',
     value: 'usb:samsung.em32dx_usb_thin',
+  },
+  {
+    label: 'Samsung EM32DX 32" color e-paper, over the network, drawn by the board',
+    value: 'usb:samsung.em32dx_net',
+  },
+  {
+    label: 'Samsung EM32DX 32" color e-paper, over the network, drawn by FrameOS Cloud (paid plans)',
+    value: 'usb:samsung.em32dx_net_thin',
   },
   { label: 'Any display that shows the pictures on a USB stick', value: 'usb:usb.disk' },
 ]
+
+/** What is wrong with a Samsung EMDX's address and PIN, as the firmware takes them (fos_mdc.h). */
+function emdxInputError(host: string, pin: string, required: boolean): string | undefined {
+  if (required && (!host.trim() || !pin.trim())) {
+    return "Enter the display's address and PIN: the board hands it the pictures over the network."
+  }
+  if (host.trim() && !emdxHostOk(host.trim())) {
+    return "The display's address is an IP address or a host name, with no port (192.168.1.50)."
+  }
+  if (pin.trim() && !emdxPinOk(pin.trim())) {
+    return "The display's PIN is digits only (000000 until it is changed)."
+  }
+  if (Boolean(host.trim()) !== Boolean(pin.trim())) {
+    return "Enter both the display's address and its PIN, or neither."
+  }
+  return undefined
+}
 
 /** The USB disk device a hardware choice is, if it is one. */
 function usbDiskDeviceOf(choice: string): string | null {
@@ -895,6 +930,10 @@ export function Esp32CloudFlasher({
   const remembered = useRef(loadRememberedWifi()).current
   const [wifiSsid, setWifiSsid] = useState(remembered?.ssid ?? '')
   const [wifiPassword, setWifiPassword] = useState(remembered?.password ?? '')
+  // A Samsung EMDX's address and MDC PIN (docs/usb-disk.md "The display on the
+  // network"): told to the board's console, the address also the new frame's.
+  const [emdxHost, setEmdxHost] = useState('')
+  const [emdxPin, setEmdxPin] = useState('')
   const [rememberWifi, setRememberWifi] = useState(remembered !== undefined)
   const [error, setError] = useState<string | undefined>()
   // The error is the plan's (cloudRenderedRoomError): it links to the plans.
@@ -949,7 +988,20 @@ export function Esp32CloudFlasher({
   // `set hardware`, or a bare panel via `set panel` (a USB disk's, then its
   // settings).
   const usbDiskDevice = usbDiskDeviceOf(panelChoice)
-  const usbDiskSettings = usbDiskDevice ? usbDiskDeviceSettings(usbDiskDevice) : null
+  // Whether the release written takes the display's settings (2026.12.7): an
+  // older one answers "unknown key" and the frame refuses a seed with them.
+  const releaseKnowsEmdx = cloudFrameSupportsEsp32Emdx(release)
+  const offeredUsbDiskChoices = usbDiskChoices.filter(
+    (choice) => releaseKnowsEmdx || !usbDiskNetworkDevices.has(usbDiskDeviceOf(choice.value) ?? '')
+  )
+  const asksForEmdx = releaseKnowsEmdx && usbDiskEmdxDevices.has(usbDiskDevice ?? '')
+  const emdxOverNetwork = usbDiskNetworkDevices.has(usbDiskDevice ?? '')
+  const usbDiskSettings = usbDiskDevice
+    ? {
+        ...usbDiskDeviceSettings(usbDiskDevice, { emdx: releaseKnowsEmdx }),
+        ...(asksForEmdx && emdxHost.trim() ? { emdx_host: emdxHost.trim() } : {}),
+      }
+    : null
   const provisionKey = usbDiskDevice ? 'USB_DISK' : panelChoice.replace(/^(hw|panel|classic):/, '')
   const provisionCommand = panelChoice.startsWith('hw:') ? 'hardware' : 'panel'
   const chosenBoard = boardChoices.find((choice) => choice.value === panelChoice)
@@ -1086,6 +1138,12 @@ export function Esp32CloudFlasher({
     const pinsError = panelSelectable && !usbDiskDevice ? pinsSpecError(pinsSpec, onClassic ? 39 : 48) : undefined
     if (pinsError) {
       setError(pinsError)
+      setPhase('error')
+      return
+    }
+    const emdxError = asksForEmdx ? emdxInputError(emdxHost, emdxPin, emdxOverNetwork) : undefined
+    if (emdxError) {
+      setError(emdxError)
       setPhase('error')
       return
     }
@@ -1357,6 +1415,16 @@ export function Esp32CloudFlasher({
             text: `set ${key} ${quoteConsoleArgument(String(value))}`,
           })
         }
+        // The display's PIN goes to the board alone, never into the claim
+        // token's settings.
+        if (asksForEmdx && emdxPin.trim()) {
+          commands.push({
+            display: 'set emdx_pin (redacted)',
+            expect: consolePrompt,
+            required: true,
+            text: `set emdx_pin ${quoteConsoleArgument(emdxPin.trim())}`,
+          })
+        }
       }
       if (panelSelectable && needsCarrierPanel && carrierPanel) {
         // After `set hardware`, which sets the board's default panel.
@@ -1537,7 +1605,7 @@ export function Esp32CloudFlasher({
                 ))}
               </optgroup>
               <optgroup label="An ESP32-S3 as a USB stick, plugged into a display">
-                {usbDiskChoices.map((choice) => (
+                {offeredUsbDiskChoices.map((choice) => (
                   <option key={choice.value} value={choice.value}>
                     {choice.label}
                   </option>
@@ -1581,13 +1649,47 @@ export function Esp32CloudFlasher({
               </select>
             ) : null}
             {usbDiskDevice ? (
-              <p className="frameos-muted text-xs">
-                Once it is set up, its USB port is the display&apos;s: plug it into the display with a cable that
-                carries data.
-                {usbDiskDevice.startsWith('samsung.')
-                  ? " Remove the display from Samsung's E-Paper app first, or it never shows the pictures on a USB stick."
-                  : " Set the size and the folder your display reads in the frame's settings."}
-              </p>
+              <>
+                <p className="frameos-muted text-xs">
+                  {emdxOverNetwork
+                    ? "Once it is set up, plug it into the display's USB port, which powers it while the display is awake. It hands the display each picture over your network, so the display needs its network and its network control (MDC) on: Samsung's E-Paper app sets both, and the PIN."
+                    : "Once it is set up, its USB port is the display's: plug it into the display with a cable that carries data."}
+                  {emdxOverNetwork
+                    ? null
+                    : usbDiskDevice.startsWith('samsung.')
+                      ? " Remove the display from Samsung's E-Paper app first, or it never shows the pictures on a USB stick."
+                      : " Set the size and the folder your display reads in the frame's settings."}
+                  {asksForEmdx
+                    ? " With the display's address and PIN, the frame reads its battery and turns its network standby off, which keeps its battery."
+                    : null}
+                </p>
+                {asksForEmdx ? (
+                  <>
+                    <input
+                      aria-label="Display address"
+                      className={controlClassName}
+                      disabled={busy}
+                      maxLength={63}
+                      onChange={(event) => setEmdxHost(event.target.value)}
+                      placeholder={`Display address${emdxOverNetwork ? '' : ' (optional)'}, e.g. 192.168.1.50`}
+                      value={emdxHost}
+                      {...NOT_A_LOGIN}
+                    />
+                    <input
+                      aria-label="Display PIN"
+                      className={controlClassName}
+                      disabled={busy}
+                      inputMode="numeric"
+                      maxLength={16}
+                      onChange={(event) => setEmdxPin(event.target.value)}
+                      placeholder={`Display PIN${emdxOverNetwork ? '' : ' (optional)'}, 000000 until it is changed`}
+                      type="password"
+                      value={emdxPin}
+                      {...NOT_A_LOGIN}
+                    />
+                  </>
+                ) : null}
+              </>
             ) : (
               <input
                 aria-label="GPIO pins (optional)"

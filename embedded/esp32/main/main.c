@@ -56,6 +56,7 @@
 #include "fos_touch.h"
 #include "fos_usb_pads.h"
 #include "usb_disk_panel.h"
+#include "fos_emdx.h"
 #include "fos_bt.h"
 #include "fos_voice.h"
 #include "fos_client.h"
@@ -648,7 +649,12 @@ void app_main(void)
         fos_usb_disk_config_changed();
         /* Its console is the UART's: what the stick does goes to the plane. */
         fos_usb_disk_set_log(frameos_nim_log_hook);
-        if (fos_usb_disk_available()) fos_usb_pads_claim(19, 20);
+        /* Over the network (fos_emdx.h) the USB port is only the board's
+         * power, and its console stays. */
+        if (fos_usb_disk_available() && config->picture_via != FOS_PICTURE_VIA_NETWORK) fos_usb_pads_claim(19, 20);
+        /* The display named on the network is read once Wi-Fi is up: its
+         * battery, and its network standby set as the frame says. */
+        fos_emdx_config_changed();
     }
     BOOTMEM("after-config");
     /* An LCD's boot mark is drawn the way up the frame's pictures are. */

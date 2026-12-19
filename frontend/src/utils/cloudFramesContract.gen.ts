@@ -197,6 +197,19 @@ export const cloudFramesContractSettings = {
       "since": "2026.12.2",
       "restart": true
     },
+    "picture_via": {
+      "since": "2026.12.7",
+      "restart": true
+    },
+    "emdx_host": {
+      "since": "2026.12.7"
+    },
+    "emdx_pin": {
+      "since": "2026.12.7"
+    },
+    "emdx_standby": {
+      "since": "2026.12.7"
+    },
     "brightness": {
       "since": "2026.11.16"
     },

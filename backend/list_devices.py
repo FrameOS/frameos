@@ -157,18 +157,27 @@ def build_groups():
     ]
 
     # Samsung's EMDX: over LAN (drivers/samsungEmdx: the frame renders and the
-    # display downloads the picture from it), or behind an ESP32-S3 that is a
-    # USB stick on its port (embedded/esp32 USB_DISK, docs/usb-disk.md),
-    # drawn by the control plane (a thin client) or on the board (native).
+    # display downloads the picture from it), or with an ESP32-S3 on its USB
+    # port (embedded/esp32 USB_DISK, docs/usb-disk.md) that hands it the
+    # pictures as a USB stick or over the network, drawn by the control plane
+    # (a thin client) or on the board (native).
     samsung_devices = [
         {"value": 'samsung.em32dx', "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, over LAN)'},
         {
             "value": 'samsung.em32dx_usb_thin',
-            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, via an ESP32-S3 thin client on its USB)',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB as a stick, drawn by the server)',
         },
         {
             "value": 'samsung.em32dx_usb',
-            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, native on an ESP32-S3 on its USB)',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB as a stick, drawn by the board)',
+        },
+        {
+            "value": 'samsung.em32dx_net_thin',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB, over the network, drawn by the server)',
+        },
+        {
+            "value": 'samsung.em32dx_net',
+            "label": 'Samsung EMDX 32" 1440x2560 Spectra 6 Color (EM32DX, ESP32-S3 on its USB, over the network, drawn by the board)',
         },
         {"value": 'samsung.em13dx', "label": 'Samsung EMDX 13" 1600x1200 Spectra 6 Color (EM13DX, over LAN)'},
     ]

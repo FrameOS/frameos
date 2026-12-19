@@ -10,7 +10,13 @@ An EM32DX can also be driven with no network at all, by an ESP32-S3 plugged
 into its USB port that poses as a USB stick: the devices "via an ESP32-S3
 thin client on its USB" and "native on an ESP32-S3 on its USB"
 (`docs/usb-disk.md`). The display must be removed from Samsung's E-Paper
-app for that.
+app for that. The same board can hand it the pictures over the network
+instead, from its USB port, which then only powers it (the two devices "over
+the network, from an ESP32-S3 on its USB"), and either way reads the display
+over MDC for its battery and sets its network standby (`docs/usb-disk.md`
+"The display on the network"; the protocol is written again in C there,
+`embedded/esp32/main/fos_mdc.c`, pinned to `backend/app/utils/samsung_mdc.py`
+by `test_esp32_mdc.py`).
 
 And a self-hosted backend can drive one with no frame at all: a virtual
 frame whose **Display** is the EMDX (below, "From a backend's virtual

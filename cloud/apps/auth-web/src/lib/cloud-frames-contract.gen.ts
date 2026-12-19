@@ -1020,6 +1020,58 @@ export const cloudFramesContract = {
         }
       }
     },
+    "picture_via": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "usb",
+          "network"
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.7",
+          "restart": true
+        }
+      }
+    },
+    "emdx_host": {
+      "rule": {
+        "type": "string",
+        "maxLen": 63
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "emdx_pin": {
+      "rule": {
+        "type": "string",
+        "maxLen": 16
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
+    "emdx_standby": {
+      "rule": {
+        "type": "string",
+        "enum": [
+          "keep",
+          "off",
+          "on"
+        ]
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.7"
+        }
+      }
+    },
     "brightness": {
       "rule": {
         "type": "int",

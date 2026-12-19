@@ -54,6 +54,7 @@
 #include "fos_checkin.h"
 #include "fos_config.h"
 #include "fos_rotation.h"
+#include "fos_emdx.h"
 #include "fos_events.h"
 #include "fos_framebuffer.h"
 #include "fos_frame_settings.h"
@@ -585,6 +586,16 @@ static void log_metrics_sample(void)
             used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"batteryIdleMilliamps\":%d",
                                      s_idle_draw_ma);
         }
+    }
+    /* A USB disk board has no cell of its own: the frame's battery is its
+     * display's, as the display said over the network (fos_emdx.h), and on
+     * battery is off its charger. */
+    fos_emdx_status_t display;
+    if (battery_pct < 0 && fos_display_usb_disk() && fos_emdx_status(&display) && display.battery >= 0 &&
+        used < sizeof(json) - 96) {
+        used += (size_t)snprintf(json + used, sizeof(json) - used,
+                                 ",\"batteryPercent\":%d,\"onBattery\":%s,\"batterySource\":\"display\"",
+                                 display.battery, display.plugged_in ? "false" : "true");
     }
     if (charger_known && used < sizeof(json) - 48) {
         used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"usbPower\":%s,\"charging\":%s",
@@ -2078,6 +2089,9 @@ static bool usb_disk_take_file(esp_http_client_handle_t client, remote_pull_t *p
     } else {
         s_usb_file_etag[0] = '\0';
     }
+    /* The display is awake to take it: its battery is read again (over the
+     * network a push reads it anyway). */
+    if (fos_config()->picture_via != FOS_PICTURE_VIA_NETWORK) fos_emdx_check();
     return true;
 }
 
