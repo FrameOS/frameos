@@ -1,9 +1,9 @@
 import { useActions, useValues } from 'kea'
 import { router } from 'kea-router'
 import clsx from 'clsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowPathIcon, MagnifyingGlassPlusIcon, MoonIcon } from '@heroicons/react/24/outline'
-import { frameCheckin, frameCheckinDescription } from '../decorators/frame'
+import { frameCheckin, frameCheckinDescription, frameStatusWithSpinner } from '../decorators/frame'
 import { framesModel } from '../models/framesModel'
 import { entityImagesModel, useEntityImage } from '../models/entityImagesModel'
 import { wasmPreviewModel } from '../models/wasmPreviewModel'
@@ -13,7 +13,6 @@ import { sceneCarriesNim } from '../utils/sceneApps'
 import { carriesNimMessage } from '../utils/sceneExecution'
 import { wasmPreviewCacheKey } from '../utils/wasmScenePreview'
 import type { FrameId, FrameType } from '../types'
-import { Spinner } from './Spinner'
 import { SceneIcon } from './SceneIcon'
 
 const placeholderRefreshAttempts = new Set<string>()
@@ -238,6 +237,106 @@ export function FrameImagePreviewButton({ frameId, className }: { frameId: Frame
   )
 }
 
+/** A rectangle in the page's coordinates, as getBoundingClientRect gives one. */
+export interface PictureRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * Where an `<img>`'s picture is drawn inside its box: `contain` leaves bands
+ * beside a picture of another shape (centered, as `object-position` is by
+ * default); every other fit covers the whole box.
+ */
+export function pictureRect(
+  box: PictureRect,
+  natural: { width: number; height: number },
+  objectFit: string | null | undefined
+): PictureRect {
+  const width = box.right - box.left
+  const height = box.bottom - box.top
+  if (objectFit !== 'contain' || natural.width <= 0 || natural.height <= 0 || width <= 0 || height <= 0) {
+    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom }
+  }
+  const scale = Math.min(width / natural.width, height / natural.height)
+  const pictureWidth = natural.width * scale
+  const pictureHeight = natural.height * scale
+  const left = box.left + (width - pictureWidth) / 2
+  const top = box.top + (height - pictureHeight) / 2
+  return { left, top, right: left + pictureWidth, bottom: top + pictureHeight }
+}
+
+const loadingSpinnerInsetPx = 8
+
+/**
+ * The spinner while an image is on its way, drawn straight on the picture's
+ * top-right corner. It used to sit in a translucent chip in the corner of the
+ * image's box, which read as a gray button, and where the picture is fitted
+ * into a box of another shape (the Preview page) that corner was the empty
+ * page beside the picture, not the picture. Without an image (none yet, or
+ * one that failed) it stays in the box's corner.
+ */
+function FrameImageLoadingSpinner({ image }: { image: HTMLImageElement | null }): JSX.Element {
+  const spotRef = useRef<HTMLDivElement | null>(null)
+
+  useLayoutEffect(() => {
+    const spot = spotRef.current
+    if (!spot) {
+      return
+    }
+    const place = () => {
+      const container = spot.offsetParent
+      if (!image || !(container instanceof HTMLElement)) {
+        spot.style.top = ''
+        spot.style.right = ''
+        return
+      }
+      const picture = pictureRect(
+        image.getBoundingClientRect(),
+        { width: image.naturalWidth, height: image.naturalHeight },
+        window.getComputedStyle(image).objectFit
+      )
+      const box = container.getBoundingClientRect()
+      const paddingTop = box.top + container.clientTop
+      const paddingRight = box.left + container.clientLeft + container.clientWidth
+      spot.style.top = `${Math.max(0, picture.top - paddingTop) + loadingSpinnerInsetPx}px`
+      spot.style.right = `${Math.max(0, paddingRight - picture.right) + loadingSpinnerInsetPx}px`
+    }
+    place()
+    image?.addEventListener('load', place)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null
+    if (observer) {
+      if (image) {
+        observer.observe(image)
+      }
+      if (spot.offsetParent) {
+        observer.observe(spot.offsetParent)
+      }
+    }
+    return () => {
+      image?.removeEventListener('load', place)
+      observer?.disconnect()
+    }
+  }, [image])
+
+  return (
+    <div
+      ref={spotRef}
+      role="status"
+      aria-label="Loading"
+      data-testid="frame-image-loading"
+      className="frameos-image-spinner pointer-events-none absolute right-2 top-2 z-10"
+    >
+      <svg className="h-6 w-6 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle className="frameos-image-spinner-track" cx="12" cy="12" r="9" strokeWidth="3" />
+        <path className="frameos-image-spinner-arc" d="M12 3a9 9 0 0 1 9 9" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    </div>
+  )
+}
+
 /**
  * Consolidated Image component:
  * - Takes a frameId
@@ -289,8 +388,12 @@ export function FrameImage({
   const wasmFallbackSceneId = wasmFallback?.sceneId
   const showWasmFallback = Boolean(wasmFallbackSceneId && baseImageFailed && frame && !isFrameControlMode())
 
-  // Determine if we should show the fade-in-out or loading cursor
-  const visiblyLoading = !sceneId && (isLoading || frame?.status !== 'ready')
+  // Working on it: the image is loading, or the frame is busy making a new
+  // one (a render, a deploy, a restart). Not "any status but ready": a cloud
+  // frame's status is its enrollment ("active"), never "ready", so every
+  // cloud frame's image spun forever, and an offline frame is not loading.
+  const visiblyLoading = !sceneId && (isLoading || !frame || frameStatusWithSpinner.includes(frame.status))
+  const [imageElement, setImageElement] = useState<HTMLImageElement | null>(null)
 
   const cancelQueuedFullSizeLoad = () => {
     if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
@@ -398,15 +501,11 @@ export function FrameImage({
       title={refreshable ? 'Click to refresh' : undefined}
       {...props}
     >
-      {visiblyLoading ? (
-        <div className="pointer-events-none absolute right-2 top-2 z-10 flex items-center justify-center rounded-md bg-white/70 p-1 shadow-sm ring-1 ring-slate-200/70 backdrop-blur">
-          <Spinner className="h-4 w-4" />
-        </div>
-      ) : null}
       {frame && (
         <>
           {imageSrc && !baseImageFailed ? (
             <img
+              ref={setImageElement}
               className={baseImageClassName}
               src={imageSrc}
               onLoad={handleBaseImageLoad}
@@ -444,6 +543,7 @@ export function FrameImage({
           ) : null}
         </>
       )}
+      {visiblyLoading ? <FrameImageLoadingSpinner image={imageElement} /> : null}
     </div>
   )
 }

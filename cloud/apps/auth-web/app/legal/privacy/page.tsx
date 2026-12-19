@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "15 December 2026";
+const lastUpdated = "19 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -176,7 +176,8 @@ export default function PrivacyPage() {
         plan starts, changes or ends.
         Each is a short record sent to PostHog in the EU under an identifier
         for your account, and PostHog posts it as a message in our private
-        Discord channel. A record names a frame or a scene by the name you
+        Discord channel, except a published scene's, which is announced in
+        public (see “Public by your choice”). A record names a frame or a scene by the name you
         gave it and a plan by its price, and the report of a scene carries the
         reason you typed; the report of an AI reply says only that there is
         one. It never carries your name or your email address. For each AI
@@ -335,6 +336,13 @@ export default function PrivacyPage() {
         publisher are visible to everyone and downloadable by anyone. Your
         email address is never shown. Unpublishing removes a scene from the
         store, but copies other people already downloaded are theirs.
+      </p>
+      <p className="copy">
+        When a scene first goes public, we announce it in the #new-scenes
+        channel of the FrameOS Discord: its name and a link to its page in the
+        store, which Discord shows with the scene's description and preview
+        image. The announcement does not name you. Unpublishing does not take
+        it back; ask us and we remove it.
       </p>
 
       <h2>How long we keep things</h2>

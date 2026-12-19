@@ -1,0 +1,28 @@
+{
+  "name": "Tin Can Rally",
+  "category": "data",
+  "description": "A kart racer drawn in the 8-bit palette mode: eight drivers, three cups of four tracks, time trials and challenges, items, drifts and boost pads, for touch, keys and a frame's buttons.",
+  "version": "1.0.0",
+  "fields": [],
+  "events": [
+    "pointerDown",
+    "pointerMove",
+    "pointerUp",
+    "pointerCancel",
+    "keyDown",
+    "keyUp",
+    "gpio",
+    "button",
+    "back",
+    "forward",
+    "open",
+    "close"
+  ],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "permissions": []
+}

@@ -1,5 +1,6 @@
 import { get, onEvent } from './app'
 import { LINK_PAGE, ordered, pictureUrl } from './plex'
+import { refusal, sizeFor, upNext } from './watch'
 
 // The answers are shaped as plex.tv and a Plex Media Server give them: the
 // PIN (checked against plex.tv: 201 with id, code and expiresIn 900, and 404
@@ -385,5 +386,277 @@ describe('every panel', () => {
     expect(text).toContain('1 of ')
     press(app, 'next')
     expect(app.state.nav.stack[0].focus).toBe(1)
+  })
+})
+
+// ------------------------------------------------------------------ playing on the frame
+
+// Plex's answers for playback, as Plex Media Server 1.43.6 gave them: the
+// decision (generalDecisionCode 1000 "Direct play OK." with the part's key,
+// 1001 "Direct play not available; Conversion OK.", 2000 and up refused),
+// and empty 200s for the timeline, the scrobble and the transcoder's stop.
+const PART = '/library/parts/55/1700000000/file.mkv'
+const HARVEST = movie('1005', 'A Quiet Harvest', { viewOffset: 1520000, duration: 5820000, art: '/library/metadata/1005/art/1' })
+const decided = (code: number) =>
+  mock.json({ MediaContainer: { generalDecisionCode: code, generalDecisionText: code === 1000 ? 'Direct play OK.' : code === 1001 ? 'Direct play not available; Conversion OK.' : 'Neither direct play nor conversion is available.',
+    Metadata: code >= 2000 ? [] : [{ Media: [{ Part: [{ key: PART, decision: code === 1000 ? 'directplay' : 'transcode' }] }] }] } })
+const LEAVES = [
+  { ratingKey: '210', type: 'episode', title: 'Pilot', grandparentTitle: 'Harbor Street', parentIndex: 1, index: 1, duration: 2640000, viewCount: 1 },
+  { ratingKey: '211', type: 'episode', title: 'The Thursday Rule', grandparentTitle: 'Harbor Street', parentIndex: 1, index: 2, duration: 2640000, viewOffset: 600000 },
+  { ratingKey: '212', type: 'episode', title: 'Low Water', grandparentTitle: 'Harbor Street', parentIndex: 1, index: 3, duration: 2640000 },
+]
+function playback(code = 1000, more: Answers = {}) {
+  return plex({
+    '/video/:/transcode/universal/decision': () => decided(code),
+    '/video/:/transcode/universal/stop': () => mock.response(200, ''),
+    'POST https://192-168-1-20.abcdef.plex.direct:32400/:/timeline': () => mock.response(200, ''),
+    'PUT https://192-168-1-20.abcdef.plex.direct:32400/:/scrobble': () => mock.response(200, ''),
+    '/library/metadata/200/allLeaves': () => mock.json({ MediaContainer: { size: 3, Metadata: LEAVES } }),
+    '/library/metadata/1005': () => mock.json({ MediaContainer: { Metadata: [{ ...HARVEST, summary: 'The last apple farm in the valley.', Genre: [{ tag: 'Drama' }] }] } }),
+    '/library/metadata/211': () => mock.json({ MediaContainer: { Metadata: [{ ...LEAVES[1], grandparentRatingKey: '200', parentRatingKey: '201' }] } }),
+    ...more,
+  })
+}
+// A Raspberry Pi with a screen: frameos.video plays, and the test sets what
+// the runtime says of it.
+function pi() {
+  mock.videoInfo(() => ({ error: 'no file at that address' }))
+  const seeks = mock.seekVideo(() => true)
+  const released = mock.releaseVideo(() => true)
+  const now = { state: 'playing', time: 0 }
+  const video = mock.video((key: string, o: any) => ({ __frameosType: 'imageRef', id: 7, width: 800, height: 480, src: o.src, state: now.state, time: now.time, duration: 5820, error: '' }))
+  return { video, seeks, released, now }
+}
+const HOME = JSON.stringify(['home', '', ''])
+const playing = (key: string, at: number, extra: any = {}) =>
+  signedIn({ nav: { stack: [{ v: 'home' }, { v: 'item', key }, { v: 'player', key, at }], seen: HOME, touched: NOW }, ...extra })
+const param = (url: string, name: string) => decodeURIComponent((new RegExp(`[?&]${name.replace(/[-]/g, '\\-')}=([^&]*)`).exec(url) || ['', ''])[1])
+const timelines = (http: any) => calls(http, '/:/timeline').map((call: any[]) => `${param(call[0], 'state')}@${param(call[0], 'time')}`)
+
+describe('playing on the frame', () => {
+  it('offers Resume and Start over on a Raspberry Pi with a screen, and one plain line where it cannot play', () => {
+    playback()
+    pi()
+    const nav = { stack: [{ v: 'item', key: '1005' }], seen: HOME, touched: NOW }
+    const text = words(render(makeApp({ state: signedIn({ nav }) })))
+    expect(text).toContain('Resume from 25:20')
+    expect(text).toContain('Start over')
+    expect(text).toContain('Plays on this frame without sound.')
+    const paper = words(render(makeApp({ state: signedIn({ nav }), frame: { fast: false, paper: true } })))
+    expect(paper).not.toContain('Resume from')
+    expect(paper).toContain('Playing needs a Raspberry Pi frame with a screen; e-paper shows the title only.')
+    const esp32 = words(render(makeApp({ state: signedIn({ nav }), frame: { embedded: true } })))
+    expect(esp32).toContain('Playing needs a Raspberry Pi frame with a screen.')
+    // The browser's preview: the runtime says video plays on a Pi.
+    mock.videoInfo(() => ({ error: 'Video plays on a Raspberry Pi frame, not here' }))
+    const preview = words(render(makeApp({ state: signedIn({ nav }) })))
+    expect(preview).toContain('Playing needs a Raspberry Pi frame with a screen.')
+    expect(preview).not.toContain('Start over')
+  })
+
+  it('opens the player with the knob, asks the server for a stream the size of the panel, and plays a file that fits as it is', () => {
+    const http = playback(1000)
+    const { video } = pi()
+    const app = makeApp({ state: signedIn({ nav: { stack: [{ v: 'item', key: '1005' }], seen: HOME, touched: NOW } }) })
+    render(app)
+    press(app, 'primary')
+    render(app, NOW + 1000)
+    press(app, 'primary')
+    render(app, NOW + 2000)
+    const [url, options] = calls(http, '/transcode/universal/decision')[0]
+    expect(param(url, 'path')).toBe('/library/metadata/1005')
+    expect(param(url, 'videoResolution')).toBe('800x480')
+    expect(param(url, 'maxVideoBitrate')).toBe('1536')
+    expect(param(url, 'offset')).toBe('1520')
+    expect(param(url, 'protocol')).toBe('http')
+    expect(param(url, 'location')).toBe('lan')
+    expect(param(url, 'X-Plex-Client-Profile-Extra')).toContain('protocol=http&container=mkv&videoCodec=h264')
+    expect(options.headers['X-Plex-Token']).toBe('server-token')
+    expect(options.headers['X-Plex-Client-Profile-Name']).toBe('Generic')
+    expect(options.headers['X-Plex-Session-Identifier']).toBe(param(url, 'session'))
+    const [key, o] = video.calls[0]
+    expect(key).toBe('plex')
+    expect(o.src).toBe(`${SERVER}${PART}`)
+    expect(o.start).toBe(1520)
+    expect(o.headers['X-Plex-Token']).toBe('server-token')
+    expect(o.src).not.toContain('Token')
+    expect(app.state.fullScreen).toBe(true)
+    expect(app.state.nav.stack[app.state.nav.stack.length - 1]).toMatchObject({ v: 'player', key: '1005', at: 1520000 })
+  })
+
+  it('plays the server\u2019s transcode when the file does not fit, from where it was left, and counts the time from there', () => {
+    const http = playback(1001)
+    const { video, now } = pi()
+    const app = makeApp({ state: playing('1005', 1520000) })
+    const tree = render(app)
+    const o = video.calls[0][1]
+    expect(o.src).toContain(`${SERVER}/video/:/transcode/universal/start.mkv?`)
+    expect(param(o.src, 'offset')).toBe('1520')
+    expect(o.start).toBe(0)
+    expect(words(tree)).toContain('Plays without sound')
+    // A transcode's own clock starts at 0 where the server started it.
+    now.time = 65
+    render(app, NOW + 2000)
+    expect(words(render(app, NOW + 2100))).toContain('26:25')
+    expect(calls(http, '/transcode/universal/decision')).toHaveLength(1)
+  })
+
+  it('gathers a knob turned several clicks into one seek; a transcode is let go and asked for again from there', () => {
+    const http = playback(1001)
+    const { video } = pi()
+    const app = makeApp({ state: playing('1005', 1520000) })
+    render(app)
+    press(app, 'next', NOW + 2000)
+    press(app, 'next', NOW + 2200)
+    press(app, 'prev', NOW + 2400)
+    expect(words(render(app, NOW + 2500))).toContain('26:10')
+    expect(calls(http, '/transcode/universal/decision')).toHaveLength(1)
+    render(app, NOW + 3400)
+    expect(calls(http, '/transcode/universal/stop')).toHaveLength(1)
+    const again = calls(http, '/transcode/universal/decision')
+    expect(again).toHaveLength(2)
+    expect(param(again[1][0], 'offset')).toBe('1570')
+    expect(param(again[1][0], 'session')).toBe(param(again[0][0], 'session'))
+    expect(param(video.calls[video.calls.length - 1][1].src, 'offset')).toBe('1570')
+  })
+
+  it('jumps in a file that plays as it is, with no new stream', () => {
+    const http = playback(1000)
+    const { seeks, now } = pi()
+    const app = makeApp({ state: playing('1005', 1520000) })
+    // A file's clock is the file's: it started at 1520 s.
+    now.time = 1520
+    render(app)
+    press(app, 'next', NOW + 2000)
+    render(app, NOW + 3000)
+    expect(seeks.calls[0][1]).toBe(1550)
+    expect(calls(http, '/transcode/universal/decision')).toHaveLength(1)
+    expect(calls(http, '/transcode/universal/stop')).toHaveLength(0)
+  })
+
+  it('tells the server where it is at the start, at a pause and every 10 seconds, never at every frame', () => {
+    const http = playback(1000)
+    const { now } = pi()
+    const app = makeApp({ state: playing('1005', 1520000) })
+    now.time = 1520
+    render(app)
+    for (let t = 40; t < 9000; t += 40) render(app, NOW + t)
+    expect(timelines(http)).toEqual(['playing@1520000'])
+    now.time = 1530
+    render(app, NOW + 10100)
+    expect(timelines(http)).toEqual(['playing@1520000', 'playing@1530000'])
+    press(app, 'primary', NOW + 11000)
+    now.state = 'paused'
+    render(app, NOW + 11050)
+    expect(timelines(http)[2]).toBe('paused@1530000')
+    const [url, options] = calls(http, '/:/timeline')[0]
+    expect(param(url, 'ratingKey')).toBe('1005')
+    expect(param(url, 'duration')).toBe('5820000')
+    expect(options.method).toBe('POST')
+    expect(options.headers['X-Plex-Session-Identifier']).toMatch(/^fos-/)
+  })
+
+  it('marks an episode watched at its end and offers the next one', () => {
+    const http = playback(1000)
+    const { now } = pi()
+    const app = makeApp({ state: playing('211', 600000) })
+    now.time = 600
+    render(app)
+    now.state = 'ended'
+    now.time = 2640
+    const tree = render(app, NOW + 5000)
+    expect(timelines(http)).toEqual(['playing@600000', 'stopped@2640000'])
+    expect(calls(http, '/:/scrobble')).toHaveLength(1)
+    expect(param(calls(http, '/:/scrobble')[0][0], 'key')).toBe('211')
+    const text = words(tree)
+    expect(text).toContain('Up next')
+    expect(text).toContain('S1 · E3 · Low Water')
+    press(app, 'primary', NOW + 6000)
+    render(app, NOW + 6100)
+    expect(app.state.nav.stack[app.state.nav.stack.length - 1]).toMatchObject({ v: 'player', key: '212', at: 0 })
+  })
+
+  it('Back stops it: the video let go, the server told where it was, the transcode ended', () => {
+    const http = playback(1001)
+    const { released, now } = pi()
+    const app = makeApp({ state: playing('1005', 1520000) })
+    now.time = 30
+    render(app)
+    expect(press(app, 'back', NOW + 1000)).toBe(true)
+    const text = words(render(app, NOW + 1100))
+    expect(released.calls[0][0]).toEqual({ id: 7 })
+    expect(timelines(http)).toEqual(['playing@1550000', 'stopped@1550000'])
+    expect(calls(http, '/transcode/universal/stop')).toHaveLength(1)
+    expect(app.state.fullScreen).toBe(false)
+    expect(text).toContain('A Quiet Harvest')
+  })
+
+  it('plays a title the settings name, once, and stops it from the settings', () => {
+    const http = playback(1000, { '/hubs/search': () => mock.json({ MediaContainer: { Hub: [{ type: 'movie', Metadata: [HARVEST] }] } }) })
+    const { video, released } = pi()
+    const app = makeApp({ state: signedIn({ play: 'a quiet harvest' }) })
+    render(app)
+    expect(app.state.play).toBe('')
+    expect(param(calls(http, '/hubs/search')[0][0], 'query')).toBe('a quiet harvest')
+    expect(app.state.nav.stack[app.state.nav.stack.length - 1]).toMatchObject({ v: 'player', key: '1005', at: 1520000 })
+    expect(video.calls).toHaveLength(1)
+    app.state.stop = 'stop'
+    const text = words(render(app, NOW + 60000))
+    expect(app.state.stop).toBe('')
+    expect(released.calls).toHaveLength(1)
+    expect(text).toContain('Stopped the video')
+    expect(app.state.nav.stack.some((s: any) => s.v === 'player')).toBe(false)
+  })
+
+  it('"next episode of" a show plays the one started, else the first not watched', () => {
+    const http = playback(1000, { '/hubs/search': () => mock.json({ MediaContainer: { Hub: [{ type: 'show', Metadata: [{ ratingKey: '200', type: 'show', title: 'Harbor Street' }] }] } }) })
+    pi()
+    const app = makeApp({ state: signedIn({ play: 'next episode of Harbor Street' }) })
+    render(app)
+    expect(param(calls(http, '/hubs/search')[0][0], 'query')).toBe('Harbor Street')
+    expect(app.state.nav.stack[app.state.nav.stack.length - 1]).toMatchObject({ v: 'player', key: '211', at: 600000 })
+    expect(upNext([LEAVES[0], LEAVES[2]].map((m: any) => ({ key: m.ratingKey, offset: m.viewOffset || 0, watched: !!m.viewCount } as any)))!.key).toBe('212')
+  })
+
+  it('says it cannot play here when the runtime has no video, and offers no Play after that', () => {
+    playback(1000)
+    mock.videoInfo(() => ({ error: 'no file at that address' }))
+    mock.releaseVideo(() => true)
+    mock.video(() => ({ __frameosType: 'imageRef', id: 0, state: 'error', error: 'Video plays on a Raspberry Pi frame, not here' }))
+    const app = makeApp({ state: playing('1005', 1520000) })
+    const text = words(render(app))
+    expect(text).toContain('A Quiet Harvest did not play')
+    expect(text).toContain('Playing needs a Raspberry Pi frame with a screen.')
+    expect(text).not.toContain('Try again')
+    press(app, 'back', NOW + 1000)
+    expect(words(render(app, NOW + 1100))).not.toContain('Resume from')
+  })
+
+  it('says why Plex would not make a stream, in plain words', () => {
+    playback(2000)
+    pi()
+    const app = makeApp({ state: playing('1005', 0) })
+    expect(words(render(app))).toContain('Plex could not make a stream the frame plays: Neither direct play nor conversion is available.')
+    const away = refusal({ reply: { status: 200 }, refused: 'Neither direct play nor conversion is available.' }, false)
+    expect(away).toContain('Remote Watch Pass')
+    expect(refusal({ reply: { status: 403 } }, true)).toContain('may not play videos from this server')
+    expect(refusal({ reply: { status: 0, error: 'timed out' } }, true)).toBe('No answer from the server: timed out')
+  })
+
+  it('asks for the panel\u2019s size in even pixels, at most 1080p, and less through Plex\u2019s relay', () => {
+    expect(sizeFor(800, 480, false)).toEqual({ w: 800, h: 480, kbps: 1536 })
+    expect(sizeFor(480, 800, false)).toEqual({ w: 480, h: 800, kbps: 1536 })
+    expect(sizeFor(3840, 2160, false)).toEqual({ w: 1920, h: 1080, kbps: 6000 })
+    expect(sizeFor(1080, 1920, false)).toEqual({ w: 1080, h: 1920, kbps: 6000 })
+    expect(sizeFor(466, 466, false)).toEqual({ w: 466, h: 466, kbps: 869 })
+    expect(sizeFor(800, 480, true).kbps).toBe(1000)
+  })
+
+  it('leaves the frame\u2019s own playback out of its Now playing', () => {
+    plex({}, [SESSION, { ...movie('1005', 'A Quiet Harvest'), Player: { title: 'FrameOS frame', product: 'FrameOS', state: 'playing', machineIdentifier: 'frameos-test' } }])
+    const app = makeApp({ state: signedIn() })
+    const text = words(render(app))
+    expect(text).toContain('Harbor Street')
+    expect(text).not.toContain('FrameOS frame')
   })
 })

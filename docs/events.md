@@ -763,7 +763,10 @@ on an S3, Bluetooth LE keyboards and mice (`embedded/esp32/main/fos_bt.c`:
 HID over GATT, "Just Works" pairing with a device picked from those found
 (`bt pair`, then `bt connect <address>`, or the frame page), bonds in NVS; off by
 default, and not a Bluetooth-qualified product: `embedded/esp32/README.md`
-"Qualification and licences"). It compiles
+"Qualification and licences"). A Linux frame pairs Bluetooth keyboards and
+mice on the same frame page through BlueZ (`frameos/bluetooth_linux.nim`,
+docs/scene-settings.md "The frame page"); the kernel makes each an input
+device and the evdev driver reads it like a USB one. The ESP32 compiles
 the whole input state but the Linux driver struct: a key
 arrives as `keyDown` / `keyUp` with its Linux number (`linuxCode`, from the
 HID usage) and the dispatcher's keyboard tables name it under the frame's
@@ -1075,7 +1078,7 @@ an event means:
 | When a queued event is delivered | the runner thread's message loop | on the task that sent it, before `frameos_nim_send_event` returns; what a render dispatched, right after the render | before `frameos_wasm_event` returns; right after a render |
 | An event aimed at a scene that is not the current one (`target`) | delivered if that scene is in memory | dropped: one resident scene | dropped |
 | An event before the current scene is built | not a state the runner has: scenes are built when selected | the event builds it (`single_scene_host.send`), so a boot's replayed button press reaches the scene it woke; a scene switch is served without building the scene being left | same as the ESP32 |
-| Input devices | pointers and keyboards (evdev), GPIO buttons | GPIO buttons, a touch panel (`fos_touch.c`) and, on an S3 with Bluetooth on, LE keyboards and mice (`fos_bt.c`): `keyDown` / `keyUp` with `linuxCode`, the mouse as pointer 0 with `movementX` / `movementY`, its buttons and `wheel`; US keys, or the frame's `keyboard.json` | the browser's pointer and keyboard |
+| Input devices | pointers and keyboards (evdev: USB, and Bluetooth paired on the frame page through BlueZ), GPIO buttons | GPIO buttons, a touch panel (`fos_touch.c`) and, on an S3 with Bluetooth on, LE keyboards and mice (`fos_bt.c`): `keyDown` / `keyUp` with `linuxCode`, the mouse as pointer 0 with `movementX` / `movementY`, its buttons and `wheel`; US keys, or the frame's `keyboard.json` | the browser's pointer and keyboard |
 | The old pointer names (`mouseMove`, `mouseDown`, `mouseUp`) | delivered to a scene that listens for them | delivered to a scene that listens for them (since 2026-10-25: store scenes are immutable, and the Touch test listens for the old names) | delivered |
 | `close` on `reload` / `uploadScenes` | not sent | not sent | — |
 | The scene switcher (`sceneSwitcher`) | each tile the scene's last snapshot (`scene_images/`) | names only; selected without a slot (`fos_scenes.c`), the frame kept awake its idle time, never `last_scene` | names only |

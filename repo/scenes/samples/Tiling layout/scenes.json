@@ -73,6 +73,10 @@
           "config.json": "./Tiling/config.json",
           "app.tsx": "./Tiling/app.tsx"
         },
+        "events": [
+          "keyDown",
+          "button"
+        ],
         "origin": "tiling"
       }
     }

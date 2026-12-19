@@ -9,5 +9,9 @@
       "name": "image",
       "type": "image"
     }
+  ],
+  "events": [
+    "keyDown",
+    "button"
   ]
 }

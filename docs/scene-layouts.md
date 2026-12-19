@@ -335,7 +335,7 @@ frame's own apps in its tray, and the signal, the battery, the date and the cloc
 which open System Setup, the frame's page), icons down the left, and the
 LaunchPad at the bottom of the desktop, under the windows (Windows, Scenes with
 the arrow to its drawer of scenes, the frame's own apps, Setup; "Show LaunchPad"
-turns it off). A window's title is in the middle of its bar; the icon at the
+turns it off, and one scene at a time has none). A window's title is in the middle of its bar; the icon at the
 bar's left opens its system menu (Restore, Hide, Maximize, Settings, Window list,
 Close), and its buttons are the gear, hide, maximize and close. A hidden window
 is in the Window List alone, grey, and comes back from there; the Window List
@@ -374,6 +374,16 @@ next scene, F10 turns the other panel into the Info panel and back, F3 gives the
 panel with the focus the screen). A scene brought forward from anywhere else goes
 into the panel with the focus; chosen in another desktop's place it opens the two
 that desktop had in front, and hands the next desktop those two as halves.
+**A window with no bar.** `Windows 98`'s "Show window bar" and the "Show window"
+of `BeOS`, `macOS` and `OS/2 Warp` take the title bar (`BeOS`'s tab) off a
+window on a desktop of windows too, as they take the window off the scene shown
+one at a time: each window is its border alone (`macOS`'s a thin band where its
+bar was), its top edge moves it as the bar did, its edges and corners size it,
+and a double click on that edge zooms it (`BeOS`: puts it away). The bar's
+buttons go with it, as they did for the one scene: the keys still close the
+window in front (Alt+F4, `BeOS`'s Alt+W), and Start and the taskbar, the Deskbar,
+the menu bar and the Window List still reach every scene and its settings.
+Before, the setting showed on every desktop and did nothing with windows on.
 **A scene's own window size.** A scene says the size it looks best at in
 `settings.windowSize`, `"WxH"` in a desktop's pixels (`"480x480"` for the Now
 playing player, `"480x800"` for a tall list; "Window size" in the scene's
@@ -443,7 +453,38 @@ owner's own is a heading like the store's. Where no scene has a category (an
 older runtime lists none), the list is as it always was. That is `grouped`, one more function the same text in each of those
 eight layouts. The scene switcher, a JSX app since 2026-12-04, has the same
 function word for word (`system/apps/sceneSwitcher/app.tsx`, docs/scene-switcher.md "What
-it lists"): change it with them. A scene's own icon (`icon` on its entry, one path in a 24 box:
+it lists"): change it with them.
+**A category is a submenu.** A menu of every scene under headings was a
+screenful and more, so the menus have a row for each category instead, the way
+Windows 98's Start had Programs: the frame's own apps and the desktop's commands
+stay at the top level, and a category's row (a folder or an arrow, in the
+desktop's own look) opens its scenes beside it. `Windows 98`'s Start, `BeOS`'s
+Be menu, the Scenes menus of `macOS` and `Classic Mac` (its hierarchical menus)
+and `OS/2 Warp`'s Desktop menu and LaunchPad drawer cascade a submenu at the
+row; `NeXTSTEP`'s Scenes opens a third column beside the menu's two, as its
+submenus always did; `Omarchy`'s menu turns a page (Back over the category's
+scenes, as its other pages do; what is typed in its field still finds every
+scene); `Tiling`'s + opens the category in place, its scenes indented under it.
+A submenu opens on the right where it fits and on the left where it does not,
+moves up to end on the screen, and scrolls where the category is longer than
+the screen, under a finger as under a wheel. A tap or a click always opens it;
+the pointer resting on a row opens it too, but only where the whole menu shows
+with nothing to scroll and the panel is fast, so a finger dragging a list never
+opens one by passing over it (`NeXTSTEP`, `Omarchy` and `Tiling` open by a
+press alone, as they did). One category open at a time, and one alone (or
+none) means the scenes are listed as before, no submenu (`cascaded`).
+The keys walk them all the same way: Up and Down the rows (round at the ends),
+Right or Enter into a category, Left or Escape out of it, Enter opens the scene
+picked, Escape closes the menu; a frame's buttons do the same while a menu is
+open (Next and Prev the arrows, Action Enter, Back out and then closed:
+`menuKeyOf`), so a frame with keys and no glass reaches every scene. Ctrl+F2
+opens `macOS`'s and `Classic Mac`'s Scenes and Ctrl+Escape `BeOS`'s Be menu, as
+the Windows key opens Start. The row the keys are on is lit as the one under the
+pointer is, and kept in sight in a list that scrolls. That is `cascaded`,
+`menuKeyOf`, `cascadeKey` (the keys), `inSight` (a scroll that shows a row) and
+`subBox` (where a submenu goes), the same text in every desktop that has them
+(`test_windowed_desktops.nim` checks), and a desktop only says where its rows
+are. A submenu is drawn only while it is open. A scene's own icon (`icon` on its entry, one path in a 24 box:
 `docs/scene-icons.md`) is drawn, in the color of the text around it, wherever a
 desktop draws a scene's icon: `Windows 98`'s Start, taskbar and desktop icons,
 the `macOS` Dock and Scenes menu, `BeOS`'s Be menu, Deskbar and Tracker's icons,

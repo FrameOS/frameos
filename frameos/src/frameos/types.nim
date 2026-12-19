@@ -933,7 +933,9 @@ var layoutToWear*: proc(id: string): FrameScene {.nimcall, gcsafe.}
   ## Set by the interpreter: a layout the frame holds and does not wear, as it
   ## would be put on, its public fields and what they hold, with nothing of it
   ## started; nil for one that cannot be read. The frame page shows its
-  ## settings where it is picked, before it is saved.
+  ## settings where it is picked, before it is saved. Any scene the frame
+  ## holds comes the same way, as it would start: the scene's form shows the
+  ## settings of the one picked in its select.
 var builtInScenesStay* {.threadvar.}: bool
   ## Set by a host that runs a frame's scenes side by side (runner.nim, a
   ## windowed single_scene_host): a built-in scene the frame leaves for

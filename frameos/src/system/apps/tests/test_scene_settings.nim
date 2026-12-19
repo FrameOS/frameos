@@ -216,17 +216,25 @@ proc rows(els: seq[El]): seq[int] =
     if "justify-between" in c or (c.startsWith("flex flex-col") and holdsField(el.node)):
       result.add i
 
+proc picksScene(els: seq[El], row: int): bool =
+  ## The select at the top of a scene's form, of the scene the form is of: no
+  ## field of the scene's.
+  let n = els[row].node
+  n.children.len >= 2 and n.children[0].tag == "span" and ownText(n.children[0]) == "Scene" and
+    n.children[1].tag == "select"
+
 proc rowOf(els: seq[El], field: int): int =
   ## The row of the page's field number `field` (a scene's fields are numbered
   ## as the dispatcher handed them over, those it cannot edit included).
   var at = field
   let page = current.state{"page"}.getStr()
+  let all = els.rows()
   if page != "frame":
     let fields = if page == "keys": current.state{"pageForm", "fields"} else: current.state{"fields"}
     at = 0
     for i in 0 ..< field:
       if fields[i].kind == JObject and fields[i]{"type"}.getStr() notin Unedited: inc at
-  let all = els.rows()
+    if page != "keys" and all.len > 0 and els.picksScene(all[0]): inc at
   if at >= all.len:
     raise newException(ValueError, "no field " & $field)
   all[at]
@@ -492,6 +500,140 @@ check "the_form":
   doAssert scene.state{"from"}.getStr() == "" and scene.state{"fields"}.getElems().len == 0, $scene.state
   doAssert "No scene is showing." in scene.words()
   doAssert not target().input.keyboard and target().input.focus == 0
+
+var scenesRead: seq[string] ## the scenes the form asked for, other than the one it was opened over
+proc sceneUnworn(id: string): FrameScene {.nimcall, gcsafe.} =
+  ## types.layoutToWear, as the interpreter's for a scene the frame does not
+  ## show: its public fields, seeded and with what it saved over them.
+  {.cast(gcsafe).}:
+    scenesRead.add id
+    if id == "scenes/photos":
+      result = InterpretedFrameScene(id: id.SceneId, state: %*{"album": "Summer", "shuffle": true},
+        publicStateFields: @[StateField(name: "album", label: "Album", fieldType: "string"),
+          StateField(name: "shuffle", label: "Shuffle", fieldType: "boolean")])
+    elif id == "scenes/clock":
+      result = InterpretedFrameScene(id: id.SceneId, state: %*{}, publicStateFields: @[])
+
+proc saveLit(): bool =
+  ## Whether Save says there is something to save: lit, on an LCD.
+  for el in elements():
+    if ownText(el.node) == "Save": return "bg-sky-600" in attrOf(el.node, "class")
+
+check "the_form_picks_the_scene":
+  # docs/scene-settings.md "Another scene": the scene's form has the scene it
+  # is of at its top where the frame has more than one, to pick another. Its
+  # fields come in place of the last one's with what it would start with, and
+  # Save goes there with what was edited of them; the scene it was opened
+  # over gets its own back as they were left.
+  frameSettingsRead = nil
+  layoutToWear = sceneUnworn
+  scenesRead.setLen(0)
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "scenes/photos", name: "Photos"),
+      SwitcherEntry(id: "scenes/clock", name: "Clock"), SwitcherEntry(id: "my-editor", name: "Code editor")]
+  let handed = %*{
+    "from": "scenes/weather",
+    "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "Where?", "secret": false}],
+    "values": {"city": "Oslo"}}
+  proc pick(scene: FrameScene, row: int) =
+    ## The scene select's list open, and its option `row` (from 0) tapped.
+    discard scene.draw()
+    scene.tap(selects()[0])
+    discard scene.draw()
+    scene.tap(regionWith(OptionBase + row))
+    discard scene.draw()
+  try:
+    let scene = opened(frameConfig, handed)
+    var image = scene.draw()
+    image.preview("settings-scene-picker")
+    # The select first, holding the scene it was opened over; its fields under it.
+    doAssert selects().len == 1 and selects()[0].y + selects()[0].h <= regionWith(1000).y
+    doAssert "Weather\nSave\nScene\n" in texts(pageTree()), texts(pageTree())
+    doAssert not saveLit() and scenesRead.len == 0
+    # An edit, then another scene picked: its fields in place of these, with
+    # what it would start with, the header its name, and Save lit, as Save
+    # goes there.
+    scene.tap(regionWith(1000))
+    discard scene.draw()
+    scene.tap(key(ord('s')))
+    scene.tap(key(ord(kEnter)))
+    scene.pick(1)
+    doAssert scene.state{"picked"}.getStr() == "scenes/photos" and scenesRead == @["scenes/photos"], $scene.state
+    doAssert scene.state["values"] == %*{"album": "Summer", "shuffle": true}, $scene.state["values"]
+    let words = scene.words()
+    doAssert "Photos\nSave\nScene\n" in words and "Album" in words and "Shuffle" in words and "City" notin words,
+      words
+    doAssert saveLit()
+    image = scene.draw()
+    image.preview("settings-scene-picked")
+    # The code button opens the picked scene's code.
+    sent.setLen(0)
+    scene.tap(regionWith(3))
+    doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "my-editor", "state": {"open": "scenes/photos"}}, $sent
+    scene.state["wentBack"] = newJNull()
+    # Save: to that scene, with what was edited of its fields alone.
+    discard scene.draw()
+    scene.tap(regionWith(2000 + 1))
+    discard scene.draw()
+    sent.setLen(0)
+    scene.tap(regionWith(1))
+    doAssert sent.len >= 1 and sent[0][0] == evSetCurrentScene, $sent
+    doAssert sent[0][1] == %*{"sceneId": "scenes/photos", "state": {"shuffle": false}}, $sent[0][1]
+    # The scene it was opened over picked again: its own back, the edit too,
+    # and Save is its own again, every value.
+    let again = opened(frameConfig, handed)
+    discard again.draw()
+    again.tap(regionWith(1000))
+    discard again.draw()
+    again.tap(key(ord('s')))
+    again.tap(key(ord(kEnter)))
+    again.pick(1)
+    again.pick(0)
+    doAssert again.state{"picked"}.kind == JNull and again.state{"stash"}.kind == JNull, $again.state
+    doAssert again.state["values"] == %*{"city": "Oslos"} and again.state["edited"] == %*{"city": true},
+      $again.state
+    doAssert "Weather\nSave\nScene\n" in again.words() and saveLit()
+    sent.setLen(0)
+    again.tap(regionWith(1))
+    doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "scenes/weather", "state": {"city": "Oslos"}}, $sent
+    # A scene with no settings says so under the select, and Save goes there.
+    let none = opened(frameConfig, handed)
+    none.pick(2)
+    doAssert "This scene has no settings." in none.words() and saveLit()
+    sent.setLen(0)
+    none.tap(regionWith(1))
+    doAssert sent.len >= 1 and sent[0][1] == %*{"sceneId": "scenes/clock", "state": {}}, $sent
+    # Cancel goes back to the scene it was opened over, nothing saved.
+    let cancel = opened(frameConfig, handed)
+    cancel.pick(1)
+    sent.setLen(0)
+    cancel.tap(regionWith(0))
+    doAssert sent.len >= 1 and sent[0][0] == evSceneSettings and sent[0][1].len == 0, $sent
+    # Closed and opened again: the scene it is opened over, nothing picked.
+    cancel.send("close", %*{})
+    doAssert cancel.state{"picked"}.isNil or cancel.state{"picked"}.kind == JNull, $cancel.state
+    letGo()
+    # On a desktop a scene's settings are a window of their own: no select.
+    builtInScenesStay = true
+    let window = opened(frameConfig, handed, settingsWindowId("scenes/weather"))
+    discard window.draw()
+    doAssert selects().len == 0
+    builtInScenesStay = false
+    letGo()
+    # A frame with one scene has nothing to pick.
+    sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+      @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+    let one = opened(frameConfig, handed)
+    discard one.draw()
+    doAssert selects().len == 0 and "Scene\n" notin texts(pageTree())
+    sent.setLen(0)
+    echo "picking the scene ok"
+  finally:
+    builtInScenesStay = false
+    layoutToWear = nil
+    sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+      @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+    letGo()
 
 check "a_press_on_a_button_is_that_buttons_too":
   # The settings hear every press, to know somebody is there, so the whole of
@@ -2948,6 +3090,7 @@ check "the_frame_page_types_service_keys":
   forgetServiceKeys()
   echo "service keys ok"
 
+var listedScenes = 1 ## how many scenes the listing below has
 block what_the_pages_hold:
   # For the ESP32's arena (docs/system-apps.md): what the system runtime
   # holds, as QuickJS counts it, with a scene's form open and the frame page
@@ -2979,6 +3122,25 @@ block what_the_pages_hold:
       " ms), ", (withSection - withPage) div 1024, " KB more on its Display section"
     frameSettingsRead = nil
     letGo()
+    # The form's scene select: one option a scene, on a frame with one (no
+    # select), two, and as many as an ESP32 holds (256).
+    for count in [1, 2, 256]:
+      listedScenes = count
+      sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+        {.cast(gcsafe).}:
+          result = @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+          for i in 1 ..< listedScenes:
+            result.add SwitcherEntry(id: "scenes/" & $i, name: "Scene number " & $i)
+      let before = systemJsBytesForTest()
+      started = cpuTime()
+      let picker = opened(frameConfig, %*{"from": "scenes/weather",
+        "fields": [{"name": "city", "label": "City", "type": "string"}], "values": {"city": "Oslo"}})
+      discard picker.draw()
+      echo "  ", (systemJsBytesForTest() - before) div 1024, " KB with a scene's form on a frame of ", count,
+        " scenes (", formatFloat((cpuTime() - started) * 1000, ffDecimal, 1), " ms to open and draw)"
+      letGo()
+    sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+      @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
     # The scene switcher by the same count: a board's arena was measured with
     # it open (docs/system-apps.md), so this is what the two compare by.
     let before = systemJsBytesForTest()
