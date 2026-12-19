@@ -409,13 +409,13 @@ suite "the frame page on a Linux frame":
     check read{"soundRecord"} == %""
     check not read.hasKey("soundVoice")
     # A source's bar: set while dragged, kept when it lifts.
-    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/somafm", "volume": 40, "muted": false,
+    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/station", "volume": 40, "muted": false,
       "live": true}})
-    check sourceLevel("radio/somafm") == (40, false)
+    check sourceLevel("radio/station") == (40, false)
     check not fileExists(dir / "state" / "sound_sources.json")
-    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/somafm", "volume": 40, "muted": true}})
-    check sourceLevel("radio/somafm") == (40, true)
-    check "radio/somafm" in readFile(dir / "state" / "sound_sources.json")
+    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/station", "volume": 40, "muted": true}})
+    check sourceLevel("radio/station") == (40, true)
+    check "radio/station" in readFile(dir / "state" / "sound_sources.json")
     # The microphone off, the gain, the input that records: in the config.
     linuxFrameSettingsApply(%*{"microphoneOff": true, "inputGain": 12, "soundRecord": "alsa:Device"})
     read = linuxFrameSettingsRead()
