@@ -6621,21 +6621,14 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
     entry = runtime.appEntry()
     tree = treeValue(ctx, entry)
   JS_FreeValue(ctx, entry)
-  # Another theme reads every element again: with what a whole get() returns,
-  # since an element's props go once read.
-  let partial = jsIsUndefined(element)
-  let rethemed = treeThemeMoved(addr runtime.jsxMemo, commit = not partial)
-  if rethemed and partial:
-    JS_FreeValue(ctx, tree)
-    return 1
-  treeAll(tree, rethemed)
+  # The components run where they stand and their outputs read in one go
+  # (jsx.nim treeRead): what get() and the reading take, one phase.
+  var root: SvgNode
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
-      result = treeRender(ctx, tree, element)
-  treeAll(tree, false)
+      result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root)
   if result in [0, 2]:
-    probe(phWalk):
-      runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
+    runtime.lastJsx = root
   JS_FreeValue(ctx, tree)
 
 proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext) =
@@ -6670,7 +6663,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     if runtime.tree and tag != "svg" and tag != "image" and treeElement(ctx, payload):
       # A UI of an app that keeps its tree: what get() returned is read into
       # it, each component run where it stands, and the nodes of what changed
-      # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
+      # are read again (jsx.nim treeRead). An `<svg>` is a drawing, read and
       # let go as ever.
       var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:

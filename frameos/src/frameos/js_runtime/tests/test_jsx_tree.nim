@@ -177,6 +177,50 @@ suite "the retained tree":
     discard ui.render()
     check find(ui.runtime.lastJsxForTests(), "label").children[0].text == "abb"
 
+  test "a component that ran changes only the nodes on its way up, and one that said the same none above it":
+    let ui = newUi("""
+      let quiet = null
+      function Tile({ name }) {
+        const [n, setN] = useState(0)
+        return <div className={`w-10 h-10 tile-${name} ${n % 2 ? 'bg-green-500' : 'bg-red-500'}`} onClick={() => setN(n + 1)} />
+      }
+      function Same() {
+        // Runs again when its state is set, and says what it said.
+        const [n, setN] = useState(0)
+        quiet = () => setN((v) => v + 1)
+        return <div className="w-10 h-10 bg-blue-500 same" onClick={() => quiet()} />
+      }
+      export function get(app) {
+        return (
+          <div className="flex bg-white">
+            <div className="flex left"><Tile name="a" /></div>
+            <div className="flex right"><Tile name="b" /><Same /></div>
+          </div>
+        )
+      }
+    """, "tests/tree-paths")
+    discard ui.render()
+    let first = ui.runtime.lastJsxForTests()
+    check ui.tap(5, 5) # a
+    check ui.render()[5, 5] == green
+    let second = ui.runtime.lastJsxForTests()
+    check second != first # the way up to a is new
+    check find(second, "left") != find(first, "left")
+    check find(second, "tile-a") != find(first, "tile-a")
+    check find(second, "right") == find(first, "right") # b and its neighbour did not run
+    check find(second, "tile-b") == find(first, "tile-b")
+    # b keeps the handler number it had: its component did not run.
+    check find(second, "tile-b").attrs == find(first, "tile-b").attrs
+    check ui.tap(45, 5) # b
+    check ui.render()[45, 5] == green
+    let third = ui.runtime.lastJsxForTests()
+    check find(third, "left") == find(second, "left")
+    check find(third, "right") != find(second, "right")
+    # A component that ran and said what it said changes nothing above it.
+    check ui.tap(85, 5)
+    discard ui.render()
+    check ui.runtime.lastJsxForTests() == third
+
   test "get() is a component too: its hooks keep state":
     let ui = newUi("""
       export function get(app) {
@@ -584,14 +628,17 @@ suite "the retained tree":
       }
     """, "tests/tree-hostile", width = 300)
     check ui.render()[20, 5] == red
+    # An element's key is not read (an element is matched by its place and
+    # what it says, as the classic walker reads it): only the component that
+    # throws fails a render.
     for step in 1 .. 7:
       check ui.tap(20, 5)
       logged.setLen(0)
       try:
         discard ui.render()
-        check step notin [4, 5]
+        check step != 5
       except JsAppError:
-        check step in [4, 5]
+        check step == 5
     # After every one of them the UI is whole again.
     let image = ui.render()
     check image[20, 5] == red

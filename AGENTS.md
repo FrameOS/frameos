@@ -190,7 +190,9 @@
   under a render" counts the functions.
 - What a node keeps between renders is data in `M`: a board short of memory
   lets the interpreter go before a render and hands `M` to the next one as
-  text. A module variable there is lost.
+  text. A module variable there is lost, and so is what text has no word
+  for: a value with a function in it (a tree app's component element) is
+  let go at `save` and made again, as a picture is.
 - The files are global scripts whose value is a function, with whole-line
   comments, no template literal (`compactJs`) and `var` where nothing tells
   it from `const` (4.8 KB of checks in the bytecode); a part is read by the
@@ -1507,17 +1509,18 @@
   too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
 - **The retained tree** (`docs/jsx-ui.md` of that name; `docs/greenfield.md`
   step 4.2 and 4.3; experimental, off by default): an app whose config.json
-  says `"jsx": "tree"` keeps the tree it rendered, in C
-  (`js_runtime/jsx_native.nim`: fibers matched by key, else place and type;
-  hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`,
-  `useEffect` run before the tree is drawn, `createContext` / `useContext`;
-  `get()` its root component), and `jsx.nim` `treeSync` reads only what
-  changed into nodes, every other node the object it was. An element's props
-  go once read: what it says is compared by a hash (`fos_hash_value`, its
-  handlers kept apart in `FosTree.fns`), and props that hold an object stay,
-  which compare by identity; a new prop that must be read again without a
-  change (a picture by its ref, a theme's look) keeps its element's props
-  (`FosVolatile`, `FosWrapped`). **An app without
+  says `"jsx": "tree"` keeps the tree it rendered: its components, in C
+  (`js_runtime/jsx_native.nim`: fibers matched by key, else place and
+  function; hooks `useState` / `useReducer` / `useMemo` / `useCallback` /
+  `useRef`, `useEffect` run before the tree is drawn, `createContext` /
+  `useContext`; `get()` its root component). An element is no fiber: it is
+  the node it is read into, matched by its place and what it says (its tag
+  and props hashed in C as they are read, `frameos_tree_props`, kept as
+  the node's `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
+  placeholder where a component of its own stands and put together
+  (`assemble`), so a node is the object it was unless something under it
+  changed. A handler is numbered by its component (blocks of 32 of the
+  tree's table, `frameos_tree_block`), never by the render. **An app without
   the switch keeps the classic walker, its `memo()` slots and its `signal()`
   splices, as it always has** (owner, 2026-12-19: no scene out there loses
   what it did). The tree was every UI's for a day and went back: on the UX
@@ -1530,12 +1533,12 @@
   scene drawn by the hour, World clock, peaks by the hour: compare memory
   run back to back), memory included. Both readers read
   an element through `jsx.nim` `element`: a new attribute goes there once.
-  A kept node says what its element's props say and nothing else, so what a
-  node takes from anywhere else (a picture by its ref, a theme's look) is
-  marked to be read again (`FosVolatile`, `JsxMemo.themed`): a new one of
+  A kept node says what its element said and nothing else, so what a node
+  takes from anywhere else (a picture by its ref, a theme's look) runs its
+  component again (`CompOut.volatile`, `JsxMemo.themed`): a new one of
   those gets a mark, or a kept node shows the old one. A handler is found
-  through its element at the call (`treeHandler`), never kept by number.
-  Scene code runs wherever the tree reads props, keys and components: the C
+  through its component at the call (`treeHandler`).
+  Scene code runs wherever the tree reads props and components: the C
   holds what it walks, and `test_jsx_tree.nim` has the hostile cases, run
   under ASan when the C changes (`-d:useMalloc
   --passC:-fsanitize=address --passL:-fsanitize=address`). Every test that draws JSX

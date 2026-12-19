@@ -44,7 +44,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
 | 4.2 Component state | behind a switch | React's hooks, `useEffect` and context, for an app that says `"jsx": "tree"` (#1283, #1413); not in the scene guide |
-| 4.3 The retained node tree | behind a switch | reconciled by key and place (#1283); relayout boundaries for every UI (#1413) |
+| 4.3 The retained node tree | behind a switch | reconciled by key and place (#1283); relayout boundaries for every UI (#1413); one node per element, no fiber (stacked on #1421) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
@@ -780,7 +780,7 @@ switched on per scene until it carries every sample, then the old path goes.
   key, else place and type; `get()` its root component), with `useState`,
   `useReducer`, `useMemo`, `useCallback`, `useRef` and signals subscribing
   any component, and only the nodes of what changed read again (`jsx.nim`
-  `treeSync`). Hook state lives with the interpreter: `app.state` and
+  `treeSync` then, `treeRead` since the merge below). Hook state lives with the interpreter: `app.state` and
   `frameos.remember` keep what must outlive one. +10,176 B; about 4.9 KB of
   the classic `memo()` slots and splices go when the tree carries every
   sample. Not there: refs to nodes.
@@ -902,6 +902,32 @@ switched on per scene until it carries every sample, then the old path goes.
     +9 → +1, the Scene store +124 → −20. What is left is a fiber per element
     (64 bytes on a 32-bit board): Checkers' board of 640 elements +40 KB,
     Agenda +43. The merge takes those away with the input `SvgNode`s.
+  - **One node per element (2026-12-19, stacked on #1421):** the tree is its
+    components alone, and an element is the `SvgNode` it is read into,
+    known again by its place and a hash of what its tag and props say (in
+    C, as they are read, kept as the node's `mark`), its attributes not
+    read again; a component's output is kept with a placeholder where a
+    component of its own stands and put together, so a node is the object
+    it was unless something under it changed. Handlers are numbered by
+    their component. With the tree on for every app, against the classic
+    walker, a scene's peak on the UX bench (every sample on 22 panels, two
+    and three runs of each, flagged ones run again back to back): median
+    +1.5 KB, Checkers, Agenda and the calendars level, Theme roles +22 KB,
+    Word guess and the Scene store +31 KB (about 450 bytes a component
+    instance: its fiber, its record, its template). The one sample the bench
+    drew differently, Visited world map's title on the E1004, was the
+    graph's: a node's cached JSX handed on as text lost its components
+    (fixed in `graph/core.js` `save`). On a host, a whole `get()` of the
+    bench's UI scene (48 cards, no components) reads and lays out in 205 µs
+    against the classic walker's 246; a hundred plain components that all
+    run again, 181 against 175; the Calculator, 49 against 46 (#1413's
+    tree: 40). On the SenseCAP the UI scene's render is 148 to 162 ms
+    (classic 170 to 186, #1421's tree 139 to 148) and a Calculator key's
+    tap 46.5 ms (44, 39). What is left is the reader's bookkeeping a
+    component (a template holder, a handler array, the kids' lists made at
+    each run). The ESP32 image: +5,424 B over #1421 (the reader is Nim now,
+    the hash C), which 4.7's retirement of the classic walker gives back and
+    more.
 - **Targets against "Baselines":** a tap's render on the SenseCAP toward the
   15–35 ms a native toolkit was estimated at; DVD Logo Bounce at the panel's
   rate; the image no bigger than the JSX layer was when it came (+37.3 KB)
