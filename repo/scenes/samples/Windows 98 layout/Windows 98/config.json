@@ -12,6 +12,7 @@
   ],
   "events": [
     "keyDown",
-    "keyUp"
+    "keyUp",
+    "button"
   ]
 }

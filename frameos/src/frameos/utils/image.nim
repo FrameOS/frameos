@@ -643,7 +643,9 @@ proc bmpIsProvablyOpaque*(header: string): bool =
   ## Bit depths up to 24 have no alpha channel at all. 32-bit BMPs usually
   ## carry an ignored padding byte rather than real alpha, but BI_ALPHABITFIELDS
   ## and the V4/V5 headers can declare a genuine alpha mask — and "usually" is
-  ## not a basis for overwriting a canvas, so 32-bit is simply not proven.
+  ## not a basis for overwriting a canvas, so 32-bit is simply not proven. An
+  ## RLE bitmap (BI_RLE8/4) may skip pixels, which pixie leaves transparent as
+  ## Windows leaves them undrawn, so it is not proven either.
   if not isBmpHeader(header) or header.len < 34:
     return false
   var bitCount = 0
@@ -652,9 +654,9 @@ proc bmpIsProvablyOpaque*(header: string): bool =
   var compression = 0
   for i in 0 .. 3:
     compression = compression or (header[30 + i].uint8.int shl (8 * i))
-  # BI_RGB (0) and BI_RLE8/4 (1/2) carry no alpha mask; BI_BITFIELDS (3) and
-  # BI_ALPHABITFIELDS (6) can.
-  if compression != 0 and compression != 1 and compression != 2:
+  # BI_RGB (0) carries no alpha mask and draws every pixel. BI_BITFIELDS (3)
+  # and BI_ALPHABITFIELDS (6) can carry alpha; BI_RLE8/4 (1/2) can skip pixels.
+  if compression != 0:
     return false
   bitCount in [1, 4, 8, 16, 24]
 
@@ -930,7 +932,7 @@ proc streamDecodeInto*(format: string, source: JpegSourceProc, totalLen: int,
     when compiles(decodeBmpStreamScaledInto(source, totalLen, target, fit)):
       # Uncompressed fixed-stride rows: one source row in RAM at a time, and
       # rows outside the fitted rect are skipped without being converted.
-      # RLE bitmaps raise.
+      # An RLE bitmap is read on a row at a time too.
       restart()
       decodeBmpStreamScaledInto(source, totalLen, target, fit)
       return true
@@ -1033,8 +1035,7 @@ proc readImageIntoTarget*(path: string, target: Image, scalingMode: string): boo
         proc() = file.setFilePos(0), seekable = true):
       return true
   except PixieError:
-    # Interlaced/16-bit PNGs and RLE BMPs cannot stream; retry buffered
-    # below.
+    # Interlaced/16-bit PNGs cannot stream; retry buffered below.
     discard
   finally:
     file.close()
@@ -1237,8 +1238,8 @@ when defined(frameosEmbedded):
     let got = file.readBuffer(addr header[0], header.len)
     header.setLen(max(0, got))
     let format = embeddedImageFormat(header.cstring, header.len)
-    # Errors surface rather than retrying buffered: interlaced/16-bit PNGs,
-    # RLE BMPs and ASCII PPMs raise out of the streaming decoders, and the
+    # Errors surface rather than retrying buffered: interlaced/16-bit PNGs
+    # and ASCII PPMs raise out of the streaming decoders, and the
     # buffered retry other paths use is exactly the allocation that could
     # not be made. Budget refusals degrade to a reduced-resolution decode
     # instead. A progressive JPEG reads the file once per strip.

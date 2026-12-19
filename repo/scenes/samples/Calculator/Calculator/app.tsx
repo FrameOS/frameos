@@ -4,7 +4,9 @@
 // A calculator: five rows of keys share the height under the display, active:
 // lights the key under the finger, and the operator waiting for its second
 // number stays lit. = again repeats the last operation (2 + 3 = 5, = 8, = 11),
-// as a pocket one does.
+// as a pocket one does. A keyboard types into it as into a desktop one
+// (onEvent): the digits, . or a comma, + - * / (or x), = or Enter, %, F9 for
+// ±, Backspace, and Escape or Delete to clear.
 const rows = [
   ['C', '±', '%', '÷'],
   ['7', '8', '9', '×'],
@@ -144,6 +146,12 @@ const press = (key) => {
     if (fresh) display = '0.'
     else if (!display.includes('.')) display += '.'
     fresh = false
+  } else if (key === '⌫') {
+    // Typed only: the last digit goes, while the number is still being typed.
+    if (!fresh) {
+      display = display.slice(0, -1)
+      if (display === '' || display === '-' || display === '-0') display = '0'
+    }
   } else if (key === 'C') {
     display = '0'; acc = null; op = null; fresh = true; lastOp = null; lastArg = null
   } else if (key === '±') {
@@ -164,6 +172,33 @@ const press = (key) => {
   }
   rememberSum()
   showSum()
+}
+
+// What a typed key is on the calculator (a keyDown's `key`, as the frame's
+// keyboard layout gives it).
+const TYPED = {
+  '+': '+', '-': '−', '−': '−', '*': '×', 'x': '×', 'X': '×', '×': '×', '/': '÷', '÷': '÷',
+  '=': '=', 'Enter': '=', '.': '.', ',': '.', '%': '%', 'F9': '±', '±': '±',
+  'Backspace': '⌫', 'Escape': 'C', 'Delete': 'C', 'Clear': 'C', 'c': 'C', 'C': 'C',
+}
+const typedKey = (payload) => {
+  if (!payload || payload.ctrl || payload.alt || payload.meta) return null
+  const key = payload.key || ''
+  if (key.length === 1 && key >= '0' && key <= '9') return key
+  return TYPED[key] || null
+}
+
+// A key typed on a keyboard. One the calculator has is its own (true: drawn
+// again, and no Tab ring's Enter or Escape); Tab and the rest stay the keys'.
+// A key held down repeats only Backspace.
+export function onEvent(app, context) {
+  if (context.event !== 'keyDown') return false
+  const key = typedKey(context.payload)
+  if (!key) return false
+  if (context.payload.repeat && key !== '⌫') return true
+  recallSum()
+  press(key)
+  return true
 }
 
 const tone = (t, key) => {

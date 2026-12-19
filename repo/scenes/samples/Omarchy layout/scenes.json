@@ -164,7 +164,8 @@
           "app.tsx": "./Omarchy/app.tsx"
         },
         "events": [
-          "keyDown"
+          "keyDown",
+          "button"
         ]
       }
     }

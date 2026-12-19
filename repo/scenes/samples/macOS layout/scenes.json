@@ -64,6 +64,7 @@
         "name": "showWindow",
         "type": "boolean",
         "label": "Show window",
+        "hint": "Off, a scene has no window around it. One scene at a time, it fills the desktop; with windows, each window keeps only its rounded edge, no title bar, and its top edge moves it.",
         "value": "true",
         "access": "public",
         "persist": "disk"
@@ -104,7 +105,8 @@
           "app.tsx": "./macOS/app.tsx"
         },
         "events": [
-          "keyDown"
+          "keyDown",
+          "button"
         ]
       }
     }
