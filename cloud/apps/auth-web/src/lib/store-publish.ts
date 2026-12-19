@@ -11,10 +11,9 @@ import { meterAiUsage } from "./billing";
 import { classifyStoreScene, ruleCategory, ruleTags } from "./store-classify";
 import { isLayoutCategory } from "./categories";
 import { storeBanRefusal } from "./store-ban";
-import { newSceneDailyLimit } from "./store-publish-limit";
+import { newSceneDailyLimit, sceneCountLimit } from "./store-publish-limit";
 import {
   detectImageContentType,
-  maxScenesPerAccount,
   maxSceneZipBytes,
   sceneSummary,
   slugifyName,
@@ -322,14 +321,17 @@ export async function publishStoreScene(
     ? await imageSetForVersion(db, existing.id, null)
     : [];
 
-  const [sceneCountRow] = await db
-    .select({ scenes: sql<number>`count(*)::int` })
-    .from(storeScenes)
-    .where(eq(storeScenes.accountId, accountId));
-  if (!existing && (sceneCountRow?.scenes ?? 0) >= maxScenesPerAccount) {
-    return jsonError("scene_quota_exceeded", 403, {
-      max_scenes: maxScenesPerAccount,
-    });
+  const sceneLimit = existing ? null : await sceneCountLimit(accountId);
+  if (sceneLimit !== null) {
+    const [sceneCountRow] = await db
+      .select({ scenes: sql<number>`count(*)::int` })
+      .from(storeScenes)
+      .where(eq(storeScenes.accountId, accountId));
+    if ((sceneCountRow?.scenes ?? 0) >= sceneLimit) {
+      return jsonError("scene_quota_exceeded", 403, {
+        max_scenes: sceneLimit,
+      });
+    }
   }
   // Only PRIVATE scenes are metered — publishing publicly is free. The check
   // uses the visibility this publish RESULTS in.

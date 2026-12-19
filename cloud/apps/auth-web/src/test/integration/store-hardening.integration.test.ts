@@ -40,7 +40,11 @@ import { POST as pollDevice } from "../../../app/api/device/poll/route";
 import { POST as startDevice } from "../../../app/api/device/start/route";
 import { mintApiToken } from "../../lib/api-tokens";
 import { resetRateLimitForTests } from "../../lib/rate-limit";
-import { maxNewScenesPerDay, maxPublishesPerHour } from "../../lib/store";
+import {
+  maxNewScenesPerDay,
+  maxPublishesPerHour,
+  maxScenesPerAccount,
+} from "../../lib/store";
 import { listStoreScenes } from "../../lib/store-browse";
 import { createSession, sessionCookieName } from "../../lib/session";
 
@@ -1096,6 +1100,35 @@ describe("publish limits", () => {
     // Re-publishing an existing scene is not throttled by the daily cap.
     const republish = await publish(accessToken, { name: "Scene 0" });
     expect(republish.status).toBe(200);
+
+    await db
+      .update(accounts)
+      .set({ isSuperadmin: true })
+      .where(eq(accounts.id, accountId));
+    const superadmin = await publish(accessToken, { name: "One more" });
+    expect(superadmin.status).toBe(200);
+  });
+
+  it("caps the scenes an account holds, except for a superadmin", async () => {
+    const { accessToken, accountId } = await linkClient(publishScopes);
+    // A full account, made long ago, so the daily cap is not what refuses.
+    const longAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    await db.insert(storeScenes).values(
+      Array.from({ length: maxScenesPerAccount }, (_, index) => ({
+        accountId,
+        createdAt: longAgo,
+        latestVersion: 1,
+        name: `Filler ${index}`,
+        slug: `quota-filler-${accountId}-${index}`,
+        status: "active",
+      })),
+    );
+    const overflow = await publish(accessToken, { name: "One too many" });
+    expect(overflow.status).toBe(403);
+    expect(await readJson(overflow)).toMatchObject({
+      error: "scene_quota_exceeded",
+      max_scenes: maxScenesPerAccount,
+    });
 
     await db
       .update(accounts)
