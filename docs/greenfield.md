@@ -46,7 +46,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
-| 4.5 Layers | not started | |
+| 4.5 Layers | begun | a box that scrolls is a ring of rows while it moves, a scroll a copy (2026-12-19, #1446); windows, transforms and the DVD logo's sprite not yet |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
 | 4.7 Retire the old path | begun | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the change detectors wait for 4.4 and 4.5 |
 | 5.1 One host | not started | |
@@ -854,6 +854,41 @@ switched on per scene until it carries every sample, then the old path goes.
   back to a raster picture, a transform) keeps its pixels in a layer within
   the panel copy budget (`SceneRhythm.embedImage`'s); a move is a blit. The
   DVD logo is a sprite.
+  - **A box that scrolls (2026-12-19, #1446)**, the owner's first want: a
+    list that scrolls at 30 fps, the scene list's lows of up to a second
+    gone. While a box moves (a finger, a glide) it keeps its content's pixels
+    in a ring of rows in the canvas's format (docs/jsx-ui.md "A box that
+    scrolls is a layer while it moves"): only the rows that come into sight
+    are drawn, once, and a scroll copies the rows in sight. The ring is let go
+    before a whole `get()` at rest that anything but the box's own scroll
+    asked for (the owner's choice, 2026-12-19, of three: kept through a list
+    building the rows it scrolled to, gone before a tap's page), with its app
+    and when memory is short: held at rest, it ran the Browser out of a
+    SenseCAP's memory on the UX bench (fixed, and the bench, every sample on
+    every panel against #1440 in turn, is clean). A pointer's render (hover, press, scroll) in a layout
+    that ticks ran the scene's whole `get()` a second after the last one
+    (the interval it checked was the layout's): every drag of the scene list
+    began with 50 to 90 ms of it, on the release too; no more. On the SenseCAP
+    Indicator (the scene list, 26 scenes, a finger through the touch task,
+    the release in turn, two rounds, debug 0): dragged into new rows 7.0 to
+    7.3 fps became 8.4, a second drag on 6.8 to 7.1 became 9.7 to 9.9, at the
+    list's end 25 to 30 became 28 to 31, its worst frame 93 to 115 ms 21 to
+    23. The scene list's tiles as `memo()`'d components (a piece built again
+    runs only its new tiles): 9.2 fps into new rows, the worst frame of a
+    drag 300 ms 255 (one run, not in turn).
+    What a frame moving into new rows is now: the rows that come in (16 to
+    31 ms), the copy of the 480x427 rows in sight (20 to 37 ms: PSRAM is
+    shared with the LCD's refresh, ~27 MB/s), JavaScript and layout about
+    10. Not 30 fps yet. What is next for it: the worst frame (about 250 ms)
+    is a piece built when the list has just come to rest, a whole `get()` at
+    rest, before which the ring goes (the Browser's memory) and the list is
+    drawn whole; then rows drawn ahead while the finger rests, and a DMA
+    copy. The ESP32-S3 image: about +9.7 KB (the layer 3.4 KB, its wiring
+    2 KB, the layout's 1.2 KB, pixie's copy and bounds 0.8 KB), to trim once
+    the speed is settled. Placement, which the owner asked measured three
+    ways: a scroll is whole pixels anyway, so a scroll's ring needs neither
+    quarter-pixel copies nor more; the DVD logo's sprite (fractional moves)
+    is still to measure.
 - [x] **4.6 Motion without `get()`.** Transitions and animations declared
   on a node (`transition-*`, `duration-*`, `ease-*`, `animate-*`, a `style`
   transform and opacity) and run by the compositor on a layer at the panel's

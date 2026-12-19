@@ -213,6 +213,8 @@ function listedScenes(app) {
   return listed
 }
 
+let keptGrid = ['', null]
+
 function model(app) {
   const query = typeof app.state.query === 'string' ? app.state.query : ''
   const needle = query.toLowerCase()
@@ -228,9 +230,14 @@ function model(app) {
   const home = !!app.state.home
   const room = Array.isArray(app.state.room) ? app.state.room : null
   const round = !!app.frame.round
-  let g
-  if (room) g = grid(room[0], room[1], round, room[2], room[3] || 0)
-  else g = grid(app.frame.width, app.frame.height, round, unitOf(app), app.frame.cornerRadius || 0)
+  // The same grid while the room is: a tile (Tile, a memo()) is then drawn
+  // again only when what it shows changed.
+  const [gw, gh, gu, gc] = room
+    ? [room[0], room[1], room[2], room[3] || 0]
+    : [app.frame.width, app.frame.height, unitOf(app), app.frame.cornerRadius || 0]
+  const gridKey = `${gw}:${gh}:${round}:${gu}:${gc}`
+  if (gridKey !== keptGrid[0]) keptGrid = [gridKey, grid(gw, gh, round, gu, gc)]
+  const g = keptGrid[1]
   const m = {
     app, query, entries, paper, slow, keysOnly, home, round, g,
     headed: entries.length > 0 && entries[0].category !== '',
@@ -295,6 +302,7 @@ function highlighted(m) {
 // stamp, two in one millisecond included, so the press changes the state and
 // the dispatcher draws after it (the contract's `if-state-changed`).
 let lastTouch = 0
+let pressedAt = 0 // a press anywhere, kept out of the state (onEvent's pointerDown)
 const touch = () => {
   lastTouch = Math.max(Date.now(), lastTouch + 0.001)
   frameos.setState('touchedAt', lastTouch)
@@ -543,7 +551,10 @@ export function onEvent(app, context) {
       return false
     }
     case 'pointerDown':
-      touch()
+      // Anywhere on the panel: nobody leaves it yet. Kept here, not in the
+      // state: a state that changed makes the press's render a whole get(),
+      // 50 to 80 ms on an ESP32-S3 at the start of every drag of the list.
+      pressedAt = Date.now()
       return false
     case 'button':
       pressed(model(app), payload)
@@ -644,29 +655,29 @@ function gearButton(m, size, lit, button, onClick, extra) {
 // The icon of a cell: the scene's own in its category's color, else its first
 // letter on a rounded square of that color; black on e-paper. Lit, a tint
 // behind it; a dot at its corner when it is the scene the list was opened from.
-function cellIcon(m, entry, g, hue, lit, showing) {
+function cellIcon(paper, entry, g, hue, lit, showing) {
   const side = g.icon + 2 * g.inner
   const color = HUES[hue % HUES.length]
   let mark
   if (entry.icon) {
     mark = (
-      <div className={`flex items-center justify-center${m.paper ? '' : ` text-[${color}]`}`}>{iconSvg(entry.icon, g.icon)}</div>
+      <div className={`flex items-center justify-center${paper ? '' : ` text-[${color}]`}`}>{iconSvg(entry.icon, g.icon)}</div>
     )
   } else {
     let b = `flex items-center justify-center font-bold${square(div(g.icon * 9, 10))}${px('rounded', div(g.icon, 5))}${px('text', div(g.icon, 2))}`
-    if (!m.paper) b += ` text-white bg-[${color}]`
+    if (!paper) b += ` text-white bg-[${color}]`
     else b += lit ? ' border-2 border-white' : ' border-2 border-black'
     mark = <div className={b}>{[...entry.name][0] || ''}</div>
   }
   let dot = null
   if (showing) {
     const d = Math.max(6, div(g.text * 2, 3))
-    const fill = !m.paper ? ' bg-sky-400' : lit ? ' bg-white' : ' bg-black'
+    const fill = !paper ? ' bg-sky-400' : lit ? ' bg-white' : ' bg-black'
     dot = <div className={`absolute rounded-full${px('top', 0)}${px('left', side - d)}${square(d)}${fill}`} look="accent" />
   }
   return (
     <div
-      className={`relative shrink-0 flex items-center justify-center${square(side)}${px('rounded', g.inner * 2)}${lit && !m.paper ? ' bg-sky-400/25' : ''}`}
+      className={`relative shrink-0 flex items-center justify-center${square(side)}${px('rounded', g.inner * 2)}${lit && !paper ? ' bg-sky-400/25' : ''}`}
     >
       {mark}
       {dot}
@@ -677,25 +688,31 @@ function cellIcon(m, entry, g, hue, lit, showing) {
 // The scene at `index`, at its spot: a folder's icon, its name centred under it
 // on two lines at most. Lit for the keys, the icon gets a tint and the name a
 // filled label in the theme's `picked`; on e-paper the cell is inverted.
-function tile(m, index, col, top, g, hue, lit, showing) {
-  const entry = m.entries[index]
-  let c = at(g.x0 - g.listX + col * (m.g.tileW + m.g.gap), top, m.g.tileW, m.g.tileH)
+// A tile as a component: a piece of the list built again as it scrolls runs
+// only the tiles whose props changed (a whole get() of the scene list was 70
+// to 80 ms on an ESP32-S3, most of it its tiles).
+const Tile = memo(({ paper, entry, index, col, top, g, hue, lit, showing }) =>
+  tile(paper, entry, index, col, top, g, hue, lit, showing))
+let current = null // the model the last get() made: what a tile's tap acts on
+
+function tile(paper, entry, index, col, top, g, hue, lit, showing) {
+  let c = at(g.x0 - g.listX + col * (g.tileW + g.gap), top, g.tileW, g.tileH)
   c += px('gap', g.inner) + px('rounded', g.inner * 2)
   if (g.beside) c += px('px', g.inner) + ' flex flex-row items-center'
   else c += px('pt', g.inner + g.lift) + ' flex flex-col items-center'
-  if (m.paper) c += lit ? ' bg-black text-white' : ''
+  if (paper) c += lit ? ' bg-black text-white' : ''
   else c += ' active:bg-sky-400/15'
   // The room the name has: the cell, or beside the icon what the icon leaves.
   const room = g.beside ? g.tileW - (g.icon + 2 * g.inner) - 3 * g.inner : g.tileW
-  const [size, pad] = nameSize(entry.name, room, g.text, g.beside ? Math.max(div(g.inner, 2), 1) : g.inner, m.paper)
+  const [size, pad] = nameSize(entry.name, room, g.text, g.beside ? Math.max(div(g.inner, 2), 1) : g.inner, paper)
   let n = g.beside ? 'min-w-0 text-left line-clamp-2 leading-tight' : 'max-w-full text-center line-clamp-2 leading-tight'
   n += px('text', size) + px('px', pad) + px('rounded', g.inner)
-  if (m.paper) n += ' font-bold'
+  if (paper) n += ' font-bold'
   else if (lit) n += ' bg-sky-600 text-white'
   return (
-    <div className={c} onClick={() => tapped(m, index)}>
-      {cellIcon(m, entry, g, hue, lit, showing)}
-      <span className={n} look={lit && !m.paper ? 'picked' : undefined}>
+    <div className={c} onClick={() => tapped(current, index)}>
+      {cellIcon(paper, entry, g, hue, lit, showing)}
+      <span className={n} look={lit && !paper ? 'picked' : undefined}>
         {entry.name}
       </span>
     </div>
@@ -853,6 +870,7 @@ export function get(app, context) {
   if (!Array.isArray(room) || room[0] !== width || room[1] !== height || room[2] !== unit || (room[3] || 0) !== corners)
     frameos.setState('room', [width, height, unit, corners])
   const m = model(app)
+  current = m
   if (m.opener && !m.entries.some((e) => e.id === m.opener)) {
     // Gone from the list since it opened: Close goes to the list's first.
     frameos.setState('from', '')
@@ -873,7 +891,8 @@ export function get(app, context) {
   if (app.state.away) frameos.setNextSleep(idle)
   else {
     const now = Date.now()
-    const since = (now - (typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now)) / 1000
+    const touchedAt = Math.max(typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now, pressedAt)
+    const since = (now - touchedAt) / 1000
     if (since >= idle) {
       leave(m)
       frameos.setNextSleep(idle)
@@ -904,7 +923,10 @@ export function get(app, context) {
       const col = m.cols[i]
       const tileTop = m.tops[i]
       if (heads(m, i)) children.push(heading(m, col, tileTop - top, m.entries[i].category))
-      children.push(tile(m, i, col, tileTop - top, g.round ? lens(g, tileTop, scroll) : g, group, i === lit, m.entries[i].id === m.opener))
+      children.push(
+        <Tile key={m.entries[i].id} paper={m.paper} entry={m.entries[i]} index={i} col={col} top={tileTop - top}
+          g={g.round ? lens(g, tileTop, scroll) : g} hue={group} lit={i === lit} showing={m.entries[i].id === m.opener} />
+      )
     }
     pieces.push(<div className={at(0, top, g.listW, bottom - top)}>{children}</div>)
   }

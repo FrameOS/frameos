@@ -35,6 +35,7 @@ type RenderPhase* = enum
   phDamage = "damage"  ## the boxes that changed
   phCopy = "copy"      ## of which pixels copied in from another of the panel's buffers, or moved (a scroll)
   phRaster = "raster"  ## pixie's render into the panel
+  phLayer = "layer"    ## a box that scrolls drawn as a layer: its parse, records and raster (utils/svg_frames.nim)
   phFit = "fit"        ## the automatic fit of a drawn image into the panel's range (utils/asset_colors)
 
 var cardAtStart: (int, int64, int, int)

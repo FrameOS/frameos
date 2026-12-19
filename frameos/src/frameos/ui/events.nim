@@ -134,6 +134,8 @@ type
                                 ## (FrameScene.canvasX), for the reports in the frame's pixels
     memo*: UiMemo               ## the last layout's type, for the next one
     partial*, full*: bool       ## since the last render: a handler set signals (and only that) / did not
+    otherAsked*: bool           ## since the last whole get(): something other than a box's onScroll asked
+                                ## for one (another handler, a state change): its scroll layers go first
     motion*: bool               ## the last render drew motion under way (docs/jsx-ui.md "Motion"): the
                                 ## next one is its next frame, the last tree laid out again (app_runtime.get)
     heard: seq[(int, float32, float32)] ## where each box with an onScroll was when it last heard
@@ -318,6 +320,10 @@ template eachUi(sceneId: string, t, body: untyped) =
       break
     body
 
+proc inMotion*(t: UiTarget): bool =
+  ## A finger scrolling one of its boxes, or a box gliding after one let go.
+  not t.isNil and (t.dragging or t.coasting != 0)
+
 proc uiTarget*(sceneId: string, nodeId: int, create = true): UiTarget =
   ## The target of an app node's UI; nil when it has none and `create` is off.
   for target in targets:
@@ -461,6 +467,7 @@ proc uiSceneEvent*(sceneId: string) =
   ## button, a scheduled event): its UIs' next render runs get() again.
   eachUi(sceneId, t):
     t.inputOnly = false
+    t.otherAsked = true
 
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
