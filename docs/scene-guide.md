@@ -56,9 +56,10 @@ fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-
 - `settings.needs` (optional): what the scene needs of a frame, when the store
   would read it wrong from the scene: a list of `"fast"` (a fast screen),
   `"touch"` (taps or a mouse), `"keys"` (a keyboard), `"buttons"` (the frame's
-  buttons), `"video"` (it plays video). Leave it out and the store works it
+  buttons), `"video"` (it plays video), `"sound"` (it plays sound with no
+  picture, `frameos.audio`). Leave it out and the store works it
   out (a `refreshInterval` under a second is `"fast"`, a `frameos.video` call
-  is `"video"`). Set it when the scene adapts: a game that animates on an LCD
+  is `"video"`, a `frameos.audio` call `"sound"`). Set it when the scene adapts: a game that animates on an LCD
   and turns into a slow puzzle on e-paper says `["touch", "keys", "buttons"]`.
   A list you set is the whole answer: a scene that plays video names
   `"video"` in it.
@@ -544,6 +545,11 @@ width, height, keep, timeout })` is one frame as a picture: a thumbnail, a
 camera's still (`timeout` seconds to wait for it, 15 unless given), or a very
 slow movie on e-paper. On an ESP32 and in the editor's preview nothing plays: the
 state is `error`, the `<img>` draws nothing, so show the `error` text there.
+`app.frame.video` (FrameOS 2026.12.7+) is true where it plays and false where
+it does not: offer a film only where it is true, and never decide by an
+error's words. A video plays its sound at the frame's volume (2026.12.7+);
+`volume` (0 to 1) is its share of it and `muted: true` plays the picture
+alone (a wall of cameras, a picture behind words).
 
 **8-bit palette mode.** A picture the app works out cell by cell (a fire, a
 plasma, pixel art) is returned from `get()` as `frameos.pixels(cells, palette,
@@ -1180,8 +1186,9 @@ Many ESP32 frames have a buzzer (the reTerminal E-series and Sticky) or a
 speaker that plays its notes (the Waveshare PhotoPainter). `frameos.tone()`
 sounds it: the frame's chime with no arguments, `frameos.tone(880, 300)` one
 note, `frameos.tone([[2093, 120], [0, 60], [3136, 240]])` up to 16 notes (0 Hz
-a rest). It answers `false` where nothing plays it (a Raspberry Pi), and
-`app.frame.tone` says so without sounding anything. It is new: check
+a rest). It answers `false` where nothing plays it (a Raspberry Pi before
+2026.12.7, or one with no sound output), and `app.frame.tone` says so
+without sounding anything. It is new: check
 `typeof frameos.tone === 'function'` first, and draw the reminder anyway.
 
 - A reminder is a time the scene wakes for and a sound at that render: work
@@ -1194,6 +1201,16 @@ a rest). It answers `false` where nothing plays it (a Raspberry Pi), and
 - A frame that sleeps between pictures wakes on the time it was given and
   plays the tone to its end before it sleeps again; one rendered on its
   control plane gets the tone with its picture.
+- Every sound plays at the frame's volume and none while it is muted: a
+  scene never sets those (`app.frame.sound` reads them). A Raspberry Pi
+  with a speaker (FrameOS 2026.12.7+) also plays a sound with no picture:
+  `frameos.audio(key, { src, loop, paused, start, volume, muted, headers })`,
+  a file in the assets or an `http(s)` stream (an internet radio, a
+  podcast), called every render like `frameos.video`; it says `state`,
+  `time`, `duration` and `audible`, pauses while another scene shows and
+  stops with `frameos.releaseVideo(sound)`. Ask
+  `app.frame.sound?.media` (where media plays, "" where nowhere) before
+  offering it.
 
 ## Events
 
@@ -1331,6 +1348,30 @@ interface FrameOSVideoRef extends FrameOSImageRef {
   decoder?: string;
   /** True when the decoder could not keep up and plays with shortcuts (a softer picture). */
   fast?: boolean;
+  /** True while its sound is heard (FrameOS 2026.12.7+): it has one, it is not muted, and the frame has an output. */
+  audio?: boolean;
+  error?: string;
+}
+/**
+ * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32,
+ * the preview, a missing file): error says why.
+ */
+interface FrameOSAudioRef {
+  __frameosType: "audio";
+  id: number;
+  audio: string;
+  src?: string;
+  /** loading until it is heard; ended at its end (not with loop); error: see error. */
+  state: "loading" | "playing" | "paused" | "ended" | "error";
+  /** Where it is, in seconds. */
+  time?: number;
+  /** Its length in seconds; null for a live stream or one that does not say. */
+  duration?: number | null;
+  live?: boolean;
+  volume?: number;
+  muted?: boolean;
+  /** True when an output takes it: false when the frame has none, or it is muted. */
+  audible?: boolean;
   error?: string;
 }
 
@@ -1643,9 +1684,20 @@ interface FrameOSApp {
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
      * status LED that lights with the notes (the reTerminal E-series and Sticky, the Waveshare PhotoPainter), the
-     * browser preview, and a frame its control plane renders for (which plays it if it has a buzzer). Undefined where
-     * nothing plays it, as on a Raspberry Pi (FrameOS 2026.11.17+). */
+     * browser preview, a frame its control plane renders for (which plays it if it has a buzzer), and a Raspberry Pi
+     * with a sound output (FrameOS 2026.12.7+). Undefined where nothing plays it (FrameOS 2026.11.17+). */
     tone?: boolean;
+    /** The frame's sound (docs/audio.md): its volume, 0 to 100, which every sound on the frame plays at, whether it is
+     * muted, and the kind of output each kind of sound goes to now ("hdmi", "headphones", "usb", "i2s", "speaker",
+     * "buzzer"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). A scene shows
+     * the level or says when nothing will be heard; it never sets it. Undefined where the frame says nothing of it
+     * (FrameOS 2026.12.7+, a Raspberry Pi). */
+    sound?: { volume: number; muted: boolean; feedback: string; media: string };
+    /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
+     * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
+     * frameos.audio plays where it is true too, heard where app.frame.sound.media is not "" (FrameOS 2026.12.7+;
+     * undefined before). */
+    video?: boolean;
     /** The id of the scene showing; a layout's app gets the id of the scene it wraps, the one its <yield />
      * shows (FrameOS 2026.11.8+; undefined before). */
     sceneId?: string;
@@ -1852,10 +1904,11 @@ declare const frameos: {
    * length is left out), tone([[2093, 120], [0, 60], [3136, 240]]) up to 16 notes in a row, 0 Hz a rest. Pitches
    * are held to 100 to 10000 Hz (a piezo is loudest around 2000 to 4000), a note to 10 to 5000 ms, and a call to 10 s
    * in all. A call while notes sound replaces them. It returns at once and answers true when something plays it (see
-   * app.frame.tone), false where nothing plays it (a Raspberry Pi), and runtimes before FrameOS 2026.11.17, where it does
+   * app.frame.tone), false where nothing plays it, and runtimes before FrameOS 2026.11.17, where it does
    * not exist, so check typeof frameos.tone === "function" first. Call it when something is due, from get() of the
    * render that wakes for it (frameos.setNextSleep), and remember that it rang (frameos.setState): a scene renders
-   * again on a tap, and a sound at every render is noise (docs/tones.md). */
+   * again on a tap, and a sound at every render is noise (docs/tones.md). A Raspberry Pi plays it on its sound output
+   * (HDMI, the headphone jack, a USB card, a HAT) from FrameOS 2026.12.7, at the frame's volume (docs/audio.md). */
   tone(notes?: number | Array<[number, number]>, ms?: number): boolean;
   /** Asks the frame's host: preview {store, name}, install {store, name, show?: false to stay on this scene}, update
    * {store}, updateAll (every one of store().updates the frame may take, in one push: FrameOS 2026.11.15+), remove
@@ -2182,6 +2235,8 @@ declare const frameos: {
    * every render: options apply at once, a new src starts again from start, loop plays a file from its start again
    * (and opens a stream that ended or failed again, every 10 s while it fails). A Raspberry Pi with ffmpeg plays it (Buildroot images have it); an ESP32
    * and the preview (any wasm runtime) answer state "error". 4 at most; it stops with the interpreter or releaseVideo.
+   * Its sound plays with it on the frame's sound output, at the frame's volume times volume (FrameOS 2026.12.7+,
+   * docs/audio.md): muted plays none (a camera wall), and audio in what it returns says whether it is heard.
    */
   video(
     key: string,
@@ -2195,14 +2250,43 @@ declare const frameos: {
       /** Frames a second at most (30 by default, 60 at most): less is less work for the Pi. */
       fps?: number;
       fit?: "contain" | "cover" | "fill";
+      /** Its sound's share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
+      volume?: number;
+      /** No sound at all: its sound is not even read. */
+      muted?: boolean;
       /** http(s) request headers (an API key). */
       headers?: Record<string, string>;
     }
   ): FrameOSVideoRef;
-  /** Goes to a time in the video, in seconds. False when it is not playing. */
-  seekVideo(video: FrameOSVideoRef, seconds: number): boolean;
-  /** Stops the video now and lets its decoder go. */
-  releaseVideo(video: FrameOSVideoRef): boolean;
+  /**
+   * The app's sound called key, with no picture (FrameOS 2026.12.7+, docs/audio.md): a song, a podcast, a radio
+   * stream. src is a file in the assets (as readAsset takes it, storage too) or an http(s) URL; ffmpeg reads it,
+   * so any format it knows. It plays on the frame's sound output at the frame's volume times volume, while its
+   * scene shows: it pauses when another scene is switched to and goes on when its scene comes back. Call it every
+   * render: options apply at once, a new src starts again from start. seekVideo and releaseVideo take it too. A
+   * Raspberry Pi with ffmpeg plays it; an ESP32 and the preview answer state "error". 4 at most; it stops with
+   * the interpreter or releaseVideo.
+   */
+  audio(
+    key: string,
+    options: {
+      src: string;
+      storage?: string;
+      loop?: boolean;
+      paused?: boolean;
+      /** Where a new src starts, in seconds. */
+      start?: number;
+      /** Its share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
+      volume?: number;
+      muted?: boolean;
+      /** http(s) request headers (an API key). */
+      headers?: Record<string, string>;
+    }
+  ): FrameOSAudioRef;
+  /** Goes to a time in the video or the sound, in seconds. False when it is not playing. */
+  seekVideo(video: FrameOSVideoRef | FrameOSAudioRef, seconds: number): boolean;
+  /** Stops the video or the sound now and lets its decoder go. */
+  releaseVideo(video: FrameOSVideoRef | FrameOSAudioRef): boolean;
   /** What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read. */
   videoInfo(
     src: string,
@@ -2438,12 +2522,13 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | call or key | works on | permission |
 |---|---|---|
 | `frameos.accelerometer()` | ESP32 |  |
-| `frameos.tone()` | ESP32, preview |  |
+| `frameos.tone()` | Pi, ESP32, preview |  |
 | `frameos.storeAction()` | all | `store` |
 | `frameos.frame()` | all | `frame` |
 | `frameos.code()` | all | `code` |
 | `frameos.transfer()` | preview |  |
 | `frameos.video()` | Pi |  |
+| `frameos.audio()` | Pi |  |
 | `frameos.seekVideo()` | Pi |  |
 | `frameos.releaseVideo()` | Pi |  |
 | `frameos.videoInfo()` | Pi |  |
@@ -2463,7 +2548,8 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `app.frame.batteryCharging` | ESP32 |  |
 | `app.frame.wifiRssi` | ESP32 |  |
 | `app.frame.accelerometer` | ESP32 |  |
-| `app.frame.tone` | ESP32, preview |  |
+| `app.frame.tone` | Pi, ESP32, preview |  |
+| `app.frame.sound` | Pi |  |
 <!-- END GENERATED: js-api -->
 
 ## Checklist

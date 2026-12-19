@@ -16,7 +16,9 @@ import frameos/event_loop
 from frameos/input_state import initInputState
 import frameos/interpreter
 from frameos/layout_choice import takeAskedLayout
-from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped
+from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, markVideoPlaneScenesDue, videoOnPlane, asyncPumped,
+  pauseSceneSounds
+import frameos/sound
 import frameos/display_detect
 import frameos/panel_canvas
 import frameos/driver_render_hint
@@ -637,6 +639,7 @@ proc dispatchOpen(self: RunnerThread, exportedScene: ExportedScene, scene: Frame
   if alreadyOpened >= 0:
     self.openedByInit.del(alreadyOpened)
     return
+  pauseSceneSounds(scene.id.string, false)
   self.sceneEvents.deliverLifecycle(scene, "open", %*{"sceneId": scene.id.string})
 
 proc startRenderLoop*(self: RunnerThread, maxCycles = -1): Future[void] {.async.} =
@@ -1191,6 +1194,9 @@ proc selectScene(self: RunnerThread, payload: JsonNode): bool =
     # the one being drawn.
     if self.scenes.hasKey(self.currentSceneId):
       self.sceneEvents.deliverLifecycle(self.scenes[self.currentSceneId], "close", %*{})
+      # Its sounds stop with it, and go on when it opens again (docs/audio.md
+      # "A scene's API").
+      pauseSceneSounds(self.currentSceneId.string, true)
     self.carryLayout(self.currentSceneId, sceneId)
     if not self.scenes.hasKey(sceneId):
       var scene: FrameScene
@@ -1237,6 +1243,8 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
         loop.inputState.keyboardAt = keyboardAt
       # A new processor speed (`cpu_mode`) takes effect here, no restart.
       applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
+      # So does the sound: its volume, mute and route (docs/audio.md).
+      applySound(self.frameConfig)
     except Exception as e:
       self.logger.log(%*{"event": "reload:config:error", "error": e.msg, "stacktrace": e.getStackTrace()})
     reloadInterpretedScenes(self.logger)
@@ -1275,6 +1283,10 @@ proc runtimeCommand(self: RunnerThread, command: RuntimeCommand, payload: JsonNo
   of rcToggleLight:
     # An ESP32 e-paper's front light (docs/buttons.md "The light").
     self.logger.log(%*{"event": "toggleLight:unsupported", "message": "This frame has no light of its own"})
+  of rcVolumeUp, rcVolumeDown, rcSetVolume, rcToggleMute:
+    # The frame's volume (docs/audio.md "Commands"): kept, said in a
+    # `sound:volume` line, and heard at the new level.
+    runVolumeCommand(self.frameConfig, $command, payload, $commandOrigin)
   of rcUploadScenes:
     let (mainSceneId, sceneIds) = updateUploadedScenesFromPayload(payload)
     if mainSceneId.isNone:
@@ -1346,6 +1358,9 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
+const SoundOutputsEverySeconds = 10.0
+var soundOutputsLookedAt: float
+
 proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.async.} =
   var waitTime = 10
   var iterations = 0
@@ -1408,6 +1423,17 @@ proc startMessageLoop*(self: RunnerThread, maxIterations = -1): Future[void] {.a
     let upgradeLine = upgradeWatcher.poll(epochTime())
     if upgradeLine != nil:
       self.logSignal(upgradeLine)
+    # The sound's outputs, looked at now and then: a monitor plugged in, a
+    # USB card pulled. A backend keeps the list a `sound:outputs` line says.
+    let now = epochTime()
+    if now - soundOutputsLookedAt >= SoundOutputsEverySeconds:
+      soundOutputsLookedAt = now
+      if soundOutputsChanged():
+        # Each output says whether media and signals go to it now; `route`
+        # is the frame's choice ("" automatic).
+        let wanted = self.frameConfig.soundSettings()
+        self.logSignal(%*{"event": "sound:outputs", "outputs": soundOutputsJson(),
+          "route": {"media": wanted.media, "feedback": wanted.feedback}})
     if self.triggerRenderNext and not self.isRendering:
       await sleepAsync(1)
     else:

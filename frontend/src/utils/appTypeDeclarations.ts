@@ -139,6 +139,30 @@ interface FrameOSVideoRef extends FrameOSImageRef {
   decoder?: string;
   /** True when the decoder could not keep up and plays with shortcuts (a softer picture). */
   fast?: boolean;
+  /** True while its sound is heard (FrameOS 2026.12.7+): it has one, it is not muted, and the frame has an output. */
+  audio?: boolean;
+  error?: string;
+}
+/**
+ * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32,
+ * the preview, a missing file): error says why.
+ */
+interface FrameOSAudioRef {
+  __frameosType: "audio";
+  id: number;
+  audio: string;
+  src?: string;
+  /** loading until it is heard; ended at its end (not with loop); error: see error. */
+  state: "loading" | "playing" | "paused" | "ended" | "error";
+  /** Where it is, in seconds. */
+  time?: number;
+  /** Its length in seconds; null for a live stream or one that does not say. */
+  duration?: number | null;
+  live?: boolean;
+  volume?: number;
+  muted?: boolean;
+  /** True when an output takes it: false when the frame has none, or it is muted. */
+  audible?: boolean;
   error?: string;
 }
 

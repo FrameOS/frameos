@@ -1989,6 +1989,9 @@ proc seek*(player: VideoPlayer, at: float) =
     else:
       s.startAt = target
 
+proc looping*(player: VideoPlayer): bool =
+  player.loop
+
 proc setLoop*(player: VideoPlayer, loop: bool) =
   if player.loop != loop and not player.shared.isNil:
     player.loop = loop
