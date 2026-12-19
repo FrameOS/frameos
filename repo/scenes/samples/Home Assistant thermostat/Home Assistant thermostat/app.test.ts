@@ -6,14 +6,20 @@ import { LIST_TEMPLATE, climateOf, problemOf } from './ha'
 // template's rows, a service call answering the states it changed, and a
 // refusal as {"message": ...} with HTTP 400.
 const NOW = new Date(2026, 11, 19, 18, 0, 0).getTime()
+// The test's clock, held for the whole test: a press between two at()
+// calls is stamped on it too, never on today's clock.
+let clockAt = NOW
+const realNow = Date.now
+beforeEach(() => {
+  clockAt = NOW
+  Date.now = () => clockAt
+})
+afterEach(() => {
+  Date.now = realNow
+})
 function at<T>(when: number, run: () => T): T {
-  const real = Date.now
-  Date.now = () => when
-  try {
-    return run()
-  } finally {
-    Date.now = real
-  }
+  clockAt = when
+  return run()
 }
 
 // Function components run, so a tree can be read and its buttons pressed.

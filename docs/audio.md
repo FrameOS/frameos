@@ -502,9 +502,9 @@ downloaded once, a camera is one session.
   with all its outputs on a broken one, the picture too. A sound stopped,
   closed by a newer one under its key, or that the mixer had no room for
   (`drain_detached`) is read and dropped.
-- **Muted**, a launch carries no sound (a camera wall: no audio decode at
-  all). A video unmuted while it plays starts its launch again where it is,
-  with its sound: a moment's pause of the picture.
+- **Muted**, a launch carries no sound (no audio decoded at all). A video
+  unmuted while it plays starts its launch again where it is, with its
+  sound: a moment's pause of the picture.
 - A source with no sound (ffprobe lists none: `ProbeResult.audio`) is one
   ffmpeg as before.
 

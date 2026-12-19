@@ -134,14 +134,14 @@ export type Processor = {
 // FrameOS Discord's #new-scenes by its name and store link alone.
 export const processors: Processor[] = [
   {
-    data: "Everything you store: account, frames, scenes, uploaded files, backups.",
+    data: "Everything you store: account, frames, scenes, uploaded files, backups. In the server's memory alone: files on their way to a frame through upload.frameos.net.",
     location: "Germany (EU)",
     name: "Hetzner Online GmbH",
     privacyUrl: "https://www.hetzner.com/legal/privacy-policy/",
     purpose: "Hosting of the servers and the encrypted off-site backups.",
   },
   {
-    data: "In transit: your IP address and everything you and your frames send to the service and get back. At rest: scene files and pictures, snapshots of what your frames show, and your photos.",
+    data: "In transit: your IP address and everything you and your frames send to the service and get back, files sent to a frame through upload.frameos.net included. At rest: scene files and pictures, snapshots of what your frames show, and your photos.",
     location: "Global network",
     name: "Cloudflare",
     privacyUrl: "https://www.cloudflare.com/privacypolicy/",

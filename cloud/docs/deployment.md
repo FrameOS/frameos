@@ -1,8 +1,9 @@
 # Deployment Notes
 
-The deployment is two processes: the web/API process from `apps/auth-web`
-and the frame hub WebSocket service from `apps/frame-hub` (see "Frame hub"
-below). Background workers should be added only when email, webhooks,
+The deployment is three processes: the web/API process from `apps/auth-web`,
+the frame hub WebSocket service from `apps/frame-hub` (see "Frame hub"
+below) and the upload relay behind upload.frameos.net from `apps/upload` (see
+"Upload relay"). Background workers should be added only when email, webhooks,
 cleanup, or sync jobs need separate execution.
 
 ## Required Runtime
@@ -694,6 +695,128 @@ FRAMEOS_SCENES_APP_URL=http://localhost:3000
 
 That intentionally leaves host routing disabled, so `pnpm dev` still serves
 the complete app on one localhost port exactly as before.
+
+## Upload relay
+
+The third service is the upload relay (`cloud/apps/upload`), behind
+`upload.frameos.net`: files from a phone to a frame showing the Upload to
+frame scene (docs/upload-to-frame.md at the repo root). It uses no database,
+no object store and no secret: every session and every file on its way is in
+its memory, and nothing else. Like the hub it is one esbuild bundle
+(`cloud/apps/upload/dist/index.cjs`) shipped in the release, and
+`frameos-cloud-update` restarts it only when that bundle changed (the hash in
+`/etc/frameos-cloud/upload-bundle.sha256`; `FRAMEOS_CLOUD_FORCE_UPLOAD_RESTART=1`
+forces it), because a restart forgets the files in flight and gives every
+frame showing the scene a new code. A host without the unit is skipped with a
+notice.
+
+One-time host setup, once a release with the relay is live: first the box's
+`frameos-cloud-update` must be one that knows the relay, and a deploy never
+installs that script by itself (it only reports that the box is behind), so
+from a checkout:
+
+```sh
+pnpm deploy:install -- --scripts-only   # cloud/scripts/install-deploy.sh
+```
+
+then, on the box:
+
+```sh
+install -m 0644 /opt/frameos-cloud/cloud/ops/deploy/frameos-cloud-upload.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now frameos-cloud-upload.service
+```
+
+`/etc/frameos-cloud/upload.env` is optional; everything has a working default:
+
+```text
+UPLOAD_PORT=3200              # on 127.0.0.1 (UPLOAD_HOST): nginx is the one way in
+UPLOAD_PUBLIC_URL=https://upload.frameos.net   # what a frame's QR code and words show
+UPLOAD_MAX_MEMORY_MB=256      # every file held at once; past it uploads wait (503 + Retry-After).
+                              # Keep the unit's MemoryMax (640M) well above it.
+UPLOAD_MAX_FILE_MB=50         # one file, whatever a frame asks. Cloudflare takes 100 MB bodies.
+UPLOAD_MAX_SESSIONS=5000      # frames showing the scene at once
+RATE_LIMIT_TRUSTED_PROXY_COUNT=1  # auth-web's meaning: nginx is the one hop
+```
+
+DNS: `upload.frameos.net`, a CNAME to `cloud.frameos.net` proxied through
+Cloudflare like `scenes`, `playground` and `flash` (in place since
+2026-12-19). Its certificate is the box's one Let's Encrypt certificate,
+`cloud.frameos.net`, renewed by certbot over HTTP from `/var/www/letsencrypt`,
+with the name added:
+
+```sh
+certbot certonly --webroot -w /var/www/letsencrypt --cert-name cloud.frameos.net --expand \
+  -d cloud.frameos.net -d account.frameos.net -d scenes.frameos.net \
+  -d playground.frameos.net -d flash.frameos.net -d upload.frameos.net
+systemctl reload nginx
+```
+
+nginx, in a file of its own (`sites-available/frameos-upload.conf`, linked
+from `sites-enabled/`), with the challenge path the renewal needs:
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name upload.frameos.net;
+    access_log off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type "text/plain";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name upload.frameos.net;
+
+    ssl_certificate /etc/letsencrypt/live/cloud.frameos.net/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/cloud.frameos.net/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # The page's address holds a frame's code: no access log for this host.
+    access_log off;
+    # A file's body goes straight to the relay as it comes, never into a
+    # temporary file on this disk (the page promises that), and an answer
+    # likewise.
+    client_max_body_size 51m;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_http_version 1.1;
+    # A slow phone line: a minute without a byte ends an upload.
+    client_body_timeout 60s;
+    proxy_read_timeout 120s;
+    proxy_send_timeout 120s;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type "text/plain";
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3200;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;  # one entry, nginx's own verdict
+    }
+}
+```
+
+Health check on the host: `curl http://127.0.0.1:3200/healthz` returns
+`{"sessions", "files", "heldBytes", "maxMemoryBytes"}` (a request carrying
+`X-Forwarded-For`, which nginx always sets, gets a 404). Its log is one JSON
+line per session opened or closed and per file received or settled, with
+counts and sizes only.
+
+What it costs: the memory above, and each file's bytes twice (in from the
+phone, out to the frame); nothing is stored. To move it elsewhere (the
+gallery's host, say), run the same file there with the same nginx block.
 
 ## Frame limits
 
