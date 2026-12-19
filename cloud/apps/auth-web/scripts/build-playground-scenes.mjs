@@ -42,6 +42,8 @@ export const excludedTemplates = new Set([
   "Slow movie",
   // A Spotify account and an app of one's own on developer.spotify.com.
   "Spotify remote",
+  // A tado° account, signed in on the frame.
+  "Tado thermostat",
   "Unsplash image",
   "Video from URL",
   "Video player",
