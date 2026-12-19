@@ -43,12 +43,12 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.7 Native allocations that can fail | not started | |
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
-| 4.2 Component state | done | React's hooks, `useEffect` and context, in every UI (#1283, #1413) |
-| 4.3 The retained node tree | done | reconciled by key and place (#1283), relayout boundaries (#1413) |
+| 4.2 Component state | behind a switch | React's hooks, `useEffect` and context, for an app that says `"jsx": "tree"` (#1283, #1413); not in the scene guide |
+| 4.3 The retained node tree | behind a switch | reconciled by key and place (#1283); relayout boundaries for every UI (#1413) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
-| 4.7 Retire the old path | in part | every UI keeps its tree; the old `memo()` slots and splices are gone (#1413); the SVG path stays for 4.4 |
+| 4.7 Retire the old path | not started | every UI on the tree was tried and taken back (2026-12-19): no scene out there may lose what it did |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
@@ -112,7 +112,7 @@ What that says of the estimates:
 | No JSON inside the device | input is values (2.4, 2.5); events, state and the C shell's 1,255 cJSON calls are JSON |
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
-| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | **holds** but for the drop: every UI keeps its tree, a state set runs that component alone (4.2, 4.3); nothing is dropped (4.4) |
+| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: in an app that says `"jsx": "tree"` (4.2, 4.3) and in one written with `memo()` and signals; nothing is dropped (4.4) |
 | What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a move is drawn again, not blitted (4.5) |
 | A scene that runs out of memory stops alone, on every board | no (3.6) |
 | The image under the 90 % line with every feature, uncompressed and executed in place | **holds**, by 1,872 B (v2026.12.6) |
@@ -332,8 +332,10 @@ with a cache of its own to know last time's work again. Around it:
   end, because `get()` has moved the app's state on, the canvas is half
   drawn and the damage records describe a frame that is not there.
 
-**Begun**: the tree with hooks in C, behind a per-app switch (4.2 and 4.3,
-in #1283), and the classes read in C (4.1, #1324). Step 4 has the numbers.
+**Begun**: the tree with hooks, effects and context in C, behind a per-app
+switch (4.2 and 4.3, #1283 and #1413), relayout boundaries and motion from
+classes for every UI (#1413), and the classes read in C (4.1, #1324). Step 4
+has the numbers.
 
 **The end state.** JSX creates native nodes. Tailwind stays the one way to
 style, but a class string is parsed once, when a node is made, into a
@@ -743,26 +745,28 @@ switched on per scene until it carries every sample, then the old path goes.
     `Text`; a class that sets one field is a row of a table). A class string
     is still read each time the layout makes its node (`readClasses`), and
     what the layout emits still carries attribute strings.
-- [x] **4.2 Component state.** Hooks with React's rules (`useState`,
+- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
   `useReducer`, `useMemo`, keys), kept per component instance, so a change
   re-runs that component alone. UI state stops living in `remember` /
   `recall` and in module variables; the scene guide says so and the AI evals
   run (AGENTS.md, "AI scene chat").
-  - **Done (2026-12-19, #1413):** `useEffect` (with `useLayoutEffect`, the
-    same hook) and `createContext` / `useContext` beside the hooks of #1283,
-    in C. Effects run once the tree is read and before it is drawn, so what
-    they set is drawn by the same render: no second refresh of a slow panel.
-    Every UI keeps its tree (4.7), and the hooks are in the declarations
-    (`docs/frameos-api.json`, `appTypeDeclarations.ts`) and the scene guide.
-    The AI evals against main the same day (gpt-6.1-terra, 28 cases): 28/28
-    and judge 4.90 against 27/28 and 4.76.
-- [x] **4.3 The retained node tree**: components' output reconciled into it
+  - **2026-12-19, #1413:** `useEffect` (with `useLayoutEffect`, the same
+    hook) and `createContext` / `useContext` beside the hooks of #1283, in C,
+    for an app that says `"jsx": "tree"`. Effects run once the tree is read
+    and before it is drawn, so what they set is drawn by the same render: no
+    second refresh of a slow panel. The hooks stay out of the declarations
+    and the scene guide while the tree is a switch (4.7). With them published
+    and the tree every UI's, the AI evals against main the same day
+    (gpt-6.1-terra, 28 cases) were 28/28 and judge 4.90 against 27/28 and
+    4.76.
+- [ ] **4.3 The retained node tree**: components' output reconciled into it
   by key and position, with dirty flags and relayout boundaries, so a keypad
   press lays out the key, not 55 nodes.
-  - **Done (2026-12-19, #1413):** a box built again only because something
-    in it changed takes over every answer its old node worked out in the
-    pass that placed its children, once each changed child lays out as the
-    old one did (`ui/layout.nim` `takesLastAnswers`). The Calculator's keypad
+  - **Relayout boundaries (2026-12-19, #1413), every UI's:** a box built
+    again only because something in it changed takes over every answer its
+    old node worked out in the pass that placed its children, once each
+    changed child lays out as the old one did (`ui/layout.nim`
+    `takesLastAnswers`). The Calculator's keypad
     press: 13 layout calls where it made 55; on a host the layout part of a
     press 6.5 → 3.0 µs, a cell of a 10 × 10 grid 4.0 → 2.1. Not yet measured on
     a board.
@@ -775,9 +779,7 @@ switched on per scene until it carries every sample, then the old path goes.
   `treeSync`). Hook state lives with the interpreter: `app.state` and
   `frameos.remember` keep what must outlive one. +10,176 B; about 4.9 KB of
   the classic `memo()` slots and splices go when the tree carries every
-  sample. Since #1413 every UI keeps its tree, and the four tests that
-  counted when the classic `memo()` ran count after the render. Not there:
-  refs to nodes.
+  sample. Not there: refs to nodes.
 
   SenseCAP, one tap's render in ms (debug 0; two rounds, n = 16), a 10 × 10
   grid of cells a tap toggles, written four ways:
@@ -806,10 +808,11 @@ switched on per scene until it carries every sample, then the old path goes.
   36 KB less PSRAM was free. What the numbers asked for next: the tree's own
   reading (props compared without listing them: not done), relayout
   boundaries and `useEffect` (done in #1413), and every app on the tree
-  (#1413, 4.7). The SenseCAP after them, the release and #1413 in turn (two
-  rounds, the bench's benchmark and builtin suites):
+  (tried in #1413 and taken back, 4.7). The SenseCAP with every app on the
+  tree, the release and #1413 as it was then in turn (two rounds, the bench's
+  benchmark and builtin suites):
 
-  | ms (debug 0) | 2026.12.6 | #1413 |
+  | ms (debug 0) | 2026.12.6 | every app on the tree |
   |---|---|---|
   | Bench: UI, a render | 177, 174 | **150, 159** |
   | Bench: UI, the scene's first render | 797, 804 | 846, 867 |
@@ -821,6 +824,7 @@ switched on per scene until it carries every sample, then the old path goes.
 
   A UI's render is a tenth quicker and its first render 6 % slower (reading
   every component into the tree); the rest is level, the free memory too.
+  What every app on the tree did to the samples is in 4.7.
 - [ ] **4.4 A display list between layout and rasterizer**: rectangles,
   rounded rectangles, borders, text runs and images drawn by direct paths;
   `<svg>` content parsed into the same list and filled by pixie's path code.
@@ -865,13 +869,24 @@ switched on per scene until it carries every sample, then the old path goes.
   change detectors the tree replaces, and the "a new writer calls Y" rules
   that go with them. The panel's own detectors stay: the glass copy and the
   ghost tiles, the IT8951 hashes, `PixelFrame`, FOSB v2.
-  - **In part (2026-12-19, #1413):** every UI keeps its tree (an app's
-    `"jsx": "classic"` opts out); `memo()` is the tree's props comparison and
-    `signal()` marks the tree's components, so the classic walker's `memo()`
-    slots, its splices of a partial render (`jsxSplice`) and the prelude's
-    `__frameosPartial` are gone. Every test under `js_runtime`, `frameos`,
-    `ui`, `utils` and the system apps passes on it (204 files). Left with 4.4:
-    the `SvgNode`s between the stages, the detectors and the rules.
+  - **Tried and taken back (2026-12-19, #1413).** Every UI on the tree,
+    with `memo()` the tree's props comparison and `signal()` marking the
+    tree's components, let the classic walker's `memo()` slots, its splices
+    of a partial render and the prelude's `__frameosPartial` go (−7,280 B),
+    and every host test passed (204 files). The owner's rule, the same day:
+    no scene out there may lose what it did, so an app without the switch
+    keeps the classic walker. What the UX bench found with every app on the
+    tree (every sample on 22 panels, two runs of each build against two of
+    main: the games and clocks differ run to run): Visited world map on the
+    E1004 lost its title after a scene switch (the trees kept beside it took
+    the room its text needed; with no ceiling it drew it), and World clock's
+    peak grew by 140 KB (the last render's long paths held while the next are
+    made). And by construction a component runs after `get()` returns, so a
+    scene that collects in its components and reads that in `get()` changes,
+    and a parent sees a component's element where it saw what it returned.
+    What 4.7 needs first: a tree that costs no memory the classic walk did
+    not (a scene's tree let go when it stops showing, props not held past
+    their reading), then the bench the same on every sample.
 - **Targets against "Baselines":** a tap's render on the SenseCAP toward the
   15–35 ms a native toolkit was estimated at; DVD Logo Bounce at the panel's
   rate; the image no bigger than the JSX layer was when it came (+37.3 KB)

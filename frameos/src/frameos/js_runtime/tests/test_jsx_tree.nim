@@ -919,34 +919,35 @@ suite "motion":
       check turned[39, 59] != rgbx(255, 255, 255, 255) or turned[60, 39] != rgbx(255, 255, 255, 255)
 
   test "a transition starts when the classes change and ends without another get()":
-    let ui = newUi("""
-      let gets = 0, on = false
-      globalThis.report = () => JSON.stringify(gets)
-      export function get(app) {
-        gets++
-        return (
-          <div className="flex w-20 h-10 bg-white" onClick={() => { on = true }}>
-            <div className={`w-10 h-10 bg-red-500 transition-opacity duration-500 ease-linear ${on ? 'opacity-100' : 'opacity-0'}`} />
-          </div>
-        )
-      }
-    """, "tests/motion-transition")
-    testClock = 200.0
-    var ctx = ui.context
-    discard ui.runtime.get(ui.owner, %*{}, ctx)
-    check ctx.nextSleep < 0 # nothing moves
-    check ui.tap(20, 5)
-    ctx = ui.context
-    discard ui.runtime.get(ui.owner, %*{}, ctx) # the class changed: it begins
-    check ui.report() == %*2
-    check ctx.nextSleep > 0
-    testClock = 200.25
-    ctx = ui.context
-    let half = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
-    check ui.report() == %*2
-    check half[20, 5].g.int in 140 .. 180
-    testClock = 201.0
-    ctx = ui.context
-    let done = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
-    check done[20, 5] == red
-    check ctx.nextSleep < 0 # over: no more frames
+    for tree in [false, true]:
+      let ui = newUi("""
+        let gets = 0, on = false
+        globalThis.report = () => JSON.stringify(gets)
+        export function get(app) {
+          gets++
+          return (
+            <div className="flex w-20 h-10 bg-white" onClick={() => { on = true }}>
+              <div className={`w-10 h-10 bg-red-500 transition-opacity duration-500 ease-linear ${on ? 'opacity-100' : 'opacity-0'}`} />
+            </div>
+          )
+        }
+      """, "tests/motion-transition-" & $tree, tree = tree)
+      testClock = 200.0
+      var ctx = ui.context
+      discard ui.runtime.get(ui.owner, %*{}, ctx)
+      check ctx.nextSleep < 0 # nothing moves
+      check ui.tap(20, 5)
+      ctx = ui.context
+      discard ui.runtime.get(ui.owner, %*{}, ctx) # the class changed: it begins
+      check ui.report() == %*2
+      check ctx.nextSleep > 0
+      testClock = 200.25
+      ctx = ui.context
+      let half = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+      check ui.report() == %*2
+      check half[20, 5].g.int in 140 .. 180
+      testClock = 201.0
+      ctx = ui.context
+      let done = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+      check done[20, 5] == red
+      check ctx.nextSleep < 0 # over: no more frames
