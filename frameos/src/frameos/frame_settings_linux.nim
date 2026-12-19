@@ -10,6 +10,9 @@
 ##   needs. One `settings:frame` line says what was set, for a backend to
 ##   adopt (app/utils/frame_settings_adopt.py); the cloud follows the hello's
 ##   hardware report (cloud/enrollment.nim hardwarePayload).
+## - Bluetooth keyboards and mice go through BlueZ on a worker of their own
+##   (bluetooth_linux.nim), offered where the evdev driver reads what they
+##   type: the ESP32's facts and actions, so the page is one page.
 ## - The page is offered while the frame's control plane leaves
 ##   `frameSettingsOnScreen` on, or an unlock file is on the boot partition
 ##   (frame_settings_lock.nim).
@@ -39,6 +42,9 @@ from frameos/upgrade import installedFrameOSVersion
 import frameos/about_linux
 import frameos/epaper_waveforms
 import frameos/frame_settings_hooks
+import frameos/input_sources
+when not defined(android):
+  import frameos/bluetooth_linux
 
 const
   MaxNetworks = 64 ## as many as the ESP32 lists
@@ -389,6 +395,15 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
           if f.connected and f.ip.len > 0:
             wifi["ip"] = %f.ip
           result["wifi"] = wifi
+        # Bluetooth keyboards and mice, where the evdev driver opens them as
+        # they connect (an e-paper Pi's image loads none: nothing would read
+        # what they type). Absent with no BlueZ or no adapter.
+        if "evdev" in inputSourceNames():
+          let bluetooth = bluetoothFacts()
+          if bluetooth != nil:
+            result["bluetooth"] = bluetooth
+          if f.note.len == 0 and bluetoothNote().len > 0:
+            result["note"] = %bluetoothNote()
       # What the frame is (about_linux.nim), and where the plane that
       # manages it is.
       var about = linuxAboutFacts(f.device)
@@ -431,6 +446,9 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
           if not fresh:
             facts.scanning = true
         queue(Job(kind: if fresh: jkStatus else: jkScan))
+        when not defined(android):
+          if "evdev" in inputSourceNames():
+            bluetoothPageOpen(true)
       of "scan":
         withLock factsLock:
           facts.scanning = true
@@ -438,6 +456,8 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
       of "close":
         withLock factsLock:
           pageOpen = false
+        when not defined(android):
+          bluetoothPageOpen(false)
         # Left the page, however (Back, the scene's settings, another scene,
         # a window beside it): a pairing code lives only while its page is up
         # (docs/scene-settings.md "Connecting the frame").
@@ -464,7 +484,9 @@ proc linuxFrameSettingsAction*(action: string) {.nimcall, gcsafe, raises: [].} =
           log(%*{"event": "settings:frame:" & action, "origin": "panel"})
         sendEvent(evRender, newJObject(), eoSystem)
       else:
-        discard
+        # The Bluetooth card's buttons (bluetooth_linux.nim).
+        when not defined(android):
+          discard bluetoothAction(action)
     except Exception:
       discard
 
@@ -531,6 +553,10 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
               facts.note = ""
           if not same:
             queue(Job(kind: jkJoin, ssid: ssid, password: password))
+        # Bluetooth on or off at once, and again at every start.
+        let bluetooth = changes{"bluetooth"}
+        if not bluetooth.isNil and bluetooth.kind == JBool:
+          bluetoothSetOn(bluetooth.getBool())
       # The rotation and the scale that differ from the frame's, through the
       # persist a cloud push takes.
       let config = runnerConfig()
@@ -620,6 +646,9 @@ proc installFrameSettingsHooks*(frameOS: FrameOS) =
   liveConfig = cast[pointer](frameOS.frameConfig)
   # The page is not up after a start: a link it asked for ends here.
   dropPanelLinkAtStart()
+  # Bluetooth as the frame page last left it.
+  when not defined(android):
+    startBluetoothHost()
   # The backlight as the frame page last left it.
   try:
     discard setBacklightPercent(parseInt(readFile(brightnessPath).strip()))

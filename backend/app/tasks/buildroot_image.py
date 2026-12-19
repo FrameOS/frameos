@@ -331,6 +331,15 @@ BUILDROOT_TIMESYNC_FSTAB_LINE = (
     f"{BUILDROOT_TIMESYNC_STATE_DIR} {BUILDROOT_TIMESYNC_DIR} none "
     "bind,nofail,x-systemd.requires-mounts-for=/srv/frameos,x-systemd.before=systemd-timesyncd.service 0 0"
 )
+# BlueZ's bonds (the link keys of the keyboards and mice paired on the frame
+# page, frameos/bluetooth_linux.nim) and its cache. On a read-only root a
+# pairing would be refused, or forgotten at the next boot.
+BUILDROOT_BLUEZ_DIR = "/var/lib/bluetooth"
+BUILDROOT_BLUEZ_STATE_DIR = "/srv/frameos/state/bluez"
+BUILDROOT_BLUEZ_FSTAB_LINE = (
+    f"{BUILDROOT_BLUEZ_STATE_DIR} {BUILDROOT_BLUEZ_DIR} none "
+    "bind,nofail,x-systemd.requires-mounts-for=/srv/frameos,x-systemd.before=bluetooth.service 0 0"
+)
 # armv6 (Pi Zero W) images have no NetworkManager - its Kconfig deps do not
 # resolve on ARM1176 - so frameos drives wpa_supplicant/hostapd there instead
 # (frameos/src/frameos/network/supplicant.nim). Its generated
@@ -372,6 +381,7 @@ BUILDROOT_FSTAB_CONTENT = (
             BUILDROOT_WPA_SUPPLICANT_FSTAB_LINE,
             BUILDROOT_NETWORK_MANAGER_VARLIB_FSTAB_LINE,
             BUILDROOT_TIMESYNC_FSTAB_LINE,
+            BUILDROOT_BLUEZ_FSTAB_LINE,
         ]
     )
     + "\n"
@@ -964,7 +974,7 @@ def render_frameos_partition_ownership_commands(
                 else:
                     sif(rel, uid, gid, 0o100600 if name.startswith("frame.json") else 0o100644)
         elif top == "state":
-            if len(parts) >= 2 and parts[1] in ("NetworkManager", "wpa_supplicant"):
+            if len(parts) >= 2 and parts[1] in ("NetworkManager", "wpa_supplicant", "bluez"):
                 continue
             sif(rel, 0 if len(parts) == 1 else uid, gid, 0o41770 if len(parts) == 1 else None)
         elif top in ("logs", "tmp", "runtime", "staging"):
@@ -990,6 +1000,7 @@ def stage_buildroot_network_manager_state(root: Path) -> None:
         (BUILDROOT_WPA_SUPPLICANT_STATE_DIR, BUILDROOT_WPA_SUPPLICANT_DIR),
         (BUILDROOT_NETWORK_MANAGER_STATE_VARLIB_DIR, BUILDROOT_NETWORK_MANAGER_VARLIB_DIR),
         (BUILDROOT_TIMESYNC_STATE_DIR, BUILDROOT_TIMESYNC_DIR),
+        (BUILDROOT_BLUEZ_STATE_DIR, BUILDROOT_BLUEZ_DIR),
     ):
         state_dir = root / state_path.lstrip("/")
         connections_dir = root / etc_path.lstrip("/")
@@ -997,6 +1008,25 @@ def stage_buildroot_network_manager_state(root: Path) -> None:
         connections_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(state_dir, 0o700)
         os.chmod(connections_dir, 0o700)
+
+
+BUILDROOT_BLUETOOTH_UNIT = "/usr/lib/systemd/system/bluetooth.service"
+
+
+def stage_buildroot_bluetooth(root: Path) -> None:
+    """bluetoothd, enabled as `systemctl enable bluetooth` would: started when
+    the kernel finds an adapter (systemd's udev rule wants bluetooth.target)
+    and by D-Bus activation. Buildroot installs BlueZ's unit and enables
+    nothing. The frame page pairs keyboards and mice through it
+    (frameos/bluetooth_linux.nim); BlueZ's own D-Bus policy lets the
+    `frameos` user ask."""
+    systemd = root / "etc" / "systemd" / "system"
+    wants = systemd / "bluetooth.target.wants"
+    wants.mkdir(parents=True, exist_ok=True)
+    for link in (wants / "bluetooth.service", systemd / "dbus-org.bluez.service"):
+        if link.exists() or link.is_symlink():
+            link.unlink()
+        link.symlink_to(BUILDROOT_BLUETOOTH_UNIT)
 
 
 BUILDROOT_RESOLVED_DROPIN_PATH = "/etc/systemd/resolved.conf.d/10-frameos.conf"
@@ -2380,6 +2410,16 @@ class BuildrootImageBuilder:
                     "BR2_PACKAGE_LINUX_FIRMWARE_BRCM_BCM43XXX=y",
                     "BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI=y",
                     "BR2_PACKAGE_LIBEVDEV=y",
+                    # Bluetooth keyboards and mice, paired on the frame page
+                    # (frameos/bluetooth_linux.nim): BlueZ with its classic
+                    # HID and HID-over-GATT plugins, bluetoothctl to look at
+                    # it over SSH, and the radio's own firmware (the .hcd
+                    # patch files; Wi-Fi's come from linux-firmware above).
+                    "BR2_PACKAGE_BLUEZ5_UTILS=y",
+                    "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
+                    "BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y",
+                    "BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y",
+                    "BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI_BT=y",
                     "BR2_CCACHE=y",
                     'BR2_CCACHE_DIR="/cache/ccache"',
                     'BR2_CCACHE_INITIAL_SETUP="--max-size=10G"',
@@ -2464,6 +2504,16 @@ class BuildrootImageBuilder:
                         if platform.videocore_codec
                         else ()
                     ),
+                    "",
+                    "# Bluetooth keyboards and mice: the Pi's radio on its UART,",
+                    "# classic HID (hidp) and HID over GATT (uhid, bluetoothd's hog).",
+                    "CONFIG_BT=m",
+                    "CONFIG_BT_BREDR=y",
+                    "CONFIG_BT_LE=y",
+                    "CONFIG_BT_HIDP=m",
+                    "CONFIG_BT_HCIUART=m",
+                    "CONFIG_BT_HCIUART_BCM=y",
+                    "CONFIG_UHID=m",
                     *platform.kernel_fragment_lines,
                     "",
                 ]
@@ -3911,6 +3961,10 @@ chmod 755 "$frameos_root/state/timesync"
 mkdir -p "$frameos_root/state/wpa_supplicant"
 chown 0:0 "$frameos_root/state/wpa_supplicant"
 chmod 700 "$frameos_root/state/wpa_supplicant"
+# BlueZ's bonds (bluetoothd runs as root).
+mkdir -p "$frameos_root/state/bluez" "$target_dir/var/lib/bluetooth"
+chown 0:0 "$frameos_root/state/bluez"
+chmod 700 "$frameos_root/state/bluez"
 # The runtime-writable sticky directories (docs/buildroot-privileges.md §3);
 # numeric ids because this runs under fakeroot where the users table is not
 # applied yet. Root owns each directory so the runtime cannot replace a root
@@ -3937,7 +3991,7 @@ chmod 700 "$target_dir/etc/wpa_supplicant"
 fstab="$target_dir/etc/fstab"
 tmp_fstab="${fstab}.frameos"
 touch "$fstab"
-grep -vE '[[:space:]](/boot|/srv/(frameos|assets)|/etc/NetworkManager/system-connections|/etc/wpa_supplicant|/var/lib/NetworkManager|/var/lib/systemd/timesync)[[:space:]]' "$fstab" > "$tmp_fstab" || true
+grep -vE '[[:space:]](/boot|/srv/(frameos|assets)|/etc/NetworkManager/system-connections|/etc/wpa_supplicant|/var/lib/NetworkManager|/var/lib/systemd/timesync|/var/lib/bluetooth)[[:space:]]' "$fstab" > "$tmp_fstab" || true
 cat >> "$tmp_fstab" <<'EOF'
 __FRAMEOS_FSTAB_CONTENT__EOF
 mv "$tmp_fstab" "$fstab"

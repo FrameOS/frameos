@@ -20,6 +20,9 @@ import pytest
 from app.models.assets import Assets
 from app.tasks import buildroot_image as buildroot_image_module
 from app.tasks.buildroot_image import (
+    BUILDROOT_BLUEZ_DIR,
+    BUILDROOT_BLUEZ_FSTAB_LINE,
+    BUILDROOT_BLUEZ_STATE_DIR,
     BUILDROOT_CONFIG_CHECK_SCRIPT,
     BUILDROOT_EXPAND_SD_CARD_SCRIPT_PATH,
     BUILDROOT_EXPAND_SD_CARD_SERVICE_NAME,
@@ -751,12 +754,15 @@ def test_buildroot_partition_scripts_create_frameos_and_assets_partitions(tmp_pa
     assert BUILDROOT_NETWORK_MANAGER_CONNECTIONS_FSTAB_LINE in partition_post_build
     assert (
         "[[:space:]](/boot|/srv/(frameos|assets)|/etc/NetworkManager/system-connections"
-        "|/etc/wpa_supplicant|/var/lib/NetworkManager|/var/lib/systemd/timesync)[[:space:]]"
+        "|/etc/wpa_supplicant|/var/lib/NetworkManager|/var/lib/systemd/timesync|/var/lib/bluetooth)[[:space:]]"
         in partition_post_build
     )
     assert BUILDROOT_WPA_SUPPLICANT_FSTAB_LINE in partition_post_build
     assert BUILDROOT_NETWORK_MANAGER_VARLIB_FSTAB_LINE in partition_post_build
     assert BUILDROOT_TIMESYNC_FSTAB_LINE in partition_post_build
+    assert BUILDROOT_BLUEZ_FSTAB_LINE in partition_post_build
+    assert 'mkdir -p "$frameos_root/state/bluez" "$target_dir/var/lib/bluetooth"' in partition_post_build
+    assert 'chmod 700 "$frameos_root/state/bluez"' in partition_post_build
     assert 'mkdir -p "$frameos_root/state/NetworkManager/var-lib" "$frameos_root/state/timesync"' in partition_post_build
     assert "/var/lib/NetworkManager|/var/lib/systemd/timesync" in partition_post_build
     assert 'mkdir -p "$frameos_root/state/wpa_supplicant"' in partition_post_build
@@ -929,6 +935,17 @@ def test_base_bootstrap_overlay_installs_expand_sd_card_service(tmp_path, monkey
     assert BUILDROOT_WPA_SUPPLICANT_FSTAB_LINE in fstab_text
     assert BUILDROOT_NETWORK_MANAGER_VARLIB_FSTAB_LINE in fstab_text
     assert BUILDROOT_TIMESYNC_FSTAB_LINE in fstab_text
+    # BlueZ's bonds on the state partition, bluetoothd enabled
+    # (frameos/bluetooth_linux.nim pairs keyboards and mice through it).
+    assert BUILDROOT_BLUEZ_FSTAB_LINE in fstab_text
+    bluez_state_dir = overlay / BUILDROOT_BLUEZ_STATE_DIR.lstrip("/")
+    assert bluez_state_dir.is_dir()
+    assert oct(bluez_state_dir.stat().st_mode & 0o777) == "0o700"
+    assert (overlay / BUILDROOT_BLUEZ_DIR.lstrip("/")).is_dir()
+    systemd_dir = overlay / "etc" / "systemd" / "system"
+    for link in (systemd_dir / "bluetooth.target.wants" / "bluetooth.service", systemd_dir / "dbus-org.bluez.service"):
+        assert link.is_symlink()
+        assert link.readlink().as_posix() == "/usr/lib/systemd/system/bluetooth.service"
     assert (overlay / "srv/frameos/state/NetworkManager/var-lib").is_dir()
     assert (overlay / "var/lib/systemd/timesync").is_dir()
     # /boot must be root-only: it can hold one-time provisioning secrets.
@@ -2534,6 +2551,29 @@ def test_buildroot_config_for_zero_w_selects_bootlin_armv6_toolchain(tmp_path):
     assert "BR2_TOOLCHAIN_EXTERNAL=y" in config
     assert "BR2_TOOLCHAIN_EXTERNAL_BOOTLIN_ARMV6_EABIHF_GLIBC_STABLE=y" in config
     assert "BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI=y" in config
+
+
+def test_buildroot_config_ships_bluez_for_keyboards_and_mice(tmp_path):
+    """The frame page pairs Bluetooth keyboards and mice through BlueZ
+    (frameos/bluetooth_linux.nim): every Pi image has it, its HID plugins and
+    the radio's firmware, and a kernel with what a keyboard needs."""
+    for platform in (RASPBERRY_PI_32, RASPBERRY_PI_64):
+        config_path = tmp_path / f"{platform.key}.config"
+        BuildrootImageBuilder._write_buildroot_config(config_path, platform)
+        config = config_path.read_text(encoding="utf-8")
+        for line in (
+            "BR2_PACKAGE_BLUEZ5_UTILS=y",
+            "BR2_PACKAGE_BLUEZ5_UTILS_CLIENT=y",
+            "BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HID=y",
+            "BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_HOG=y",
+            "BR2_PACKAGE_BRCMFMAC_SDIO_FIRMWARE_RPI_BT=y",
+        ):
+            assert line in config.splitlines(), (platform.key, line)
+        fragment_path = tmp_path / f"{platform.key}.fragment"
+        BuildrootImageBuilder._write_kernel_config_fragment(fragment_path, platform)
+        fragment = fragment_path.read_text(encoding="utf-8").splitlines()
+        for line in ("CONFIG_BT_HIDP=m", "CONFIG_BT_HCIUART_BCM=y", "CONFIG_UHID=m"):
+            assert line in fragment, (platform.key, line)
 
 
 def test_buildroot_config_for_zero_w_uses_wpa_supplicant_instead_of_network_manager(tmp_path):
