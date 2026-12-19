@@ -4544,6 +4544,8 @@ static uint32_t compute_sleep_ms(uint32_t interval, int64_t due_at_us)
 
 /* A scene below a one-second interval on an LCD (fos_animation.h). */
 static fos_animation_t s_anim;
+/* The nextSleep the last render here asked for, -1 for none (render task's). */
+static double s_asked_next_s = -1.0;
 
 /* Whether this frame's picture goes to the backend (fos_animation.h): while
  * an animation runs, once per scene. */
@@ -5534,6 +5536,7 @@ static void client_task(void *arg)
          * right after a render actually ran. */
         if (rendered && own_scene) {
             double next_sleep = frameos_nim_next_sleep();
+            s_asked_next_s = next_sleep;
             if (next_sleep >= 0.0) {
                 if (next_sleep > 7 * 86400.0) next_sleep = 7 * 86400.0;
                 if (next_sleep < 1.0) next_sleep = 1.0;
@@ -5560,10 +5563,18 @@ static void client_task(void *arg)
          * (fos_animation.h). */
         /* Not under a locked screen: the scene sleeps there, whatever its
          * interval, and the lock's picture says when its next one is. */
+        /* A scene that asks for its next picture within the second
+         * (nextSleep, as the radio's levels do while they move) is paced by
+         * that, as on a Pi, though its interval is longer: without this the
+         * whole-second loop below made it 1 fps. */
+        double pace = scene_interval;
+        if (own_scene && s_asked_next_s > 0.0 && s_asked_next_s < 1.0 &&
+            !(pace > 0.0 && pace <= s_asked_next_s))
+            pace = s_asked_next_s;
         bool animate = renders_locally(config) && !fos_screen_locked &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(scene_interval, fos_display_fast(), deep_sleep_now);
-        if (fos_animation_update(&s_anim, animate, scene_interval, esp_timer_get_time())) {
+                       fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now);
+        if (fos_animation_update(&s_anim, animate, pace, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);
             } else {
