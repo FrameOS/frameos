@@ -32,20 +32,24 @@ struct FosFiber {
     struct {
       uint32_t shape; /* an element's prop names in their order, hashed */
       int32_t block;  /* its handlers' place in the tree's table, -1 without any */
+      uint64_t hash;  /* what its props say but its children and handlers, hashed */
     } host;
   } u;
   int32_t slot;   /* an element's or a text's node in the reader's list (jsx.nim), -1 before it is read */
   uint32_t index; /* its place among its parent's children as written */
   uint8_t kind, flags;
+  uint8_t keep;   /* an element's props stay once read: one is an object, which compares by identity */
 };
 typedef struct {
   FosFiber *root;    /* the app's get(), as a component */
   FosFiber **blocks; /* the elements with handlers, by the number their nodes say */
+  JSValue *fns;      /* ... and their handlers, a JS array each, in the order the numbers count them */
   int32_t *dead;     /* the slots of fibers gone since the reader last looked */
   int32_t nblocks, freeBlock, handlers, ndead, deadCap, count;
   uint32_t serial;
   JSAtom children, type, props, key, length; /* the names every element is read by */
   uint8_t busy;   /* being read: no second reading inside the first */
+  uint8_t all;    /* every element counts as changed in this reading (another theme) */
   uint8_t broken; /* a reading stopped half way: the next one starts over */
   JSValue *cleanups; /* the effects' cleanups of components that left, run once the reading is done */
   int32_t ncleanups, cleanupCap;
@@ -715,6 +719,8 @@ static void fos_free(JSRuntime *rt, JSContext *ctx, FosTree *t, FosFiber *f) {
   } else {
     if (f->u.host.block >= 0) {
       t->blocks[f->u.host.block] = NULL;
+      JS_FreeValueRT(rt, t->fns[f->u.host.block]);
+      t->fns[f->u.host.block] = JS_UNDEFINED;
       if (f->u.host.block < t->freeBlock) t->freeBlock = f->u.host.block;
       t->handlers--;
     }
@@ -742,6 +748,8 @@ static void fos_tree_finalizer(JSRuntime *rt, JSValue val) {
   if (t->root) fos_free(rt, NULL, t, t->root);
   for (int32_t i = 0; i < t->ncleanups; i++) JS_FreeValueRT(rt, t->cleanups[i]);
   js_free_rt(rt, t->cleanups);
+  for (int32_t i = 0; i < t->nblocks; i++) JS_FreeValueRT(rt, t->fns[i]);
+  js_free_rt(rt, t->fns);
   js_free_rt(rt, t->blocks);
   js_free_rt(rt, t->dead);
   JS_FreeAtomRT(rt, t->children);
@@ -764,7 +772,9 @@ static void fos_mark_fibers(JSRuntime *rt, FosFiber *f, JS_MarkFunc *mark_func) 
 
 static void fos_tree_gc_mark(JSRuntime *rt, JSValueConst val, JS_MarkFunc *mark_func) {
   FosTree *t = fos_tree(val);
-  if (t) fos_mark_fibers(rt, t->root, mark_func);
+  if (!t) return;
+  fos_mark_fibers(rt, t->root, mark_func);
+  for (int32_t i = 0; i < t->nblocks; i++) JS_MarkValue(rt, t->fns[i], mark_func);
 }
 
 static JSClassDef frameos_tree_class = { "FrameOSTree", fos_tree_finalizer, fos_tree_gc_mark, NULL, NULL };
@@ -812,10 +822,41 @@ static FosFiber *fos_new(JSContext *ctx, FosTree *t, FosFiber *parent, int kind,
 /* Object.is, but two functions are the same prop (a handler is found
    through its element, whichever function stands there) and two references
    to one thing are not compared. */
-static int fos_same(JSContext *ctx, JSValueConst a, JSValueConst b) {
-  if (JS_VALUE_HAS_REF_COUNT(a) && JS_VALUE_HAS_REF_COUNT(b) && JS_VALUE_GET_PTR(a) == JS_VALUE_GET_PTR(b)) return 1;
-  if (JS_IsFunction(ctx, a) && JS_IsFunction(ctx, b)) return 1;
-  return JS_SameValue(ctx, a, b);
+static uint64_t fos_hash_mix(uint64_t h, uint64_t v) {
+  h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+  return h * 1099511628211ull;
+}
+
+/* A prop's value into `h` (FNV-1a and a mix): a string by what it says, a
+   number by its value (1 and 1.0 the same, as SameValue has them), a boolean,
+   null or undefined by itself, and anything else by which object it is,
+   counted in `objects`, whose props then stay (fos_update). */
+static uint64_t fos_hash_value(JSContext *ctx, uint64_t h, JSValueConst v, int *objects) {
+  if (JS_IsNumber(v)) {
+    double d = 0;
+    JS_ToFloat64(ctx, &d, v);
+    uint64_t bits;
+    memcpy(&bits, &d, sizeof bits);
+    return fos_hash_mix(fos_hash_mix(h, 1), bits);
+  }
+  if (JS_IsString(v)) {
+    size_t len = 0;
+    const char *str = JS_ToCStringLen(ctx, &len, v); /* an ASCII string's own bytes, not a copy */
+    if (!str) {
+      JS_FreeValue(ctx, JS_GetException(ctx));
+      (*objects)++;
+      return fos_hash_mix(h, (uint64_t)(uintptr_t)JS_VALUE_GET_PTR(v));
+    }
+    h = fos_hash_mix(h, 2);
+    for (size_t i = 0; i < len; i++) h = (h ^ (uint8_t)str[i]) * 1099511628211ull;
+    JS_FreeCString(ctx, str);
+    return fos_hash_mix(h, (uint64_t)len);
+  }
+  if (JS_IsBool(v)) return fos_hash_mix(h, 3 + (uint64_t)JS_ToBool(ctx, v));
+  if (JS_IsNull(v)) return fos_hash_mix(h, 5);
+  if (JS_IsUndefined(v)) return fos_hash_mix(h, 6);
+  (*objects)++;
+  return fos_hash_mix(fos_hash_mix(h, 7), (uint64_t)(uintptr_t)JS_VALUE_GET_PTR(v));
 }
 
 static int fos_children(JSContext *ctx, FosTree *t, FosFiber *parent, JSValueConst value, int depth);
@@ -870,7 +911,7 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
   if (f->kind == FOS_LIST) return fos_children(ctx, t, f, item, depth + 1);
   /* The same element as last time: the same subtree. (What a component
      under it set is the flush's to run.) */
-  int same = !fresh && JS_VALUE_GET_PTR(f->props) == JS_VALUE_GET_PTR(props);
+  int same = !fresh && JS_IsObject(f->props) && JS_VALUE_GET_PTR(f->props) == JS_VALUE_GET_PTR(props);
   if (f->kind == FOS_COMP) {
     FosMemoRec *r = frameos_rec(f->u.rec);
     if (!fresh && !r->dirty) {
@@ -890,14 +931,21 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
     if (!err && another) fos_mark_readers(f->child);
     return err;
   }
-  if (same) return 0;
+  if (same && !t->all) return 0;
   JSPropertyEnum *tab = NULL;
   uint32_t n = 0;
   if (JS_GetOwnPropertyNames(ctx, &tab, &n, props, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) < 0) return -1;
   uint32_t shape = n;
   for (uint32_t i = 0; i < n; i++) shape = (shape ^ (uint32_t)tab[i].atom) * 16777619u;
-  int changed = fresh || shape != f->u.host.shape, fns = 0, err = 0;
-  JSValue children = JS_UNDEFINED;
+  /* What it says compared by a hash, not with the props it had: those go
+     once the reader has read them (frameos_tree_read), and with them the
+     element and the arrays of children they held, which an element made
+     at every render kept alive until the next (54 KB of Nonogram's grid).
+     A string by what it says, an object by which it is (as fos_same), and
+     then the props stay, so no other object takes its place in memory. */
+  uint64_t hash = 1469598103934665603ull;
+  int fns = 0, err = 0, objects = 0;
+  JSValue children = JS_UNDEFINED, handlers = JS_UNDEFINED;
   for (uint32_t i = 0; i < n && !err; i++) {
     JSValue v = JS_GetProperty(ctx, props, tab[i].atom);
     if (JS_IsException(v)) { err = -1; break; }
@@ -905,15 +953,18 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
       fos_set(ctx, &children, v);
       continue;
     }
-    if (JS_IsFunction(ctx, v)) fns++;
-    if (!changed) {
-      JSValue was = JS_GetProperty(ctx, f->props, tab[i].atom);
-      if (!fos_same(ctx, was, v)) changed = 1;
-      JS_FreeValue(ctx, was);
+    if (JS_IsFunction(ctx, v)) {
+      if (JS_IsUndefined(handlers)) handlers = JS_NewArray(ctx);
+      if (JS_IsException(handlers) || JS_SetPropertyUint32(ctx, handlers, (uint32_t)fns, v) < 0) err = -1;
+      fns++;
+      continue;
     }
+    hash = fos_hash_mix(hash, (uint64_t)tab[i].atom);
+    hash = fos_hash_value(ctx, hash, v, &objects);
     JS_FreeValue(ctx, v);
   }
   JS_FreePropertyEnum(ctx, tab, n);
+  int changed = fresh || t->all || shape != f->u.host.shape || hash != f->u.host.hash;
   /* Its handlers' place in the tree's table, kept for as long as it has any. */
   if (!err && fns > 0 && f->u.host.block < 0) {
     int32_t at = t->freeBlock;
@@ -921,15 +972,19 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
     if (at == t->nblocks) {
       int32_t cap = t->nblocks ? t->nblocks * 2 : 16;
       FosFiber **grown = js_realloc(ctx, t->blocks, sizeof(FosFiber *) * cap);
-      if (!grown) err = -1;
+      JSValue *grownFns = grown ? js_realloc(ctx, t->fns, sizeof(JSValue) * cap) : NULL;
+      if (grown) t->blocks = grown;
+      if (!grownFns) err = -1;
       else {
         memset(grown + t->nblocks, 0, sizeof(FosFiber *) * (cap - t->nblocks));
-        t->blocks = grown;
+        for (int32_t i = t->nblocks; i < cap; i++) grownFns[i] = JS_UNDEFINED;
+        t->fns = grownFns;
         t->nblocks = cap;
       }
     }
     if (!err) {
       t->blocks[at] = f;
+      t->fns[at] = JS_UNDEFINED;
       t->freeBlock = at + 1;
       t->handlers++;
       f->u.host.block = at;
@@ -937,13 +992,26 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
     }
   } else if (!err && fns == 0 && f->u.host.block >= 0) {
     t->blocks[f->u.host.block] = NULL;
+    JS_FreeValue(ctx, t->fns[f->u.host.block]);
+    t->fns[f->u.host.block] = JS_UNDEFINED;
     if (f->u.host.block < t->freeBlock) t->freeBlock = f->u.host.block;
     t->handlers--;
     f->u.host.block = -1;
   }
   if (!err) {
     f->u.host.shape = shape;
-    fos_set(ctx, &f->props, JS_DupValue(ctx, props));
+    f->u.host.hash = hash;
+    if (f->u.host.block >= 0) {
+      /* Its handlers as written now, found by number when one is called. */
+      JS_FreeValue(ctx, t->fns[f->u.host.block]);
+      t->fns[f->u.host.block] = handlers;
+      handlers = JS_UNDEFINED;
+    }
+    if (changed || objects) {
+      /* For the reader, which lets them go once read unless they hold an object. */
+      fos_set(ctx, &f->props, JS_DupValue(ctx, props));
+      f->keep = objects ? 1 : 0;
+    }
     if (changed) {
       f->flags |= FOS_CHANGED;
       if (!fresh) fos_touch(f->parent);
@@ -951,6 +1019,7 @@ static int fos_update(JSContext *ctx, FosTree *t, FosFiber *f, JSValueConst item
     err = fos_children(ctx, t, f, children, depth + 1);
   }
   JS_FreeValue(ctx, children);
+  JS_FreeValue(ctx, handlers);
   return err;
 }
 
@@ -1244,6 +1313,19 @@ static int frameos_tree_render(JSContext *ctx, JSValueConst tree, JSValueConst e
   return state;
 }
 
+/* The reader read the element at `f`: its props go, unless they stay
+   because one holds an object (fos_update). */
+static void frameos_tree_read(JSContext *ctx, FosFiber *f) {
+  if (f->kind == FOS_HOST && !f->keep && !JS_IsUndefined(f->props)) fos_set(ctx, &f->props, JS_UNDEFINED);
+}
+
+/* Every element of the tree counts as changed in the next reading (another
+   theme looks at every node), or no more. */
+static void frameos_tree_all(JSValueConst tree, int on) {
+  FosTree *t = fos_tree(tree);
+  if (t) t->all = (uint8_t)(on != 0);
+}
+
 /* The handler a node's attribute names (jsx.nim: the element's block times
    32, plus which of its function props), from the props the element has
    now; undefined when it is gone. */
@@ -1251,20 +1333,12 @@ static JSValue frameos_tree_handler(JSContext *ctx, JSValueConst tree, int32_t i
   FosTree *t = fos_tree(tree);
   int32_t block = id >> 5, nth = id & 31;
   if (!t || block < 0 || block >= t->nblocks || !t->blocks[block]) return JS_UNDEFINED;
-  JSValue props = JS_DupValue(ctx, t->blocks[block]->props), found = JS_UNDEFINED;
-  JSAtom children = t->children;
-  JSPropertyEnum *tab = NULL;
-  uint32_t n = 0;
-  if (JS_GetOwnPropertyNames(ctx, &tab, &n, props, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
-    for (uint32_t i = 0; i < n; i++) {
-      if (tab[i].atom == children) continue;
-      JSValue v = JS_GetProperty(ctx, props, tab[i].atom);
-      if (JS_IsFunction(ctx, v) && nth-- == 0) { found = v; break; }
-      JS_FreeValue(ctx, v);
-    }
-    JS_FreePropertyEnum(ctx, tab, n);
+  if (!JS_IsObject(t->fns[block])) return JS_UNDEFINED;
+  JSValue found = JS_GetPropertyUint32(ctx, t->fns[block], (uint32_t)nth);
+  if (JS_IsException(found)) {
+    JS_FreeValue(ctx, JS_GetException(ctx));
+    return JS_UNDEFINED;
   }
-  JS_FreeValue(ctx, props);
   return found;
 }
 
@@ -1576,6 +1650,8 @@ proc frameosTreePause(): pointer {.importc: "frameos_tree_pause", nodecl.}
 proc frameosTreeRender(ctx: ptr JSContext, tree, element: JSValueConst): cint {.importc: "frameos_tree_render", nodecl.}
 proc frameosTreeHandler(ctx: ptr JSContext, tree: JSValueConst, id: int32): JSValue {.importc: "frameos_tree_handler", nodecl.}
 proc frameosTreeElement(ctx: ptr JSContext, v: JSValueConst): cint {.importc: "frameos_tree_element", nodecl.}
+proc frameosTreeRead(ctx: ptr JSContext, f: ptr FosFiber) {.importc: "frameos_tree_read", nodecl.}
+proc frameosTreeAll(tree: JSValueConst, on: cint) {.importc: "frameos_tree_all", nodecl.}
 var
   frameosTreeHook {.importc: "frameos_tree_hook", nodecl.}: proc(): cint {.cdecl.}
   frameosTreeWake {.importc: "frameos_tree_wake", nodecl.}: proc() {.cdecl.}
@@ -1617,6 +1693,15 @@ proc treeHandler*(ctx: ptr JSContext, tree: JSValueConst, id: int): JSValue =
 proc treeElement*(ctx: ptr JSContext, v: JSValueConst): bool =
   ## Whether `v` is an element as a tree reads them: a component's too.
   frameosTreeElement(ctx, v) != 0
+
+proc treeRead*(ctx: ptr JSContext, f: ptr FosFiber) =
+  ## The reader read the element at `f`: its props go, unless one holds an
+  ## object (the C keeps them then).
+  frameosTreeRead(ctx, f)
+
+proc treeAll*(tree: JSValueConst, on: bool) =
+  ## Every element of `tree` counts as changed in the next reading, or no more.
+  frameosTreeAll(tree, on.cint)
 
 proc setTreeHooks*(keeps: proc(): cint {.cdecl.}, wake: proc() {.cdecl.}) =
   ## `keeps`: whether the app running now keeps a tree. `wake`: a component's

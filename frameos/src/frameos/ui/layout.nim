@@ -2540,13 +2540,25 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
   if result[1] + r.h - sy > bottom: sy = result[1] + r.h - bottom
   if result[1] - sy < top: sy = max(result[1] - top, 0)
 
-proc emitAs(n: UiNode, ox, oy, op: float32, drawn: var seq[SvgNode], gradients: var int,
-    regions: var seq[UiRegion], mv: ptr MotionValues) =
-  ## `emit` once what moves of `n` is known: `op` its opacity, `mv` what it
-  ## shows of its motion (its transform, for wrapMoved), nil for none.
+proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
+    regions: var seq[UiRegion]) =
   template b: untyped = n.box
+  let mv = n.motionValues(motionNow)
+  if not n.motion.isNil:
+    n.motion.shown = mv
+    n.motion.shownSet = true
+  let op = opacity * mv.opacity
   if b.display == diNone or op <= 0:
     return
+  # A background or border easing to its colour: drawn in this one's, for
+  # as long as the node is emitted (what is in it is painted over it).
+  let painted = (b.bg, b.borderColor)
+  if mv.bg != b.bg or mv.line != b.borderColor:
+    n.box.bg = mv.bg
+    n.box.borderColor = mv.line
+  defer:
+    n.box.bg = painted[0]
+    n.box.borderColor = painted[1]
   let
     # Whole pixels: boxes that touch share an edge, and fills stay crisp.
     x = round(ox + n.x)
@@ -2759,8 +2771,7 @@ proc emitAs(n: UiNode, ox, oy, op: float32, drawn: var seq[SvgNode], gradients: 
       if only >= 0:
         regions.insert(UiRegion(x: x, y: y, w: w, h: h, visible: [x, y, x + w, y + h], key: n.key,
           labelFor: regions[only].key + 1), firstRegion)
-    if not mv.isNil:
-      wrapMoved(drawn, first, regions, firstRegion, mv[], x, y, w, h)
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
     n.emitted = drawn[first .. ^1]
     n.emittedRegions = regions[firstRegion .. ^1]
     n.emittedAt = at
@@ -2768,27 +2779,7 @@ proc emitAs(n: UiNode, ox, oy, op: float32, drawn: var seq[SvgNode], gradients: 
     n.emittedFor = call
     n.emittedGradients = (firstGradient, gradients - firstGradient)
   if n.kind != ukBox:
-    if not mv.isNil:
-      wrapMoved(drawn, first, regions, firstRegion, mv[], x, y, w, h)
-
-
-proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
-    regions: var seq[UiRegion]) =
-  if n.motion.isNil:
-    # Nothing moves it: what its box says (most of a UI, at every emit).
-    n.emitAs(ox, oy, opacity * n.box.opacity, drawn, gradients, regions, nil)
-    return
-  let mv = n.motionValues(motionNow)
-  n.motion.shown = mv
-  n.motion.shownSet = true
-  # A background or border easing to its colour: drawn in this one's, for
-  # as long as the node is emitted (what is in it is painted over it).
-  let painted = (n.box.bg, n.box.borderColor)
-  n.box.bg = mv.bg
-  n.box.borderColor = mv.line
-  n.emitAs(ox, oy, opacity * mv.opacity, drawn, gradients, regions, unsafeAddr mv)
-  n.box.bg = painted[0]
-  n.box.borderColor = painted[1]
+    wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
 
 proc reveal(n: UiNode, key: int, r: var array[4, float32]): bool =
   ## Whether the field at `key` is in `n`: then `r` is its box from n's
