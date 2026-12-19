@@ -721,3 +721,233 @@ suite "the retained tree":
     check classic.render()[20, 5] == red
     check classic.tap(20, 5)
     check classic.render()[20, 5] == red
+
+suite "effects and context":
+  test "an effect runs once the tree is read, before it is drawn, and again when a dep changes":
+    let ui = newUi("""
+      const log = []
+      globalThis.report = () => JSON.stringify(log)
+      function Box({ n }) {
+        const [lit, setLit] = useState(false)
+        useEffect(() => {
+          log.push('run ' + n)
+          setLit(n > 0)
+          return () => log.push('clean ' + n)
+        }, [n])
+        useEffect(() => { log.push('every') })
+        return <div className={`w-10 h-10 ${lit ? 'bg-green-500' : 'bg-red-500'}`} />
+      }
+      let n = 0
+      export function get(app) {
+        return <div className="flex bg-white"><Box n={n} /><div className="w-10 h-10 bg-blue-500" onClick={() => { n++ }} /></div>
+      }
+    """, "tests/tree-effect")
+    # What the effect set is drawn by the render that ran it.
+    check ui.render()[5, 5] == red
+    check ui.report() == %*["run 0", "every"]
+    check ui.tap(60, 5)
+    check ui.render()[5, 5] == green
+    # The cleanup of the effect before, then the effect; the one without deps
+    # at every run, the run its own state asked for included.
+    check ui.report() == %*["run 0", "every", "clean 0", "run 1", "every", "every"]
+
+  test "a component that goes runs its effects' cleanups":
+    let ui = newUi("""
+      const log = []
+      globalThis.report = () => JSON.stringify(log)
+      function Timer({ id }) {
+        useEffect(() => { log.push('start ' + id); return () => log.push('stop ' + id) }, [])
+        return <div className="w-10 h-10 bg-red-500" />
+      }
+      let shown = ['a', 'b']
+      export function get(app) {
+        return (
+          <div className="flex bg-white">
+            {shown.map((id) => <Timer key={id} id={id} />)}
+            <div className="w-10 h-10 bg-blue-500 drop" onClick={() => { shown = ['b'] }} />
+          </div>
+        )
+      }
+    """, "tests/tree-effect-cleanup")
+    discard ui.render()
+    check ui.report() == %*["start a", "start b"]
+    check ui.tap(100, 5)
+    discard ui.render()
+    check ui.report() == %*["start a", "start b", "stop a"]
+
+  test "an effect that sets get()'s own state runs get() again before the render draws":
+    let ui = newUi("""
+      let runs = 0
+      globalThis.report = () => JSON.stringify({ runs })
+      export function get(app) {
+        runs++
+        const [ready, setReady] = useState(false)
+        useEffect(() => { setReady(true) }, [])
+        return <div className={`w-20 h-10 ${ready ? 'bg-green-500' : 'bg-red-500'}`} />
+      }
+    """, "tests/tree-effect-root")
+    check ui.render()[5, 5] == green
+    check ui.report() == %*{"runs": 2}
+
+  test "useContext reads the nearest Provider, and a new value runs what read it, memo() or not":
+    let ui = newUi("""
+      const Theme = createContext('red')
+      const runs = { swatch: 0, plain: 0 }
+      globalThis.report = () => JSON.stringify(runs)
+      const Swatch = memo(function Swatch() {
+        runs.swatch++
+        const color = useContext(Theme)
+        return <div className={`w-10 h-10 bg-${color}-500`} />
+      })
+      function Plain() {
+        runs.plain++
+        return <div className="w-10 h-10 bg-blue-500" />
+      }
+      let color = 'green'
+      export function get(app) {
+        return (
+          <div className="flex bg-white">
+            <Swatch />
+            <Theme.Provider value={color}>
+              <Swatch />
+              <Plain />
+            </Theme.Provider>
+            <div className="w-10 h-10 bg-blue-500" onClick={() => { color = color === 'green' ? 'red' : 'green' }} />
+          </div>
+        )
+      }
+    """, "tests/tree-context")
+    var image = ui.render()
+    check image[5, 5] == red    # no Provider above: the default
+    check image[45, 5] == green # the Provider's value
+    check ui.report() == %*{"swatch": 2, "plain": 1}
+    check ui.tap(140, 5)
+    image = ui.render()
+    check image[5, 5] == red
+    check image[45, 5] == red
+    # The memo()'d reader under the Provider ran again; the one outside did not.
+    check ui.report() == %*{"swatch": 3, "plain": 2}
+
+  test "effects that never settle, throw, or set state as their component goes cannot break the tree":
+    let ui = newUi("""
+      let step = 0, spin = null
+      function Spin() {
+        // Its effect sets its state at every run: run so many times, then left.
+        const [n, setN] = useState(0)
+        spin = setN
+        useEffect(() => { if (step === 1) setN(n + 1) })
+        return <div className="w-10 h-10 bg-red-500">{`${n}`}</div>
+      }
+      function Bad() {
+        useEffect(() => {
+          if (step === 2) throw new Error('effect thrown')
+          return () => { if (step === 4) throw new Error('cleanup thrown') }
+        })
+        return <div className="w-10 h-10 bg-blue-500" />
+      }
+      function Gone() {
+        // Its cleanup sets its own state, which is no more, and a sibling's.
+        const [n, setN] = useState(0)
+        useEffect(() => () => { setN(5); spin((v) => v + 1) }, [])
+        return <div className="w-10 h-10 bg-green-500" />
+      }
+      export function get(app) {
+        return (
+          <div className="flex flex-wrap bg-white" onClick={() => { step++ }}>
+            <Spin /><Bad />{step < 6 ? <Gone /> : null}
+          </div>
+        )
+      }
+    """, "tests/tree-effect-hostile", width = 300)
+    check ui.render()[20, 5] == red
+    for step in 1 .. 7:
+      check ui.tap(20, 5)
+      try:
+        discard ui.render()
+        check step notin [2, 4]
+      except JsAppError:
+        check step in [2, 4]
+    let image = ui.render()
+    check image[20, 5] == red
+    check image[60, 5] == blue
+
+  test "a cleanup that drops what holds the tree leaves no tree to break":
+    let ui = newUi("""
+      let shown = true
+      function Gone() {
+        useEffect(() => () => { globalThis.__frameosApps = {} }, [])
+        return <div className="w-10 h-10 bg-green-500" />
+      }
+      export function get(app) {
+        return <div className="flex bg-white" onClick={() => { shown = false }}>{shown ? <Gone /> : null}<div className="w-10 h-10 bg-red-500" /></div>
+      }
+    """, "tests/tree-effect-entry")
+    check ui.render()[20, 5] == green
+    check ui.tap(20, 5)
+    for i in 0 .. 2:
+      try: discard ui.render()
+      except JsAppError: discard
+
+var testClock = 100.0
+suite "motion":
+  setup:
+    motionClock = proc(): float64 = testClock
+
+  test "a UI with motion under way asks for its next frame, which no get() draws":
+    for tree in [false, true]:
+      let ui = newUi("""
+        let gets = 0
+        globalThis.report = () => JSON.stringify(gets)
+        export function get(app) {
+          gets++
+          return <div className="relative w-full h-full bg-white"><div className="absolute left-10 top-10 w-10 h-10 bg-red-500 animate-spin" /></div>
+        }
+      """, "tests/motion-" & $tree, tree = tree)
+      testClock = 100.0
+      var ctx = ui.context
+      discard ui.runtime.get(ui.owner, %*{}, ctx)
+      check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
+      check motionFramesAsked
+      check ui.report() == %*1
+      # The next frame: a quarter turn later, drawn from the tree it has.
+      testClock = 100.125
+      ctx = ui.context
+      let turned = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+      check ui.report() == %*1
+      check ctx.nextSleep > 0 and ctx.nextSleep <= MotionFrameSeconds + 1e-6
+      # An eighth of a turn: the square's corner sticks out past its edge.
+      check turned[39, 59] != rgbx(255, 255, 255, 255) or turned[60, 39] != rgbx(255, 255, 255, 255)
+
+  test "a transition starts when the classes change and ends without another get()":
+    for tree in [false, true]:
+      let ui = newUi("""
+        let gets = 0, on = false
+        globalThis.report = () => JSON.stringify(gets)
+        export function get(app) {
+          gets++
+          return (
+            <div className="flex w-20 h-10 bg-white" onClick={() => { on = true }}>
+              <div className={`w-10 h-10 bg-red-500 transition-opacity duration-500 ease-linear ${on ? 'opacity-100' : 'opacity-0'}`} />
+            </div>
+          )
+        }
+      """, "tests/motion-transition-" & $tree, tree = tree)
+      testClock = 200.0
+      var ctx = ui.context
+      discard ui.runtime.get(ui.owner, %*{}, ctx)
+      check ctx.nextSleep < 0 # nothing moves
+      check ui.tap(20, 5)
+      ctx = ui.context
+      discard ui.runtime.get(ui.owner, %*{}, ctx) # the class changed: it begins
+      check ui.report() == %*2
+      check ctx.nextSleep > 0
+      testClock = 200.25
+      ctx = ui.context
+      let half = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+      check ui.report() == %*2
+      check half[20, 5].g.int in 140 .. 180
+      testClock = 201.0
+      ctx = ui.context
+      let done = ui.runtime.get(ui.owner, %*{}, ctx).asImage()
+      check done[20, 5] == red
+      check ctx.nextSleep < 0 # over: no more frames

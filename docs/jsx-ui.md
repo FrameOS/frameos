@@ -255,8 +255,22 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   every run): `useState` (a value or a function that makes it; the setter
   takes a value or `(previous) => next`, and setting what it holds already
   does nothing), `useReducer(reducer, initial, init?)`, `useMemo(make, deps)`,
-  `useCallback(fn, deps)`, `useRef(initial)`. No `useEffect` yet: what a
-  component starts (a timer, a fetch) it starts in a handler or in `init()`.
+  `useCallback(fn, deps)`, `useRef(initial)`, `useEffect(effect, deps?)` and
+  `useContext(Ctx)` with `createContext(default)`.
+- **Effects run once the tree is read, before it is drawn**: a component's
+  after its children's, each after the cleanup it returned the time before,
+  when it is new, when a dep is another, or every run without deps. What an
+  effect sets runs before the draw too, so it is drawn by the render that ran
+  the effect (no second refresh of a slow panel); an effect that sets `get()`'s
+  own state runs `get()` again first, three times at most, and one that sets
+  state at every run is left after eight rounds. `useLayoutEffect` is the same
+  hook. A component that leaves the tree runs its effects' cleanups after the
+  reading; an interpreter that goes (a deep sleeper, memory short) runs none.
+  An effect that throws fails the render as a throwing `get()` does.
+- **Context**: `const Theme = createContext('light')`, `<Theme.Provider
+  value={v}>` around what reads it, `useContext(Theme)` the nearest Provider's
+  value (the default under none). A Provider whose value is another runs what
+  read it again, `memo()`'d or not.
 - **What runs again.** A component whose state was set, or that read a
   `signal()` that was set (any component, `memo()` or not), runs again
   alone, with the props it has. A component its parent made a new element
@@ -335,9 +349,9 @@ free. The ux-bench draws the same
 pictures with the tree off and with it forced on for every app (four
 panels, 3014 pictures that two runs of main agree on).
 
-Not there yet: `useEffect`, context, refs to nodes; relayout boundaries (the
-layout still builds from the root and takes back what `sameTree` knows,
-"Repainting what changed"); no sample has the switch. The host tests are
+Not there yet: refs to nodes; relayout boundaries (the layout still builds
+from the root and takes back what `sameTree` knows, "Repainting what
+changed"); no sample has the switch. The host tests are
 `js_runtime/tests/test_jsx_tree.nim`, and every test that draws JSX is run
 with the tree forced on for every app (`FRAMEOS_JSX_TREE=1`): they pass but
 for the four in `test_jsx_events.nim` that count when the classic `memo()`
@@ -1007,6 +1021,13 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   around the letters, [Text and fonts](#text-and-fonts)).
 - **Overflow**: `overflow-{hidden,clip,auto,scroll,visible}` and per axis
   (`overflow-y-auto`, `overflow-x-hidden`).
+- **Transforms and motion** ([Motion](#motion)): `translate-x-*`,
+  `translate-y-*` (the spacing scale, `1/2`, `full`, `[3px]`, negatives),
+  `scale-*`, `scale-x-*`, `scale-y-*`, `scale-[1.7]`, `rotate-*`,
+  `-rotate-*`, `rotate-[17deg]`, about the box's center;
+  `transition`, `transition-{all,colors,opacity,transform,none}`,
+  `duration-*`, `delay-*` (ms, or `[2s]`), `ease-{linear,in,out,in-out}`;
+  `animate-{spin,ping,pulse,bounce,none}`.
 - **Variants**: `sm:`, `md:`, `lg:`, `xl:`, `2xl:` test the image's width
   (640, 768, 1024, 1280, 1536 px), `portrait:` and `landscape:` its shape;
   `hover:`, `active:` and `group-hover:` the pointer ([Events](#events));
@@ -2016,10 +2037,43 @@ glyphs 1.3 KB, `fillText`'s glyph runs 0.75 KB, the LRU and its lookups
 1.3 KB, glyph paths and their boxes 0.7 KB, the probe 0.3 KB, less the
 layout's own glyph table.
 
+## Motion
+
+*2026-12-19, greenfield step 4.6.* Motion is declared with Tailwind's classes
+and run by the runtime: no `get()` and no JavaScript a frame.
+
+- **Transforms**: `translate-*`, `scale-*` and `rotate-*` move a box and what
+  is in it about its center (one `<g transform>` around what it draws, so
+  what is in it keeps the nodes it emitted). A box's pointer region is
+  where the transform puts its bounds.
+- **Transitions**: a box whose classes say `transition` (colours, opacity
+  and transform; or `transition-colors`, `-opacity`, `-transform`, `-all`)
+  eases from what it showed to its new value when its classes change: a
+  tap, a state, a `hover:`. `duration-*` (150 ms by itself), `delay-*` and
+  `ease-*` are CSS's, `ease-*` its cubic curves. Colours are the box's
+  background and border.
+- **Animations**: `animate-spin`, `animate-ping`, `animate-pulse` and
+  `animate-bounce`, Tailwind's keyframes and timings, on the runtime's clock
+  from when the box first came.
+- **Frames**: a render that drew motion under way asks for the next frame a
+  thirtieth of a second away (`MotionFrameSeconds`), and that render lays the
+  last tree out again with the clock moved, as the pointer's render does: no
+  `get()`, the damage the moved box's bounds. The app's own interval still
+  runs `get()` when it comes round. A Pi paces it by the next sleep; an
+  ESP32 and the browser preview by the scene's interval, which a UI in
+  motion reports as a frame's (`embedded_runtime.sceneRefreshSeconds`), so an
+  LCD's animation mode carries it.
+- **A panel that is not fast** (`app.frame.fast` false: e-paper) draws the end
+  of a transition at once and no animation: a still frame where nothing
+  waits for a frame that will not come.
+- Not yet: layers (a moved box is drawn again where it is, not blitted:
+  greenfield 4.5), `origin-*`, transitions of text colour and of a box's
+  size, `@keyframes` of an app's own.
+
 ## Not supported (yet)
 
 Rounded clipping (a picture in a `rounded-full` box keeping its corners;
-`overflow-hidden` clips to a rectangle), shadows, transforms, `z-*` (the
+`overflow-hidden` clips to a rectangle), shadows, `z-*` (the
 order is the tree's, absolute children last), group opacity (an element's opacity multiplies into each of
 its paints instead of compositing the group once), letter spacing, inline
 boxes with their own background or padding inside a line of text, `min-content`

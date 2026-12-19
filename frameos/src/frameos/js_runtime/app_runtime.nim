@@ -266,6 +266,7 @@ type
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
     lastJsxTyping: bool
+    motionDue: bool ## the render under way drew motion under way: it asks for the next frame
       ## Whether a field of the UI had the keyboard up at the render before: a
       ## system app lays its page out around the keys (a round panel's
       ## settings), so their coming or going asks its get() again.
@@ -387,6 +388,20 @@ template withAppEnv(jsCtx: ptr JSContext, e: JsAppEvalEnv, body: untyped) =
       # The call this one ran inside may read what this one changed.
       try: syncAppViews(previousEnv)
       except CatchableError: discard
+
+const MotionFrameSeconds* = 1.0 / 30
+  ## How soon a UI with motion under way asks to be drawn again (docs/jsx-ui.md
+  ## "Motion"): its next frame, the last tree laid out again, no get().
+
+proc monoSeconds(): float64 {.nimcall, raises: [].} = getMonoTime().ticks.float64 / 1e9
+
+var motionClock*: proc(): float64 {.nimcall, raises: [].} = monoSeconds
+  ## The clock a UI's motion is drawn at; a test sets its own.
+
+var motionFramesAsked* = false
+  ## The scene's last render drew motion under way (an ESP32 reports a frame's
+  ## interval for it, embedded_runtime.sceneRefreshSeconds, so its animation
+  ## mode paces the frames). The render's to set; the host's to clear first.
 
 var treeForAll* =
   when defined(frameosJsxTreeAll): true
@@ -6234,8 +6249,14 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
+      motionNow = motionClock()
       svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
         regionScale, target.offsetX, target.offsetY)
+      if layoutMotionLive() and not target.input.slow:
+        # A transition under way, an animation: the next frame is due, drawn
+        # from this tree (gets), on a fast panel only (a slow one drew the end).
+        runtime.motionDue = true
+        target.motion = true
       when defined(frameosWasm):
         if textsSeenOn:
           target.texts = takeTextsSeen()
@@ -6591,9 +6612,10 @@ proc raiseJsFailure(runtime: JsAppRuntime, owner: AppRoot, fnName: string,
 proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
     element: JSValueConst): int =
   ## `element` read into the tree the app keeps (what get() returned;
-  ## undefined: only the components marked since), and the nodes of what
-  ## changed into `lastJsx`. 0 done, 1 get() is to run (its own state was
-  ## set), -1 a component threw, its exception pending.
+  ## undefined: only the components marked since), its effects run, and the
+  ## nodes of what changed into `lastJsx`. 0 done, 1 get() is to run (its own
+  ## state was set), 2 get() is to run again before anything is drawn (an
+  ## effect set its state), -1 a component threw, its exception pending.
   let
     ctx = runtime.js.context
     entry = runtime.appEntry()
@@ -6602,7 +6624,7 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
       result = treeRender(ctx, tree, element)
-  if result == 0:
+  if result in [0, 2]:
     probe(phWalk):
       runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)
   JS_FreeValue(ctx, tree)
@@ -6618,6 +6640,9 @@ proc overOwnCanvas(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     context.decodeTargetImage = runtime.boxCanvas
     context.decodeTargetNodeId = owner.nodeId
     context.wholeFrame = false
+
+proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
+    raiseOnError = false): JSValue
 
 proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, payload: JSValueConst,
     expectedType: string, spent: ptr bool = nil): T =
@@ -6638,11 +6663,20 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
       # it, each component run where it stands, and the nodes of what changed
       # are read again (jsx.nim treeSync). An `<svg>` is a drawing, read and
       # let go as ever.
-      if runtime.readTree(owner, runtime.liveConfig, context, payload) < 0:
-        runtime.raiseJsFailure(owner, "get")
+      var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
         spent[] = true
+      # An effect set get()'s own state: get() again before anything is
+      # drawn, as React renders again before a layout effect's paint.
+      var again = 0
+      while state == 2 and again < 3:
+        inc again
+        let next = runtime.invoke(owner, runtime.liveConfig, context, "get", raiseOnError = true)
+        state = runtime.readTree(owner, runtime.liveConfig, context, next)
+        JS_FreeValue(ctx, next)
+      if state < 0:
+        runtime.raiseJsFailure(owner, "get")
       runtime.overOwnCanvas(owner, context)
       gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
@@ -6703,7 +6737,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     gotten[T](runtime, owner, context, appValueToJson(ctx, payload), expectedType)
 
 proc invoke(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext, fnName: string,
-    raiseOnError = false): JSValue =
+    raiseOnError: bool): JSValue =
   ensureReady(runtime, owner.frameConfig, owner.scene)
   let ctx = runtime.js.context
   var args: array[16, JSValue]
@@ -6887,8 +6921,11 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
           gotPicture(T, image)
-    if not target.isNil and target.inputOnly:
+    if not target.isNil and (target.inputOnly or target.motion):
+      # A frame of motion under way is laid out from the last tree like the
+      # pointer's render: no get(), the same rules.
       target.inputOnly = false
+      target.motion = false
       # Only the pointer asked for this render: the last tree with the new
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
@@ -6929,10 +6966,19 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
   finally:
     runtime.clearTransientImages()
 
+proc askMotionFrame(runtime: JsAppRuntime, context: ExecutionContext) =
+  ## The render drew motion under way: its next frame is a frame away.
+  if runtime.motionDue:
+    motionFramesAsked = true
+    if not context.isNil:
+      context.nextSleep = if context.nextSleep < 0: MotionFrameSeconds else: min(context.nextSleep, MotionFrameSeconds)
+
 proc picture*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
   ## The picture the app's `get()` returns: what a frame asks of a scene's
   ## app. One that returns anything else raises.
-  gets[Image](runtime, owner, configJson, context)
+  runtime.motionDue = false
+  result = gets[Image](runtime, owner, configJson, context)
+  runtime.askMotionFrame(context)
 
 proc onEvent*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): bool =
   ## The app's `onEvent` (true: it asks to be drawn again).
@@ -6950,7 +6996,9 @@ when defined(testing):
   # are called by the graph interpreter, in JavaScript.
   proc get*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Value =
     ## The app's `get()`, whatever kind of value it returns.
-    gets[Value](runtime, owner, configJson, context)
+    runtime.motionDue = false
+    result = gets[Value](runtime, owner, configJson, context)
+    runtime.askMotionFrame(context)
 
   proc run*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext,
       isEvent = false): bool {.discardable.} =

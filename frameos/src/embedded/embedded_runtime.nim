@@ -1500,11 +1500,16 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
 proc sceneRefreshSeconds*(): float =
+  ## A UI with motion under way (docs/jsx-ui.md "Motion") asks for a frame's
+  ## interval while it lasts, which is what turns the firmware's animation
+  ## mode on (fos_animation_wanted reads the interval, not the next sleep).
+  result = 0.0
   if not host.scene.isNil and host.scene.refreshInterval > 0:
-    return host.scene.refreshInterval
-  if not host.exported.isNil and host.exported.refreshInterval > 0:
-    return host.exported.refreshInterval
-  0.0
+    result = host.scene.refreshInterval
+  elif not host.exported.isNil and host.exported.refreshInterval > 0:
+    result = host.exported.refreshInterval
+  if motionFramesAsked and (result <= 0 or result > MotionFrameSeconds):
+    result = MotionFrameSeconds
 
 proc sceneAwaited*(): bool =
   ## May the next pass show the loading mark (scene_rhythm.nim)?
@@ -1523,6 +1528,7 @@ proc renderCurrentScene*(): Option[Image] =
   ## Render the active interpreted scene; none() when no scenes are loaded
   ## (the caller falls back to the baked demo scene).
   lastNextSleep = -1
+  motionFramesAsked = false
   if not host.lockedOnOwnScene() and not host.ensureScene():
     return none(Image)
   # The persistent canvas goes in with the event; the interpreter's "render"
