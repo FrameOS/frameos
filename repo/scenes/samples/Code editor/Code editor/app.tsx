@@ -600,11 +600,17 @@ function lookOf(app, context) {
   const height = Math.floor(roomHeight / Z)
   const size = 13
   wideShown = width >= 600
+  // Clear of the glass's rounded corners (context.cornerRadius, in the UI's
+  // pixels; docs/scene-guide.md "Rounded corners"): a bar's ends in by
+  // `ends`, the first row of a page down by `inset`.
+  const corner = room ? 0 : ((context && context.cornerRadius) || 0) / Z
   return {
     ink,
     width,
     height,
     size,
+    ends: Math.ceil(corner * 0.6),
+    inset: Math.ceil(corner * 0.35),
     c: ink ? INK : DARK,
     wide: width >= 600,
     rowH: 19, // VS Code's line height for 13 px
@@ -670,8 +676,8 @@ function pickFolder(spot) {
   set(spot, { view: 'folders', note: '' })
 }
 
-const SideHead = ({ look, text }) => (
-  <div className={`shrink-0 flex items-center h-[35px] px-[20px] text-[11px] ${look.c.sideHead}`}>{text}</div>
+const SideHead = ({ look, text, ends = 0 }) => (
+  <div className={`shrink-0 flex items-center h-[35px] px-[${Math.max(20, ends)}px] text-[11px] ${look.c.sideHead}`}>{text}</div>
 )
 
 // A row of the explorer: a scene, a folder or a file.
@@ -827,7 +833,7 @@ function SceneList({ app, look, spot, onOpen, flat = false }) {
 
 function StatusBar({ look, left, right, draft }) {
   return (
-    <div className={`shrink-0 flex items-center gap-[14px] h-[${look.statusH}px] px-[10px] text-[12px] ${draft ? look.c.statusDraft : look.c.status}`}>
+    <div className={`shrink-0 flex items-center gap-[14px] h-[${look.statusH}px] px-[${Math.max(10, look.ends)}px] text-[12px] ${draft ? look.c.statusDraft : look.c.status}`}>
       {left.map((text) => (
         <span className="shrink-0 whitespace-nowrap">{text}</span>
       ))}
@@ -1114,8 +1120,9 @@ function Home({ app, look, spot, facts, asking }) {
     </div>
   )
   const recent = (Array.isArray(spot.recent) ? spot.recent : []).filter((f) => f && typeof f.storage === 'string').slice(0, look.wide ? 5 : 3)
+  const pad = look.wide ? 40 : small ? 12 : 16
   const welcome = (
-    <div className={`flex flex-col flex-1 min-w-0 min-h-0 ${small ? 'overflow-y-auto' : ''} gap-[${small ? 4 : 6}px] p-[${look.wide ? 40 : small ? 12 : 16}px] ${look.c.editor}`}>
+    <div className={`flex flex-col flex-1 min-w-0 min-h-0 ${small ? 'overflow-y-auto' : ''} gap-[${small ? 4 : 6}px] pt-[${Math.max(pad, look.inset)}px] px-[${pad}px] pb-[${pad}px] ${look.c.editor}`}>
       <span className={`text-[${small ? 21 : 26}px] font-light`}>Code editor</span>
       {small ? null : (
         <span className={`text-[14px] ${look.c.dim}`}>The code of this frame's scenes, and the files in its folders</span>
@@ -1176,7 +1183,7 @@ function Ask({ look, spot, facts, work }) {
     set(spot, r.ok ? { asking: true, note: '' } : { note: r.why })
   }
   return (
-    <div className={`flex flex-col flex-1 min-w-0 min-h-0 gap-[10px] p-[16px] ${look.c.editor}`}>
+    <div className={`flex flex-col flex-1 min-w-0 min-h-0 gap-[10px] pt-[${Math.max(16, look.inset)}px] px-[16px] pb-[16px] ${look.c.editor}`}>
       {busy ? <div className={`shrink-0 h-[2px] ${look.ink ? 'bg-black' : 'bg-[#0e70c0]'}`} /> : null}
       <span className={`text-[11px] font-bold ${look.c.sideHead}`}>{changing ? 'ASK AI FOR A CHANGE' : 'ASK AI FOR A NEW SCENE'}</span>
       <span className={`text-[13px] leading-snug ${look.c.dim}`}>
@@ -1280,7 +1287,7 @@ function Workbench({ app, look, spot, facts }) {
   if (work.error) {
     return (
       <div className="flex flex-col flex-1 min-h-0">
-        <div className={`flex flex-col flex-1 items-start gap-[12px] p-[16px] text-[13px] ${look.c.editor}`}>
+        <div className={`flex flex-col flex-1 items-start gap-[12px] pt-[${Math.max(16, look.inset)}px] px-[16px] pb-[16px] text-[13px] ${look.c.editor}`}>
           <span className={look.c.dim}>{work.error}</span>
           <Button look={look} label="Back to the scenes" onClick={back} />
         </div>
@@ -1345,7 +1352,7 @@ function Workbench({ app, look, spot, facts }) {
   // Save). A narrow screen has no activity bar: its way back to the scenes is
   // first.
   const tabBar = asking ? null : (
-    <div className={`shrink-0 flex items-center gap-[6px] h-[${look.tabH}px] pr-[8px] ${look.c.tabs} ${look.wide ? '' : 'pl-[8px]'}`}>
+    <div className={`shrink-0 flex items-center gap-[6px] h-[${look.tabH}px] pr-[${Math.max(8, look.ends)}px] ${look.c.tabs} ${look.wide ? '' : `pl-[${Math.max(8, look.ends)}px]`}`}>
       {look.wide ? null : <Button look={look} label="‹" onClick={back} />}
       {tab}
       <span className="flex-1" />
@@ -1410,7 +1417,7 @@ function FolderPicker({ app, look, spot, facts }) {
     <div className="flex flex-col flex-1 min-h-0">
       <div className="flex flex-1 min-h-0">
         {look.wide ? <ActivityBar look={look} spot={spot} facts={facts} open={!!(spot.id || spot.draft || spot.folder)} /> : null}
-        <div className={`flex flex-col flex-1 min-w-0 min-h-0 gap-[10px] p-[16px] ${look.c.editor}`}>
+        <div className={`flex flex-col flex-1 min-w-0 min-h-0 gap-[10px] pt-[${Math.max(16, look.inset)}px] px-[16px] pb-[16px] ${look.c.editor}`}>
           <div className="shrink-0 flex items-center gap-[8px]">
             {look.wide ? null : <Button look={look} label="‹" onClick={() => set(spot, { view: spot.folder ? 'code' : 'list', note: '' })} />}
             <span className={`flex-1 text-[11px] font-bold ${look.c.sideHead}`}>OPEN FOLDER</span>
@@ -1508,8 +1515,8 @@ function FolderExplorer({ look, spot, work, file, title, full = false }) {
   )
   return (
     <div className={`${full ? 'flex-1 min-w-0' : `shrink-0 w-[${look.sideW}px]`} flex flex-col min-h-0 ${look.c.side}`}>
-      <SideHead look={look} text="EXPLORER" />
-      <div className={`shrink-0 flex items-center gap-[2px] h-[22px] pl-[8px] pr-[4px] text-[11px] font-bold ${look.c.sideHead}`}>
+      <SideHead look={look} text="EXPLORER" ends={full ? look.ends : 0} />
+      <div className={`shrink-0 flex items-center gap-[2px] h-[22px] pl-[${full ? Math.max(8, look.inset) : 8}px] pr-[${full ? Math.max(4, look.inset) : 4}px] text-[11px] font-bold ${look.c.sideHead}`}>
         <Icon d={OPEN} stroke size={14} />
         <span className="flex-1 min-w-0 truncate pl-[2px]">{String(title).toUpperCase()}</span>
         {writable(work.folder) ? action(NEW_FILE_ICON, () => set(spot, { naming: { kind: 'file', dir: into } })) : null}
@@ -1577,7 +1584,7 @@ function FolderBench({ app, look, spot, facts }) {
   const editor = file && !problem ? Editor({ look, spot, work, file, area }) : null
   const kind = kindOf(file)
   const tabBar = (
-    <div className={`shrink-0 flex items-center gap-[6px] h-[${look.tabH}px] pr-[8px] ${look.c.tabs} ${look.wide ? '' : 'pl-[8px]'}`}>
+    <div className={`shrink-0 flex items-center gap-[6px] h-[${look.tabH}px] pr-[${Math.max(8, look.ends)}px] ${look.c.tabs} ${look.wide ? '' : `pl-[${Math.max(8, look.ends)}px]`}`}>
       {look.wide ? null : <Button look={look} label="‹" onClick={() => set(spot, { file: '', note: '' })} />}
       {file ? (
         <div className={`shrink-0 flex items-center gap-[6px] h-[${look.tabH}px] px-[12px] text-[13px] ${look.c.tab}`}>

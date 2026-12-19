@@ -249,6 +249,8 @@ type V = {
   W: number
   H: number
   round: boolean
+  // How round the glass's corners are (context.cornerRadius), 0 on square glass.
+  corners: number
   fast: boolean
   twelve: boolean
   now: number
@@ -313,6 +315,7 @@ export function get(app, context) {
     W,
     H,
     round: context.round === true || app.frame.round === true,
+    corners: context.cornerRadius || 0,
     fast,
     twelve: s.twelve,
     now,
@@ -412,11 +415,19 @@ function Shell({ v, title, right, body }: { v: V; title: string; right: string; 
   const headH = u(42)
   const tabsH = H >= 260 ? u(36) : 0
   const bannerH = problem && v.d.cal ? u(30) : 0
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): the header's band is a row along the top edge, its ends 0.6 of
+  // their radius in. Five tabs along the bottom have no width to spare on a
+  // watch, so they keep it and stand as high as the arc is the page's margin
+  // in from the side.
+  const r = v.corners
+  const ends = Math.max(0, Math.ceil(r * 0.6) - m)
+  const e = r > m ? Math.max(m, Math.ceil(r - Math.sqrt(r * r - (r - m) * (r - m)))) : m
   const w = W - 2 * m
-  const h = H - 2 * m - headH - gap - (tabsH ? tabsH + gap : 0) - (bannerH ? bannerH + gap : 0)
+  const h = H - m - e - headH - gap - (tabsH ? tabsH + gap : 0) - (bannerH ? bannerH + gap : 0)
   return (
-    <div className={`flex flex-col w-[${W}px] h-[${H}px] p-[${m}px] gap-[${gap}px] ${t.page}`}>
-      <Header t={t} u={u} title={title} right={W >= 560 ? right : ''} onBack={back} />
+    <div className={`flex flex-col w-[${W}px] h-[${H}px] ${e > m ? `px-[${m}px] pt-[${m}px] pb-[${e}px]` : `p-[${m}px]`} gap-[${gap}px] ${t.page}`}>
+      <Header t={t} u={u} title={title} right={W >= 560 ? right : ''} onBack={back} ends={ends} />
       <div className={`w-[${w}px] h-[${h}px] overflow-hidden`}>{problem && !v.d.cal ? <Trouble v={v} w={w} h={h} text={problem} /> : body(w, h)}</div>
       {bannerH ? (
         <div onClick={retry} className={`flex items-center shrink-0 gap-[${u(8)}px] h-[${bannerH}px] px-[${u(10)}px] rounded-[${u(4)}px] ${t.look === 'color' ? 'bg-[#3b1418] text-[#ffd0d0]' : 'bg-black text-white'}`}>

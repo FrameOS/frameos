@@ -176,6 +176,9 @@ let H = 480
 // A round panel (context.round): the tools along the rim, the sheets in the
 // square inside the circle.
 let roundGlass = false
+// Glass with its corners cut off (context.cornerRadius, docs/scene-guide.md
+// "Rounded corners"): the rail, the pens and the sheets keep clear of them.
+let corner = 0
 let k = 1
 let CW = 800
 let CH = 480
@@ -691,7 +694,8 @@ const sheetSize = () => {
     const side = Math.floor((Math.min(W, H) / 2 - 12) * Math.SQRT2)
     return [side, side]
   }
-  return [Math.min(W - 24, z(560)), Math.min(H - 24, z(460))]
+  // As wide as without corners, and short enough that its own clear them.
+  return [Math.min(W - 24, z(560)), Math.min(H - 2 * Math.max(12, Math.ceil(corner * 0.6)), z(460))]
 }
 
 // The rail on a round panel: each tool on its own pad along the rim, on the
@@ -900,6 +904,7 @@ export function get(app, context) {
   W = Math.round(context.imageWidth ?? app.frame.width)
   H = Math.round(context.imageHeight ?? app.frame.height)
   roundGlass = context.round === true
+  corner = roundGlass ? 0 : context.cornerRadius || 0
   k = Math.max(1, Math.min(4, app.frame.scale || 1))
   if (W * k * H * k > 4096 * 4096) k = 1
   CW = Math.round(W * k)
@@ -948,7 +953,9 @@ export function get(app, context) {
   // is long enough (a watch).
   let across = H > W
   let b = Math.max(44, Math.min(56 * big, Math.round(Math.min(W, H) * 0.115)))
-  const fits = (long, size) => 6 * size + 5 * 6 + 12 <= long - 2 * Math.round(size * 0.15)
+  // Clear of the glass's corners: the rail between them, in from both edges.
+  const inset = Math.ceil(corner * 0.35)
+  const fits = (long, size) => 6 * size + 5 * 6 + 12 <= long - 2 * Math.max(Math.round(size * 0.15), inset)
   if (!roundGlass && !fits(across ? W : H, b)) {
     if (fits(across ? H : W, b)) across = !across
     else {
@@ -957,7 +964,7 @@ export function get(app, context) {
     }
   }
   const railLong = 6 * b + 5 * 6 + 12
-  const margin = Math.round(b * 0.15)
+  const margin = Math.max(Math.round(b * 0.15), inset)
   const railX = across ? Math.round((W - railLong) / 2) : lefty ? W - margin - (b + 12) : margin
   const railY = across ? H - margin - (b + 12) : Math.round((H - railLong) / 2)
   show()
@@ -967,14 +974,15 @@ export function get(app, context) {
   // rail or across the screen is short.
   const swatchRows = hc ? 1 : 2
   const fixedH = (swatchRows - 1) * z(8) + (hc ? z(24) : 0) + z(20) + 2 * z(12) + 2 * z(12)
-  const roomH = across ? railY - 16 : H - 16
+  const edge = Math.max(8, inset)
+  const roomH = across ? railY - 2 * edge : H - 2 * edge
   const sw = Math.max(24, Math.min(Math.round(b * 0.82), Math.floor((roomH - fixedH) / (swatchRows + 1)),
-    Math.floor((W - 16 - 2 * z(12) - 4 * z(8)) / 5)))
+    Math.floor((W - 2 * edge - 2 * z(12) - 4 * z(8)) / 5)))
   const panelW = Math.max((hc ? 2 : 5) * sw + (hc ? 1 : 4) * z(8), 4 * sw + 3 * z(8)) + 2 * z(12)
   const panelH = sw * (swatchRows + 1) + fixedH
-  const panelX = across ? Math.max(8, Math.min(W - panelW - 8, railX + b + 12))
-    : lefty ? Math.max(8, railX - panelW - 8) : Math.max(8, Math.min(W - panelW - 8, railX + b + 12 + 8))
-  const panelY = across ? -(H - railY + 8) : Math.max(8, Math.min(H - panelH - 8, railY + b))
+  const panelX = across ? Math.max(edge, Math.min(W - panelW - edge, railX + b + 12))
+    : lefty ? Math.max(edge, railX - panelW - 8) : Math.max(edge, Math.min(W - panelW - edge, railX + b + 12 + 8))
+  const panelY = across ? -(H - railY + 8) : Math.max(edge, Math.min(H - panelH - edge, railY + b))
 
   return (
     <div className={`w-[${W}px] h-[${H}px] bg-[${T.desk}]`}>

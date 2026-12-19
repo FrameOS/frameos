@@ -68,6 +68,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const squarish = !stacked && W < H * 1.5
   const u = Math.min(W, H) / 100
   const pad = Math.round(u * 5)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the clock and the date sit in
+  // from their corners (a row's ends padded more would cut the date short),
+  // and the list stops short of the bottom ones.
+  const cr = context.cornerRadius || 0
+  const edge = Math.max(pad, Math.ceil(cr * 0.35))
   // No word under 11 px: a watch's 240 px would make them 8.
   const small = Math.max(11, Math.round(u * 3.3))
   const mid = Math.max(13, Math.round(u * 4.4))
@@ -95,7 +101,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // three where the card has the room, and smaller type before an ellipsis.
   const headH = Math.round(u * 7) + Math.round(u * 3)
   const cardPad = Math.round(u * 4.5)
-  const area = H - pad * 2 - headH
+  const area = H - edge * 2 - headH
   const cardW = (W - pad * 2) * (stacked ? 1 : squarish ? 0.5 : 0.62) - (stacked ? 0 : pad) - cardPad * 2
   const titleText = next ? next.title : 'A free day'
   // When: another day's date and the hours on one line where they fit, the
@@ -247,8 +253,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   }
 
   return (
-    <div className={`flex flex-col w-full h-full bg-gradient-to-br from-[${look.back}] to-[${look.backTo}] p-[${pad}px] font-[FiraGO]`}>
-      <div className={`flex items-baseline justify-between mb-[${Math.round(u * 3)}px]`}>
+    <div className={`flex flex-col w-full h-full bg-gradient-to-br from-[${look.back}] to-[${look.backTo}] p-[${pad}px] pt-[${edge}px] pb-[${edge}px] font-[FiraGO]`}>
+      <div className={`flex items-baseline justify-between px-[${edge - pad}px] mb-[${Math.round(u * 3)}px]`}>
         <div className={`font-semibold text-[${Math.round(u * 7)}px] leading-none text-[${look.ink}]`}>{timeText(now, twelve)}</div>
         <div className={`text-[${small}px] text-[${look.soft}] min-w-0 truncate ml-[${pad}px]`}>
           {(narrow

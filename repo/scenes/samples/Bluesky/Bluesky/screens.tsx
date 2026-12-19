@@ -56,6 +56,9 @@ export type Ctx = {
   edits: Edits
   dest: string
   keyed: boolean
+  // How round the glass's corners are where the scene has the whole panel
+  // (context.cornerRadius), else 0.
+  corner?: number
 }
 export type Tab = { label: string; icon: string; avatar: string }
 export type Common = { f: Ctx; tabs: Tab[]; tab: number; depth: number; note: string; moves: PageMoves; signin: string }
@@ -196,10 +199,14 @@ export function frameOf(f: Ctx, c: Common, sc: Screen) {
   }
 
   const headH = z.s(54)
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): a tall panel's bars along its top and bottom edges pad their
+  // ends.
+  const ends = geo.mode === 'tall' ? Math.ceil((f.corner || 0) * 0.6) : 0
   const header = sc.tabs && !sc.back ? (
-    <TabBar f={f} c={c} w={geo.colW} h={headH} actions={geo.mode === 'tall' ? actions : []} />
+    <TabBar f={f} c={c} w={geo.colW} h={headH} actions={geo.mode === 'tall' ? actions : []} ends={ends} />
   ) : (
-    <div className={`flex items-center gap-[${z.s(10)}px] h-[${headH}px] px-[${z.s(12)}px] border-b ${t.line}`}>
+    <div className={`flex items-center gap-[${z.s(10)}px] h-[${headH}px] px-[${Math.max(z.s(12), ends)}px] border-b ${t.line}`}>
       {backButton}
       <div className="flex flex-col flex-1 min-w-0">
         <span className={`text-[${z.s(19)}px] font-bold truncate leading-tight`}>{sc.title}</span>
@@ -243,7 +250,7 @@ export function frameOf(f: Ctx, c: Common, sc: Screen) {
           </div>
         ) : null}
       </div>
-      <PlaceBar f={f} h={navH} signin={c.signin} />
+      <PlaceBar f={f} h={navH} signin={c.signin} ends={ends} />
     </div>
   )
 }
@@ -305,13 +312,13 @@ function Rail({ f, w, actions, signin }: { f: Ctx; w: number; actions: Action[];
 }
 
 // A tall panel's bar of places along the bottom.
-function PlaceBar({ f, h, signin }: { f: Ctx; h: number; signin: string }) {
+function PlaceBar({ f, h, signin, ends }: { f: Ctx; h: number; signin: string; ends: number }) {
   const { t, z, W } = f
   const places = placesOf(f)
   const all = f.me || !signin ? places : [...places, { id: 'signin', icon: 'key', text: 'Sign in' }]
-  const each = Math.floor(W / all.length)
+  const each = Math.floor((W - 2 * ends) / all.length)
   return (
-    <div className={`flex items-center h-[${h}px] border-t ${t.line} ${t.rail}`}>
+    <div className={`flex items-center h-[${h}px] px-[${ends}px] border-t ${t.line} ${t.rail}`}>
       {all.map((p: Place) => {
         const on = f.dest === p.id
         const tap = p.id === 'signin' ? () => push({ k: 'signin' }) : go(p.id)
@@ -339,12 +346,12 @@ function PlaceBar({ f, h, signin }: { f: Ctx; h: number; signin: string }) {
 // its end. When they do not all fit, the row shows those around the tab
 // picked, with arrows to step on (a guess at each tab's width: about half
 // an em a letter).
-function TabBar({ f, c, w, h, actions }: { f: Ctx; c: Common; w: number; h: number; actions: Action[] }) {
+function TabBar({ f, c, w, h, actions, ends }: { f: Ctx; c: Common; w: number; h: number; actions: Action[]; ends: number }) {
   const { t, z } = f
   const size = z.s(15)
   const gap = z.s(4)
   const widths = c.tabs.map((tab) => z.s(12 * 2 + 16 + 6) + Math.min(z.s(180), Math.ceil(tab.label.length * size * 0.56)))
-  const room = w - z.s(16) - actions.length * (z.s(36) + z.s(6))
+  const room = w - z.s(16) - 2 * Math.max(0, ends - z.s(8)) - actions.length * (z.s(36) + z.s(6))
   const total = widths.reduce((sum, each) => sum + each + gap, 0)
   let from = 0
   let to = c.tabs.length - 1
@@ -371,7 +378,7 @@ function TabBar({ f, c, w, h, actions }: { f: Ctx; c: Common; w: number; h: numb
     </div>
   )
   return (
-    <div className={`flex items-center gap-[${z.s(6)}px] h-[${h}px] pl-[${z.s(8)}px] pr-[${z.s(8)}px] border-b ${t.line}`}>
+    <div className={`flex items-center gap-[${z.s(6)}px] h-[${h}px] px-[${Math.max(z.s(8), ends)}px] border-b ${t.line}`}>
       <div className={`flex flex-1 min-w-0 items-center gap-[${gap}px]`}>
         {from > 0 ? <TabStep f={f} by={-1} c={c} /> : null}
         {c.tabs.map((tab, i) => (i >= from && i <= to ? chip(tab, i) : null))}

@@ -31,6 +31,9 @@ export const canvasOf = (app, context) => {
     text: Math.round(clamp(unit * 4.4, 16, 44)),
     small: Math.round(clamp(unit * 3.4, 13, 34)),
     button: Math.round(clamp(unit * 11, 44, 110)),
+    // How round the glass's corners are, which the options page keeps clear
+    // of (docs/scene-guide.md "Rounded corners").
+    corner: context?.cornerRadius || 0,
   }
 }
 
@@ -86,13 +89,16 @@ export const Stepper = ({ ui, t, label, value, min, max, step, onPick }: any) =>
 
 // The options page: the game's settings as rows of buttons, written to the
 // scene's public fields (the same ones the frame's settings show), and a
-// button to start a new game with them. A row with `min` is a number.
+// button to start a new game with them. A row with `min` is a number. The
+// title and the buttons pad their ends clear of the glass's rounded corners
+// (ui.corner), the title smaller and New game saying New where that leaves
+// them too little room.
 export const OptionsPage = ({ ui, t, title, rows, onClose, onNew }: any) => ui.round ? (
   <RoundOptionsPage ui={ui} t={t} title={title} rows={rows} onClose={onClose} onNew={onNew} />
 ) : (
   <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] ${t.page}`}>
-    <div className="flex items-center justify-between">
-      <span className={`text-[${ui.title}px] font-bold`}>{title}</span>
+    <div className={`flex items-center justify-between ${ui.corner ? `px-[${Math.max(ui.pad, Math.ceil(ui.corner * 0.6)) - ui.pad}px]` : ''}`}>
+      <span className={`text-[${ui.corner ? Math.min(ui.title, Math.floor((ui.W - 2 * Math.max(ui.pad, Math.ceil(ui.corner * 0.6))) / (String(title).length * 0.62))) : ui.title}px] font-bold`}>{title}</span>
     </div>
     <div className="flex-1 overflow-y-auto">
       <div className={`flex flex-col gap-[${ui.gap}px]`}>
@@ -107,9 +113,9 @@ export const OptionsPage = ({ ui, t, title, rows, onClose, onNew }: any) => ui.r
         )}
       </div>
     </div>
-    <div className={`flex gap-[${ui.gap}px]`}>
+    <div className={`flex gap-[${ui.gap}px] ${ui.corner ? `px-[${Math.max(ui.pad, Math.ceil(ui.corner * 0.6)) - ui.pad}px]` : ''}`}>
       <Button ui={ui} grow className={t.button} onClick={onClose}>Back</Button>
-      <Button ui={ui} grow className={t.primary} onClick={onNew}>New game</Button>
+      <Button ui={ui} grow className={t.primary} onClick={onNew}>{ui.corner && 5.96 * ui.text > (ui.W - 2 * Math.max(ui.pad, Math.ceil(ui.corner * 0.6)) - ui.gap) / 2 ? 'New' : 'New game'}</Button>
     </div>
   </div>
 )

@@ -306,8 +306,8 @@ const ScoreChips = memo(({ ui, t }) => {
 })
 
 // New game, lit once the game is done.
-const NewButton = memo(({ ui, t, grow, onClick }) => (
-  <Button ui={ui} grow={grow} className={info.value.done ? t.primary : t.button} onClick={onClick}>New game</Button>
+const NewButton = memo(({ ui, t, grow, onClick, word }) => (
+  <Button ui={ui} grow={grow} className={info.value.done ? t.primary : t.button} onClick={onClick}>{word || 'New game'}</Button>
 ))
 
 // On a round panel: the moves or whose turn it is, centred in the arc above the cards.
@@ -450,9 +450,17 @@ export function get(app, context) {
     )
   }
 
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the rows over and under the
+  // cards pad their ends, and New game says New where that leaves it too
+  // little room (a watch).
+  const r = context.cornerRadius || 0
+  const ends = Math.max(ui.pad, Math.ceil(r * 0.6))
+  const rowPad = !side && r ? `px-[${ends - ui.pad}px]` : ''
+  const newWord = !side && r && 5.96 * ui.text > (ui.W - 2 * ends - ui.gap) / 2 ? 'New' : null
   const scoreChips = game.players === 2 ? <ScoreChips ui={ui} t={t} /> : null
   const status = <Status ui={ui} t={t} />
-  const newButton = <NewButton ui={ui} t={t} grow={!side} onClick={restartLast} />
+  const newButton = <NewButton ui={ui} t={t} grow={!side} onClick={restartLast} word={newWord} />
   const optionsButton = <Button ui={ui} grow={!side} className={t.button} onClick={() => frameos.remember('page', 'options')}>Options</Button>
 
   if (side) {
@@ -474,12 +482,12 @@ export function get(app, context) {
   }
   return (
     <div className={`flex flex-col w-full h-full p-[${ui.pad}px] gap-[${ui.gap}px] ${t.page}`}>
-      <div className={`flex items-center justify-between gap-[${ui.gap}px] h-[${ui.button}px]`}>
+      <div className={`flex items-center justify-between gap-[${ui.gap}px] h-[${ui.button}px] ${rowPad}`}>
         {status}
         {scoreChips}
       </div>
       <div className="flex-1 flex items-center justify-center">{board}</div>
-      <div className={`flex gap-[${ui.gap}px]`}>
+      <div className={`flex gap-[${ui.gap}px] ${rowPad}`}>
         {newButton}
         {optionsButton}
       </div>

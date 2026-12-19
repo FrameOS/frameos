@@ -207,7 +207,9 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 
 // ---------------------------------------------------------------- the screens
 
-type View = { t: Theme; z: Sizes; W: number; H: number; cache: Cache; problem: string; tight: boolean }
+// clear: how far in from both edges a thing at a corner keeps clear of the
+// glass's rounded corners, 0 on square glass.
+type View = { t: Theme; z: Sizes; W: number; H: number; clear: number; cache: Cache; problem: string; tight: boolean }
 
 function rowsOf(v: View) {
   return shown.map((task, i) => {
@@ -237,7 +239,7 @@ function wide(v: View) {
   const now = new Date()
   return (
     <div className={`flex w-full h-full ${t.page}`}>
-      <div className={`flex flex-col w-[32%] shrink-0 gap-[${z.s(18)}px] p-[${z.s(24)}px] ${t.side}`}>
+      <div className={`flex flex-col w-[32%] shrink-0 gap-[${z.s(18)}px] p-[${Math.max(z.s(24), v.clear)}px] ${t.side}`}>
         <div className="flex flex-col">
           <span className={`text-[${z.s(18)}px] ${t.muted}`}>{WEEKDAYS[now.getDay()]}</span>
           <span className={`text-[${z.s(30)}px] font-bold leading-tight`}>{`${MONTH_NAMES[now.getMonth()]} ${now.getDate()}`}</span>
@@ -250,7 +252,7 @@ function wide(v: View) {
           <RefreshButton t={t} z={z} />
         </div>
       </div>
-      <div className={`flex-1 min-w-0 flex flex-col gap-[${z.s(10)}px] px-[${z.s(20)}px] py-[${z.s(12)}px]`}>
+      <div className={`flex-1 min-w-0 flex flex-col gap-[${z.s(10)}px] px-[${z.s(20)}px] py-[${Math.max(z.s(12), v.clear)}px]`}>
         {v.problem ? <Banner t={t} z={z} text={v.problem} onClose={() => note('')} /> : null}
         {listBox(v, '')}
       </div>
@@ -261,9 +263,11 @@ function wide(v: View) {
 // A tall or square panel: the list's name and the tally on top.
 function tall(v: View) {
   const { t, z, cache, tight } = v
+  const P = z.s(tight ? 12 : 20)
+  const E = Math.max(P, v.clear)
   return (
-    <div className={`flex flex-col w-full h-full gap-[${z.s(tight ? 8 : 12)}px] p-[${z.s(tight ? 12 : 20)}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${z.s(8)}px]`}>
+    <div className={`flex flex-col w-full h-full gap-[${z.s(tight ? 8 : 12)}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${z.s(8)}px]${E > P ? ` px-[${E - P}px]` : ''}`}>
         <div className="flex-1 min-w-0 flex flex-col">
           <ListName t={t} z={z} title={cache.list.title} many={cache.lists.length > 1} size={tight ? 22 : 28} />
           <TallyLine t={t} z={z} size={tight ? 14 : 16} />
@@ -312,10 +316,12 @@ function round(v: View) {
 }
 
 // The task lists of the account, to pick the one the frame shows.
-function listsScreen(t: Theme, z: Sizes, cache: Cache, inSquare: (ui: any) => any) {
+function listsScreen(t: Theme, z: Sizes, cache: Cache, inSquare: (ui: any) => any, clear: number) {
+  const P = z.s(16)
+  const E = Math.max(P, clear)
   return inSquare(
-    <div className={`flex flex-col w-full h-full gap-[${z.s(12)}px] p-[${z.s(16)}px] ${t.page}`}>
-      <div className={`flex items-center gap-[${z.s(8)}px]`}>
+    <div className={`flex flex-col w-full h-full gap-[${z.s(12)}px] px-[${P}px] py-[${E}px] ${t.page}`}>
+      <div className={`flex items-center gap-[${z.s(8)}px]${E > P ? ` px-[${E - P}px]` : ''}`}>
         <div className={`w-[${z.s(44)}px] h-[${z.s(44)}px] shrink-0 rounded-full flex items-center justify-center ${t.button}`} onClick={closeLists}>
           <Icon name="back" size={z.s(24)} />
         </div>
@@ -339,7 +345,7 @@ function listsScreen(t: Theme, z: Sizes, cache: Cache, inSquare: (ui: any) => an
 
 // ---------------------------------------------------------------- the screens before the list
 
-type Fit = { tight?: boolean; round?: { W: number; H: number } }
+type Fit = { tight?: boolean; round?: { W: number; H: number }; corner?: number }
 
 function setupScreen(t: Theme, z: Sizes, fit: Fit) {
   return (
@@ -416,7 +422,7 @@ export function get(app, context) {
   const z = sizesOf(W, H)
   // A tall panel sets the setup screens a little larger: its height has the room.
   const zSetup = !isRound && H >= W * 1.25 && z.k === 1 ? sizesOf(W, H, Math.min(1.3, W / 400, H / 640)) : z
-  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400 }
+  const fit: Fit = isRound ? { round: { W, H } } : { tight: H < 400, corner: context?.cornerRadius || 0 }
   const interval = Math.max(60, Number(app.state.refreshInterval) || 900)
 
   newRender()
@@ -491,8 +497,12 @@ export function get(app, context) {
   })
   tally()
 
-  if (frameos.recall('view') === 'lists' && cache.lists.length > 1) return listsScreen(t, z, cache, inSquare)
-  const v: View = { t, z, W, H, cache, problem, tight: z.small || H < 400 }
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the screens keep their page that
+  // far from its top and bottom edges, and their header from the sides.
+  const clear = Math.ceil((context?.cornerRadius || 0) * 0.35)
+  if (frameos.recall('view') === 'lists' && cache.lists.length > 1) return listsScreen(t, z, cache, inSquare, clear)
+  const v: View = { t, z, W, H, clear, cache, problem, tight: z.small || H < 400 }
   if (isRound) return round({ ...v, tight: true })
   if (W >= H * 1.3 && W >= 640) return wide(v)
   return tall(v)

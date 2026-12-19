@@ -66,8 +66,9 @@ export function onEvent(app, context) {
 
 // ---------------------------------------------------------------- the screens before the player
 
-// How the setup screens fit the panel: `round` its circle, `tight` a short one.
-type Fit = { tight?: boolean; round?: { W: number; H: number } }
+// How the setup screens fit the panel: `round` its circle, `tight` a short
+// one, `corner` how round the glass's corners are.
+type Fit = { tight?: boolean; round?: { W: number; H: number }; corner?: number }
 
 function setupScreen(t: Theme, z: Sizes, fit: Fit) {
   return (
@@ -146,12 +147,14 @@ export function get(app, context) {
           : sizesOf(W, H)
   const fast = app.frame.fast ?? !app.frame.paper
   // A small screen (a 2.8" LCD) leaves out the album, what comes next and
-  // the volume.
-  const c: Ctx = { t, z, fast, app, compact: !isRound && Math.min(W, H) < 360 }
+  // the volume. `clear` keeps what is at a corner clear of the glass's
+  // rounded corners (context.cornerRadius, docs/scene-guide.md "Rounded
+  // corners").
+  const c: Ctx = { t, z, fast, app, compact: !isRound && Math.min(W, H) < 360, clear: Math.ceil((context?.cornerRadius || 0) * 0.35) }
   // The setup screens use a round panel's whole circle, their type sized by
   // it (never under what 480 px gives); a short screen packs them tighter; a
   // tall one sets them a little larger, as its height has the room.
-  const setup: Fit = isRound ? { round: { W, H } } : { tight: H < 400 }
+  const setup: Fit = isRound ? { round: { W, H } } : { tight: H < 400, corner: context?.cornerRadius || 0 }
   const zSetup = isRound ? sizesOf(clamp((Math.min(W, H) / 2 - 12) / 170, 1, 1.3) * 480, 480)
     : shape === 'tall' ? sizesOf(W, H, 400, 640) : z
 

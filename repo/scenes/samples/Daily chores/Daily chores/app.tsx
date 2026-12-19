@@ -397,6 +397,13 @@ export function get(app, context) {
   const rowZ = compact ? z * 0.85 : z
   const pad = compact ? px(12) : px(20)
   const gap = compact ? px(8) : px(12)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header, the footer and the
+  // Add row sit in from their corners (their ends padded more would cut the
+  // title and the footer's line short on a watch), and the list stops short
+  // of the bottom ones.
+  const r = (context && context.cornerRadius) || 0
+  const edge = Math.max(pad, Math.ceil(r * 0.35))
 
   const List = ({ list, readOnly, rowH }) => (
     <div className={`flex flex-col gap-[${px(14)}px]`}>
@@ -506,7 +513,7 @@ export function get(app, context) {
     ? Math.max(buttonH, Math.ceil(1.25 * (px(24) + px(13))), historyAt === 'header' ? history.height : 0)
     : Math.max(buttonH, Math.ceil(1.5 * (px(34) + px(16))))
   const header = (
-    <div className={`shrink-0 flex items-center gap-[${compact ? px(10) : px(14)}px] h-[${headerH}px]`}>
+    <div className={`shrink-0 flex items-center gap-[${compact ? px(10) : px(14)}px] h-[${headerH}px] px-[${edge - pad}px]`}>
       <div className="flex-1 min-w-0 flex flex-col">
         <span className={`text-[${compact ? px(24) : px(34)}px] ${compact ? 'leading-tight' : ''} font-bold truncate`}>{title}</span>
         <span className={`text-[${compact ? px(13) : px(16)}px] ${compact ? 'leading-tight' : ''} ${t.muted} truncate`}>{dateLine}</span>
@@ -580,7 +587,7 @@ export function get(app, context) {
       )
     }
     return (
-      <div className={`flex flex-col w-full h-full gap-[${gap}px] p-[${pad}px] ${t.page}`}>
+      <div className={`flex flex-col w-full h-full gap-[${gap}px] p-[${pad}px] pt-[${edge}px] pb-[${edge}px] ${t.page}`}>
         {header}
         <span className={`text-[${px(15)}px] ${t.muted}`}>
           One chore a line. Add @mon,thu or @weekdays for the days it is due, and #Name for who does it.
@@ -616,7 +623,7 @@ export function get(app, context) {
             )}
           </div>
         </div>
-        <div className={`flex items-center gap-[${px(10)}px]`}>
+        <div className={`flex items-center gap-[${px(10)}px] px-[${edge - pad}px]`}>
           <input
             className={`flex-1 h-[${px(48)}px] px-[${px(14)}px] rounded-[${px(12)}px] text-[${px(18)}px] ${t.card} ${t.field}`}
             value={draft}
@@ -638,7 +645,7 @@ export function get(app, context) {
     ? historyAt === 'footer' ? history.height : 0
     : Math.max(historyAt === 'footer' ? history.height : 0, Math.ceil(2 * 1.5 * px(13)))
   const footer = !footerH ? null : (
-    <div className={`shrink-0 flex items-end gap-[${compact ? px(10) : px(14)}px] h-[${footerH}px]`}>
+    <div className={`shrink-0 flex items-end gap-[${compact ? px(10) : px(14)}px] h-[${footerH}px] px-[${edge - pad}px]`}>
       {historyAt === 'footer' ? <History days={historyBars} z={z} t={t} small={compact} /> : null}
       <div className="flex-1 min-w-0 flex flex-col">
         {compact ? (
@@ -659,7 +666,7 @@ export function get(app, context) {
   // with room to spare, taller rows.
   const progressH = due.length ? (compact ? px(8) : px(10)) : 0
   const parts = 2 + (progressH ? 1 : 0) + (peek ? 1 : 0) + (footerH ? 1 : 0)
-  const bodyH = H - 2 * pad - headerH - progressH - (peek ? buttonH : 0) - footerH - (parts - 1) * gap
+  const bodyH = H - 2 * edge - headerH - progressH - (peek ? buttonH : 0) - footerH - (parts - 1) * gap
   const baseRowH = compact ? px(44) : px(54)
   const rowGap = px(8)
   const listRows = Math.ceil(due.length / (twoColumns ? 2 : 1))
@@ -752,7 +759,7 @@ export function get(app, context) {
   }
 
   return (
-    <div className={`flex flex-col w-full h-full gap-[${gap}px] p-[${pad}px] ${t.page}`}>
+    <div className={`flex flex-col w-full h-full gap-[${gap}px] p-[${pad}px] pt-[${edge}px] pb-[${edge}px] ${t.page}`}>
       {header}
       {due.length ? <Progress total={due.length} h={progressH} t={t} /> : null}
       {body}

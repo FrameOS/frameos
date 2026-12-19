@@ -67,8 +67,9 @@ export function geometry(ui, prefs, book) {
   const fs = Math.round(SIZES[prefs.size] * zoom)
   const lh = Math.round(fs * SPACINGS[prefs.spacing])
   const margin = Math.round(Math.max(14, Math.min(64, (ui.width / zoom / 22) * MARGINS[prefs.margin])) * zoom)
-  const bar = Math.round(34 * zoom)
-  const foot = prefs.status === 'none' ? Math.round(14 * zoom) : prefs.status === 'bar' ? Math.round(18 * zoom) : bar
+  // The bars taller where the glass's corners would cut them (ui.lift: a watch).
+  const bar = Math.round(34 * zoom) + ui.lift
+  const foot = (prefs.status === 'none' ? Math.round(14 * zoom) : prefs.status === 'bar' ? Math.round(18 * zoom) : Math.round(34 * zoom)) + ui.lift
   // Two columns when one would run past about 80 characters a line (an
   // average character is half an em), so each still holds 40.
   const cols = prefs.columns !== 1 && (ui.width - margin * 2) / (fs * 0.5) > 80 ? 2 : 1

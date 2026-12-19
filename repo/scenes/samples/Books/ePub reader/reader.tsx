@@ -183,7 +183,7 @@ export function Reader({ ui, spot, book, g, prefs, spread, marks, bookmark, shar
           else if (e.direction === 'right' || e.direction === 'down') A.turn(-1)
         }}
       />
-      <div className={`absolute left-0 right-0 top-0 flex items-center gap-[${px(6)}] h-[${raw(g.bar)}] px-[${raw(Math.max(4, g.margin - 8 * Z.zoom))}]`}>
+      <div className={`absolute left-0 right-0 top-0 flex items-center gap-[${px(6)}] h-[${raw(g.bar)}] pt-[${ui.lift}px] px-[${raw(Math.max(4, g.margin - 8 * Z.zoom, ui.ends))}]`}>
         <Tool ui={ui} icon={I.book} onClick={() => A.go({ view: 'library' })} />
         <div className={`flex-1 min-w-0 h-full flex items-center ${ui.sheetMuted}`} onClick={() => A.go({ view: 'contents', tab: 'toc', lists: null })}>
           <span className={`truncate text-[${px(14)}]`}>{[book.title, label && label !== book.title ? label : ''].filter(Boolean).join(' · ')}</span>
@@ -194,7 +194,7 @@ export function Reader({ ui, spot, book, g, prefs, spread, marks, bookmark, shar
       </div>
       {prefs.status === 'full' ? (
         <div
-          className={`absolute left-0 right-0 bottom-0 flex items-center justify-between gap-[${px(10)}] h-[${raw(statusH)}] px-[${raw(g.margin)}] text-[${px(13)}] ${ui.sheetMuted}`}
+          className={`absolute left-0 right-0 bottom-0 flex items-center justify-between gap-[${px(10)}] h-[${raw(statusH)}] pb-[${ui.lift}px] px-[${raw(Math.max(g.margin, ui.ends))}] text-[${px(13)}] ${ui.sheetMuted}`}
           onClick={() => A.go({ sheet: 'goto', gotoF: share })}
         >
           <span className="whitespace-nowrap">{`Chapter ${at.s + 1} of ${book.spine.length}`}</span>
@@ -233,7 +233,7 @@ function PickBar({ ui, spot, g, A }) {
   const selm = spot.selm
   const hint = selm.phase === 'start' ? (selm.keys ? 'Next and Prev move the start; Action picks it' : 'Tap where it starts, or where it ends') : selm.keys ? 'Next and Prev move the end; Action highlights' : 'Tap the last word; swipe for the next page'
   return (
-    <div className={`absolute left-0 right-0 bottom-0 flex items-center gap-[${px(6)}] px-[${px(10)}] py-[${px(6)}] ${ui.sheetSoft} ${ui.ink ? '' : 'border-t'} border-[${ui.rule}]`}>
+    <div className={`absolute left-0 right-0 bottom-0 flex items-center gap-[${px(6)}] px-[${Math.max(Math.round(10 * Z.zoom), ui.ends)}px] pt-[${px(6)}] pb-[${Math.round(6 * Z.zoom) + ui.lift}px] ${ui.sheetSoft} ${ui.ink ? '' : 'border-t'} border-[${ui.rule}]`}>
       <span className={`flex-1 min-w-0 text-[${px(13)}] ${ui.sheetMuted} truncate`}>{hint}</span>
       <Btn ui={ui} sheet small size={34} label="Cancel" onClick={() => A.go({ selm: null })} />
       <Btn ui={ui} sheet small size={34} label="Note" icon={I.pen} onClick={() => A.keepPick(true)} />
@@ -279,7 +279,7 @@ function TypeSheet({ ui, prefs, g, A }) {
         <span className={`flex-1 text-[${px(16)}] font-bold`}>Text and layout</span>
         <Btn ui={ui} sheet small size={32} label="Done" primary onClick={() => A.go({ sheet: null })} />
       </div>
-      <div className={`${wide ? 'grid grid-cols-2 gap-x-[' + px(18) + ']' : 'flex flex-col'} overflow-y-auto px-[${px(14)}] pb-[${px(10)}] gap-y-[${px(2)}]`}>{rows}</div>
+      <div className={`${wide ? 'grid grid-cols-2 gap-x-[' + px(18) + ']' : 'flex flex-col'} overflow-y-auto px-[${Math.max(Math.round(14 * Z.zoom), ui.under)}px] pb-[${Math.max(Math.round(10 * Z.zoom), ui.under)}px] gap-y-[${px(2)}]`}>{rows}</div>
     </div>
   )
 }
@@ -290,7 +290,7 @@ function GotoSheet({ ui, spot, book, A }) {
   const place = A.placeAt(f)
   let label = `Chapter ${place.s + 1}`
   for (const entry of book.toc || []) if (entry.s <= place.s) label = entry.label
-  const w = ui.width - Math.round(48 * Z.zoom)
+  const w = ui.width - 2 * Math.max(Math.round(24 * Z.zoom), ui.under)
   const set = (e) => A.go({ gotoF: Math.max(0, Math.min(1, e.localX / e.width)) })
   const step = (by) => A.go({ gotoF: Math.max(0, Math.min(1, f + by)) })
   const chapter = (by) => {
@@ -301,7 +301,7 @@ function GotoSheet({ ui, spot, book, A }) {
     A.go({ gotoF: Math.min(1, (sum + 1) / total) })
   }
   return (
-    <div className={`absolute left-0 right-0 bottom-0 flex flex-col gap-[${px(10)}] px-[${px(24)}] py-[${px(14)}] ${ui.sheet} ${ui.ink ? 'border-t-2 border-black' : 'border-t'} border-[${ui.rule}]`}>
+    <div className={`absolute left-0 right-0 bottom-0 flex flex-col gap-[${px(10)}] px-[${Math.max(Math.round(24 * Z.zoom), ui.under)}px] pt-[${px(14)}] pb-[${Math.max(Math.round(14 * Z.zoom), ui.under)}px] ${ui.sheet} ${ui.ink ? 'border-t-2 border-black' : 'border-t'} border-[${ui.rule}]`}>
       <div className="flex items-center">
         <span className={`flex-1 min-w-0 truncate text-[${px(16)}] font-bold`}>{label}</span>
         <span className={`text-[${px(16)}] ${ui.sheetMuted}`}>{`${Math.round(f * 100)}%`}</span>
@@ -331,7 +331,7 @@ function EndSheet({ ui, spot, book, A }) {
   const place = (spot.books && spot.books[book.path]) || {}
   const days = place.first ? Math.max(1, Math.round((Date.now() - place.first) / 86400000)) : 0
   return (
-    <div className={`absolute left-0 right-0 bottom-0 flex flex-col items-center gap-[${px(8)}] px-[${px(24)}] py-[${px(18)}] ${ui.sheet} ${ui.ink ? 'border-t-2 border-black' : 'border-t'} border-[${ui.rule}]`}>
+    <div className={`absolute left-0 right-0 bottom-0 flex flex-col items-center gap-[${px(8)}] px-[${Math.max(Math.round(24 * Z.zoom), ui.under)}px] pt-[${px(18)}] pb-[${Math.max(Math.round(18 * Z.zoom), ui.under)}px] ${ui.sheet} ${ui.ink ? 'border-t-2 border-black' : 'border-t'} border-[${ui.rule}]`}>
       <Icon d={I.flag} size={28} stroke width={2} />
       <span className={`text-[${px(20)}] font-bold text-center`}>{`You finished ${book.title}`}</span>
       <span className={`text-[${px(14)}] ${ui.sheetMuted} text-center`}>

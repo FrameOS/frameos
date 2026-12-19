@@ -226,7 +226,7 @@ export function get(app, context) {
   const z = sizesOf(W, H)
   const asked = String(frameos.recall('ask') || '')
   if (asked) frameos.remember('ask', null)
-  const base = { t, z, W, H, round, scale, show: s.amounts }
+  const base = { t, z, W, H, round, scale, show: s.amounts, corners: context.cornerRadius || 0 }
 
   // ------------------------------------------------ the token
   const token = textOf(app, 'token')
@@ -521,7 +521,11 @@ export function get(app, context) {
 
 // ---------------------------------------------------------------- the pieces
 
-type Base = { t: Theme; z: Sizes; W: number; H: number; round: boolean; scale: number; show: boolean }
+// `corners`: how round the glass's corners are (context.cornerRadius), 0 on
+// square glass. Each view keeps its page 0.35 of it from the top and bottom
+// edges, and its head and footer from the sides (docs/scene-guide.md
+// "Rounded corners").
+type Base = { t: Theme; z: Sizes; W: number; H: number; round: boolean; scale: number; show: boolean; corners: number }
 type Look = Base & {
   cf: Cf
   h12: boolean
@@ -576,10 +580,10 @@ function MonthNav(v: Look & { big?: boolean }) {
 }
 
 // The head of a view that is not the month: Back, its name and what it is in.
-function Head(v: Look & { title: string; sub: string; right?: any }) {
+function Head(v: Look & { title: string; sub: string; right?: any; inset?: number }) {
   const { t, z } = v
   return (
-    <div className={`flex items-center gap-[${z.s(10)}px]`}>
+    <div className={`flex items-center gap-[${z.s(10)}px]${v.inset ? ` px-[${v.inset}px]` : ''}`}>
       <RoundButton t={t} z={z} icon="back" onClick={() => up()} />
       <div className="flex flex-col flex-1 min-w-0">
         <span className={`text-[${z.s(22)}px] font-bold leading-tight truncate`}>{v.title}</span>
@@ -604,9 +608,9 @@ function Notes(v: Look) {
   )
 }
 
-function Footer(v: Look) {
+function Footer(v: Look & { inset?: number }) {
   const { t, z } = v
-  return <span className={`text-[${z.s(12)}px] ${t.muted} truncate`}>{v.footer}</span>
+  return <span className={`text-[${z.s(12)}px] ${t.muted} truncate${v.inset ? ` px-[${v.inset}px]` : ''}`}>{v.footer}</span>
 }
 
 // An amount, or nothing when amounts are hidden.
@@ -838,9 +842,10 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
   const { t, z } = v
   const { w, h } = roomOf(v)
   const m = v.round ? 0 : z.s(16)
+  const e = Math.max(m, Math.ceil(v.corners * 0.35))
   const gap = z.s(v.round ? 8 : 12)
   const top = (
-    <div className={`flex items-center gap-[${z.s(10)}px]`}>
+    <div className={`flex items-center gap-[${z.s(10)}px]${e > m ? ` px-[${e - m}px]` : ''}`}>
       <MonthNav {...v} big={!v.round && w >= 600} />
       <div className="flex-1" />
       {v.round ? null : (
@@ -859,7 +864,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
     const columns = Math.max(2, Math.min(4, Math.floor(rest / 330)))
     const cardW = Math.floor((rest - (columns - 1) * gap) / columns) - 2 * z.s(14) - 2
     return (
-      <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${t.page}`}>
+      <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${t.page}`}>
         {top}
         <Notes {...v} />
         <div className={`flex flex-1 min-h-0 gap-[${gap}px]`}>
@@ -875,7 +880,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
             </div>
           </div>
         </div>
-        <Footer {...v} />
+        <Footer {...v} inset={e - m} />
       </div>
     )
   }
@@ -884,7 +889,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
     const left = Math.round((w - 2 * m - gap) * 0.36)
     const listW = w - 2 * m - gap - left - 2 * z.s(14) - 2
     return (
-      <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${t.page}`}>
+      <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${t.page}`}>
         {top}
         <Notes {...v} />
         <div className={`flex flex-1 min-h-0 gap-[${gap}px]`}>
@@ -898,7 +903,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
             <GroupList {...v} w={listW} grow />
           </div>
         </div>
-        <Footer {...v} />
+        <Footer {...v} inset={e - m} />
       </div>
     )
   }
@@ -906,7 +911,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
   // Tall and square: the groups, then what needs attention, in one list
   // that scrolls.
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
       {top}
       <Notes {...v} />
       <Hero {...v} row={w >= 420} />
@@ -915,7 +920,7 @@ function Overview(v: Look & { groups: GroupRow[]; sum?: MonthSum }) {
         <GroupList {...v} w={listW} grow={false} />
         <Attention {...v} />
       </div>
-      {v.round ? null : <Footer {...v} />}
+      {v.round ? null : <Footer {...v} inset={e - m} />}
     </div>
   )
   if (!v.round) return ui
@@ -984,6 +989,7 @@ function GroupView(v: Look & { group: GroupRow }) {
   const { t, z, group } = v
   const { w, h } = roomOf(v)
   const m = v.round ? 0 : z.s(16)
+  const e = Math.max(m, Math.ceil(v.corners * 0.35))
   const gap = z.s(v.round ? 8 : 12)
   const wide = !v.round && w >= h * 1.25
   const columns = wide && w >= 700 ? 2 : 1
@@ -996,14 +1002,14 @@ function GroupView(v: Look & { group: GroupRow }) {
     </div>
   ))
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
-      <Head {...v} title={group.n} sub={`${v.round ? `${monthShort(v.months.m)} · ` : ''}${v.show ? 'Available ' : ''}${total}`} right={right} />
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
+      <Head {...v} inset={e - m} title={group.n} sub={`${v.round ? `${monthShort(v.months.m)} · ` : ''}${v.show ? 'Available ' : ''}${total}`} right={right} />
       <Notes {...v} />
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className={`grid grid-cols-${columns} gap-[${z.s(8)}px]`}>{rows}</div>
       </div>
       {v.round ? null : (
-        <div className={`flex ${w >= 600 ? 'flex-row items-center' : 'flex-col-reverse'} gap-[${z.s(8)}px]`}>
+        <div className={`flex ${w >= 600 ? 'flex-row items-center' : 'flex-col-reverse'} gap-[${z.s(8)}px]${e > m ? ` px-[${e - m}px]` : ''}`}>
           <div className="flex-1 min-w-0">
             <Footer {...v} />
           </div>
@@ -1107,13 +1113,14 @@ function CategoryView(v: Look & { group: GroupRow; row: Row; txs: Txs | null }) 
   const { t, z, row } = v
   const { w, h } = roomOf(v)
   const m = v.round ? 0 : z.s(16)
+  const e = Math.max(m, Math.ceil(v.corners * 0.35))
   const gap = z.s(v.round ? 8 : 12)
   const wide = !v.round && w >= h * 1.25
-  const head = <Head {...v} title={row.n} sub={`${v.group.n} · ${monthName(v.months.m)}`} right={v.round || !wide ? null : <MonthNav {...v} />} />
+  const head = <Head {...v} inset={e - m} title={row.n} sub={`${v.group.n} · ${monthName(v.months.m)}`} right={v.round || !wide ? null : <MonthNav {...v} />} />
   if (wide) {
     const left = Math.round((w - 2 * m - gap) * 0.42)
     return (
-      <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${t.page}`}>
+      <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${t.page}`}>
         {head}
         <Notes {...v} />
         <div className={`flex flex-1 min-h-0 gap-[${gap}px]`}>
@@ -1122,12 +1129,12 @@ function CategoryView(v: Look & { group: GroupRow; row: Row; txs: Txs | null }) 
           </div>
           <TxList {...v} />
         </div>
-        <Footer {...v} />
+        <Footer {...v} inset={e - m} />
       </div>
     )
   }
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
       {head}
       <Notes {...v} />
       {v.round ? (
@@ -1141,7 +1148,7 @@ function CategoryView(v: Look & { group: GroupRow; row: Row; txs: Txs | null }) 
         <CategoryHero {...v} compact={h < 600} w={w - 2 * m - 2 * z.s(14) - 2} />
       )}
       {v.round ? null : <TxList {...v} />}
-      {v.round ? null : <Footer {...v} />}
+      {v.round ? null : <Footer {...v} inset={e - m} />}
     </div>
   )
   return frameOf(v, ui)
@@ -1189,6 +1196,7 @@ function Accounts(v: Look & { accounts: Account[] }) {
   const { t, z } = v
   const { w, h } = roomOf(v)
   const m = v.round ? 0 : z.s(16)
+  const e = Math.max(m, Math.ceil(v.corners * 0.35))
   const gap = z.s(v.round ? 8 : 12)
   const open = v.accounts.filter((a) => !a.closed)
   const budget = open.filter((a) => a.on)
@@ -1212,11 +1220,11 @@ function Accounts(v: Look & { accounts: Account[] }) {
     </div>
   )
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
-      <Head {...v} title="Accounts" sub={`${v.plan.n} · ${sub}`} />
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${gap}px] ${v.round ? '' : t.page}`}>
+      <Head {...v} inset={e - m} title="Accounts" sub={`${v.plan.n} · ${sub}`} />
       <Notes {...v} />
       {v.accounts.length || !v.problems.length ? lists : <div className="flex-1" />}
-      {v.round ? null : <Footer {...v} />}
+      {v.round ? null : <Footer {...v} inset={e - m} />}
     </div>
   )
   return frameOf(v, ui)
@@ -1228,9 +1236,10 @@ function Plans(v: Look & { list: Plan[] }) {
   const { t, z } = v
   const { w, h } = roomOf(v)
   const m = v.round ? 0 : z.s(16)
+  const e = Math.max(m, Math.ceil(v.corners * 0.35))
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] p-[${m}px] gap-[${z.s(12)}px] ${v.round ? '' : t.page}`}>
-      <Head {...v} title="Plans" sub="Pick the plan to show" />
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] px-[${m}px] py-[${e}px] gap-[${z.s(12)}px] ${v.round ? '' : t.page}`}>
+      <Head {...v} inset={e - m} title="Plans" sub="Pick the plan to show" />
       <div className="flex-1 min-h-0 overflow-y-auto">
       <div className={`rounded-[${z.s(18)}px] ${t.card}`}>
         {v.list.map((plan, i) => (
@@ -1265,6 +1274,9 @@ function Setup(v: Base & { refused: boolean }) {
     </div>
   )
   const canOpen = typeof frameos.dispatch === 'function'
+  // The buttons end the page: a row along its bottom edge, whose ends keep
+  // clear of the glass's rounded corners.
+  const ends = v.round ? 0 : Math.max(0, Math.ceil(v.corners * 0.6) - z.s(24))
   const words = (
     <div className={`flex flex-col gap-[${z.s(10)}px] min-w-0 ${wide ? 'flex-1' : ''}`}>
       <div className={`flex items-center gap-[${z.s(8)}px] ${v.refused ? t.bad : ''}`}>
@@ -1281,7 +1293,7 @@ function Setup(v: Base & { refused: boolean }) {
         </div>
       )}
       {v.round ? null : <span className={`text-[${z.s(13)}px] ${t.muted}`}>The frame only reads: it never changes anything in YNAB.</span>}
-      <div className={`flex gap-[${z.s(8)}px]`}>
+      <div className={`flex gap-[${z.s(8)}px]${ends ? ` px-[${ends}px]` : ''}`}>
         {canOpen ? (
           <div onClick={() => frameos.dispatch('sceneSettings')} className={`flex items-center gap-[${z.s(6)}px] rounded-full px-[${z.s(16)}px] py-[${z.s(8)}px] ${t.primary}`}>
             <Icon name="settings" size={z.s(16)} />

@@ -237,9 +237,9 @@ export function Bar({ t, z, value, fast, thick, grow, onDraft, onSet }: {
 // the top, the steps scroll in the middle of the circle with the note after
 // them, and the button stays in the arc at the bottom.
 export type Step = { head: string; text: string; code?: string }
-export function SetupScreen({ t, z, icon, title, intro, steps, problem, action, note, tight, round }: {
+export function SetupScreen({ t, z, icon, title, intro, steps, problem, action, note, tight, round, corner }: {
   t: Theme; z: Sizes; icon: string; title: string; intro: string; steps: Step[]; problem?: string; action?: any; note?: string
-  tight?: boolean; round?: { W: number; H: number }
+  tight?: boolean; round?: { W: number; H: number }; corner?: number
 }) {
   const g = (px: number) => z.s(tight ? px * 0.55 : px)
   // Type never under what reads on a small panel (a little more with the
@@ -302,8 +302,14 @@ export function SetupScreen({ t, z, icon, title, intro, steps, problem, action, 
       </div>
     )
   }
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header at the top and the
+  // button and the note at the bottom sit that far in from both edges.
+  const pad = g(20)
+  const edge = Math.max(pad, Math.ceil((corner || 0) * 0.35))
+  const inset = edge > pad ? `px-[${edge - pad}px] ` : ''
   const header = (
-    <div className={`flex items-center gap-[${z.s(12)}px]`}>
+    <div className={`${inset}flex items-center gap-[${z.s(12)}px]`}>
       <div className={`w-[${f(48, 28)}px] h-[${f(48, 28)}px] shrink-0 rounded-full flex items-center justify-center ${t.step}`}>
         <Icon name={icon} size={f(26, 16)} />
       </div>
@@ -313,10 +319,10 @@ export function SetupScreen({ t, z, icon, title, intro, steps, problem, action, 
       </div>
     </div>
   )
-  const noteLine = note ? <span className={`text-[${f(13, 10)}px] ${t.muted}`}>{note}</span> : null
+  const noteLine = note ? <span className={`${inset}text-[${f(13, 10)}px] ${t.muted}`}>{note}</span> : null
   if (tight && !side)
     return (
-      <div className={`flex flex-col w-full h-full gap-[${g(12)}px] p-[${g(20)}px] ${t.page}`}>
+      <div className={`flex flex-col w-full h-full gap-[${g(12)}px] px-[${pad}px] py-[${edge}px] ${t.page}`}>
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div className={`flex flex-col gap-[${g(12)}px]`}>
             {header}
@@ -329,7 +335,7 @@ export function SetupScreen({ t, z, icon, title, intro, steps, problem, action, 
       </div>
     )
   return (
-    <div className={`flex flex-col w-full h-full gap-[${g(12)}px] p-[${g(20)}px] ${t.page}`}>
+    <div className={`flex flex-col w-full h-full gap-[${g(12)}px] px-[${pad}px] py-[${edge}px] ${t.page}`}>
       {header}
       {problem ? <Banner t={t} z={z} text={problem} /> : null}
       <div className="flex-1 min-h-0 overflow-y-auto">{list}</div>

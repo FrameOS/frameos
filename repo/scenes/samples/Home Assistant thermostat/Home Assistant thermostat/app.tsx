@@ -317,7 +317,11 @@ export function onEvent(app, context) {
 // ---------------------------------------------------------------- the render
 
 type Note = { text: string; at: number; bad?: boolean }
-type Look = { t: Theme; W: number; H: number; round: boolean; scale: number; fast: boolean }
+// `corners`: how round the glass's corners are (context.cornerRadius), 0 on
+// square glass. What is at a corner keeps clear of them (docs/scene-guide.md
+// "Rounded corners"): a row along the top or bottom edge pads its ends by 0.6
+// of it, anything else sits 0.35 of it in from both edges.
+type Look = { t: Theme; W: number; H: number; round: boolean; corners: number; scale: number; fast: boolean }
 
 // An entity id, or the name of one in the list.
 function findEntity(wanted: string, tiles: Tile[]) {
@@ -345,7 +349,7 @@ export function get(app, context) {
   const H = context.imageHeight ?? app.frame.height
   const now = Date.now()
   const look: Look = {
-    t: themeFor(app), W, H, round: context.round === true, scale: Number(app.frame.scale) || 1, fast: app.frame.fast !== false,
+    t: themeFor(app), W, H, round: context.round === true, corners: context.cornerRadius || 0, scale: Number(app.frame.scale) || 1, fast: app.frame.fast !== false,
   }
   const s = settingsOf(app)
   const asked = String(frameos.recall('ask') || '')
@@ -743,11 +747,11 @@ function Facts({ v, z, size }: { v: ThermostatProps; z: Sizes; size: number }) {
   )
 }
 
-function Title({ v, z, size }: { v: ThermostatProps; z: Sizes; size: number }) {
+function Title({ v, z, size, inset = 0 }: { v: ThermostatProps; z: Sizes; size: number; inset?: number }) {
   const { t } = v.look
   const under = [v.area, v.cycling ? `${v.cycling.index + 1} of ${v.cycling.count}` : ''].filter(Boolean).join(' · ')
   return (
-    <div className={`flex items-center gap-[${z.s(10)}px] min-w-0`}>
+    <div className={`flex items-center gap-[${z.s(10)}px] min-w-0${inset > 0 ? ` px-[${inset}px]` : ''}`}>
       {v.back ? (
         <div onClick={toList} className={`flex items-center justify-center rounded-full w-[${z.s(40)}px] h-[${z.s(40)}px] ${t.button}`}>
           <Icon name="back" size={z.s(22)} />
@@ -838,8 +842,8 @@ function Banner({ v, z }: { v: ThermostatProps; z: Sizes }) {
   )
 }
 
-function Footer({ v, z }: { v: ThermostatProps; z: Sizes }) {
-  return <span className={`text-[${z.f(13)}px] truncate ${v.look.t.muted}`}>{`Read ${clockAt(v.c.at, v.unit)} from Home Assistant`}</span>
+function Footer({ v, z, inset = 0 }: { v: ThermostatProps; z: Sizes; inset?: number }) {
+  return <span className={`text-[${z.f(13)}px] truncate ${v.look.t.muted}${inset > 0 ? ` px-[${inset}px]` : ''}`}>{`Read ${clockAt(v.c.at, v.unit)} from Home Assistant`}</span>
 }
 
 // What fits in a column of `room` px, most needed first: the name, the
@@ -925,18 +929,20 @@ function Thermostat(v: ThermostatProps) {
     const fieldW = W - left - 3 * m
     const modes = v.c.modes.length
     const columns = modes <= 3 ? modes || 1 : modes === 4 ? 2 : 3
-    const fit = fitting(v, z, H - 2 * m, columns, true)
+    // The column of details keeps clear of the glass's rounded corners.
+    const e = Math.max(m, Math.ceil(look.corners * 0.35))
+    const fit = fitting(v, z, H - 2 * e, columns, true)
     return (
       <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
-        <div className={`absolute left-[${m}px] top-[${m}px] w-[${left}px] h-[${H - 2 * m}px] flex flex-col gap-[${z.s(12)}px]`}>
-          <Title v={v} z={z} size={z.s(26)} />
+        <div className={`absolute left-[${m}px] top-[${e}px] w-[${left}px] h-[${H - 2 * e}px] flex flex-col gap-[${z.s(12)}px]`}>
+          <Title v={v} z={z} size={z.s(26)} inset={e - m} />
           {fit.room ? <RoomCard v={v} z={z} /> : <Facts v={v} z={z} size={z.f(16)} />}
           {v.c.mode === 'unavailable' ? null : <Modes v={v} z={z} columns={columns} width={left} />}
           {extras.filter(Boolean).slice(0, fit.extras)}
           <Waiting v={v} z={z} />
           <div className="flex-1" />
           <Banner v={v} z={z} />
-          {fit.footer ? <Footer v={v} z={z} /> : null}
+          {fit.footer ? <Footer v={v} z={z} inset={e - m} /> : null}
         </div>
         <div className={`absolute left-[${left + 2 * m}px] top-[${m}px]`}>
           <ThermoField {...v} z={z} w={fieldW} h={H - 2 * m} top={z.s(10)} bottom={H - 2 * m - z.s(10)} corner={z.s(22)} round={false} />
@@ -950,11 +956,14 @@ function Thermostat(v: ThermostatProps) {
     // rest leaves, within bounds.
     const modes = v.c.modes.length
     const columns = modes <= 4 ? Math.max(1, modes) : 4
-    const fit = fitting(v, z, H - 2 * m, columns, false)
+    // The name at the top and the time at the bottom keep clear of the
+    // glass's rounded corners.
+    const e = Math.max(m, Math.ceil(look.corners * 0.35))
+    const fit = fitting(v, z, H - 2 * e, columns, false)
     const fieldH = Math.round(Math.min(H * 0.6, H * 0.36 + Math.max(0, fit.spare)))
     return (
-      <div className={`flex flex-col w-[${W}px] h-[${H}px] gap-[${z.s(12)}px] p-[${m}px] ${t.page}`}>
-        <Title v={v} z={z} size={z.s(26)} />
+      <div className={`flex flex-col w-[${W}px] h-[${H}px] gap-[${z.s(12)}px] px-[${m}px] py-[${e}px] ${t.page}`}>
+        <Title v={v} z={z} size={z.s(26)} inset={e - m} />
         <Facts v={v} z={z} size={z.f(16)} />
         <ThermoField {...v} z={z} w={W - 2 * m} h={fieldH} top={z.s(10)} bottom={fieldH - z.s(10)} corner={z.s(22)} round={false} />
         {v.c.mode === 'unavailable' ? null : <Modes v={v} z={z} columns={columns} width={W - 2 * m} />}
@@ -962,7 +971,7 @@ function Thermostat(v: ThermostatProps) {
         <Waiting v={v} z={z} />
         <div className="flex-1" />
         <Banner v={v} z={z} />
-        {fit.footer ? <Footer v={v} z={z} /> : null}
+        {fit.footer ? <Footer v={v} z={z} inset={e - m} /> : null}
       </div>
     )
   }
@@ -971,13 +980,16 @@ function Thermostat(v: ThermostatProps) {
   // choices in a bar along its bottom.
   const head = z.s(72)
   const dock = z.s(v.pending ? 72 : 62)
+  // The name and the bar along the bottom are rows along the edges: their
+  // ends keep clear of the glass's rounded corners.
+  const ends = Math.max(m, Math.ceil(look.corners * 0.6))
   return (
     <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
       <ThermoField {...v} z={z} w={W} h={H} top={head} bottom={H - dock} corner={0} round={false} />
-      <div className={`absolute left-[${m}px] top-[${z.s(12)}px] w-[${W - 2 * m - z.s(60)}px] flex flex-col gap-[${z.s(2)}px]`}>
+      <div className={`absolute left-[${ends}px] top-[${z.s(12)}px] w-[${W - ends - m - z.s(60)}px] flex flex-col gap-[${z.s(2)}px]`}>
         <Title v={v} z={z} size={z.s(22)} />
       </div>
-      <div className={`absolute left-[${m}px] top-[${H - dock}px] w-[${W - 2 * m}px] h-[${dock}px] flex flex-col justify-center gap-[${z.s(6)}px]`}>
+      <div className={`absolute left-[${ends}px] top-[${H - dock}px] w-[${W - 2 * ends}px] h-[${dock}px] flex flex-col justify-center gap-[${z.s(6)}px]`}>
         {v.pending ? <Waiting v={v} z={z} tight /> : <Dock v={v} z={z} />}
       </div>
       {v.problem || v.note ? (
@@ -1049,10 +1061,14 @@ function Sheet({ v, z }: { v: ThermostatProps; z: Sizes }) {
   const columns = round || w < z.s(420) ? 1 : options.length <= 4 || w < z.s(700) ? 2 : 3
   // Few choices stand in the middle, big; many scroll.
   const rows = Math.ceil(options.length / columns)
-  const roomy = rows * z.s(76) + (rows - 1) * z.s(10) <= h - z.s(round ? 60 : 96)
+  // Clear of the glass's rounded corners: the choices that far from the top
+  // and bottom edges, the title row from the sides.
+  const m = round ? 0 : z.s(18)
+  const e = Math.max(m, Math.ceil(v.look.corners * 0.35))
+  const roomy = rows * z.s(76) + (rows - 1) * z.s(10) <= h - z.s(round ? 60 : 96) - 2 * (e - m)
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] p-[${round ? 0 : z.s(18)}px] ${round ? '' : t.page}`}>
-      <div className={`flex items-center gap-[${z.s(10)}px]`}>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] px-[${m}px] py-[${e}px] ${round ? '' : t.page}`}>
+      <div className={`flex items-center gap-[${z.s(10)}px]${e > m ? ` px-[${e - m}px]` : ''}`}>
         <Icon name={which === 'mode' ? modeIcon(current) : which === 'preset' ? 'preset' : 'fan_only'} size={z.s(round ? 20 : 24)} />
         <div className="flex flex-col flex-1 min-w-0">
           <span className={`text-[${z.s(round ? 20 : 24)}px] font-bold leading-tight truncate`}>{title}</span>
@@ -1127,9 +1143,12 @@ function ListView({ look, tiles, missing, problem, note, back }: { look: Look; t
   const banner = (text: string, bad: boolean) => (
     <div onClick={() => ask('refresh')} className={`rounded-[${z.s(12)}px] px-[${z.s(12)}px] py-[${z.s(8)}px] text-[${z.f(13)}px] line-clamp-3 ${bad ? t.banner : t.good}`}>{text}</div>
   )
+  // Clear of the glass's rounded corners: the tiles that far from the top
+  // and bottom edges, the title row from the sides.
+  const e = Math.max(m, Math.ceil(look.corners * 0.35))
   const ui = (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(10)}px] p-[${m}px] ${round ? '' : t.page}`}>
-      <div className={`flex items-center gap-[${z.s(10)}px]`}>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(10)}px] px-[${m}px] py-[${e}px] ${round ? '' : t.page}`}>
+      <div className={`flex items-center gap-[${z.s(10)}px]${e > m ? ` px-[${e - m}px]` : ''}`}>
         {back ? (
           <div onClick={() => pick('')} className={`flex items-center justify-center rounded-full w-[${z.s(40)}px] h-[${z.s(40)}px] ${t.button}`}>
             <Icon name="back" size={z.s(22)} />
@@ -1215,8 +1234,15 @@ function Setup({ look }: { look: Look }) {
       ))}
     </div>
   )
+  // Clear of the glass's rounded corners: with the steps beside the code, the
+  // heading at the top and the note at the bottom sit 0.35 of their radius in
+  // from both edges. With the code over the steps (a watch) the page is
+  // taller than the panel and cut at both ends whatever its margins.
+  const m = z.s(20)
+  const e = round || !wide ? m : Math.max(m, Math.ceil(look.corners * 0.35))
+  const inset = e > m ? ` px-[${e - m}px]` : ''
   const head = (
-    <div className={`flex flex-col gap-[${z.s(4)}px] ${round ? 'items-center' : ''}`}>
+    <div className={`flex flex-col gap-[${z.s(4)}px] ${round ? 'items-center' : ''}${inset}`}>
       <div className={`flex items-center gap-[${z.s(10)}px]`}>
         <Icon name="home" size={z.s(round ? 24 : 30)} />
         <span className={`text-[${z.s(round ? 20 : 26)}px] font-bold`}>Connect Home Assistant</span>
@@ -1227,7 +1253,7 @@ function Setup({ look }: { look: Look }) {
     </div>
   )
   const lan = (
-    <span className={`text-[${z.f(12)}px] ${t.muted}`}>
+    <span className={`text-[${z.f(12)}px] ${t.muted}${inset}`}>
       {small
         ? 'A FrameOS Cloud frame needs Local network access on to reach it at home.'
         : "On a frame managed by FrameOS Cloud, turn on Local network access in the frame's settings to reach a Home Assistant at home."}
@@ -1239,7 +1265,7 @@ function Setup({ look }: { look: Look }) {
       {qr}
     </div>
   ) : wide ? (
-    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] p-[${z.s(20)}px] ${t.page}`}>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] px-[${m}px] py-[${e}px] ${t.page}`}>
       {head}
       <div className={`flex flex-1 min-h-0 gap-[${z.s(16)}px] items-center`}>
         <div className="flex-1 min-w-0">{list}</div>
@@ -1248,7 +1274,7 @@ function Setup({ look }: { look: Look }) {
       {lan}
     </div>
   ) : (
-    <div className={`flex flex-col justify-center w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] p-[${z.s(20)}px] ${t.page}`}>
+    <div className={`flex flex-col justify-center w-[${w}px] h-[${h}px] gap-[${z.s(12)}px] p-[${m}px] ${t.page}`}>
       {head}
       <div className="flex justify-center">{qr}</div>
       {list}

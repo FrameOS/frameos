@@ -102,6 +102,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const titleSize = Math.max(13, u * 4)
   const pad = Math.max(6, u * 3.5)
   const colGap = Math.max(2, u * 0.6)
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the title sits in from its
+  // corner (its row's ends padded more would cut it short on a watch), and
+  // the days' cards stop short of the bottom corners.
+  const cr = context.cornerRadius || 0
+  const edge = Math.max(pad, Math.ceil(cr * 0.35))
   const labelW = Math.max(u * (twelve ? 8 : 7), labelSize * (twelve ? 2.6 : 2) + u * 1.2)
   // Seven days on a wide screen, four at most on a tall one, and fewer where
   // the columns would be too narrow for a title.
@@ -110,7 +116,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
 
   // The title, and the sample note beside it or under it.
   const noteBelow = sample && (W < H * 1.25 || W < 560)
-  const titleY = pad + titleSize * 1.1
+  const titleY = edge + titleSize * 1.1
   const noteSize = Math.max(10, u * 2.6)
   const headTop = titleY + (noteBelow ? noteSize * 1.5 : 0) + Math.max(6, u * 3)
   const daySize = Math.max(10, u * 2.8)
@@ -352,7 +358,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     const titleClass = `text-[${r0(fs)}px] leading-[1.2] font-semibold`
     const timeSize = r0(Math.max(10, fs * 0.9))
     const top0 = headTop + headH
-    const bottom = gridBottom - gap
+    const bottom = H - edge - gap
     const moreH = r0(timeSize * 1.3)
     const measure = (texts: string[]) =>
       typeof frameos.measureText === 'function'
@@ -408,7 +414,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
       <svg className={`absolute left-0 top-0 w-[${W}px] h-[${H}px]`} viewBox={`0 0 ${W} ${H}`}>
         {parts}
       </svg>
-      <div className={`absolute left-[${r0(pad)}px] top-[${r0(pad)}px] w-[${r0(W - 2 * pad)}px] flex ${noteBelow ? 'flex-col' : 'items-baseline gap-[12px]'}`}>
+      <div className={`absolute left-[${r0(edge)}px] top-[${r0(edge)}px] w-[${r0(W - 2 * edge)}px] flex ${noteBelow ? 'flex-col' : 'items-baseline gap-[12px]'}`}>
         <span className={`${noteBelow ? '' : 'flex-1 min-w-0'} text-[${r0(titleSize)}px] leading-[1.2] font-semibold text-[${look.ink}] truncate`}>{`${name} · ${range}`}</span>
         {sample ? (
           <span className={`shrink-0 text-[${r0(noteSize)}px] leading-[1.4] text-[${look.soft}] truncate`}>Sample events: add your iCal link</span>

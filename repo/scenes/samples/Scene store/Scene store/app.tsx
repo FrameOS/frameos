@@ -918,6 +918,13 @@ function getInRoom(app, frame, context) {
   // has no front of its own, and opens on its tab's first category.
   const side = look.wide
   sideShown = side
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the header's first row and the
+  // footers in by `ends`, and the page short of the bottom corners where no
+  // footer is under it.
+  const corner = roundRoom(frame, context) ? 0 : (context && context.cornerRadius) || 0
+  const ends = Math.max(Math.round(PAD * zoom), Math.ceil(corner * 0.6))
+  const under = Math.ceil(corner * 0.35)
   // Updates where the plane says what has them (no plane: a spot from before
   // goes back to the categories).
   const updates = updatesOf(facts)
@@ -1013,7 +1020,7 @@ function getInRoom(app, frame, context) {
   const backTo = level === 2 ? listTitle(spot) || 'Store' : 'Store'
   const header = (
     <div look="bar" className={`flex flex-col gap-[${px(8)}] px-[${px(PAD)}] pt-[${px(8)}] pb-[${px(6)}] shrink-0`}>
-      <div className={`flex items-center gap-[${px(10)}] h-[${px(38)}]`}>
+      <div className={`flex items-center gap-[${px(10)}] h-[${px(38)}] px-[${ends - Math.round(PAD * zoom)}px]`}>
         {front ? (
           <div className={`flex items-center justify-center w-[${px(32)}] h-[${px(32)}] rounded-[${px(9)}] shrink-0 ${look.accent}`}>
             <Glyph d={BAG} size={18} />
@@ -1066,7 +1073,7 @@ function getInRoom(app, frame, context) {
   const cols = Math.max(2, Math.floor((room + GAP) / (least + GAP)))
   const shape = shapeOf(look, Math.floor((room - GAP * (cols - 1)) / cols))
   const rowHeight = shape.h + GAP
-  const footerHeight = !look.fast && level === 1 ? 46 : status ? 30 : 0
+  const footerHeight = (!look.fast && level === 1 ? 46 : status ? 30 : 0) || under / zoom
   const bodyHeight = Math.max(rowHeight, height - headerHeight - footerHeight - paneHead)
   const needShelves = !spot.shelves
   // E-paper's page: the grid on its screen.
@@ -1139,7 +1146,7 @@ function getInRoom(app, frame, context) {
               </div>
             ) : null}
             {body}
-            {footer || null}
+            {footer || (under ? <div className={`h-[${under}px] shrink-0`} /> : null)}
           </div>
         </div>
       </div>
@@ -1147,11 +1154,11 @@ function getInRoom(app, frame, context) {
       <div look="page" className={`flex flex-col w-full h-full ${look.bg} ${look.text}`}>
         {header}
         {body}
-        {footer || null}
+        {footer || (under ? <div className={`h-[${under}px] shrink-0`} /> : null)}
       </div>
     )
   const statusBar = status ? (
-    <div className={`flex items-center h-[${px(30)}] px-[${px(PAD)}] shrink-0`}>
+    <div className={`flex items-center h-[${px(30)}] px-[${ends}px] shrink-0`}>
       <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{status}</span>
     </div>
   ) : null
@@ -1197,7 +1204,7 @@ function getInRoom(app, frame, context) {
     return page(
       scroller('list', <Updates look={look} spot={spot} facts={facts} rows={updates} save={save} />),
       line ? (
-        <div className={`flex items-center h-[${px(30)}] px-[${px(PAD)}] shrink-0`}>
+        <div className={`flex items-center h-[${px(30)}] px-[${ends}px] shrink-0`}>
           <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{line}</span>
         </div>
       ) : null
@@ -1247,7 +1254,7 @@ function getInRoom(app, frame, context) {
     )
     return page(
       body,
-      <div className={`flex items-center justify-between h-[${px(46)}] px-[${px(PAD)}] shrink-0`}>
+      <div className={`flex items-center justify-between h-[${px(46)}] px-[${ends}px] shrink-0`}>
         <span className={`flex-1 min-w-0 text-[${px(13)}] truncate ${look.accentText}`}>{status}</span>
         <div className={`flex items-center gap-[${px(6)}]`}>
           {arrow(-1, spot.page > 1)}

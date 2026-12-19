@@ -1132,12 +1132,14 @@ layout's hole, on square glass and on a round panel, which has
 `r` that radius, keep text, numbers and buttons out of the corners, and only
 there:
 
-- A row along the top or bottom edge (a header, a footer, a tab bar) keeps
-  its background to the edges and pads its ends by `Math.ceil(r * 0.6)`,
-  which clears the corners for anything more than a few pixels in from the
-  edge.
-- Anything else at a corner (a badge, a board, a card) sits
-  `Math.ceil(r * 0.35)` in from both edges.
+- A bar along the top or bottom edge (a header, a footer or a tab bar with a
+  background of its own) keeps its background to the edges and pads its ends
+  by `Math.ceil(r * 0.6)`, which clears the corners for anything more than a
+  few pixels in from the edge.
+- Anything else at a corner (a line of words on the page, a badge, a board, a
+  card) sits `Math.ceil(r * 0.35)` in from both edges. A header with no bar
+  behind it moves down and in by that much, which on a small panel costs less
+  width than a bar's ends.
 - The rest may run to the edges, and a picture or a background colour may fill
   the whole canvas: the corners are drawn, just never seen. On square glass
   `r` is 0 and nothing moves.

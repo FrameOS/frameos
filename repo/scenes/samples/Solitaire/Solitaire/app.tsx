@@ -392,19 +392,33 @@ const SideButtons = memo(({ ui, t, cardW, gap }) => {
 // The classic table's row under the columns: the moves and the buttons.
 // The buttons' words smaller where the row would not hold them beside the
 // moves on one line (a watch), never under 12 px.
-const ButtonRow = memo(({ ui, t, width, gap }) => {
+const ButtonRow = memo(({ ui, t, width, gap, movesOver }) => {
   const { moves, finishable } = status.value
   const words = finishable ? ['Finish', 'Undo', 'New', 'Options'] : ['Undo', 'New', 'Options']
   const need = words.reduce((sum, word) => sum + fitWidth(word, 1), 0)
-  const size = Math.max(12, Math.min(ui.text, Math.floor((width - wordsW('000 moves', ui.small) - gap * words.length) / need)))
+  const size = Math.max(12, Math.min(ui.text, Math.floor((width - (movesOver ? -gap : wordsW('000 moves', ui.small)) - gap * words.length) / need)))
   const bu = withText(ui, size)
+  const count = `${moves} ${moves === 1 ? 'move' : 'moves'}`
+  const buttons = [
+    finishable ? <Button ui={bu} grow className={t.primary} onClick={finishAll}>Finish</Button> : null,
+    <Button ui={bu} className={t.button} onClick={undo}>Undo</Button>,
+    <Button ui={bu} className={t.button} onClick={restartLast}>New</Button>,
+    <Button ui={bu} className={t.button} onClick={showOptions}>Options</Button>,
+  ]
+  // A row between rounded corners (a watch) leaves the moves no room: they
+  // go over the buttons.
+  if (movesOver) {
+    return (
+      <div className={`flex flex-col items-center w-[${width}px] gap-[${gap}px]`}>
+        <span className={`whitespace-nowrap text-[${ui.small}px] leading-none ${t.muted}`}>{count}</span>
+        <div className={`flex justify-center w-[${width}px] gap-[${gap}px]`}>{buttons}</div>
+      </div>
+    )
+  }
   return (
     <div className={`flex items-center w-[${width}px] gap-[${gap}px]`}>
-      <span className={`flex-1 min-w-0 whitespace-nowrap text-[${ui.small}px] ${t.muted}`}>{`${moves} ${moves === 1 ? 'move' : 'moves'}`}</span>
-      {finishable ? <Button ui={bu} grow className={t.primary} onClick={finishAll}>Finish</Button> : null}
-      <Button ui={bu} className={t.button} onClick={undo}>Undo</Button>
-      <Button ui={bu} className={t.button} onClick={restartLast}>New</Button>
-      <Button ui={bu} className={t.button} onClick={showOptions}>Options</Button>
+      <span className={`flex-1 min-w-0 whitespace-nowrap text-[${ui.small}px] ${t.muted}`}>{count}</span>
+      {buttons}
     </div>
   )
 })
@@ -455,14 +469,18 @@ const roundTableOf = (room, gap: number) => {
 const SIDE_CARD = 56
 const stripColumnOf = (ui) => Math.max(64, Math.ceil(ui.small * 4.8))
 // A tall screen's classic table is as wide as seven cards can be: its sides
-// keep half the margin, so the cards are that much bigger.
-const sideOf = (ui, gap: number) => (ui.H > ui.W * 1.25 ? Math.max(gap, Math.round(ui.pad * 0.5)) : ui.pad)
+// keep half the margin, so the cards are that much bigger. Its stock and
+// foundations, at the top corners, sit in from both edges where the glass's
+// corners are rounded (ui.corner, docs/scene-guide.md "Rounded corners"),
+// and the buttons along the bottom pad their ends.
+const sideOf = (ui, gap: number) => Math.max(ui.H > ui.W * 1.25 ? Math.max(gap, Math.round(ui.pad * 0.5)) : ui.pad, Math.ceil(ui.corner * 0.35))
+const topOf = (ui) => Math.max(ui.pad, Math.ceil(ui.corner * 0.35))
 const sizesOf = (ui, gap: number) => {
   const sized = (mode: string, w: number) => {
     const cardW = Math.floor(w)
     return { mode, wide: mode !== 'classic', cardW, cardH: Math.round(cardW * 1.4) }
   }
-  const classic = Math.min((ui.W - sideOf(ui, gap) * 2 - gap * 6) / 7, ((ui.H - ui.pad * 2 - ui.button - gap * 2) * 0.3) / 1.4)
+  const classic = Math.min((ui.W - sideOf(ui, gap) * 2 - gap * 6) / 7, ((ui.H - topOf(ui) - ui.pad - ui.button - gap * 2) * 0.3) / 1.4)
   if (ui.W >= ui.H * 1.3) {
     const wide = Math.min((ui.W - ui.pad * 2 - gap * 8) / 9, (ui.H - ui.pad * 2 - gap * 3) / 4 / 1.4)
     if (wide >= SIDE_CARD) return sized('wide', wide)
@@ -507,8 +525,8 @@ const tableOf = (ui, gap: number, room = null) => {
   return {
     cardW,
     cardH,
-    piles: [0, 1, 2, 3].map((k) => ({ x: x0 + step * (3 + k), y: ui.pad })),
-    places: [{ x: x0, y: ui.pad }, { x: x0 + step, y: ui.pad }, ...[0, 1, 2, 3, 4, 5, 6].map((col) => ({ x: x0 + step * col, y: ui.pad + cardH + gap }))],
+    piles: [0, 1, 2, 3].map((k) => ({ x: x0 + step * (3 + k), y: topOf(ui) })),
+    places: [{ x: x0, y: topOf(ui) }, { x: x0 + step, y: topOf(ui) }, ...[0, 1, 2, 3, 4, 5, 6].map((col) => ({ x: x0 + step * col, y: topOf(ui) + cardH + gap }))],
   }
 }
 
@@ -721,17 +739,19 @@ export function get(app, context) {
       </div>
     )
   }
-  const buttonsH = ui.button
   const tableW = cardW * 7 + gap * 6
+  const rowW = Math.min(tableW, ui.W - 2 * Math.max(ui.pad, Math.ceil(ui.corner * 0.6)))
+  const movesOver = ui.corner > 0 && rowW < 240
+  const buttonsH = ui.button + (movesOver ? ui.small + gap : 0)
   return (
-    <div className={`flex flex-col w-full h-full px-[${sideOf(ui, gap)}px] py-[${ui.pad}px] gap-[${gap}px] items-center ${t.page}`}>
+    <div className={`flex flex-col w-full h-full px-[${sideOf(ui, gap)}px] pt-[${topOf(ui)}px] pb-[${ui.pad}px] gap-[${gap}px] items-center ${t.page}`}>
       <div className={`flex justify-between w-[${tableW}px]`}>
         <StockWaste t={t} draw={game.draw} cardW={cardW} cardH={cardH} gap={gap} vertical={false} />
         <Foundations t={t} cardW={cardW} cardH={cardH} gap={gap} vertical={false} />
       </div>
       <Tableau t={t} cardW={cardW} cardH={cardH} gap={gap}
-        height={ui.H - ui.pad * 2 - cardH - buttonsH - gap * 2} />
-      <ButtonRow ui={ui} t={t} width={tableW} gap={gap} />
+        height={ui.H - topOf(ui) - ui.pad - cardH - buttonsH - gap * 2} />
+      <ButtonRow ui={ui} t={t} width={rowW} gap={gap} movesOver={movesOver} />
     </div>
   )
 }

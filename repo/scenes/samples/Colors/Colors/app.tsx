@@ -198,12 +198,15 @@ export function get(app, context) {
   const wideHues = small && W >= H * 1.3 && (W >= 600 || !t.mark)
   // The names as big as their swatches let them be ("fuchsia", "950").
   const pad = small ? 12 : 20, gap = small ? 6 : 8
-  const hueW = (W - 2 * pad - (wideHues ? 8 : 5) * gap) / (wideHues ? 9 : 6)
-  const shadeW = (W - 2 * pad - 10 * 4) / 11
+  // The hues' grid reaches the bottom corners: clear of the glass's rounded
+  // corners (context.cornerRadius, docs/scene-guide.md "Rounded corners").
+  const side = Math.max(pad, Math.ceil((context?.cornerRadius || 0) * 0.35))
+  const hueW = (W - 2 * side - (wideHues ? 8 : 5) * gap) / (wideHues ? 9 : 6)
+  const shadeW = (W - 2 * side - 10 * 4) / 11
   nameSize = Math.max(10, Math.min(small ? 14 : 16, Math.floor((hueW - 10) / 4.2)))
   numberSize = Math.max(10, Math.min(small ? 14 : 16, Math.floor((shadeW - 10) / 1.9)))
   return (
-    <div className={`flex flex-col ${small ? 'gap-2 p-3' : 'gap-3 p-5'} ${t.page}`}>
+    <div className={`flex flex-col ${small ? 'gap-2 pt-3' : 'gap-3 pt-5'} px-[${side}px] pb-[${side}px] ${t.page}`}>
       <Card t={t} h={card} />
       <div className={`flex gap-1 ${small ? 'h-8' : 'h-12'}`}>
         {shades.map((s) => <ShadeSwatch s={s} t={t} />)}

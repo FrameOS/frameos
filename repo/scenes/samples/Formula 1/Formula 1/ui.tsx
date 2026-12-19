@@ -201,11 +201,12 @@ export function Stripe({ color, w, h }: { color: string; w: number; h: number })
 }
 
 // The header of a screen: a slanted accent, the title in capitals, and what
-// it is about on the right.
-export function Header({ t, u, title, right, onBack }: { t: Theme; u: U; title: string; right?: string; onBack?: () => void }) {
+// it is about on the right. `ends`: how far in from the band's ends what is
+// on it keeps, clear of the glass's rounded corners.
+export function Header({ t, u, title, right, onBack, ends = 0 }: { t: Theme; u: U; title: string; right?: string; onBack?: () => void; ends?: number }) {
   const h = u(42)
   return (
-    <div className={`flex items-center shrink-0 h-[${h}px] gap-[${u(10)}px] pr-[${u(12)}px] ${t.band}`}>
+    <div className={`flex items-center shrink-0 h-[${h}px] gap-[${u(10)}px] ${ends > 0 ? `pl-[${ends}px] ` : ''}pr-[${Math.max(u(12), ends)}px] ${t.band}`}>
       <svg viewBox="0 0 20 40" preserveAspectRatio="none" className={`shrink-0 w-[${u(16)}px] h-[${h}px]`}>
         <path d="M0 0H20L8 40H0z" fill={t.look === 'high' ? '#ffffff' : t.accentHex} />
       </svg>

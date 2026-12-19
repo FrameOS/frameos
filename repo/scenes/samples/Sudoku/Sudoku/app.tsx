@@ -472,6 +472,15 @@ export function get(app, context) {
   const narrow = !wide && (rowW - 5 * 6) / 6 < 2.95 * 14 + 8
   const sgap = narrow ? 4 : Math.round(m * 0.6)
   const sy = narrow ? Math.min(m, 6) : m
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the row of tools along the
+  // bottom pads its ends, or where that leaves the tools too narrow for their
+  // words (a watch) sits in from both edges and up from the bottom.
+  const r = context.cornerRadius || 0
+  const ends = Math.max(m, Math.ceil(r * 0.6))
+  const cramped = r > 0 && !wide && (W - 2 * ends - 5 * 6) / 6 < 2.95 * 14 + 8
+  const toolsW = cramped ? W - 2 * Math.max(m, Math.ceil(r * 0.35)) : W - 2 * ends
+  const sb = cramped ? Math.max(sy, Math.ceil(r * 0.35)) : sy
   const digitH = narrow ? Math.round(Math.max(32, Math.min(H * 0.12, rowH))) : rowH
   const toolH = narrow ? Math.round(Math.max(28, Math.min(H * 0.1, rowH))) : rowH
   const rowGap = narrow ? 3 : 6
@@ -486,7 +495,7 @@ export function get(app, context) {
     ? Math.floor(rim * Math.SQRT2) - 16
     : wide
       ? Math.min(H - 2 * m, (W - 3 * m) * 0.63, strip ? W : W - 3 * m - 3 * minKeyW - 2 * wgap)
-      : Math.min(W - 2 * m, H - 2 * sy - headerH - digitH - toolH - 3 * sgap)
+      : Math.min(W - 2 * m, H - sy - sb - headerH - digitH - toolH - 3 * sgap)
   const thick = Math.max(3, Math.round(avail * 0.008))
   const thin = Math.max(1, Math.round(avail * 0.0025))
   const cell = Math.floor((avail - 4 * thick - 6 * thin) / 9)
@@ -549,7 +558,7 @@ export function get(app, context) {
   // How wide a tool key is in this arrangement, and its words no wider:
   // "Notes", "Erase" and "Check" are about 2.9 em of bold type.
   const panelW = W - board - 3 * m
-  const toolW = wide ? (strip ? (panelW - 5 * wgap) / 6 : (panelW - 2 * wgap) / 3) : (rowW - 5 * rowGap) / 6
+  const toolW = wide ? (strip ? (panelW - 5 * wgap) / 6 : (panelW - 2 * wgap) / 3) : (toolsW - 5 * rowGap) / 6
   const toolFont = Math.max(10, Math.min(Math.round(Math.max(15, Math.min(rowH * 0.32, 26))), Math.floor((toolW - (narrow ? 4 : 8)) / 2.95)))
   const toolRowH = strip ? Math.round(Math.max(rowH, Math.min((H - 2 * m) * 0.2, 56))) : wide ? rowH : toolH
   // The buttons read the game when they are pressed: after a partial render
@@ -672,7 +681,7 @@ export function get(app, context) {
   const keyW = Math.floor((rowW - 8 * rowGap) / 9)
   const more = [tool('Hint', () => act(app, hint)), tool('Check', () => act(app, check)), tool('New', () => act(app, (game) => askNewGame(app, game)), t.primary)]
   return (
-    <div className={`flex flex-col w-full h-full px-[${m}px] py-[${sy}px] gap-[${sgap}px] items-center justify-center ${t.page}`}>
+    <div className={`flex flex-col w-full h-full px-[${m}px] pt-[${sy}px] pb-[${sb}px] gap-[${sgap}px] items-center justify-center ${t.page}`}>
       {headerH > 22 ? (
         <div className={`flex w-[${board}px] h-[${headerH}px] items-center justify-between`}>
           <span className={`text-[${Math.round(headerH * 0.6)}px] font-bold ${t.title}`}>Sudoku</span>
@@ -683,7 +692,7 @@ export function get(app, context) {
       )}
       {boardBox}
       <div className={`flex gap-[${rowGap}px] w-[${rowW}px]`}>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => digitKey(d, keyW, digitH))}</div>
-      <div className={`flex gap-[${rowGap}px] w-[${rowW}px]`}>
+      <div className={`flex gap-[${rowGap}px] w-[${toolsW}px]`}>
         {tools}
         {more}
       </div>

@@ -123,25 +123,25 @@ const icon = (Icon, t, size, on) => {
 // `padHigh` are the card's padding, the latter inside its 2 px border.
 const SIZES = {
   compact: {
-    page: 'gap-2 p-[10px]', pad: 'p-3', padHigh: 'p-[10px]', card: 'gap-3 rounded-2xl', icon: 'w-12 h-12',
+    page: 'gap-2 p-[10px]', inset: 10, pad: 'p-3', padHigh: 'p-[10px]', card: 'gap-3 rounded-2xl', icon: 'w-12 h-12',
     label: 'text-sm', temp: 'text-4xl', text: 'text-sm leading-tight', side: 'text-xs gap-[2px]',
     week: 'gap-1', tile: 'gap-1 rounded-xl', day: 'text-xs', tileIcon: 'w-6 h-6', hi: 'text-sm', lo: 'text-xs',
     row: 'gap-2 px-2 rounded-xl', rowDay: 'w-10 text-sm', rowText: 'text-sm', rowLo: 'w-8 text-xs',
   },
   normal: {
-    page: 'gap-4 p-5', pad: 'p-5', padHigh: 'p-[18px]', card: 'gap-5 rounded-3xl', icon: 'w-24 h-24',
+    page: 'gap-4 p-5', inset: 20, pad: 'p-5', padHigh: 'p-[18px]', card: 'gap-5 rounded-3xl', icon: 'w-24 h-24',
     label: 'text-lg', temp: 'text-6xl', text: '', side: 'text-base gap-1',
     week: 'gap-2', tile: 'gap-2 rounded-2xl', day: 'text-base', tileIcon: 'w-9 h-9', hi: 'text-lg', lo: 'text-base',
     row: 'gap-4 px-4 rounded-2xl', rowDay: 'w-12 text-lg', rowText: 'text-base', rowLo: 'w-10 text-base',
   },
   roomy: {
-    page: 'gap-6 p-8', pad: 'p-7', padHigh: 'p-[26px]', card: 'gap-7 rounded-[32px]', icon: 'w-36 h-36',
+    page: 'gap-6 p-8', inset: 32, pad: 'p-7', padHigh: 'p-[26px]', card: 'gap-7 rounded-[32px]', icon: 'w-36 h-36',
     label: 'text-2xl', temp: 'text-[88px] leading-none', text: 'text-2xl', side: 'text-xl gap-1',
     week: 'gap-3', tile: 'gap-3 rounded-3xl', day: 'text-xl', tileIcon: 'w-14 h-14', hi: 'text-3xl', lo: 'text-xl',
     row: 'gap-6 px-6 rounded-3xl', rowDay: 'w-16 text-2xl', rowText: 'text-xl', rowLo: 'w-14 text-xl',
   },
   large: {
-    page: 'gap-8 p-10', pad: 'p-10', padHigh: 'p-[38px]', card: 'gap-10 rounded-[48px]', icon: 'w-48 h-48',
+    page: 'gap-8 p-10', inset: 40, pad: 'p-10', padHigh: 'p-[38px]', card: 'gap-10 rounded-[48px]', icon: 'w-48 h-48',
     label: 'text-4xl', temp: 'text-[120px] leading-none', text: 'text-[32px] leading-10', side: 'text-[28px] leading-10 gap-2',
     week: 'gap-4', tile: 'gap-4 rounded-[32px]', day: 'text-[28px] leading-10', tileIcon: 'w-[72px] h-[72px]', hi: 'text-4xl', lo: 'text-[28px] leading-10',
     row: 'gap-8 px-8 rounded-[32px]', rowDay: 'w-24 text-4xl', rowText: 'text-[32px] leading-10', rowLo: 'w-20 text-[28px] leading-10',
@@ -271,8 +271,13 @@ export function get(app, context) {
   const s = tallTiles
     ? { ...size, text: 'text-lg', side: 'text-lg gap-1', day: 'text-xl', tileIcon: 'w-12 h-12', hi: 'text-3xl', lo: 'text-xl' }
     : size
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the card and the week each touch
+  // two corners, so the page's padding is at least what keeps them clear.
+  const r = context?.cornerRadius || 0
+  const inset = r ? ` p-[${Math.max(s.inset, Math.ceil(r * 0.35))}px]` : ''
   return (
-    <div className={`flex flex-col ${s.page} ${t.page}`}>
+    <div className={`flex flex-col ${s.page}${inset} ${t.page}`}>
       <Card t={t} s={s} narrow={W < 300} />
       {H >= W * 1.25 ? (
         <div className={`flex-1 flex flex-col ${s.week}`}>

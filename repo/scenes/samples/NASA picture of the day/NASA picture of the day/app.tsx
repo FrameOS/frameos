@@ -204,7 +204,7 @@ function Note({ text, u, c, top, left, width }: any) {
 }
 
 /** The bar along the bottom, measured: its type, its lines and its height. */
-export function captionPlan(p: Apod, W: number, H: number, u: number, round: boolean, line: boolean) {
+export function captionPlan(p: Apod, W: number, H: number, u: number, round: boolean, line: boolean, corner = 0) {
   const short = Math.min(W, H)
   const small = short < 360
   const title = Math.max(15, Math.round(26 * u))
@@ -216,8 +216,12 @@ export function captionPlan(p: Apod, W: number, H: number, u: number, round: boo
   const pad = Math.max(8, Math.round(14 * u))
   // On a round panel the words stay in the square inside the circle.
   const side = round ? Math.floor((short / 2 - 12) * Math.SQRT2) : 0
-  const insetX = round ? Math.round((W - side) / 2) : pad
-  const bottom = round ? Math.round((H - side) / 2) : pad
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the bar's words sit in from its
+  // corners (its ends padded more would cut a watch's credit short).
+  const edge = Math.max(pad, Math.ceil(corner * 0.35))
+  const insetX = round ? Math.round((W - side) / 2) : edge
+  const bottom = round ? Math.round((H - side) / 2) : edge
   const textW = W - insetX * 2
   const titleLines = small || round ? linesOf(p.title, `text-[${title}px] leading-[${titleLead}px] font-bold`, titleLead, textW, 2) : 1
   const explain = line && !!p.explanation && !round
@@ -247,8 +251,10 @@ function Caption({ p, W, k, c }: any) {
 // The page beside (or under) the picture: what it is, its title and date, the
 // explanation as large as the room lets it be (and no smaller than reads from
 // across a room, cut where it must be), and the credit at the end.
-function Page({ p, w, h, u, c, problem }: any) {
-  const pad = Math.max(12, Math.round(22 * u))
+function Page({ p, w, h, u, c, problem, corner = 0 }: any) {
+  // In from the glass's rounded corners (`corner`, docs/scene-guide.md
+  // "Rounded corners") where it has some of them.
+  const pad = Math.max(12, Math.round(22 * u), Math.ceil(corner * 0.35))
   const inner = w - pad * 2
   const label = Math.max(11, Math.round(13 * u))
   const labelLead = Math.round(label * 1.4)
@@ -342,7 +348,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   if (paged && !wide) box = { w: W, h: Math.round(H * share(aspect ? W / aspect / H : 0.5, 0.4, 0.5)) }
   const most = mostPixels(app)
   let plan = planPicture(p, Math.round(box.w * scale), Math.round(box.h * scale), fitMode, most)
-  const caption = paged ? null : captionPlan(p, W, H, u, round, mode !== 'off')
+  const corner = context?.cornerRadius || 0
+  const caption = paged ? null : captionPlan(p, W, H, u, round, mode !== 'off', corner)
   // A picture shown whole goes above the bar where that costs it little of
   // its size (a tall screen), so the bar covers none of it.
   let resting = false
@@ -360,7 +367,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   // The picture did not come: its words fill the screen, saying why.
   if (!photo.image) {
     const why = /^\d{3}$/.test(photo.error) ? `NASA answered HTTP ${photo.error}` : photo.error
-    return <Page p={p} w={W} h={H} u={u} c={c} problem={`The picture did not load: ${why}. Trying again at the next refresh.`} />
+    return <Page p={p} w={W} h={H} u={u} c={c} corner={corner} problem={`The picture did not load: ${why}. Trying again at the next refresh.`} />
   }
   // A picture that fills covers its box; one shown whole sits in the middle
   // of it, or on the bar when it rests above it.
@@ -373,7 +380,8 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const picture = (
     <img className={`absolute left-[${place.x}px] top-[${place.y}px] w-[${place.w}px] h-[${place.h}px] ${plan.fill ? 'object-cover' : 'object-contain'}`} src={photo.image} />
   )
-  const pad = Math.max(8, Math.round(14 * u))
+  // The note sits in from the glass's rounded corner.
+  const pad = Math.max(8, Math.round(14 * u), Math.ceil(corner * 0.35))
   const noteW = round ? Math.round(Math.min(W, H) * 0.62) : Math.round(Math.min(box.w - pad * 2, 520 * u))
   const noteTop = round ? Math.round(Math.min(W, H) * 0.16) : pad
   const noteLeft = round ? Math.round((W - noteW) / 2) : pad
@@ -384,7 +392,7 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
       <div className={`relative w-[${W}px] h-[${H}px] bg-black`}>
         {picture}
         <div className={`absolute ${wide ? `left-[${box.w}px] top-0` : `left-0 top-[${box.h}px]`}`}>
-          <Page p={p} w={wide ? W - box.w : W} h={wide ? H : H - box.h} u={u} c={c} />
+          <Page p={p} w={wide ? W - box.w : W} h={wide ? H : H - box.h} u={u} c={c} corner={corner} />
         </div>
         {note}
       </div>

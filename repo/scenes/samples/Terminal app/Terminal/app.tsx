@@ -373,7 +373,10 @@ function getInRoom(app, context) {
   const zoom = shortSide >= 960 && paper ? 2 : shortSide >= 480 ? 1 : Math.max(0.75, shortSide / 480)
   const size = Math.round(15 * zoom)
   const rowH = Math.round(size * 1.4)
-  const pad = Math.round(8 * zoom)
+  // The console is one block of text from corner to corner: clear of the
+  // glass's rounded corners all round (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners").
+  const pad = Math.max(Math.round(8 * zoom), Math.ceil(((context && context.cornerRadius) || 0) * 0.35))
   const gap = Math.round(size * 0.35)
 
   if (draft === null) draft = kept('draft', '')

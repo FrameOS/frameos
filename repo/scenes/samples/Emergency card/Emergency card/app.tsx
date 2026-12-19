@@ -108,15 +108,17 @@ const Dial = ({ number, className, children }) => {
   return tel ? <a href={tel} className={className}>{children}</a> : <div className={className}>{children}</div>
 }
 
-// The band at the top: the title, and the number to call.
-const Header = ({ t, card, W, hh, pad }) => {
+// The band at the top: the title, and the number to call. `ends`: how far
+// in from the sides they sit; `lift`: how far down from the top, over the
+// band's own height.
+const Header = ({ t, card, W, hh, pad, ends, lift }) => {
   const numberSize = Math.round(hh * 0.46)
   const labelSize = Math.max(9, Math.round(hh * 0.17))
   const numberW = card.number ? Math.max(card.number.length * 0.62 * numberSize, 9 * 0.7 * labelSize) : 0
-  const titleW = W - 2 * pad - (card.number ? numberW + pad : 0)
+  const titleW = W - 2 * ends - (card.number ? numberW + pad : 0)
   const titleSize = fitLine(card.title, titleW, Math.round(hh * 0.42), Math.max(10, Math.round(hh * 0.24)))
   return (
-    <div className={`flex flex-row items-center w-full h-[${hh}px] shrink-0 px-[${pad}px] gap-[${pad}px] ${t.band}`}>
+    <div className={`flex flex-row items-center w-full h-[${hh + lift}px] shrink-0 px-[${ends}px] pt-[${lift}px] gap-[${pad}px] ${t.band}`}>
       <div className={`flex-1 min-w-0 ${textClass(titleSize, 'font-bold')}`}>{card.title}</div>
       {card.number ? (
         <Dial number={card.number} className="flex flex-col items-end shrink-0">
@@ -283,9 +285,16 @@ const typeRange = (side: number) => ({
 
 // ---------------------------------------------------------------- a rectangle
 
-const flatCard = (app, t: Theme, card: Card, W: number, H: number) => {
+const flatCard = (app, t: Theme, card: Card, W: number, H: number, corner: number) => {
   const side = Math.min(W, H)
   const pad = Math.round(Math.max(6, Math.min(48, side * 0.035)))
+  // Clear of the glass's rounded corners (context.cornerRadius,
+  // docs/scene-guide.md "Rounded corners"): the band pads its ends and keeps
+  // its words a few pixels down from the edge (a watch's band is no taller
+  // than they are), and the card stops short of the bottom corners.
+  const ends = Math.max(pad, Math.ceil(corner * 0.6))
+  const lift = Math.ceil(corner * 0.1)
+  const bottom = Math.max(pad, Math.ceil(corner * 0.35))
   const refs = [0, 1, 2].map((i) => qrOf(app, i))
   const scale = app.frame.scale || 1
   // The QR codes are drawn at their own size (a pixel of the code a pixel of
@@ -294,7 +303,7 @@ const flatCard = (app, t: Theme, card: Card, W: number, H: number) => {
   const qr = side >= 360 && firstQr ? firstQr.width / scale : 0
   const roomUnder = (band: number): Room => ({
     width: W - 2 * pad,
-    height: H - band - 2 * pad,
+    height: H - band - lift - pad - bottom,
     twoColumns: W >= H * 1.2 && W >= 560,
     columnGap: Math.round(pad * 1.5),
     qr,
@@ -314,8 +323,8 @@ const flatCard = (app, t: Theme, card: Card, W: number, H: number) => {
   }
   return (
     <div className={`flex flex-col w-full h-full overflow-hidden ${t.page}`}>
-      <Header t={t} card={card} W={W} hh={hh} pad={pad} />
-      <div className={`flex-1 min-h-0 flex flex-col p-[${pad}px] overflow-hidden`}>
+      <Header t={t} card={card} W={W} hh={hh} pad={pad} ends={ends} lift={lift} />
+      <div className={`flex-1 min-h-0 flex flex-col p-[${pad}px] pb-[${bottom}px] overflow-hidden`}>
         {plan ? (
           <Body card={card} plan={plan} room={room} t={t} refs={refs} />
         ) : (
@@ -394,5 +403,5 @@ export function get(app, context) {
   const W = context?.imageWidth ?? app.frame.width
   const H = context?.imageHeight ?? app.frame.height
   if (context?.round === true) return roundCard(app, t, card, W, H)
-  return flatCard(app, t, card, W, H)
+  return flatCard(app, t, card, W, H, context?.cornerRadius || 0)
 }

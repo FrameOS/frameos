@@ -225,14 +225,15 @@ type View = {
   problem: string
   source: string
   range: string
+  corner: number // the glass's rounded corners (context.cornerRadius)
 }
 
-function Header({ v, left, size }) {
+function Header({ v, left, size, ends }) {
   const { t, k, small } = v
   const summary = summaryOf(v.rows)
   const chip = Math.round(size * 0.55)
   return (
-    <div className={`flex items-center justify-between gap-[${k(8)}px] h-[${Math.round(size * 1.4)}px]`}>
+    <div className={`flex items-center justify-between gap-[${k(8)}px] h-[${Math.round(size * 1.4)}px] px-[${ends}px]`}>
       {left}
       <div className={`flex items-center shrink-0 gap-[${k(small ? 6 : 12)}px]`}>
         {summary && !small ? <span className={`text-[${chip}px] ${t.muted} whitespace-nowrap`}>{summary}</span> : null}
@@ -247,15 +248,15 @@ function Header({ v, left, size }) {
   )
 }
 
-function Footer({ v, size }) {
+function Footer({ v, size, ends }) {
   const { t, k } = v
   return v.problem ? (
-    <div className={`flex items-center gap-[${k(4)}px] h-[${Math.round(size * 1.5)}px] ${t.warn}`}>
+    <div className={`flex items-center gap-[${k(4)}px] h-[${Math.round(size * 1.5)}px] px-[${ends}px] ${t.warn}`}>
       <Warning size={size} />
       <span className={`flex-1 min-w-0 text-[${size}px] truncate`}>{v.problem}</span>
     </div>
   ) : (
-    <div className={`flex items-center h-[${Math.round(size * 1.5)}px] text-[${size}px] ${t.muted}`}>
+    <div className={`flex items-center h-[${Math.round(size * 1.5)}px] px-[${ends}px] text-[${size}px] ${t.muted}`}>
       <span className="flex-1 min-w-0 truncate">{SOURCES[v.source][v.small || v.W < 560 ? 1 : 0]}</span>
     </div>
   )
@@ -279,6 +280,9 @@ function SubLine({ v, r, size, short = false }) {
 function listView(v: View) {
   const { t, W, H, k, small, rows } = v
   const pad = k(small ? 8 : 18)
+  // Clear of the glass's rounded corners (docs/scene-guide.md "Rounded
+  // corners"): the header and the source's line pad their ends.
+  const ends = Math.max(0, Math.ceil(v.corner * 0.6) - pad)
   const titleSize = k(small ? 18 : 26)
   const headH = Math.round(titleSize * 1.4)
   const footSize = k(small ? 10 : 13)
@@ -349,11 +353,11 @@ function listView(v: View) {
 
   return (
     <div className={`flex flex-col w-full h-full p-[${pad}px] gap-[${gap}px] ${t.page}`}>
-      <Header v={v} size={titleSize} left={<span className={`flex-1 min-w-0 text-[${titleSize}px] font-bold truncate`}>{v.title}</span>} />
+      <Header v={v} size={titleSize} ends={ends} left={<span className={`flex-1 min-w-0 text-[${titleSize}px] font-bold truncate`}>{v.title}</span>} />
       <div className="flex-1 min-h-0 overflow-y-auto">
         {rows.length ? rows.map(rowOf) : <Empty v={v} size={nameSize} />}
       </div>
-      <Footer v={v} size={footSize} />
+      <Footer v={v} size={footSize} ends={ends} />
     </div>
   )
 }
@@ -431,6 +435,8 @@ function bigView(v: View, r: Row, back: boolean) {
   const { t, W, H, k, small } = v
   const item = r.item
   const pad = k(small ? 10 : 22)
+  // Clear of the glass's rounded corners, as the list is.
+  const ends = Math.max(0, Math.ceil(v.corner * 0.6) - pad)
   const gap = k(small ? 6 : 12)
   const wide = !small && W >= H * 1.25
   const titleSize = k(small ? 16 : 20)
@@ -502,7 +508,7 @@ function bigView(v: View, r: Row, back: boolean) {
     const fitPrice = Math.min(priceSize, Math.floor(leftW / Math.max(4, price.length * 0.56)))
     return (
       <div className={`flex flex-col w-full h-full p-[${pad}px] gap-[${gap}px] ${t.page}`}>
-        <Header v={v} size={titleSize} left={head} />
+        <Header v={v} size={titleSize} ends={ends} left={head} />
         <div className={`flex h-[${bodyH}px] gap-[${k(20)}px]`}>
           <div className={`flex flex-col w-[${leftW}px] min-w-0 overflow-hidden`}>
             <span className={line(nameSize, nameH, 'font-bold truncate')}>{nameOf(r)}</span>
@@ -518,7 +524,7 @@ function bigView(v: View, r: Row, back: boolean) {
             <Chart v={v} item={item} w={chartW} h={bodyH} size={chartSize} />
           </div>
         </div>
-        <Footer v={v} size={footSize} />
+        <Footer v={v} size={footSize} ends={ends} />
       </div>
     )
   }
@@ -540,7 +546,7 @@ function bigView(v: View, r: Row, back: boolean) {
   const chartH = H - 2 * pad - headH - (nameH + subH) - priceRowH - subH - statsH - footH - (blocks - 1) * gap
   return (
     <div className={`flex flex-col w-full h-full p-[${pad}px] gap-[${gap}px] ${t.page}`}>
-      <Header v={v} size={titleSize} left={head} />
+      <Header v={v} size={titleSize} ends={ends} left={head} />
       <div className="flex flex-col">
         <span className={line(nameSize, nameH, 'font-bold truncate')}>{nameOf(r)}</span>
         <span className={line(subSize, subH, `truncate ${t.muted}`)}>{sub}</span>
@@ -565,7 +571,7 @@ function bigView(v: View, r: Row, back: boolean) {
           {shown.map(([label, value]) => <Stat label={label} value={value} />)}
         </div>
       ) : null}
-      <Footer v={v} size={footSize} />
+      <Footer v={v} size={footSize} ends={ends} />
     </div>
   )
 }
@@ -720,7 +726,7 @@ export function get(app, context) {
     title: String(app.state.title ?? 'Watchlist').trim() || 'Watchlist',
     updated: !updatedAt ? 'Update' : small || round ? updatedAt : `Updated ${updatedAt}`,
     problem: cache.problem ? (cache.ok ? `${cache.problem}. Showing ${whenText(cache.ok, now, twelve)}.` : cache.problem) : '',
-    source, range,
+    source, range, corner: context?.cornerRadius || 0,
   }
   // One symbol, or the row tapped: the big view.
   const focused = String(frameos.recall('focus') || '')
