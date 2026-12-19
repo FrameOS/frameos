@@ -99,7 +99,7 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * microphoneOff the owner's switch that stops every microphone.
      * sources are the sounds the frame's mixer has now, each with the owner's level for it: a player shows what plays
      * in the background. A scene shows the levels or says when nothing will be heard; it never sets the frame's or
-     * another sound's. Undefined where the frame says nothing of it (FrameOS 2026.12.7+, a Raspberry Pi). */
+     * another sound's. Undefined where the frame says nothing of it (FrameOS 2026.12.7+: a Raspberry Pi, an ESP32). */
     sound?: { volume: number; muted: boolean; feedback: string; media: string; record: string; microphoneOff: boolean; sources: FrameOSSoundSource[] };
     /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
      * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
@@ -564,8 +564,9 @@ export const frameosDeclarations = `declare const frameos: {
    * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
    * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
    * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
-   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it; the preview
-   * answers state "error". 4 at most an app.
+   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, and an ESP32
+   * with a codec's speaker (MP3 and WAV, docs/audio.md "ESP32"); the preview answers state "error". 4 at most
+   * an app on a Pi, 2 sounds at once on an ESP32.
    */
   audio(
     key: string,
