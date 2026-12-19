@@ -151,7 +151,7 @@ else:
         return i
     -1
 
-  proc videoJson(runtime: JsAppRuntime, video: JsVideo): JsonNode =
+  proc videoJson(runtime: JsAppRuntime, video: JsVideo, bars = 0, wave = 0): JsonNode =
     let image = if video.player.isNil: nil else: video.player.shownImage()
     result = %*{"__frameosType": "imageRef", "id": video.id,
       "width": (if image.isNil: 0 else: image.width), "height": (if image.isNil: 0 else: image.height),
@@ -163,6 +163,17 @@ else:
     # Its sound plays now (docs/audio.md): it has one, and the frame has an
     # output for it.
     result["audio"] = %(video.sound.playing and not video.muted)
+    # Its sound as the frame's mixer has it: its key, the owner's level for
+    # it, and what is heard of it now when asked.
+    if video.sound.source.len > 0:
+      result["source"] = %video.sound.source
+      let level = sourceLevel(video.sound.source)
+      result["mixer"] = %*{"volume": level.level, "muted": level.muted}
+    if bars > 0 or wave > 0:
+      let heard = video.sound.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
     let status = video.player.status()
     result["state"] = %status.state
     result["time"] = %(round(status.time * 1000) / 1000)
@@ -191,6 +202,22 @@ else:
     let volume = arg{"volume"}
     if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
     else: clamp(volume.getFloat(), 0.0, 1.0)
+
+  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
+    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
+    preamp = 0
+    for b in bands.mitems: b = 0
+    let eq = arg{"eq"}
+    if eq.isNil or eq.kind != JObject:
+      return
+    let pre = eq{"preamp"}
+    if not pre.isNil and pre.kind in {JInt, JFloat}:
+      preamp = clamp(pre.getFloat(), -12.0, 12.0)
+    let given = eq{"bands"}
+    if not given.isNil and given.kind == JArray:
+      for i in 0 ..< min(10, given.len):
+        if given[i].kind in {JInt, JFloat}:
+          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
 
   proc nameSound(owner: AppRoot, video: var JsVideo) =
     ## Its key in the frame's mixer: "<scene id>/<video key>".
@@ -270,9 +297,13 @@ else:
       runtime.videos.add video
       at = runtime.videos.high
     template video: untyped = runtime.videos[at]
-    # Its sound (docs/audio.md): the app's share of the frame's volume, or none.
+    # Its sound (docs/audio.md): the app's share of the frame's volume, or
+    # none, and its eq and balance, as frameos.audio's.
     video.share = shareArg(arg)
     video.muted = arg{"muted"}.getBool(false)
+    eqArg(arg, video.sound.preamp, video.sound.bands)
+    video.sound.balance = clamp(arg{"balance"}.getFloat(0), -1.0, 1.0)
+    video.sound.label = shownName(src)
     if not video.player.isNil:
       video.player.setLoop(arg{"loop"}.getBool(false))
       video.player.setPaused(arg{"paused"}.getBool(false))
@@ -285,7 +316,7 @@ else:
       video.player.wantSound(not video.muted and soundCanPlay(skMedia), video.sound.kept, video.sound.source,
         video.share)
       runtime.images[video.id] = video.player.shownImage()
-    runtime.videoJson(video)
+    runtime.videoJson(video, clamp(arg{"bars"}.getInt(0), 0, 75), clamp(arg{"wave"}.getInt(0), 0, 576))
 
   proc videoStillJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
     ## `frameos.videoFrame(src, {at, width, height, fit, keep, timeout, whole})`:
@@ -478,22 +509,6 @@ else:
     ## `frameos.audio(key)` when nothing plays under the key.
     %*{"__frameosType": "audio", "id": 0, "audio": key, "source": mixKeyOf(sceneId, key), "state": "stopped",
        "background": true, "volume": 1.0, "muted": false, "stopAt": nil}
-
-  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
-    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
-    preamp = 0
-    for b in bands.mitems: b = 0
-    let eq = arg{"eq"}
-    if eq.isNil or eq.kind != JObject:
-      return
-    let pre = eq{"preamp"}
-    if not pre.isNil and pre.kind in {JInt, JFloat}:
-      preamp = clamp(pre.getFloat(), -12.0, 12.0)
-    let given = eq{"bands"}
-    if not given.isNil and given.kind == JArray:
-      for i in 0 ..< min(10, given.len):
-        if given[i].kind in {JInt, JFloat}:
-          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
 
   proc stopAtArg(arg: JsonNode, now: var int64): bool =
     ## `stopAt`: epoch ms; null or 0 clears it; left out leaves it as it is

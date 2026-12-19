@@ -148,6 +148,8 @@ interface FrameOSVideoRef extends FrameOSImageRef {
   bars?: number[];
   wave?: number[];
   peak?: [number, number];
+  /** Its file's tags, when it says them (FrameOS 2026.12.7+). */
+  meta?: { title?: string; artist?: string };
   error?: string;
 }
 /** The owner's level for one sound, set on the frame page's mixer and kept by the sound's source key. */

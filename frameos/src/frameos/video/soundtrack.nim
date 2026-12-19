@@ -55,6 +55,10 @@ type
     none*: bool        ## the source has no sound
     error*: string     ## why the last one stopped, if it failed
     source*: string    ## its key in the frame's mixer, "<scene id>/<video key>"
+    label*: string     ## what the frame page says it plays (the video's name)
+    preamp*: float     ## frameos.video's eq and balance, as frameos.audio's
+    bands*: array[10, float]
+    balance*: float
 
 proc fos_av_init(av: ptr CAv) {.importc, header: "fos_sound_rules.h".}
 proc fos_av_look(av: ptr CAv, soundAt, pictureAt, duration: cdouble): CAvStep {.importc,
@@ -68,6 +72,10 @@ const
 proc playing*(track: Soundtrack): bool =
   ## Its sound is going to an output.
   not track.player.isNil and track.player.state in {spLoading, spPlaying} and track.player.routed
+
+proc heardNow*(track: Soundtrack, bars, wave: int): SoundHeard =
+  ## What is heard of it now (sound.nim heardNow): nothing while none plays.
+  track.player.heardNow(bars, wave)
 
 proc kept*(track: Soundtrack): bool =
   ## It did not let the running launch's sound go for being unwanted: one
@@ -126,6 +134,10 @@ proc follow*(track: var Soundtrack, video: VideoPlayer, source: VideoSource, pic
   track.player.pause(not playing)
   track.player.keepalive(KeepSeconds)
   track.player.setShare(share)
+  track.player.setEq(track.preamp, track.bands)
+  track.player.setBalance(track.balance)
+  # Not a background sound: it plays only while its picture is drawn.
+  track.player.setLabel(track.label, false)
   if not playing:
     return
   if live:

@@ -94,9 +94,11 @@ export function get(app) {
 const film = """
 export function get(app) {
   const video = frameos.video('main', { src: 'media/tone.mp4', loop: true, muted: !!app.state.muted,
-    volume: app.state.volume ?? 1 })
+    volume: app.state.volume ?? 1, bars: 6, eq: { preamp: -3 }, balance: 0.5 })
   frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null,
-    title: video.meta?.title ?? null })
+    title: video.meta?.title ?? null, source: video.source ?? null, mixer: video.mixer ?? null,
+    bars: video.bars ?? null })
+  frameos.setState('sources', app.frame.sound.sources)
   return (
     <div className="w-full h-full">
       <img className="w-[100px] h-[56px]" src={video} />
@@ -158,8 +160,19 @@ suite "sound in a JS app":
       ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
       check ui.scene.state{"video"}{"audio"}.getBool()
       check ui.scene.state{"video"}{"title"}.getStr() == "Red"
+      # A source of the frame's mixer like frameos.audio's: its key, its
+      # level, what is heard of it, and its name on the frame page.
+      check ui.scene.state{"video"}{"source"}.getStr() == "tests/sound-film/main"
+      check ui.scene.state{"video"}{"mixer"} == %*{"volume": 100, "muted": false}
+      check ui.scene.state{"video"}{"bars"}.len == 6
       ui.playFor(0.5)
       check soundTestPeak() > 0
+      var named = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-film/main":
+          named = source{"kind"}.getStr() == "video" and source{"label"}.getStr() == "tone.mp4" and
+            source{"background"} == %false
+      check named
       # Read once (docs/audio.md "One read"): one ffmpeg opens the file for
       # its picture and its sound.
       check readersOf(assets / "media" / "tone.mp4") == 1
