@@ -74,6 +74,18 @@ void fos_sound_level_changed(const char *origin)
     fos_sound_tick();
 }
 
+void fos_sound_input_changed(const char *origin)
+{
+    const fos_config_t *config = fos_config();
+    esp_err_t err = fos_config_save();
+    if (err != ESP_OK) printf("sound: microphone not saved (0x%x)\n", (unsigned)err);
+    char line[128];
+    snprintf(line, sizeof(line), "{\"event\":\"sound:input\",\"microphoneOff\":%s,\"inputGain\":%d,\"origin\":\"%s\"}",
+             config->microphone_off ? "true" : "false", (int)config->input_gain, origin ? origin : "system");
+    frameos_nim_log_hook(line);
+    fos_cloud_request_state();
+}
+
 int fos_sound_outputs_json(char *buf, size_t len)
 {
     /* Both where a board has both: they sound together (fos_buzzer.c). The

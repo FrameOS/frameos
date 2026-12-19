@@ -40,11 +40,13 @@ type
     eqOn: bool
     eq: FosEq
     reserved: float32
+    stopAt: int64       ## ms since 1970, 0 none, -1 left out
 
   FosPlayView {.bycopy.} = object
     ## `fos_play_view_t`.
     id, state, level, levelMuted, audible, background, live, bitrate, rate, channels: int32
     time, duration: float64
+    stopAt: int64
     codec: array[8, char]
     error: array[96, char]
     title, artist, album: array[128, char]
@@ -55,7 +57,9 @@ type
     ## `fos_play_source_t`.
     source: array[80, char]
     scene, key: array[64, char]
-    kind, state, background, level, levelMuted: int32
+    kind, state, background, level, levelMuted, reserved: int32
+    stopAt: int64
+    label: array[64, char]
     title, artist: array[128, char]
     stream: array[256, char]
     name: array[96, char]
@@ -82,9 +86,9 @@ type
     feedback, media, record: array[12, char]
 
 static:
-  doAssert sizeof(FosPlayArgs) == 4 * sizeof(pointer) + 72, "FosPlayArgs no longer matches fos_play_args_t"
-  doAssert sizeof(FosPlayView) == 896, "FosPlayView no longer matches fos_play_view_t"
-  doAssert sizeof(FosPlaySource) == 836, "FosPlaySource no longer matches fos_play_source_t"
+  doAssert sizeof(FosPlayArgs) == 4 * sizeof(pointer) + 80, "FosPlayArgs no longer matches fos_play_args_t"
+  doAssert sizeof(FosPlayView) == 904, "FosPlayView no longer matches fos_play_view_t"
+  doAssert sizeof(FosPlaySource) == 912, "FosPlaySource no longer matches fos_play_source_t"
   doAssert sizeof(FosRecordArgs) == 4 * sizeof(pointer) + 8, "FosRecordArgs no longer matches fos_record_args_t"
   doAssert sizeof(FosRecordView) == 336, "FosRecordView no longer matches fos_record_view_t"
   doAssert sizeof(FosSoundFacts) == 48, "FosSoundFacts no longer matches fos_sound_facts_t"
@@ -97,6 +101,9 @@ when defined(freertos):
   proc fos_player_analyse(id: int32, bars: ptr float32, nbars: cint, wave: ptr float32, nwave: cint,
                           peak: ptr float32): bool {.importc, cdecl.}
   proc fos_player_sources(output: ptr FosPlaySource, max: cint): cint {.importc, cdecl.}
+  proc fos_player_available(): bool {.importc, cdecl.}
+  proc fos_record_sources(output: ptr FosPlaySource, max: cint): cint {.importc, cdecl.}
+  proc fos_record_available(): bool {.importc, cdecl.}
   proc fos_record(args: ptr FosRecordArgs, view: ptr FosRecordView): int32 {.importc, cdecl.}
   proc fos_record_find(scene, key: cstring, stop: bool, view: ptr FosRecordView): int32 {.importc, cdecl.}
   proc fos_record_analyse(id: int32, bars: ptr float32, nbars: cint, wave: ptr float32, nwave: cint,
@@ -226,6 +233,9 @@ proc audioText(o: var string, key, src: string, view: FosPlayView, share: float,
   o.put("muted", muted)
   o.put("audible", view.audible != 0)
   o.put("background", view.background != 0)
+  o.field("stopAt")
+  if view.stopAt > 0: o.add $view.stopAt
+  else: o.add "null"
   o.field("mixer")
   o.add "{\"volume\":"
   o.add $view.level
@@ -262,6 +272,12 @@ proc embeddedAudio*(sceneId: string, arg: JsonNode): string =
         paused: arg{"paused"}.getBool(false), background: arg{"background"}.getBool(true), muted: muted,
         volume: share.float32, balance: clamp(arg{"balance"}.getFloat(0), -1.0, 1.0).float32)
       args.eqOn = eqOf(arg, args.eq)
+      # stopAt: left out keeps it (-1), null or 0 clears it (docs/audio.md
+      # "A stop time").
+      args.stopAt =
+        if not arg.hasKey("stopAt"): -1'i64
+        elif arg["stopAt"].kind in {JInt, JFloat}: max(int64(arg["stopAt"].getFloat()), 0'i64)
+        else: 0'i64
       discard fos_player_play(addr args, addr view)
     result.audioText(key, src, view, share, muted)
     if view.id != 0:
@@ -348,6 +364,53 @@ proc embeddedRecord*(sceneId: string, stop: bool, granted, writesAnywhere: bool,
     discard (sceneId, stop, granted, writesAnywhere)
     refused(NoMicrophoneHere)
 
+when defined(freertos):
+  proc sourcesText(o: var string, media: openArray[char]) =
+    ## The mixer's sources as app.frame.sound.sources and the frame page
+    ## list them (FrameOSSoundSource): the scenes' sounds, the frame's
+    ## signals while they sound, a recording.
+    o.add '['
+    var found: array[4, FosPlaySource]
+    var count = fos_player_sources(addr found[0], found.len.cint).int
+    if count < found.len:
+      count += fos_record_sources(addr found[count], cint(found.len - count)).int
+    for i in 0 ..< count:
+      template s: untyped = found[i]
+      if i > 0: o.add ','
+      o.add '{'
+      o.put("source", s.source)
+      o.put("scene", s.scene)
+      o.put("key", s.key)
+      o.put("kind", if s.kind in 0 .. SourceKinds.high: SourceKinds[s.kind] else: "audio")
+      o.put("state", if s.state in 1 .. PlayStates.high: PlayStates[s.state] else: "stopped")
+      o.put("background", s.background != 0)
+      o.put("volume", s.level.int)
+      o.put("muted", s.levelMuted != 0)
+      if s.kind == 3: o.put("output", "")
+      else: o.put("output", media)
+      o.putSome("label", s.label)
+      if s.stopAt > 0:
+        o.field("stopAt")
+        o.add $s.stopAt # an int64: a board's int is 32 bits
+      o.meta:
+        m.putSome("title", s.title)
+        m.putSome("artist", s.artist)
+        m.putSome("stream", s.stream)
+        m.putSome("name", s.name)
+      o.add '}'
+    o.add ']'
+
+proc embeddedSoundSources*(): string =
+  ## `soundSources` for the frame page (docs/scene-settings.md, "Sounds"):
+  ## the same list as app.frame.sound.sources; "" on a board with neither a
+  ## speaker nor a microphone, or a build that is no board.
+  when defined(freertos):
+    if not fos_player_available() and not fos_record_available():
+      return ""
+    var facts: FosSoundFacts
+    fos_sound_facts(addr facts)
+    result.sourcesText(facts.media)
+
 proc embeddedSoundView*(): string =
   ## `app.frame.sound` as JSON text: `{volume, muted, feedback, media,
   ## record, microphoneOff, sources}` (docs/audio.md "A scene's API"); ""
@@ -363,42 +426,19 @@ proc embeddedSoundView*(): string =
     result.put("record", facts.record)
     result.put("microphoneOff", facts.microphoneOff != 0)
     result.field("sources")
-    result.add '['
-    var found: array[4, FosPlaySource]
-    let count = fos_player_sources(addr found[0], found.len.cint)
-    for i in 0 ..< count.int:
-      template s: untyped = found[i]
-      if i > 0: result.add ','
-      result.add '{'
-      template item: untyped = result
-      item.put("source", s.source)
-      item.put("scene", s.scene)
-      item.put("key", s.key)
-      item.put("kind", if s.kind in 0 .. SourceKinds.high: SourceKinds[s.kind] else: "audio")
-      item.put("state", if s.state in 1 .. PlayStates.high: PlayStates[s.state] else: "stopped")
-      item.put("background", s.background != 0)
-      item.put("volume", s.level.int)
-      item.put("muted", s.levelMuted != 0)
-      if s.kind == 3: item.put("output", "")
-      else: item.put("output", facts.media)
-      item.meta:
-        m.putSome("title", s.title)
-        m.putSome("artist", s.artist)
-        m.putSome("stream", s.stream)
-        m.putSome("name", s.name)
-      item.add '}'
-    result.add "]}"
+    result.sourcesText(facts.media)
+    result.add '}'
 
 when defined(testing):
   proc fill(into: var openArray[char], value: string) =
     for i, c in value:
       if i < into.len - 1: into[i] = c
 
-  proc audioTextForTest*(title: string, time, duration: float, bars: seq[float32]): string =
+  proc audioTextForTest*(title: string, time, duration: float, bars: seq[float32], stopAt = 0'i64): string =
     ## The text a board answers for a sound with these values, for
     ## test_sound_embedded.nim: the builder above, without a board.
     var view = FosPlayView(id: 3, state: 2, level: 80, audible: 1, background: 1, bitrate: 128, rate: 44100,
-                           channels: 2, time: time, duration: duration)
+                           channels: 2, time: time, duration: duration, stopAt: stopAt)
     view.title.fill(title)
     view.codec.fill("mp3")
     result = "{"

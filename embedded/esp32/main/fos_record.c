@@ -348,3 +348,30 @@ void fos_record_microphone_off(void)
 {
     if (fos_record_active()) s_rec.stop = true;
 }
+
+int fos_record_sources(fos_play_source_t *out, int max)
+{
+    if (!s_lock || max <= 0) return 0;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const recording_t *r = &s_rec;
+    int n = 0;
+    if (fos_record_active()) {
+        memset(out, 0, sizeof(*out));
+        strlcpy(out->source, r->scene, sizeof(out->source));
+        strlcat(out->source, "/", sizeof(out->source));
+        strlcat(out->source, r->key, sizeof(out->source));
+        memcpy(out->scene, r->scene, sizeof(out->scene));
+        memcpy(out->key, r->key, sizeof(out->key));
+        out->kind = FOS_SOURCE_RECORD;
+        out->state = r->state == FOS_REC_PAUSED || r->paused ? FOS_PLAY_PAUSED
+                     : r->state == FOS_REC_RECORDING          ? FOS_PLAY_PLAYING
+                                                              : FOS_PLAY_LOADING;
+        out->background = true;
+        out->level = 100;
+        const char *name = strrchr(r->to, '/');
+        strlcpy(out->label, name ? name + 1 : r->to, sizeof(out->label));
+        n = 1;
+    }
+    xSemaphoreGive(s_lock);
+    return n;
+}

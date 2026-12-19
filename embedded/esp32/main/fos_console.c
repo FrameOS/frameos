@@ -2626,7 +2626,7 @@ static int cmd_audio(int argc, char **argv)
         return id && fos_player_release(id) ? 0 : 1;
     }
     if (argc >= 4 && strcmp(argv[1], "level") == 0) {
-        return fos_player_set_level(argv[2], atoi(argv[3]), false) ? 0 : 1;
+        return fos_player_set_level(argv[2], atoi(argv[3]), false, true) ? 0 : 1;
     }
     fos_player_print_stats();
     return 0;

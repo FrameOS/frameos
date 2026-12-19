@@ -35,6 +35,7 @@ import frameos/scene_code_hooks
 import frameos/scene_icon
 import frameos/tones
 from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
+from frameos/sound_embedded import embeddedSoundSources
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
 import frameos/values
@@ -1139,7 +1140,16 @@ proc frameSettingsJson(): JsonNode {.nimcall, gcsafe, raises: [].} =
   if raw.isNil:
     return nil
   try:
-    result = parseJsonBounded($raw)
+    var text = $raw
+    # The mixer's sources (the Sounds section), written once for this page
+    # and app.frame.sound (sound_embedded.nim), into the one parse.
+    let sources = embeddedSoundSources()
+    if sources.len > 0 and text.len > 2 and text[^1] == '}':
+      text.setLen(text.len - 1)
+      text.add ",\"soundSources\":"
+      text.add sources
+      text.add '}'
+    result = parseJsonBounded(text)
   except Exception:
     result = nil
   cFree(raw)

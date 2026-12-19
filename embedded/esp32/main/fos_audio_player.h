@@ -57,10 +57,11 @@ typedef struct {
     bool eq_on;
     fos_eq_t eq;
     float reserved;      /* the same size on every target */
+    int64_t stop_at;     /* stopAt: ms since 1970, 0 none, -1 left out (as it was) */
 } fos_play_args_t;
 
 /* Pinned for sound_embedded.nim, which declares the same fields. */
-#define FOS_PLAY_ARGS_BYTES (4 * sizeof(void *) + 72)
+#define FOS_PLAY_ARGS_BYTES (4 * sizeof(void *) + 80)
 _Static_assert(sizeof(fos_play_args_t) == FOS_PLAY_ARGS_BYTES, "sound_embedded.nim reads this layout");
 
 /* What frameos.audio returns of it: plain values, laid out for the Nim side
@@ -78,6 +79,7 @@ typedef struct {
     int32_t channels;
     double time;         /* seconds heard */
     double duration;     /* seconds, < 0 unknown */
+    int64_t stop_at;     /* when it stops by itself, ms since 1970; 0 never */
     char codec[8];
     char error[96];
     char title[128];
@@ -87,7 +89,7 @@ typedef struct {
     char name[96];       /* the radio's name (icy-name) */
 } fos_play_view_t;
 
-#define FOS_PLAY_VIEW_BYTES 896
+#define FOS_PLAY_VIEW_BYTES 904
 _Static_assert(sizeof(fos_play_view_t) == FOS_PLAY_VIEW_BYTES, "sound_embedded.nim reads this layout");
 
 /* A source as app.frame.sound.sources and the frame page list it. */
@@ -100,13 +102,16 @@ typedef struct {
     int32_t background;
     int32_t level;
     int32_t level_muted;
+    int32_t reserved;
+    int64_t stop_at;     /* ms since 1970, 0 never */
+    char label[64];      /* what the frame page names it by: a file's name, a radio's origin */
     char title[128];
     char artist[128];
     char stream[256];
     char name[96];
 } fos_play_source_t;
 
-#define FOS_PLAY_SOURCE_BYTES 836
+#define FOS_PLAY_SOURCE_BYTES 912
 _Static_assert(sizeof(fos_play_source_t) == FOS_PLAY_SOURCE_BYTES, "sound_embedded.nim reads this layout");
 
 /* A speaker to play on: the codec's (fos_codec_has_speaker). */
@@ -128,8 +133,9 @@ bool fos_player_release(int32_t id);
 bool fos_player_analyse(int32_t id, float *bars, int nbars, float *wave, int nwave, float *peak);
 
 /* The frame page: the owner's level and mute of a source (kept in NVS by its
- * key), and Stop. */
-bool fos_player_set_level(const char *source, int level, bool muted);
+ * key when `save`: not while a finger drags its bar), and Stop (where it was
+ * kept, the same src staying stopped until a seek or another src). */
+bool fos_player_set_level(const char *source, int level, bool muted, bool save);
 bool fos_player_stop(const char *source);
 /* The frame's scenes changed: the sounds of a scene `held` says is gone
  * stop (a sound of no scene, the console's, plays on). */

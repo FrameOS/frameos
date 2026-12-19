@@ -762,6 +762,15 @@ PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
   task, the render task, when the scene asks, never on the player's: the
   FFT and its `logf` are the scene's time, and a scene that asks nothing
   costs nothing.
+- **A stop time** (`stopAt`) is the player's, as on a Pi: faded over the 2 s
+  before (`fos_mix_fade`), stopped at it whether the scene shows or not.
+- **The frame page's Sounds section**: the frame's volume and mute, every
+  source at its own level with its mute and Stop, and on a board with a
+  microphone its switch and gain (`fos_frame_settings.c`; the sources are
+  the list `app.frame.sound.sources` has, written once in
+  `sound_embedded.nim`). A board has one microphone, so no choice of which
+  records or which the voice chat hears. A change of the switch or the gain
+  is a `sound:input` line for a backend and a report for the cloud.
 - Two sounds at once (`FOS_PLAYER_SOUNDS`); a third stops the one started
   first. The console's `audio` says what plays, how far it has read ahead,
   how many of the speaker's buffers were late, and the decoder's time a
@@ -784,7 +793,9 @@ mono, 8 KB a second: 4 MB is about eight minutes, so the default
   write stalls both cores for a few milliseconds, which the microphone's DMA
   ring (190 ms) and the speaker's (93 ms) ride over.
 - What it hears is a source of kind `record` in the mixer, for its meter
-  (`bars`, `wave`, `peak` on the ref), and the LED is on while it records.
+  (`bars`, `wave`, `peak` on the ref), listed in `app.frame.sound.sources`
+  and on the frame page, and the LED is on and the recording mark on the
+  panel while it records.
 - One microphone, one listener: while the voice chat listens a recording
   waits (state `starting`); while a scene records, holding the voice key is
   declined with the dull cue and the recording goes on. `microphone_off` ends
@@ -805,15 +816,18 @@ cycles are these and the FPU's and PSRAM's stalls on top: the bench's
   3520 KB slot): minimp3 19.1 KB, the player, readers and stream parsers 16
   KB, the mixer core 5.4 KB, the recorder 2.4 KB, the Nim bridge 8.4 KB, libm
   3.4 KB (`powf`, `expf`, `logf`, `log10f`: the equalizer's and the
-  analysis's; `sinf` and `cosf` were in already).
+  analysis's; `sinf` and `cosf` were in already). The frame page's Sounds
+  section, the stop time and the recording mark came to 6.2 KB more
+  (3,331,920 bytes, 92.4%).
 - **Internal RAM: 0.7 KB** of static data. While a sound plays, the codec's
   eight DMA buffers (8 KB) and a reader's stack (6 KB for a file, 8 KB for a
   URL) are internal; both go back when it stops.
 - **PSRAM while a sound plays**: 64 KB read ahead, 64 KB of decoded PCM in
-  the mixer, 8 KB of history (bars, wave), 8 KB of the MP3's input and 6.6
-  KB of its decoder, and with a URL about
-  40 KB of TLS buffers (mbedTLS's dynamic buffers in PSRAM): about 190 KB
-  for a radio, 150 KB for a file. What stays after the first sound: the
+  the mixer, 18 KB of history (what is heard is 3584 frames behind the mix,
+  the codec's ring, and the peak looks 1024 frames back from there), 8 KB of
+  the MP3's input and 6.6 KB of its decoder, and with a URL about 40 KB of
+  TLS buffers (mbedTLS's dynamic buffers in PSRAM): about 200 KB for a radio,
+  160 KB for a file. What stays after the first sound: the
   player's stack, the mixer (7 KB) and its buffers (about 14 KB).
 - **CPU**: an MP3 of 128 kbps at 44.1 kHz is about 17 million instructions a
   second (7 to 11% of one core at 240 MHz); the mix of one source about 5

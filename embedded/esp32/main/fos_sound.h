@@ -34,6 +34,11 @@ bool fos_sound_command(const char *origin, const char *command, const char *payl
  * silent. */
 void fos_sound_level_changed(const char *origin);
 
+/* The microphone's switch or gain in the config changed (the frame page):
+ * saved, one `sound:input` line a backend adopts, a state report the cloud's
+ * mirror follows (hardware.microphoneOff, hardware.inputGain). */
+void fos_sound_input_changed(const char *origin);
+
 /* One short signal at the frame's level, as a press's: nothing when muted or
  * when Tap and click sounds are silent. */
 void fos_sound_tick(void);

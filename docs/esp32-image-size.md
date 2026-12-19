@@ -1626,6 +1626,14 @@ the new objects (539 more long calls, about 1.6 KB at 3 bytes each: run
 `tools/link_order.py optimize` before the release), and PV AAC (about 98 KB
 with SBR and PS) is the owner's call.
 
+Then the frame page's Sounds section (each source's bar, mute and Stop, the
+microphone's switch and gain), a sound's stop time and the recording mark on
+the panel, with frame-sound's later commits merged: 3,331,920, +6,240. Of
+it the frame page's settings 997, the player 752, the mark's drawing 726
+(`fos_panel_draw.c`), the recorder's source 367, the overlay 363, the
+runtime's splice of the sources 211, and the system apps' bytecode 1,472
+(the settings app's Sounds section, frame-sound's).
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim

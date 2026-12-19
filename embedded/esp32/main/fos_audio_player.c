@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -28,6 +29,7 @@
 #include "fos_codec.h"
 #include "fos_config.h"
 #include "fos_id3.h"
+#include "fos_netguard.h"
 #include "fos_scenes.h"
 #include "fos_wav_read.h"
 #include "minimp3.h"
@@ -37,7 +39,9 @@ static const char *TAG = "fos_audio";
 #define OUTPUT 0                 /* the speaker: the one output an ESP32 has */
 #define COMPRESSED_BYTES 65536   /* a sound's bytes read ahead: 4 s of a 128 kbps radio */
 #define PCM_FRAMES 16384         /* a source's PCM in the mixer: 0.37 s at 44.1 kHz */
-#define HISTORY_FRAMES 2048      /* what was heard, for bars and a wave: 512 + the codec's 3584 at most */
+#define HISTORY_FRAMES 4608      /* what was heard: the peak's 1024 frames behind the codec's 3584 */
+#define MONITOR_HISTORY 1024     /* a recording's: heard as it comes, no codec between */
+#define STOP_FADE_MS 2000        /* a sound with a stop time fades out over this (fos_audio_linux.c's) */
 #define FEEDBACK_FRAMES 2048     /* the buzzer's notes in the mix */
 #define MP3_IN_BYTES 8192        /* the decoder's window: a few frames */
 #define DEFAULT_RATE 44100
@@ -87,7 +91,8 @@ struct source {
     /* Where it is. */
     fos_play_state_t state;
     char error[96];
-    bool stopped;             /* Stop on the frame page: the same src stays stopped */
+    bool stopped;             /* Stop on the frame page, or its stop time: the same src stays stopped */
+    int64_t stop_at_ms;       /* stopAt: it stops then (ms since 1970), faded out before; 0 never */
     int64_t started_at;
     double start_s;           /* seconds the reader started at */
     reader_t *reader;
@@ -712,6 +717,7 @@ static void view_of(const source_t *s, fos_play_view_t *out)
     out->audible = s->state == FOS_PLAY_PLAYING && s_rate != 0 && s->slot >= 0 && fos_mix_gain(s_mix, s->slot) > 0;
     out->time = s->state == FOS_PLAY_ENDED ? (duration_of(s) > 0 ? duration_of(s) : heard_seconds(s)) : heard_seconds(s);
     out->duration = duration_of(s);
+    out->stop_at = s->stop_at_ms;
     snprintf(out->codec, sizeof(out->codec), "%s", s->codec ? fos_audio_codec_name(s->codec) : "");
     snprintf(out->error, sizeof(out->error), "%s", s->error);
     memcpy(out->title, s->title, sizeof(out->title));
@@ -814,9 +820,43 @@ static bool decode_step(source_t *s)
 }
 
 /* Where each sound stands after a pass: pace, end, loop, error. */
+static int64_t wall_ms(void)
+{
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    return (int64_t)now.tv_sec * 1000 + now.tv_usec / 1000;
+}
+
+/* Stopped where it is (the frame page's Stop, its stop time): a seek or
+ * another src starts it again. */
+static void stop_here(source_t *s)
+{
+    if (s->state != FOS_PLAY_STOPPED && s->state != FOS_PLAY_ENDED && s->state != FOS_PLAY_ERROR) {
+        s->start_s = heard_seconds(s);
+    }
+    halt(s, FOS_PLAY_STOPPED);
+    s->stopped = true;
+    s->stop_at_ms = 0;
+}
+
+/* A sound with a stop time: faded over the 2 s before it, stopped at it
+ * (docs/audio.md "A stop time"). The player keeps it, not the scene. */
+static void stop_time(source_t *s)
+{
+    if (s->stopped || s->stop_at_ms <= 0) return;
+    int64_t left = s->stop_at_ms - wall_ms();
+    if (left <= 0) {
+        printf("sound: %s stopped at its stop time\n", s->source);
+        stop_here(s);
+        return;
+    }
+    if (s->slot >= 0) fos_mix_fade(s_mix, s->slot, left >= STOP_FADE_MS ? 1.0f : (float)left / STOP_FADE_MS);
+}
+
 static void settle(source_t *s)
 {
     if (!s->used) return;
+    stop_time(s);
     reader_t *r = s->reader;
     if (s->state == FOS_PLAY_LOADING || s->state == FOS_PLAY_PLAYING || s->state == FOS_PLAY_PAUSED) {
         bool done = r == NULL || r->done;
@@ -1098,6 +1138,12 @@ int32_t fos_player_play(const fos_play_args_t *a, fos_play_view_t *out)
     s->balance = a->balance;
     s->eq_on = a->eq_on;
     s->eq = a->eq;
+    /* Left out, it stays; null or 0 clears it; a time gone stops it at once
+     * (the next pass). Stopped, it stays stopped. */
+    if (a->stop_at >= 0 && !s->stopped) {
+        s->stop_at_ms = a->stop_at;
+        if (s->stop_at_ms == 0 && s->slot >= 0) fos_mix_fade(s_mix, s->slot, 1.0f);
+    }
     apply_options(s);
     view_of(s, out);
     int32_t id = s->state == FOS_PLAY_ERROR && s->slot < 0 && !s->reader ? 0 : s->id;
@@ -1157,11 +1203,11 @@ bool fos_player_analyse(int32_t id, float *bars, int nbars, float *wave, int nwa
     return s != NULL;
 }
 
-bool fos_player_set_level(const char *source, int level, bool muted)
+bool fos_player_set_level(const char *source, int level, bool muted, bool save)
 {
     if (level < 0) level = 0;
     if (level > 100) level = 100;
-    level_save(source, (uint8_t)level, muted);
+    if (save) level_save(source, (uint8_t)level, muted);
     if (!s_mix) return true;
     lock();
     for (int i = 0; i < FOS_PLAYER_SOUNDS; i++) {
@@ -1185,8 +1231,7 @@ bool fos_player_stop(const char *source)
     for (int i = 0; i < FOS_PLAYER_SOUNDS; i++) {
         source_t *s = &s_sounds[i];
         if (s->used && strcmp(s->source, source) == 0) {
-            halt(s, FOS_PLAY_STOPPED);
-            s->stopped = true;
+            stop_here(s);
             found = true;
             printf("sound: %s stopped on the frame\n", source);
         }
@@ -1227,10 +1272,29 @@ int fos_player_sources(fos_play_source_t *out, int max)
         o->background = s->background;
         o->level = s->level;
         o->level_muted = s->level_muted;
+        o->stop_at = s->stop_at_ms;
+        /* A URL by its origin, a file by its name (player.nim shownName). */
+        if (strstr(s->src, "://")) {
+            fos_netguard_url_origin(s->src, o->label, sizeof(o->label));
+        } else {
+            const char *name = strrchr(s->src, '/');
+            strlcpy(o->label, name ? name + 1 : s->src, sizeof(o->label));
+        }
         memcpy(o->title, s->title, sizeof(o->title));
         memcpy(o->artist, s->artist, sizeof(o->artist));
         memcpy(o->stream, s->stream, sizeof(o->stream));
         memcpy(o->name, s->name, sizeof(o->name));
+    }
+    /* The frame's own signals while the speaker plays them, at their level. */
+    if (s_feedback >= 0 && n < max) {
+        fos_play_source_t *o = &out[n++];
+        memset(o, 0, sizeof(*o));
+        snprintf(o->source, sizeof(o->source), "%s", FOS_MIX_FEEDBACK_KEY);
+        snprintf(o->key, sizeof(o->key), "%s", FOS_MIX_FEEDBACK_KEY);
+        o->kind = FOS_SOURCE_FEEDBACK;
+        o->state = s_tone_hz ? FOS_PLAY_PLAYING : FOS_PLAY_PAUSED;
+        o->level = s_mix->source[s_feedback].level;
+        o->level_muted = s_mix->source[s_feedback].level_muted;
     }
     unlock();
     return n;
@@ -1273,10 +1337,10 @@ int fos_player_monitor_open(const char *source)
     static int16_t *ring = NULL, *history = NULL;
     if (!ensure_mix()) return -1;
     if (!ring) ring = psram(2 * 4);
-    if (!history) history = psram(HISTORY_FRAMES * 4);
+    if (!history) history = psram(MONITOR_HISTORY * 4);
     if (!ring || !history) return -1;
     lock();
-    int slot = fos_mix_open(s_mix, source, FOS_SOURCE_RECORD, 16000, ring, 2, history, HISTORY_FRAMES);
+    int slot = fos_mix_open(s_mix, source, FOS_SOURCE_RECORD, 16000, ring, 2, history, MONITOR_HISTORY);
     unlock();
     return slot;
 }

@@ -23,6 +23,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "fos_audio_player.h"
+
 typedef enum {
     FOS_REC_NONE = 0,
     FOS_REC_STARTING,
@@ -79,3 +81,6 @@ bool fos_record_active(void);
 bool fos_record_hearing(void);
 /* The microphone switched off: a recording that runs ends. */
 void fos_record_microphone_off(void);
+/* The recording as a source of the mixer's list (kind FOS_SOURCE_RECORD,
+ * app.frame.sound.sources and the frame page's): 1 while one runs, else 0. */
+int fos_record_sources(fos_play_source_t *out, int max);

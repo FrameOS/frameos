@@ -47,6 +47,7 @@ suite "sound on an ESP32":
     check ref1["peak"] == %*[0.25, 1]
     check not ref1.hasKey("wave")
     check not ref1.hasKey("error")
+    check ref1["stopAt"].kind == JNull
 
   test "a whole duration and a long one are numbers JSON reads":
     let ref2 = parseJson(audioTextForTest("", 0, 3600, @[]))
@@ -54,3 +55,8 @@ suite "sound on an ESP32":
     check ref2["duration"].getFloat() == 3600
     check not ref2.hasKey("bars") and not ref2.hasKey("peak")
     check not ref2["meta"].hasKey("title")
+
+  test "a stop time is the epoch's milliseconds, past what 32 bits hold":
+    let at = 1_797_000_000_123'i64
+    let ref3 = parseJson(audioTextForTest("", 1, 10, @[], stopAt = at))
+    check ref3["stopAt"].getBiggestInt() == at
