@@ -114,6 +114,19 @@
     "@frameos-cloud/auth-web#typecheck": {
       "dependsOn": ["^build", "@frameos-cloud/auth-web#build"]
     },
+    "@frameos-cloud/upload#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "package.json", "tsconfig.json", "../../packages/db/src/rate-limit-key.ts"],
+      "outputs": ["dist/**"]
+    },
+    "@frameos-cloud/upload#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "../../packages/db/src/rate-limit-key.ts"]
+    },
+    "@frameos-cloud/upload#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "../../packages/db/src/rate-limit-key.ts"]
+    },
     "@frameos-cloud/frame-hub#typecheck": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "../auth-web/src/**", "../../../frontend/src/**"]
