@@ -41,6 +41,7 @@ from app.utils.epaper_waveform import (
 )
 from app.utils.render_scale import MAX_RENDER_SCALE, normalize_render_scale
 from app.utils.sound import (
+    SOUND_ROUTE_KINDS,
     VOLUME_DEFAULT,
     device_config_muted,
     device_config_volume,
@@ -140,8 +141,9 @@ def panel_settings_changes(frame: Frame, log: dict[str, Any]) -> dict[str, Any]:
 
 
 def sound_log_changes(frame: Frame, log: dict[str, Any], timestamp: datetime | None = None) -> dict[str, Any]:
-    """The row changes a `sound:volume` or `sound:outputs` line asks for
-    (docs/audio.md): the volume and mute the frame now has, adopted into
+    """The row changes a `sound:volume`, `sound:route` or `sound:outputs`
+    line asks for (docs/audio.md): the volume and mute the frame now has, and
+    where each kind of sound goes as chosen on its page, adopted into
     device_config and the deploy baseline as the frame page's settings are,
     and the outputs it says it has, kept as its report."""
     event = log.get("event")
@@ -159,17 +161,30 @@ def sound_log_changes(frame: Frame, log: dict[str, Any], timestamp: datetime | N
         at = timestamp or datetime.now(timezone.utc)
         report["at"] = (at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at.astimezone(timezone.utc)).isoformat()
         return {"sound": report}
-    if event != "sound:volume":
+    if event not in ("sound:volume", "sound:route"):
         return {}
     device_config = frame.device_config if isinstance(frame.device_config, dict) else {}
     sound: dict[str, Any] = {}
-    volume = normalize_volume(log.get("volume"))
-    held_volume = device_config_volume(device_config)
-    if volume is not None and volume != (VOLUME_DEFAULT if held_volume is None else held_volume):
-        sound["volume"] = volume
-    muted = normalize_muted(log.get("muted"))
-    if muted is not None and muted != (device_config_muted(device_config) is True):
-        sound["muted"] = muted
+    if event == "sound:route":
+        # Where each kind of sound goes, chosen on the frame's page: the whole
+        # choice, "" for a kind left automatic.
+        said = log.get("soundRoute")
+        route = normalize_sound_route(said)
+        if route is None and not (isinstance(said, dict) and not said):
+            return {}
+        chosen = {kind: (route or {}).get(kind, "") for kind in SOUND_ROUTE_KINDS}
+        held = normalize_sound_route(device_config.get("soundRoute", device_config.get("sound_route"))) or {}
+        if chosen == {kind: held.get(kind, "") for kind in SOUND_ROUTE_KINDS}:
+            return {}
+        sound["soundRoute"] = chosen
+    else:
+        volume = normalize_volume(log.get("volume"))
+        held_volume = device_config_volume(device_config)
+        if volume is not None and volume != (VOLUME_DEFAULT if held_volume is None else held_volume):
+            sound["volume"] = volume
+        muted = normalize_muted(log.get("muted"))
+        if muted is not None and muted != (device_config_muted(device_config) is True):
+            sound["muted"] = muted
     if not sound:
         return {}
     changes: dict[str, Any] = {"device_config": {**device_config, **sound}}

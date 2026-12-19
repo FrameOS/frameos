@@ -236,7 +236,7 @@ proc pressed(label: string, nth = 0): UiRegion =
   try: withText(label, nth) except ValueError: withText("Tap again")
 
 proc barRow(els: seq[El], bar: int): int =
-  const Says = ["Brightness ", "Light ", "Light color "]
+  const Says = ["Brightness ", "Light ", "Light color ", "Volume "]
   for i, el in els:
     let said = ownText(el.node)
     if el.node.tag == "span" and said.startsWith(Says[bar]) and
@@ -2088,6 +2088,73 @@ check "the_frame_page_offers_tap_and_click_sounds":
   frameSettingsRead = nil
   frameSettingsApply = nil
   echo "tap and click sounds ok"
+
+check "the_frame_page_offers_the_volume_mute_and_outputs":
+  # docs/audio.md: a frame that is heard has a Volume bar on Sounds, live as
+  # the brightness's, a Mute switch, and on a Pi where media and signals go,
+  # Automatic saying the output that plays now.
+  var
+    applied {.global.}: seq[JsonNode]
+    held {.global.} = %*{"volume": 40, "muted": false}
+    pi {.global.} = true
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"wifi": {"state": "connected", "ssid": "Home", "rssi": -61, "ip": "192.168.1.20",
+        "networks": ["Home"], "scanning": false, "password": true},
+        "rotate": 0, "renderScale": 0, "version": "2026.12.7",
+        "volume": held{"volume"}.getInt(), "muted": held{"muted"}.getBool()}
+      if pi:
+        result["soundOutputs"] = %*[
+          {"id": "alsa:vc4hdmi0", "kind": "hdmi", "name": "HDMI 1", "present": true, "media": true, "feedback": true},
+          {"id": "alsa:Headphones", "kind": "headphones", "name": "Headphone jack", "present": true},
+          {"id": "alsa:Device", "kind": "usb", "name": "USB Audio Device", "present": false}]
+        result["soundMedia"] = %""
+        result["soundFeedback"] = %""
+  frameSettingsApply = proc (values: JsonNode) {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      applied.add values.copy()
+      for key in ["volume", "muted"]:
+        if not values{key}.isNil: held[key] = values{key}
+  let scene = newSettings(frameConfig)
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard scene.draw()
+  # The list's row says the level.
+  doAssert "Sounds\n40%\n" in texts(scene.tree(480, 480, false, "", info = frameSettingsRead())),
+    texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  scene.openSection(SSounds)
+  if previews.len > 0: scene.draw().writeFile(previews / "settings-frame-volume.png")
+  let said = words(scene)
+  doAssert "Volume 40%" in said and "Mute" in said and "Media plays on" in said and "Signals sound on" in said, said
+  doAssert "Automatic (now HDMI 1)" in said, said
+  # Dragged: heard as it moves, kept when it lifts.
+  let b = barRegion(3)
+  proc finger(x, y: float32): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+  scene.send("pointerDown", finger(b.x + b.w * 0.6, b.y + b.h / 2))
+  scene.send("pointerUp", finger(b.x + b.w * 0.6, b.y + b.h / 2))
+  doAssert applied == @[%*{"volume": 60, "live": true}, %*{"volume": 60}], $applied
+  doAssert "Volume 60%" in words(scene), words(scene)
+  # The outputs to pick from: Automatic, then each, one gone said so.
+  discard scene.draw()
+  scene.tap(selects()[0])
+  discard scene.draw()
+  doAssert "USB Audio Device (not connected)" in words(scene), words(scene)
+  # The headphone jack, the third option (after Automatic and HDMI 1), and
+  # Save hands its id over.
+  scene.tap(regionWith(OptionBase + 2))
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert applied[^1] == %*{"soundMedia": "alsa:Headphones"}, $applied
+  scene.send("close", %*{})
+  # An ESP32's: the bar and the mute, nothing to route.
+  pi = false
+  let board = newSettings(frameConfig)
+  board.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  board.openSection(SSounds)
+  doAssert "Volume" in words(board) and "Media plays on" notin words(board), words(board)
+  board.send("close", %*{})
+  frameSettingsRead = nil
+  frameSettingsApply = nil
+  echo "volume and outputs ok"
 
 check "the_frame_page_offers_a_frontlight":
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for

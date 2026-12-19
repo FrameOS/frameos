@@ -102,8 +102,13 @@ const CLICK_SOUNDS = [['silent', 'Silent'], ['normal', 'Normal']]
 const AWAKE = [['0', 'Sleep as soon as it can'], ['60', '1 minute'], ['300', '5 minutes'], ['600', '10 minutes'], ['1800', '30 minutes']]
 // What the Display page sets with a bar, live and with no Save, by the host's
 // own names, each only where the host hands its percent over: the glass's
-// brightness (never under 5 %), a frontlit e-paper's lamp and its warmth.
-const BARS = [['brightness', 'Brightness '], ['frontlight', 'Light '], ['frontlightWarmth', 'Light color ']]
+// brightness (never under 5 %), a frontlit e-paper's lamp and its warmth; and
+// the Sounds page's, the frame's volume (docs/audio.md).
+const BARS = [['brightness', 'Brightness '], ['frontlight', 'Light '], ['frontlightWarmth', 'Light color '], ['volume', 'Volume ']]
+const VOLUME_BAR = 3
+// Where each kind of sound goes, on a frame that lists its outputs: the field,
+// its words, and the flag an output has while that kind goes to it.
+const ROUTES = [['soundMedia', 'Media plays on', 'media'], ['soundFeedback', 'Signals sound on', 'feedback']]
 // What to do, by plane (cloud, backend) and whether a QR code shows.
 const LINK_HINTS = [
   'Open the page above and enter the code.',
@@ -485,6 +490,22 @@ function frameFields(read) {
     const sounds = field('clickSounds', 'Tap and click sounds', 'string')
     sounds.options = options(CLICK_SOUNDS)
     fields.push(sounds)
+  }
+  // The frame's mute, under its volume's bar, where the host hands it over.
+  if (sect === S_SOUNDS && typeof read.muted === 'boolean') fields.push(field('muted', 'Mute', 'boolean'))
+  // Where media and signals go, on a frame with outputs to choose from (a
+  // Pi's HDMI, its jack, a USB card, a HAT): the one going now as Automatic's
+  // words, a chosen one not there now said so.
+  if (sect === S_SOUNDS && typeof read.soundMedia === 'string') {
+    const outputs = arr(read.soundOutputs).filter(isObj)
+    for (const [name, label, flag] of ROUTES) {
+      const route = field(name, label, 'string')
+      const now = outputs.find((output) => output[flag] === true)
+      route.options = [option('', now ? `Automatic (now ${str(now.name)})` : 'Automatic')]
+      for (const output of outputs)
+        route.options.push(option(str(output.id), `${str(output.name)}${output.present === true ? '' : ' (not connected)'}`))
+      fields.push(route)
+    }
   }
   // Only a frame that deep-sleeps: the host says so by handing it over.
   if (sect === S_POWER && read.awakeAfterInputSeconds != null) {
@@ -1340,9 +1361,12 @@ function frameList(read, fields, width, height) {
         s = layoutName()
         shown = !!s
       } else if (i === S_SOUNDS) {
-        s = str(read.clickSounds)
+        const clicks = str(read.clickSounds)
+        const words = []
+        if (typeof read.volume === 'number') words.push(read.muted === true ? 'Muted' : `${Math.trunc(read.volume)}%`)
+        if (clicks) words.push(CLICK_SOUNDS.find(([value]) => value === clicks)?.[1] ?? clicks)
+        s = words.join(' · ')
         shown = !!s
-        s = CLICK_SOUNDS.find(([value]) => value === s)?.[1] ?? s
       } else if (i === S_POWER) {
         const awake = read.awakeAfterInputSeconds
         const held = String(int(awake, 300))
@@ -1377,7 +1401,10 @@ function frameList(read, fields, width, height) {
   }
   // The glass's brightness and its light, where the host can set them: live, no
   // Save, and first, where no list has to scroll to them.
-  if (sect === S_DISPLAY) BARS.forEach(([name], index) => typeof read[name] === 'number' && page.push(barRow(index, Math.trunc(read[name]))))
+  if (sect === S_DISPLAY)
+    BARS.forEach(([name], index) => index !== VOLUME_BAR && typeof read[name] === 'number' && page.push(barRow(index, Math.trunc(read[name]))))
+  // The volume, the same way: heard as it moves, one note at it when it lifts.
+  if (sect === S_SOUNDS && typeof read.volume === 'number') page.push(barRow(VOLUME_BAR, Math.trunc(read.volume)))
   const typing = edits.typing === true
   for (const f of fields) {
     const name = str(f.name)

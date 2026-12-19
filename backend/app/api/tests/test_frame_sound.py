@@ -152,6 +152,30 @@ async def test_a_volume_set_at_the_frame_lands_in_device_config_and_the_baseline
 
 @pytest.mark.asyncio
 @patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_a_route_chosen_at_the_frame_lands_in_device_config_and_the_baseline(_pub, db, redis):
+    frame = await new_frame(db, redis, "Kitchen", "kitchen.local", "backend.local")
+    frame.device_config = {"volume": 60}
+    frame.last_successful_deploy = {"interval": 300, "device_config": {"volume": 60}}
+    db.commit()
+    # The frame page's Media plays on: the whole choice, "" automatic.
+    line = {"event": "sound:route", "soundRoute": {"media": "alsa:Headphones", "feedback": ""}, "origin": "panel"}
+    await process_log(db, redis, frame, line)
+    db.refresh(frame)
+    assert frame.device_config == {"volume": 60, "soundRoute": {"media": "alsa:Headphones", "feedback": ""}}
+    assert frame.last_successful_deploy["device_config"] == frame.device_config
+    # Back to automatic for both.
+    await process_log(db, redis, frame, {"event": "sound:route", "soundRoute": {"media": "", "feedback": ""}})
+    db.refresh(frame)
+    assert frame.device_config == {"volume": 60, "soundRoute": {"media": "", "feedback": ""}}
+    # Not an id: nothing.
+    await process_log(db, redis, frame, {"event": "sound:route", "soundRoute": {"media": 3}})
+    await process_log(db, redis, frame, {"event": "sound:route", "soundRoute": "alsa:b1"})
+    db.refresh(frame)
+    assert frame.device_config == {"volume": 60, "soundRoute": {"media": "", "feedback": ""}}
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
 async def test_the_outputs_a_frame_says_it_has_are_kept_on_the_row(_pub, db, redis):
     frame = await new_frame(db, redis, "Kitchen", "kitchen.local", "backend.local")
     frame.last_successful_deploy = {"interval": 300}
