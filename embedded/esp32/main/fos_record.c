@@ -69,11 +69,6 @@ bool fos_record_active(void)
                           s_rec.state == FOS_REC_PAUSED);
 }
 
-bool fos_record_hearing(void)
-{
-    return s_rec.used && (s_rec.state == FOS_REC_RECORDING || s_rec.state == FOS_REC_PAUSED);
-}
-
 static void fail(recording_t *r, const char *why)
 {
     snprintf(r->error, sizeof(r->error), "%s", why);
@@ -126,11 +121,11 @@ static void record_task(void *arg)
     fos_assets_write_chunk(writer, header, header_len);
     r->bytes = (uint32_t)header_len;
     r->state = FOS_REC_RECORDING;
-    /* The LED on while it hears, and the recording mark on the panel: a
-     * render puts it on (fos_client.c record_mark_begin). */
+    /* The LED on while it hears, and the recording mark on the panel
+     * (fos_client.c: over every render, and at once where that is cheap). */
     fos_led_hold(true);
     led = true;
-    fos_client_render_now();
+    fos_client_hearing_changed();
     printf("record: %s/%s into %s\n", r->scene, r->key, r->to);
     fos_ima_t ima;
     fos_ima_init(&ima);
@@ -201,7 +196,7 @@ done:
     if (mic) fos_mic_stop();
     if (led) fos_led_hold(false);
     if (r->state != FOS_REC_ERROR && r->state != FOS_REC_DONE) r->state = FOS_REC_DONE;
-    if (led) fos_client_render_now(); /* the mark off the panel */
+    if (mic) fos_client_hearing_changed(); /* the mark off the panel */
     heap_caps_free(pcm);
     heap_caps_free(out);
     heap_caps_free(writer);

@@ -652,6 +652,23 @@ static void test_record_mark(void)
     free(buf);
 }
 
+/* When the mark goes on and comes off the glass, outside the renders that
+ * draw it while the microphone hears. */
+static void test_record_mark_step(void)
+{
+    /* An LCD, a partial e-paper: at once, both ways. */
+    CHECK(fos_record_mark_step(true, false, true) == FOS_MARK_SHOW, "cheap: shown when it starts hearing");
+    CHECK(fos_record_mark_step(false, true, true) == FOS_MARK_CLEAR_REPAINT, "cheap: cleared when it stops");
+    /* A glass that refreshes whole: no refresh for the mark alone... */
+    CHECK(fos_record_mark_step(true, false, false) == FOS_MARK_KEEP, "slow: the next render brings it");
+    /* ...but once a render put it up, one render takes it away. */
+    CHECK(fos_record_mark_step(false, true, false) == FOS_MARK_CLEAR_RENDER, "slow: on the glass, a render clears it");
+    CHECK(fos_record_mark_step(false, false, false) == FOS_MARK_KEEP, "slow: never shown, nothing to clear");
+    CHECK(fos_record_mark_step(false, false, true) == FOS_MARK_KEEP, "cheap: nothing to clear");
+    CHECK(fos_record_mark_step(true, true, true) == FOS_MARK_KEEP && fos_record_mark_step(true, true, false) == FOS_MARK_KEEP,
+          "hearing and shown: as it is");
+}
+
 int main(void)
 {
     test_mark_box();
@@ -663,6 +680,7 @@ int main(void)
     test_sleep_mark();
     test_wake_mark();
     test_record_mark();
+    test_record_mark_step();
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

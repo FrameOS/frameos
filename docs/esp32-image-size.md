@@ -1624,7 +1624,7 @@ answers built as a JsonNode tree only to become text were 12.2 KB, written
 as text from the C's values 8.4 KB. Not done: `link_order.txt` has none of
 the new objects (539 more long calls, about 1.6 KB at 3 bytes each: run
 `tools/link_order.py optimize` before the release), and PV AAC (about 98 KB
-with SBR and PS) is the owner's call.
+with SBR and PS): the owner said no (2026-12-19), MP3 only.
 
 Then the frame page's Sounds section (each source's bar, mute and Stop, the
 microphone's switch and gain), a sound's stop time and the recording mark on
@@ -1633,6 +1633,12 @@ it the frame page's settings 997, the player 752, the mark's drawing 726
 (`fos_panel_draw.c`), the recorder's source 367, the overlay 363, the
 runtime's splice of the sources 211, and the system apps' bytecode 1,472
 (the settings app's Sounds section, frame-sound's).
+
+Then a recording's cap of half the free flash (+128), and the mark for the
+voice chat's listening as for a recording, put on and taken off the glass by
+one rule (`fos_record_mark_step`: the last image again with or without it on
+an LCD or a partial e-paper, a render to take it off a glass that refreshes
+whole): 3,332,720, +800 in all, 92.5% of the slot (271,760 bytes free).
 
 ## Dead ends
 

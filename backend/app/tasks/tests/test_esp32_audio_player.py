@@ -82,21 +82,43 @@ def test_host_tests_pass_under_asan(tmp_path: Path, name: str):
 
 
 def test_the_recording_mark_goes_on_the_panel_and_never_into_an_image():
-    # docs/audio.md "Privacy": a red mark at the top right while a scene's
-    # recording hears. On the panel only (fos_panel_draw_record_mark, its host
-    # test in test_fos_panel_draw.c), drawn after the snapshot is copied, like
-    # the local network access code, and put away before anything reads the
+    # docs/audio.md "Privacy": a red mark at the top right while the
+    # microphone hears, for a scene's recording and the voice chat alike. On
+    # the panel only (fos_panel_draw_record_mark, its host test in
+    # test_fos_panel_draw.c), drawn after the snapshot is copied, like the
+    # local network access code, and put away before anything reads the
     # buffer as an image.
     client = (MAIN_DIR / "fos_client.c").read_text()
     start = client.index("lan_overlay_t lan_overlay = {0};")
     block = client[start : client.index('ESP_LOGI(TAG, "render #%lu done', start)]
-    asked = block.index("bool mark_due = fos_record_hearing();")
+    asked = block.index("bool mark_due = fos_mic_active();")
     copied = block.index("store_snapshot(buf", asked)
     drawn = block.index("record_mark_begin(&record_mark", asked)
     assert asked < copied < drawn
     assert block.count("notice_overlay_end(&record_mark);") == 2
     assert block.count("notice_overlay_forget(&record_mark);") == 2
-    # A recording asks for a render when it starts hearing and when it ends.
+    assert "s_mark_on_glass = record_mark.drawn;" in block
+
+
+def test_the_mark_follows_the_microphone_by_the_slow_glass_rule():
+    # When the microphone opens or shuts, fos_record_mark_step (pure, its
+    # cases in test_fos_panel_draw.c) decides: at once on an LCD or a partial
+    # e-paper, with the next render on a glass that refreshes whole, and one
+    # render to take it off there. Whoever opens the microphone says so.
+    client = (MAIN_DIR / "fos_client.c").read_text()
+    serve = client[client.index("static void serve_record_mark(void)") :]
+    serve = serve[: serve.index("\n}\n")]
+    assert "fos_record_mark_step(fos_mic_active(), s_mark_on_glass, cheap)" in serve
+    assert "fos_display_fast() || fos_display_supports_partial()" in serve
+    # Never asleep with it on the glass.
+    assert "bool mark_owed = s_mark_on_glass && !fos_mic_active();" in client
+    assert "!sounding && !mark_owed" in client
     record = (MAIN_DIR / "fos_record.c").read_text()
     task = record[record.index("static void record_task(") : record.index("int32_t fos_record(")]
-    assert task.count("fos_client_render_now();") == 2
+    assert task.count("fos_client_hearing_changed();") == 2
+    assert "fos_client_render_now" not in task
+    voice = (MAIN_DIR / "fos_voice.c").read_text()
+    stop = voice[voice.index("static void stop_capture(void)") :]
+    stop = stop[: stop.index("\n}\n")]
+    assert "fos_client_hearing_changed();" in stop
+    assert voice.count("fos_client_hearing_changed();") >= 3

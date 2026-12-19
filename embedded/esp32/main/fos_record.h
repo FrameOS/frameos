@@ -76,9 +76,6 @@ int32_t fos_record_find(const char *scene, const char *key, bool stop, fos_recor
 void fos_record_analyse(int32_t id, float *bars, int nbars, float *wave, int nwave, float *peak);
 /* A recording runs (or waits for the microphone). */
 bool fos_record_active(void);
-/* The microphone is open for a scene's recording now: what the recording
- * mark is drawn for (fos_client.c, docs/audio.md "Privacy"). */
-bool fos_record_hearing(void);
 /* The microphone switched off: a recording that runs ends. */
 void fos_record_microphone_off(void);
 /* The recording as a source of the mixer's list (kind FOS_SOURCE_RECORD,

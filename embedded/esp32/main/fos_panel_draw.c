@@ -577,3 +577,10 @@ bool fos_panel_draw_record_mark(const fos_panel_surface_t *s, fos_panel_code_box
     }
     return fos_panel_record_mark_box(s, box);
 }
+
+fos_mark_step_t fos_record_mark_step(bool hearing, bool on_glass, bool cheap)
+{
+    if (hearing && !on_glass) return cheap ? FOS_MARK_SHOW : FOS_MARK_KEEP;
+    if (!hearing && on_glass) return cheap ? FOS_MARK_CLEAR_REPAINT : FOS_MARK_CLEAR_RENDER;
+    return FOS_MARK_KEEP;
+}

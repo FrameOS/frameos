@@ -492,8 +492,9 @@ static void stop_capture(void)
     for (int i = 0; i < 50 && !s_capture_done; i++) vTaskDelay(pdMS_TO_TICKS(10));
     fos_mic_stop();
     /* The microphone is shut: the LED goes back to the notes (the sent
-     * chirp, the ticks, the answer). */
+     * chirp, the ticks, the answer), and the recording mark comes off. */
     fos_led_hold(false);
+    fos_client_hearing_changed();
 }
 
 static void relay_task(void *arg)
@@ -536,12 +537,15 @@ static void relay_task(void *arg)
         voice_log_error("microphone", esp_err_to_name(err));
         goto out;
     }
+    /* The recording mark, as for any recording (docs/audio.md "Privacy"). */
+    fos_client_hearing_changed();
     s_capturing = true;
     s_capture_done = false;
     if (xTaskCreate(capture_task, "fos_mic", 4096, NULL, 6, NULL) != pdPASS) {
         s_capturing = false;
         s_capture_done = true;
         fos_mic_stop();
+        fos_client_hearing_changed();
         fos_led_hold(false);
         voice_log_error("no_memory", "capture task");
         goto out;

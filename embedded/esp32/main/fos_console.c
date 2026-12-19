@@ -2658,6 +2658,7 @@ static int cmd_mic(int argc, char **argv)
         printf("microphone failed to start: %s\n", esp_err_to_name(err));
         return 1;
     }
+    fos_client_hearing_changed(); /* the recording mark, as for any */
     printf("recording %ld s...\n", seconds);
     int16_t block[512];
     size_t total = 0;
@@ -2677,6 +2678,7 @@ static int cmd_mic(int argc, char **argv)
         }
     }
     fos_mic_stop();
+    fos_client_hearing_changed();
     /* Mean absolute level, not RMS: integers only, and as good a "is it
      * wired" answer. */
     unsigned level = samples ? (unsigned)(sum_abs / samples) : 0;

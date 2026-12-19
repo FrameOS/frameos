@@ -529,7 +529,8 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   owner, never by the store on the frame), and `microphone` is a store need
   beside `sound` (`utils/sceneNeeds.ts`, both planes' filters: a frame with
   no input is not offered such a scene).
-- **The recording mark**: while anything hears (a recording), the runtime
+- **The recording mark**: while anything hears (a recording, the voice chat
+  listening), the runtime
   draws a red dot in a white ring in the picture's top right, after the
   scene's render is stored (so no snapshot or image route has it) and over
   everything, where no scene can cover or hide it, and lights the LED on a
@@ -541,8 +542,18 @@ Sound out reaches nothing of the owner's; a microphone does. So:
   `record_mark_begin` in fos_client.c, beside the local network access
   code), red where the panel has a red (an LCD, the 7-color and Spectra 6
   palettes, a red accent plane) and black elsewhere, and puts it away before
-  anything reads the buffer as an image; the recorder asks for a render when
-  it starts hearing and when it ends.
+  anything reads the buffer as an image. It is drawn while the microphone is
+  open (`fos_mic_active`: a scene's recording, the voice chat's hold, the
+  console's `mic`), and whoever opens or shuts it says so
+  (`fos_client_hearing_changed`). What the panel does then is one rule,
+  `fos_record_mark_step` (`fos_panel_draw.c`, host-tested): an LCD or an
+  e-paper that updates partially puts the last image up again with the mark,
+  or without it, at once; an e-paper that refreshes whole and slowly (the
+  PhotoPainter's 7-color, a Spectra 6, the E1002) gets no refresh for the
+  mark alone: it comes with the next render the scene makes, and the LED says
+  the microphone is on meanwhile. Once such a glass shows it, one render
+  takes it off when the microphone shuts, and a frame never goes to deep
+  sleep with it on the glass.
 - Nothing hears while the microphone is off, and nothing a scene can do
   turns it on.
 
@@ -722,6 +733,9 @@ PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
   and name (`meta.name`), an ID3 tag's title, artist and album, a `.pls` or
   `.m3u` followed to its stream. AAC and HLS answer an error that says so
   (most radio stations offer MP3 beside their AAC). Not Ogg, FLAC or Opus.
+  **AAC is not planned on an ESP32**: MP3 only, the owner's call
+  (2026-12-19). A decoder (PV AAC, Apache 2.0) would be about 98 KB of the
+  slot with SBR and PS; do not add it.
 - **The mixer is the core every host compiles** (`audio/fos_mix.c`): each
   sound a source under `<scene id>/<key>`, the owner's level and mute kept in
   NVS by that key (namespace `fos_sound`), the app's share, balance, the
@@ -821,7 +835,8 @@ cycles are these and the FPU's and PSRAM's stalls on top: the bench's
   3.4 KB (`powf`, `expf`, `logf`, `log10f`: the equalizer's and the
   analysis's; `sinf` and `cosf` were in already). The frame page's Sounds
   section, the stop time and the recording mark came to 6.2 KB more
-  (3,331,920 bytes, 92.4%).
+  (3,331,920 bytes, 92.4%), and the recording's flash cap and the mark for
+  the voice chat with its slow e-paper rule 0.8 KB (3,332,720 bytes, 92.5%).
 - **Internal RAM: 0.7 KB** of static data. While a sound plays, the codec's
   eight DMA buffers (8 KB) and a reader's stack (6 KB for a file, 8 KB for a
   URL) are internal; both go back when it stops.
@@ -948,8 +963,6 @@ for scenes that sound by themselves at times nobody is there.
 - A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
   USB speaker.
 - A per-output trim; Quiet hours; the preview playing a soundtrack.
-- AAC on the codec boards (PV AAC, Apache 2.0, about 98 KB with SBR and PS:
-  the owner's call against the image's room).
 - Spoken voice replies.
 - Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
 - The Android frame's sound.
