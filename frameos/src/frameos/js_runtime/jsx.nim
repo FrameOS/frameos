@@ -69,7 +69,6 @@ type
     track: bool         # paths kept: an app with a signal() record (signalRecords), else nobody splices
     volatile: bool      # the element read last names a picture by an image ref (FosVolatile)
     fiber: ptr FosFiber # the tree's element being read: its children are its fibers', its handlers its own
-    all: bool           # the tree's nodes are all read again (another theme)
 
 proc attrName(name: string): string =
   if name == "className":
@@ -401,12 +400,12 @@ proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode =
     flags = f.flags
     old = if f.slot >= 0: r.memo.nodes[f.slot] else: nil
   f.flags = flags and not (FosChanged or FosBelow)
-  if not old.isNil and (flags and (FosChanged or FosBelow or FosVolatile or FosVolatileBelow)) == 0 and not r.all:
+  if not old.isNil and (flags and (FosChanged or FosBelow or FosVolatile or FosVolatileBelow)) == 0:
     return old
   var node: SvgNode
   if f.kind == FosText:
     node = SvgNode(text: toNimString(ctx, f.props))
-  elif not old.isNil and (flags and (FosChanged or FosWrapped or FosVolatile)) == 0 and not r.all:
+  elif not old.isNil and (flags and (FosChanged or FosWrapped or FosVolatile)) == 0:
     # Only what is in it changed: what it says is what its node said.
     node = SvgNode(tag: old.tag, attrs: old.attrs, image: old.image)
     r.treeChildren(f, node.children, depth + 1)
@@ -431,6 +430,11 @@ proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode =
       let inner = node
       node = r.dressed(node, look)
       f.flags = if node == inner: f.flags and not FosWrapped else: f.flags or FosWrapped
+    # Read: its props go, unless it is read again with nothing in it changed
+    # (a picture by its ref, a look a theme wraps it in), or one holds an
+    # object (the C keeps them then).
+    if (f.flags and (FosVolatile or FosWrapped)) == 0:
+      treeRead(ctx, f)
   if not old.isNil and old.tag == node.tag and old.text == node.text and old.image == node.image and
       old.attrs == node.attrs and old.children.len == node.children.len:
     # It says what it said (a prop that is a new array of the same numbers,
@@ -450,6 +454,19 @@ proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode =
       r.memo.nodes.add nil
   r.memo.nodes[f.slot] = node
   node
+
+proc treeThemeMoved*(memo: ptr JsxMemo, commit: bool): bool =
+  ## A look is the theme's of the layout around the scene, which no prop
+  ## says: whether another theme is there since the last reading, which then
+  ## reads every element again (treeAll). Its props are gone once read, so
+  ## the reading needs what a whole get() returns. `commit`: this reading
+  ## goes ahead, and the theme is the one it read with.
+  if memo.isNil or not memo.themed:
+    return false
+  let theme = if themeSource.isNil: nil else: themeSource()
+  result = theme != memo.theme
+  if commit:
+    memo.theme = theme
 
 proc treeSync*(ctx: ptr JSContext, tree: JSValueConst, images: ptr Table[int, Image], memo: ptr JsxMemo): SvgNode =
   ## The node tree of an app that keeps a tree (jsx_native.nim "The retained
@@ -473,12 +490,6 @@ proc treeSync*(ctx: ptr JSContext, tree: JSValueConst, images: ptr Table[int, Im
   t.ndead = 0
   var reader = JsxReader(ctx: ctx, images: images, memo: memo, handlers: jsUndefined(ctx),
     previous: jsUndefined(ctx))
-  if memo.themed:
-    # A look is the theme's of the layout around the scene, which no prop
-    # says: another theme reads every node again.
-    let theme = if themeSource.isNil: nil else: themeSource()
-    reader.all = theme != memo.theme
-    memo.theme = theme
   var nodes: seq[SvgNode]
   t.root.flags = t.root.flags and not (FosChanged or FosBelow)
   reader.treeChildren(t.root, nodes, 0)
