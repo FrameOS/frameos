@@ -151,7 +151,9 @@ describe('the memos', () => {
     expect(timeOfFile('2026-12-19-180412.wav')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('memo 2026-12-19 18.04.12.wav')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('memo 2026-12-19 18:04:12.m4a')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
+    expect(timeOfFile('261219-180412.wav')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('Interview with Ana.wav')).toBeNull()
+    expect(timeOfFile('take 261219-180412.wav')).toBeNull()
     expect(timeOfFile('memo 2026-13-19 18.04.12.wav')).toBeNull()
   })
 

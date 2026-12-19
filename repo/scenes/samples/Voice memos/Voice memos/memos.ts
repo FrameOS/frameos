@@ -37,12 +37,15 @@ export type Memo = { file: string; path: string; at: number | null; name: string
 const two = (n: number) => String(n).padStart(2, '0')
 
 // When a memo was recorded, read back from its file name (the date and time
-// after the key); null for a file named some other way (one put in the
-// folder by hand).
+// after the key, or the date and time alone, "261219-180412.wav", which is
+// how an ESP32's internal storage, whose names are short, has it); null for
+// a file named some other way (one put in the folder by hand).
 export function timeOfFile(file: string): number | null {
-  const m = /(\d{4})-(\d{2})-(\d{2})[-_ T](\d{2})[.:-]?(\d{2})[.:-]?(\d{2})/.exec(file)
+  const long = /(\d{4})-(\d{2})-(\d{2})[-_ T](\d{2})[.:-]?(\d{2})[.:-]?(\d{2})/.exec(file)
+  const short = long ? null : /^(\d{2})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.[a-z0-9]+$/i.exec(file)
+  const m = long || short
   if (!m) return null
-  const [y, mo, d, h, mi, s] = m.slice(1).map(Number)
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number).map((n, i) => (i === 0 && short ? 2000 + n : n))
   if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null
   return new Date(y, mo - 1, d, h, mi, s).getTime()
 }
