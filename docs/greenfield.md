@@ -895,7 +895,7 @@ switched on per scene until it carries every sample, then the old path goes.
     (2026-12-19): one kept node per element, the tree's fibers merged into
     the layout's nodes, the display list (4.4) their paint and layers (4.5)
     on them.
-  - **An element's props go once read** (#1418): compared next time by a
+  - **An element's props go once read** (#1421): compared next time by a
     hash, its handlers kept apart; props that hold an object stay. With the
     tree on for every app, against the classic walker, a scene's peak on the
     UX bench: Nonogram +63 → +23 KB, Sudoku +49 → +5, the Calculator
