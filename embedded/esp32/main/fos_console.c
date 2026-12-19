@@ -55,6 +55,7 @@
 #include "fos_rtc.h"
 #include "fos_cloud.h"
 #include "usb_disk_panel.h"
+#include "fos_audio_player.h"
 #include "fos_config.h"
 #include "fos_settings_table.h"
 #include "fos_console_line.h"
@@ -2603,6 +2604,34 @@ static int cmd_lcd(int argc, char **argv)
     return 0;
 }
 
+/* `audio`: what the sound player plays and how it goes (late buffers, the
+ * decoder's time a frame, what each sound has read ahead); `audio play
+ * <url|path>` plays one on the bench (no scene's, in the
+ * background), `audio stop` ends it, `audio level <source> <0..100>` is the
+ * frame page's level for a source (docs/audio.md "ESP32"). */
+static int cmd_audio(int argc, char **argv)
+{
+    if (argc >= 3 && strcmp(argv[1], "play") == 0) {
+        fos_play_args_t args = {.scene = "", .key = "bench", .src = argv[2], .storage = "assets",
+                                .background = true, .volume = 1.0f};
+        fos_play_view_t view;
+        int32_t id = fos_player_play(&args, &view);
+        printf("audio: %s (id %ld)%s%s\n", id ? "playing" : "not played", (long)id, view.error[0] ? ": " : "",
+               view.error);
+        return id ? 0 : 1;
+    }
+    if (argc >= 2 && strcmp(argv[1], "stop") == 0) {
+        fos_play_view_t view;
+        int32_t id = fos_player_find("", "bench", &view);
+        return id && fos_player_release(id) ? 0 : 1;
+    }
+    if (argc >= 4 && strcmp(argv[1], "level") == 0) {
+        return fos_player_set_level(argv[2], atoi(argv[3]), false, true) ? 0 : 1;
+    }
+    fos_player_print_stats();
+    return 0;
+}
+
 /* `mic [seconds]`: record from the microphone and print how loud it was,
  * the bench check that the PDM pins (or the codec's) are wired
  * (docs/voice-chat.md). A silent room reads a peak in the tens, a voice at
@@ -2629,6 +2658,7 @@ static int cmd_mic(int argc, char **argv)
         printf("microphone failed to start: %s\n", esp_err_to_name(err));
         return 1;
     }
+    fos_client_hearing_changed(); /* the recording mark, as for any */
     printf("recording %ld s...\n", seconds);
     int16_t block[512];
     size_t total = 0;
@@ -2648,6 +2678,7 @@ static int cmd_mic(int argc, char **argv)
         }
     }
     fos_mic_stop();
+    fos_client_hearing_changed();
     /* Mean absolute level, not RMS: integers only, and as good a "is it
      * wired" answer. */
     unsigned level = samples ? (unsigned)(sum_abs / samples) : 0;
@@ -2702,6 +2733,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
         {.command = "pulse", .help = "pulse [white [black [first [frames]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
+        {.command = "audio", .help = "audio [play <url|path>|stop|level <source> <0..100>] — the sound player", .func = cmd_audio},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},
         {.command = "set", .help = "set <key> <value> — persist a config value", .func = cmd_set},
         {.command = "wifi", .help = "wifi <ssid> [pass] — set Wi-Fi and restart", .func = cmd_wifi},

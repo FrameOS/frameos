@@ -39,6 +39,18 @@ idf_component_register(
         "fos_hid_report.c"
         "fos_bt.c"
         "fos_codec.c"
+        # Sound (docs/audio.md "ESP32"): the player and the recorder over the
+        # mixer every host compiles (frameos/src/frameos/audio).
+        "fos_audio_ring.c"
+        "fos_audio_stream.c"
+        "fos_audio_net.c"
+        "fos_audio_pcm.c"
+        "fos_audio_player.c"
+        "fos_id3.c"
+        "fos_wav_read.c"
+        "fos_record.c"
+        "../../../frameos/src/frameos/audio/fos_mix.c"
+        "../../../frameos/src/frameos/audio/fos_wav.c"
         "fos_rtc.c"
         "fos_voice_binding.c"
         "fos_voice_hold.c"
@@ -148,6 +160,7 @@ idf_component_register(
         frameos_nim
         frameos_quickjs
         monocypher
+        minimp3
         bt
 )
 
@@ -164,7 +177,7 @@ endif()
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
-    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
+    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
 endif()

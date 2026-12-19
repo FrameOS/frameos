@@ -62,6 +62,11 @@ peripheral clock on.
   does, for its HTTP API and the live preview. The cable is looked at every five
   seconds of a wait, both ways. Only a board that can tell (a charger or a gauge
   on I2C) does this.
+- **A frame that sounds stays awake.** A deep sleeper does not sleep while a
+  `frameos.audio` sound plays or a recording runs (a sleep would end them;
+  `fos_client.c` logs `sound:awake` when that holds it and when it lets go),
+  and the CPU is at its full clock while the player decodes, back at 80 MHz
+  between its bursts.
 - **The ES7210 is off until something records.** The four-channel microphone ADC
   of the PhotoPainter, the 13.3E6, the RLCD 4.2 and the AMOLED 1.75 was set up at
   boot and left running: 63 mW at 3.3 V, about 19 mA, against 10 µA powered down
@@ -78,7 +83,7 @@ Awake and waiting, besides the chip and its PSRAM:
 | Wi-Fi receiver | all | open on USB; rests between beacons on the cell or on a deep sleeper | `fos_wifi.c` `apply_power_save_policy` |
 | Touch controller | all with touch | on, in its own low-power scan (GT911 "green mode": 3.3 mA, against 8 in use) | `fos_touch.c` |
 | ES7210 microphone ADC | PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 | off but while recording (was: on) | `fos_codec.c` |
-| ES8311 DAC | the same, and the ESP-Mosaico | on, so a key clicks at once; its amplifier is off between notes | `fos_codec.c` |
+| ES8311 DAC | the same, and the ESP-Mosaico | on, so a key clicks at once; its amplifier is off between notes, and on only while a sound plays (`frameos.audio`: its stream stops 3 s after the last sound, docs/audio.md "ESP32") | `fos_codec.c`, `fos_audio_player.c` |
 | PDM microphone | reTerminals, the Elecrow watch, Advance 2.8" | its load switch (reTerminals) or clock is off but while recording | `fos_mic.c` |
 | SD card | every board with a slot | powered from the mount on; an idle card decides its own draw | `fos_assets_sd.c` `slot_power` |
 | Accelerometer | Sticky, AMOLED 1.75, ESP-Mosaico | on at 104 Hz, read 25 times a second | `fos_imu.c` |

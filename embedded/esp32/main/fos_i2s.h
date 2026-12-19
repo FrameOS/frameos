@@ -34,6 +34,7 @@
  * and ESP-IDF 6's GDMA allocation (a pair, either half NULL). */
 #if CONFIG_IDF_TARGET_ESP32S31
 #define FOS_I2S_CLK_SRC I2S_CLK_SRC_XTAL
+#define FOS_I2S_CLK_SRC_HZ 40000000u
 #define FOS_I2S_CODEC_MCLK_DIV {.integer = 9, .denominator = 64, .numerator = 49}
 #define FOS_I2S_PDM_MCLK_DIV {.integer = 4, .denominator = 128, .numerator = 113}
 #define FOS_I2S_DMA_TRIGGER GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_I2S0CH, 0)
@@ -45,6 +46,7 @@
 #define I2S0I_SD_IN_IDX I2S0_I_SD_PAD_IN_IDX
 #else
 #define FOS_I2S_CLK_SRC I2S_CLK_SRC_PLL_160M
+#define FOS_I2S_CLK_SRC_HZ 160000000u
 #define FOS_I2S_CODEC_MCLK_DIV {.integer = 39, .denominator = 16, .numerator = 1}
 #define FOS_I2S_PDM_MCLK_DIV {.integer = 19, .denominator = 32, .numerator = 17}
 #define FOS_I2S_DMA_TRIGGER GDMA_MAKE_TRIGGER(GDMA_TRIG_PERIPH_I2S, 0)

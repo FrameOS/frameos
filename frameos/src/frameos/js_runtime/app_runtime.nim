@@ -54,6 +54,8 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
   from frameos/utils/process import runProcessPiped
+when defined(frameosEmbedded):
+  import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -3313,6 +3315,10 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
       # the frame's level, and the kind of output each kind of sound goes to.
       when not defined(frameosEmbedded) and not defined(frameosWasm):
         result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+      elif defined(frameosEmbedded):
+        let view = embeddedSoundView()
+        if view.len == 0: undef = true
+        else: result = JS_ParseJSON(ctx, view.cstring, view.len.csize_t, "<sound>")
       else:
         undef = true
     of "status":

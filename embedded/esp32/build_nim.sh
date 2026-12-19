@@ -114,6 +114,8 @@ nim c \
 # The generated C includes nimbase.h from the compiler's lib dir
 NIM_LIB="$(nim --hints:off dump --dump.format:json dummy 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["libpath"])')"
 cp "$NIM_LIB/nimbase.h" "$NIMCACHE/"
+# (A Nim from a read-only store, flox's or nix's, copies a read-only file.)
+chmod u+w "$NIMCACHE/nimbase.h"
 # ...and ends with the firmware's own macros over it (~45 KB of flash).
 echo '#include "../fos_nimbase.h"' >> "$NIMCACHE/nimbase.h"
 # They read the error flag as the word src/embedded/patched_excpt.nim makes it,

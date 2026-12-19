@@ -561,6 +561,114 @@ static void test_mark_box(void)
     }
 }
 
+/* The recording mark: a red dot (black where the panel has no red) in a
+ * white ring in the top right, the Pi's size, nothing outside its box, and
+ * the render back byte for byte once the box is restored. */
+static int red_of(fos_pixel_format_t format)
+{
+    switch (format) {
+        case FOS_PIXEL_RGB565: return 2;          /* a color word */
+        case FOS_PIXEL_4BPP_7COLOR: return 4;
+        case FOS_PIXEL_4BPP_SPECTRA6: return 3;
+        case FOS_PIXEL_2BPP_BWYR: return 3;
+        case FOS_PIXEL_DUAL_1BPP_RED: return 2;   /* the accent */
+        default: return 0;                       /* black */
+    }
+}
+
+static void test_record_mark(void)
+{
+    for (size_t f = 0; f < sizeof(FORMATS) / sizeof(FORMATS[0]); f++) {
+        for (size_t z = 0; z < sizeof(SIZES) / sizeof(SIZES[0]); z++) {
+            for (size_t r = 0; r < sizeof(ROTATIONS) / sizeof(ROTATIONS[0]); r++) {
+                const fos_pixel_format_t format = FORMATS[f];
+                const int width = SIZES[z][0], height = SIZES[z][1];
+                size_t len = buffer_len(width, height, format);
+                uint8_t *buf = calloc(1, len);
+                for (size_t i = 0; i < len; i++) buf[i] = next_byte();
+                uint8_t *render = malloc(len);
+                memcpy(render, buf, len);
+                fos_panel_surface_t s = {.buf = buf, .width = width, .height = height,
+                                         .format = format, .rotate = ROTATIONS[r]};
+                const int sw = fos_panel_scene_width(&s), sh = fos_panel_scene_height(&s);
+                fos_panel_code_box_t box, measured;
+                CHECK(!fos_panel_draw_record_mark(&(fos_panel_surface_t){.buf = NULL}, NULL), "no buffer: nothing");
+                /* The copy first, as fos_client.c takes it. */
+                if (!fos_panel_record_mark_box(&s, &measured)) {
+                    CHECK(!fos_panel_draw_record_mark(&s, &box) && memcmp(buf, render, len) == 0,
+                          "fmt %d %dx%d rot %d: refused, untouched", format, width, height, ROTATIONS[r]);
+                    free(buf);
+                    free(render);
+                    continue;
+                }
+                size_t bytes = fos_panel_box_copy(&s, &measured, NULL, false);
+                uint8_t *saved = malloc(bytes ? bytes : 1);
+                fos_panel_box_copy(&s, &measured, saved, false);
+                CHECK(fos_panel_draw_record_mark(&s, &box) && memcmp(&box, &measured, sizeof(box)) == 0,
+                      "fmt %d %dx%d rot %d: drawn where its box said", format, width, height, ROTATIONS[r]);
+                const int radius = sw < sh ? sw / 48 : sh / 48;
+                const int rr = radius < 6 ? 6 : radius;
+                const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+                CHECK(box.x + box.w <= sw && box.y >= 0 && sw - (box.x + box.w) <= rr + 1 && box.y <= rr + 1,
+                      "fmt %d %dx%d rot %d: top right (%d,%d %dx%d of %dx%d)", format, width, height, ROTATIONS[r],
+                      box.x, box.y, box.w, box.h, sw, sh);
+                CHECK(scene_index(&s, cx, cy) == red_of(format), "fmt %d %dx%d rot %d: the dot is red (%d)", format,
+                      width, height, ROTATIONS[r], scene_index(&s, cx, cy));
+                /* Between the dot and the ring's edge, on the horizontal: white. */
+                const int ring_x = cx + (rr * 12) / 10;
+                CHECK(scene_index(&s, ring_x, cy) == white_of(format), "fmt %d %dx%d rot %d: the ring is white",
+                      format, width, height, ROTATIONS[r]);
+                /* Nothing outside the box moved. */
+                bool outside_same = true;
+                for (int y = 0; y < sh && outside_same; y += 3) {
+                    for (int x = 0; x < sw; x += 3) {
+                        if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h) continue;
+                        fos_panel_surface_t o = s;
+                        o.buf = render;
+                        if (scene_index(&s, x, y) != scene_index(&o, x, y)) {
+                            outside_same = false;
+                            break;
+                        }
+                    }
+                }
+                CHECK(outside_same, "fmt %d %dx%d rot %d: nothing outside the box", format, width, height,
+                      ROTATIONS[r]);
+                fos_panel_box_copy(&s, &box, saved, true);
+                CHECK(memcmp(buf, render, len) == 0, "fmt %d %dx%d rot %d: the render back byte for byte", format,
+                      width, height, ROTATIONS[r]);
+                free(saved);
+                free(buf);
+                free(render);
+            }
+        }
+    }
+    /* 800x480: a 10 px dot in a 14 px ring, its centre 24 px from the edges. */
+    size_t len = buffer_len(800, 480, FOS_PIXEL_RGB565);
+    uint8_t *buf = calloc(1, len);
+    fos_panel_surface_t s = {.buf = buf, .width = 800, .height = 480, .format = FOS_PIXEL_RGB565, .rotate = 0};
+    fos_panel_code_box_t box;
+    CHECK(fos_panel_draw_record_mark(&s, &box) && box.w == 28 && box.x == 800 - 24 - 14 && box.y == 24 - 14,
+          "800x480: a 28 px ring at (%d,%d) %dx%d", box.x, box.y, box.w, box.h);
+    free(buf);
+}
+
+/* When the mark goes on and comes off the glass, outside the renders that
+ * draw it while the microphone hears. */
+static void test_record_mark_step(void)
+{
+    /* An LCD, a partial e-paper: at once, both ways. */
+    CHECK(fos_record_mark_step(true, false, true) == FOS_MARK_SHOW, "cheap: shown when it starts hearing");
+    CHECK(fos_record_mark_step(false, true, true) == FOS_MARK_CLEAR_REPAINT, "cheap: cleared when it stops");
+    /* A glass that refreshes whole: no refresh for the mark alone... */
+    CHECK(fos_record_mark_step(true, false, false) == FOS_MARK_KEEP, "slow: the next render brings it");
+    /* ...but once a render put it up, one render takes it away. */
+    CHECK(fos_record_mark_step(false, true, false) == FOS_MARK_CLEAR_RENDER, "slow: on the glass, a render clears it");
+    CHECK(fos_record_mark_step(false, false, false) == FOS_MARK_KEEP, "slow: never shown, nothing to clear");
+    CHECK(fos_record_mark_step(false, false, true) == FOS_MARK_KEEP, "cheap: nothing to clear");
+    CHECK(fos_record_mark_step(true, true, true) == FOS_MARK_KEEP && fos_record_mark_step(true, true, false) == FOS_MARK_KEEP,
+          "hearing and shown: as it is");
+}
+
 int main(void)
 {
     test_mark_box();
@@ -571,6 +679,8 @@ int main(void)
     test_notice_hit();
     test_sleep_mark();
     test_wake_mark();
+    test_record_mark();
+    test_record_mark_step();
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

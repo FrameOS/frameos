@@ -277,7 +277,7 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
   }
   if (needs.includes("fast")) {
     tags.push("lcd");
-  } else if (!needs.includes("linux") && !needs.includes("video") && !needs.includes("sound")) {
+  } else if (!needs.includes("linux") && !needs.includes("video")) {
     tags.push("e-ink");
   }
   if (needs.includes("keys")) {
@@ -293,13 +293,9 @@ export function ruleTags(facts: SceneFacts & { category?: string | null | undefi
     tags.push("video");
   }
   // A scene that plays sound (frameos.audio) or records it (frameos.record)
-  // does it on a Pi alone for now (docs/audio.md).
-  if (
-    needs.includes("linux") ||
-    needs.includes("video") ||
-    needs.includes("sound") ||
-    needs.includes("microphone")
-  ) {
+  // does it on a Pi and on an ESP32 with a codec or a microphone
+  // (docs/audio.md "ESP32"): no Pi's tag, and e-paper with a codec plays it.
+  if (needs.includes("linux") || needs.includes("video")) {
     tags.push("raspberry-pi");
   }
   for (const [pattern, tag] of keywordTags) {
