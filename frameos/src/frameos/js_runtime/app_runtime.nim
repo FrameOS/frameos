@@ -357,13 +357,6 @@ var motionFramesAsked* = false
   ## interval for it, embedded_runtime.sceneRefreshSeconds, so its animation
   ## mode paces the frames). The render's to set; the host's to clear first.
 
-var treeForAll* =
-  when defined(frameosJsxTreeAll): true
-  elif defined(testing): getEnv("FRAMEOS_JSX_TREE") == "1"
-  else: false
-  ## Every app keeps a tree, whatever its config.json says: for the tests,
-  ## which run the classic walker's cases through the tree with it
-  ## (FRAMEOS_JSX_TREE=1), and for a bench build (-d:frameosJsxTreeAll).
 var handlerRunning = false
   ## A UI's handler is running: the render that follows it comes anyway.
 
@@ -3683,7 +3676,7 @@ proc newJsAppRuntime*(category: string, outputType: string, source: string,
     images: initTable[int, Image](),
     transientImageIds: @[],
     ownSleep: -1,
-    tree: treeForAll
+    tree: true
   )
 
 type
@@ -4949,8 +4942,9 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
-  if config{"jsx"}.getStr() == "tree":
-    runtime.tree = true
+  # Every UI keeps its tree; "jsx": "classic" reads it whole at every render
+  # instead, its components run where get() calls them.
+  runtime.tree = config{"jsx"}.getStr() != "classic"
   runtime.reload = reload
   var byteIterFields: seq[string] = @[]
   let fields = config{"fields"}
@@ -5422,12 +5416,6 @@ const appJsPrelude* = compactJs("""
     });
     var mod = (a.module && a.module.default) || a.module || {};
     var fn = mod[name];
-    if (name === "get") {
-      globalThis.__frameosRender = (globalThis.__frameosRender | 0) + 1;
-      if (typeof __frameosNextRender === "function") __frameosNextRender();
-      // A whole render runs whatever is dirty (memo() runs a dirty call again).
-      globalThis.__frameosDirty = [];
-    }
     if (typeof fn === "function") {
       var r = fn(a.app, a.context);
       // An async init() goes on between renders (docs/async-js.md): a throw
@@ -6740,38 +6728,23 @@ proc init*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode) =
   runtime.initialized = true
 
 proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
-  ## Only the memo()'d components the handlers' signals dirtied run again,
-  ## their elements spliced into the tree read last (jsx.nim jsxSplice): no
-  ## get(), no walk of what did not change. nil when a whole get() is needed.
+  ## Only the tree's components the handlers marked (their state, a signal
+  ## they read) run again, where they stand: no get(), no walk of what did not
+  ## change. nil when a whole get() is needed (get() itself is marked, the UI
+  ## was read without a tree).
   let ctx = runtime.js.context
-  var root = runtime.lastJsx
-  if runtime.jsxMemo.viaTree:
-    # The tree's components a handler marked (their state, a signal they
-    # read), where they stand; get() being one of them is a whole get().
-    var state: int
-    runtime.midCall:
-      state = runtime.readTree(owner, configJson, context, jsUndefined(ctx))
-      if state < 0:
-        # What threw throws again in the whole get() this falls back to,
-        # which fails the node with it.
-        JS_FreeValue(ctx, JS_GetException(ctx))
-    if state != 0:
-      return nil
-    return runtime.imageFromJsx(owner, context, runtime.lastJsx)
-  runtime.midCall:
-    var pairs: JSValue
-    withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
-      probe(phGet):
-        pairs = callGlobalFunction(ctx, "__frameosPartial", [])
-    probe(phWalk):
-      let entry = runtime.appEntry()
-      root = jsxSplicePairs(ctx, root, pairs, addr runtime.images, entry, addr runtime.jsxMemo)
-      JS_FreeValue(ctx, entry)
-    JS_FreeValue(ctx, pairs)
-  if root.isNil:
+  if not runtime.jsxMemo.viaTree:
     return nil
-  runtime.lastJsx = root
-  result = runtime.imageFromJsx(owner, context, root)
+  var state: int
+  runtime.midCall:
+    state = runtime.readTree(owner, configJson, context, jsUndefined(ctx))
+    if state < 0:
+      # What threw throws again in the whole get() this falls back to,
+      # which fails the node with it.
+      JS_FreeValue(ctx, JS_GetException(ctx))
+  if state != 0:
+    return nil
+  runtime.imageFromJsx(owner, context, runtime.lastJsx)
 
 when defined(testing):
   proc lastJsxForTests*(runtime: JsAppRuntime): SvgNode = runtime.lastJsx

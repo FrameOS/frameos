@@ -147,17 +147,11 @@ cheap is that the pictures are reconciled, not the code:
   is handed again (`parseSvg`'s `reuse`), and damageRects knows those
   elements without comparing them. Gradient ids and handler numbers are part
   of what must match.
-- **`memo(Component)`**, as React's (in C, `js_runtime/jsx_native.nim`; the
-  prelude's JavaScript one in `js_runtime/runtime.nim` is the reference):
-  a component called with props shallow-equal to its last call at the same
-  place (its turn among the render's calls, or its `key`) returns the element
-  it made then, the same object. The walker gave that element a number
-  (`__frameosNode`) and takes its nodes back without reading it, its
-  handler functions copied into the render's list at the numbers they had.
-  Pass values, not functions made anew each render, and make the handlers
-  inside the component. A call costs about 0.25 ms on the SenseCAP Indicator,
-  hit or miss (the JavaScript one was 1.1 ms), and an element made inline
-  about 0.1: memo() pays off around a component of a few elements or more.
+- **`memo(Component)`**, as React's: in the tree the app keeps ("The
+  retained tree" below) a component whose props are shallow-equal to the
+  call before at its place does not run, and its nodes are the ones it had.
+  Called as a function, or where no tree runs it (a drawing, an app's own
+  tests), it is the component.
 - **The pointer alone does not run get().** A render asked for only because
   hover:, active: or group-hover: changed (no handler ran) lays the last
   tree out again with the new pointer, as a browser restyles `:hover`
@@ -180,64 +174,37 @@ row ticked 493 → 219 ms, a calculator key 328 → ~200 ms, the counter's +
 363 → 226 ms. A frame into a buffer that holds a different scene is drawn
 whole, as before.
 
-## Signals (experimental)
+## Signals
 
-*2026.11.14+. In the scene guide and `appTypeDeclarations.ts` since the
-store's tap-driven samples moved to it (2026-11-22).*
-
-A tap normally runs `get()` again: the whole tree is made and read, and
-`memo()` hands back what did not change. A `signal` lets a handler say what
-changed instead:
+*2026.11.14+.* A `signal` is a value several components share:
 
 ```tsx
-const on = devices.map(() => signal(false))
-const Tile = memo(({ i }) => {
-  const lit = on[i].value                    // reading it subscribes this Tile
-  return <div className={lit ? 'bg-amber-300' : 'bg-white/10'}
-    onClick={() => { on[i].value = !lit }} />
-})
-export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) => <Tile i={i} />)}</div>
+const selected = signal(null)
+const Tile = ({ id }) => (
+  <div className={selected.value === id ? 'bg-amber-300' : 'bg-white/10'}
+    onClick={() => { selected.value = id }} />
+)
 ```
 
 - `signal(v)` (a prelude global) holds a value: `.value` reads and sets it,
-  `.peek()` reads without subscribing. A `memo()`'d component that reads
-  `.value` while it runs is subscribed to it; a read anywhere else
-  subscribes nothing.
-- **A handler that set signals and nothing else** asks for a partial render:
-  the components that read them run again alone, with the props they had,
-  and their elements are spliced into the tree the walker read last
-  (`jsx.nim` `jsxSplice`: the nodes from the root down to each copied,
-  everything else the same objects). `get()` does not run, and nothing
-  that did not change is walked; the layout, the damage and the raster
-  are as for any render. A `memo()`'d call that reads a signal gets a
-  record (the C `memo()`'s, `js_runtime/jsx_native.nim`), made at the first
-  read, so an app with no signals makes none and pays nothing: a set marks
-  it dirty, the next call or the partial render runs it, and the
-  `memo()`'d components around it run at the next whole render (what they
-  made holds the old element).
-- **Anything else is a whole `get()`**, as before: a handler that set no
-  signal, a different config, the scene's own interval, a render from
-  outside. So the rule an app keeps: a handler that sets a signal changes
-  nothing else that `get()` reads (a module variable it changes there shows
-  at the next whole render). A component whose handlers change in number
-  when it runs again, or a dirty one never drawn, is a whole `get()` too.
-- **A list wants a signal per item**, as above: one `selected` signal that
-  every cell compares with makes every cell run when it is set.
+  `.peek()` reads without subscribing. A component of the tree that reads
+  `.value` while it runs is subscribed; a read anywhere else subscribes
+  nothing.
+- Setting it marks the components that read it, which run again alone, as
+  a state set does: a handler that set signals and states and nothing else
+  gets a render of those components and no `get()`.
+- Before 2026.12.7 a signal was the way to run a component alone (the
+  classic walker spliced a `memo()`'d call's new element into the tree it
+  read last); a component's own state (`useState`) does that now.
 
-On the SenseCAP Indicator a tap in a grid of a hundred `memo()`'d cells is
-a 28 ms `get()` and an 87 ms render; with a signal per cell the partial
-render's JavaScript is 3 to 12 ms (`docs/perf-todo.md`; how much depends
-on where the image's code landed in the 16 KB instruction cache,
-`docs/esp32-memory.md`).
+## The retained tree
 
-## The retained tree (experimental)
+*2026.12.3+ behind `"jsx": "tree"`; every UI's since 2026.12.7 (greenfield
+4.7). An app whose `config.json` says `"jsx": "classic"` reads its tree
+whole at every render instead, its components run where `get()` calls
+them.*
 
-*2026.12.3+. Switched on per app, off by default: not in the scene guide or
-`appTypeDeclarations.ts` until it carries every sample
-(`docs/greenfield.md` step 4.2 and 4.3).*
-
-An app whose `config.json` says `"jsx": "tree"` keeps the tree it rendered.
-Its components are React's:
+A UI app keeps the tree it rendered. Its components are React's:
 
 ```tsx
 function Tile({ name }) {
@@ -330,7 +297,7 @@ signals' records; `js_runtime/jsx.nim` `treeSync`):
 - **Where no tree keeps it**, a component runs where it is written and a
   hook is its first state: an `<svg>` an app returns and `frameos.draw` (a
   drawing is read and let go), an app's own tests (they call `get()` and
-  look at what it returns), an app without the switch.
+  look at what it returns), an app that says `"jsx": "classic"`.
 
 What it costs and what it gives (2026-12-08; the tables are in
 `docs/greenfield.md` step 4): **+10,176 B** on the generic ESP32-S3 image,
@@ -349,13 +316,11 @@ free. The ux-bench draws the same
 pictures with the tree off and with it forced on for every app (four
 panels, 3014 pictures that two runs of main agree on).
 
-Not there yet: refs to nodes; relayout boundaries (the layout still builds
-from the root and takes back what `sameTree` knows, "Repainting what
-changed"); no sample has the switch. The host tests are
-`js_runtime/tests/test_jsx_tree.nim`, and every test that draws JSX is run
-with the tree forced on for every app (`FRAMEOS_JSX_TREE=1`): they pass but
-for the four in `test_jsx_events.nim` that count when the classic `memo()`
-ran a component, which in a tree is after `get()` returned.
+Not there yet: refs to nodes. A node built again only because something in
+it changed takes the last layout's answers when what changed lays out as
+before (the relayout boundary, `ui/layout.nim` `takesLastAnswers`). The host
+tests are `js_runtime/tests/test_jsx_tree.nim`, and every test that draws
+JSX runs through the tree.
 
 ## What it costs
 

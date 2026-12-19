@@ -129,36 +129,38 @@ suite "jsx events":
         return <div className={`w-10 h-10 ${lit ? 'bg-green-500' : 'bg-red-500'}`} onClick={() => { on[i] = !on[i] }} />
       })
       export function get(app) {
-        const tree = (
+        return (
           <div className="flex gap-5 p-5 bg-white">
             {on.map((lit, i) => <Card i={i} lit={lit} />)}
           </div>
         )
-        frameos.setState('calls', calls)
-        return tree
       }
+      // The tree runs the cards after get() returns: counted after the render.
+      globalThis.calls = () => `${calls}`
     """, "tests/jsx-memo")
     let red = rgbx(0xef, 0x44, 0x44, 255)
     let green = rgbx(0x22, 0xc5, 0x5e, 255)
+    proc calls(): string =
+      let context = ExecutionContext(scene: ui.scene, event: "field", payload: %*{}, loopKey: ".", nextSleep: -1)
+      ui.runtime.callAppGlobalForText(ui.owner, %*{}, context, "calls")
     var image = ui.render()
-    check ui.scene.state{"calls"}.getInt() == 3
+    check calls() == "3"
     check image[25, 25] == red and image[85, 25] == red and image[145, 25] == red
     discard ui.render()
-    check ui.scene.state{"calls"}.getInt() == 3 # nothing changed: no card ran
+    check calls() == "3" # nothing changed: no card ran
     check dispatchUiEvent("tests/jsx-memo", "tap", at(85, 25)) # the second card
     image = ui.render()
-    check ui.scene.state{"calls"}.getInt() == 4 # that card alone
+    check calls() == "4" # that card alone
     check image[25, 25] == red and image[85, 25] == green and image[145, 25] == red
     # The first card was taken back twice: its tap still runs its handler.
     check dispatchUiEvent("tests/jsx-memo", "tap", at(25, 25))
     image = ui.render()
-    check ui.scene.state{"calls"}.getInt() == 5
+    check calls() == "5"
     check image[25, 25] == green and image[85, 25] == green and image[145, 25] == red
 
   test "memo(Component) keyed: a row put in or moved runs alone, the rest are taken back":
-    # The C memo() (js_runtime/jsx_native.nim) keeps slots by `key` when there
-    # is one, by turn otherwise: rows that moved find their slot, a new one
-    # runs, a row that left is let go, and a row whose props changed runs.
+    # The tree matches a row by its `key`: rows that moved find theirs, a new
+    # one runs, a row that left is let go, and a row whose props changed runs.
     let ui = newUi("""
       let rows = [1, 2, 3]
       let label = 'a'
@@ -170,7 +172,7 @@ suite "jsx events":
       const Static = memo(() => <div className="w-10 h-5 bg-blue-500" />)
       export function get(app) {
         calls = []
-        const tree = (
+        return (
           <div className="flex flex-col gap-1 p-2 bg-white" onClick={() => {
             if (rows.length === 3) rows = [3, 1, 4, 2]
             else label = 'b'
@@ -179,22 +181,24 @@ suite "jsx events":
             {rows.map((n) => <Row key={n} n={n} text={label} />)}
           </div>
         )
-        frameos.setState('calls', calls.join(','))
-        return tree
       }
+      globalThis.calls = () => calls.join(',')
     """, "tests/jsx-memo-keys", width = 100, height = 100)
+    proc calls(): string =
+      let context = ExecutionContext(scene: ui.scene, event: "field", payload: %*{}, loopKey: ".", nextSleep: -1)
+      ui.runtime.callAppGlobalForText(ui.owner, %*{}, context, "calls")
     discard ui.render()
-    check ui.scene.state{"calls"}.getStr() == "1,2,3"
+    check calls() == "1,2,3"
     discard ui.render()
-    check ui.scene.state{"calls"}.getStr() == "" # nothing changed: nothing ran
+    check calls() == "" # nothing changed: nothing ran
     check dispatchUiEvent("tests/jsx-memo-keys", "tap", at(50, 95))
     discard ui.render()
-    check ui.scene.state{"calls"}.getStr() == "4" # moved rows found their slots
+    check calls() == "4" # moved rows found theirs
     check dispatchUiEvent("tests/jsx-memo-keys", "tap", at(50, 95))
     discard ui.render()
-    check ui.scene.state{"calls"}.getStr() == "3,1,4,2" # every row's text changed
+    check calls() == "3,1,4,2" # every row's text changed
     discard ui.render()
-    check ui.scene.state{"calls"}.getStr() == ""
+    check calls() == ""
 
   test "a handler's event: the payload, where it landed, and e.target only for an edit":
     let ui = newUi("""
@@ -359,54 +363,19 @@ suite "jsx events":
     check dispatchUiEvent("tests/jsx-signal-nested", "tap", at(30, 30))
     check ui.render()[30, 30] == red
 
-  test "memo(): props that run code cannot move the slots under the call that reads them":
-    # memo() compares a call's props with the last render's, and props are
-    # the app's own objects: a getter there can start a new render and call
-    # the same memo()'d function again. That swapped and freed the slots the
-    # call outside was still reading (js_runtime/jsx_native.nim).
-    let ui = newUi("""
-      let round = 0, runs = 0
-      const Row = memo(({ n }) => { runs++; return <div className="w-5 h-5 bg-red-500">{`${n}`}</div> })
-      export function get(app) {
-        round++
-        const rows = []
-        for (let i = 0; i < 12; i++) rows.push(<Row key={'k' + i} n={i} />)
-        if (round > 1) {
-          const props = { key: 'k3' }
-          Object.defineProperty(props, 'n', { enumerable: true, get() {
-            __frameosNextRender()
-            for (let i = 0; i < 40; i++) Row({ key: 'x' + i, n: i })
-            return 3
-          } })
-          rows.push(Row(props))
-        }
-        frameos.setState('seen', `${round} ${runs}`)
-        return <div className="flex flex-wrap bg-white">{rows}</div>
-      }
-    """, "tests/jsx-memo-reentry")
-    discard ui.render()
-    check ui.scene.state{"seen"}.getStr() == "1 12"
-    for round in 2 .. 4:
-      discard ui.render()
-      # The twelve rows are taken back; the forty calls from inside the getter
-      # are new the first time and taken back after.
-      check ui.scene.state{"seen"}.getStr() == $round & " 52"
-
   test "memo(): a subscriber that runs code cannot free the record it is leaving":
-    # A call that read a signal leaves it when a later render no longer makes
-    # the call, by calling delete() on each thing it read, and those are the
-    # app's: one whose delete() starts a render and calls the memo()'d
-    # function again freed the slots being walked, and the record with them,
-    # which the next delete() was then handed (js_runtime/jsx_native.nim).
+    # A component that read a signal leaves it when it leaves the tree, by
+    # calling delete() on each thing it read, and those are the app's: one
+    # whose delete() calls the memo()'d function again, and one that asks for
+    # the record it is handed, must find it whole (js_runtime/jsx_native.nim).
     let ui = newUi("""
       let round = 0, log = []
       const trap = { delete(record) {
         log.push('left')
-        __frameosNextRender()
         for (let i = 0; i < 20; i++) Cell({ key: 't' + i })
         return true
       } }
-      // A record that is still one is marked dirty once (true), then not.
+      // A record that left the tree marks nothing (false).
       const second = { delete(record) { log.push(__frameosSignal(2, record)); return true } }
       const Cell = memo(() => {
         const record = __frameosSignal(0)
@@ -430,9 +399,9 @@ suite "jsx events":
     # The second render did not carry the first's six calls over: the third
     # leaves their records, each once and whole.
     discard ui.render()
-    check ui.scene.state{"seen"}.getStr() == "3 " & "left true ".repeat(6).strip()
+    check ui.scene.state{"seen"}.getStr() == "3 " & "left false ".repeat(6).strip()
     discard ui.render()
-    check ui.scene.state{"seen"}.getStr() == "4 " & "left true ".repeat(6).strip()
+    check ui.scene.state{"seen"}.getStr() == "4 " & "left false ".repeat(6).strip()
 
   test "signal(): the list a record keeps of what it read is never handed to the app":
     # The list was grown with a plain store, which asks Array.prototype for a

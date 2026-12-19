@@ -43,12 +43,12 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.7 Native allocations that can fail | not started | |
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
-| 4.2 Component state | begun | hooks behind `"jsx": "tree"` (#1283); nothing uses the switch |
-| 4.3 The retained node tree | begun | the same PR; no relayout boundaries |
-| 4.4 A display list | not started | |
+| 4.2 Component state | done | React's hooks, `useEffect` and context, in every UI (#1283, #1413); the AI evals are owed |
+| 4.3 The retained node tree | done | reconciled by key and place (#1283), relayout boundaries (#1413) |
+| 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
-| 4.6 Motion without `get()` | not started | the flick's glide is the only motion of the runtime's own |
-| 4.7 Retire the old path | not started | |
+| 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
+| 4.7 Retire the old path | in part | every UI keeps its tree; the old `memo()` slots and splices are gone (#1413); the SVG path stays for 4.4 |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
@@ -112,8 +112,8 @@ What that says of the estimates:
 | No JSON inside the device | input is values (2.4, 2.5); events, state and the C shell's 1,255 cJSON calls are JSON |
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
-| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: behind `"jsx": "tree"` (4.2, 4.3); nothing is dropped (4.4) |
-| What moves between two states moves without JavaScript | no (4.6) |
+| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | **holds** but for the drop: every UI keeps its tree, a state set runs that component alone (4.2, 4.3); nothing is dropped (4.4) |
+| What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a move is drawn again, not blitted (4.5) |
 | A scene that runs out of memory stops alone, on every board | no (3.6) |
 | The image under the 90 % line with every feature, uncompressed and executed in place | **holds**, by 1,872 B (v2026.12.6) |
 
@@ -743,14 +743,28 @@ switched on per scene until it carries every sample, then the old path goes.
     `Text`; a class that sets one field is a row of a table). A class string
     is still read each time the layout makes its node (`readClasses`), and
     what the layout emits still carries attribute strings.
-- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
+- [x] **4.2 Component state.** Hooks with React's rules (`useState`,
   `useReducer`, `useMemo`, keys), kept per component instance, so a change
   re-runs that component alone. UI state stops living in `remember` /
   `recall` and in module variables; the scene guide says so and the AI evals
   run (AGENTS.md, "AI scene chat").
-- [ ] **4.3 The retained node tree**: components' output reconciled into it
+  - **Done (2026-12-19, #1413):** `useEffect` (with `useLayoutEffect`, the
+    same hook) and `createContext` / `useContext` beside the hooks of #1283,
+    in C. Effects run once the tree is read and before it is drawn, so what
+    they set is drawn by the same render: no second refresh of a slow panel.
+    Every UI keeps its tree (4.7), and the hooks are in the declarations
+    (`docs/frameos-api.json`, `appTypeDeclarations.ts`) and the scene guide.
+    **Owed:** the AI evals against the guide's new text.
+- [x] **4.3 The retained node tree**: components' output reconciled into it
   by key and position, with dirty flags and relayout boundaries, so a keypad
   press lays out the key, not 55 nodes.
+  - **Done (2026-12-19, #1413):** a box built again only because something
+    in it changed takes over every answer its old node worked out in the
+    pass that placed its children, once each changed child lays out as the
+    old one did (`ui/layout.nim` `takesLastAnswers`). The Calculator's keypad
+    press: 13 layout calls where it made 55; on a host the layout part of a
+    press 6.5 → 3.0 µs, a cell of a 10 × 10 grid 4.0 → 2.1. Not yet measured on
+    a board.
 - **Begun 2026-12-08 (#1283, in 2026.12.3): 4.2 and the first half of
   4.3**, behind an app's `"jsx": "tree"` (docs/jsx-ui.md "The retained
   tree"). The tree is in C (`js_runtime/jsx_native.nim`: fibers matched by
@@ -760,11 +774,9 @@ switched on per scene until it carries every sample, then the old path goes.
   `treeSync`). Hook state lives with the interpreter: `app.state` and
   `frameos.remember` keep what must outlive one. +10,176 B; about 4.9 KB of
   the classic `memo()` slots and splices go when the tree carries every
-  sample. No sample and no system app has the switch; every JSX test passes
-  with it forced on (`FRAMEOS_JSX_TREE=1`), but for four that count when the
-  classic `memo()` ran. `useEffect` and context came after (2026-12-19:
-  effects run before the draw, docs/jsx-ui.md "The retained tree"). Not
-  there: refs to nodes, relayout boundaries.
+  sample. Since #1413 every UI keeps its tree, and the four tests that
+  counted when the classic `memo()` ran count after the render. Not there:
+  refs to nodes.
 
   SenseCAP, one tap's render in ms (debug 0; two rounds, n = 16), a 10 × 10
   grid of cells a tap toggles, written four ways:
@@ -790,11 +802,10 @@ switched on per scene until it carries every sample, then the old path goes.
   quarter off. Its `get()` is slower (20.4 → 35.3 ms: about 37 µs to read a
   component into the tree on the S3). Home, `memo()` and signals already,
   gains nothing. With the trees of a desktop and three scenes kept, 22 to
-  36 KB less PSRAM was free. Next, in the order the numbers give: the tree's
-  own reading (props compared without listing them), relayout boundaries
-  (layout 10 ms and emit + parse 13 ms of the 50 ms toggle are for one cell
-  of a hundred), `useEffect`, then the samples and the system apps a few at
-  a time.
+  36 KB less PSRAM was free. What the numbers asked for next: the tree's own
+  reading (props compared without listing them: not done), relayout
+  boundaries and `useEffect` (done in #1413), and every app on the tree
+  (#1413, 4.7). A board's numbers for those are owed.
 - [ ] **4.4 A display list between layout and rasterizer**: rectangles,
   rounded rectangles, borders, text runs and images drawn by direct paths;
   `<svg>` content parsed into the same list and filled by pixie's path code.
@@ -806,11 +817,17 @@ switched on per scene until it carries every sample, then the old path goes.
   components that render without side effects: the guide says so, and the
   samples whose `get()` moves state on as it draws (a slideshow's index)
   move it in a handler or an effect. "A UI is an SVG" is revised here.
+  - **Where it is (2026-12-19):** the layout hands pixie most of what it
+    draws as values already (a glyph's or a box's `path` and `offset`, its
+    fill and opacity: pixie's `filled`), so the attribute strings left are a
+    square box's `<rect>`, gradients, viewports and pictures. The parse, the
+    element list's diff and the per-buffer records of `svg_frames.nim` are
+    as they were. Not started.
 - [ ] **4.5 Layers**: what moves (windows, a `<Scene>` hole that would fall
   back to a raster picture, a transform) keeps its pixels in a layer within
   the panel copy budget (`SceneRhythm.embedImage`'s); a move is a blit. The
   DVD logo is a sprite.
-- [ ] **4.6 Motion without `get()`.** Transitions and animations declared
+- [x] **4.6 Motion without `get()`.** Transitions and animations declared
   on a node (`transition-*`, `duration-*`, `ease-*`, `animate-*`, a `style`
   transform and opacity) and run by the compositor on a layer at the panel's
   rate; the flick's glide (`ui/glide.nim`) and the scroll move become cases
@@ -819,10 +836,27 @@ switched on per scene until it carries every sample, then the old path goes.
   evals. This is the open "refs with setters and a native
   `frameos.animate`" of `docs/perf-todo.md`, with the classes as its first
   form.
+  - **First form (2026-12-19, #1413),** docs/jsx-ui.md "Motion": the classes
+    (`translate-*`, `scale-*`, `rotate-*`, `transition-*`, `duration-*`,
+    `delay-*`, `ease-*`, `animate-{spin,ping,pulse,bounce}`) are rows of
+    `ui/fos_style.c`, and a render that drew motion under way asks for the
+    next frame a thirtieth of a second away, laid out from the last tree with
+    the clock moved, no `get()` (an ESP32 and the browser preview see a
+    frame's interval while it lasts, so an LCD's animation mode paces it). A
+    moved box is drawn again where it is: 4.5 would make it a blit. Not yet:
+    a `style` transform, the glide and the scroll move as cases of it,
+    `origin-*`.
 - [ ] **4.7 Retire** the UI's path through `SvgNode`s in `jsx.nim`, the
   change detectors the tree replaces, and the "a new writer calls Y" rules
   that go with them. The panel's own detectors stay: the glass copy and the
   ghost tiles, the IT8951 hashes, `PixelFrame`, FOSB v2.
+  - **In part (2026-12-19, #1413):** every UI keeps its tree (an app's
+    `"jsx": "classic"` opts out); `memo()` is the tree's props comparison and
+    `signal()` marks the tree's components, so the classic walker's `memo()`
+    slots, its splices of a partial render (`jsxSplice`) and the prelude's
+    `__frameosPartial` are gone. Every test under `js_runtime`, `frameos`,
+    `ui`, `utils` and the system apps passes on it (204 files). Left with 4.4:
+    the `SvgNode`s between the stages, the detectors and the rules.
 - **Targets against "Baselines":** a tap's render on the SenseCAP toward the
   15–35 ms a native toolkit was estimated at; DVD Logo Bounce at the panel's
   rate; the image no bigger than the JSX layer was when it came (+37.3 KB)

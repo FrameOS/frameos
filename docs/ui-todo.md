@@ -54,13 +54,11 @@ Spectra 6.
 - **A retained tree, components with state** (owner, 2026-12-08; it replaces
   "Immediate-mode render, retained hit-test … No vdom, no hooks, no
   reconciler", which the caches had outgrown piece by piece: `memo()` in C,
-  `signal()` splices, `UiMemo`, kept parses). An app that says
-  `"jsx": "tree"` keeps the tree it rendered, reconciled by key and position
-  in C, its components with React's hooks (`docs/jsx-ui.md` "The retained
-  tree"). `get()` returning the whole tree at every pass stays what an app
-  without the switch does, until the tree carries every sample. A
-  component's state lives with its interpreter; what must outlive it stays
-  in scene state or `frameos.remember`.
+  `signal()` splices, `UiMemo`, kept parses). Every UI app keeps the tree it
+  rendered, reconciled by key and position in C, its components with React's
+  hooks (`docs/jsx-ui.md` "The retained tree"; since 2026.12.7, before that
+  behind `"jsx": "tree"`). A component's state lives with its interpreter;
+  what must outlive it stays in scene state or `frameos.remember`.
 
 ## The work
 
