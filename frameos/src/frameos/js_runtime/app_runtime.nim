@@ -6621,9 +6621,18 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
     entry = runtime.appEntry()
     tree = treeValue(ctx, entry)
   JS_FreeValue(ctx, entry)
+  # Another theme reads every element again: with what a whole get() returns,
+  # since an element's props go once read.
+  let partial = jsIsUndefined(element)
+  let rethemed = treeThemeMoved(addr runtime.jsxMemo, commit = not partial)
+  if rethemed and partial:
+    JS_FreeValue(ctx, tree)
+    return 1
+  treeAll(tree, rethemed)
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
       result = treeRender(ctx, tree, element)
+  treeAll(tree, false)
   if result in [0, 2]:
     probe(phWalk):
       runtime.lastJsx = treeSync(ctx, tree, addr runtime.images, addr runtime.jsxMemo)

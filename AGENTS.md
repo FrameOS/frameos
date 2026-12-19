@@ -1512,7 +1512,12 @@
   hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`,
   `useEffect` run before the tree is drawn, `createContext` / `useContext`;
   `get()` its root component), and `jsx.nim` `treeSync` reads only what
-  changed into nodes, every other node the object it was. **An app without
+  changed into nodes, every other node the object it was. An element's props
+  go once read: what it says is compared by a hash (`fos_hash_value`, its
+  handlers kept apart in `FosTree.fns`), and props that hold an object stay,
+  which compare by identity; a new prop that must be read again without a
+  change (a picture by its ref, a theme's look) keeps its element's props
+  (`FosVolatile`, `FosWrapped`). **An app without
   the switch keeps the classic walker, its `memo()` slots and its `signal()`
   splices, as it always has** (owner, 2026-12-19: no scene out there loses
   what it did). The tree was every UI's for a day and went back: on the UX
