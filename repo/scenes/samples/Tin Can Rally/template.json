@@ -1,0 +1,10 @@
+{
+  "name": "Tin Can Rally",
+  "description": "A kart racer: eight critters in karts made of cans race three cups of four tracks, time trials and challenges, with items, drifts and boost pads. Needs a fast screen (LCD or HDMI).",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}
