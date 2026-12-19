@@ -4,6 +4,7 @@
  * each source's levels, equalizer, balance and fade, and its history for the
  * meters, and mixes nothing. */
 #include "fos_audio_remote.h"
+#include "fos_wav.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -59,6 +60,8 @@ static uint8_t g_volume = 100;
 static bool g_muted;
 static uint32_t g_volume_generation;
 static char g_error[160];
+
+static void recordings_end_locked(const char *why);
 
 static int64_t wall_ms(void)
 {
@@ -177,6 +180,7 @@ void fos_audio_remote_stop(void)
     if (g_on) g_outputs_generation++;
     g_on = false;
     g_waiting = false;
+    recordings_end_locked("the player went");
     changed_locked();
     pthread_mutex_unlock(&g_lock);
 }
@@ -764,13 +768,101 @@ int fos_audio_sources(fos_audio_source_t *out, int max)
     return n;
 }
 
-/* ------------------------------------------- no microphone here (yet) */
+/* ------------------------------------------------ the player's microphone */
+
+/* A recording the player hears for (docs/audio.md "The browser"): the
+ * runtime writes the file (a 16-bit PCM WAV, fos_wav.h) as the player hands
+ * over what it heard, at the recording's own rate and channels; the player
+ * only listens. Nothing is heard until it says it opened its microphone. */
+#define RECORDERS_MAX 2
+#define RECORD_PATH_MAX 1024
+
+struct fos_audio_recorder {
+    uint32_t id;
+    char key[FOS_MIX_KEY_MAX];
+    int slot;                  /* its meter: a source of kind record, heard nowhere */
+    int16_t ring[4];
+    int16_t history[HISTORY_FRAMES * 2];
+    FILE *out;
+    unsigned rate, channels;
+    uint32_t gain_q16;
+    bool paused, opened, done, failed, freed;
+    uint64_t frames, max_frames, bytes;
+    char error[160];
+};
+
+static fos_audio_recorder_t *g_recorders[RECORDERS_MAX];
+static int g_recording;
+static bool g_microphone_off;
+static int g_input_gain_db;
+static bool g_microphone;
+static char g_microphone_name[FOS_SOUND_NAME_MAX];
 
 int fos_audio_inputs(fos_sound_input_t *out, int max)
 {
-    (void)out;
-    (void)max;
-    return 0;
+    pthread_mutex_lock(&g_lock);
+    int n = 0;
+    if (g_microphone && out != NULL && max > 0) {
+        memset(&out[0], 0, sizeof(out[0]));
+        snprintf(out[0].id, sizeof(out[0].id), "%s", "browser");
+        snprintf(out[0].name, sizeof(out[0].name), "%s", g_microphone_name);
+        out[0].kind = FOS_IN_BROWSER;
+        out[0].present = true;
+        n = 1;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+static void record_fail_locked(fos_audio_recorder_t *r, const char *text)
+{
+    if (r->error[0] == '\0') snprintf(r->error, sizeof(r->error), "%s", text);
+}
+
+/* Its file made whole and closed, its meter gone, the mark down: done.
+ * Under the lock. */
+static void record_end_locked(fos_audio_recorder_t *r)
+{
+    if (r->done) return;
+    if (r->out != NULL) {
+        uint8_t head[FOS_WAV_HEADER_MAX];
+        uint64_t data = r->bytes > 0xFFFFFFF0u ? 0xFFFFFFF0u : r->bytes;
+        size_t n = fos_wav_header(head, r->rate, (uint8_t)r->channels, false, (uint32_t)data, (uint32_t)r->frames);
+        if (fseek(r->out, 0, SEEK_SET) != 0 || fwrite(head, 1, n, r->out) != n) {
+            record_fail_locked(r, "the recording could not be written");
+        }
+        if (fclose(r->out) != 0) record_fail_locked(r, "the recording could not be written");
+        r->out = NULL;
+    }
+    if (r->slot >= 0) fos_mix_close(&g_mix, r->slot);
+    r->slot = -1;
+    if (!r->opened || (r->frames == 0 && r->error[0] != '\0')) r->failed = true;
+    r->done = true;
+    g_recording--;
+    for (int i = 0; i < RECORDERS_MAX; i++) {
+        if (g_recorders[i] == r) g_recorders[i] = NULL;
+    }
+    g_generation++;
+}
+
+static void recordings_end_locked(const char *why)
+{
+    for (int i = 0; i < RECORDERS_MAX; i++) {
+        fos_audio_recorder_t *r = g_recorders[i];
+        if (r == NULL) continue;
+        record_fail_locked(r, why);
+        record_end_locked(r);
+    }
+}
+
+void fos_audio_remote_microphone(bool present, const char *name)
+{
+    pthread_mutex_lock(&g_lock);
+    if (g_microphone != present) g_outputs_generation++;
+    g_microphone = present;
+    snprintf(g_microphone_name, sizeof(g_microphone_name), "%s", name && name[0] ? name : "Microphone");
+    if (!present) recordings_end_locked("the microphone went");
+    pthread_mutex_unlock(&g_lock);
 }
 
 fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
@@ -778,61 +870,245 @@ fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key
                                              double max_seconds, int gain_db)
 {
     (void)device;
-    (void)key;
-    (void)path;
-    (void)encoder_argv;
-    (void)rate;
-    (void)channels;
-    (void)max_seconds;
-    (void)gain_db;
-    set_error("No microphone here");
+    if (key == NULL || path == NULL || encoder_argv != NULL) {
+        pthread_mutex_lock(&g_lock);
+        set_error(encoder_argv != NULL ? "this frame records wav alone" : "nothing to record into");
+        pthread_mutex_unlock(&g_lock);
+        return NULL;
+    }
+    pthread_mutex_lock(&g_lock);
+    int at = -1;
+    for (int i = 0; i < RECORDERS_MAX && at < 0; i++) {
+        if (g_recorders[i] == NULL) at = i;
+    }
+    const char *refused = !g_microphone ? "No microphone here"
+                        : g_microphone_off ? "the microphone is off"
+                        : at < 0 ? "too many recordings at once"
+                        : NULL;
+    if (refused != NULL) {
+        set_error(refused);
+        pthread_mutex_unlock(&g_lock);
+        return NULL;
+    }
+    pthread_mutex_unlock(&g_lock);
+    fos_audio_recorder_t *r = calloc(1, sizeof(*r));
+    if (r == NULL) return NULL;
+    r->rate = rate < 8000 ? 8000 : rate > 48000 ? 48000 : rate;
+    r->channels = channels == 2 ? 2 : 1;
+    if (max_seconds <= 0) max_seconds = 300;
+    if (max_seconds > 3600) max_seconds = 3600;
+    r->max_frames = (uint64_t)(max_seconds * r->rate);
+    r->gain_q16 = fos_input_gain_q16(gain_db);
+    r->slot = -1;
+    snprintf(r->key, sizeof(r->key), "%s", key);
+    r->out = fopen(path, "wb");
+    uint8_t head[FOS_WAV_HEADER_MAX];
+    size_t n = fos_wav_header(head, r->rate, (uint8_t)r->channels, false, 0, 0);
+    if (r->out == NULL || fwrite(head, 1, n, r->out) != n) {
+        if (r->out != NULL) fclose(r->out);
+        free(r);
+        pthread_mutex_lock(&g_lock);
+        set_error("the recording's file could not be made");
+        pthread_mutex_unlock(&g_lock);
+        return NULL;
+    }
+    pthread_mutex_lock(&g_lock);
+    mix_ready_locked();
+    r->id = ++g_next_id;
+    r->slot = fos_mix_open(&g_mix, key, FOS_SOURCE_RECORD, r->rate, r->ring, 4, r->history, HISTORY_FRAMES);
+    g_recorders[at] = r;
+    g_recording++;
+    g_generation++;
+    pthread_mutex_unlock(&g_lock);
+    return r;
+}
+
+int fos_audio_remote_records(fos_remote_record_t *out, int max)
+{
+    pthread_mutex_lock(&g_lock);
+    int n = 0;
+    for (int i = 0; i < RECORDERS_MAX && n < max; i++) {
+        fos_audio_recorder_t *r = g_recorders[i];
+        if (r == NULL || r->done) continue;
+        out[n].id = r->id;
+        out[n].rate = r->rate;
+        out[n].channels = r->channels;
+        out[n].paused = r->paused;
+        n++;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
+
+static fos_audio_recorder_t *recorder_locked(uint32_t id)
+{
+    for (int i = 0; i < RECORDERS_MAX; i++) {
+        if (g_recorders[i] != NULL && g_recorders[i]->id == id) return g_recorders[i];
+    }
     return NULL;
 }
 
-void fos_audio_record_pause(fos_audio_recorder_t *recorder, bool paused)
+void fos_audio_remote_record_heard(uint32_t id, bool opened, const char *error)
 {
-    (void)recorder;
-    (void)paused;
+    pthread_mutex_lock(&g_lock);
+    fos_audio_recorder_t *r = recorder_locked(id);
+    if (r != NULL && !r->done) {
+        if (error != NULL && error[0] != '\0') {
+            record_fail_locked(r, error);
+            record_end_locked(r);
+        } else if (opened) {
+            r->opened = true;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
 }
-void fos_audio_record_gain(fos_audio_recorder_t *recorder, int gain_db)
+
+void fos_audio_remote_record_samples(uint32_t id, const int16_t *frames, uint32_t count)
 {
-    (void)recorder;
-    (void)gain_db;
+    if (frames == NULL || count == 0) return;
+    pthread_mutex_lock(&g_lock);
+    fos_audio_recorder_t *r = recorder_locked(id);
+    if (r == NULL || r->done || r->paused || r->out == NULL) {
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    r->opened = true;
+    uint64_t room = r->max_frames > r->frames ? r->max_frames - r->frames : 0;
+    if (count > room) count = (uint32_t)room;
+    int16_t buf[512 * 2];
+    int16_t stereo[512 * 2];
+    uint32_t done = 0;
+    while (done < count) {
+        uint32_t take = count - done > 512 ? 512 : count - done;
+        size_t samples = (size_t)take * r->channels;
+        for (size_t i = 0; i < samples; i++) {
+            int64_t v = ((int64_t)frames[(size_t)done * r->channels + i] * r->gain_q16) >> 16;
+            buf[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        }
+        if (fwrite(buf, sizeof(int16_t), samples, r->out) != samples) {
+            record_fail_locked(r, "the frame's storage is full");
+            record_end_locked(r);
+            pthread_mutex_unlock(&g_lock);
+            return;
+        }
+        for (uint32_t i = 0; i < take; i++) {
+            stereo[i * 2] = buf[i * r->channels];
+            stereo[i * 2 + 1] = buf[i * r->channels + (r->channels > 1 ? 1 : 0)];
+        }
+        if (r->slot >= 0) fos_mix_monitor(&g_mix, r->slot, stereo, take);
+        r->frames += take;
+        r->bytes += samples * sizeof(int16_t);
+        done += take;
+    }
+    if (r->frames >= r->max_frames) record_end_locked(r);
+    pthread_mutex_unlock(&g_lock);
 }
-int fos_audio_record_state(fos_audio_recorder_t *recorder)
+
+void fos_audio_record_pause(fos_audio_recorder_t *r, bool paused)
 {
-    (void)recorder;
-    return FOS_RECORD_ERROR;
+    if (r == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    if (r->paused != paused) g_generation++;
+    r->paused = paused;
+    pthread_mutex_unlock(&g_lock);
 }
-double fos_audio_record_seconds(fos_audio_recorder_t *recorder)
+
+void fos_audio_record_gain(fos_audio_recorder_t *r, int gain_db)
 {
-    (void)recorder;
-    return 0;
+    if (r == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    r->gain_q16 = fos_input_gain_q16(gain_db);
+    pthread_mutex_unlock(&g_lock);
 }
-uint64_t fos_audio_record_bytes(fos_audio_recorder_t *recorder)
+
+int fos_audio_record_state(fos_audio_recorder_t *r)
 {
-    (void)recorder;
-    return 0;
+    if (r == NULL) return FOS_RECORD_ERROR;
+    pthread_mutex_lock(&g_lock);
+    int state = r->done ? (r->failed ? FOS_RECORD_ERROR : FOS_RECORD_DONE)
+              : !r->opened ? FOS_RECORD_STARTING
+              : r->paused ? FOS_RECORD_PAUSED : FOS_RECORD_RECORDING;
+    pthread_mutex_unlock(&g_lock);
+    return state;
 }
-void fos_audio_record_error(fos_audio_recorder_t *recorder, char *buf, size_t cap)
+
+double fos_audio_record_seconds(fos_audio_recorder_t *r)
 {
-    (void)recorder;
-    if (buf != NULL && cap > 0) snprintf(buf, cap, "%s", "No microphone here");
+    if (r == NULL) return 0;
+    pthread_mutex_lock(&g_lock);
+    double seconds = (double)r->frames / r->rate;
+    pthread_mutex_unlock(&g_lock);
+    return seconds;
 }
-void fos_audio_record_analyse(fos_audio_recorder_t *recorder, float *bars, int nbars, float *wave, int nwave,
-                              float *peak)
+
+uint64_t fos_audio_record_bytes(fos_audio_recorder_t *r)
 {
-    (void)recorder;
-    fos_mix_analyse(&g_mix, -1, 0, bars, nbars, wave, nwave, peak);
+    if (r == NULL) return 0;
+    pthread_mutex_lock(&g_lock);
+    uint64_t bytes = r->bytes + 44;
+    pthread_mutex_unlock(&g_lock);
+    return bytes;
 }
-void fos_audio_record_finish(fos_audio_recorder_t *recorder) { (void)recorder; }
-void fos_audio_record_free(fos_audio_recorder_t *recorder) { (void)recorder; }
+
+void fos_audio_record_error(fos_audio_recorder_t *r, char *buf, size_t cap)
+{
+    if (buf == NULL || cap == 0) return;
+    pthread_mutex_lock(&g_lock);
+    snprintf(buf, cap, "%s", r ? r->error : "");
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_record_analyse(fos_audio_recorder_t *r, float *bars, int nbars, float *wave, int nwave, float *peak)
+{
+    float none[2];
+    if (peak == NULL) peak = none;
+    pthread_mutex_lock(&g_lock);
+    mix_ready_locked();
+    fos_mix_analyse(&g_mix, r != NULL && !r->done ? r->slot : -1, 0, bars, nbars, wave, nwave, peak);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_record_finish(fos_audio_recorder_t *r)
+{
+    if (r == NULL) return;
+    pthread_mutex_lock(&g_lock);
+    record_end_locked(r);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void fos_audio_record_free(fos_audio_recorder_t *r)
+{
+    if (r == NULL) return;
+    fos_audio_record_finish(r);
+    free(r);
+}
+
 void fos_audio_configure_input(bool microphone_off, int gain_db)
 {
-    (void)microphone_off;
-    (void)gain_db;
+    pthread_mutex_lock(&g_lock);
+    g_microphone_off = microphone_off;
+    g_input_gain_db = gain_db;
+    /* Off: every recording ends, its file made whole; its owner sees done.
+     * The gain is every recording's at once. */
+    for (int i = 0; i < RECORDERS_MAX; i++) {
+        fos_audio_recorder_t *r = g_recorders[i];
+        if (r == NULL) continue;
+        r->gain_q16 = fos_input_gain_q16(gain_db);
+        if (microphone_off) {
+            record_fail_locked(r, "the microphone was turned off");
+            record_end_locked(r);
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
 }
-int fos_audio_recording(void) { return 0; }
+
+int fos_audio_recording(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int n = g_recording;
+    pthread_mutex_unlock(&g_lock);
+    return n;
+}
 
 /* --------------------------------------------------------- tests */
 

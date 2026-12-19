@@ -531,6 +531,7 @@ What a frame hears through, beside what it sounds through.
 | `codec` | a codec's ADC: an ES7210, an ES8311's own | ESP32: the Waveshare boards, the ESP-Mosaico (`fos_codec.c`) | `codec` |
 | `usb` | a USB microphone, a webcam's | a Pi (ALSA capture) | `alsa:<card id>` |
 | `i2s` | a microphone HAT on the I2S pins | a Pi (ALSA capture) | `alsa:<card id>` |
+| `browser` | the computer's microphone, through the page | the browser's preview ("The browser") | `browser` |
 | `bluetooth` | a headset (HFP) | later | |
 | `android` | the Android frame's (it needs `RECORD_AUDIO`) | later | |
 
@@ -904,7 +905,45 @@ Stop, and says that there is no frame volume here.
   are its ID3 tags (MP3).
 
 A video's soundtrack still does not play in the preview (the preview plays
-no video), and nothing records there.
+no video).
+
+### Recording in the browser
+
+`frameos.record` records from the computer's microphone, through the page,
+with the same calls and answers as on a Pi.
+
+- **The page says whether it has a microphone** (`report.microphone`): it
+  has one where the browser offers `getUserMedia` and the page's
+  Permissions-Policy allows the microphone. Only then does the runtime list
+  an input, `browser` ("This browser"); without one, `frameos.record`
+  answers "No microphone here". A browser gives a microphone only to a
+  secure page (https, or this computer), so a backend served over plain
+  http from elsewhere has none, and nor has FrameOS Cloud while its pages
+  send `microphone=()`.
+- **The runtime writes the file**: a 16-bit PCM WAV (`audio/fos_wav.h`, the
+  writer every host has) in the preview's assets, `recordings/` by default,
+  so the Assets panel and the scene's own player find it like any other
+  file. `opus` and `m4a` are written as WAV and the ref's `format` and `to`
+  say so. Its rate, channels, `maxSeconds`, pause, gain, meter (`bars`,
+  `wave`, `peak`, a source of kind `record`) and the microphone switch are
+  the runtime's, as on a Pi (`fos_audio_remote.c`).
+- **The page listens while the runtime lists a recording**
+  (`frameos_wasm_sound`'s `records`: id, rate, channels, paused): it opens
+  the microphone, turns what it hears into the recording's rate and
+  channels (`Resampler` in `sound.ts`: the mean of the samples each one
+  stands for going down, the line between two going up) and hands it to
+  the runtime with its report (`recorded`; the worker calls
+  `frameos_wasm_record_samples`). It closes the microphone when the runtime
+  lists none, and the browser's own sign that a page listens goes with it.
+- **The browser asks first.** The first recording asks the person at the
+  computer for the microphone. A refusal ends that recording in state
+  `error` with words that say what happened (the page's `MICROPHONE_WORDS`:
+  not allowed, no microphone, in use by another program), and an empty file
+  is not kept.
+- **Nothing leaves the browser.** The file is in the preview's own folder
+  (IndexedDB), like every asset of the preview, and no plane hears it. The
+  folder is written to IndexedDB once the recording ends, not at every
+  render while it grows. A plane's render has no page and no microphone.
 
 ## The Android frame
 
@@ -1041,7 +1080,8 @@ for scenes that sound by themselves at times nobody is there.
   section (the mixer, the outputs, the microphone), the inputs and
   `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
 - The browser's preview and the playground: `frameos.audio` played by the
-  page, its sources on the frame page ("The browser").
+  page, its sources on the frame page, and `frameos.record` from the page's
+  microphone into the preview's assets ("The browser").
 - The Android frame: `frameos.audio` played by the app through Android's
   decoders and the runtime's mixer core, the `android` output named by its
   route, Android's media volume as the frame's both ways, audio focus ("The

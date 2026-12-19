@@ -102,7 +102,7 @@ typedef enum {
     FOS_IN_I2S,       /* a microphone HAT on a Pi's I2S pins */
     FOS_IN_BLUETOOTH, /* a headset (HFP), later */
     FOS_IN_ANDROID,   /* the Android frame's, later */
-    FOS_IN_BROWSER,   /* the page's, later */
+    FOS_IN_BROWSER,   /* the page's (fos_audio_remote_microphone) */
     FOS_IN_KINDS
 } fos_input_kind_t;
 

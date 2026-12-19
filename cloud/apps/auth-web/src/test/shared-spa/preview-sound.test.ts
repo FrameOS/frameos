@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  MICROPHONE_WORDS,
   PageSound,
+  Resampler,
   SOUND_WORDS,
   icecastMeta,
   icecastStatusUrl,
@@ -8,11 +10,15 @@ import {
   icyStreamTitle,
   id3Meta,
   interleaveSamples,
+  microphoneErrorWords,
   soundErrorWords,
   soundMime,
   type SoundEnvironment,
+  type SoundMicrophone,
   type SoundOwner,
   type SoundPlay,
+  type SoundRecord,
+  type SoundRecorded,
   type SoundReport,
   type SoundSamples,
 } from "frameos-wasm";
@@ -128,8 +134,27 @@ class FakeElement {
   }
 }
 
-function fakePage(options: { context?: FakeContext | null; origin?: string; protocol?: string } = {}) {
+/** The microphone as the page opens it: each ask waits for the test to answer it. */
+class FakeMicrophone {
+  present: SoundMicrophone = { present: true, name: "This browser" };
+  asks: Array<{
+    heard: (left: Float32Array, right: Float32Array, rate: number) => void;
+    open: () => void;
+    refuse: (name: string) => void;
+  }> = [];
+  closed = 0;
+  /** What the open microphone hears: a block at `rate`, the same on both sides. */
+  hear(samples: number[], rate = 48000) {
+    const block = new Float32Array(samples);
+    this.asks.at(-1)!.heard(block, block, rate);
+  }
+}
+
+function fakePage(
+  options: { context?: FakeContext | null; origin?: string; protocol?: string; microphone?: FakeMicrophone } = {}
+) {
   const context = options.context === undefined ? new FakeContext() : options.context;
+  const microphone = options.microphone ?? new FakeMicrophone();
   const elements: FakeElement[] = [];
   const timers: Array<{ fn: () => void; ms: number }> = [];
   const gestures: Array<() => void> = [];
@@ -155,10 +180,20 @@ function fakePage(options: { context?: FakeContext | null; origin?: string; prot
     onGesture: (fn) => gestures.push(fn),
     pageProtocol: () => options.protocol ?? "https:",
     pageOrigin: () => options.origin ?? "https://cloud.example",
+    microphone: () => microphone.present,
+    openMicrophone: (heard) =>
+      new Promise((resolve, reject) => {
+        microphone.asks.push({
+          heard,
+          open: () => resolve({ close: () => microphone.closed++ }),
+          refuse: (name) => reject(Object.assign(new Error(name), { name })),
+        });
+      }),
   };
   return {
     sound: new PageSound(env),
     context,
+    microphone,
     elements,
     timers,
     gestures,
@@ -170,10 +205,10 @@ function fakePage(options: { context?: FakeContext | null; origin?: string; prot
 }
 
 function owner() {
-  const reports: Array<{ report: SoundReport; samples: SoundSamples[] }> = [];
+  const reports: Array<{ report: SoundReport; samples: SoundSamples[]; recorded: SoundRecorded[] }> = [];
   const wanted: string[] = [];
   const me: SoundOwner = {
-    report: (report, samples) => reports.push({ report, samples }),
+    report: (report, samples, recorded = []) => reports.push({ report, samples, recorded }),
     wantFile: (path) => wanted.push(path),
   };
   return { me, reports, wanted };
@@ -398,3 +433,169 @@ function id3Tag(frames: Array<[string, string]>): ArrayBuffer {
   const header = [0x49, 0x44, 0x33, 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127];
   return new Uint8Array([...header, ...parts]).buffer;
 }
+
+// ------------------------------------------------------------ the microphone
+
+const memo = (over: Partial<SoundRecord> = {}): SoundRecord => ({
+  id: 5,
+  rate: 16000,
+  channels: 1,
+  paused: false,
+  ...over,
+});
+
+/** Lets the page's promise callbacks run. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("the preview's microphone", () => {
+  it("tells a preview once that it may record, with nothing playing", () => {
+    const page = fakePage();
+    const { me, reports } = owner();
+    page.sound.play(me, []);
+    expect(page.timers).toHaveLength(1);
+    page.timers[0]!.fn();
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.report.microphone).toEqual({ present: true, name: "This browser" });
+    // Told, and nothing plays or records: no more reports.
+    expect(page.timers).toHaveLength(1);
+    expect(page.microphone.asks).toHaveLength(0);
+  });
+
+  it("listens while a recording runs, and hands over what it heard at the recording's rate", async () => {
+    const page = fakePage();
+    const { me, reports } = owner();
+    page.sound.play(me, [], [], [memo()]);
+    expect(page.microphone.asks).toHaveLength(1);
+    page.sound.tick();
+    expect(reports.at(-1)!.report.records).toEqual([{ id: 5, opened: false }]);
+    page.microphone.asks[0]!.open();
+    await settled();
+    expect(page.sound.listening).toBe(true);
+    // 4800 frames at 48 kHz: 1600 at 16 kHz, a third as many.
+    page.microphone.hear(new Array(4800).fill(0.5));
+    page.sound.tick();
+    const last = reports.at(-1)!;
+    expect(last.report.records).toEqual([{ id: 5, opened: true }]);
+    expect(last.recorded).toHaveLength(1);
+    expect(last.recorded[0]!.id).toBe(5);
+    expect(last.recorded[0]!.frames).toBe(1600);
+    const pcm = new Int16Array(last.recorded[0]!.data);
+    expect(pcm.length).toBe(1600);
+    expect(pcm[0]).toBe(Math.round(0.5 * 32767));
+    // Handed over once.
+    page.sound.tick();
+    expect(reports.at(-1)!.recorded).toEqual([]);
+    // Paused, nothing is kept.
+    page.sound.play(me, [], [], [memo({ paused: true })]);
+    page.microphone.hear(new Array(4800).fill(0.5));
+    page.sound.tick();
+    expect(reports.at(-1)!.recorded).toEqual([]);
+    // Ended: the microphone closes, and the browser's mark with it.
+    page.sound.play(me, [], [], []);
+    expect(page.microphone.closed).toBe(1);
+    expect(page.sound.listening).toBe(false);
+  });
+
+  it("two channels stay two", async () => {
+    const page = fakePage();
+    const { me, reports } = owner();
+    page.sound.play(me, [], [], [memo({ rate: 48000, channels: 2 })]);
+    page.microphone.asks[0]!.open();
+    await settled();
+    page.microphone.hear([0.25, 0.25, 0.25, 0.25]);
+    page.sound.tick();
+    const recorded = reports.at(-1)!.recorded[0]!;
+    expect(recorded.frames).toBe(4);
+    expect(new Int16Array(recorded.data)).toHaveLength(8);
+  });
+
+  it("a recording the browser was not allowed ends with words that say so", async () => {
+    const page = fakePage();
+    const { me, reports } = owner();
+    page.sound.play(me, [], [], [memo()]);
+    page.microphone.asks[0]!.refuse("NotAllowedError");
+    await settled();
+    page.sound.tick();
+    expect(reports.at(-1)!.report.records).toEqual([{ id: 5, opened: false, error: MICROPHONE_WORDS.refused }]);
+    // The runtime ends it: no microphone is asked for again.
+    page.sound.play(me, [], [], []);
+    expect(page.microphone.asks).toHaveLength(1);
+    // A new one asks again.
+    page.sound.play(me, [], [], [memo({ id: 6 })]);
+    expect(page.microphone.asks).toHaveLength(2);
+  });
+
+  it("a page that may not ask lists no microphone and opens none", () => {
+    const microphone = new FakeMicrophone();
+    microphone.present = { present: false, name: "" };
+    const page = fakePage({ microphone });
+    const { me, reports } = owner();
+    page.sound.play(me, [], [], [memo()]);
+    page.sound.tick();
+    expect(reports.at(-1)!.report.microphone).toEqual({ present: false, name: "" });
+    expect(reports.at(-1)!.report.records).toEqual([{ id: 5, opened: false, error: MICROPHONE_WORDS.insecure }]);
+    expect(microphone.asks).toHaveLength(0);
+  });
+
+  it("a preview that goes ends its recordings, and the microphone closes", async () => {
+    const page = fakePage();
+    const { me } = owner();
+    page.sound.play(me, [], [], [memo()]);
+    page.microphone.asks[0]!.open();
+    await settled();
+    page.sound.release(me);
+    expect(page.microphone.closed).toBe(1);
+  });
+
+  it("says why the microphone did not open", () => {
+    expect(microphoneErrorWords({ name: "NotAllowedError" })).toBe(MICROPHONE_WORDS.refused);
+    expect(microphoneErrorWords({ name: "NotFoundError" })).toBe(MICROPHONE_WORDS.none);
+    expect(microphoneErrorWords({ name: "NotReadableError" })).toBe(MICROPHONE_WORDS.busy);
+    expect(microphoneErrorWords({ name: "SecurityError" })).toBe(MICROPHONE_WORDS.insecure);
+    expect(microphoneErrorWords({ name: "Odd", message: "no" })).toBe(`${MICROPHONE_WORDS.other}: no`);
+  });
+});
+
+describe("what the microphone heard, at a recording's rate", () => {
+  const ramp = (n: number) => Float32Array.from({ length: n }, (_, i) => i / n);
+
+  it("fewer: each the mean of the samples it stands for", () => {
+    const resampler = new Resampler(48000, 16000, 1);
+    const block = new Float32Array([0.3, 0.6, 0.9, 0, 0, 0]);
+    expect(Array.from(resampler.push(block, block))).toEqual([Math.round(0.6 * 32767), 0]);
+  });
+
+  it("as many over a whole second, whatever the blocks", () => {
+    for (const [from, to] of [
+      [48000, 16000],
+      [44100, 16000],
+      [44100, 48000],
+      [16000, 44100],
+      [48000, 48000],
+    ] as const) {
+      const resampler = new Resampler(from, to, 1);
+      let frames = 0;
+      for (let at = 0; at < from; at += 4096) {
+        const block = ramp(Math.min(4096, from - at));
+        frames += resampler.push(block, block).length;
+      }
+      expect(Math.abs(frames - to), `${from} to ${to}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("more: the line between two samples", () => {
+    const resampler = new Resampler(16000, 32000, 1);
+    const block = new Float32Array([0.5, 0.5, 1, 1]);
+    // From the sample before the first block (silence), every half step.
+    expect(Array.from(resampler.push(block, block))).toEqual(
+      [0, 0.25, 0.5, 0.5, 0.5, 0.75, 1, 1].map((v) => Math.round(v * 32767))
+    );
+  });
+
+  it("one channel of two is their mean; two stay apart", () => {
+    const left = new Float32Array([1, 1, 1]);
+    const right = new Float32Array([0, 0, 0]);
+    expect(Array.from(new Resampler(48000, 16000, 1).push(left, right))).toEqual([Math.round(0.5 * 32767)]);
+    expect(Array.from(new Resampler(48000, 16000, 2).push(left, right))).toEqual([32767, 0]);
+  });
+});

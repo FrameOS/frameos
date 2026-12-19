@@ -5,7 +5,9 @@
 ## What the player is told of each source, as plain values (`remotePlays`),
 ## and what it says back of each one (`remoteHeard`, `remoteSamples`). The
 ## players themselves are sound.nim's (`startRemoteSound`), started by
-## `frameos.audio` like a Pi's. Every call here may come from a thread of its
+## `frameos.audio` like a Pi's. A page with a microphone also listens for
+## `frameos.record` (`remoteRecords`, `remoteRecorded`): the runtime writes
+## the file. Every call here may come from a thread of its
 ## own (the Android driver's): the C holds its lock, and nothing here keeps a
 ## ref.
 
@@ -33,6 +35,10 @@ type
     loop, paused, analyse: bool
     shape: CShape
 
+  CRecord {.importc: "fos_remote_record_t", header: "fos_audio_remote.h".} = object
+    id, rate, channels: uint32
+    paused: bool
+
   CMeta {.importc: "fos_sound_meta_t", header: "fos_sound_rules.h".} = object
     title, artist, album: array[96, char]
     genre: array[48, char]
@@ -57,6 +63,12 @@ proc fos_audio_remote_said(id: uint32, meta: ptr CMeta) {.importc, header: "fos_
 proc fos_audio_remote_samples(id: uint32, frames: ptr int16, count: uint32) {.importc,
   header: "fos_audio_remote.h".}
 proc fos_audio_remote_volume(volume: ptr uint8, muted: ptr bool): uint32 {.importc, header: "fos_audio_remote.h".}
+proc fos_audio_remote_microphone(present: bool, name: cstring) {.importc, header: "fos_audio_remote.h".}
+proc fos_audio_remote_records(outp: ptr CRecord, max: cint): cint {.importc, header: "fos_audio_remote.h".}
+proc fos_audio_remote_record_heard(id: uint32, opened: bool, error: cstring) {.importc,
+  header: "fos_audio_remote.h".}
+proc fos_audio_remote_record_samples(id: uint32, frames: ptr int16, count: uint32) {.importc,
+  header: "fos_audio_remote.h".}
 
 proc text(chars: openArray[char]): string =
   for c in chars:
@@ -134,16 +146,51 @@ proc stateOf(word: string): int =
   of "error", "failed": 3
   else: -1
 
+proc remoteMicrophone*(present: bool, name = "") =
+  ## The player has a microphone (a page that may ask for one), named
+  ## `name`: the frame's one input, "browser". Gone, every recording ends.
+  fos_audio_remote_microphone(present, name.cstring)
+
+proc remoteRecords*(): JsonNode =
+  ## The recordings the player listens for: `[{id, rate, channels,
+  ## paused}]` (fos_remote_record_t). It hands over what it hears at each
+  ## one's rate and channels (`remoteRecorded`); paused, nothing is kept.
+  var records: array[4, CRecord]
+  let n = fos_audio_remote_records(addr records[0], records.len.cint).int
+  result = newJArray()
+  for i in 0 ..< n:
+    result.add %*{"id": records[i].id.int, "rate": records[i].rate.int, "channels": records[i].channels.int,
+      "paused": records[i].paused}
+
+proc remoteRecorded*(id: uint32, frames: ptr int16, count: int) =
+  ## What the player heard for a recording: `count` frames of s16 at its
+  ## rate, interleaved at its channels. Into its file.
+  if frames.isNil or count <= 0:
+    return
+  fos_audio_remote_record_samples(id, frames, uint32(count))
+
 proc remoteHeard*(report: JsonNode) =
-  ## What the player says (the page's report): `{rate, waiting, players:
-  ## [{id, state, time, duration, error, note, meta}]}`. `duration` null for
-  ## a live stream, left out while not known; `meta` its tags and a radio's
-  ## `name` and `stream` (its song), as `frameos.audio`'s ref says them.
+  ## What the player says (the page's report): `{rate, waiting, microphone:
+  ## {present, name}, players: [{id, state, time, duration, error, note,
+  ## meta}], records: [{id, opened, error}]}`. `duration` null for a live
+  ## stream, left out while not known; `meta` its tags and a radio's `name`
+  ## and `stream` (its song), as `frameos.audio`'s ref says them. A
+  ## record's `error` ends it with those words.
   if report.isNil or report.kind != JObject:
     return
   let waiting = report{"waiting"}
   if not waiting.isNil and waiting.kind == JBool:
     fos_audio_remote_waiting(waiting.getBool())
+  let microphone = report{"microphone"}
+  if not microphone.isNil and microphone.kind == JObject:
+    remoteMicrophone(microphone{"present"}.getBool(false), microphone{"name"}.getStr())
+  let records = report{"records"}
+  if not records.isNil and records.kind == JArray:
+    for item in records:
+      if item.kind != JObject or item{"id"}.isNil or item{"id"}.kind != JInt:
+        continue
+      let id = uint32(clamp(item{"id"}.getBiggestInt(), 0, int64(high(uint32))))
+      fos_audio_remote_record_heard(id, item{"opened"}.getBool(false), item{"error"}.getStr().cstring)
   let players = report{"players"}
   if players.isNil or players.kind != JArray:
     return

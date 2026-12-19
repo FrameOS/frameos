@@ -4,7 +4,8 @@
  * sources and answers fos_audio_linux.h here (fos_audio_remote.c): the keys,
  * the owner's levels, background, the stop times and their fade, what each
  * one says of itself and what was heard of it, for its bars, wave and peaks.
- * The player only plays: it is handed each source as plain values
+ * The player plays, and listens for a recording (fos_audio_remote_records:
+ * the runtime writes the file). It is handed each source as plain values
  * (fos_audio_remote_plays: where it is, where to start, paused or not, its
  * gain, its equalizer's filters and its balance's sides, all worked out
  * here) and says how each one goes (fos_audio_remote_heard, _said,
@@ -14,7 +15,8 @@
  * nobody plays for (a plane rendering for a board, a virtual frame, the AI's
  * render check) lists no output, starts no player and costs nothing.
  *
- * No I/O, no allocation but a player's own. Tests:
+ * No I/O but a recording's file, no allocation but a player's or a
+ * recording's own. Tests:
  * frameos/src/frameos/tests/test_sound_remote.nim. */
 #ifndef FOS_AUDIO_REMOTE_H
 #define FOS_AUDIO_REMOTE_H
@@ -102,6 +104,31 @@ void fos_audio_remote_samples(uint32_t id, const int16_t *frames, uint32_t count
 /* Nothing is heard until a person clicks (a browser's autoplay rule): no
  * player is routed meanwhile. */
 void fos_audio_remote_waiting(bool waiting);
+
+/* The player's microphone (docs/audio.md "The browser"): one input,
+ * "browser", of kind FOS_IN_BROWSER, while `present` (the page was granted
+ * one), named `name` ("" for "Microphone"). Without it fos_audio_record_start
+ * answers "No microphone here". */
+void fos_audio_remote_microphone(bool present, const char *name);
+
+/* A recording the player hears for: the runtime writes its file (a 16-bit
+ * PCM WAV) from what the player hands over; the player only listens, at the
+ * recording's rate and channels (it resamples). */
+typedef struct {
+    uint32_t id;              /* never used again */
+    uint32_t rate;
+    uint32_t channels;        /* 1 or 2 */
+    bool paused;              /* nothing is kept meanwhile: the player may stop listening */
+} fos_remote_record_t;
+/* The recordings now: their count, at most `max`. They move
+ * fos_audio_remote_generation when one starts, pauses or ends. */
+int fos_audio_remote_records(fos_remote_record_t *out, int max);
+/* The player opened its microphone for one (`opened`), or could not
+ * (`error`, "" none: the recording ends with it). */
+void fos_audio_remote_record_heard(uint32_t id, bool opened, const char *error);
+/* What it heard for one: `count` frames of s16, interleaved at its channels
+ * and rate. Kept while it records, not paused; its longest ends it. */
+void fos_audio_remote_record_samples(uint32_t id, const int16_t *frames, uint32_t count);
 
 /* The note the player gave a player of the runtime's ("" none). */
 void fos_audio_player_note(fos_audio_player_t *player, char *out, size_t cap);

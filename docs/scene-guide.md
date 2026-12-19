@@ -2441,13 +2441,14 @@ declare const frameos: {
    * "Recording"): the app's recording called key, started by the first call and going on while the app calls it
    * every render, with the options as they are now (paused holds it). to is the file ("recordings/<key>
    * <date> <time>" when left out), its extension the format's; format "wav" is what every host makes and plays
-   * (16-bit PCM on a Pi, IMA ADPCM on an ESP32), "opus" and "m4a" a Pi's alone (elsewhere it writes wav and
-   * says so in format). It ends with stopRecord, at maxSeconds (300 by default, 3600 at most), when its scene stops
-   * showing and when the microphone is turned off: never in the background. While it records the frame draws its
-   * recording mark, which no scene covers. bars and wave ask what it hears now, for a meter. Called with the key
-   * alone it is the recording of that key. For an app whose config.json permissions include "microphone"
-   * (saving the scene adds it when the code calls this); an app without it, a frame with no microphone or with
-   * the microphone off, and the preview answer id 0 and state "error".
+   * (16-bit PCM on a Pi and in the browser, IMA ADPCM on an ESP32), "opus" and "m4a" a Pi's alone (elsewhere
+   * it writes wav and says so in format). It ends with stopRecord, at maxSeconds (300 by default, 3600 at most),
+   * when its scene stops showing and when the microphone is turned off: never in the background. While it records
+   * the frame draws its recording mark, which no scene covers. bars and wave ask what it hears now, for a meter.
+   * Called with the key alone it is the recording of that key. For an app whose config.json permissions include
+   * "microphone" (saving the scene adds it when the code calls this); an app without it and a frame with no
+   * microphone or with the microphone off answer id 0 and state "error". The browser's preview records from the
+   * page's microphone into its own assets, which stay in the browser.
    */
   record(
     key: string,
@@ -2711,8 +2712,8 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `frameos.audio()` | Pi, preview |  |
 | `frameos.seekVideo()` | Pi, preview |  |
 | `frameos.releaseVideo()` | Pi, preview |  |
-| `frameos.record()` | Pi | `microphone` |
-| `frameos.stopRecord()` | Pi | `microphone` |
+| `frameos.record()` | Pi, preview | `microphone` |
+| `frameos.stopRecord()` | Pi, preview | `microphone` |
 | `frameos.videoInfo()` | Pi |  |
 | `frameos.videoFrame()` | Pi |  |
 | `frameos.listAssets()` | all | `assets` |

@@ -3,8 +3,11 @@
 ## plays is told each source as plain values the runtime worked out (its
 ## gain without the frame's volume, its equalizer's bands, its balance's
 ## sides), and what the page says back (state, time, length, errors, notes,
-## tags, what it heard) is what `frameos.audio` answers. Built with
-## -d:frameosRemoteSound (test_sound_remote.nims), as the wasm runtime is.
+## tags, what it heard) is what `frameos.audio` answers. Its microphone,
+## where the page may ask for one, is the frame's one input: a recording is
+## listened for (`remoteRecords`) and its file written here from what the
+## page hands over (`remoteRecorded`). Built with -d:frameosRemoteSound
+## (test_sound_remote.nims), as the wasm runtime is.
 
 import std/[json, math, os, times, unittest]
 import frameos/sound
@@ -25,6 +28,204 @@ proc sine(hz: float, frames: int, rate = 48000, amplitude = 0.5): seq[int16] =
     result.add v
 
 let levels = getTempDir() / "frameos_test_sound_remote_levels.json"
+proc mono(frames: int, rate = 16000, amplitude = 0.25): seq[int16] =
+  for i in 0 ..< frames:
+    result.add int16(round(sin(2 * PI * 440.0 * i.float / rate.float) * amplitude * 32767))
+
+proc le32(bytes: string, at: int): int =
+  bytes[at].ord or (bytes[at + 1].ord shl 8) or (bytes[at + 2].ord shl 16) or (bytes[at + 3].ord shl 24)
+
+let recordings = getTempDir() / "frameos_test_sound_remote_recordings"
+removeDir(recordings)
+createDir(recordings)
+let config = FrameConfig(deviceConfig: DeviceConfig(volume: 100))
+
+proc recordId(): uint32 =
+  let records = remoteRecords()
+  check records.len == 1
+  uint32(records[0]["id"].getInt())
+
+suite "the browser's microphone, the runtime's half":
+  test "no microphone until the page says it may ask for one":
+    remoteSoundStart(48000)
+    remoteMicrophone(false)
+    check soundInputs(config).len == 0
+    check soundView(config)["record"].getStr() == ""
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "none.wav", "wav", 16000, 1, 300,
+      error)
+    check recording.isNil
+    check error == "No microphone here"
+    check remoteRecords().len == 0
+
+  test "the page's microphone is the frame's one input":
+    remoteSoundStart(48000)
+    remoteHeard(%*{"waiting": false, "players": [], "microphone": {"present": true, "name": "This browser"}})
+    let inputs = soundInputs(config)
+    check inputs.len == 1
+    check inputs[0].id == "browser"
+    check inputs[0].kind == "browser"
+    check inputs[0].name == "This browser"
+    check inputs[0].record
+    check soundView(config)["record"].getStr() == "browser"
+
+  test "a recording is listened for, and its file written from what the page heard":
+    remoteSoundStart(48000)
+    remoteMicrophone(true, "This browser")
+    let path = recordings / "memo.wav"
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", path, "wav", 16000, 1, 300, error)
+    check not recording.isNil
+    check error == ""
+    let records = remoteRecords()
+    check records.len == 1
+    check records[0]["rate"].getInt() == 16000
+    check records[0]["channels"].getInt() == 1
+    check not records[0]["paused"].getBool()
+    let id = uint32(records[0]["id"].getInt())
+    check recording.state == rsStarting
+    check sound.recording() # the recording mark is drawn while it starts, too
+    remoteHeard(%*{"waiting": false, "players": [], "records": [{"id": id.int, "opened": true}]})
+    check recording.state == rsRecording
+    var heard = mono(16000)
+    remoteRecorded(id, addr heard[0], heard.len)
+    check abs(recording.seconds - 1.0) < 1e-9
+    check recording.bytes == 32044
+    check recording.heardNow(0, 0).peak[0] > 0.2
+    recording.finish()
+    check recording.state == rsDone
+    check not sound.recording()
+    check remoteRecords().len == 0
+    let bytes = readFile(path)
+    check bytes.len == 44 + 32000
+    check bytes[0 ..< 4] == "RIFF"
+    check bytes[8 ..< 12] == "WAVE"
+    check le32(bytes, 24) == 16000 # its rate
+    check le32(bytes, 40) == 32000 # its data
+    # The samples as the page heard them (no gain at 0 dB).
+    check (bytes[44].ord or (bytes[45].ord shl 8)) == (heard[0].int and 0xFFFF)
+    check (bytes[46].ord or (bytes[47].ord shl 8)) == (heard[1].int and 0xFFFF)
+    # Heard after its end: nothing more written.
+    remoteRecorded(id, addr heard[0], heard.len)
+    check readFile(path).len == 44 + 32000
+    recording.free()
+
+  test "two channels, interleaved as the page hands them over":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    let path = recordings / "stereo.wav"
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", path, "wav", 48000, 2, 300, error)
+    check remoteRecords()[0]["channels"].getInt() == 2
+    var heard = sine(1000, 4800)
+    remoteRecorded(recordId(), addr heard[0], heard.len div 2)
+    check abs(recording.seconds - 0.1) < 1e-9
+    recording.finish()
+    check readFile(path).len == 44 + 4800 * 4
+    recording.free()
+
+  test "paused, nothing is kept":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "paused.wav", "wav", 16000, 1, 300,
+      error)
+    let id = recordId()
+    var heard = mono(1600)
+    remoteRecorded(id, addr heard[0], heard.len)
+    recording.pause(true)
+    check remoteRecords()[0]["paused"].getBool()
+    check recording.state == rsPaused
+    remoteRecorded(id, addr heard[0], heard.len)
+    check abs(recording.seconds - 0.1) < 1e-9
+    recording.pause(false)
+    remoteRecorded(id, addr heard[0], heard.len)
+    check abs(recording.seconds - 0.2) < 1e-9
+    recording.free()
+
+  test "its longest ends it":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    let path = recordings / "short.wav"
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", path, "wav", 16000, 1, 0.5, error)
+    var heard = mono(16000)
+    remoteRecorded(recordId(), addr heard[0], heard.len)
+    check recording.state == rsDone
+    check abs(recording.seconds - 0.5) < 1e-9
+    check remoteRecords().len == 0
+    check readFile(path).len == 44 + 16000
+    recording.free()
+
+  test "a microphone the page could not open ends it with the page's words":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "refused.wav", "wav", 16000, 1, 300,
+      error)
+    let id = recordId()
+    let words = "the browser was not allowed the microphone"
+    remoteHeard(%*{"waiting": false, "players": [], "records": [{"id": id.int, "opened": false, "error": words}]})
+    check recording.state == rsError
+    check recording.error == words
+    check remoteRecords().len == 0
+    check not sound.recording()
+    recording.free()
+
+  test "the microphone going ends every recording, what was heard kept":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    let path = recordings / "went.wav"
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", path, "wav", 16000, 1, 300, error)
+    var heard = mono(1600)
+    remoteRecorded(recordId(), addr heard[0], heard.len)
+    remoteMicrophone(false)
+    check recording.state == rsDone
+    check recording.error == "the microphone went"
+    check readFile(path).len == 44 + 3200
+    check soundInputs(config).len == 0
+    recording.free()
+
+  test "a page that goes ends its recordings":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "gone.wav", "wav", 16000, 1, 300, error)
+    discard recordId()
+    remoteSoundStop()
+    check recording.state == rsError
+    check recording.error == "the player went"
+    check remoteRecords().len == 0
+    recording.free()
+
+  test "the owner's switch: off, nothing records and a recording ends":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "switch.wav", "wav", 16000, 1, 300,
+      error)
+    let off = FrameConfig(deviceConfig: DeviceConfig(volume: 100, microphoneOff: true))
+    applySound(off)
+    check recording.state == rsError
+    check recording.error == "the microphone was turned off"
+    var refused = startRecording(off, "voice-memos/memo", recordings / "off.wav", "wav", 16000, 1, 300, error)
+    check refused.isNil
+    check error == "the microphone is off"
+    applySound(config)
+    recording.free()
+
+  test "WAV alone: no encoder in a browser":
+    remoteSoundStart(48000)
+    remoteMicrophone(true)
+    var error = ""
+    var recording = startRecording(config, "voice-memos/memo", recordings / "memo.opus", "opus", 16000, 1, 300,
+      error)
+    check recording.isNil
+    check error == "this frame records wav alone"
+
+removeDir(recordings)
+
 removeFile(levels)
 setSourceLevelsPathForTest(levels)
 

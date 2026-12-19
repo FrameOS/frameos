@@ -34,7 +34,9 @@ export {
 } from './devices'
 export { parseTones, playTones } from './tones'
 export {
+  MICROPHONE_WORDS,
   PageSound,
+  Resampler,
   SOUND_WORDS,
   icecastMeta,
   icecastStatusUrl,
@@ -42,15 +44,21 @@ export {
   icyStreamTitle,
   id3Meta,
   interleaveSamples,
+  microphoneErrorWords,
   soundErrorWords,
   soundForPage,
   soundMime,
+  type MicrophoneHandle,
   type SoundEnvironment,
   type SoundFile,
   type SoundHeard,
   type SoundMeta,
   type SoundOwner,
+  type SoundMicrophone,
   type SoundPlay,
+  type SoundRecord,
+  type SoundRecorded,
+  type SoundRecordHeard,
   type SoundReport,
   type SoundSamples,
 } from './sound'

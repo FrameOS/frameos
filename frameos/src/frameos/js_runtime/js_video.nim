@@ -712,9 +712,8 @@ when not defined(frameosEmbedded):
       dropSound(i)
     true
 
-  when not defined(frameosWasm):
-    proc endSceneRecordings(sceneId: string)
-    proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
+  proc endSceneRecordings(sceneId: string)
+  proc endRecordingsUnless(isScene: proc (sceneId: string): bool)
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) =
     ## The scene `sceneId` was switched away from (paused) or opened again
@@ -726,9 +725,9 @@ when not defined(frameosEmbedded):
         continue
       sound.away = paused
       sound.shapeAudio()
+    if paused:
+      endSceneRecordings(sceneId)
     when not defined(frameosWasm):
-      if paused:
-        endSceneRecordings(sceneId)
       if paused:
         for runtime in liveJsRuntimes:
           if runtime.sceneId != sceneId:
@@ -745,34 +744,14 @@ when not defined(frameosEmbedded):
         inc i
       else:
         dropSound(i)
-    when not defined(frameosWasm):
-      endRecordingsUnless(isScene)
+    endRecordingsUnless(isScene)
 
   proc stopAllSceneSounds*() =
     while sceneSounds.len > 0:
       dropSound(sceneSounds.high)
-    when not defined(frameosWasm):
-      endRecordingsUnless(proc (sceneId: string): bool = false)
+    endRecordingsUnless(proc (sceneId: string): bool = false)
 
-when defined(frameosWasm):
-  proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
-    ## The preview: `frameos.audio` and a seek or a release of one, played
-    ## by the page; no video and no microphone (`noVideoHere`).
-    let e = env(ctx)
-    let what = toNimString(ctx, op)
-    if e == nil or what notin ["audio", "seek", "release"]:
-      return nimStringToJS(ctx, if e == nil and what in ["seek", "release"]: "false"
-                                elif e == nil: "null" else: noVideoHere(what))
-    let arg = optionsArg(ctx, argJson)
-    try:
-      if what == "audio":
-        return nimStringToJS(ctx, $playAudio(e, arg))
-      return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
-    except CatchableError as err:
-      frameos_apps.logError(e.owner, "frameos.audio " & what & " failed: " & err.msg)
-      return nimStringToJS(ctx, $(%*{"error": err.msg}))
-
-when not defined(frameosEmbedded) and not defined(frameosWasm):
+when not defined(frameosEmbedded):
   # ------------------------------------------------- frameos.record
 
   type JsRecording = object
@@ -824,27 +803,41 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
        "time": 0, "bytes": 0, "error": error}
 
   proc endRecording(i: int, drop: bool) =
-    ## It ends, its file whole; `drop` lets it go from the list too.
+    ## It ends, its file whole; `drop` lets it go from the list too. One
+    ## that failed before it heard anything (a microphone that would not
+    ## open, a browser not allowed one) leaves no file: no memo of nothing.
     sceneRecordings[i].recording.finish()
+    let r = sceneRecordings[i]
+    if r.path.len > 0 and r.recording.state == rsError and r.recording.seconds == 0:
+      try:
+        removeFile(r.path)
+      except CatchableError:
+        discard
     if drop:
       sceneRecordings[i].recording.free()
       sceneRecordings.delete(i)
 
-  var encoders: seq[tuple[format: string, can: bool]]
-    ## Which of the formats this frame's ffmpeg encodes, asked once.
+  when defined(frameosWasm):
+    proc canEncode(format: string): bool = false
+      ## The preview writes WAV alone (no ffmpeg in a browser).
+    proc videoAvailable(): bool = false
+    proc ffmpegCommand(): string = ""
+  else:
+    var encoders: seq[tuple[format: string, can: bool]]
+      ## Which of the formats this frame's ffmpeg encodes, asked once.
 
-  proc canEncode(format: string): bool =
-    for known in encoders:
-      if known.format == format:
-        return known.can
-    var can = false
-    try:
-      let listed = runProcessPiped(ffmpegCommand(), @["-hide_banner", "-encoders"], timeoutMs = 10000).output
-      can = (format == "opus" and "libopus" in listed) or (format == "m4a" and " aac " in listed)
-    except CatchableError:
-      can = false
-    encoders.add (format, can)
-    can
+    proc canEncode(format: string): bool =
+      for known in encoders:
+        if known.format == format:
+          return known.can
+      var can = false
+      try:
+        let listed = runProcessPiped(ffmpegCommand(), @["-hide_banner", "-encoders"], timeoutMs = 10000).output
+        can = (format == "opus" and "libopus" in listed) or (format == "m4a" and " aac " in listed)
+      except CatchableError:
+        can = false
+      encoders.add (format, can)
+      can
 
   proc recordingName(key: string): string =
     ## "recordings/<key> <date> <time>" in the frame's time, a file name's
@@ -961,6 +954,29 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       else:
         endRecording(i, drop = true)
 
+when defined(frameosWasm):
+  proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
+    ## The preview: `frameos.audio` and a seek or a release of one, played
+    ## by the page, and `frameos.record`, heard by its microphone; no video
+    ## (`noVideoHere`).
+    let e = env(ctx)
+    let what = toNimString(ctx, op)
+    if e == nil or what notin ["audio", "seek", "release", "record", "stopRecord"]:
+      return nimStringToJS(ctx, if e == nil and what in ["seek", "release"]: "false"
+                                elif e == nil: "null" else: noVideoHere(what))
+    let arg = optionsArg(ctx, argJson)
+    try:
+      if what == "audio":
+        return nimStringToJS(ctx, $playAudio(e, arg))
+      if what in ["record", "stopRecord"]:
+        return nimStringToJS(ctx, $recordJson(e, what, arg))
+      return nimStringToJS(ctx, if seekOrReleaseAudio(e, what, arg): "true" else: "false")
+    except CatchableError as err:
+      frameos_apps.logError(e.owner, "frameos." & (if what in ["record", "stopRecord"]: what else: "audio " & what) &
+        " failed: " & err.msg)
+      return nimStringToJS(ctx, $(%*{"error": err.msg}))
+
+when not defined(frameosEmbedded) and not defined(frameosWasm):
   proc jsVideo(ctx: ptr JSContext, op: JSValue, argJson: JSValue): JSValue {.nimcall.} =
     ## The prelude's one door for video: `op` and its options as JSON, JSON
     ## text back.
