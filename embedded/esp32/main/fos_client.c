@@ -4084,9 +4084,10 @@ static esp_err_t render_once(bool quiet)
                     notice_overlay_forget(&notice);
                     notice_overlay_forget(&record_mark);
                 } else {
+                    /* The last drawn first: the mark may lie over the notice. */
+                    notice_overlay_end(&record_mark);
                     lan_overlay_end(&lan_overlay);
                     notice_overlay_end(&notice);
-                    notice_overlay_end(&record_mark);
                 }
                 s_last_refresh_skipped = false;
                 forget_display_state();
@@ -4115,9 +4116,9 @@ static esp_err_t render_once(bool quiet)
         notice_overlay_forget(&notice);
         notice_overlay_forget(&record_mark);
     }
+    notice_overlay_end(&record_mark); /* the last drawn first */
     lan_overlay_end(&lan_overlay); /* already out on every path; never into the snapshot */
     notice_overlay_end(&notice);
-    notice_overlay_end(&record_mark);
     /* The ETag rides on the picture the panel took, by the hash of its
      * bytes (an e-paper fact: an LCD keeps no display hash): kept once the
      * glass shows exactly what this pull delivered, with no overlay over it.
