@@ -568,7 +568,8 @@ export const frameosDeclarations = `declare const frameos: {
    * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, an ESP32 with
    * a codec's speaker (MP3 and WAV, docs/audio.md "ESP32"), the browser's preview (2026.12.7+: the page plays an
    * https stream or a file of the preview's assets, whatever the browser decodes, and note says what it cannot do
-   * there); a plane's render answers state "error". 4 at most an app on a Pi, 2 sounds at once on an ESP32.
+   * there) and the Android frame's app (2026.12.7+: a file or an http(s) stream, whatever Android decodes); a plane's
+   * render answers state "error". 4 at most an app on a Pi, 2 sounds at once on an ESP32.
    */
   audio(
     key: string,

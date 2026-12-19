@@ -590,7 +590,7 @@ const
       linux: true, esp32: true, wasm: false),
     EventPolicy( # setVolume
       class: ecDeviceCommand, device: edNone, listen: false, dispatch: false,
-      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel},
+      origins: {eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoPanel, eoDriver},
       renderAfter: raNever, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: false),

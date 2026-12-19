@@ -56,7 +56,7 @@ built"); the rest is decided here so that it lands without a redesign.
 | `i2s` | a DAC or amplifier HAT on the I2S pins | Pi with its overlay | `alsa:<card id>` |
 | `usb` | a USB sound card or speaker | Pi | `alsa:<card id>` |
 | `bluetooth` | a paired speaker (later) | Pi, ESP32-S31 (later) | `bt:<address>` |
-| `android` | the Android frame's own audio (later) | Android frame | `android` |
+| `android` | Android's media audio, wherever Android plays it (its name the route: "Speaker", "Bluetooth: ...") | Android frame | `android` |
 | `browser` | the page's Web Audio | the browser preview, the playground | `browser` |
 
 - **The id is stable**: on a Pi it is ALSA's card id (`/proc/asound/cards`,
@@ -311,10 +311,12 @@ Kept small, one native for the player (`jsVideo`, as before):
 - **`frameos.tone()`** plays on a Pi now: the same notes as a triangle wave
   (the browser preview's) on the feedback output, at the frame's volume.
   `app.frame.tone` is true there when a feedback output is present.
-- **`app.frame.video`**: true where `frameos.video` and `frameos.audio` play
-  (a Linux frame with ffmpeg), false on an ESP32, in the preview, on an
-  Android frame and on a Pi without ffmpeg. A scene asks it before it offers
-  a film, never an error's words.
+- **`app.frame.video`**: true where `frameos.video` plays (a Linux frame
+  with ffmpeg), false on an ESP32, in the preview, on an Android frame and
+  on a Pi without ffmpeg. A scene asks it before it offers a film, never an
+  error's words. `frameos.audio` plays where `app.frame.sound?.media` names
+  an output: a Pi with ffmpeg, the browser ("The browser") and an Android
+  frame ("The Android frame").
 - **`app.frame.sound`**: `{ volume, muted, feedback, media, record,
   microphoneOff, sources }`, the frame's volume and mute, the KIND of output
   each kind of sound goes to now (`buzzer`, `speaker`, `hdmi`, `headphones`,
@@ -530,7 +532,7 @@ What a frame hears through, beside what it sounds through.
 | `usb` | a USB microphone, a webcam's | a Pi (ALSA capture) | `alsa:<card id>` |
 | `i2s` | a microphone HAT on the I2S pins | a Pi (ALSA capture) | `alsa:<card id>` |
 | `bluetooth` | a headset (HFP) | later | |
-| `android` | the Android frame's | later | |
+| `android` | the Android frame's (it needs `RECORD_AUDIO`) | later | |
 
 - A Pi lists every ALSA card with a capture device (`/proc/asound/pcm`,
   "capture 1"), with the same `dlopen` of libasound as the outputs: none, no
@@ -1060,6 +1062,88 @@ Stop, and says that there is no frame volume here.
 A video's soundtrack still does not play in the preview (the preview plays
 no video), and nothing records there.
 
+## The Android frame
+
+The Android frame (docs/android-frame.md) plays `frameos.audio` as a Pi
+does, through Android: files of the frame's assets and `http(s)` streams,
+MP3, AAC, FLAC, Opus and Vorbis (what Android decodes), each source at its
+own level and mute, background play, `stopAt`, `eq`, `balance`, `bars`,
+`wave`, `peak` and `meta` (a file's tags, a radio's name and song). The one
+output is `android`, named for the route Android plays media to ("Speaker",
+"Headphones", "Bluetooth: Living room", "USB: ...", "HDMI"), and a new route
+(headphones plugged in, a speaker paired) is a new `sound:outputs` line.
+
+**The runtime keeps the sources, the app plays them**, as in the browser:
+the runtime's sound host is `audio/fos_audio_remote.c` there too, and the
+app is its player, over the socket the touches come in on
+(`drivers/androidFrame/sound_link.nim`; the lines are docs/android-frame.md
+"The transport"). The runtime says what plays (`P`, `remotePlays`: each
+player's key, `src`, start, loop, paused, and its gain, preamp, bands, left
+and right), whenever that changes and every 50 ms while something plays (a
+stop time's fade). The app (`Sound.java`) decodes each with Android's own
+`MediaExtractor` and `MediaCodec`, no library, and mixes them in the
+runtime's own mixer core: `fos_mix.c` is compiled into the app's JNI
+library (`jni/frameossound.c`), and `fos_mix_shape` makes each source there
+sound as `fos_mix_shape_of` said in the runtime (the same gain, the same
+peaking filters, the same balance; `test_sound.nim` holds the two cores to
+each other). The mix plays through one `AudioTrack` as media
+(`USAGE_MEDIA`, at Android's own output rate). The app says how each goes
+four times a second (`r`: state, time, duration, errors, `note`, `meta`) and,
+while a scene asks for `bars`, `wave` or `peak`, about 30 times a second what
+was heard of it (`h`, stereo s16 from the core's history, as late as
+Android's buffer), so `fos_mix_analyse` makes the bars in the runtime as on
+a Pi. The app gone (the runtime restarted, the app closed), every sound
+fails and nothing plays until it is back.
+
+**A stream through the frame's network rules.** A URL goes through the
+network guard as a Pi's ffmpeg does (`spawn_guard.nim`): on a cloud frame
+whose local network access is off the runtime checks the address and pins
+it, and the app connects to that address alone, saying the name in `Host`
+and in TLS and checking the certificate against it (`StreamSource.java`, the
+app's own small HTTP client, `host` in the play). A redirect to another
+host is then refused: the runtime checked one address. Elsewhere the app
+follows up to five redirects. No proxy, ever. The same client reads a
+radio's ICY metadata (`Icy-MetaData: 1`): the song (`StreamTitle`) comes out
+of the stream before the decoder sees it, with the station's `icy-name`,
+genre and bitrate. A file's tags are Android's (`MediaMetadataRetriever`).
+A request's `headers` are not sent (as in the browser).
+
+**Android's media volume is the frame's volume, both ways.** The volume keys
+and Android's slider move it (the app keeps the volume keys on media
+whatever plays), and the app tells the runtime once it settles (`v`, 300 ms
+after the last step, so a held key is one change), which sets the frame's
+through the `setVolume` command from the origin `driver`: kept in
+frame.json, a `sound:volume` line, adopted by both planes as any change on
+the frame. The frame page's bar and Mute, a plane's setting, a command or a
+schedule move the frame's, and the runtime tells the app (`V`), which sets
+Android's media volume and mute. It is applied once: the app's core mixes at
+the frame's 100 and Android scales it. Neither side says back what it was
+told. A muted stream reads 0 on newer Android, so the app keeps the volume
+it heard last and a mute moves only the frame's mute (`v - 1` when it never
+heard one). At the start the app's volume wins: the runtime says the frame's only
+after it heard Android's. A device whose volume is fixed (some TV boxes:
+`isVolumeFixed`) says so (`v fixed`), and there the frame's volume is
+applied in the app's mix instead.
+
+**Audio focus** like any media app: the app asks for it when something
+plays, and another app that takes it (a call, a video, a music app) pauses
+the frame's sound until it is given back (Android 7 ducks by the app's
+hand, later Android by itself). While it waits, `waiting` is true, the
+sources are not `audible`, and each says so in its `note`. A frame screen
+that comes back asks again.
+
+**No background service.** The frame is the home screen, and its sound
+plays while Android keeps the app: a frame shows its scene. A radio that
+plays on with the frame app closed would need a foreground service of type
+`mediaPlayback` (its permission, a Play Console declaration and a media
+notification): not now.
+
+**Not yet**: `frameos.tone` (it answers false and `app.frame.tone` is false;
+the runtime's tones could go to the app the same way), a video's soundtrack
+(no video plays there), the microphone (an `android` input needs
+`RECORD_AUDIO` and the voice chat on the frame), HLS streams (`.m3u8`,
+which `MediaExtractor` does not read).
+
 ## Other hosts
 
 - **The browser preview and the playground**: above ("The browser"). Tones
@@ -1069,14 +1153,9 @@ no video), and nothing records there.
   and mute (its settings store row). Nothing else a plane renders sounds.
   Its volume keys are its own ("Volume keys on a board rendered on the
   server").
-- **The Android frame**: today it has no sound. Its runtime is the Linux one
-  built for `--os:android`, and the ALSA engine is left out of that build
-  (no ALSA, and bionic has no `posix_spawn` before API 28): no outputs, no
-  inputs, `frameos.audio` answers state `error`, a video plays without its
-  soundtrack, `frameos.tone` answers false and `app.frame.sound` lists
-  nothing. Later the app is the sound too (`android` output and input), the
-  runtime handing PCM over its socket to an `AudioTrack`, at Android's own
-  media volume times the frame's.
+- **The Android frame**: above ("The Android frame"). Its runtime is the
+  Linux one built for `--os:android` with the browser's sound host in
+  place of ALSA (no ALSA, and bionic has no `posix_spawn` before API 28).
 - **Spoken voice replies**, later: the plane's answer as speech (a TTS's PCM
   or Opus) is a media sound, played where `sound_route.media` goes: on a Pi by the
   mixer, on a codec ESP32 once it plays PCM (WAV first). The words on the
@@ -1122,6 +1201,10 @@ for scenes that sound by themselves at times nobody is there.
   `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
 - The browser's preview and the playground: `frameos.audio` played by the
   page, its sources on the frame page ("The browser").
+- The Android frame: `frameos.audio` played by the app through Android's
+  decoders and the runtime's mixer core, the `android` output named by its
+  route, Android's media volume as the frame's both ways, audio focus ("The
+  Android frame").
 - Both planes: the settings (backend `device_config`, the cloud's contract
   mirror), the output and input lists as hardware facts, the SPA's Sound
   fields, the commands in Button actions, the MCP, the phone apps.
@@ -1134,4 +1217,5 @@ for scenes that sound by themselves at times nobody is there.
   meter on the frame page.
 - Spoken voice replies.
 - Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
-- The Android frame's sound.
+- The Android frame: its tones, a microphone (`RECORD_AUDIO`), play with the
+  app closed (a `mediaPlayback` foreground service), HLS.

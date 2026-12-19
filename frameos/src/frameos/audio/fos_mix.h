@@ -181,6 +181,12 @@ typedef struct {
     float left, right;
 } fos_mix_shape_t;
 int fos_mix_shape_of(const fos_mix_t *mix, int slot, fos_mix_shape_t *out);
+/* A host whose engine is this core (the Android frame's app) plays a source
+ * shaped in the runtime: what fos_mix_shape_of said of it there becomes its
+ * gain (the owner's level, the share and the fade in it), its filters and its
+ * balance here, so fos_mix_take sounds as the runtime's own core would at the
+ * frame's volume of 100. */
+void fos_mix_shape(fos_mix_t *mix, int slot, const fos_mix_shape_t *shape);
 
 /* An input's gain in dB (-12..24) in Q16, for a host's capture. */
 uint32_t fos_input_gain_q16(int db);
