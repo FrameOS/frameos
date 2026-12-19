@@ -124,7 +124,66 @@
         "label": "Read tado° every (seconds)",
         "type": "float",
         "value": 600,
-        "hint": "How often the room is read again. tado° allows 100 requests a day without its Auto-Assist subscription, so on such an account the frame reads about every 17 minutes whatever this says, and keeps some requests for changes made on the frame.",
+        "hint": "How often the room is read again, at most. tado° allows 100 requests a day without its Auto-Assist subscription, so on such an account the frame reads about every 17 minutes whatever this says (and less often after a day of many changes), keeping some requests for changes made on the frame. With Auto-Assist this is the interval.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "theme",
+        "label": "Theme",
+        "type": "select",
+        "value": "midnight",
+        "options": [
+          {
+            "value": "midnight",
+            "label": "Midnight (deep blue)"
+          },
+          {
+            "value": "dayNight",
+            "label": "Day and night: Daylight from 7:00 to 20:00, Midnight after"
+          },
+          {
+            "value": "graphite",
+            "label": "Graphite (black)"
+          },
+          {
+            "value": "mono",
+            "label": "Mono (black and white, no colors)"
+          },
+          {
+            "value": "daylight",
+            "label": "Daylight (light)"
+          },
+          {
+            "value": "frost",
+            "label": "Frost (light blue)"
+          },
+          {
+            "value": "sand",
+            "label": "Sand (light, warm)"
+          },
+          {
+            "value": "forest",
+            "label": "Forest (deep green)"
+          },
+          {
+            "value": "ocean",
+            "label": "Ocean (deep teal)"
+          },
+          {
+            "value": "plum",
+            "label": "Plum (deep purple)"
+          },
+          {
+            "value": "ember",
+            "label": "Ember (warm brown)"
+          },
+          {
+            "value": "neon",
+            "label": "Neon (violet and pink)"
+          }
+        ],
+        "hint": "How the frame looks on a screen. On color e-paper a light theme is a white page in the panel's inks and the others black; Contrast decides where there is no color.",
         "access": "public",
         "persist": "disk"
       },
