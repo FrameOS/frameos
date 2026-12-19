@@ -120,8 +120,11 @@ describe("settings parity between the device planes", () => {
     // 2026.12.2): the board is a USB stick through the S3's own USB port; a
     // Pi drives such a display over the network instead (drivers/samsungEmdx).
     // 30 with `sleep_mark` (2026.12.3): the moon a deep-sleeping e-paper frame
-    // draws over its picture; a Pi never sleeps.
-    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(30);
+    // draws over its picture; a Pi never sleeps. 34 with the USB disk's
+    // Samsung EMDX on the network, `picture_via`, `emdx_host`, `emdx_pin`,
+    // `emdx_standby` (2026.12.7): a Pi's EMDX is a display driver of its own,
+    // set on a backend by device_config.
+    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(34);
   });
 });
 

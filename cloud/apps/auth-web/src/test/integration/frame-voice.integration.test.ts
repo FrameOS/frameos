@@ -77,7 +77,7 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
         ],
         outputText: round.text,
         status: "completed",
-        usage: { cachedInputTokens: 0, inputTokens: 10, outputTokens: 5, reasoningTokens: 0 },
+        usage: { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 10, outputTokens: 5, reasoningTokens: 0 },
       };
     },
   };
@@ -153,7 +153,7 @@ beforeEach(async () => {
     const file = form.get("file") as Blob;
     heard.calls.push({ prompt: (form.get("prompt") as string | null) ?? null, wavBytes: file.size });
     return new Response(
-      JSON.stringify({ text: heard.text, usage: { input_tokens: 120, output_tokens: 8, type: "tokens" } }),
+      JSON.stringify({ languages: [{ code: "en" }], text: heard.text, usage: { seconds: 3, type: "duration" } }),
       { headers: { "content-type": "application/json" }, status: 200 },
     );
   });

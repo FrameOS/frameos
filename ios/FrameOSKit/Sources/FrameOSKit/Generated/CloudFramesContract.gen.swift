@@ -58,6 +58,15 @@ enum CloudFramesContractSource {
       "dim_brightness": {
         "since": "2026.11.16"
       },
+      "emdx_host": {
+        "since": "2026.12.7"
+      },
+      "emdx_pin": {
+        "since": "2026.12.7"
+      },
+      "emdx_standby": {
+        "since": "2026.12.7"
+      },
       "epaper_waveform": {
         "restart": true,
         "since": "2026.12.6"
@@ -141,6 +150,9 @@ enum CloudFramesContractSource {
         },
         "since": "2026.8.31"
       },
+      "input_gain": {
+        "since": "2026.12.7"
+      },
       "led_pin": {
         "since": "2026.10.20"
       },
@@ -165,11 +177,21 @@ enum CloudFramesContractSource {
       "mic_pwr_pin": {
         "since": "2026.10.20"
       },
+      "microphone_off": {
+        "since": "2026.12.7"
+      },
+      "muted": {
+        "since": "2026.12.7"
+      },
       "name": {
         "since": null
       },
       "palette": {
         "since": "2026.10.4"
+      },
+      "picture_via": {
+        "restart": true,
+        "since": "2026.12.7"
       },
       "render_mode": {
         "since": "2026.11.7"
@@ -220,6 +242,9 @@ enum CloudFramesContractSource {
       "voice_chat": {
         "since": "2026.10.20"
       },
+      "volume": {
+        "since": "2026.12.7"
+      },
       "wake_check_seconds": {
         "since": null
       }
@@ -269,6 +294,9 @@ enum CloudFramesContractSource {
         "restart": true,
         "since": "2026.8.31"
       },
+      "input_gain": {
+        "since": "2026.12.7"
+      },
       "input_settings": {
         "restart": true,
         "since": "2026.9.23"
@@ -278,6 +306,12 @@ enum CloudFramesContractSource {
       },
       "metrics_interval": {
         "since": "2026.8.30"
+      },
+      "microphone_off": {
+        "since": "2026.12.7"
+      },
+      "muted": {
+        "since": "2026.12.7"
       },
       "name": {
         "since": null
@@ -298,11 +332,17 @@ enum CloudFramesContractSource {
       "scaling_mode": {
         "since": null
       },
+      "sound_route": {
+        "since": "2026.12.7"
+      },
       "timezone": {
         "since": null
       },
       "timezone_updater": {
         "since": "2026.8.30"
+      },
+      "volume": {
+        "since": "2026.12.7"
       }
     }
   },
@@ -592,6 +632,22 @@ enum CloudFramesContractSource {
       "min": 0,
       "type": "int"
     },
+    "emdx_host": {
+      "maxLen": 63,
+      "type": "string"
+    },
+    "emdx_pin": {
+      "maxLen": 16,
+      "type": "string"
+    },
+    "emdx_standby": {
+      "enum": [
+        "keep",
+        "off",
+        "on"
+      ],
+      "type": "string"
+    },
     "epaper_waveform": {
       "enum": [
         "stock",
@@ -735,6 +791,11 @@ enum CloudFramesContractSource {
       "maxItems": 16,
       "type": "array"
     },
+    "input_gain": {
+      "max": 24,
+      "min": -12,
+      "type": "int"
+    },
     "input_settings": {
       "keys": {
         "grabKeyboard": {
@@ -796,6 +857,12 @@ enum CloudFramesContractSource {
       "min": -1,
       "type": "int"
     },
+    "microphone_off": {
+      "type": "bool"
+    },
+    "muted": {
+      "type": "bool"
+    },
     "name": {
       "maxLen": 256,
       "minLen": 1,
@@ -827,6 +894,13 @@ enum CloudFramesContractSource {
         "colors"
       ],
       "type": "object"
+    },
+    "picture_via": {
+      "enum": [
+        "usb",
+        "network"
+      ],
+      "type": "string"
     },
     "render_mode": {
       "enum": [
@@ -876,6 +950,28 @@ enum CloudFramesContractSource {
     },
     "sleep_mark": {
       "type": "bool"
+    },
+    "sound_route": {
+      "keys": {
+        "feedback": {
+          "maxLen": 64,
+          "type": "string"
+        },
+        "media": {
+          "maxLen": 64,
+          "type": "string"
+        },
+        "record": {
+          "maxLen": 64,
+          "type": "string"
+        },
+        "voice": {
+          "maxLen": 64,
+          "type": "string"
+        }
+      },
+      "minKeys": 1,
+      "type": "object"
     },
     "timezone": {
       "format": "iana_zone",
@@ -963,6 +1059,11 @@ enum CloudFramesContractSource {
     },
     "voice_chat": {
       "type": "bool"
+    },
+    "volume": {
+      "max": 100,
+      "min": 0,
+      "type": "int"
     },
     "wake_check_seconds": {
       "max": 86400,

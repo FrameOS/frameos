@@ -6,6 +6,7 @@ import frameos/apps
 import frameos/boot_network
 import frameos/config
 from frameos/cpu_mode_linux import applyCpuMode
+from frameos/sound import applySound
 import frameos/display_detect
 import frameos/frame_access_key
 import frameos/input_sources
@@ -330,6 +331,9 @@ proc start*(self: FrameOS) {.async.} =
   # and the first scene's compile all run at the clock it picks
   # (cpu_mode_linux.nim; a write that waits on root waits on its own thread).
   applyCpuMode(self.frameConfig.deviceConfig.cpuMode)
+  # The sound's volume, mute and route, and `frameos.tone()` on this frame
+  # (sound.nim; ALSA is opened when something first sounds).
+  applySound(self.frameConfig)
   try:
     if reconcileInterruptedUpgradeStatus():
       self.logger.log(%*{"event": "upgrade:interrupted",
@@ -394,7 +398,7 @@ proc start*(self: FrameOS) {.async.} =
       self.logger.log(%*{"event": "networkCheck", "status": "skipped"})
     # The supplicant backend's join ends here (behind the scene: on the check's
     # own thread); from now on the watchdog rejoins a link that drops or stops
-    # passing traffic. NetworkManager needs none.
+    # passing traffic (under NetworkManager the second alone: the first is its own).
     if not networkPlan.behind:
       netportal.startLinkWatchdog(self)
 

@@ -187,7 +187,7 @@ describe("render_scene", () => {
     renderScenes.mockRejectedValueOnce(
       new SceneRenderError(
         "render_out_of_memory",
-        "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 6.1 MB in use.",
+        "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 5.8 MB in use.",
       ),
     );
     const device = { label: "ESP32 with 8 MB PSRAM", psramBytes: 8 * 1024 * 1024 };

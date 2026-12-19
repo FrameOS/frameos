@@ -361,7 +361,9 @@ globalThis.__frameosFor = (id) => ({
 // (`save`) and the next one takes it back, so it is data and nothing else:
 // a picture in it is its ref, which the runtime goes on holding.
 var M = { kept: {}, turns: {}, streams: {}, from: {}, photos: {} }
-// The key of a node's inputs: a picture among them by its size alone.
+// The key of a node's inputs: a picture among them by its size alone, a
+// stream by its id. So a feed fetched again is read again, the same bytes or
+// not: what is made of it goes by the clock too (the events from now on).
 var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width, v.height] : v))
 // A node's value while its seconds, its expression and its inputs say it is
 // still good. A picture is kept by the runtime for as long: a photo as it was
@@ -371,8 +373,14 @@ var keyOf = (inputs) => JSON.stringify(inputs, (name, v) => (isRef(v) ? [v.width
 // (`pass`); one a fetch put in its node's room (`placed`) is no picture to
 // keep. A cache still good while its picture is gone has the node make the
 // same value again (`again`). `whole`: a value made of inputs that failed is
-// this render's alone.
-var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
+// this render's alone. Data (no picture) that cannot be made anew, for its node
+// threw or what feeds it could not be had, stays what it was (`last`), and is
+// asked for again at the next render: a calendar without a network shows the
+// events it knows, not an empty month. Not where its inputs were made and are
+// others now: the old value answers another question. `short`: S.short before
+// its inputs. What was kept of a failure all the same (`k.short`) goes on
+// counting as one.
+var cached = (id, seconds, expr, key, make, c, all, fit, whole, short = S.short) => {
   var k = M.kept[id]
   var now = Date.now()
   var good = k && (expr === undefined || k.expr === expr) && (key === undefined || k.key === key) &&
@@ -389,18 +397,38 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
     }
     if (!good) release()
     else if (k.own[taker] && api.hasImage(k.own[taker])) return k.own[taker]
-    if (good && (k.pass ? k.pass == S.pass : !k.held)) return k.value
+    if (good && (k.pass ? k.pass == S.pass : !k.held)) {
+      if (k.short) S.short++
+      return k.value
+    }
   }
+  // (A picture has its own rules, and a stream is closed before the next is fetched.)
+  var last = k && !good && !k.short && (expr === undefined || k.expr === expr) && k.value != null && !k.value.__frameosType ? k : null
+  var stays = () => {
+    S.short = short
+    S.gone = null
+    M.kept[id] = last
+    line("log", id, { message: "No new value: keeping the one from " + new Date(last.at).toISOString() })
+    return last.value
+  }
+  if (last && S.short != short) return stays()
+  if (last && last.key !== key) last = null
   var again = !!good
   if (!again) k = M.kept[id] = { at: now, expr, key, own: {}, loose: 0, plain: !!k && k.plain }
-  var was = [S.keeping, S.kept, S.turn], short = S.short
+  var was = [S.keeping, S.kept, S.turn]
   S.turn = again ? 2 : 1
   S.keeping = !k.plain
   S.kept = 0
   var value, mine, made = false
   try {
-    value = make(all ? all() : c, fit, again)
-    made = !whole || S.short == short
+    if (all) c = all()
+    if (!last || S.short == short) value = make(c, fit, again)
+    made = S.short == short || !(whole || last)
+  } catch (e) {
+    // (No room for the new one beside the old: the old one goes, or it would be so for good.)
+    if (!last || /memory/i.test(said(e))) throw e
+    tell("interpreter:nodeError", S.at, e)
+    S.at = id
   } finally {
     mine = S.kept
     ;[S.keeping, S.kept, S.turn] = was
@@ -411,7 +439,7 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
       delete M.kept[id]
     }
   }
-  if (!made) return value
+  if (!made) return last ? stays() : value
   var ref = isRef(value)
   k.held = ref && value.id === mine
   if (!k.held && mine) {
@@ -421,6 +449,7 @@ var cached = (id, seconds, expr, key, make, c, all, fit, whole) => {
   if (!k.held && mine != -1 && ref && value.id !== S.placed && api.keepImage(value)) k.held = true
   if (k.held) k.own[taker] = value
   k.value = value
+  k.short = S.short != short
   k.pass = ref && !k.held ? (value.id === S.placed ? -1 : S.pass) : 0
   return value
 }
@@ -703,8 +732,8 @@ var link = (graph, mods) => {
     if (c.inputEnabled !== true || !list.length)
       return (fit) => cached(id, seconds, expr(), undefined, make, null, all, fit, whole)
     return (fit) => {
-      var c = all()
-      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), make, c, null, fit, whole)
+      var short = S.short, c = all()
+      return cached(id, seconds, expr(), keyOf(list.map((i) => c[i.field])), make, c, null, fit, whole, short)
     }
   }
   // A module's config: its config.json's defaults under what the node set, each in its field's type.
@@ -1077,11 +1106,18 @@ K.app = (graph, mods, saved) => {
   }
   return app
 }
-// (A picture of one render is no more: its node makes it again, the same one.)
+// Whether a value holds a component, as an app that keeps a tree leaves it
+// in an element: a function, which text has no word for.
+var component = (v) => {
+  if (Array.isArray(v)) return v.some(component)
+  return v !== null && typeof v == "object" && typeof v.props == "object" && (typeof v.type == "function" || component(v.props.children))
+}
+// (A picture of one render is no more, nor a value with a component in it:
+// its node makes it again, the same one.)
 var save = () => {
   for (var id in M.kept) {
     var k = M.kept[id]
-    if (k.pass) {
+    if (k.pass || component(k.value)) {
       k.pass = -1
       k.value = undefined
     }

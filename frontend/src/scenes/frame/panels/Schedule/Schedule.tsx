@@ -8,19 +8,32 @@ import { TextInput } from '../../../../components/TextInput'
 import { FrameImage } from '../../../../components/FrameImage'
 import { useActions, useValues } from 'kea'
 import { scheduleLogic } from './scheduleLogic'
-import { ArrowPathIcon, BoltIcon, CalendarDaysIcon, PowerIcon } from '@heroicons/react/24/outline'
+import {
+  ArrowPathIcon,
+  BoltIcon,
+  CalendarDaysIcon,
+  PowerIcon,
+  SpeakerWaveIcon,
+  SpeakerXMarkIcon,
+} from '@heroicons/react/24/outline'
 import { StateFieldEdit } from '../Scenes/StateFieldEdit'
 import { FrameScene, ScheduledEvent, StateField, FrameId } from '../../../../types'
 import {
   isScheduledCustomEvent,
+  isScheduledSettingEvent,
   isScheduledSystemEvent,
   ScheduledCustomEventGroup,
   ScheduledSystemEventName,
   scheduledEventIsSceneChange,
   scheduledEventOptions,
+  scheduledSettingEvents,
   scheduledSystemEvents,
   scheduledSystemEventLabel,
   scheduledSystemEventsMinVersion,
+  scheduledVolumeChoice,
+  scheduledVolumePayload,
+  scheduledVolumeTitle,
+  type ScheduledVolumeChoice,
 } from '../../../../utils/scheduleEvents'
 import { cloudFrameSupportsSettingsFrom } from '../../../../utils/cloudFrameSettings'
 import { workspaceMode } from '../../../workspace/workspaceSurfaces'
@@ -69,10 +82,27 @@ function sceneName(scene: FrameScene | null | undefined, fallback = 'Unspecified
 function entryTitle(event: ScheduledEvent, scene: FrameScene | null | undefined): string {
   return isScheduledSystemEvent(event.event)
     ? scheduledSystemEventLabel(event.event)
-    : isScheduledCustomEvent(event.event)
-      ? event.event
-      : sceneName(scene)
+    : event.event === 'setVolume'
+      ? scheduledVolumeTitle(event.payload)
+      : isScheduledCustomEvent(event.event)
+        ? event.event
+        : sceneName(scene)
 }
+
+/** A Set the volume entry's icon: the speaker, crossed out when it mutes. */
+function VolumeEventIcon({ event, className }: { event: ScheduledEvent; className?: string }): JSX.Element {
+  return scheduledVolumeChoice(event.payload) === 'mute' ? (
+    <SpeakerXMarkIcon className={className} />
+  ) : (
+    <SpeakerWaveIcon className={className} />
+  )
+}
+
+const volumeChoiceOptions: { value: ScheduledVolumeChoice; label: string }[] = [
+  { value: 'mute', label: 'Mute' },
+  { value: 'unmute', label: 'Unmute' },
+  { value: 'volume', label: 'Set the volume' },
+]
 
 function SystemEventIcon({ event, className }: { event: ScheduledSystemEventName; className?: string }): JSX.Element {
   return event === 'reboot' ? <PowerIcon className={className} /> : <ArrowPathIcon className={className} />
@@ -309,6 +339,10 @@ function ScheduleEntryCard({ frameId, event, scene, className }: ScheduleEntryCa
           <div className="flex h-full w-full items-center justify-center">
             <SystemEventIcon event={event.event} className="h-7 w-7 text-slate-500" />
           </div>
+        ) : isScheduledSettingEvent(event.event) ? (
+          <div className="flex h-full w-full items-center justify-center">
+            <VolumeEventIcon event={event} className="h-7 w-7 text-slate-500" />
+          </div>
         ) : isScheduledCustomEvent(event.event) ? (
           <div className="flex h-full w-full items-center justify-center">
             <BoltIcon className="h-7 w-7 text-slate-500" />
@@ -354,6 +388,8 @@ interface EditRowProps {
   customEventGroups: ScheduledCustomEventGroup[]
   /** null = system actions are not available for this frame (reason in systemEventsUnavailableReason). */
   systemEventsUnavailableReason: string | null
+  /** null = the setting actions (Set the volume) are available for this frame. */
+  settingEventsUnavailableReason: string | null
   closeEvent: (id: string) => void
   deleteEvent: (id: string) => void
   setEventType: (id: string, eventType: string) => void
@@ -384,12 +420,14 @@ function EditRow({
   eventFields,
   customEventGroups,
   systemEventsUnavailableReason,
+  settingEventsUnavailableReason,
   closeEvent,
   deleteEvent,
   setEventType,
   setEventLocation,
 }: EditRowProps) {
   const systemEvent = isScheduledSystemEvent(event.event)
+  const settingEvent = isScheduledSettingEvent(event.event)
   const customEvent = isScheduledCustomEvent(event.event)
   const stateFields = visiblePublicStateFields(eventFields, event.payload?.state ?? {})
   const locationFields = locationFieldPair(stateFields)
@@ -399,7 +437,9 @@ function EditRow({
     ...scheduledEventOptions.map((option) => ({
       ...option,
       disabled:
-        option.value !== event.event && isScheduledSystemEvent(option.value) && systemEventsUnavailableReason !== null,
+        option.value !== event.event &&
+        ((isScheduledSystemEvent(option.value) && systemEventsUnavailableReason !== null) ||
+          (isScheduledSettingEvent(option.value) && settingEventsUnavailableReason !== null)),
     })),
     ...customEventGroups,
   ]
@@ -429,6 +469,11 @@ function EditRow({
             {systemEvent ? (
               <div className="frame-tool-muted mt-1 text-xs">
                 {scheduledSystemEvents.find((option) => option.value === event.event)?.description}
+              </div>
+            ) : null}
+            {settingEvent ? (
+              <div className="frame-tool-muted mt-1 text-xs">
+                {scheduledSettingEvents.find((option) => option.value === event.event)?.description}
               </div>
             ) : null}
             {customEvent ? (
@@ -476,6 +521,44 @@ function EditRow({
           </Field>
         </CompactScheduleField>
       </div>
+      {event.event === 'setVolume' ? (
+        <Field name="payload">
+          {({ value, onChange }) => {
+            const choice = scheduledVolumeChoice(value)
+            return (
+              <div className="mt-3 grid grid-cols-1 items-center gap-2 @md:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+                <Select
+                  options={volumeChoiceOptions}
+                  value={choice}
+                  onChange={(next) => onChange(scheduledVolumePayload(next as ScheduledVolumeChoice, value?.volume))}
+                  className="h-9 min-w-0"
+                />
+                {choice === 'volume' ? (
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={value?.volume ?? 0}
+                      onChange={(input) => onChange(scheduledVolumePayload('volume', Number(input.target.value)))}
+                      aria-label="Volume"
+                      className="w-full accent-blue-500"
+                    />
+                    <span className="w-12 shrink-0 text-right tabular-nums">{`${value?.volume ?? 0}%`}</span>
+                  </div>
+                ) : (
+                  <span className="frame-tool-muted text-xs">
+                    {choice === 'mute'
+                      ? 'Nothing the frame plays is heard from this time on.'
+                      : 'The frame is heard again, at its volume.'}
+                  </span>
+                )}
+              </div>
+            )
+          }}
+        </Field>
+      ) : null}
       <Group name="payload">
         {scheduledEventIsSceneChange(event) && event.payload?.sceneId ? (
           <Group name="state">
@@ -590,6 +673,17 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       ? frame.frameos_version
         ? `Scheduled restarts and reboots need FrameOS ${scheduledSystemEventsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to schedule them here.`
         : `Scheduled restarts and reboots need FrameOS ${scheduledSystemEventsMinVersion} or newer on the frame. It has not reported a version yet.`
+      : null
+  // The same rule for the setting actions, each on its own floor (Set the
+  // volume: the FrameOS that has a volume).
+  const settingEventsMinVersion = scheduledSettingEvents[0]?.since ?? ''
+  const settingEventsUnavailableReason =
+    workspaceMode() === 'cloud' &&
+    settingEventsMinVersion &&
+    !cloudFrameSupportsSettingsFrom(settingEventsMinVersion, frame.frameos_version)
+      ? frame.frameos_version
+        ? `A scheduled volume needs FrameOS ${settingEventsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to schedule it here.`
+        : `A scheduled volume needs FrameOS ${settingEventsMinVersion} or newer on the frame. It has not reported a version yet.`
       : null
   const { setFrameAssetFolderExpanded } = useActions(workspaceLogic)
   const scenesById = Object.fromEntries(sortedScenes.map((scene) => [scene.id, scene]))
@@ -733,9 +827,26 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
               {option.label}
             </Button>
           ))}
+          {scheduledSettingEvents.map((option) => (
+            <Button
+              key={option.value}
+              color="secondary"
+              size="small"
+              disabled={settingEventsUnavailableReason !== null}
+              onClick={() => addSystemEvent(option.value)}
+              title={settingEventsUnavailableReason ?? option.description}
+              className="flex items-center gap-1.5"
+            >
+              <SpeakerWaveIcon className="h-4 w-4" />
+              {option.label}
+            </Button>
+          ))}
         </div>
         {systemEventsUnavailableReason ? (
           <div className="frame-tool-muted mt-2 text-xs">{systemEventsUnavailableReason}</div>
+        ) : null}
+        {settingEventsUnavailableReason && settingEventsUnavailableReason !== systemEventsUnavailableReason ? (
+          <div className="frame-tool-muted mt-2 text-xs">{settingEventsUnavailableReason}</div>
         ) : null}
       </div>
     </div>
@@ -791,6 +902,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
                       eventFields={(sceneId ? fieldsForScene[sceneId] : undefined) ?? []}
                       customEventGroups={customEventGroups}
                       systemEventsUnavailableReason={systemEventsUnavailableReason}
+                      settingEventsUnavailableReason={settingEventsUnavailableReason}
                       closeEvent={closeEvent}
                       deleteEvent={deleteEvent}
                       setEventType={setEventType}

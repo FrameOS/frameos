@@ -125,28 +125,28 @@ suite "voice actions":
     check not dispatchUiEvent("tests/voice-todo-act", "uiAction", %*{"target": "2:999999"})
     check not dispatchUiEvent("tests/voice-todo-act", "uiAction", %*{"target": "nonsense"})
 
-  test "Voice memos: its memos, pages and Save are on the screen digest, and voiceMemo saves one":
-    let dir = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "build" / "voice-memos-assets"
+  test "Text memos: its memos, pages and Save are on the screen digest, and voiceMemo saves one":
+    let dir = currentSourcePath().parentDir() / ".." / ".." / ".." / ".." / "build" / "text-memos-assets"
     removeDir(dir)
-    createDir(dir / "Voice memos")
-    writeFile(dir / "Voice memos" / "2026-11-19 08.15.00.txt", "Call the plumber about the kitchen tap")
-    writeFile(dir / "Voice memos" / "2026-11-20 18.40.12.txt", "Buy oat milk and coffee beans")
-    let sample = repoScenes(Repo / "repo" / "scenes" / "samples" / "Voice memos" / "scenes.json")[0]
-    let app = sample["apps"]["voiceMemos"]
+    createDir(dir / "Text memos")
+    writeFile(dir / "Text memos" / "2026-11-19 08.15.00.txt", "Call the plumber about the kitchen tap")
+    writeFile(dir / "Text memos" / "2026-11-20 18.40.12.txt", "Buy oat milk and coffee beans")
+    let sample = repoScenes(Repo / "repo" / "scenes" / "samples" / "Text memos" / "scenes.json")[0]
+    let app = sample["apps"]["textMemos"]
     let config = FrameConfig(width: 800, height: 480, rotate: 0, scalingMode: "cover", debug: true,
       saveAssets: %*false, assetsPath: dir, device: "framebuffer", timeZone: "UTC")
-    let scene = FrameScene(id: "tests/voice-memos".SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
+    let scene = FrameScene(id: "tests/text-memos".SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
     let ui = Ui(scene: scene,
-      owner: AppRoot(nodeId: 2.NodeId, nodeName: "memos", appKeyword: "voiceMemos", scene: scene, frameConfig: config),
+      owner: AppRoot(nodeId: 2.NodeId, nodeName: "memos", appKeyword: "textMemos", scene: scene, frameConfig: config),
       runtime: newJsAppRuntime(category = "data", outputType = "image", source = app["sources"]["app.tsx"].getStr(),
         sourceName = "app.tsx", sources = app["sources"], assetGrant = agReadWrite))
     discard ui.render()
-    let digest = ui.screen("voice-memos")
+    let digest = ui.screen("text-memos")
     var texts: seq[string]
     for t in digest["t"]:
       texts.add t{"text"}.getStr() & "|" & t{"label"}.getStr() & "|" & t{"near"}.getStr()
     checkpoint texts.join("\n")
-    for r in uiTarget("tests/voice-memos", 2, create = false).regions:
+    for r in uiTarget("tests/text-memos", 2, create = false).regions:
       checkpoint $r.key & " field " & $r.field & " click " & $r.handlers[ueClick] & " at " & $r.y & " vis " & $r.visible
     check not digest.find("text", "Save").isNil
     var plumber = false
@@ -159,8 +159,8 @@ suite "voice actions":
       hasImage: false, loopIndex: 0, loopKey: ".", nextSleep: -1)
     discard ui.runtime.run(ui.owner, %*{}, context, isEvent = true)
     var saved = ""
-    for kind, path in walkDir(dir / "Voice memos"):
+    for kind, path in walkDir(dir / "Text memos"):
       if readFile(path).strip() == "Pick up the dry cleaning": saved = path
     check saved.len > 0
     discard ui.render()
-    discard ui.screen("voice-memos-saved")
+    discard ui.screen("text-memos-saved")

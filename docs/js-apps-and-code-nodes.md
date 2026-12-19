@@ -239,9 +239,11 @@ Throw. An error thrown out of `get()` fails the node the way a raising
 built-in app does: the message is logged with its source line, an image
 field gets the message painted (natively, into the canvas on an ESP32, so an
 app needs no error panel of its own), a code node that reads the value gets
-the zero value of its arg's type, and the node cache keeps nothing, so the
+the zero value of its arg's type, and the node cache does not count it, so the
 next render tries again. That is what the photo apps do for a missing key or
-a failed download. (Before 2026.10.13 the consumer got `null` instead, and a
+a failed download. A cached node that gave data (no picture) before goes on
+giving that until it works again, so throw when a download fails rather than
+returning an empty list, which is a new value like any other. (Before 2026.10.13 the consumer got `null` instead, and a
 cached node kept it.)
 
 Keep apps small: a scene carries a copy of every app it uses (its
@@ -548,7 +550,7 @@ keeps the build's default, `0` disables the ceiling.
 | Key | Default | What it bounds |
 |---|---|---|
 | `executionTimeoutMs` | 30 000 (Pi), 20 000 (ESP32) | Interpreter time per entry into JS. The clock stops while a native binding (`httpRequest`, an asset read) runs, so a slow fetch is not mistaken for a runaway loop. |
-| `renderDeadlineMs` | 120 000 (Pi), 90 000 (ESP32), 60 000 (preview) | Wall-clock time per render or event, native calls **included**. Every HTTP request made during the run is capped to what is left of it; the script is stopped when it passes. This is what a tarpit URL costs a scene: one render, not the watchdog window. A streamed image decode that keeps consuming its source renews the deadline as it goes (it logs `image:decode:start` and `image:decode:progress`), up to a hard ceiling of 15 min on the ESP32 and 10 min on a Pi: a 60 MP photo takes an ESP32 minutes of honest work and is not a tarpit. |
+| `renderDeadlineMs` | 120 000 (Pi), 90 000 (ESP32), 60 000 (preview) | Wall-clock time per render or event, native calls **included**. Every HTTP request made during the run is capped to what is left of it; the script is stopped when it passes. This is what a tarpit URL costs a scene: one render, not the watchdog window. A streamed image decode that keeps consuming its source renews the deadline as it goes (it logs `image:decode:start` and `image:decode:progress`), up to a hard ceiling of 15 min on the ESP32 and 10 min on a Pi: a 60 MP photo takes an ESP32 minutes of honest work and is not a tarpit. A decode of what is already on the frame (a body held in memory or on the card, a photo in its assets) does not count at all, up to the same ceiling. |
 | `memoryLimitMb` | 256 (Pi), 8 (ESP32) | JS heap **per scene**, shared by the scene's code-node context and every JS app node's runtime. One node hoarding the heap fails with `out of memory`; the frame's other scenes are unaffected. |
 | `dispatchBudget` | 64 | Events a single render or event may fire through dispatch nodes. A handler that dispatches its own event is an unbounded chain; past the budget the run's dispatches are dropped, once with an `interpreter:dispatch:ignored` log line (`reason: dispatchBudget`). The ESP32, which runs events synchronously, also refuses events nested more than four deep. |
 

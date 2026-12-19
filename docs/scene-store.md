@@ -155,7 +155,7 @@ copy `frontend/src/utils/storeCategories.ts`, the phone apps'
 **Scenes | Layouts**: what a scene is (`settings.isLayout`, `settings.desktop`,
 `settings.devices`),
 never a category it states. The scenes' shelves say what a scene is about:
-Photos, AI sample images, Video, Clocks & time, Calendars & agendas, Weather, Transit,
+Photos, AI sample images, Video, Audio, Clocks & time, Calendars & agendas, Weather, Transit,
 Home & dashboards, Games, Fun & animations, Notes & tools, AI & generative, Demos &
 examples, System (the frame's own apps, only for a scene that names it: the
 classifier never picks it). AI sample images (slug `art`, "Art & galleries"
@@ -163,7 +163,11 @@ until 2026-12-07) is the FrameOS gallery's AI pictures, there to try a frame
 with; the store has no artwork shelf. Video is films and clips played (migration 0086
 moved the video scenes off Photos and Art & galleries; a live camera stays a
 tool), and a frame that plays no video (`without=video`, an ESP32) is not
-offered the shelf at all: a category's `needs` (`storeDeviceCategories`). Transit is
+offered the shelf at all: a category's `needs` (`storeDeviceCategories`).
+Audio is sound played or recorded (music, radio, voice memos; `needs`
+`sound`, so a frame that says `without=sound` is not offered it either); a
+remote for another speaker or a now-playing display that plays nothing is
+Home & dashboards. Transit is
 departures from public transport stops, one scene per country or city it
 covers (and one for any agency's GTFS-Realtime feed). The layouts' are Multi app layouts, Single app layouts and Device
 layouts (one made for a device: `settings.devices` names it, docs/scene-layouts.md),
@@ -193,14 +197,19 @@ events; docs/accelerometer.md; `app.frame.accelerometer`, which only asks
 whether there is one, is no need), `linux`
 (Chromium, FFmpeg, a shell command), `video` (it plays video or reads its
 frames, `frameos.video` / `videoFrame` / `videoInfo`: a Pi, cloud-managed or
-not, never an ESP32; docs/video.md), and `round`, which is no need but a
+not, never an ESP32; docs/video.md), `sound` (it plays sound with no picture,
+`frameos.audio`: a Pi with a sound output; docs/audio.md; a video's soundtrack
+adds no need), `microphone` (it records what the frame hears, `frameos.record`:
+a frame with a microphone, a Pi for now; docs/audio.md "Recording"; also a red
+permission, so a frame's own store never installs it), and `round`, which is no need but a
 fit: the scene works on a round screen too (code that asks `context.round`
 or `app.frame.round`, or `settings.round`, which wins either way;
 docs/scene-guide.md "Round panels"). The store front shows them on each tile
 ("Fast screen", "Touch & mouse", "Keyboard", "Buttons", "Accelerometer", "Pi only", "Video", "Round
 screen") and filters by them (Any screen, Fits e-paper, Made for fast
 screens, Touch & mouse, Keyboard, Accelerometer, Round screens). A frame's own store leaves
-out what it cannot run (`without=fast` on a slow panel, `linux,video` on an ESP32)
+out what it cannot run (`without=fast` on a slow panel, `linux,video,sound,microphone` on an ESP32,
+`microphone` on a Pi that hears nothing)
 and puts what fits first: `prefer=fast` on a fast panel, `round` on a round
 one, `accelerometer` on a frame with one (`app.frame.accelerometer`; the
 Scene store asks `prefer=round,accelerometer,fast` as it applies, the first
@@ -470,7 +479,11 @@ kept.
   seen again draws at once) and renders again as each comes in, a render
   drawing the ones in (`fos_wasm_picture` in `tools/wasm/frameos_library.js`,
   `urlImage` in `js_async.nim`). One a render, at the preview's one render a
-  second, took 24 s for a page (2026-11-25).
+  second, took 24 s for a page (2026-11-25). The scene a picture came to runs
+  again at that render, in a window of a desktop too (`wasmPicturesCame`, as
+  a Pi's or an ESP32's is when its answer lands): until 2026-12-19 the
+  playground's store on Windows 98, whose window was not due, drew only the
+  covers it had seen before, and the rest at a tap or a scroll.
 - **The desktop's look.** Its header, tabs, buttons, search field and tiles
   name their role (`look="bar"`, `"selected"`, `"button"`, `"primary"`,
   `"field"`, `"option"`, `"page"`), so in a desktop's window it wears that

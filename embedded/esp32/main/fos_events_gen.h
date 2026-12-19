@@ -91,6 +91,10 @@
 #define FOS_EVENT_VOICE_CHAT "voiceChat"
 #define FOS_EVENT_SCREEN_LOCK "screenLock"
 #define FOS_EVENT_TOGGLE_LIGHT "toggleLight"
+#define FOS_EVENT_VOLUME_UP "volumeUp"
+#define FOS_EVENT_VOLUME_DOWN "volumeDown"
+#define FOS_EVENT_SET_VOLUME "setVolume"
+#define FOS_EVENT_TOGGLE_MUTE "toggleMute"
 
 /* An event by its place in the contract, as the firmware hands one over as
  * values (frameos_nim_send_input): the Nim runtime's `EventId` has the same
@@ -142,6 +146,10 @@ typedef enum {
     FOS_EVENT_ID_VOICE_CHAT,
     FOS_EVENT_ID_SCREEN_LOCK,
     FOS_EVENT_ID_TOGGLE_LIGHT,
+    FOS_EVENT_ID_VOLUME_UP,
+    FOS_EVENT_ID_VOLUME_DOWN,
+    FOS_EVENT_ID_SET_VOLUME,
+    FOS_EVENT_ID_TOGGLE_MUTE,
     FOS_EVENT_ID_CUSTOM,
 } fos_event_id_t;
 
@@ -175,7 +183,7 @@ typedef struct {
     uint8_t coalesce_latest; /* a newer one waiting replaces the older (pointer moves) */
 } fos_event_spec_t;
 
-#define FOS_EVENT_SPEC_COUNT 46
+#define FOS_EVENT_SPEC_COUNT 50
 extern const fos_event_spec_t FOS_EVENT_SPECS[FOS_EVENT_SPEC_COUNT];
 extern const fos_event_spec_t FOS_CUSTOM_EVENT_SPEC;
 /* Origins a scene opts into per custom event; the Nim dispatcher knows the scene's answer. */

@@ -158,6 +158,8 @@ class FrameBase(BaseModel):
     service_setting_groups: Optional[List[str]] = None
     buildroot: Optional[Dict[str, Any]] = None
     embedded: Optional[Dict[str, Any]] = None
+    # What the frame says of its sound: {outputs, route, at} (docs/audio.md).
+    sound: Optional[Dict[str, Any]] = None
     rpios: Optional[Dict[str, Any]] = None
     terminal_history: Optional[List[str]] = None
     last_successful_deploy: Optional[Dict[str, Any]]

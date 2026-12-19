@@ -78,7 +78,7 @@ export type StoreDeviceOptions = {
 
 const categorySlugs = new Set(storeCategories.map((category) => category.slug));
 // The needs a frame can say it lacks: touch and keys never rule a scene out.
-const ruledOutNeeds = new Set(["fast", "linux", "video"]);
+const ruledOutNeeds = new Set(["fast", "linux", "video", "sound", "microphone"]);
 // The needs a frame can put first, by what it says.
 const preferredNeeds: Record<string, string> = {
   fast: "fast",

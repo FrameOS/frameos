@@ -60,6 +60,7 @@
         "name": "showWindowBar",
         "type": "boolean",
         "label": "Show window bar",
+        "hint": "Off, a scene has no title bar. One scene at a time, it fills the screen over the taskbar; with windows, each window keeps only its border, and its top edge moves it.",
         "value": "true",
         "access": "public",
         "persist": "disk"
@@ -102,7 +103,8 @@
         "origin": "windows98",
         "events": [
           "keyDown",
-          "keyUp"
+          "keyUp",
+          "button"
         ]
       }
     },

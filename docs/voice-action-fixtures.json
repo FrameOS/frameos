@@ -7,8 +7,8 @@
       "name": "To-do"
     },
     {
-      "id": "voice-memos",
-      "name": "Voice memos"
+      "id": "text-memos",
+      "name": "Text memos"
     },
     {
       "id": "calendar",
@@ -250,9 +250,9 @@
         }
       ]
     },
-    "voice-memos": {
+    "text-memos": {
       "v": 1,
-      "scene": "voice-memos",
+      "scene": "text-memos",
       "t": [
         {
           "id": "2:1954",
@@ -472,10 +472,10 @@
       }
     },
     {
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "read": {
         "v": 1,
-        "scene": "voice-memos",
+        "scene": "text-memos",
         "kb": false,
         "targets": [
           {
@@ -755,7 +755,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -1003,7 +1003,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -1255,7 +1255,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -1503,7 +1503,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -1728,7 +1728,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -1953,7 +1953,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -2200,7 +2200,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -2425,7 +2425,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -2652,7 +2652,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -2862,7 +2862,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -3072,7 +3072,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -3282,7 +3282,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -3492,7 +3492,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -3725,7 +3725,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -3932,7 +3932,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -4139,7 +4139,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -4231,10 +4231,10 @@
     },
     {
       "name": "memos open",
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -4260,11 +4260,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }
@@ -4274,7 +4274,7 @@
         "model": "jev-latest",
         "state": {
           "said": "Open the plumber memo.",
-          "scene": "Voice memos",
+          "scene": "Text memos",
           "keyboard": "down",
           "screen": [
             "“Today 18:40 Buy oat milk and coffee beans”",
@@ -4444,10 +4444,10 @@
     },
     {
       "name": "memos delete",
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -4473,11 +4473,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }
@@ -4487,7 +4487,7 @@
         "model": "jev-latest",
         "state": {
           "said": "Delete the oat milk one.",
-          "scene": "Voice memos",
+          "scene": "Text memos",
           "keyboard": "down",
           "screen": [
             "“Today 18:40 Buy oat milk and coffee beans”",
@@ -4657,10 +4657,10 @@
     },
     {
       "name": "memos fallback",
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -4686,11 +4686,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }
@@ -4700,7 +4700,7 @@
         "model": "jev-latest",
         "state": {
           "said": "Remind me to call mom on Sunday.",
-          "scene": "Voice memos",
+          "scene": "Text memos",
           "keyboard": "down",
           "screen": [
             "“Today 18:40 Buy oat milk and coffee beans”",
@@ -4888,10 +4888,10 @@
     },
     {
       "name": "memos next page",
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -4917,11 +4917,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }
@@ -4931,7 +4931,7 @@
         "model": "jev-latest",
         "state": {
           "said": "Next page.",
-          "scene": "Voice memos",
+          "scene": "Text memos",
           "keyboard": "down",
           "screen": [
             "“Today 18:40 Buy oat milk and coffee beans”",
@@ -5158,7 +5158,7 @@
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
               "s0": "To-do (open in a window)",
-              "s1": "Voice memos",
+              "s1": "Text memos",
               "s2": "Clock (open in a window)",
               "s3": "Weather",
               "none": "None of these"
@@ -5293,7 +5293,7 @@
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
               "s0": "To-do (open in a window)",
-              "s1": "Voice memos",
+              "s1": "Text memos",
               "s2": "Clock (open in a window)",
               "s3": "Weather",
               "none": "None of these"
@@ -5480,7 +5480,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -5624,7 +5624,7 @@
             "type": "choice",
             "instructions": "Which scene or window should the frame show?",
             "criteria": {
-              "s0": "Voice memos",
+              "s0": "Text memos",
               "s1": "Calendar",
               "s2": "Clock",
               "s3": "Weather",
@@ -5681,10 +5681,10 @@
       "block": "On the screen (press and type_text take these ids):\n- 2:90366: “Mark not done”, on the row “Water the plants”\n- 2:90367: Text field that says “Water the plants”\n- 2:90368: “Delete”, on the row “Water the plants”\n- 2:90397: “Mark done”, on the row “Call grandma about Sunday”\n- 2:90398: Text field that says “Call grandma about Sunday”\n- 2:90399: “Delete”, on the row “Call grandma about Sunday”\n- 2:90428: “Mark done”, on the row “Book the dentist”\n- 2:90429: Text field that says “Book the dentist”\n- 2:90430: “Delete”, on the row “Book the dentist”\n- 2:90459: “Mark done”, on the row “Oat milk, coffee beans, lemons”\n- 2:90460: Text field that says “Oat milk, coffee beans, lemons”\n- 2:90461: “Delete”, on the row “Oat milk, coffee beans, lemons”\n- 2:90490: “Mark done”, on the row “Take the recycling out”\n- 2:90491: Text field that says “Take the recycling out”\n- 2:90492: “Delete”, on the row “Take the recycling out”\n- 2:90521: “Mark done”, on the row “Fix the bike light”\n- 2:90522: Text field that says “Fix the bike light”\n- 2:90523: “Delete”, on the row “Fix the bike light”\n- 2:125: Text field “Add a to-do”, on the row “Add”\n- 2:126: “Add”\nThe on-screen keyboard is down.\nScene actions (scene_action takes these names):\n- back: Go back: the previous page, photo or step (also said as: previous page)"
     },
     {
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -5710,11 +5710,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }
@@ -5815,10 +5815,10 @@
       ]
     },
     {
-      "screen": "voice-memos",
+      "screen": "text-memos",
       "scene": {
-        "id": "voice-memos",
-        "name": "Voice memos",
+        "id": "text-memos",
+        "name": "Text memos",
         "customEvents": [
           {
             "name": "voiceMemo",
@@ -5844,11 +5844,11 @@
             ]
           }
         ],
-        "app": "voiceMemos",
+        "app": "textMemos",
         "apps": {
-          "voiceMemos": {
+          "textMemos": {
             "sources": {
-              "config.json": "{\n  \"name\": \"Voice memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
+              "config.json": "{\n  \"name\": \"Text memos\",\n  \"category\": \"data\",\n  \"description\": \"Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.\",\n  \"version\": \"1.1.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"events\": [\n    \"voiceMemo\",\n    \"back\",\n    \"forward\"\n  ],\n  \"permissions\": [\n    \"assets\",\n    \"assets-write\"\n  ]\n}"
             }
           }
         }

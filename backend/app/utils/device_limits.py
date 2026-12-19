@@ -22,6 +22,9 @@ from app.utils.versions import version_tuple
 
 # FOS_NIM_EMERGENCY_RESERVE_BYTES: armed at boot, outside the render budget.
 ESP32_EMERGENCY_RESERVE_BYTES = 1024 * 1024
+# FOS_SYSTEM_HEAP_BYTES: the arena the frame's own screens run in, reserved at
+# boot (docs/system-apps.md). No scene gets any of it.
+ESP32_SYSTEM_HEAP_BYTES = 256 * 1024
 # fos_pixel_format_t: the panel formats a luma canvas serves, the sixteen-grey
 # one that has a 4-bit canvas, and the RGB565 LCD whose canvas is its own frame
 # buffer.
@@ -34,6 +37,9 @@ ESP32_SHARED_CANVAS_FIRMWARE = "2026.11.6"
 # The first firmware that packs a colour panel's picture into its own 565
 # canvas (esp32_canvas_is_panel_buffer). Older firmware keeps the two apart.
 ESP32_PACK_IN_CANVAS_FIRMWARE = "2026.11.10"
+# The first that does so on a frame turned sideways or upside down too: the
+# picture packed at the canvas's head and turned into its tail.
+ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE = "2026.12.6"
 # The colour e-paper formats: four colours, seven, Spectra 6.
 ESP32_PALETTE_PIXEL_FORMATS = frozenset({5, 6, 7})
 
@@ -63,8 +69,8 @@ def esp32_canvas_is_panel_buffer(
     height: int,
     psram_bytes: int,
 ) -> bool:
-    """Whether the scene canvas is the panel buffer itself while nothing turns
-    it: a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
+    """Whether the scene canvas is the panel buffer itself: while nothing turns
+    it a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
     (the firmware's main.c canvas_is_panel_picture: one 1.31 MB buffer on a
     reTerminal E1003, not two), and a colour panel's picture is packed into the
     first bytes of its 565 canvas where the two apart would take more than half
@@ -72,10 +78,10 @@ def esp32_canvas_is_panel_buffer(
     E1004; an 800x480 board or a 1200x1600 panel on 16 MB keeps a buffer of its
     own). `rotate` None: not known, or firmware that keeps two
     (esp32_canvas_rotation)."""
-    if rotate != 0:
+    if rotate is None:
         return False
     if pixel_format == ESP32_PIXEL_4BPP_GRAY:
-        return True
+        return rotate == 0
     if pixel_format not in ESP32_PALETTE_PIXEL_FORMATS or canvas_bytes_per_pixel != 2:
         return False
     canvas_bytes = max(1, width) * max(1, height) * 2
@@ -92,9 +98,12 @@ def esp32_canvas_rotation(rotate: object, firmware_version: object, pixel_format
     if isinstance(rotate, bool) or not isinstance(rotate, (int, float)):
         return None
     version = version_tuple(firmware_version) if isinstance(firmware_version, str) else None
-    minimum = version_tuple(
-        ESP32_PACK_IN_CANVAS_FIRMWARE if pixel_format in ESP32_PALETTE_PIXEL_FORMATS else ESP32_SHARED_CANVAS_FIRMWARE
-    )
+    if pixel_format not in ESP32_PALETTE_PIXEL_FORMATS:
+        minimum = version_tuple(ESP32_SHARED_CANVAS_FIRMWARE)
+    elif rotate == 0:
+        minimum = version_tuple(ESP32_PACK_IN_CANVAS_FIRMWARE)
+    else:
+        minimum = version_tuple(ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE)
     if version is None or minimum is None or version < minimum:
         return None
     return int(rotate)
@@ -121,7 +130,8 @@ def esp32_device_limits(
     size: the device's heap (PSRAM less the panel buffers — an e-paper panel's
     packed 4 bpp buffer, none of its own where the canvas is that buffer
     (esp32_canvas_is_panel_buffer), an RGB565 LCD's packed buffer and its three
-    frame buffers — and the emergency reserve), plus what the renderer spends
+    frame buffers — the emergency reserve and the arena of the frame's own
+    screens), plus what the renderer spends
     on its RGBX canvas that a 565- or luma-canvas device does not."""
     pixels = max(1, width) * max(1, height)
     canvas_bytes_per_pixel = esp32_canvas_bytes_per_pixel(width, height, psram_bytes, pixel_format)
@@ -131,7 +141,9 @@ def esp32_device_limits(
         packed_bytes = pixels * 2 * 4
     else:
         packed_bytes = -(-pixels // 2)
-    device_heap = max(512 * 1024, psram_bytes - packed_bytes - ESP32_EMERGENCY_RESERVE_BYTES)
+    device_heap = max(
+        512 * 1024, psram_bytes - packed_bytes - ESP32_EMERGENCY_RESERVE_BYTES - ESP32_SYSTEM_HEAP_BYTES
+    )
     preview_overhead = pixels * 4 - math.ceil(pixels * canvas_bytes_per_pixel)
     return {
         "memoryBytes": device_heap + preview_overhead,

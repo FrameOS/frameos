@@ -23,7 +23,8 @@ import {
 // constants and measurements they were derived from.
 const PSRAM_8MB = 8 * 1024 * 1024;
 const PSRAM_16MB = 16 * 1024 * 1024;
-const EMERGENCY_RESERVE = 1024 * 1024;
+// The emergency reserve and the arena of the frame's own screens.
+const TAKEN_AT_BOOT = 1024 * 1024 + 256 * 1024;
 const MB = 1024 * 1024;
 
 describe("device presets", () => {
@@ -74,7 +75,7 @@ describe("the ESP32 canvas format", () => {
     expect(esp32CanvasBytesPerPixel(480, 480, PSRAM_8MB, ESP32_PIXEL_RGB565)).toBe(2);
     // The packed buffer and the three frame buffers the panel scans.
     expect(esp32DeviceHeapBytes(480, 480, PSRAM_8MB, ESP32_PIXEL_RGB565)).toBe(
-      PSRAM_8MB - 4 * 480 * 480 * 2 - 1024 * 1024,
+      PSRAM_8MB - 4 * 480 * 480 * 2 - TAKEN_AT_BOOT,
     );
   });
 });
@@ -83,20 +84,20 @@ describe("the ESP32 memory ceiling", () => {
   it("is PSRAM less the panel buffer and the emergency reserve", () => {
     const packed = Math.ceil((1200 * 1600) / 2);
     expect(esp32DeviceHeapBytes(1200, 1600, PSRAM_8MB)).toBe(
-      PSRAM_8MB - packed - EMERGENCY_RESERVE,
+      PSRAM_8MB - packed - TAKEN_AT_BOOT,
     );
     expect(esp32DeviceHeapBytes(1200, 1600, PSRAM_16MB)).toBe(
-      PSRAM_16MB - packed - EMERGENCY_RESERVE,
+      PSRAM_16MB - packed - TAKEN_AT_BOOT,
     );
   });
 
-  it("leaves a 13.3 inch 8 MB frame about 2.5 MB above its canvas", () => {
+  it("leaves a 13.3 inch 8 MB frame about 2.2 MB above its canvas", () => {
     // What the E1004 really renders in — the board this whole simulation
     // exists because of.
     const aboveCanvas =
       esp32DeviceHeapBytes(1200, 1600, PSRAM_8MB) - 1200 * 1600 * 2;
-    expect(aboveCanvas).toBeGreaterThan(2.4 * MB);
-    expect(aboveCanvas).toBeLessThan(2.6 * MB);
+    expect(aboveCanvas).toBeGreaterThan(2.1 * MB);
+    expect(aboveCanvas).toBeLessThan(2.3 * MB);
   });
 
   it("leaves a 16 MB frame far more room than an 8 MB one", () => {
@@ -194,10 +195,10 @@ describe("deviceLimitsFor", () => {
   });
 
   it("describes the ceilings in the device's own bytes", () => {
-    // 8 MB at 1200x1600: 6.1 MB on the device, not the 9.8 MB the preview
+    // 8 MB at 1200x1600: 5.8 MB on the device, not the 9.5 MB the preview
     // ceiling has to be to leave the same room.
     const text = describeDeviceLimits(deviceLimitsFor("esp32", 1200, 1600)!);
-    expect(text).toContain("6.1 MB of render memory");
+    expect(text).toContain("5.8 MB of render memory");
     expect(text).toContain("4 MB JS heap");
     expect(text).toContain("20 KB JS stack");
     expect(text).toContain("6 MB max HTTP response");
@@ -258,12 +259,15 @@ describe("esp32DeviceLimits", () => {
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 1200, 1600, PSRAM_8MB)).toBe(true);
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 800, 480, PSRAM_8MB)).toBe(false);
     expect(esp32CanvasIsPanelBuffer(7, 0, 2, 1200, 1600, PSRAM_16MB)).toBe(false);
-    expect(esp32CanvasIsPanelBuffer(7, 90, 2, 1200, 1600, PSRAM_8MB)).toBe(false);
+    // Turned too, inside the canvas; a sixteen-grey one keeps a buffer apart.
+    expect(esp32CanvasIsPanelBuffer(7, 90, 2, 1200, 1600, PSRAM_8MB)).toBe(true);
+    expect(esp32CanvasIsPanelBuffer(8, 90, 0.5, 1872, 1404, PSRAM_8MB)).toBe(false);
+    expect(esp32CanvasIsPanelBuffer(7, null, 2, 1200, 1600, PSRAM_8MB)).toBe(false);
     // Sixteen greys: the canvas is the panel buffer whatever the size.
     expect(esp32CanvasIsPanelBuffer(8, 0, 0.5, 800, 480, PSRAM_16MB)).toBe(true);
     // The E1002 is charged its 192 KB buffer beside the 565 canvas.
-    expect(esp32DeviceHeapBytes(800, 480, PSRAM_8MB, 7, 0)).toBe(PSRAM_8MB - 192_000 - EMERGENCY_RESERVE);
-    expect(esp32DeviceHeapBytes(1200, 1600, PSRAM_8MB, 7, 0)).toBe(PSRAM_8MB - EMERGENCY_RESERVE);
+    expect(esp32DeviceHeapBytes(800, 480, PSRAM_8MB, 7, 0)).toBe(PSRAM_8MB - 192_000 - TAKEN_AT_BOOT);
+    expect(esp32DeviceHeapBytes(1200, 1600, PSRAM_8MB, 7, 0)).toBe(PSRAM_8MB - TAKEN_AT_BOOT);
   });
 
   it("is what the ESP32 presets use", () => {
@@ -276,6 +280,6 @@ describe("esp32DeviceLimits", () => {
     // preview's RGBX canvas (3.84 MB more than the device's 565 one) in use.
     expect(
       describeOutOfMemory({ refusedBytes: 7_680_004, usedBytes: 8_416_300 }, esp32DeviceLimits(1200, 1600, PSRAM_8MB)),
-    ).toBe("Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 6.1 MB in use.");
+    ).toBe("Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 5.8 MB in use.");
   });
 });

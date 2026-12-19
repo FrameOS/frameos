@@ -147,17 +147,12 @@ cheap is that the pictures are reconciled, not the code:
   is handed again (`parseSvg`'s `reuse`), and damageRects knows those
   elements without comparing them. Gradient ids and handler numbers are part
   of what must match.
-- **`memo(Component)`**, as React's (in C, `js_runtime/jsx_native.nim`; the
-  prelude's JavaScript one in `js_runtime/runtime.nim` is the reference):
-  a component called with props shallow-equal to its last call at the same
-  place (its turn among the render's calls, or its `key`) returns the element
-  it made then, the same object. The walker gave that element a number
-  (`__frameosNode`) and takes its nodes back without reading it, its
-  handler functions copied into the render's list at the numbers they had.
-  Pass values, not functions made anew each render, and make the handlers
-  inside the component. A call costs about 0.25 ms on the SenseCAP Indicator,
-  hit or miss (the JavaScript one was 1.1 ms), and an element made inline
-  about 0.1: memo() pays off around a component of a few elements or more.
+- **`memo(Component)`**, as React's: a component in the app's tree
+  ("Components and their state" below) whose props are shallow-equal to the
+  last ones it ran with does not run, and its nodes are the objects they
+  were. Pass values, not functions made anew each render, and make the
+  handlers inside the component. Called as a function, or where no tree
+  keeps it (a drawing), it is the component.
 - **The pointer alone does not run get().** A render asked for only because
   hover:, active: or group-hover: changed (no handler ran) lays the last
   tree out again with the new pointer, as a browser restyles `:hover`
@@ -186,8 +181,8 @@ whole, as before.
 store's tap-driven samples moved to it (2026-11-22).*
 
 A tap normally runs `get()` again: the whole tree is made and read, and
-`memo()` hands back what did not change. A `signal` lets a handler say what
-changed instead:
+what did not change is kept. A `signal` lets a handler say what changed
+instead:
 
 ```tsx
 const on = devices.map(() => signal(false))
@@ -200,27 +195,22 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) =
 ```
 
 - `signal(v)` (a prelude global) holds a value: `.value` reads and sets it,
-  `.peek()` reads without subscribing. A `memo()`'d component that reads
-  `.value` while it runs is subscribed to it; a read anywhere else
+  `.peek()` reads without subscribing. A component (`get()` included) that
+  reads `.value` while it runs is subscribed to it; a read anywhere else
   subscribes nothing.
 - **A handler that set signals and nothing else** asks for a partial render:
-  the components that read them run again alone, with the props they had,
-  and their elements are spliced into the tree the walker read last
-  (`jsx.nim` `jsxSplice`: the nodes from the root down to each copied,
-  everything else the same objects). `get()` does not run, and nothing
-  that did not change is walked; the layout, the damage and the raster
-  are as for any render. A `memo()`'d call that reads a signal gets a
-  record (the C `memo()`'s, `js_runtime/jsx_native.nim`), made at the first
-  read, so an app with no signals makes none and pays nothing: a set marks
-  it dirty, the next call or the partial render runs it, and the
-  `memo()`'d components around it run at the next whole render (what they
-  made holds the old element).
+  the components that read them run again alone, where they stand in the
+  tree, with the props they have (`jsx.nim` `treeRead` with no `get()`: a
+  node above them is new only where something under it changed). `get()`
+  does not run unless it read one, and nothing that did not change is read;
+  the layout, the damage and the raster are as for any render. A component
+  that reads a signal gets a record (`js_runtime/jsx_native.nim`), made at
+  its first read, so an app with no signals makes none and pays nothing.
 - **Anything else is a whole `get()`**, as before: a handler that set no
   signal, a different config, the scene's own interval, a render from
   outside. So the rule an app keeps: a handler that sets a signal changes
   nothing else that `get()` reads (a module variable it changes there shows
-  at the next whole render). A component whose handlers change in number
-  when it runs again, or a dirty one never drawn, is a whole `get()` too.
+  at the next whole render).
 - **A list wants a signal per item**, as above: one `selected` signal that
   every cell compares with makes every cell run when it is set.
 
@@ -230,14 +220,13 @@ render's JavaScript is 3 to 12 ms (`docs/perf-todo.md`; how much depends
 on where the image's code landed in the 16 KB instruction cache,
 `docs/esp32-memory.md`).
 
-## The retained tree (experimental)
+## Components and their state: the tree
 
-*2026.12.3+. Switched on per app, off by default: not in the scene guide or
-`appTypeDeclarations.ts` until it carries every sample
-(`docs/greenfield.md` step 4.2 and 4.3).*
+*Every app keeps the tree it rendered (2026.12.3+ behind an app's `"jsx":
+"tree"`, every app's in 2026.12.7+), and the hooks are in the scene guide
+and `appTypeDeclarations.ts`.*
 
-An app whose `config.json` says `"jsx": "tree"` keeps the tree it rendered.
-Its components are React's:
+An app's components are React's:
 
 ```tsx
 function Tile({ name }) {
@@ -255,8 +244,22 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   every run): `useState` (a value or a function that makes it; the setter
   takes a value or `(previous) => next`, and setting what it holds already
   does nothing), `useReducer(reducer, initial, init?)`, `useMemo(make, deps)`,
-  `useCallback(fn, deps)`, `useRef(initial)`. No `useEffect` yet: what a
-  component starts (a timer, a fetch) it starts in a handler or in `init()`.
+  `useCallback(fn, deps)`, `useRef(initial)`, `useEffect(effect, deps?)` and
+  `useContext(Ctx)` with `createContext(default)`.
+- **Effects run once the tree is read, before it is drawn**: a component's
+  after its children's, each after the cleanup it returned the time before,
+  when it is new, when a dep is another, or every run without deps. What an
+  effect sets runs before the draw too, so it is drawn by the render that ran
+  the effect (no second refresh of a slow panel); an effect that sets `get()`'s
+  own state runs `get()` again first, three times at most, and one that sets
+  state at every run is left after eight rounds. `useLayoutEffect` is the same
+  hook. A component that leaves the tree runs its effects' cleanups after the
+  reading; an interpreter that goes (a deep sleeper, memory short) runs none.
+  An effect that throws fails the render as a throwing `get()` does.
+- **Context**: `const Theme = createContext('light')`, `<Theme.Provider
+  value={v}>` around what reads it, `useContext(Theme)` the nearest Provider's
+  value (the default under none). A Provider whose value is another runs what
+  read it again, `memo()`'d or not.
 - **What runs again.** A component whose state was set, or that read a
   `signal()` that was set (any component, `memo()` or not), runs again
   alone, with the props it has. A component its parent made a new element
@@ -276,47 +279,72 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   `frameos.remember`, as before.
 
 How it works (`js_runtime/jsx_native.nim`, in C, beside `memo()` and the
-signals' records; `js_runtime/jsx.nim` `treeSync`):
+signals' records; `js_runtime/jsx.nim` `treeRead`):
 
-- The tree is fibers, one per element, text, component and nested array,
-  owned by an object on the app's entry in its context, so it goes with the
-  interpreter. Reading what `get()` returned into it compares each element
-  with the one that stood there: **the same props object is the same
-  subtree** and nothing under it is looked at (a `memo()`'d component's
-  element, an element kept in a variable); else the props are compared one
-  by one, and two functions are always the same, because **a handler is
-  found through its element** when it is called (the node says which
-  element and which of its functions), so a new arrow function at every
-  render changes no node.
+- **The tree is its components** (fibers, owned by an object on the app's
+  entry in its context, so it goes with the interpreter); an element is no
+  fiber but the node it is read into, and that is all it costs. A
+  component's output is kept as it was read: its nodes, with a placeholder
+  where a component of its own stands (`CompOut` in `jsx.nim`), and the
+  nodes the layout sees are those put together (`assemble`).
+- A component is found among what its parent's output holds by its `key`
+  in its list, else by its place and its function. One the parent made a
+  new element for runs with the new props, but **the same props object is
+  the same output** (a `memo()`'d component's element, an element kept in a
+  variable), and `memo(Component)` with equal props does not run.
+- **An element is matched by its place and what it says**: its tag and
+  props hashed in C as they are read (`frameos_tree_props`, the node's
+  `mark`) and compared with the node at its place in what the component
+  returned last time, or one within three places of it (a child put in or
+  taken out before it moves it). One that says the same is the same node
+  object, its attributes not read again, and so is a node whose children
+  are all the ones they were. What a hash cannot say (a picture by its
+  ref, another object) is read in full every time. An element a theme
+  dresses (`look`) is known the same way, with the theme's number in its
+  mark. An element's `key` is not read: it has nothing to keep but its
+  node.
+- **A handler is numbered by its component**: a node says
+  `on-click="65"`, a block of its component's handlers times 32 and which
+  of them, and the function is the one its component's last reading
+  holds (`treeHandler`). A new arrow function at every render changes no
+  node, and a component that did not run keeps its numbers.
 - A component is run with the tree's record of it current: its hooks are
-  slots of that record, and a signal it reads subscribes the record, the one
-  the classic `memo()` makes for a call. A set marks the record and the way
+  slots of that record, and a signal it reads subscribes the record. The
+  record is made at its first need (a hook, a signal or a context read): a
+  component with none is its fiber and its nodes. A component that nothing
+  runs alone (no hook, no signal or context read, not `memo()`'d, no
+  Provider) lets its props go once it ran: they hold the elements its
+  parent made. A set marks the record and the way
   up to it; the next render runs what is marked, top down, until nothing is
   (eight rounds at most: a component that sets its own state at every run
   is left as it is).
-- **Only what changed gets a new node.** Each element's `SvgNode` is kept by
-  its fiber; a fiber the reading marked, and the ones above it, are read
-  again, and one that says what its node said keeps the node. Every other
-  node is the same object, which the layout (`sameTree`), pixie's kept parse
-  and the damage take for unchanged without comparing. The layout, the SVG
-  it emits and the rasterizer are the ones every UI has: a UI is still an
-  SVG.
-- A node says what its element's props say. What it shows beyond them is
-  marked: an element that names a picture by its ref is read at every render
-  (the app's table of pictures can change under the same ref:
-  `FosVolatile`), and a theme's `look` reads every node again when the
-  layout's theme is another (`JsxMemo.themed`).
-- Scene code is untrusted, and props, keys and components run it where the
-  tree reads them: a tree being read is not read again from inside, a
-  reading that threw starts the tree over at the next whole render (the
-  node fails as a throwing `get()` does), a component that left has no
-  hooks before its signals are told, and a setter kept past its component
-  sets nothing. As many elements and as deep as the walker reads (20,000,
-  64).
+- **Only what changed gets a new node.** The nodes of a component that did
+  not run are the objects they were, and a node above it is new only when
+  something under it is; a component that ran and said what it said changes
+  nothing above it. The layout (`sameTree`), pixie's kept parse and the
+  damage take the same object for unchanged without comparing. The layout,
+  the SVG it emits and the rasterizer are the ones every UI has: a UI is
+  still an SVG.
+- What a node shows beyond what its element says is marked: a component
+  whose output names a picture by its ref runs at every whole render (the
+  app's table of pictures can change under the same ref), and a theme's
+  `look` runs every component again when the layout's theme is another
+  (`JsxMemo.themed`).
+- An element with a component in it is no data: a scene of nodes that
+  keeps an app's JSX behind a node's cache lets it go when its interpreter
+  goes, and the node makes it again (`graph/core.js` `save`): the text
+  the graph hands M on in has no word for a function.
+- Scene code is untrusted, and props and components run it where the tree
+  reads them: a tree being read is not read again from inside, a reading
+  that threw fails the node as a throwing `get()` does and the next whole
+  render reads it again, a component that left has no hooks before its
+  signals are told, and a setter kept past its component sets nothing. As
+  many elements and as deep as the walker reads (20,000, 64).
 - **Where no tree keeps it**, a component runs where it is written and a
-  hook is its first state: an `<svg>` an app returns and `frameos.draw` (a
-  drawing is read and let go), an app's own tests (they call `get()` and
-  look at what it returns), an app without the switch.
+  hook is its first state: an `<svg>` an app returns, `frameos.draw` and
+  `frameos.measure` (a drawing is read once and let go: `jsx.nim`
+  `jsxDrawing`), an app's own tests (they call `get()` and look at what it
+  returns).
 
 What it costs and what it gives (2026-12-08; the tables are in
 `docs/greenfield.md` step 4): **+10,176 B** on the generic ESP32-S3 image,
@@ -335,13 +363,9 @@ free. The ux-bench draws the same
 pictures with the tree off and with it forced on for every app (four
 panels, 3014 pictures that two runs of main agree on).
 
-Not there yet: `useEffect`, context, refs to nodes; relayout boundaries (the
-layout still builds from the root and takes back what `sameTree` knows,
-"Repainting what changed"); no sample has the switch. The host tests are
-`js_runtime/tests/test_jsx_tree.nim`, and every test that draws JSX is run
-with the tree forced on for every app (`FRAMEOS_JSX_TREE=1`): they pass but
-for the four in `test_jsx_events.nim` that count when the classic `memo()`
-ran a component, which in a tree is after `get()` returned.
+Not there yet: refs to nodes; relayout boundaries (the layout still builds
+from the root and takes back what `sameTree` knows, "Repainting what
+changed"). The host tests are `js_runtime/tests/test_jsx_tree.nim`.
 
 ## What it costs
 
@@ -804,7 +828,10 @@ export function get(app) {
   landed, unless `autoFit: false`. The target is a picture of the app's own,
   or null for the canvas of this render; it is what comes back. Without a
   `fit`, the rectangle `part` of the picture is stretched over the box (a
-  view that moves over a photo).
+  view that moves over a photo), smoothly, or with `pixelated: true` each
+  pixel of the box taken from the one pixel under its centre (2026.12.7+):
+  pixel art enlarged by a whole number of the panel's pixels stays sharp
+  blocks, as the Mixtape sample draws a classic skin's sprites.
 - **`frameos.picture({ width, height, color, opacity })`** is a picture of this
   render of the app's own, as the New image app makes one
   (`utils/image.nim` `filledImage`): the panel's pixels, the canvas's size
@@ -1004,6 +1031,13 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   around the letters, [Text and fonts](#text-and-fonts)).
 - **Overflow**: `overflow-{hidden,clip,auto,scroll,visible}` and per axis
   (`overflow-y-auto`, `overflow-x-hidden`).
+- **Transforms and motion** ([Motion](#motion)): `translate-x-*`,
+  `translate-y-*` (the spacing scale, `1/2`, `full`, `[3px]`, negatives),
+  `scale-*`, `scale-x-*`, `scale-y-*`, `scale-[1.7]`, `rotate-*`,
+  `-rotate-*`, `rotate-[17deg]`, about the box's center;
+  `transition`, `transition-{all,colors,opacity,transform,none}`,
+  `duration-*`, `delay-*` (ms, or `[2s]`), `ease-{linear,in,out,in-out}`;
+  `animate-{spin,ping,pulse,bounce,none}`.
 - **Variants**: `sm:`, `md:`, `lg:`, `xl:`, `2xl:` test the image's width
   (640, 768, 1024, 1280, 1536 px), `portrait:` and `landscape:` its shape;
   `hover:`, `active:` and `group-hover:` the pointer ([Events](#events));
@@ -1062,7 +1096,13 @@ export const get = () => (
   its release (a `pointerCancel`: the input overflowed, the device went
   away, the browser lost the capture; docs/events.md "Pointer") is the
   holder's `onPointerUp` with `type` `"pointerCancel"`, so every drag lets
-  go (2026.11.17+; before it, no element heard it and a drag stayed held). A move with no press goes to the element under it,
+  go (2026.11.17+; before it, no element heard it and a drag stayed held).
+  A press whose element a render took away (a press that changed the
+  screen: a record button held to talk, whose recording's screen hears the
+  release) lets go, as a browser's capture does when its element leaves
+  the page: its moves and its release go where an unheld pointer's would
+  (2026.12.7+; before it, they went nowhere). An element still there after
+  the render keeps its press. A move with no press goes to the element under it,
   as in a browser, with `buttons` 0: a mouse or a pen passing over (a finger is over nothing
   until it presses). `buttons` is the mask of what is held (`1 << button`), so a slider or a
   paint brush that follows the pointer acts only while it is set. A drag renders at
@@ -1105,7 +1145,7 @@ export const get = () => (
   the browser preview a click answers at once; on e-paper it answers in a
   refresh, so e-paper draws no `hover:` or `active:` at all (a press asked
   for a refresh of its own, and the tap's render waited behind it:
-  `ui/events.nim`). Every handler is a render, so an app
+  `ui/fos_ui_events.c`). Every handler is a render, so an app
   that follows a finger checks `app.frame.fast` (2026.11.10+, the same in a
   handler, `onEvent` and `get()`; before it, `!app.frame.paper`, where an
   ESP32 said paper on an LCD outside a render) and takes the whole drag as
@@ -1118,8 +1158,9 @@ export const get = () => (
   reTerminal Sticky and E1003), the pointer over the browser preview, and
   `POST /event/pointerDown` / `pointerMove` / `pointerUp` (0..32767 across
   the panel).
-- **How**: the JSX walker keeps the handler functions of each render in the
-  app's interpreter (`__frameosHandlers`) and numbers them in the tree; the
+- **How**: the JSX reader keeps the handler functions in the app's
+  interpreter, by the component they are its (the root's, `get()`'s, in an
+  app without the tree), and numbers them in the tree; the
   layout hands back the boxes of the elements with handlers or pointer
   classes (`UiRegion`), placed where the UI lands in the canvas (its cell, or
   the canvas's corner when the UI is the canvas's size; a UI drawn scaled is
@@ -1130,6 +1171,19 @@ export const get = () => (
   An interpreter released since the render (an ESP32 short of memory, a
   sleeping frame) took its handlers with it: the tap draws the UI afresh and
   nothing else happens.
+- **Where a rule lives**: what an event does to a UI is C,
+  `ui/fos_ui_events.c`, one file for every host (docs/greenfield.md step
+  5.5): what a press captures, what a drag scrolls and how the box goes on,
+  where a tap puts the keyboard, what a key of it does, where Tab goes, when
+  a timer is due. It works on plain values (the regions, `UiInput`, a UI's
+  state `fos_ui_target_t`, an event read once into `fos_ui_event_t`) and
+  keeps nothing of its own. `ui/events.nim` is its Nim side: which UIs
+  there are, an event's JSON read into those numbers, a field's text edited,
+  a payload made and a handler called, each asked for through
+  `fos_ui_host.h`. A new rule is a case in the C file; a new kind of handler
+  is a `UiEvent` in the layout, a walker attribute and its `FOS_UE_*`
+  number, which the Nim module asserts against the header. The module
+  asserts the same of every struct the two share, field by field.
 
 ### The mouse cursor
 
@@ -1240,7 +1294,7 @@ export function get(app) {
   one thumb to the other when the second lands before the first lifts, and
   the tap comes only where the second one is. A tap that went down on
   another character 1.5 keys or more to the side, mostly sideways and
-  within 250 ms, types that key first (`typeGlided` in `ui/events.nim`). A
+  within 250 ms, types that key first (`type_glided` in `ui/fos_ui_events.c`). A
   thumb rolling goes up the keys and a finger sliding to choose takes
   longer: both type where they lift.
 - **A key just typed stays lit** for a moment (250 ms from the first render
@@ -1341,7 +1395,8 @@ export function get(app) {
 
 How: the field is a region of the UI's layout (`UiRegion.field`), its
 text and caret are kept with the UI's input state (`UiInput`: `focus`,
-`text`, `caret`), and `ui/events.nim` edits them from a key of the
+`text`, `caret`), and `ui/events.nim` edits them as `ui/fos_ui_events.c`
+says, from a key of the
 keyboard (`ui/keyboard.nim`, keys numbered from `KeyBase` like handlers),
 `textInput` or `keyDown`, then runs the field's handler. The layout places
 the caret from a tap with the text's own glyph boxes, draws it as a bar in
@@ -1436,7 +1491,7 @@ A field's text can be selected, copied, cut and pasted, as in a browser.
   ESP32 touch boards included.
 - **What is typed replaces the selection**, and Backspace or Delete takes it
   out. Every edit runs `onChange` as before.
-- **The clipboard is the frame's** (`ui/events.nim` `clipboard`, 64 KiB at
+- **The clipboard is the frame's** (`ui/layout.nim` `uiClipboard`, 64 KiB at
   most, 4 KiB on an ESP32), shared by every UI on it. A password is never
   copied (a cut takes it out and copies nothing), and an `<input>` pastes
   the clipboard's first line. **In the browser's preview it is the
@@ -1472,7 +1527,7 @@ scroll and cut off like any region, and `layoutUi` takes them back out and
 draws the handles and the menu (`ui/keyboard.nim` `editMenuTree`, the
 keyboard's look) on top, from them. Their handlers are numbered from
 `SelectBase` (above the accents, below a `<select>`'s options): + 0 and + 1
-the handles, which a press grabs (`ui/events.nim`, the other end made the
+the handles, which a press grabs (`ui/fos_ui_events.c`, the other end made the
 anchor), + `EditCut` ... the items.
 
 ## Keys
@@ -1557,7 +1612,7 @@ The ring is `UiInput.ring` (the element's key + 1, kept with the UI's input
 like a field's focus, and between a plane's pulls), drawn by `ui/layout.nim`
 `ring` over the UI and under the keyboard; an element gone from the next
 render takes the ring with it and Tab starts over from the top. A page is
-turned in two halves: `ui/events.nim` `turnPage` decides from the regions
+turned in two halves: `ui/fos_ui_events.c` `turn_page` decides from the regions
 (each knows the box around it that scrolls, `UiRegion.scroller`) and scrolls
 the box, and the next layout's `turnPage`, before `reveal`, knows every
 element in the box, shown or not, and moves the ring (`UiInput.turn`).
@@ -1613,8 +1668,8 @@ is open is kept with the UI's input (`UiInput.open`). `layoutUi` builds the
 list as another tree after the UI is emitted, as it does the keyboard, from
 where the select's region landed, so a scrolled or moved select needs no
 second pass; its regions are then the only ones, so the page under it needs no
-guard. A row's handler is `OptionBase` + its number (`ui/events.nim`
-`pickOption`).
+guard. A row's handler is `OptionBase` + its number (picked in
+`ui/fos_ui_events.c`; `ui/events.nim` runs its `onChange`, `FOS_UI_DO_OPTION`).
 
 ## Links
 
@@ -1653,7 +1708,7 @@ How: the walker keeps `href` as a plain attribute (a string; an image ref in
 text holding one, the tap handler `LinkOpen` (past every handler number a tree
 can hold, as `OptionBase` is), so a link is a `UiRegion` like any element and
 needs no `UiEvent` of its own: it has no JavaScript to call. A tap on it
-(`ui/events.nim` `openLink`) asks the host's `uiOpenLink` hook first: the wasm
+(`ui/fos_ui_events.c` `open_link`, through `ui/events.nim`) asks the host's `uiOpenLink` hook first: the wasm
 runtime sets it (`wasm_main.nim` → `frameos_wasm_js_open_link` →
 `Module.onFrameosOpenLink`), and only the browser preview's worker defines
 that, posting `openLink` to `FrameOSPreview` (`onOpenLink`, default
@@ -1701,8 +1756,8 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
   bringing it forward. On e-paper the box shows where it got to when the finger
   lifts.
 - **A box let go** on a fast panel (an LCD, a Pi's screen) goes on a little
-  and slows to a stop (`ui/glide.nim`, `letGo` and `coasted` in
-  `ui/events.nim`). Lifted while it moved, how fast it went under the finger
+  and slows to a stop (`ui/fos_ui_glide.h`, `let_go` and `coasted` in
+  `ui/fos_ui_events.c`). Lifted while it moved, how fast it went under the finger
   over its last moves (timed by the glass's own stamps, `atMs`, where the
   driver gives them; moves closer than 8 ms together are timed together)
   carries it as far as it would have gone in 300 ms, never more than the box
@@ -2000,10 +2055,43 @@ glyphs 1.3 KB, `fillText`'s glyph runs 0.75 KB, the LRU and its lookups
 1.3 KB, glyph paths and their boxes 0.7 KB, the probe 0.3 KB, less the
 layout's own glyph table.
 
+## Motion
+
+*2026-12-19, greenfield step 4.6.* Motion is declared with Tailwind's classes
+and run by the runtime: no `get()` and no JavaScript a frame.
+
+- **Transforms**: `translate-*`, `scale-*` and `rotate-*` move a box and what
+  is in it about its center (one `<g transform>` around what it draws, so
+  what is in it keeps the nodes it emitted). A box's pointer region is
+  where the transform puts its bounds.
+- **Transitions**: a box whose classes say `transition` (colours, opacity
+  and transform; or `transition-colors`, `-opacity`, `-transform`, `-all`)
+  eases from what it showed to its new value when its classes change: a
+  tap, a state, a `hover:`. `duration-*` (150 ms by itself), `delay-*` and
+  `ease-*` are CSS's, `ease-*` its cubic curves. Colours are the box's
+  background and border.
+- **Animations**: `animate-spin`, `animate-ping`, `animate-pulse` and
+  `animate-bounce`, Tailwind's keyframes and timings, on the runtime's clock
+  from when the box first came.
+- **Frames**: a render that drew motion under way asks for the next frame a
+  thirtieth of a second away (`MotionFrameSeconds`), and that render lays the
+  last tree out again with the clock moved, as the pointer's render does: no
+  `get()`, the damage the moved box's bounds. The app's own interval still
+  runs `get()` when it comes round. A Pi paces it by the next sleep; an
+  ESP32 and the browser preview by the scene's interval, which a UI in
+  motion reports as a frame's (`embedded_runtime.sceneRefreshSeconds`), so an
+  LCD's animation mode carries it.
+- **A panel that is not fast** (`app.frame.fast` false: e-paper) draws the end
+  of a transition at once and no animation: a still frame where nothing
+  waits for a frame that will not come.
+- Not yet: layers (a moved box is drawn again where it is, not blitted:
+  greenfield 4.5), `origin-*`, transitions of text colour and of a box's
+  size, `@keyframes` of an app's own.
+
 ## Not supported (yet)
 
 Rounded clipping (a picture in a `rounded-full` box keeping its corners;
-`overflow-hidden` clips to a rectangle), shadows, transforms, `z-*` (the
+`overflow-hidden` clips to a rectangle), shadows, `z-*` (the
 order is the tree's, absolute children last), group opacity (an element's opacity multiplies into each of
 its paints instead of compositing the group once), letter spacing, inline
 boxes with their own background or padding inside a line of text, `min-content`

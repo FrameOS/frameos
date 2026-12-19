@@ -24,7 +24,7 @@ const heatTimerTs = `export function run(app: FrameOSApp, context: FrameOSContex
 }
 `;
 
-const usage = { inputTokens: 10, outputTokens: 5, reasoningTokens: 1 };
+const usage = { cacheWriteTokens: 2, cachedInputTokens: 4, inputTokens: 10, outputTokens: 5, reasoningTokens: 1 };
 
 /** A model that answers every request from a script, recording what it was asked. */
 function fakeModel(answers: (request: ModelRequest, call: number) => unknown): ModelPort & { requests: ModelRequest[] } {

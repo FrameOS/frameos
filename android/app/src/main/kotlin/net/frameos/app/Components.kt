@@ -36,13 +36,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,11 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
+import net.frameos.kit.contracts.FrameSound
 
 /** A form's group: a heading, its fields, a line of help under them (the iOS app's Section). */
 @Composable
@@ -247,6 +252,52 @@ fun SwitchRow(label: String, checked: Boolean, enabled: Boolean = true, onChange
     ) {
         Text(label, Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+/**
+ * A volume, 0 to 100 in steps of 5 (the frame's sound, a Set volume press):
+ * the label, a slider, and the number.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VolumeRow(label: String, volume: Int, enabled: Boolean = true, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label)
+        val state = rememberSliderState(volume.toFloat(), 19, 0f..100f)
+        LaunchedEffect(volume) { if (Math.round(state.value) != volume) state.value = volume.toFloat() }
+        Slider(state, onValueChange = { value: Float ->
+            state.value = value
+            onChange(Math.round(value))
+        }, modifier = Modifier.weight(1f), enabled = enabled)
+        Text("$volume%", Modifier.widthIn(min = 44.dp), textAlign = TextAlign.End)
+    }
+}
+
+/**
+ * The microphone's gain, -12 to 24 dB in steps of 1: the label, a slider,
+ * and the number with its sign.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GainRow(label: String, gain: Int, enabled: Boolean = true, onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label)
+        val state = rememberSliderState(gain.toFloat(), 35, -12f..24f)
+        LaunchedEffect(gain) { if (Math.round(state.value) != gain) state.value = gain.toFloat() }
+        Slider(state, onValueChange = { value: Float ->
+            state.value = value
+            onChange(Math.round(value))
+        }, modifier = Modifier.weight(1f), enabled = enabled)
+        Text(FrameSound.gainLabel(gain), Modifier.widthIn(min = 56.dp), textAlign = TextAlign.End)
     }
 }
 

@@ -10,7 +10,8 @@ import pytest
 
 # Runs embedded/esp32/main/tests/test_fos_spiffs_gc.c: room on the /state
 # SPIFFS partition before a write, from the blocks that hold only deleted
-# pages (fos_spiffs_gc.c, linked over SPIFFS_gc). The test drives ESP-IDF's
+# pages, then from those at least half deleted (fos_spiffs_gc.c, linked over
+# SPIFFS_gc). The test drives ESP-IDF's
 # own SPIFFS sources on a partition in RAM, so without an IDF checkout it is
 # skipped, never faked (the e2e-docker workflow builds the module with the
 # IDF image).

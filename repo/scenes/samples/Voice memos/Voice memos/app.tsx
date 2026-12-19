@@ -1,494 +1,1128 @@
 // @name Voice memos
-// @background #f6f1e7
+// @background #111214
 // @refresh 3600
-// Voice memos: hold the frame's voice key and speak, and what you said is
-// saved as a memo, a text file in the frame's assets folder, and listed here,
-// newest first. The voice key stays the frame's AI key: what matches
-// something on the screen is done ("open the plumber memo", "delete the
-// last one", "next page"), and only what matches nothing becomes a memo:
-// the scene's custom event `voiceMemo` is its `voice: fallback`, which the
-// control plane sends with {text, at} (docs/voice-chat.md "Voice actions").
-// Without a microphone (a Pi, the preview) type a memo at the bottom and
-// Save. Tap a memo to read all of it, the bin to delete it (it asks first).
+// Voice memos, recorded with the frame's microphone and played on its
+// speaker. A big red button records: tap it to start and again to stop, or
+// on a fast screen hold it and talk, and let go to stop. A memo is saved at
+// once in the frame's storage, under recordings/ (where the runtime
+// keeps every recording), named by the date and time it was recorded, and
+// its own page gives it a name typed on the frame's keyboard. The memos are
+// listed newest first, by day; one opens to play it, pause it, go 10 seconds
+// back or on, set how loud it plays, star it, name it or delete it (asked
+// twice: a memo deleted is gone).
 //
-// Every memo is one file: <folder>/<YYYY-MM-DD HH.MM.SS>.txt in the frame's
-// local time, UTF-8. Files are the memory: nothing else is kept, so a memo
-// copied off the frame, or one dropped into the folder, is a memo here.
+// The frame's keys: the Action key's press starts and stops a recording,
+// next and previous walk the list (the Action key then plays the memo they
+// are on), Back goes back. A key held stays the frame's: the voice key's
+// hold is the voice chat's, never a recording's. A frame nobody touches is
+// told what to show and what to do by the scene's settings.
+//
+// What the frame has decides what the scene offers: a frame with a buzzer
+// in place of a speaker records and lists, one with no microphone plays
+// what is there, and each says so in one line. The runtime draws its own
+// recording mark while the microphone hears.
+import { DIR, byDay, clockText, cleanName, dateText, lengthOf, lengthText, listFolder, memosFrom, timeOfFile, titleOf, useStorage, deleteMemo } from './memos'
+import type { Info, Infos, Memo } from './memos'
+import { memoPlaying, micOf, playMemo, recordMemo, seekMemo, speakerOf, stopMemo, stopMemoRecording } from './sound'
+import type { Mic, Playing, Speaker, Take } from './sound'
+import { Bars, Icon, RecordDisc, RimMeter, RimTrack, Skip, Track, insideCircle, sizesOf, themeOf } from './ui'
+import type { Sizes, Theme } from './ui'
 
-const MAX_CHARS = 8000 // a memo longer than this is cut (30 s of speech is far less)
-const PREVIEW_BYTES = 240 // what is read of a memo for its row
-const HINT = 'On a frame with a microphone, hold the voice key and speak.'
+// A press on the record button held this long is "hold to talk": letting
+// go stops it. A shorter one is a tap, and the next tap stops it.
+export const HOLD_MS = 600
+// The folder is read again after this long (a memo put in or taken out on
+// the Assets panel), and at once after the frame changed it.
+const LIST_FRESH_MS = 30000
+// A fast screen draws the level meter this often while recording, and the
+// time played this often while playing.
+const METER_SECONDS = 0.15
+const PLAY_SECONDS = 0.5
+const LEVELS_KEPT = 64
+// The memos the list holds at most (the newest), and the lengths read from
+// files in one render.
+const MEMOS_MOST = 400
+const LENGTHS_A_RENDER = 12
+// A note ("Saved", "Deleted") shows this long on a fast screen.
+const NOTE_MS = 8000
 
-// High contrast where the panel shows no color (black and white, greys), or
-// when the scene's Contrast setting asks for it.
-const highContrast = (app) => {
-  const mode = app.state.contrast || 'auto'
-  return mode === 'high' || (mode === 'auto' && app.frame.color === false)
-}
+// ---------------------------------------------------------------- settings
 
-// Warm paper, navy ink, one terracotta accent for what was just saved and
-// for Save. High contrast: black on white, borders instead of tints.
-const THEMES = {
-  color: {
-    page: 'bg-[#f6f1e7] text-[#1d2b4a]',
-    muted: 'text-[#5d6880]',
-    card: 'bg-white border border-[#e4dccb]',
-    fresh: 'bg-white border-2 border-[#c2553a]',
-    when: 'text-[#1d2b4a]',
-    accent: 'text-[#c2553a]',
-    dot: 'bg-[#c2553a]',
-    field: 'bg-white border border-[#d8cfbd] focus:border-[#1d2b4a]',
-    save: 'bg-[#c2553a] text-white active:bg-[#a5452d]',
-    plain: 'bg-[#e9e1d1] text-[#1d2b4a] active:bg-[#ddd3bf]',
-    remove: 'bg-[#1d2b4a] text-white active:bg-[#2c3d63]',
-    off: 'text-[#b9b2a3]',
-    banner: 'bg-[#1d2b4a] text-white',
-  },
-  high: {
-    page: 'bg-white text-black',
-    muted: 'text-black',
-    card: 'bg-white border-2 border-black',
-    fresh: 'bg-white border-4 border-black',
-    when: 'text-black',
-    accent: 'text-black',
-    dot: 'bg-black',
-    field: 'bg-white border-2 border-black',
-    save: 'bg-black text-white',
-    plain: 'bg-white text-black border-2 border-black',
-    remove: 'bg-black text-white',
-    off: 'text-white',
-    banner: 'bg-black text-white',
-  },
-}
-
-// ------------------------------------------------------------------ files
-
-// The folder setting as a path in the assets folder: no leading or trailing
-// slash, no "..", no hidden names (the frame refuses those anyway).
-const folderOf = (app) => {
-  const parts = String(app.state.folder ?? '')
-    .split('/')
-    .map((part) => part.trim())
-    .filter((part) => part && part !== '.' && part !== '..' && !part.startsWith('.'))
-  return parts.length ? parts.join('/') : 'Voice memos'
-}
-
-// makeAssetFolder makes one folder inside one that is there: walk down.
-const ensureFolder = (folder) => {
-  let path = ''
-  for (const part of folder.split('/')) {
-    path = path ? `${path}/${part}` : part
-    if (!frameos.assetExists(path)) frameos.makeAssetFolder(path)
+export type Settings = { show: string; limit: number; format: string; volume: number; once: string; h12: boolean }
+export function settingsOf(app: any): Settings {
+  const limit = Number(app.state.limit)
+  const volume = Number(app.state.volume)
+  const show = String(app.state.show || 'list')
+  return {
+    show: show === 'newest' || show === 'favorites' ? show : 'list',
+    limit: Number.isFinite(limit) && limit > 0 ? Math.min(60, limit) : 5,
+    format: String(app.state.format || 'wav') === 'm4a' ? 'm4a' : 'wav',
+    volume: Number.isFinite(volume) && String(app.state.volume ?? '') !== '' ? Math.max(0, Math.min(100, Math.round(volume))) : 100,
+    once: String(app.state.action || ''),
+    h12: String(app.state.hours || '24') === '12',
   }
 }
-
-const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
-
-// writeAsset takes base64, and the runtime has no btoa or TextEncoder: the
-// text's UTF-8 bytes, then base64, by hand.
-const utf8Base64 = (text) => {
-  const bytes = []
-  for (let i = 0; i < text.length; i++) {
-    let c = text.charCodeAt(i)
-    if (c >= 0xd800 && c < 0xdc00 && i + 1 < text.length) {
-      const low = text.charCodeAt(i + 1)
-      if (low >= 0xdc00 && low < 0xe000) {
-        c = 0x10000 + ((c - 0xd800) << 10) + (low - 0xdc00)
-        i++
-      }
-    }
-    if (c >= 0xd800 && c < 0xe000) c = 0xfffd // half a pair: the replacement character
-    if (c < 0x80) bytes.push(c)
-    else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63))
-    else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
-    else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63))
-  }
-  let out = ''
-  for (let i = 0; i < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0)
-    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63]
-    out += i + 1 < bytes.length ? B64[(n >> 6) & 63] : '='
-    out += i + 2 < bytes.length ? B64[n & 63] : '='
-  }
-  return out
+// "5 minutes", "30 seconds", "1 hour".
+export function limitText(minutes: number) {
+  if (minutes < 1) return `${Math.round(minutes * 60)} seconds`
+  if (minutes === 60) return '1 hour'
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`
 }
 
-const pad = (n, width = 2) => String(n).padStart(width, '0')
+// ---------------------------------------------------------------- kept between renders
 
-// "2026-11-18 11.04.05" in the frame's local time (Date is local on a frame).
-const stamp = (date) =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-  `${pad(date.getHours())}.${pad(date.getMinutes())}.${pad(date.getSeconds())}`
-
-// The text as it is kept: no control characters but line breaks, trimmed, cut.
-const cleanText = (raw) =>
-  String(raw ?? '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ')
-    .trim()
-    .slice(0, MAX_CHARS)
-
-// Save one memo; the path, or null when it was empty or the frame refused it.
-const saveMemo = (app, raw, at) => {
-  const text = cleanText(raw)
-  if (!text) return null
-  const parsed = at ? new Date(at) : null
-  const when = parsed && !isNaN(parsed.getTime()) ? parsed : new Date()
-  const folder = folderOf(app)
-  ensureFolder(folder)
-  // Two memos in one second: "… 2.txt", "… 3.txt".
-  const base = `${folder}/${stamp(when)}`
-  let path = `${base}.txt`
-  for (let n = 2; frameos.assetExists(path) && n < 100; n++) path = `${base} ${n}.txt`
-  if (!frameos.writeAsset(path, utf8Base64(`${text}\n`))) {
-    frameos.remember('error', 'The memo could not be saved: the frame refused the file.')
-    frameos.log(`Voice memos: could not write ${path}`)
+// What the scene asks of itself: a tap or a key says what it wants, and the
+// render that follows does it (the runtime's sound calls are made there).
+type Ask = { a: string; f?: string; v?: number }
+export function ask(a: string, f?: string, v?: number) {
+  const queue = ((frameos.recall('asks') as Ask[]) || []).slice(-7)
+  queue.push(v === undefined ? { a, f } : { a, f, v })
+  frameos.remember('asks', queue)
+}
+function takeAsks(): Ask[] {
+  const queue = (frameos.recall('asks') as Ask[]) || []
+  if (queue.length) frameos.remember('asks', null)
+  return queue
+}
+function recalled<T>(key: string, fallback: T): T {
+  const value = frameos.recall(key)
+  return value === undefined || value === null ? fallback : (value as T)
+}
+const jsonOf = (value: any) => {
+  if (value && typeof value === 'object') return value
+  if (typeof value !== 'string' || !value) return null
+  try {
+    return JSON.parse(value)
+  } catch (e) {
     return null
   }
-  frameos.remember('error', null)
-  frameos.remember('fresh', path)
-  frameos.remember('open', null)
-  frameos.remember('asking', null)
-  // The list turns to the page that holds it (get() finds it).
-  frameos.remember('seek', path)
-  return path
 }
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
-const NAME = /^(\d{4})-(\d\d)-(\d\d) (\d\d)\.(\d\d)\.(\d\d)(?: (\d+))?\.txt$/i
+// The recording under way, kept with the scene's state (a frame that lets
+// its interpreter go between renders still finds it): its file once the
+// runtime says it, when it started, its limit in seconds, and whether a
+// finger holds the button.
+type Taking = { file: string; at: number; max: number; hold?: boolean }
+// The memo playing (or paused); `again`: it ended or was stopped, and plays
+// from its start when asked.
+type Play = { file: string; paused: boolean; again?: boolean }
+// What the last render showed, for the keys.
+type View = { mode: string; count: number; play: boolean }
+const NEWEST = '*newest'
 
-// The folder's memos, sorted: {path, name, date (or null for a file not
-// named by this scene)}. Only the names are read here.
-const listMemos = (app) => {
-  const folder = folderOf(app)
-  const memos = []
-  for (const path of frameos.listAssets(folder, { shallow: true }) || []) {
-    if (path.endsWith('/') || !/\.txt$/i.test(path)) continue
-    const name = path.slice(path.lastIndexOf('/') + 1)
-    const m = NAME.exec(name)
-    const date = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null
-    // "… 05 2.txt" sorts after "… 05.txt" (a space sorts before a dot).
-    const key = m ? `${m[1]}${m[2]}${m[3]}${m[4]}${m[5]}${m[6]}${pad(m[7] ? +m[7] : 1, 3)}` : `0 ${name}`
-    memos.push({ path, name, date, key })
-  }
-  memos.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-  if (app.state.sort !== 'oldest') memos.reverse()
-  return memos
-}
+// ---------------------------------------------------------------- keys
 
-// A memo's first words for its row. Files do not change once written, so
-// the preview is remembered per path (only the page's, to stay small).
-const previewsFor = (memos) => {
-  const kept = frameos.recall('previews') || {}
-  const next = {}
-  let read = false
-  for (const memo of memos) {
-    if (typeof kept[memo.path] === 'string') {
-      next[memo.path] = kept[memo.path]
-      continue
-    }
-    const text = frameos.readAsset(memo.path, { text: true, length: PREVIEW_BYTES })
-    next[memo.path] = (text || '').replace(/\s+/g, ' ').trim()
-    read = true
-  }
-  if (read || Object.keys(kept).length !== memos.length) frameos.remember('previews', next)
-  return next
-}
-
-// ------------------------------------------------------------------- time
-
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-
-const clock = (app, date) => {
-  if (app.state.timeFormat === '12h') {
-    const h = date.getHours() % 12 || 12
-    return `${h}:${pad(date.getMinutes())} ${date.getHours() < 12 ? 'AM' : 'PM'}`
-  }
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-// "Today", "Yesterday", "Wed 18 Nov", or "18 Nov 2025" for another year.
-const dayLabel = (date, now) => {
-  const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const days = Math.round((startOf(now) - startOf(date)) / 86400000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  const short = `${date.getDate()} ${MONTHS[date.getMonth()].slice(0, 3)}`
-  if (date.getFullYear() !== now.getFullYear()) return `${short} ${date.getFullYear()}`
-  return `${DAYS[date.getDay()].slice(0, 3)} ${short}`
-}
-
-const longDate = (app, date) =>
-  `${DAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}, ${clock(app, date)}`
-
-// ----------------------------------------------------------------- events
-
-// The plane sends {text, at} when the voice key was held over this scene;
-// back and forward turn the pages, or close and step through an open memo.
-export function onEvent(app, context) {
-  if (context.event === 'voiceMemo') {
-    const payload = context.payload || {}
-    if (!cleanText(payload.text)) return false // nothing heard: nothing to save or draw
-    saveMemo(app, payload.text, payload.at) // a refused write shows its banner
-    return true
-  }
-  const open = frameos.recall('open')
-  if (open) {
-    if (context.event === 'back') {
-      frameos.remember('open', null)
-      return true
-    }
-    if (context.event === 'forward') {
-      const memos = listMemos(app)
-      const at = memos.findIndex((memo) => memo.path === open)
-      if (at >= 0 && at + 1 < memos.length) {
-        frameos.remember('open', memos[at + 1].path)
-        return true
-      }
-    }
+export function onEvent(app: any, context: any) {
+  useStorage(app)
+  const p = context.payload || {}
+  const view = recalled<View>('view', { mode: 'list', count: 0, play: false })
+  if (context.event === 'open') {
+    frameos.remember('list', null)
     return false
   }
-  const page = frameos.recall('page') || 0
-  if (context.event === 'back' && page > 0) {
-    frameos.remember('page', page - 1)
+  if (context.event === 'close') {
+    // A recording ends when the scene stops showing: kept, with its length.
+    const taking = jsonOf(app.state.taking) as Taking | null
+    if (taking) frameos.setState('memoInfo', saveTake((jsonOf(app.state.memoInfo) as Infos) || {}, taking, stopMemoRecording()).infos)
+    return false
+  }
+  if (context.event === 'button') {
+    if (p.action && p.action !== 'press') return false
+    const role = String(p.role || '')
+    if (role === 'primary' || role === 'refresh') {
+      // On a memo's page with nothing to play it on, the Action key presses
+      // what the keys are on (its star, its trash).
+      if (view.mode === 'memo' && !view.play) return false
+      ask('primary')
+      return true
+    }
+    if (role !== 'next' && role !== 'prev') return false
+    const by = role === 'next' ? 1 : -1
+    if (view.mode === 'rec') return true
+    if (view.mode === 'memo') {
+      if (view.play) ask('skip', '', by * 10)
+      return view.play
+    }
+    return walk(by, view.count)
+  }
+  if (context.event === 'keyDown' && !p.ctrl && !p.alt && !p.meta && view.mode === 'list') {
+    const key = String(p.key || '')
+    if (key === 'ArrowDown') return walk(1, view.count)
+    if (key === 'ArrowUp') return walk(-1, view.count)
+    return false
+  }
+  if (context.event === 'back') return back(view)
+  return false
+}
+
+// Next and previous walk the list; before its first memo is the record
+// button.
+function walk(by: number, count: number) {
+  const sel = Math.max(-1, Math.min(count - 1, Number(recalled('sel', -1)) + by))
+  frameos.remember('sel', sel)
+  frameos.remember('keyed', true)
+  frameos.remember('jump', true)
+  return true
+}
+
+// Back goes one step back: a recording stops (and is kept), a delete asked
+// is not done, a memo closes, the keys leave the list, the favorites show
+// all memos again.
+function back(view: View) {
+  if (view.mode === 'rec') {
+    ask('stop')
     return true
   }
-  if (context.event === 'forward') {
-    frameos.remember('page', page + 1) // get() holds it to the last page
+  if (frameos.recall('confirm')) {
+    frameos.remember('confirm', null)
+    return true
+  }
+  if (view.mode === 'memo') {
+    ask('close')
+    return true
+  }
+  if (Number(recalled('sel', -1)) >= 0) {
+    frameos.remember('sel', -1)
+    return true
+  }
+  if (frameos.recall('favs')) {
+    frameos.remember('favs', false)
     return true
   }
   return false
 }
 
-// ------------------------------------------------------------------ icons
+// A recording that ended: the recording forgotten, and its length kept
+// beside it (said by the runtime, else read from the file). Gives the memo's
+// file and what the scene keeps of the memos now.
+export function saveTake(infos: Infos, taking: Taking, take: Take): { file: string; infos: Infos } {
+  const file = taking.file || fileName(take.to)
+  frameos.setState('taking', '')
+  frameos.remember('list', null)
+  frameos.remember('levels', null)
+  if (!file) return { file, infos }
+  const info: Info = { ...(infos[file] || {}), t: taking.at }
+  const seconds = take.seconds > 0 ? take.seconds : lengthOf(`${DIR}/${file}`)
+  if (seconds !== null && seconds > 0) info.s = Math.round(seconds * 10) / 10
+  return { file, infos: { ...infos, [file]: info } }
+}
 
-const Icon = ({ d, size, className = '' }) => (
-  <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-    <path d={d} />
-  </svg>
-)
-const MIC =
-  'M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z'
-const BIN = 'M9,3V4H4V6H5V19A2,2 0 0,0 7,21H17A2,2 0 0,0 19,19V6H20V4H15V3H9M7,6H17V19H7V6M9,8V17H11V8H9M13,8V17H15V8H13Z'
-const LEFT = 'M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z'
-const RIGHT = 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z'
+// ---------------------------------------------------------------- words
 
-// --------------------------------------------------------------------- UI
+// The one line that says what the frame cannot do, or "" when it can do it
+// all.
+export function missingLine(mic: Mic, spk: Speaker) {
+  if (mic.why === 'preview' || spk.why === 'preview') return 'The preview cannot record or play: install the scene on a frame with a microphone.'
+  if (mic.ok && spk.ok) return ''
+  if (mic.ok) {
+    if (spk.why === 'buzzer') return 'This frame has a buzzer, not a speaker: it records memos but cannot play them. Download them from the Assets panel.'
+    if (spk.why === 'update') return "This frame's FrameOS records memos but cannot play them yet."
+    return 'Nothing on this frame plays sound: it records memos, and a speaker plugged in plays them.'
+  }
+  if (spk.ok) {
+    if (mic.why === 'off') return "The microphone is off in the frame's settings (Sounds): turn it on to record."
+    if (mic.why === 'update') return "This frame's FrameOS cannot record yet: it plays the memos in its assets."
+    return 'This frame has no microphone: it plays the memos in its assets and records none.'
+  }
+  if (mic.why === 'update' && spk.why === 'update') return "This frame's FrameOS cannot record or play memos yet: it lists the ones in its assets."
+  if (mic.why === 'off') return "The microphone is off in the frame's settings, and nothing here plays sound: the memos are listed only."
+  if (spk.why === 'buzzer') return 'This frame has no microphone, and a buzzer in place of a speaker: it lists the memos in its assets.'
+  return 'This frame has no microphone and no speaker: it lists the memos in its assets.'
+}
 
-export function get(app, context) {
+// ---------------------------------------------------------------- the render
+
+export function get(app: any, context: any) {
+  useStorage(app)
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
-  const t = highContrast(app) ? THEMES.high : THEMES.color
-  // One unit per 480 px of the shorter side, so 800x480, 480x800 and 480x480
-  // read the same and a 1600x1200 panel is drawn larger.
-  const s = Math.max(0.8, Math.min(2, Math.min(W, H) / 480))
-  const px = (n) => Math.round(n * s)
-  const portrait = H > W * 1.1
-  const narrow = W < 640 // a square or small panel: no count in the header
-  const now = new Date()
-  const title = String(app.state.title ?? '').trim() || 'Voice memos'
-  const error = frameos.recall('error')
-
-  const memos = listMemos(app)
-  const openPath = frameos.recall('open')
-  const open = openPath ? memos.find((memo) => memo.path === openPath) : null
-  const asking = frameos.recall('asking')
-  const fresh = frameos.recall('fresh')
-
-  const pad4 = px(16)
-  const remove = (path) => {
-    frameos.deleteAsset(path)
-    frameos.remember('asking', null)
-    frameos.remember('open', null)
-    if (fresh === path) frameos.remember('fresh', null)
+  const round = context.round === true
+  const fast = app.frame.fast ?? app.frame.paper !== true
+  const nowMs = Date.now()
+  const t = themeOf(app)
+  const s = settingsOf(app)
+  const mic = micOf(app)
+  const spk = speakerOf(app)
+  const asks = takeAsks()
+  let infos: Infos = { ...((jsonOf(app.state.memoInfo) as Infos) || {}) }
+  let infosChanged = false
+  const setInfo = (file: string, change: Info) => {
+    infos = { ...infos, [file]: { ...(infos[file] || {}), ...change } }
+    infosChanged = true
   }
-  // "today, 11:04" inside a sentence
-  const whenOf = (memo) =>
-    memo.date
-      ? `${dayLabel(memo.date, now).replace(/^(Today|Yesterday)/, (word) => word.toLowerCase())}, ${clock(app, memo.date)}`
-      : memo.name.replace(/\.txt$/i, '')
+  let note = recalled<{ text: string; at: number } | null>('note', null)
+  const say = (text: string) => {
+    note = { text, at: nowMs }
+    frameos.remember('note', note)
+  }
+  let problem = ''
 
-  const banner = error ? (
-    <div className={`flex items-center gap-3 rounded-xl px-4 py-2 ${t.banner}`} onClick={() => frameos.remember('error', null)}>
-      <span className={`flex-1 text-[${px(16)}px]`}>{error}</span>
-      <span className={`text-[${px(16)}px] font-bold`}>OK</span>
-    </div>
-  ) : null
-
-  // ---- one memo, all of it
-  if (open) {
-    const text = (frameos.readAsset(open.path, { text: true }) || '').trim()
-    const paragraphs = text.split(/\n+/)
-    const confirming = asking === open.path
-    // The text scrolls in a box of a known height (a scroller needs one):
-    // the canvas less the margins, the button row, the card's padding and date.
-    const bodyH = H - 2 * pad4 - px(48) - px(12) - 2 * px(20) - px(22) - px(12) - (error ? px(56) : 0)
-    return (
-      <div className={`flex flex-col w-full h-full gap-[${px(12)}px] p-[${pad4}px] ${t.page}`}>
-        <div className="flex items-center gap-3">
-          <div className={`h-[${px(48)}px] pl-2 pr-4 rounded-xl flex items-center text-[${px(18)}px] font-bold ${t.plain}`}
-            onClick={() => { frameos.remember('open', null); frameos.remember('asking', null) }}>
-            <Icon d={LEFT} size={px(28)} />
-            <span>{portrait ? 'Back' : title}</span>
-          </div>
-          <div className="flex-1" />
-          {confirming ? (
-            <div className="flex items-center gap-2">
-              <span className={`text-[${px(18)}px] font-bold`}>Delete it?</span>
-              <div className={`h-[${px(48)}px] px-4 rounded-xl flex items-center text-[${px(18)}px] ${t.plain}`}
-                onClick={() => frameos.remember('asking', null)}>Cancel</div>
-              <div className={`h-[${px(48)}px] px-4 rounded-xl flex items-center text-[${px(18)}px] font-bold ${t.remove}`}
-                onClick={() => remove(open.path)}>Delete</div>
-            </div>
-          ) : (
-            <div className={`h-[${px(48)}px] px-4 rounded-xl flex items-center gap-1 text-[${px(18)}px] ${t.plain}`}
-              onClick={() => frameos.remember('asking', open.path)}>
-              <Icon d={BIN} size={px(24)} />
-              <span>Delete</span>
-            </div>
-          )}
-        </div>
-        {banner}
-        <div className={`flex flex-col flex-1 rounded-2xl p-[${px(20)}px] gap-[${px(12)}px] ${t.card}`}>
-          <span className={`h-[${px(22)}px] text-[${px(16)}px] font-bold ${t.accent}`}>
-            {open.date ? longDate(app, open.date) : open.name}
-          </span>
-          <div className={`h-[${bodyH}px] overflow-y-auto`}>
-            <div className={`flex flex-col gap-[${px(12)}px]`}>
-              {paragraphs.map((line) => (
-                <span className={`text-[${px(24)}px] leading-snug`}>{line}</span>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+  // What the settings say to show. A pick made on the frame stays until the
+  // setting changes again.
+  if (s.show !== String(app.state.seenShow ?? '')) {
+    frameos.setState('seenShow', s.show)
+    frameos.remember('favs', s.show === 'favorites')
+    frameos.remember('open', s.show === 'newest' ? NEWEST : '')
+    frameos.remember('sel', -1)
+  }
+  // A do-once setting: done at this render, the field emptied.
+  if (s.once) {
+    frameos.setState('action', '')
+    asks.unshift({ a: `once:${s.once}` })
   }
 
-  // ---- the list, a page at a time (a row per memo, only the page is read)
-  const headerH = px(portrait ? 92 : 80) // room for the hint on two lines
-  const composerH = px(56)
-  const rowH = px(portrait ? 84 : 64)
-  const gap = px(8)
-  const room = H - 2 * pad4 - headerH - composerH - 2 * px(12) - (error ? px(44) : 0)
-  const perPage = Math.max(1, Math.floor((room + gap) / (rowH + gap)))
-  const pages = Math.max(1, Math.ceil(memos.length / perPage))
-  let page = Math.min(Math.max(0, frameos.recall('page') || 0), pages - 1)
-  const seek = frameos.recall('seek')
-  if (seek) {
-    const at = memos.findIndex((memo) => memo.path === seek)
-    if (at >= 0) page = Math.floor(at / perPage)
-    frameos.remember('page', page)
-    frameos.remember('seek', null)
-  }
-  const shown = memos.slice(page * perPage, (page + 1) * perPage)
-  const previews = previewsFor(shown)
-  const turn = (to) => {
-    frameos.remember('page', to)
-    frameos.remember('asking', null)
-  }
-
-  const draft = frameos.recall('draft') || ''
-  const save = () => {
-    if (saveMemo(app, frameos.recall('draft') || '', null)) frameos.remember('draft', '')
-  }
-
-  const pager =
-    pages > 1 ? (
-      <div className="flex items-center gap-1">
-        <div className={`w-[${px(48)}px] h-[${px(48)}px] rounded-xl flex items-center justify-center ${page > 0 ? t.plain : ''}`}
-          title="Previous page" onClick={() => { if (page > 0) turn(page - 1) }}>
-          <Icon d={LEFT} size={px(30)} className={page > 0 ? '' : t.off} />
-        </div>
-        <span className={`text-[${px(16)}px] ${t.muted}`}>{`${page + 1} / ${pages}`}</span>
-        <div className={`w-[${px(48)}px] h-[${px(48)}px] rounded-xl flex items-center justify-center ${page + 1 < pages ? t.plain : ''}`}
-          title="Next page" onClick={() => { if (page + 1 < pages) turn(page + 1) }}>
-          <Icon d={RIGHT} size={px(30)} className={page + 1 < pages ? '' : t.off} />
-        </div>
-      </div>
-    ) : null
-
-  const count = memos.length === 1 ? '1 memo' : `${memos.length} memos`
-
-  const row = (memo) => {
-    const preview = previews[memo.path] || ''
-    if (asking === memo.path) {
-      return (
-        <div className={`flex items-center gap-3 rounded-2xl px-4 h-[${rowH}px] ${t.card}`}>
-          <span className={`flex-1 text-[${px(18)}px] truncate`}>{`Delete the memo from ${whenOf(memo)}?`}</span>
-          <div className={`h-[${px(46)}px] px-4 rounded-xl flex items-center text-[${px(18)}px] ${t.plain}`}
-            onClick={() => frameos.remember('asking', null)}>Cancel</div>
-          <div className={`h-[${px(46)}px] px-4 rounded-xl flex items-center text-[${px(18)}px] font-bold ${t.remove}`}
-            onClick={() => remove(memo.path)}>Delete</div>
-        </div>
-      )
+  // ------------------------------------------------ the folder
+  let taking = jsonOf(app.state.taking) as Taking | null
+  if (taking && !(taking.at > 0)) taking = null
+  let listed = recalled<{ files: string[] | null; at: number } | null>('list', null)
+  if (!listed || (!taking && nowMs - listed.at > LIST_FRESH_MS)) {
+    const files = listFolder()
+    listed = { files: files ? newestFiles(files) : null, at: nowMs }
+    frameos.remember('list', listed)
+    // What the scene kept of memos no longer there goes with them.
+    if (files) {
+      const there = new Set(files)
+      for (const file of Object.keys(infos)) {
+        if (!there.has(file) && (!taking || taking.file !== file)) {
+          const { [file]: _gone, ...rest } = infos
+          infos = rest
+          infosChanged = true
+        }
+      }
     }
-    const isFresh = memo.path === fresh
-    const when = memo.date ? (
-      <div className={portrait ? 'flex items-center gap-2' : `flex flex-col w-[${px(132)}px] shrink-0`}>
-        <span className={`text-[${px(15)}px] ${isFresh ? `font-bold ${t.accent}` : t.muted}`}>
-          {isFresh ? 'Just saved' : dayLabel(memo.date, now)}
-        </span>
-        <span className={`text-[${px(portrait ? 15 : 22)}px] font-bold ${t.when}`}>{clock(app, memo.date)}</span>
-      </div>
-    ) : (
-      <span className={`text-[${px(15)}px] ${t.muted} truncate ${portrait ? '' : `w-[${px(132)}px] shrink-0`}`}>{memo.name}</span>
-    )
+  }
+  const unreadable = listed.files === null
+  let memos = memosFrom(listed.files || [], infos)
+  const fileOf = (file: string) => memos.find((memo) => memo.file === file) || null
+
+  // ------------------------------------------------ what was asked
+  let sel = Number(recalled('sel', -1))
+  let open = String(recalled('open', '') || '')
+  let confirm = String(recalled('confirm', '') || '')
+  let play = recalled<Play | null>('play', null)
+  let start = false
+  let stop = false
+  let hold = false
+  let seekBy: number | null = null
+  let seekShare: number | null = null
+  let draft = recalled<{ file: string; text: string } | null>('draft', null)
+  const playFile = (file: string) => {
+    if (!spk.ok || taking) return
+    if (play && play.file === file) play = play.again ? { file, paused: false, again: true } : { ...play, paused: !play.paused }
+    else {
+      if (play) stopMemo(`${DIR}/${play.file}`)
+      play = { file, paused: false }
+    }
+    open = file
+  }
+  const stopPlaying = () => {
+    if (play) stopMemo(`${DIR}/${play.file}`)
+    play = null
+  }
+  const shownList = () => (recalled('favs', false) ? memos.filter((memo) => memo.fav) : memos)
+  for (const k of asks) {
+    const file = String(k.f || '')
+    if (k.a === 'primary') {
+      // The Action key: stops a recording; plays the memo open or the one
+      // the keys are on, where memos play; else records.
+      const atSel = sel >= 0 ? shownList()[sel] : null
+      if (taking) stop = true
+      else if (spk.ok && open && open !== NEWEST && fileOf(open)) playFile(open)
+      else if (spk.ok && open === NEWEST && memos.length) playFile(memos[0].file)
+      else if (atSel && spk.ok) playFile(atSel.file)
+      else if (atSel) open = atSel.file
+      else start = true
+    } else if (k.a === 'toggle') {
+      if (taking) stop = true
+      else start = true
+    } else if (k.a === 'record') {
+      if (!taking) {
+        start = true
+        hold = file === 'hold'
+      }
+    } else if (k.a === 'stop') {
+      if (taking) stop = true
+    } else if (k.a === 'open') {
+      // A memo tapped: the keys start again from the top.
+      if (play && play.file !== file) stopPlaying()
+      open = file
+      confirm = ''
+      sel = -1
+    } else if (k.a === 'close') {
+      stopPlaying()
+      open = ''
+      confirm = ''
+    } else if (k.a === 'play') {
+      playFile(file || open)
+    } else if (k.a === 'skip') {
+      seekBy = (seekBy || 0) + (Number(k.v) || 0)
+    } else if (k.a === 'seek') {
+      seekShare = Math.max(0, Math.min(1, Number(k.v) || 0))
+    } else if (k.a === 'star') {
+      if (file) setInfo(file, { f: infos[file] && infos[file].f ? 0 : 1 })
+    } else if (k.a === 'name' || k.a === 'named') {
+      if (draft && draft.file === file) {
+        setInfo(file, { n: cleanName(draft.text) })
+        if (k.a === 'named') draft = null
+      }
+    } else if (k.a === 'delete') {
+      if (confirm !== file) confirm = file
+      else {
+        // Asked twice: gone.
+        if (play && play.file === file) stopPlaying()
+        const memo = fileOf(file)
+        if (memo && deleteMemo(memo.path)) {
+          const { [file]: _gone, ...rest } = infos
+          infos = rest
+          infosChanged = true
+          memos = memos.filter((each) => each.file !== file)
+          listed = { files: (listed.files || []).filter((each) => each !== file), at: listed.at }
+          frameos.remember('list', listed)
+          say(`Deleted ${memo.name ? `“${memo.name}”` : 'the memo'}.`)
+          if (open === file) open = ''
+        } else problem = 'The memo could not be deleted.'
+        confirm = ''
+      }
+    } else if (k.a === 'keep') {
+      confirm = ''
+    } else if (k.a === 'once:playNewest' || k.a === 'once:playFavorite') {
+      const wanted = k.a === 'once:playNewest' ? memos[0] : memos.find((memo) => memo.fav)
+      if (!spk.ok) say('Asked in the settings to play a memo, but this frame cannot play one.')
+      else if (!wanted) say(k.a === 'once:playNewest' ? 'Asked in the settings to play the newest memo: there is none.' : 'Asked in the settings to play a favorite: there is none.')
+      else {
+        stopPlaying()
+        playFile(wanted.file)
+        say(`Playing ${titleOf(wanted, s.h12)}, as the settings asked.`)
+      }
+    } else if (k.a === 'once:stop') {
+      if (taking) stop = true
+      if (play) {
+        stopPlaying()
+        say('Stopped, as the settings asked.')
+      }
+    }
+  }
+
+  // ------------------------------------------------ the recording
+  let take: Take | null = null
+  let levels = recalled<number[]>('levels', [])
+  const recordOptions = { maxSeconds: Math.round(s.limit * 60), format: s.format, meter: fast }
+  if (taking) {
+    take = stop ? stopMemoRecording() : recordMemo({ ...recordOptions, maxSeconds: taking.max }, true)
+    if (!taking.file && take.to) {
+      taking = { ...taking, file: fileName(take.to) }
+      frameos.setState('taking', taking)
+    }
+    if (take.live) {
+      levels = [...levels, take.level].slice(-LEVELS_KEPT)
+      frameos.remember('levels', levels)
+    } else {
+      // A recording that ended by itself (its limit, the microphone switched
+      // off) stays the frame's under its key until it is stopped, and a new
+      // one could not start: let it go.
+      if (!stop && take.state !== 'gone') stopMemoRecording()
+      const done = taking
+      const saved = saveTake(infos, done, take)
+      const file = saved.file
+      infos = saved.infos
+      infosChanged = true
+      taking = null
+      if (take.state === 'error') problem = take.error ? `The recording stopped: ${take.error}` : 'The recording stopped.'
+      else {
+        const seconds = file && infos[file] ? Number(infos[file].s) || take.seconds : take.seconds
+        const atLimit = seconds >= done.max - 0.5
+        say(atLimit ? `Saved: ${lengthText(seconds)}, stopped at the ${limitText(done.max / 60)} limit.` : `Saved: ${lengthText(seconds)}.`)
+      }
+      // The new memo opens, to be named or played.
+      const files = listFolder()
+      listed = { files: files ? newestFiles(files) : listed.files, at: nowMs }
+      frameos.remember('list', listed)
+      memos = memosFrom(listed.files || [], infos)
+      open = file && fileOf(file) ? file : ''
+      sel = -1
+    }
+  } else if (start) {
+    // Where it cannot, the list's line says why.
+    if (mic.ok) {
+      stopPlaying()
+      take = recordMemo(recordOptions, false)
+      if (!take.live) {
+        problem = take.error ? `The recording did not start: ${take.error}` : 'The recording did not start.'
+        take = null
+      } else {
+        taking = { file: fileName(take.to), at: nowMs, max: recordOptions.maxSeconds, ...(hold ? { hold: true } : {}) }
+        frameos.setState('taking', taking)
+        levels = [take.level]
+        frameos.remember('levels', levels)
+        note = null
+        frameos.remember('note', null)
+        open = ''
+        confirm = ''
+        draft = null
+        sel = -1
+      }
+    }
+  }
+  if (!taking) frameos.remember('down', null)
+
+  // ------------------------------------------------ the memo open, and the one playing
+  const favs = !!recalled('favs', false)
+  const shown = favs ? memos.filter((memo) => memo.fav) : memos
+  const openMemo = open === NEWEST ? memos[0] || null : open ? fileOf(open) : null
+  if (open && open !== NEWEST && !openMemo) open = ''
+  if (confirm && (!openMemo || openMemo.file !== confirm)) confirm = ''
+  // A memo left playing when the scene went away is found again by its key.
+  if (!play && !taking && spk.ok) {
+    const left = memoPlaying()
+    if (left && left.src.startsWith(`${DIR}/`) && fileOf(fileName(left.src))) play = { file: fileName(left.src), paused: left.state === 'paused' }
+  }
+  let playing: Playing | null = null
+  if (play && !fileOf(play.file)) play = null
+  if (play && spk.ok) {
+    const memo = fileOf(play.file)!
+    const o = { paused: play.paused, volume: s.volume / 100 }
+    playing = playMemo(memo.path, o)
+    if (playing.state === 'error') {
+      problem = playing.error ? `The memo did not play: ${playing.error}` : 'The memo did not play.'
+      stopPlaying()
+      playing = null
+    } else {
+      const length = playing.duration ?? memo.seconds
+      let to: number | null = null
+      if (seekShare !== null && length) to = seekShare * length
+      else if (seekBy !== null) to = (play.again ? length || 0 : playing.time) + seekBy
+      else if (play.again && !play.paused) to = 0
+      if (to !== null) {
+        to = Math.max(0, length ? Math.min(length - 0.25, to) : to)
+        if (seekMemo(memo.path, o, to)) {
+          playing = { ...playing, time: to, state: play.paused ? 'paused' : 'playing' }
+          play = { file: play.file, paused: play.paused }
+        }
+      }
+      if (playing.state === 'ended' || playing.state === 'stopped') {
+        play = { file: play.file, paused: true, again: true }
+        if (playing.state === 'ended' && length) playing = { ...playing, time: length }
+      }
+      if (playing.duration && memo.seconds === null) setInfo(memo.file, { s: Math.round(playing.duration * 10) / 10 })
+    }
+  }
+  frameos.remember('play', play)
+
+  // Lengths nobody wrote down, read from the files a few at a time.
+  if (!taking) {
+    let read = 0
+    for (const memo of memos) {
+      if (read >= LENGTHS_A_RENDER) break
+      if (memo.seconds !== null || (infos[memo.file] && infos[memo.file].s === -1)) continue
+      read++
+      const seconds = lengthOf(memo.path)
+      setInfo(memo.file, { s: seconds === null ? -1 : seconds })
+    }
+  }
+  if (infosChanged) {
+    frameos.setState('memoInfo', infos)
+    memos = memosFrom(listed.files || [], infos)
+  }
+
+  // A name typed on the frame: the field shows what is typed, the memo
+  // keeps it cleaned.
+  const openNow = open === NEWEST ? memos[0] || null : open ? fileOf(open) : null
+  if (draft && (!openNow || draft.file !== openNow.file)) draft = null
+  frameos.remember('draft', draft)
+
+  sel = Math.max(-1, Math.min(shown.length - 1, sel))
+  frameos.remember('sel', sel)
+  frameos.remember('open', open)
+  frameos.remember('confirm', confirm || null)
+  if (problem) frameos.remember('problem', { text: problem, at: nowMs })
+  const kept = recalled<{ text: string; at: number } | null>('problem', null)
+  const problemText = problem || (kept && nowMs - kept.at < 60000 ? kept.text : '')
+  const noteText = note && nowMs - note.at < (fast ? NOTE_MS : 600000) ? note.text : ''
+
+  // ------------------------------------------------ when to look again
+  const elapsed = taking ? Math.max(0, take ? take.seconds : (nowMs - taking.at) / 1000) : 0
+  if (taking) frameos.setNextSleep(fast ? METER_SECONDS : Math.max(5, taking.max - elapsed + 2))
+  else if (play && !play.paused && playing) {
+    const length = playing.duration ?? fileOf(play.file)?.seconds ?? null
+    const left = length ? Math.max(0, length - playing.time) : 60
+    frameos.setNextSleep(fast ? PLAY_SECONDS : Math.max(2, Math.ceil(left + 1.5)))
+  } else if (noteText && fast) frameos.setNextSleep(Math.max(1, Math.ceil((NOTE_MS - (nowMs - note!.at)) / 1000)))
+  else {
+    // The day labels move at midnight.
+    const d = new Date(nowMs)
+    const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+    frameos.setNextSleep(Math.max(60, Math.min(3600, Math.ceil((midnight - nowMs) / 1000) + 5)))
+  }
+
+  const mode = taking ? 'rec' : openNow ? 'memo' : 'list'
+  frameos.remember('view', { mode, count: shown.length, play: spk.ok && !!openNow } as View)
+
+  const v: V = {
+    t, z: sizesOf(W, H), W, H, round, fast, s, mic, spk, nowMs,
+    memos: favs ? memos.filter((memo) => memo.fav) : memos, total: memos.length, favs, sel, keyed: !!recalled('keyed', false),
+    open: openNow, confirm, draft: draft ? draft.text : null,
+    taking, take, levels, elapsed,
+    play: play && openNow && play.file === openNow.file ? play : null,
+    playing: play && openNow && play.file === openNow.file ? playing : null,
+    playingFile: play && !play.paused ? play.file : '',
+    line: missingLine(mic, spk), note: noteText, problem: problemText, unreadable,
+    jump: !!frameos.recall('jump'),
+  }
+  frameos.remember('jump', null)
+  return <Screen {...v} />
+}
+
+// The newest files of the folder, by when they were recorded.
+function newestFiles(files: string[]) {
+  const when = (file: string) => timeOfFile(file) ?? 0
+  return files.slice().sort((a, b) => when(a) - when(b) || (a < b ? -1 : a > b ? 1 : 0)).slice(-MEMOS_MOST)
+}
+
+// ---------------------------------------------------------------- the screens
+
+type V = {
+  t: Theme
+  z: Sizes
+  W: number
+  H: number
+  round: boolean
+  fast: boolean
+  s: Settings
+  mic: Mic
+  spk: Speaker
+  nowMs: number
+  memos: Memo[]
+  total: number
+  favs: boolean
+  sel: number
+  keyed: boolean
+  open: Memo | null
+  confirm: string
+  draft: string | null
+  taking: Taking | null
+  take: Take | null
+  levels: number[]
+  elapsed: number
+  play: Play | null
+  playing: Playing | null
+  playingFile: string
+  line: string
+  note: string
+  problem: string
+  unreadable: boolean
+  jump: boolean
+}
+
+function Screen(v: V) {
+  const { t, W, H } = v
+  if (v.round) return <RoundScreen {...v} />
+  const z = v.z
+  const wide = W >= H * 1.2 && W / z.k >= 600
+  const tall = H >= W * 1.25
+  if (wide) {
+    const listW = Math.round(W * (W / z.k >= 1000 ? 0.4 : 0.46))
+    const stageW = W - listW
     return (
-      <div className={`flex items-center gap-2 rounded-2xl pl-4 pr-1 h-[${rowH}px] ${isFresh ? t.fresh : t.card}`}>
-        <div className={`flex-1 min-w-0 h-full gap-[${px(portrait ? 2 : 14)}px] ${portrait ? 'flex flex-col justify-center' : 'flex items-center'}`}
-          onClick={() => { frameos.remember('open', memo.path); frameos.remember('asking', null); frameos.remember('fresh', null) }}>
-          {when}
-          <span className={`flex-1 min-w-0 text-[${px(19)}px] ${portrait ? 'line-clamp-2 leading-snug' : 'line-clamp-2 leading-snug'}`}>
-            {preview || '(empty)'}
-          </span>
-        </div>
-        <div className={`w-[${px(48)}px] h-[${px(48)}px] shrink-0 rounded-xl flex items-center justify-center ${t.muted}`}
-          title="Delete" onClick={() => frameos.remember('asking', memo.path)}>
-          <Icon d={BIN} size={px(24)} />
+      <div className={`flex w-[${W}px] h-[${H}px] ${t.page}`}>
+        <ListPane {...v} w={listW} h={H} bar={false} />
+        <div className={`flex flex-col w-[${stageW}px] h-[${H}px] py-[${z.s(14)}px] pr-[${z.s(14)}px]`}>
+          <div className={`flex flex-col w-[${stageW - z.s(14)}px] h-[${H - z.s(28)}px] rounded-[${z.s(22)}px] ${t.card}`}>
+            <Stage {...v} w={stageW - z.s(14)} h={H - z.s(28)} back={false} />
+          </div>
         </div>
       </div>
     )
   }
-
-  const empty = (
-    <div className="flex flex-col flex-1 items-center justify-center gap-3">
-      <div className={`w-[${px(84)}px] h-[${px(84)}px] rounded-full flex items-center justify-center ${t.card}`}>
-        <Icon d={MIC} size={px(46)} className={t.accent} />
+  if (tall && (v.taking || v.open)) {
+    // The list above, the memo or the recording under it.
+    const stageH = Math.round(H * (v.taking ? 0.5 : 0.56))
+    return (
+      <div className={`flex flex-col w-[${W}px] h-[${H}px] ${t.page}`}>
+        <ListPane {...v} w={W} h={H - stageH} bar={false} />
+        <div className={`flex flex-col w-[${W}px] h-[${stageH}px] px-[${z.s(12)}px] pb-[${z.s(12)}px]`}>
+          <div className={`flex flex-col w-[${W - z.s(24)}px] h-[${stageH - z.s(12)}px] rounded-[${z.s(22)}px] ${t.card}`}>
+            <Stage {...v} w={W - z.s(24)} h={stageH - z.s(12)} back />
+          </div>
+        </div>
       </div>
-      <span className={`text-[${px(24)}px] font-bold`}>No memos yet</span>
-      <span className={`text-[${px(17)}px] ${t.muted} text-center px-4`}>{`${HINT} Or type one below.`}</span>
+    )
+  }
+  // A square or small panel: one thing at a time.
+  if (v.taking || v.open) {
+    return (
+      <div className={`flex flex-col w-[${W}px] h-[${H}px] ${t.page}`}>
+        <Stage {...v} w={W} h={H} back alone />
+      </div>
+    )
+  }
+  return <ListPane {...v} w={W} h={H} bar />
+}
+
+// The recording, the memo open, or the record button. `back`: it shows
+// alone or under the list, and goes back to the list.
+function Stage(v: V & { w: number; h: number; back: boolean; alone?: boolean }) {
+  if (v.taking) return <Recorder {...v} />
+  if (v.open) return <Player {...v} />
+  return <RecordPad {...v} />
+}
+
+// ---------------------------------------------------------------- the list
+
+function Note({ t, z, text, tone }: { t: Theme; z: Sizes; text: string; tone?: string }) {
+  return (
+    <div className={`flex items-start gap-[${z.s(8)}px] rounded-[${z.s(12)}px] px-[${z.s(12)}px] py-[${z.s(8)}px] ${tone || t.banner}`}>
+      <Icon name="note" size={z.s(17)} />
+      <span className={`flex-1 text-[${z.s(14)}px] line-clamp-3`}>{text}</span>
     </div>
   )
+}
 
+function ListPane(v: V & { w: number; h: number; bar: boolean }) {
+  const { t, z, w, h } = v
+  const m = z.s(16)
+  const headH = z.s(58)
+  const barH = v.bar ? z.s(v.fast ? 104 : 96) : 0
+  const lines = [v.unreadable ? "The frame's storage cannot be read: is its card in?" : '', v.problem, v.note].filter(Boolean)
+  const noteH = (v.line ? z.s(72) : 0) + lines.length * z.s(46)
+  const boxH = Math.max(z.s(60), h - headH - barH - noteH - z.s(6))
   return (
-    <div className={`flex flex-col w-full h-full gap-[${px(12)}px] p-[${pad4}px] ${t.page}`}>
-      <div className={`flex items-center gap-3 h-[${headerH}px]`}>
-        <div className={`w-[${px(52)}px] h-[${px(52)}px] shrink-0 rounded-full flex items-center justify-center ${t.dot}`}>
-          <Icon d={MIC} size={px(30)} className="text-white" />
-        </div>
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] ${v.bar ? t.page : ''}`}>
+      <div className={`flex items-center gap-[${z.s(10)}px] h-[${headH}px] px-[${m}px] pt-[${z.s(4)}px] shrink-0`}>
         <div className="flex flex-col flex-1 min-w-0">
-          <span className={`text-[${px(30)}px] font-bold truncate`}>{title}</span>
-          <span className={`text-[${px(15)}px] ${t.muted} line-clamp-2`}>{HINT}</span>
+          <span className={`text-[${z.s(24)}px] font-bold leading-tight truncate`}>{v.favs ? 'Favorites' : 'Voice memos'}</span>
+          <span className={`text-[${z.s(13)}px] ${t.muted} truncate`}>{countText(v)}</span>
         </div>
-        {memos.length && !narrow && !(portrait && pager) ? <span className={`text-[${px(16)}px] ${t.muted} shrink-0`}>{count}</span> : null}
-        {pager}
+        {v.total ? (
+          <div onClick={() => frameos.remember('favs', !v.favs)}
+            className={`flex items-center justify-center w-[${z.s(40)}px] h-[${z.s(40)}px] rounded-full ${v.favs ? t.primary : t.button}`}>
+            <Icon name={v.favs ? 'star' : 'starLine'} size={z.s(20)} />
+          </div>
+        ) : null}
       </div>
-      {banner}
-      {memos.length ? (
-        <div className={`flex flex-col flex-1 gap-[${gap}px]`}>{shown.map(row)}</div>
-      ) : (
-        empty
-      )}
-      <div className={`flex items-center gap-3 h-[${composerH}px]`}>
-        <input className={`flex-1 h-full px-4 rounded-xl text-[${px(19)}px] ${t.field}`}
-          value={draft} placeholder="Type a memo"
-          onChange={(e) => frameos.remember('draft', e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
-        <div className={`h-full px-[${px(22)}px] rounded-xl flex items-center text-[${px(19)}px] font-bold ${draft.trim() ? t.save : t.plain}`}
-          onClick={save}>
-          Save
+      {v.line || lines.length ? (
+        <div className={`flex flex-col gap-[${z.s(6)}px] px-[${m}px] pb-[${z.s(4)}px] shrink-0`}>
+          {v.line ? <Note t={t} z={z} text={v.line} /> : null}
+          {lines.map((text) => <Note t={t} z={z} text={text} tone={t.card} />)}
         </div>
+      ) : null}
+      <MemoList {...v} w={w} h={boxH} />
+      {v.bar ? <div className="flex-1" /> : null}
+      {v.bar ? <RecordBar {...v} w={w} h={barH} /> : null}
+    </div>
+  )
+}
+
+function countText(v: V) {
+  if (v.favs) return v.memos.length === 1 ? '1 favorite' : `${v.memos.length} favorites`
+  if (!v.total) return 'None yet'
+  return v.total === 1 ? '1 memo' : `${v.total} memos`
+}
+
+// Rows of a set height, so the list builds only the rows near what shows
+// (a frame keeps every letter drawn), and the keys can scroll to theirs.
+type Item = { day: string } | { memo: Memo; i: number }
+function MemoList(v: V & { w: number; h: number }) {
+  const { t, z, w, h } = v
+  const rowH = z.s(54)
+  const dayH = z.s(32)
+  if (!v.memos.length) {
+    const empty = v.favs
+      ? 'No favorites yet. Open a memo and tap its star.'
+      : v.mic.ok
+        ? v.fast ? 'No memos yet. Tap the red button to record one, or hold it and talk.' : 'No memos yet. Tap the red button, or press the Action key, to record one.'
+        : "No memos in the frame's recordings folder yet."
+    return (
+      <div className={`flex flex-col items-center justify-center gap-[${z.s(10)}px] w-[${w}px] h-[${h}px] px-[${z.s(28)}px] shrink-0`}>
+        <Icon name="mic" size={z.s(44)} className={t.muted} />
+        <span className={`text-[${z.s(16)}px] text-center ${t.muted}`}>{empty}</span>
+      </div>
+    )
+  }
+  const items: Item[] = []
+  const tops: number[] = []
+  let y = 0
+  let i = 0
+  for (const day of byDay(v.memos, v.nowMs)) {
+    items.push({ day: day.label })
+    tops.push(y)
+    y += dayH
+    for (const memo of day.memos) {
+      items.push({ memo, i })
+      tops.push(y)
+      y += rowH
+      i++
+    }
+  }
+  const total = y + z.s(12)
+  // Where the list is: where a finger left it, or where the keys took it.
+  let scroll = Number(recalled('scroll', 0))
+  const at = v.sel >= 0 ? items.findIndex((item) => 'memo' in item && item.i === v.sel) : -1
+  if (at >= 0 && v.jump) {
+    const top = tops[at] - (at > 0 && !('memo' in items[at - 1]) ? dayH : 0)
+    if (top < scroll) scroll = top
+    else if (tops[at] + rowH > scroll + h) scroll = tops[at] + rowH - h + z.s(8)
+  } else if (v.sel < 0 && v.jump) scroll = 0
+  scroll = Math.max(0, Math.min(Math.max(0, total - h), scroll))
+  frameos.remember('scroll', scroll)
+  const from = scroll - h
+  const to = scroll + 2 * h
+  let first = 0
+  while (first < items.length - 1 && tops[first + 1] <= from) first++
+  let last = first
+  while (last < items.length - 1 && tops[last + 1] < to) last++
+  const builtTop = tops[first]
+  const builtBottom = last + 1 < items.length ? tops[last + 1] : total
+  const onScroll = (e: any) => {
+    const top = Number(e.scrollTop) || 0
+    frameos.remember('scroll', top)
+    if (top >= builtTop && top + h <= builtBottom) return false
+  }
+  return (
+    <div scrollTop={scroll} onScroll={onScroll} className={`w-[${w}px] h-[${h}px] overflow-y-auto shrink-0`}>
+      <div className={`flex flex-col w-[${w}px] h-[${total}px] px-[${z.s(8)}px]`}>
+        {builtTop > 0 ? <div className={`h-[${builtTop}px] shrink-0`} /> : null}
+        {items.slice(first, last + 1).map((item) =>
+          'memo' in item ? <Row {...v} memo={item.memo} i={item.i} rowH={rowH} /> : <DayHead t={t} z={z} label={item.day} h={dayH} />,
+        )}
+      </div>
+    </div>
+  )
+}
+
+function DayHead({ t, z, label, h }: { t: Theme; z: Sizes; label: string; h: number }) {
+  return (
+    <div className={`flex items-end h-[${h}px] shrink-0 px-[${z.s(8)}px] pb-[${z.s(4)}px]`}>
+      <span className={`text-[${z.s(13)}px] font-semibold uppercase ${t.muted}`}>{label}</span>
+    </div>
+  )
+}
+
+function Row(v: V & { memo: Memo; i: number; rowH: number }) {
+  const { t, z, memo } = v
+  const lit = v.sel === v.i || (!!v.open && v.open.file === memo.file)
+  const plain = lit && t.paper ? '' : t.muted
+  return (
+    <div onClick={() => ask('open', memo.file)}
+      className={`flex items-center gap-[${z.s(10)}px] h-[${v.rowH}px] shrink-0 rounded-[${z.s(14)}px] px-[${z.s(10)}px] ${lit ? t.sel : ''} ${v.fast ? 'active:opacity-80' : ''}`}>
+      <span className={`w-[${z.s(v.s.h12 ? 68 : 48)}px] shrink-0 text-[${z.s(15)}px] ${plain}`}>
+        {memo.at === null ? '–' : clockText(memo.at, v.s.h12)}
+      </span>
+      <span className={`flex-1 min-w-0 text-[${z.s(17)}px] truncate ${memo.name ? 'font-semibold' : plain}`}>
+        {memo.name || 'Voice memo'}
+      </span>
+      {v.playingFile === memo.file ? <Icon name="speaker" size={z.s(18)} /> : null}
+      {memo.fav ? <Icon name="star" size={z.s(16)} className={lit && t.paper ? '' : t.star} /> : null}
+      <span className={`text-[${z.s(15)}px] ${plain}`}>{lengthText(memo.seconds)}</span>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- recording
+
+// A finger on the record button: a press starts a recording, and its
+// release stops it when it was held (hold to talk) or pressed to stop.
+function pressRecord(recording: boolean) {
+  if (recording) {
+    frameos.remember('down', { at: Date.now(), stop: true })
+    return false
+  }
+  frameos.remember('down', { at: Date.now() })
+  ask('record', 'hold')
+}
+// The release, heard by the button, or by the recording's screen when the
+// button under the finger moved as the screen changed.
+function releaseRecord() {
+  const down = frameos.recall('down') as any
+  frameos.remember('down', null)
+  if (down && (down.stop || Date.now() - down.at >= HOLD_MS)) ask('stop')
+  else return false
+}
+
+// The record button. On a fast screen a press held is "hold to talk"; a tap
+// starts, the next tap stops. E-paper takes the tap alone.
+function RecordButton({ v, D }: { v: V; D: number }) {
+  const recording = !!v.taking
+  const lit = v.keyed && v.sel < 0 && !v.open && !recording
+  const disc = <RecordDisc t={v.t} D={D} recording={recording} lit={lit} />
+  if (!v.mic.ok && !recording) return <div className="opacity-40">{disc}</div>
+  if (!v.fast) return <div onClick={() => ask('toggle')}>{disc}</div>
+  return (
+    <div onPointerDown={() => pressRecord(recording)} onPointerUp={releaseRecord}
+      onClick={(e: any) => {
+        // Enter on the keys' ring; a finger's tap is the press above.
+        if (e && e.key) ask('toggle')
+      }}>
+      {disc}
+    </div>
+  )
+}
+
+function recordHint(v: V) {
+  if (v.fast) return 'Tap to record, or hold and talk'
+  return 'Tap or press the Action key to record'
+}
+
+// The record button with what it does, under a list.
+function RecordBar(v: V & { w: number; h: number }) {
+  const { t, z, w, h } = v
+  const D = Math.round(h * 0.72)
+  return (
+    <div className={`flex items-center justify-center gap-[${z.s(14)}px] w-[${w}px] h-[${h}px] px-[${z.s(16)}px] shrink-0`}>
+      <RecordButton v={v} D={D} />
+      {v.mic.ok ? (
+        <div className="flex flex-col min-w-0">
+          <span className={`text-[${z.s(16)}px] font-semibold`}>{recordHint(v)}</span>
+          <span className={`text-[${z.s(13)}px] ${t.muted}`}>{`Up to ${limitText(v.s.limit)}`}</span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// The stage with nothing open: the record button, big.
+function RecordPad(v: V & { w: number; h: number }) {
+  const { t, z, w, h } = v
+  const D = Math.round(Math.min(w * 0.5, h * 0.4, z.s(170)))
+  return (
+    <div className={`flex flex-col items-center justify-center gap-[${z.s(14)}px] w-[${w}px] h-[${h}px] p-[${z.s(18)}px]`}>
+      <RecordButton v={v} D={D} />
+      {v.mic.ok ? (
+        <div className="flex flex-col items-center">
+          <span className={`text-[${z.s(19)}px] font-semibold text-center`}>{recordHint(v)}</span>
+          <span className={`text-[${z.s(14)}px] ${t.muted} text-center`}>{`Up to ${limitText(v.s.limit)} each, kept in the frame's assets`}</span>
+        </div>
+      ) : (
+        <span className={`text-[${z.s(17)}px] text-center ${t.muted}`}>{v.total ? (v.spk.ok ? 'Open a memo to play it.' : 'Open a memo to name it or star it.') : 'Recordings in the frame\'s assets show here.'}</span>
+      )}
+    </div>
+  )
+}
+
+function Recorder(v: V & { w: number; h: number; back: boolean }) {
+  const { t, z, w, h } = v
+  const taking = v.taking!
+  const D = Math.round(Math.min(w * 0.36, h * 0.26, z.s(120)))
+  const held = !!taking.hold && !!frameos.recall('down')
+  const how = held ? 'Let go to stop' : v.fast ? 'Tap to stop' : 'Tap or press the Action key to stop'
+  if (!v.fast) {
+    // E-paper: one still picture while it records, the next at the stop.
+    return (
+      <div className={`flex flex-col items-center justify-center gap-[${z.s(12)}px] w-[${w}px] h-[${h}px] p-[${z.s(18)}px]`}>
+        <span className={`text-[${z.s(32)}px] font-bold ${t.recText}`}>Recording</span>
+        <span className={`text-[${z.s(20)}px] text-center`}>{`Started at ${clockText(taking.at, v.s.h12)}`}</span>
+        <span className={`text-[${z.s(15)}px] text-center ${t.muted}`}>
+          {`Stops by itself at ${clockText(taking.at + taking.max * 1000, v.s.h12)}, after ${limitText(taking.max / 60)}`}
+        </span>
+        <RecordButton v={v} D={D} />
+        <span className={`text-[${z.s(15)}px] font-semibold text-center`}>{how}</span>
+      </div>
+    )
+  }
+  return (
+    <div onPointerUp={releaseRecord}
+      className={`flex flex-col items-center justify-center gap-[${z.s(10)}px] w-[${w}px] h-[${h}px] p-[${z.s(16)}px]`}>
+      <span className={`text-[${z.s(16)}px] font-bold uppercase ${t.recText}`}>Recording</span>
+      <span className={`text-[${z.s(64)}px] font-bold leading-none`}>{lengthText(v.elapsed)}</span>
+      <span className={`text-[${z.s(14)}px] ${t.muted}`}>{`of ${lengthText(taking.max)}`}</span>
+      {v.round ? null : <Bars t={t} levels={v.levels} w={Math.round(w - z.s(48))} h={Math.round(Math.min(h * 0.2, z.s(84)))} />}
+      <RecordButton v={v} D={D} />
+      <span className={`text-[${z.s(15)}px] font-semibold`}>{how}</span>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- a memo
+
+function Chip({ t, z, onClick, children, lit, wide }: { t: Theme; z: Sizes; onClick?: () => void; children: any; lit?: boolean; wide?: boolean }) {
+  return (
+    <div onClick={onClick}
+      className={`flex items-center justify-center gap-[${z.s(6)}px] h-[${z.s(44)}px] min-w-[${z.s(44)}px] rounded-full px-[${z.s(wide ? 16 : 10)}px] ${lit ? t.primary : t.button}`}>
+      {children}
+    </div>
+  )
+}
+
+// The memo's name, to type: the field shows what is typed, and the memo
+// keeps it once cleaned. Enter is done.
+function NameField({ v, size }: { v: V; size: number }) {
+  const { t, z } = v
+  const memo = v.open!
+  return (
+    <input value={v.draft !== null ? v.draft : memo.name} placeholder="Add a name"
+      className={`flex-1 min-w-0 h-[${Math.round(size * 1.7)}px] rounded-[${z.s(10)}px] px-[${z.s(8)}px] text-[${size}px] font-bold ${t.field}`}
+      onChange={(e: any) => {
+        frameos.remember('draft', { file: memo.file, text: String(e.target.value ?? '') })
+        ask('name', memo.file)
+      }}
+      onKeyDown={(e: any) => {
+        if (e.key === 'Enter') ask('named', memo.file)
+      }} />
+  )
+}
+
+function Player(v: V & { w: number; h: number; back: boolean; alone?: boolean }) {
+  const { t, z, w, h } = v
+  const memo = v.open!
+  const p = v.playing
+  const length = (p && p.duration) ?? memo.seconds
+  const time = p ? p.time : 0
+  const isPlaying = !!v.play && !v.play.paused
+  const playD = Math.round(Math.min(z.s(84), h * 0.2))
+  const pad = z.s(v.round ? 6 : 18)
+  const inner = w - 2 * pad
+  const muted = v.spk.ok && v.spk.muted ? 'The frame is muted: unmute it in its settings (Sounds) to hear memos.' : ''
+  // What the frame cannot do, said here when the list that says it is not
+  // beside.
+  const lines = [v.spk.ok || !v.alone ? '' : v.line, muted, v.alone ? v.problem : '', v.alone ? v.note : ''].filter(Boolean)
+  return (
+    <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${z.s(10)}px] p-[${pad}px]`}>
+      <div className={`flex items-center gap-[${z.s(8)}px]`}>
+        <div onClick={() => ask('close')} className={`flex items-center justify-center w-[${z.s(40)}px] h-[${z.s(40)}px] shrink-0 rounded-full ${t.button}`}>
+          <Icon name={v.back ? 'back' : 'close'} size={z.s(22)} />
+        </div>
+        <NameField v={v} size={z.s(22)} />
+      </div>
+      <span className={`text-[${z.s(14)}px] ${t.muted} truncate`}>
+        {`${dateText(memo.at)}${memo.at === null ? '' : `, ${clockText(memo.at, v.s.h12)}`} · ${lengthText(memo.seconds)}`}
+      </span>
+      {lines.map((text) => <Note t={t} z={z} text={text} />)}
+      <div className="flex-1" />
+      {v.spk.ok && !v.round ? (
+        <div className={`flex flex-col gap-[${z.s(4)}px]`}>
+          <div onClick={(e: any) => ask('seek', memo.file, (e.localX || 0) / (e.width || inner))}>
+            <Track t={t} w={inner} h={z.s(22)} share={length ? time / length : 0} />
+          </div>
+          <div className={`flex justify-between text-[${z.s(13)}px] ${t.muted}`}>
+            <span>{lengthText(time)}</span>
+            <span>{length ? `-${lengthText(Math.max(0, length - time))}` : '–:––'}</span>
+          </div>
+        </div>
+      ) : null}
+      {v.spk.ok && v.round ? (
+        <span className={`text-[${z.s(15)}px] text-center ${t.muted}`}>{`${lengthText(time)} of ${lengthText(length)}`}</span>
+      ) : null}
+      {v.spk.ok ? (
+        <div className={`flex items-center justify-center gap-[${z.s(22)}px]`}>
+          <div onClick={() => ask('skip', memo.file, -10)} className={`flex items-center justify-center w-[${z.s(52)}px] h-[${z.s(52)}px] rounded-full ${t.button}`}>
+            <Skip ahead={false} size={z.s(30)} />
+          </div>
+          <div onClick={() => ask('play', memo.file)}
+            className={`flex items-center justify-center w-[${playD}px] h-[${playD}px] rounded-full ${t.primary}`}>
+            <Icon name={isPlaying ? 'pause' : 'play'} size={Math.round(playD * 0.46)} />
+          </div>
+          <div onClick={() => ask('skip', memo.file, 10)} className={`flex items-center justify-center w-[${z.s(52)}px] h-[${z.s(52)}px] rounded-full ${t.button}`}>
+            <Skip ahead size={z.s(30)} />
+          </div>
+        </div>
+      ) : null}
+      <div className="flex-1" />
+      {v.confirm === memo.file ? (
+        <Confirm v={v} memo={memo} />
+      ) : (
+        <div className={`flex items-center justify-center gap-[${z.s(8)}px]`}>
+          {v.spk.ok ? <Volume v={v} /> : null}
+          {v.spk.ok && !v.round ? <div className="flex-1" /> : null}
+          <Chip t={t} z={z} onClick={() => ask('star', memo.file)} lit={memo.fav}>
+            <Icon name={memo.fav ? 'star' : 'starLine'} size={z.s(20)} />
+          </Chip>
+          <Chip t={t} z={z} onClick={() => ask('delete', memo.file)}>
+            <Icon name="trash" size={z.s(20)} />
+          </Chip>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// How loud memos play: a share of the frame's volume, never louder than
+// the frame (the frame page's Sounds section has the frame's own level).
+function Volume({ v }: { v: V }) {
+  const { t, z } = v
+  const step = (by: number) => frameos.setState('volume', Math.max(0, Math.min(100, v.s.volume + by)))
+  return (
+    <div className={`flex items-center gap-[${z.s(2)}px] h-[${z.s(44)}px] rounded-full px-[${z.s(4)}px] ${t.button}`}>
+      <div onClick={() => step(-10)} className={`flex items-center justify-center w-[${z.s(36)}px] h-[${z.s(36)}px] rounded-full`}>
+        <Icon name="minus" size={z.s(18)} />
+      </div>
+      <Icon name={v.s.volume ? 'speaker' : 'speakerOff'} size={z.s(18)} />
+      <span className={`text-[${z.s(14)}px] font-semibold w-[${z.s(42)}px] text-center`}>{`${v.s.volume}%`}</span>
+      <div onClick={() => step(10)} className={`flex items-center justify-center w-[${z.s(36)}px] h-[${z.s(36)}px] rounded-full`}>
+        <Icon name="plus" size={z.s(18)} />
+      </div>
+    </div>
+  )
+}
+
+// Deleting is asked twice: the trash, then this.
+function Confirm({ v, memo }: { v: V; memo: Memo }) {
+  const { t, z } = v
+  return (
+    <div className={`flex flex-col gap-[${z.s(8)}px] rounded-[${z.s(14)}px] p-[${z.s(10)}px] ${t.banner}`}>
+      <span className={`text-[${z.s(15)}px] font-semibold`}>
+        {`Delete ${memo.name ? `“${memo.name}”` : 'this memo'} for good? It cannot be brought back.`}
+      </span>
+      <div className={`flex gap-[${z.s(8)}px]`}>
+        <Chip t={t} z={z} wide onClick={() => ask('keep', memo.file)}>
+          <span className={`text-[${z.s(15)}px] font-semibold`}>Keep it</span>
+        </Chip>
+        <div onClick={() => ask('delete', memo.file)}
+          className={`flex items-center justify-center gap-[${z.s(6)}px] h-[${z.s(44)}px] rounded-full px-[${z.s(16)}px] ${t.rec} text-[#ffffff]`}>
+          <Icon name="trash" size={z.s(18)} />
+          <span className={`text-[${z.s(15)}px] font-bold`}>Delete</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- a round panel
+
+function RoundScreen(v: V) {
+  const { t, W, H } = v
+  const D = Math.min(W, H)
+  const side = insideCircle(W, H)
+  const z = sizesOf(Math.max(side, 400), Math.max(side, 400))
+  const vz = { ...v, z }
+  const left = (W - side) >> 1
+  const top = (H - side) >> 1
+  const rim = (child: any) => <div className={`absolute left-[${(W - D) >> 1}px] top-[${(H - D) >> 1}px]`}>{child}</div>
+  if (v.taking) {
+    return (
+      <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
+        {v.fast ? rim(<RimMeter t={t} levels={v.levels} D={D} />) : null}
+        <div className={`absolute left-[${left}px] top-[${top}px] w-[${side}px] h-[${side}px] flex flex-col`}>
+          <Recorder {...vz} w={side} h={side} back={false} />
+        </div>
+      </div>
+    )
+  }
+  if (v.open) {
+    const memo = v.open
+    const p = v.playing
+    const length = (p && p.duration) ?? memo.seconds
+    const time = p ? p.time : 0
+    return (
+      <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
+        {v.spk.ok ? rim(<RimTrack t={t} D={D} share={length ? time / length : 0} />) : null}
+        <div className={`absolute left-[${left}px] top-[${top}px] w-[${side}px] h-[${side}px] flex flex-col`}>
+          <Player {...vz} w={side} h={side} back alone />
+        </div>
+      </div>
+    )
+  }
+  // The list in the square inside the circle, from the arc above it, and the
+  // record button in the arc below.
+  const D2 = z.s(64)
+  const listTop = Math.max(10, top - z.s(26))
+  const listH = H - listTop - D2 - z.s(24)
+  return (
+    <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
+      <div className={`absolute left-[${left}px] top-[${listTop}px] w-[${side}px] h-[${listH}px] flex flex-col`}>
+        <ListPane {...vz} w={side} h={listH} bar={false} />
+      </div>
+      <div className={`absolute left-[${(W - D2) >> 1}px] top-[${H - D2 - z.s(16)}px]`}>
+        <RecordButton v={vz} D={D2} />
       </div>
     </div>
   )

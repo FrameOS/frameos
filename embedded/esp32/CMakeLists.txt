@@ -38,6 +38,16 @@ endif()
 message(STATUS "FrameOS ESP32 app version: ${PROJECT_VER}")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# Five of GCC's -Os passes cost bytes on the S3 in code no loop waits on:
+# forward propagation, tail merging, loop-invariant motion, caller saves and
+# the dominator optimizations, measured over the Nim runtime's cold modules
+# and the shell (−11.4 KB: docs/esp32-image-size.md, "Five passes off"). The
+# components that take them (frameos_nim's modules that are not hot, main)
+# read this list; the -O2 modules, QuickJS, the display drivers and ESP-IDF
+# keep every pass (ci_build_image.sh checks the hot modules).
+set(FOS_COLD_OPTIONS
+    -fno-forward-propagate -fno-tree-tail-merge -fno-move-loop-invariants
+    -fno-caller-saves -fno-tree-dominator-opts)
 # The ESP32-S31 builds on ESP-IDF 6.1, with registry components the S3 and
 # C3 images do not take (esp_tinyusb, and cJSON, which 6.x moved out of IDF):
 # a component lock of its own, so neither build re-solves the other's.
@@ -110,6 +120,42 @@ if(CONFIG_IDF_TARGET_ESP32S3)
             idf_component_get_property(fos_veneer_lib ${fos_veneer_component} COMPONENT_LIB)
             list(APPEND fos_veneer_args "$<TARGET_FILE:${fos_veneer_lib}>")
         endforeach()
+        # ESP-IDF's archives, and the toolchain's libm in a copy, call ROM and
+        # IRAM through island d.
+        # sections.ld, the linker script ESP-IDF wrote for this build, says
+        # which of their objects have code in IRAM: those keep their calls.
+        set(fos_own_libs frameos_nim frameos_quickjs main frameos_display monocypher)
+        idf_build_get_property(fos_build_components BUILD_COMPONENTS)
+        foreach(fos_component ${fos_build_components})
+            idf_component_get_property(fos_idf_lib ${fos_component} COMPONENT_LIB)
+            if(NOT TARGET ${fos_idf_lib})
+                continue()
+            endif()
+            get_target_property(fos_idf_type ${fos_idf_lib} TYPE)
+            list(FIND fos_own_libs ${fos_component} fos_own)
+            if(fos_idf_type STREQUAL "STATIC_LIBRARY" AND fos_own EQUAL -1)
+                list(APPEND fos_veneer_args "--idf=$<TARGET_FILE:${fos_idf_lib}>")
+            endif()
+        endforeach()
+        foreach(fos_idf_lib mbedtls mbedcrypto mbedx509)
+            if(TARGET ${fos_idf_lib})
+                list(APPEND fos_veneer_args "--idf=$<TARGET_FILE:${fos_idf_lib}>")
+            endif()
+        endforeach()
+        # The copy is named libm.a in a directory of its own given to the
+        # linker with -L, which ld searches before the toolchain's for every
+        # -l whatever its place: the link's own -lm takes it. The library
+        # copied is the one that link would take (the no-rtti multilib).
+        execute_process(
+            COMMAND "${CMAKE_CXX_COMPILER}" "@${CMAKE_BINARY_DIR}/toolchain/cxxflags"
+                    "@${CMAKE_BINARY_DIR}/toolchain/ldflags" -print-file-name=libm.a
+            OUTPUT_VARIABLE fos_toolchain_libm OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(IS_ABSOLUTE "${fos_toolchain_libm}" AND EXISTS "${fos_toolchain_libm}")
+            list(APPEND fos_veneer_args "--idf-copy=${fos_toolchain_libm}=${CMAKE_BINARY_DIR}/fos_veneered/libm.a")
+            target_link_options(${CMAKE_PROJECT_NAME}.elf PRIVATE "-L${CMAKE_BINARY_DIR}/fos_veneered")
+        endif()
+        list(APPEND fos_veneer_args "--sections-ld=${CMAKE_BINARY_DIR}/esp-idf/esp_system/ld/sections.ld")
+        target_link_libraries(${CMAKE_PROJECT_NAME}.elf PRIVATE "-u fos_veneer_island_d")
         idf_component_get_property(fos_veneer_nim frameos_nim COMPONENT_LIB)
         add_custom_command(TARGET ${CMAKE_PROJECT_NAME}.elf PRE_LINK
             COMMAND "${fos_python}" "${CMAKE_CURRENT_LIST_DIR}/tools/veneer_calls.py"

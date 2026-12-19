@@ -14,7 +14,7 @@ import ../types
 import ../channels
 from ../events import SceneSettingsId, SceneSwitcherId, settingsWindowId
 from ../layout_choice import layoutListing, askForLayout, chooseLayout
-import system/sceneSettings/scene as sceneSettings
+from ../frame_page import heldLayout
 from ../scene_switcher_linux import installSceneSwitcherHooks
 import ./repo_scenes
 
@@ -166,7 +166,7 @@ suite "windows on the Pi's runner":
       check waitUntil(proc(): bool = runnerThread.currentSceneId == SceneSettingsId.SceneId and
         not windowOf(SceneSettingsId.SceneId).isNil)
       check not windowOf(settingsA).isNil
-      let framePage = SceneSettingsScene(runnerThread.scenes[SceneSettingsId.SceneId])
+      let framePage = runnerThread.scenes[SceneSettingsId.SceneId]
       check framePage.heldLayout(layoutListing()) == "layout-windows-98"
       # Cancel in A's goes back to A by itself: its window closes, the others stay.
       forward(settingsA)

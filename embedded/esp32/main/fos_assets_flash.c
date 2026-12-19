@@ -480,6 +480,11 @@ int64_t fos_assets_flash_changes(void)
     return s_active ? (int64_t)s_changes : -1;
 }
 
+size_t fos_assets_flash_path_max(void)
+{
+    return FLASH_PATH_MAX;
+}
+
 bool fos_assets_flash_active(void)
 {
     return s_active;

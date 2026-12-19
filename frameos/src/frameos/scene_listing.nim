@@ -72,8 +72,8 @@ proc listing*(): JsonNode =
 
 proc isBuiltInScene*(sceneId: string): bool =
   ## A scene the runtime holds itself: no slot, no file. The switcher and the
-  ## scene settings (system/sceneSettings/scene.nim; on a desktop one a
-  ## scene, `settingsWindowId`).
+  ## scene settings (system apps, system/apps.nim; the settings on a desktop
+  ## one a scene, `settingsWindowId`).
   sceneId == SceneSwitcherId or isSceneSettings(sceneId)
 
 {.pop.}

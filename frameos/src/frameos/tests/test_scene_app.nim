@@ -206,7 +206,18 @@ let skipTemplates = toHashSet(["Gallery", "Scene store", "Browser", "Flights Abo
   "World clock", "Sun and moon", "Chess puzzle of the day", "Map", "Github stars",
   # The Internet Archive too, and the film is picked at random: two renders
   # in three can agree by chance and the third not (a red shard, 2026-12-10)
-  "Archive films"])
+  "Archive films",
+  # tado°'s sign-in, asked for a new code at the first render of a frame
+  # never signed in
+  "Tado thermostat",
+  # Bluesky's, Formula 1's and Energy-Charts' public APIs, Plex's sign-in,
+  # Philips' bridge discovery
+  "Bluesky", "Formula 1", "Electricity prices (Europe)", "Plex", "Philips Hue",
+  # upload.frameos.net, asked for a session at the first render
+  # (test_upload_to_frame_scene.nim plays the relay)
+  "Upload to frame",
+  # Radio Browser's station directory, read at the first render
+  "Internet radio"])
 
 # What draws the frame's error picture until it is given a key, an album, a
 # server, a folder of photos or a camera, and the two that fetch a

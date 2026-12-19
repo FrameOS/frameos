@@ -45,8 +45,12 @@ async function handlePost(request: NextRequest) {
   }
 
   const body = await readJsonObject(request);
+  // The methods an app's HTTP calls use, as the backend's proxy forwards
+  // them: an API that is changed with PUT, PATCH or DELETE (a thermostat's
+  // setting) works in the preview as on the frame. None reaches more than a
+  // POST to a public host already does.
   const method = String(body.method ?? "GET").toUpperCase();
-  if (!["GET", "POST", "HEAD"].includes(method)) {
+  if (!["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"].includes(method)) {
     return jsonError("method_not_allowed", 400);
   }
 

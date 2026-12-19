@@ -39,7 +39,7 @@ fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-
   desktop layout groups its list of scenes by. Pick one of the store's:
   `"Photos"` (the owner's photos or a photo service), `"AI sample images"` (the
   FrameOS gallery's AI pictures, to try a frame with), `"Video"` (films and video clips
-  it plays), `"Clocks & time"` (clocks, timers,
+  it plays), `"Audio"` (music, radio or voice memos it plays or records), `"Clocks & time"` (clocks, timers,
   the year at a glance), `"Calendars & agendas"`, `"Weather"` (real
   forecasts), `"Transit"` (departures from public transport stops),
   `"Home & dashboards"` (a smart home, data, charts, maps, stats
@@ -56,9 +56,10 @@ fields, settings, customEvents? }` (see [A scene that is one app](#a-scene-that-
 - `settings.needs` (optional): what the scene needs of a frame, when the store
   would read it wrong from the scene: a list of `"fast"` (a fast screen),
   `"touch"` (taps or a mouse), `"keys"` (a keyboard), `"buttons"` (the frame's
-  buttons), `"video"` (it plays video). Leave it out and the store works it
+  buttons), `"video"` (it plays video), `"sound"` (it plays sound with no
+  picture, `frameos.audio`). Leave it out and the store works it
   out (a `refreshInterval` under a second is `"fast"`, a `frameos.video` call
-  is `"video"`). Set it when the scene adapts: a game that animates on an LCD
+  is `"video"`, a `frameos.audio` call `"sound"`). Set it when the scene adapts: a game that animates on an LCD
   and turns into a slow puzzle on e-paper says `["touch", "keys", "buttons"]`.
   A list you set is the whole answer: a scene that plays video names
   `"video"` in it.
@@ -544,6 +545,11 @@ width, height, keep, timeout })` is one frame as a picture: a thumbnail, a
 camera's still (`timeout` seconds to wait for it, 15 unless given), or a very
 slow movie on e-paper. On an ESP32 and in the editor's preview nothing plays: the
 state is `error`, the `<img>` draws nothing, so show the `error` text there.
+`app.frame.video` (FrameOS 2026.12.7+) is true where it plays and false where
+it does not: offer a film only where it is true, and never decide by an
+error's words. A video plays its sound at the frame's volume (2026.12.7+);
+`volume` (0 to 1) is its share of it and `muted: true` plays the picture
+alone (a wall of cameras, a picture behind words).
 
 **8-bit palette mode.** A picture the app works out cell by cell (a fire, a
 plasma, pixel art) is returned from `get()` as `frameos.pixels(cells, palette,
@@ -806,6 +812,14 @@ export function get(app, context) {
 - Paint: `bg-*`, `text-*`, `border-*` from Tailwind's palette, `/50`
   opacity, `bg-[#hex]`, `bg-gradient-to-r from-* via-* to-*`, `border`,
   `rounded-*`, `opacity-*`.
+- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`;
+  `transition` / `transition-opacity` / `-transform` / `-colors` with
+  `duration-*`, `delay-*`, `ease-*`, which ease a box into its new classes
+  (a tap, a state); `animate-spin`, `-pulse`, `-ping`, `-bounce`. The
+  runtime runs them by itself, no `get()` a frame, on a fast panel; on
+  e-paper a transition is its end and an animation does not run, so a
+  spinner there is a still mark. Prefer them to a timer or `setNextSleep`
+  that calls `get()` for every frame.
 - Text: `text-xs` .. `text-9xl`, `font-bold` and the other weights,
   `italic`, `underline`, `uppercase`, `text-center`, `leading-*`,
   `truncate`, `line-clamp-N`. Lines wrap at the box's width by themselves.
@@ -846,20 +860,22 @@ export function get(app, context) {
   `onSwipe` (`direction`, `startX`/`startY` to `x`/`y`) and two fingers as
   `onPinch` (`scale`, below 1 drawn together; `startX`/`startY` the point
   between them at the start, `x`/`y` at the end): one event, one refresh.
-- Every render builds the whole tree again, and what did not change is
-  taken back laid out and drawn: an LCD repaints only what changed. For a
-  card repeated in a list, `memo(Card)` (as React's) skips running it while
-  its props are the same; pass it values (`<Card i={i} on={on[i]} />`) and
-  make its `onClick` inside it, since a function made anew each render is
-  never equal.
-- What a tap changes can be a `signal(v)` (FrameOS 2026.11.14+): a `memo()`'d
-  component that reads `x.value` is subscribed, and a handler that only sets
-  signals redraws just those components, without running `get()`. A grid
-  holds one signal per cell (`const lit = cells.map(() => signal(false))`,
-  `<Cell i={i} />` reading `lit[i].value`), the status line one of its own.
-  The rule: a handler that sets a signal changes nothing else the picture
-  reads (a module variable it changes there shows only at the next whole
-  render); keep a value that must last through `frameos.remember` as before.
+- Components are React's (FrameOS 2026.12.7+): the frame keeps the tree it
+  drew, matched by `key` (else place and type), and `get()` is its root
+  component. A component's own state is `useState` / `useReducer`, with
+  `useMemo`, `useCallback`, `useRef`, `useEffect` and `createContext` /
+  `useContext`, React's rules (the same hooks in the same order every run).
+  Setting a component's state redraws that component alone, without
+  `get()`: give each card of a list its own (`<Card key={id} id={id} />`
+  with `const [on, setOn] = useState(false)` inside). `useEffect` runs before
+  the picture is drawn, and what it sets is drawn by the same render. State
+  lives with the app's interpreter, which a deep sleeper or a frame short of
+  memory lets go between renders: what must last goes in `app.state`
+  (`frameos.setState`) or `frameos.remember`. `memo(Card)` skips a component
+  whose props are the same.
+- A `signal(v)` (FrameOS 2026.11.14+) is a value several components share:
+  one that reads `x.value` is subscribed, and setting it redraws just those
+  components, without running `get()`.
 - Fields: `<input value={v} onChange={(e) => { v = e.target.value }} />`
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`
@@ -1180,8 +1196,9 @@ Many ESP32 frames have a buzzer (the reTerminal E-series and Sticky) or a
 speaker that plays its notes (the Waveshare PhotoPainter). `frameos.tone()`
 sounds it: the frame's chime with no arguments, `frameos.tone(880, 300)` one
 note, `frameos.tone([[2093, 120], [0, 60], [3136, 240]])` up to 16 notes (0 Hz
-a rest). It answers `false` where nothing plays it (a Raspberry Pi), and
-`app.frame.tone` says so without sounding anything. It is new: check
+a rest). It answers `false` where nothing plays it (a Raspberry Pi before
+2026.12.7, or one with no sound output), and `app.frame.tone` says so
+without sounding anything. It is new: check
 `typeof frameos.tone === 'function'` first, and draw the reminder anyway.
 
 - A reminder is a time the scene wakes for and a sound at that render: work
@@ -1194,6 +1211,19 @@ a rest). It answers `false` where nothing plays it (a Raspberry Pi), and
 - A frame that sleeps between pictures wakes on the time it was given and
   plays the tone to its end before it sleeps again; one rendered on its
   control plane gets the tone with its picture.
+- Every sound plays at the frame's volume and none while it is muted: a
+  scene never sets those (`app.frame.sound` reads them). A Raspberry Pi
+  with a speaker and the browser's preview (FrameOS 2026.12.7+) also play a
+  sound with no picture:
+  `frameos.audio(key, { src, loop, paused, start, volume, muted, headers })`,
+  a file in the assets or an `http(s)` stream (an internet radio, a
+  podcast), called every render like `frameos.video`; it says `state`,
+  `time`, `duration` and `audible`, plays on while another scene shows
+  (`background: false` pauses it) and stops with
+  `frameos.releaseVideo(sound)`. Ask `app.frame.sound?.media` (where media
+  plays, "" where nowhere) before offering it. In the preview the page
+  plays it, and the sound's `note` says what it cannot do there (wait for
+  a click on the page, play without its bars): show it.
 
 ## Events
 
@@ -1342,6 +1372,141 @@ interface FrameOSVideoRef extends FrameOSImageRef {
   decoder?: string;
   /** True when the decoder could not keep up and plays with shortcuts (a softer picture). */
   fast?: boolean;
+  /** True while its sound is heard (FrameOS 2026.12.7+): it has one, it is not muted, and the frame has an output. */
+  audio?: boolean;
+  /** Its sound as the frame's mixer lists it (FrameOS 2026.12.7+): see FrameOSSoundSource. */
+  source?: string;
+  mixer?: FrameOSMixerLevel;
+  /** What is heard of it now, when asked with bars / wave (FrameOS 2026.12.7+). */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
+  /** Its file's tags, when it says them (FrameOS 2026.12.7+). */
+  meta?: { title?: string; artist?: string };
+  error?: string;
+}
+/** The owner's level for one sound, set on the frame page's mixer and kept by the sound's source key. */
+interface FrameOSMixerLevel {
+  /** 0 to 100, under the frame's volume. */
+  volume: number;
+  muted: boolean;
+}
+/** A 10-band equalizer (Winamp's bands: 60, 170, 310, 600, 1k, 3k, 6k, 12k, 14k, 16k Hz), each in dB, -12 to 12. */
+interface FrameOSEqualizer {
+  /** Before the bands, in dB, -12 to 12 (0 by default). */
+  preamp?: number;
+  /** Ten gains in dB, lowest band first; missing ones are 0. */
+  bands?: number[];
+}
+/** What the source's own tags and stream say of it, where they say it. */
+interface FrameOSSoundMeta {
+  /** The tags of a file (ID3, Vorbis comments, MP4). */
+  title?: string;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  date?: string;
+  track?: string;
+  /** A radio's current song (its ICY StreamTitle), as it changes. */
+  stream?: string;
+  /** A radio's name (icy-name). */
+  name?: string;
+  /** "mp3", "aac", "opus", "vorbis", "flac", "pcm_s16le", ... */
+  codec?: string;
+  /** kbit/s. */
+  bitrate?: number;
+  /** Hz. */
+  rate?: number;
+  channels?: number;
+}
+/**
+ * What frameos.audio returns: a sound with no picture (docs/audio.md). Its id is 0 when it cannot play (an ESP32
+ * before FrameOS 2026.12.7, a plane's render, a missing file): error says why; and 0 with state "stopped" when asked
+ * by key alone and nothing plays under it.
+ */
+interface FrameOSAudioRef {
+  __frameosType: "audio";
+  id: number;
+  audio: string;
+  /** Its key in the frame's mixer, "<scene id>/<key>": app.frame.sound.sources lists it so (FrameOS 2026.12.7+). */
+  source?: string;
+  src?: string;
+  /** loading until it is heard; ended at its end (not with loop); stopped: released, stopped on the frame page, or never started; error: see error. */
+  state: "loading" | "playing" | "paused" | "ended" | "stopped" | "error";
+  /** Where it is, in seconds. */
+  time?: number;
+  /** Its length in seconds; null for a live stream or one that does not say. */
+  duration?: number | null;
+  live?: boolean;
+  /** The app's share of the frame's volume, as last asked. */
+  volume?: number;
+  muted?: boolean;
+  /** True when an output takes it: false when the frame has none, or something mutes it. */
+  audible?: boolean;
+  /** True when it plays on after its scene stops showing (the default for frameos.audio). */
+  background?: boolean;
+  /** When the frame's mixer ends it, in ms since 1970; null when it plays on (FrameOS 2026.12.7+). */
+  stopAt?: number | null;
+  /** The owner's level for it (the frame page's mixer). */
+  mixer?: FrameOSMixerLevel;
+  meta?: FrameOSSoundMeta;
+  /** What is heard of it now, when asked with bars / wave: bars 0..1 lowest first, wave -1..1, peak 0..1 per channel. */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
+  error?: string;
+  /** What it cannot do where it plays, in words a scene can show: in the browser's preview, that it waits for a click on the page, or plays without its equalizer and bars where its server does not let a page read it (FrameOS 2026.12.7+). */
+  note?: string;
+}
+/** One sound the frame's mixer has now (app.frame.sound.sources). */
+interface FrameOSSoundSource {
+  /** Its stable key: "<scene id>/<key>" for a scene's sound, "feedback" for the frame's signals. */
+  source: string;
+  /** The scene it is of ("" for the feedback), and its key there. */
+  scene: string;
+  key: string;
+  kind: "audio" | "video" | "feedback" | "record";
+  state: "loading" | "playing" | "paused" | "ended" | "stopped" | "error";
+  background: boolean;
+  /** The owner's level for it, 0 to 100, and its mute. */
+  volume: number;
+  muted: boolean;
+  /** The kind of output it plays on now ("" none; a recording plays on none). */
+  output: string;
+  /** What the frame page names it by (a file's name, a radio's host), when it has one. */
+  label?: string;
+  /** When it ends (frameos.audio's stopAt), in ms since 1970. */
+  stopAt?: number;
+  /** Each channel's level now, 0 to 1. */
+  peak?: [number, number];
+  /** What its tags say, when they say it (never its src). */
+  meta?: { title?: string; artist?: string; stream?: string; name?: string };
+}
+/**
+ * What frameos.record returns (docs/audio.md "Recording"). Its id is 0 when it cannot record (no microphone, the
+ * microphone off, no permission, the preview): error says why.
+ */
+interface FrameOSRecordingRef {
+  __frameosType: "recording";
+  id: number;
+  record: string;
+  /** The file it writes, in the assets, its extension its format's. */
+  to: string;
+  storage?: string;
+  /** What it writes: "wav" (16-bit PCM), "wav-adpcm" (IMA ADPCM, an ESP32's), "opus" (Ogg Opus), "m4a" (AAC). */
+  format: "wav" | "wav-adpcm" | "opus" | "m4a";
+  /** starting until the input is open; done once the file is whole (stopRecord, maxSeconds, the scene gone). */
+  state: "starting" | "recording" | "paused" | "done" | "error";
+  /** Seconds recorded. */
+  time: number;
+  /** The file's size so far, in bytes. */
+  bytes: number;
+  /** The kind of input it hears ("usb", "i2s", "pdm", "codec"). */
+  input?: string;
+  /** What it hears now, when asked with bars / wave; peak 0..1 per channel (a meter). */
+  bars?: number[];
+  wave?: number[];
+  peak?: [number, number];
   error?: string;
 }
 
@@ -1553,23 +1718,45 @@ declare namespace JSX {
   interface IntrinsicElements { [tag: string]: FrameOSElementProps; }
 }
 /**
- * memo(Component), as React's: called with props shallow-equal to its last
- * call at the same place (its turn among this render's calls, or its key),
- * the component does not run and the frame takes that element's layout and
- * drawing back as they were. A function made anew each render
- * (onClick={() => ...}) is never equal: pass values, make handlers inside.
+ * memo(Component), as React's: called with props shallow-equal to the call
+ * before at its place (its key, else its place and type), the component does
+ * not run and the frame takes its layout and drawing back as they were.
  */
 declare function memo<P extends Record<string, any>>(component: (props: P) => any): (props: P & { key?: string | number }) => any;
 /**
- * signal(value): a value a memo()'d component reads through .value, which
- * subscribes it. A handler that sets signals and nothing else the picture
- * reads redraws only the components that read them, without running get()
- * (docs/jsx-ui.md "Signals"). .peek() reads without subscribing. One
- * signal per list item, not one every item compares with.
+ * signal(value): a value a component reads through .value, which subscribes
+ * it. Setting it redraws only the components that read it, without running
+ * get() (docs/jsx-ui.md "Signals"). .peek() reads without subscribing.
  * FrameOS 2026.11.14+.
  */
 interface Signal<T> { value: T; peek(): T; }
 declare function signal<T>(value: T): Signal<T>;
+/**
+ * React's hooks, for a component (get() is the root one) of the tree the
+ * frame keeps (FrameOS 2026.12.7+, docs/jsx-ui.md "Components and their state"): the
+ * same hooks in the same order at every run. Setting a component's state
+ * redraws that component alone, without get(). The state lives with the
+ * app's interpreter, which a frame may let go between renders: what must
+ * outlive it goes in app.state (setState) or frameos.remember.
+ */
+declare function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void];
+declare function useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, (action: A) => void];
+declare function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initial: I, init: (initial: I) => S): [S, (action: A) => void];
+declare function useMemo<T>(make: () => T, deps: readonly any[]): T;
+declare function useCallback<T extends (...args: any[]) => any>(fn: T, deps: readonly any[]): T;
+declare function useRef<T>(initial: T): { current: T };
+/**
+ * Runs once the tree is read and before it is drawn, when the component is
+ * new, when a dep changed, or at every run without deps; what it sets is
+ * drawn by the same render. Return a cleanup: it runs before the effect runs
+ * again and when the component leaves.
+ */
+declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+declare function useLayoutEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+interface Context<T> { Provider: (props: { value: T; children?: any }) => any; }
+/** A value components read with useContext, from the nearest <Ctx.Provider value={...}> above them. */
+declare function createContext<T>(defaultValue: T): Context<T>;
+declare function useContext<T>(context: Context<T>): T;
 
 interface FrameOSApp {
   nodeId: number;
@@ -1654,9 +1841,24 @@ interface FrameOSApp {
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
      * status LED that lights with the notes (the reTerminal E-series and Sticky, the Waveshare PhotoPainter), the
-     * browser preview, and a frame its control plane renders for (which plays it if it has a buzzer). Undefined where
-     * nothing plays it, as on a Raspberry Pi (FrameOS 2026.11.17+). */
+     * browser preview, a frame its control plane renders for (which plays it if it has a buzzer), and a Raspberry Pi
+     * with a sound output (FrameOS 2026.12.7+). Undefined where nothing plays it (FrameOS 2026.11.17+). */
     tone?: boolean;
+    /** The frame's sound (docs/audio.md): its volume, 0 to 100, which every sound on the frame plays at, whether it is
+     * muted, and the kind of output each kind of sound goes to now ("hdmi", "headphones", "usb", "i2s", "speaker",
+     * "buzzer", "browser"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
+     * kind of input frameos.record hears now ("usb", "i2s", "pdm", "codec"; "" for none, or the microphone off),
+     * microphoneOff the owner's switch that stops every microphone.
+     * sources are the sounds the frame's mixer has now, each with the owner's level for it: a player shows what plays
+     * in the background. A scene shows the levels or says when nothing will be heard; it never sets the frame's or
+     * another sound's. Undefined where the frame says nothing of it: a Raspberry Pi, an ESP32 and the browser's
+     * preview, where the page plays and media is "browser", have it (FrameOS 2026.12.7+); a plane's render never does. */
+    sound?: { volume: number; muted: boolean; feedback: string; media: string; record: string; microphoneOff: boolean; sources: FrameOSSoundSource[] };
+    /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
+     * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
+     * frameos.audio plays where it is true too, and in the browser's preview, heard where app.frame.sound.media is
+     * not "" (FrameOS 2026.12.7+; undefined before). */
+    video?: boolean;
     /** The id of the scene showing; a layout's app gets the id of the scene it wraps, the one its <yield />
      * shows (FrameOS 2026.11.8+; undefined before). */
     sceneId?: string;
@@ -1865,10 +2067,11 @@ declare const frameos: {
    * length is left out), tone([[2093, 120], [0, 60], [3136, 240]]) up to 16 notes in a row, 0 Hz a rest. Pitches
    * are held to 100 to 10000 Hz (a piezo is loudest around 2000 to 4000), a note to 10 to 5000 ms, and a call to 10 s
    * in all. A call while notes sound replaces them. It returns at once and answers true when something plays it (see
-   * app.frame.tone), false where nothing plays it (a Raspberry Pi), and runtimes before FrameOS 2026.11.17, where it does
+   * app.frame.tone), false where nothing plays it, and runtimes before FrameOS 2026.11.17, where it does
    * not exist, so check typeof frameos.tone === "function" first. Call it when something is due, from get() of the
    * render that wakes for it (frameos.setNextSleep), and remember that it rang (frameos.setState): a scene renders
-   * again on a tap, and a sound at every render is noise (docs/tones.md). */
+   * again on a tap, and a sound at every render is noise (docs/tones.md). A Raspberry Pi plays it on its sound output
+   * (HDMI, the headphone jack, a USB card, a HAT) from FrameOS 2026.12.7, at the frame's volume (docs/audio.md). */
   tone(notes?: number | Array<[number, number]>, ms?: number): boolean;
   /** Asks the frame's host: preview {store, name}, install {store, name, show?: false to stay on this scene}, update
    * {store}, updateAll (every one of store().updates the frame may take, in one push: FrameOS 2026.11.15+), remove
@@ -2087,6 +2290,9 @@ declare const frameos: {
       offsetY?: number;
       blend?: string;
       autoFit?: boolean;
+      // Without a fit: each pixel of the box is the one pixel of the part under its centre, unmixed, so pixel art
+      // or a skin's sprites enlarged by a whole number stay sharp blocks (FrameOS 2026.12.7+; smooth before).
+      pixelated?: boolean;
     }
   ): FrameOSImageRef | null;
   /**
@@ -2195,6 +2401,10 @@ declare const frameos: {
    * every render: options apply at once, a new src starts again from start, loop plays a file from its start again
    * (and opens a stream that ended or failed again, every 10 s while it fails). A Raspberry Pi with ffmpeg plays it (Buildroot images have it); an ESP32
    * and the preview (any wasm runtime) answer state "error". 4 at most; it stops with the interpreter or releaseVideo.
+   * Its sound plays with it on the frame's sound output, at the frame's volume times volume (FrameOS 2026.12.7+,
+   * docs/audio.md), read from the same download as the picture: muted plays none (a camera wall), and audio in
+   * what it returns says whether it is heard. Its sound is a source of the frame's mixer like frameos.audio's, with
+   * the same eq, balance, bars and wave, and it plays only while its picture is drawn.
    */
   video(
     key: string,
@@ -2208,14 +2418,104 @@ declare const frameos: {
       /** Frames a second at most (30 by default, 60 at most): less is less work for the Pi. */
       fps?: number;
       fit?: "contain" | "cover" | "fill";
+      /** Its sound's share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
+      volume?: number;
+      /** No sound at all: its sound is not even decoded. */
+      muted?: boolean;
+      /** A 10-band equalizer with a preamp, Winamp's bands, each -12 to 12 dB: flat when left out. */
+      eq?: FrameOSEqualizer | null;
+      /** -1 the left alone, 0 both (the default), 1 the right alone. */
+      balance?: number;
+      /** Asks for its spectrum as heard now: this many bars (up to 75), 0..1, lowest first. */
+      bars?: number;
+      /** Asks for its wave as heard now: this many samples (up to 576), -1..1, and each channel's peak. */
+      wave?: number;
       /** http(s) request headers (an API key). */
       headers?: Record<string, string>;
     }
   ): FrameOSVideoRef;
-  /** Goes to a time in the video, in seconds. False when it is not playing. */
-  seekVideo(video: FrameOSVideoRef, seconds: number): boolean;
-  /** Stops the video now and lets its decoder go. */
-  releaseVideo(video: FrameOSVideoRef): boolean;
+  /**
+   * The app's sound called key, with no picture (FrameOS 2026.12.7+, docs/audio.md): a song, a podcast, a radio
+   * stream. src is a file in the assets (as readAsset takes it, storage too) or an http(s) URL; ffmpeg reads it on
+   * a Pi, so any format it knows. It plays on the frame's media output at the frame's volume, times the owner's
+   * level for it (the frame page's mixer), times volume. It is a source of the frame's mixer, "<scene id>/<key>"
+   * (app.frame.sound.sources): with background (the default) it plays on when its scene is switched away from, its
+   * window loses the focus or its interpreter goes, until releaseVideo, a new src, its end, its stopAt or Stop on the frame
+   * page; background: false pauses it while its scene does not show. Call it every render: options apply at once,
+   * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
+   * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
+   * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
+   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it, an ESP32 with
+   * a codec's speaker (MP3 and WAV, docs/audio.md "ESP32"), the browser's preview (2026.12.7+: the page plays an
+   * https stream or a file of the preview's assets, whatever the browser decodes, and note says what it cannot do
+   * there) and the Android frame's app (2026.12.7+: a file or an http(s) stream, whatever Android decodes); a plane's
+   * render answers state "error". 4 at most an app on a Pi, 2 sounds at once on an ESP32.
+   */
+  audio(
+    key: string,
+    options?: {
+      src?: string;
+      storage?: string;
+      loop?: boolean;
+      paused?: boolean;
+      /** Where a new src starts, in seconds. */
+      start?: number;
+      /** Plays on when its scene does not show, until it is stopped (true by default). */
+      background?: boolean;
+      /** When it ends, in ms since 1970 (Date.now() + 30 * 60e3): the frame's mixer fades it out over the 2 s before
+       * and stops it, whether its scene shows or not. Left out it stays as it is; null or 0 clears it. */
+      stopAt?: number | null;
+      /** Its share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
+      volume?: number;
+      muted?: boolean;
+      /** A 10-band equalizer with a preamp, Winamp's bands, each -12 to 12 dB: flat when left out. */
+      eq?: FrameOSEqualizer | null;
+      /** -1 the left alone, 0 both (the default), 1 the right alone. */
+      balance?: number;
+      /** Asks for its spectrum as heard now: this many bars (up to 75), 0..1, lowest first. */
+      bars?: number;
+      /** Asks for its wave as heard now: this many samples (up to 576), -1..1, and each channel's peak. */
+      wave?: number;
+      /** http(s) request headers (an API key). */
+      headers?: Record<string, string>;
+    }
+  ): FrameOSAudioRef;
+  /** Goes to a time in the video or the sound, in seconds. False when it is not playing. */
+  seekVideo(video: FrameOSVideoRef | FrameOSAudioRef, seconds: number): boolean;
+  /** Stops the video or the sound now and lets its decoder go. */
+  releaseVideo(video: FrameOSVideoRef | FrameOSAudioRef): boolean;
+  /**
+   * Records from the frame's microphone into a file in its assets (FrameOS 2026.12.7+, docs/audio.md
+   * "Recording"): the app's recording called key, started by the first call and going on while the app calls it
+   * every render, with the options as they are now (paused holds it). to is the file ("recordings/<key>
+   * <date> <time>" when left out), its extension the format's; format "wav" is what every host makes and plays
+   * (16-bit PCM on a Pi and in the browser, IMA ADPCM on an ESP32), "opus" and "m4a" a Pi's alone (elsewhere
+   * it writes wav and says so in format). It ends with stopRecord, at maxSeconds (300 by default, 3600 at most),
+   * when its scene stops showing and when the microphone is turned off: never in the background. While it records
+   * the frame draws its recording mark, which no scene covers. bars and wave ask what it hears now, for a meter.
+   * Called with the key alone it is the recording of that key. For an app whose config.json permissions include
+   * "microphone" (saving the scene adds it when the code calls this); an app without it and a frame with no
+   * microphone or with the microphone off answer id 0 and state "error". The browser's preview records from the
+   * page's microphone into its own assets, which stay in the browser.
+   */
+  record(
+    key: string,
+    options?: {
+      to?: string;
+      storage?: string;
+      format?: "wav" | "opus" | "m4a";
+      /** Samples a second, 8000 to 48000 (16000 by default: speech). */
+      rate?: number;
+      channels?: 1 | 2;
+      maxSeconds?: number;
+      paused?: boolean;
+      bars?: number;
+      wave?: number;
+    }
+  ): FrameOSRecordingRef;
+  /** Ends the app's recording called key: the file is whole when this returns, state "done" (FrameOS 2026.12.7+).
+   * The ref of a key that is not recording has id 0. */
+  stopRecord(key: string): FrameOSRecordingRef;
   /** What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read. */
   videoInfo(
     src: string,
@@ -2451,14 +2751,17 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | call or key | works on | permission |
 |---|---|---|
 | `frameos.accelerometer()` | ESP32 |  |
-| `frameos.tone()` | ESP32, preview |  |
+| `frameos.tone()` | Pi, ESP32, preview |  |
 | `frameos.storeAction()` | all | `store` |
 | `frameos.frame()` | all | `frame` |
 | `frameos.code()` | all | `code` |
 | `frameos.transfer()` | preview |  |
 | `frameos.video()` | Pi |  |
-| `frameos.seekVideo()` | Pi |  |
-| `frameos.releaseVideo()` | Pi |  |
+| `frameos.audio()` | Pi, ESP32, preview |  |
+| `frameos.seekVideo()` | Pi, preview |  |
+| `frameos.releaseVideo()` | Pi, preview |  |
+| `frameos.record()` | Pi, ESP32, preview | `microphone` |
+| `frameos.stopRecord()` | Pi, ESP32, preview | `microphone` |
 | `frameos.videoInfo()` | Pi |  |
 | `frameos.videoFrame()` | Pi |  |
 | `frameos.listAssets()` | all | `assets` |
@@ -2476,7 +2779,8 @@ the permission it takes in config.json's `permissions` (saving the scene fills t
 | `app.frame.batteryCharging` | ESP32 |  |
 | `app.frame.wifiRssi` | ESP32 |  |
 | `app.frame.accelerometer` | ESP32 |  |
-| `app.frame.tone` | ESP32, preview |  |
+| `app.frame.tone` | Pi, ESP32, preview |  |
+| `app.frame.sound` | Pi, ESP32, preview |  |
 <!-- END GENERATED: js-api -->
 
 ## Checklist

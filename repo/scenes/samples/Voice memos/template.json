@@ -1,10 +1,10 @@
 {
   "name": "Voice memos",
-  "description": "Voice memos that keep the voice key an AI key: hold it and speak, and what matches something on the screen is done (\"open the plumber memo\", \"delete the last one\", \"next page\"), what asks for the frame is the voice chat's, and only what matches nothing is saved as a memo (the scene's catch-all custom event, docs/voice-chat.md \"Voice actions\"). Without a microphone, type a memo and Save. Every memo is a text file in the assets folder (Voice memos/<date time>.txt, the folder is a setting), listed newest first a page at a time: tap one to read all of it, the bin to delete it (it asks first). Settings: title, folder, order, 12- or 24-hour times, and high contrast for black-and-white and grey panels (automatic by default).",
+  "description": "Voice memos on the frame: tap the big red button to record and again to stop (or hold it and talk, on a fast screen), or press the Action key. A level meter and the time show while it records, and it stops by itself at the limit you set. The memos are listed newest first, by day; open one to play it, pause it, go 10 seconds back or on, set how loud it plays, give it a name with the frame's keyboard, star it or delete it. Next and previous walk the list, Back goes back. Every memo is a file in the frame's assets, under recordings/, so the Assets panel lists them and any one can be downloaded there. Records on a frame with a microphone (a USB microphone or a HAT on a Raspberry Pi) and plays on one with a speaker; a frame with one but not the other does what it can and says so.",
   "config": null,
   "image": "./image.jpg",
   "imageWidth": 800,
   "imageHeight": 600,
   "scenes": "./scenes.json",
-  "frameosVersion": "2026.12.6"
+  "frameosVersion": "2026.12.7"
 }

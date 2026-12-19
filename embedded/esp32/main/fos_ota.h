@@ -71,7 +71,7 @@ bool fos_ota_has_source(void);
 /* Asking that source whether an update exists, in a task of its own, for
  * the settings page: the same manifest and signature checks as an install,
  * with nothing downloaded. The values are the page's `updateState`
- * (system/sceneSettings/scene.nim). */
+ * (system/apps/sceneSettings/app.tsx). */
 typedef enum {
     FOS_OTA_CHECK_IDLE,
     FOS_OTA_CHECK_RUNNING,

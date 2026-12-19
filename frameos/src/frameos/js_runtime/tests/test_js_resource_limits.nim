@@ -9,6 +9,7 @@ import frameos/js_runtime/runtime
 import frameos/interpreter
 import frameos/types
 import frameos/values
+import frameos/utils/image
 import pixie
 import std/tables
 
@@ -51,6 +52,22 @@ proc sleepingBinding(ctx: ptr JSContext): JSValue {.nimcall.} =
   ## Stands in for fetchText/readAsset: slow, but slow in Nim, not in JS.
   sleep(300)
   return nimIntToJS(ctx, 1'i32)
+
+proc localDecodeBinding(ctx: ptr JSContext): JSValue {.nimcall.} =
+  ## Stands in for fetchImage's decode of a body it holds (or loadAssetImage's
+  ## of a photo on the card): slow, and bounded by what it was handed.
+  let local = startLocalDecode()
+  defer: endLocalDecode(local)
+  sleep(300)
+  return nimIntToJS(ctx, 1'i32)
+
+var photoBody: string ## a PNG of noise, decoded by `decodeBinding`
+
+proc decodeBinding(ctx: ptr JSContext): JSValue {.nimcall.} =
+  ## A body fetchImage holds, decoded as a host decodes one.
+  var body = photoBody
+  let image = decodeImageWithDisplayBounds(body, maxEdge = 0, maxPixels = 0)
+  return nimIntToJS(ctx, image.width.int32)
 
 proc stalledRequestBinding(ctx: ptr JSContext): JSValue {.nimcall.} =
   ## An HTTP request that waited on its server (http_client notes the wait).
@@ -225,6 +242,86 @@ suite "wall-clock render deadline":
     sleep(250)
     check capToRenderDeadline(30_000) == 1
     check renderDeadlineRemainingMs() == 0
+
+suite "decodes of what is here are off the render deadline":
+  test "a script whose pictures take longer to decode than the deadline finishes":
+    # Download Image on 2026.12.6: run by the graph interpreter, a photo the
+    # frame took two minutes to decode failed at 90 s. Three 300 ms decodes
+    # against a 500 ms deadline, as the first test of the deadline's suite
+    # with sleeps, must all come back.
+    var js = newQuickJS()
+    defer: js.close()
+    js.registerFunction("localDecode", localDecodeBinding)
+    check armRenderDeadline(500)
+    defer: disarmRenderDeadline()
+    check js.eval("localDecode(); localDecode(); localDecode(); 7") == "7"
+    check not js.deadlineTripped()
+    check not renderDeadlinePassed()
+    check renderDeadlineRemainingMs() > 0
+
+  test "the decoders give their time back":
+    # The same through a decoder (image.nim), with a deadline a third of what
+    # the decode takes here.
+    var noise = newImage(1600, 1200)
+    var seed = 7'u32
+    for y in 0 ..< noise.height:
+      for x in 0 ..< noise.width:
+        seed = seed * 1664525'u32 + 1013904223'u32
+        noise[x, y] = rgbx(uint8(seed shr 24), uint8(seed shr 16), uint8(seed shr 8), 255)
+    photoBody = encodeImage(noise, PngFormat)
+    var body = photoBody
+    let started = getMonoTime()
+    discard decodeImageWithDisplayBounds(body, maxEdge = 0, maxPixels = 0)
+    let decodeMs = int((getMonoTime() - started).inMilliseconds)
+    var js = newQuickJS()
+    defer: js.close()
+    js.registerFunction("decode", decodeBinding)
+    check armRenderDeadline(max(20, decodeMs div 3))
+    defer: disarmRenderDeadline()
+    check js.eval("decode() + decode()") == "3200"
+    check not js.deadlineTripped()
+
+  test "a deadline that passed before the decode began stays passed":
+    check armRenderDeadline(100)
+    defer: disarmRenderDeadline()
+    sleep(150)
+    let local = startLocalDecode()
+    sleep(50)
+    endLocalDecode(local)
+    check renderDeadlinePassed()
+
+  test "a decode inside another gives its time back once":
+    check armRenderDeadline(400)
+    defer: disarmRenderDeadline()
+    let outer = startLocalDecode()
+    let inner = startLocalDecode()
+    check inner == 0
+    sleep(300)
+    endLocalDecode(inner)
+    endLocalDecode(outer)
+    # Given back twice, about 700 ms would be left.
+    check renderDeadlineRemainingMs() in 300 .. 420
+
+  test "no decode moves the deadline past its hard ceiling":
+    check armRenderDeadline(100, hardCeilingMs = 250)
+    defer: disarmRenderDeadline()
+    let local = startLocalDecode()
+    sleep(300)
+    endLocalDecode(local)
+    check renderDeadlinePassed()
+
+  test "after a run's abort the next run's decodes count from the start":
+    # An out-of-memory abort longjmps past the decode's defer: the depth it
+    # left would make every later decode an inner one.
+    discard startLocalDecode()
+    resetRunBudgets()
+    check armRenderDeadline(200)
+    defer: disarmRenderDeadline()
+    let local = startLocalDecode()
+    check local != 0
+    sleep(250)
+    endLocalDecode(local)
+    check not renderDeadlinePassed()
 
 suite "dispatch budget":
   test "a run may dispatch only so many events, and the first refusal is flagged once":

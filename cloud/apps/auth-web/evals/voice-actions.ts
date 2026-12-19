@@ -1,6 +1,6 @@
 // Voice actions eval (docs/voice-chat.md "Voice actions"): many utterances on
 // the real screen digests of docs/voice-action-fixtures.json (the To-do, with
-// and without the keyboard, Voice memos, a desktop with windows), each with
+// and without the keyboard, Text memos, a desktop with windows), each with
 // what it should do, decided by the real Jev through voice-actions.ts. Reports
 // the accuracy per kind and Jev's latency; with --speech, also the
 // transcription's, on speech made by OpenAI's TTS (what the frame would send).
@@ -51,7 +51,7 @@ const CASES: [string, string, Expect][] = [
   ["to-do", "Press add.", { tap: "Add" }],
   ["to-do", "Show me the calendar.", { scene: "Calendar" }],
   ["to-do", "Switch to the clock.", { scene: "Clock" }],
-  ["to-do", "Open voice memos.", { scene: "Voice memos" }],
+  ["to-do", "Open text memos.", { scene: "Text memos" }],
   ["to-do", "What's the weather like?", { chat: true }],
   ["to-do", "Add eggs and bread.", { chat: true }],
   ["to-do", "Tick off the dentist and the recycling.", { chat: true }],
@@ -71,19 +71,19 @@ const CASES: [string, string, Expect][] = [
   ["to-do-keyboard", "Enter.", { enter: true }],
   ["to-do-keyboard", "Delete the dentist.", { chat: true }],
   ["to-do-keyboard", "Show me the clock.", { scene: "Clock" }],
-  // Voice memos: what matches nothing is a memo.
-  ["voice-memos", "Open the plumber memo.", { tap: "Yesterday 08:15 Call the plumber about the kitchen tap" }],
-  ["voice-memos", "Read me the one about oat milk.", { tap: "Today 18:40 Buy oat milk and coffee beans" }],
-  ["voice-memos", "Delete the oat milk one.", { tap: "Delete@Today 18:40 Buy oat milk and coffee beans" }],
-  ["voice-memos", "Delete yesterday's memo.", { tap: "Delete@Yesterday 08:15 Call the plumber about the kitchen tap" }],
-  ["voice-memos", "Remind me to call mom on Sunday.", { event: "voiceMemo" }],
-  ["voice-memos", "The wifi password is on the fridge.", { event: "voiceMemo" }],
-  ["voice-memos", "Take a note: buy a birthday present for Ana.", { event: "voiceMemo" }],
-  ["voice-memos", "Idea for the garden: plant tulips in October.", { event: "voiceMemo" }],
-  ["voice-memos", "Next page.", { event: "forward" }],
-  ["voice-memos", "Go back.", { event: "back" }],
-  ["voice-memos", "Show me my to-do list.", { scene: "To-do" }],
-  ["voice-memos", "What's the time in Tokyo?", { chat: true }],
+  // Text memos: what matches nothing is a memo.
+  ["text-memos", "Open the plumber memo.", { tap: "Yesterday 08:15 Call the plumber about the kitchen tap" }],
+  ["text-memos", "Read me the one about oat milk.", { tap: "Today 18:40 Buy oat milk and coffee beans" }],
+  ["text-memos", "Delete the oat milk one.", { tap: "Delete@Today 18:40 Buy oat milk and coffee beans" }],
+  ["text-memos", "Delete yesterday's memo.", { tap: "Delete@Yesterday 08:15 Call the plumber about the kitchen tap" }],
+  ["text-memos", "Remind me to call mom on Sunday.", { event: "voiceMemo" }],
+  ["text-memos", "The wifi password is on the fridge.", { event: "voiceMemo" }],
+  ["text-memos", "Take a note: buy a birthday present for Ana.", { event: "voiceMemo" }],
+  ["text-memos", "Idea for the garden: plant tulips in October.", { event: "voiceMemo" }],
+  ["text-memos", "Next page.", { event: "forward" }],
+  ["text-memos", "Go back.", { event: "back" }],
+  ["text-memos", "Show me my to-do list.", { scene: "To-do" }],
+  ["text-memos", "What's the time in Tokyo?", { chat: true }],
   // A desktop with windows.
   ["desktop", "Bring the to-do list to the front.", { scene: "To-do" }],
   ["desktop", "Focus the clock window.", { scene: "Clock" }],

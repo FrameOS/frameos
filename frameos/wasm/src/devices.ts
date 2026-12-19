@@ -64,6 +64,9 @@ export interface DevicePreset {
 
 /** FOS_NIM_EMERGENCY_RESERVE_BYTES: armed at boot, outside the render budget. */
 const ESP32_EMERGENCY_RESERVE_BYTES = 1024 * 1024
+/** FOS_SYSTEM_HEAP_BYTES: the arena the frame's own screens run in, reserved
+ * at boot (docs/system-apps.md). No scene gets any of it. */
+const ESP32_SYSTEM_HEAP_BYTES = 256 * 1024
 /** What the boards report as `hardware.memory.psramBytes`. Both are the whole
  * chip: a 16 MB module registers all of it with the heap. */
 const ESP32_PSRAM_BYTES = 8 * 1024 * 1024
@@ -165,6 +168,10 @@ export const ESP32_SHARED_CANVAS_FIRMWARE = '2026.11.6'
  * canvas (esp32CanvasIsPanelBuffer). Older firmware keeps the two apart. */
 export const ESP32_PACK_IN_CANVAS_FIRMWARE = '2026.11.10'
 
+/** The first that does so on a frame turned sideways or upside down too: the
+ * picture packed at the canvas's head and turned into its tail. */
+export const ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE = '2026.12.6'
+
 /** The colour e-paper formats (fos_pixel_format_t): 5 four colours, 6 seven,
  * 7 Spectra 6. */
 function esp32PixelFormatIsPalette(pixelFormat: unknown): boolean {
@@ -185,8 +192,8 @@ export function esp32PalettePanelBufferBytes(width: number, height: number, pixe
   return Math.ceil(Math.max(1, width) / pixelsPerByte) * Math.max(1, height)
 }
 
-/** Whether the scene canvas is the panel buffer itself while nothing turns
- * it: a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
+/** Whether the scene canvas is the panel buffer itself: while nothing turns
+ * it a sixteen-grey panel's 4-bit canvas is its packed picture byte for byte
  * (the firmware's main.c canvas_is_panel_picture: one 1.31 MB buffer on a
  * reTerminal E1003, not two), and a colour panel's picture is packed into the
  * first bytes of its 565 canvas where the two apart would take more than half
@@ -203,8 +210,8 @@ export function esp32CanvasIsPanelBuffer(
   height: number,
   psramBytes: number
 ): boolean {
-  if (rotate !== 0) return false
-  if (pixelFormat === ESP32_PIXEL_4BPP_GRAY) return true
+  if (rotate === null) return false
+  if (pixelFormat === ESP32_PIXEL_4BPP_GRAY) return rotate === 0
   if (!esp32PixelFormatIsPalette(pixelFormat) || canvasBytesPerPixel !== 2) return false
   const canvasBytes = Math.max(1, width) * Math.max(1, height) * 2
   const apart = canvasBytes + esp32PalettePanelBufferBytes(width, height, pixelFormat)
@@ -233,7 +240,11 @@ export function esp32CanvasRotation(
   const version = firmwareVersionParts(firmwareVersion)
   if (!version) return null
   const minimum = (
-    esp32PixelFormatIsPalette(pixelFormat) ? ESP32_PACK_IN_CANVAS_FIRMWARE : ESP32_SHARED_CANVAS_FIRMWARE
+    !esp32PixelFormatIsPalette(pixelFormat)
+      ? ESP32_SHARED_CANVAS_FIRMWARE
+      : rotate === 0
+        ? ESP32_PACK_IN_CANVAS_FIRMWARE
+        : ESP32_TURNED_PACK_IN_CANVAS_FIRMWARE
   )
     .split('.')
     .map(Number)
@@ -248,9 +259,10 @@ export function esp32CanvasRotation(
 /** The heap an ESP32-S3 frame really has for rendering: PSRAM, less the panel
  * buffers the display driver owns — an e-paper panel's packed 4 bpp buffer
  * (none of its own where the canvas is that buffer, esp32CanvasIsPanelBuffer),
- * or an RGB565 LCD's packed buffer and the three frame buffers it scans — and
- * the emergency reserve armed at boot. The canvas is allocated out of what is
- * left. */
+ * or an RGB565 LCD's packed buffer and the three frame buffers it scans — the
+ * emergency reserve and the arena of the frame's own screens, both taken at
+ * boot. The canvas, the scenes' JavaScript and everything they draw come out
+ * of what is left, and the wasm runtime counts all three against it. */
 export function esp32DeviceHeapBytes(
   width: number,
   height: number,
@@ -271,7 +283,7 @@ export function esp32DeviceHeapBytes(
     : pixelFormat === ESP32_PIXEL_RGB565
       ? pixels * 2 * 4
       : Math.ceil(pixels / 2)
-  return Math.max(512 * 1024, psramBytes - packedBytes - ESP32_EMERGENCY_RESERVE_BYTES)
+  return Math.max(512 * 1024, psramBytes - packedBytes - ESP32_EMERGENCY_RESERVE_BYTES - ESP32_SYSTEM_HEAP_BYTES)
 }
 
 /** What the preview spends on the canvas that the device does not: a frame

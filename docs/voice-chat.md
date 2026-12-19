@@ -106,6 +106,11 @@ frame has no key hold and no microphone path (yet).
   set of cues; the LED never ends up in the recording. The reTerminal
   E1001/E1002 have one on GPIO6 (lit low), the E1003 on GPIO16 (lit low), the
   E1004 on GPIO48 (lit high).
+- **The recording mark** (docs/audio.md "Privacy"): while the microphone is
+  open the panel shows the red dot a recording shows, by the same rule: at
+  once on an LCD or a partially updating e-paper, with the next render on one
+  that refreshes whole (the LED says it meanwhile), and off again when the
+  microphone shuts (one render where it reached such a glass).
 - **Sounds** (`fos_buzzer.c`, all relative to `buzzer_tone_hz`):
   listening = four rising notes and a held top (the "sparkle", about 300 ms);
   sent = two quick rising notes; then, every two seconds until the answer, a
@@ -266,7 +271,9 @@ Content-Type: audio/L16; rate=16000; channels=1
   process's memory on both planes (like the cloud's AI turns): a restart
   mid-sentence loses the sentence, which the frame reports as an error.
 - Transcription: OpenAI `POST /v1/audio/transcriptions`, model
-  `gpt-4o-mini-transcribe`, the PCM wrapped as a WAV, the frame's scene names
+  `gpt-transcribe` (since 2026-12-18; `gpt-4o-mini-transcribe` before it
+  shuts down on 2027-02-26), billed by the second of audio and metered on the
+  cloud as one input unit a second, the PCM wrapped as a WAV, the frame's scene names
   as the `prompt` (so "the bird journal" is heard as the scene it is). The
   key is the one the plane's AI chat uses (backend: Settings → OpenAI
   `backendApiKey`; cloud: the account's key or the shared operator key
@@ -519,7 +526,7 @@ voice chat rows as ever; the log row is `voice_action {"did": {...}}`.
 
 The samples: **To-do** (its circle and bin say `title="Mark done"` /
 `"Delete"`: "add milk", "tick off the dentist", "delete the bike light one",
-"rename X to Y") and **Voice memos** (its `voiceMemo` is the scene's
+"rename X to Y") and **Text memos** (its `voiceMemo` is the scene's
 `fallback`: what matches nothing on the screen is saved as a memo).
 `cloud/apps/auth-web/evals/voice-actions` measures the decisions against Jev.
 

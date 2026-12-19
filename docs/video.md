@@ -34,10 +34,12 @@ export function get(app) {
   default, 60 at most): less is less work. `fit` (`contain`, `cover`, `fill`)
   wins over the `<img>`'s `object-*` class, which decides otherwise:
   `object-contain` (black bars), `object-cover` (cropped), `object-fill`.
-  `headers` go with an http(s) request (an API key).
+  `headers` go with an http(s) request (an API key). `volume` (0 to 1, 1 by
+  default) is its sound's share of the frame's volume and `muted` plays none
+  ("Sound", below).
 - What it returns: `{ __frameosType: "imageRef", id, width, height, video,
   src, state, time, duration, live, videoWidth, videoHeight, fps, decoder,
-  fast, error }`. `decoder` says what decodes it (`software`, `h264_v4l2m2m`,
+  fast, audio, error }`. `audio` is true while its sound is heard. `decoder` says what decodes it (`software`, `h264_v4l2m2m`,
   `vaapi`) and `fast` whether with a slow decoder's shortcuts ("Hardware").
   `state` is `loading` until the first frame, `playing`, `paused`, `ended`
   (the last frame showed; never with `loop`) or `error`. `duration` is null
@@ -64,6 +66,11 @@ export function get(app) {
   for a URL and 8 s for a file when the call states none). The render
   thread is what waits, so two minutes is the most: the service's watchdog
   restarts a frame after 900 s without a heartbeat.
+
+- **`app.frame.video`** says whether it plays here at all: true on a Linux
+  frame with ffmpeg, false on an ESP32, in the preview, on an Android frame
+  and on a Pi without ffmpeg. A scene offers a film where it is true, never
+  by reading an error's words.
 
 A JSX UI draws a video; a root `<svg>`'s `<image href>` of one does not. The
 `<img>` needs a size from its classes (`w-full h-full`, `flex-1`), as a URL's
@@ -551,6 +558,21 @@ held by no process until a reboot. FrameOS's pipe ends clean. The fallbacks
 are tested against a real ffmpeg given a decoder with no device, one short
 of memory and one that makes no frame (`test_video_player.nim`).
 
+## Sound
+
+A video plays its sound with it, at the frame's volume times its `volume`,
+on the output the frame sends media to (docs/audio.md "A video's
+soundtrack" and "One read"; `video/soundtrack.nim`): the ffmpeg that reads
+the source for its picture writes its sound on a second pipe, so a URL is
+downloaded once and a camera is one session. The picture keeps its own
+clock, and the sound is moved to it after each take of the picture (held
+back, skipped or played 0.5 % faster or slower, `fos_av_look` in
+`audio/fos_sound_rules.c`). It plays while its picture is drawn and stops
+2.5 s after the last take, so a scene switched away from or a list over it
+silences it. `muted: true` carries no sound at all, none decoded. A video
+unmuted while it plays starts again where it is, with its sound.
+`frameos.audio` (docs/audio.md) is the same mixer with no picture.
+
 ## Network
 
 A URL goes through `spawn_guard.nim` before ffmpeg sees it, as the RTSP
@@ -626,6 +648,14 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
   further on (`videoFrame`): made for e-paper.
+- **Plex** and **Jellyfin**: a movie or an episode from one's own media
+  server, which transcodes it to H.264 at the size it is laid out in, as one
+  progressive file (Plex's `start.mkv`, Jellyfin's `stream.mp4`: never HLS,
+  which the guard refuses), or plays the file as it is when it is H.264
+  already. Resumed where it was left, a seek on a transcode is a new
+  stream from there, and progress goes back to the server, so Continue
+  watching and watched marks follow. Both browse on every frame and offer
+  Play only where video plays: they state their needs without `video`.
 
 `frameos/src/frameos/tests/test_video_scenes.nim` plays them over clips made
 with lavfi (Video from URL over a local HTTP server); the player has its own

@@ -276,9 +276,10 @@ typedef struct {
     bool setup_on_screen; /* a touch LCD, set up from the settings panel, no portal */
 } fos_status_info_t;
 void frameos_nim_set_status_info(const fos_status_info_t *info);
-/* The next render draws the setup hotspot's screen (embedded_scene.nim
- * renderPortalInto: the code that joins it, in the runtime's font) instead of
- * the scene; a NULL `ssid` ends that. False when the runtime is not up. */
+/* The next render draws the setup hotspot's screen (the status screen's app
+ * with these facts, embedded_scene.nim: the code that joins it, in the
+ * runtime's font) instead of the scene; a NULL `ssid` ends that. False when
+ * the runtime is not up. */
 bool frameos_nim_set_portal_screen(const char *ssid, const char *pass, const char *ip);
 /* The frame's IANA time zone name (frameConfig.timeZone in scenes: the
  * weather app's open-meteo `timezone=`, `frame.timeZone` in JS apps). The

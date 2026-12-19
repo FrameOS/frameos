@@ -74,7 +74,7 @@ vi.mock("../../lib/ai/openai", async (importOriginal) => {
         ],
         outputText: round.text,
         status: "completed",
-        usage: { cachedInputTokens: 0, inputTokens: 10, outputTokens: 5, reasoningTokens: 0 },
+        usage: { cacheWriteTokens: 0, cachedInputTokens: 0, inputTokens: 10, outputTokens: 5, reasoningTokens: 0 },
       };
     },
   };

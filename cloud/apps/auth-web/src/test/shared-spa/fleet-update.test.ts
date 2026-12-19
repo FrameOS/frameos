@@ -3,9 +3,10 @@
 // "Update all" in the frames sidebar (fleetUpdateLogic): which active frames
 // it counts, which verb each control plane uses for one frame, and that a
 // click asks the frames one after another with a pause in between, spins
-// until the last request went out, and refuses to run twice at once. The
-// logic lives in frontend/src (the shared SPA, no test runner of its own), so
-// it is tested from auth-web like the other shared-spa suites.
+// until the last request went out, and refuses to run twice at once; and that
+// each frame's scene updates go along, a new version that gains a permission
+// asked about first, in one question for the lot. The logic lives in frontend/src (the shared SPA, no test runner
+// of its own), so it is tested from auth-web like the other shared-spa suites.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initKea } from "../../../../../../frontend/src/initKea";
@@ -23,6 +24,7 @@ vi.mock("../../../../../../frontend/src/utils/apiFetch", async (importOriginal) 
 import { framesModel } from "../../../../../../frontend/src/models/framesModel";
 import { longRunningTasksModel } from "../../../../../../frontend/src/models/longRunningTasksModel";
 import { publishedReleaseModel } from "../../../../../../frontend/src/models/publishedReleaseModel";
+import { repositoriesModel } from "../../../../../../frontend/src/models/repositoriesModel";
 import { pendingFrameosUpgrade } from "../../../../../../frontend/src/scenes/frame/frameLogic";
 import {
   FLEET_UPDATE_STAGGER_MS,
@@ -274,5 +276,285 @@ describe("fleetUpdateLogic on the cloud", () => {
     expect(longRunningTasksModel.values.visibleTasks.map((task) => [task.frameId, task.status])).toEqual([
       ["behind-1", "error"],
     ]);
+  });
+});
+
+// A scene that reads any file on the frame: what an update may not gain unseen.
+const READS_ALL_FILES = [{ id: "l", type: "app", data: { keyword: "data/localImage" } }];
+
+describe("fleetUpdateLogic takes the scene updates along on the cloud", () => {
+  const CLOCK = "11111111-1111-4111-8111-111111111111";
+  const FILES = "22222222-2222-4222-8222-222222222222";
+  let unmount: () => void = () => {};
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    testWindow.FRAMEOS_APP_CONFIG = { cloudMode: true };
+    apiFetchMock.mockImplementation(async (url) => {
+      if (url.endsWith("/command")) {
+        return Response.json({ ok: true });
+      }
+      if (url.endsWith("/scenes/update")) {
+        return Response.json({ status: "queued", connected: true, scenes: [{ scene_id: CLOCK, scene_version: 3 }] });
+      }
+      if (url.startsWith(`/api/store/scenes/${CLOCK}/scenes.json`)) {
+        return Response.json([{ id: "clock", name: "Clock", nodes: [], edges: [] }]);
+      }
+      if (url.startsWith(`/api/store/scenes/${FILES}/scenes.json`)) {
+        return Response.json([{ id: "files", name: "Files", nodes: READS_ALL_FILES, edges: [] }]);
+      }
+      return new Response("null", { status: 404 });
+    });
+    initKea({ memoryRouter: true });
+    framesModel.mount();
+    const source = (sceneId: string, held: number, update: number | null) => ({
+      scene_id: sceneId,
+      scene_version: null,
+      held_version: held,
+      update_version: update,
+      declared_settings_groups: [],
+      granted_settings_groups: [],
+    });
+    framesModel.actions.addFrame(
+      cloudFrame("with-scenes", {
+        last_state: { active_scene: "files" },
+        scenes: [
+          { id: "clock", name: "Clock", nodes: [], edges: [] },
+          { id: "files", name: "Files", nodes: [], edges: [] },
+        ],
+        cloud_scene_sources: { clock: source(CLOCK, 2, 3), files: source(FILES, 4, 5) },
+      } as Partial<FrameType>)
+    );
+    framesModel.actions.addFrame(cloudFrame("without"));
+    publishedReleaseModel.mount();
+    publishedReleaseModel.actions.loadPublishedReleaseSuccess(LATEST);
+    unmount = fleetUpdateLogic.mount();
+  });
+
+  afterEach(() => {
+    unmount();
+    consoleError.mockRestore();
+  });
+
+  it("says how many scenes go along", () => {
+    expect(Object.keys(fleetUpdateLogic.values.sceneUpdatesByFrame)).toEqual(["with-scenes"]);
+    expect(fleetUpdateLogic.values.updateAllButtonTitle).toBe(
+      `Update 2 active frames to FrameOS ${LATEST}, and 2 scenes to the latest version`
+    );
+  });
+
+  it("asks first when a new version gains a permission, then pushes every scene before the FrameOS update", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    // Nothing goes out while the question is open.
+    expect(commandPosts()).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest).toEqual({
+      asks: [
+        { frameId: "with-scenes", frameName: "Frame with-scenes", key: FILES, name: "Files", gained: ["files"], checked: true },
+      ],
+      risky: true,
+      keys: false,
+    });
+    expect(fleetUpdateLogic.values.updateAllPermissionFrames.map((frame) => frame.frameName)).toEqual([
+      "Frame with-scenes",
+    ]);
+    expect(fleetUpdateLogic.values.updatingAll).toBe(true);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest).toBeNull();
+    expect(commandPosts()).toEqual([
+      "/api/frames/with-scenes/scenes/update",
+      "/api/frames/with-scenes/command",
+      "/api/frames/without/command",
+    ]);
+    const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
+    // One push for both, and the frame keeps the scene it shows.
+    expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_ids: [CLOCK, FILES], active_scene_id: "files" });
+    expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
+    expect(fleetUpdateLogic.values.updatingAll).toBe(false);
+  });
+
+  it("updates without the scenes that gain a permission when asked to", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    expect(commandPosts()).toEqual([
+      "/api/frames/with-scenes/scenes/update",
+      "/api/frames/with-scenes/command",
+      "/api/frames/without/command",
+    ]);
+    const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
+    expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_id: CLOCK, active_scene_id: "files" });
+  });
+
+  it("starts nothing when the question is cancelled", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("cancel");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    expect(commandPosts()).toEqual([]);
+    expect(fleetUpdateLogic.values.updatingAll).toBe(false);
+    expect(fleetUpdateLogic.values.framesNeedingUpdate.map((frame) => frame.id)).toEqual(["with-scenes", "without"]);
+  });
+
+  it("names a version it could not read, and never takes it", async () => {
+    const answer = apiFetchMock.getMockImplementation();
+    apiFetchMock.mockImplementation(async (url, init) =>
+      url.startsWith(`/api/store/scenes/${FILES}/scenes.json`) ? new Response("null", { status: 500 }) : answer!(url, init)
+    );
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fleetUpdateLogic.values.updateAllPermissionFrames).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllUncheckedAsks.map((ask) => [ask.name, ask.checked])).toEqual([
+      ["Files", false],
+    ]);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(FLEET_UPDATE_STAGGER_MS + 10);
+    const update = apiFetchMock.mock.calls.find(([url]) => url.endsWith("/scenes/update"));
+    expect(JSON.parse(String(update?.[1]?.body))).toEqual({ scene_id: CLOCK, active_scene_id: "files" });
+  });
+});
+
+describe("fleetUpdateLogic takes the scene updates along on a backend", () => {
+  const REPOSITORY_URL = "https://repo.example/templates.json";
+  const origin = (templateId: string, sceneId: string) => ({
+    repositoryId: "repo",
+    repositoryUrl: REPOSITORY_URL,
+    templateId,
+    sceneId,
+    version: "v1",
+  });
+  const repository = {
+    id: "repo",
+    name: "Repo",
+    url: REPOSITORY_URL,
+    templates: [
+      {
+        id: "clock",
+        name: "Clock",
+        version: "v2",
+        scenes: [
+          {
+            id: "t-clock",
+            name: "Clock",
+            nodes: [{ id: "n", type: "event", data: { keyword: "render" } }],
+            edges: [],
+            fields: [{ name: "color", type: "string", value: "black" }],
+          },
+        ],
+      },
+      { id: "files", name: "Files", version: "v2", scenes: [{ id: "t-files", name: "Files", nodes: READS_ALL_FILES, edges: [] }] },
+    ],
+  };
+  let unmount: () => void = () => {};
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    apiFetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/repositories") {
+        return Response.json([repository]);
+      }
+      if (init?.method === "POST") {
+        return Response.json({ message: "Success" });
+      }
+      return new Response("null", { status: 404 });
+    });
+    initKea({ memoryRouter: true });
+    framesModel.mount();
+    framesModel.actions.addFrame(
+      backendFrame("7", {
+        scenes: [
+          {
+            id: "clock",
+            name: "Clock",
+            nodes: [],
+            edges: [],
+            fields: [{ name: "color", type: "string", value: "red" }],
+            origin: origin("clock", "t-clock"),
+          },
+          { id: "files", name: "Files", nodes: [], edges: [], origin: origin("files", "t-files") },
+        ],
+      } as Partial<FrameType>)
+    );
+    repositoriesModel.mount();
+    repositoriesModel.actions.loadRepositoriesSuccess([repository] as never);
+    unmount = fleetUpdateLogic.mount();
+  });
+
+  afterEach(() => {
+    unmount();
+    consoleError.mockRestore();
+  });
+
+  it("saves the newer versions before the full deploy sends them, the field values kept", async () => {
+    expect(fleetUpdateLogic.values.updateAllSceneCount).toBe(2);
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    // Files' new version reads every file: asked first, and left as it is.
+    expect(commandPosts()).toEqual([]);
+    expect(fleetUpdateLogic.values.updateAllPermissionRequest?.asks.map((ask) => [ask.name, ask.gained])).toEqual([
+      ["Files", ["files"]],
+    ]);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
+    await vi.advanceTimersByTimeAsync(10);
+    const posts = commandPosts();
+    expect(posts[0]).toBe("/api/frames/7");
+    expect(posts[1]).toMatch(/^\/api\/frames\/7\/deploy\?task_id=/);
+    expect(posts).toHaveLength(2);
+    const save = apiFetchMock.mock.calls.find(([url, init]) => url === "/api/frames/7" && init?.method === "POST");
+    const saved = JSON.parse(String(save?.[1]?.body));
+    const [clock, files] = saved.scenes;
+    expect(clock.id).toBe("clock");
+    // The new content, sanitized as the frame form's own update writes it.
+    expect(clock.nodes).toMatchObject([{ id: "n", type: "event", data: { keyword: "render" } }]);
+    expect(clock.fields).toEqual([{ name: "color", type: "string", value: "red" }]);
+    expect(clock.origin.version).toBe("v2");
+    // The one that would read every file stays as it was.
+    expect(files.nodes).toEqual([]);
+    expect(files.origin.version).toBe("v1");
+    expect(longRunningTasksModel.values.visibleTasks).toEqual([]);
+  });
+
+  it("saves the one that gains a permission too once it is allowed", async () => {
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("all");
+    await vi.advanceTimersByTimeAsync(10);
+    const save = apiFetchMock.mock.calls.find(([url, init]) => url === "/api/frames/7" && init?.method === "POST");
+    const [clock, files] = JSON.parse(String(save?.[1]?.body)).scenes;
+    expect(clock.origin.version).toBe("v2");
+    expect(files.nodes).toMatchObject(READS_ALL_FILES);
+    expect(files.origin.version).toBe("v2");
+  });
+
+  it("deploys an admin-only card's scenes first, and its upgrade waits for that deploy", async () => {
+    const card = framesModel.values.frames["7" as unknown as FrameType["id"]];
+    framesModel.actions.addFrame({
+      ...card,
+      mode: "buildroot",
+      ssh_pass: "",
+      ssh_keys: [],
+      buildroot: { adopted: true },
+    } as FrameType);
+    expect(fleetUpdateVerbForFrame(fleetUpdateLogic.values.framesNeedingUpdate[0])).toBe("deviceUpgrade");
+    fleetUpdateLogic.actions.updateAllFrames();
+    await vi.advanceTimersByTimeAsync(10);
+    fleetUpdateLogic.actions.answerUpdateAll("without");
+    await vi.advanceTimersByTimeAsync(10);
+    const posts = commandPosts();
+    expect(posts[0]).toBe("/api/frames/7");
+    expect(posts[1]).toMatch(/^\/api\/frames\/7\/fast_deploy\?task_id=/);
+    expect(posts).toHaveLength(2);
+    // Still deploying: no upgrade yet.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(commandPosts()).toHaveLength(2);
+    longRunningTasksModel.actions.finishTask({ frameId: card.id, kind: "deploy", status: "success" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(commandPosts()[2]).toBe("/api/frames/7/device/upgrade");
   });
 });

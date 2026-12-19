@@ -375,6 +375,88 @@ touch, both 2026-09-19):
   not bounce into two. The same checks passed on the E1004, sounds included
   (2026-10-18).
 
+### Sound on a Pi (`docs/audio.md`, #1424)
+
+No Pi with a speaker was to hand: the Linux side (ALSA, the outputs and the
+route, the mixer, a video's soundtrack, the inputs) ran under tests and in
+Docker alone. The two bench Pis (Cloud-W, Cloud-5) drive a HyperPixel and
+have no output.
+
+- [ ] **Pi 4 or 5, Raspberry Pi OS, HDMI with speakers plus the jack:** the
+  Video player and Camera wall have sound; HDMI unplugged, sound moves to the
+  jack within about 5 s and back when it is plugged in again; "Media plays
+  on: Headphone jack" moves it; the volume bar plays one note at the new
+  level; Mute, a `volumeUp` key rule and a 22:00 schedule row all act.
+- [ ] **A/V sync:** a clapperboard clip from a file and over http is within
+  about 40 ms after a few seconds; a seek and a loop have no gap or wobble;
+  note the second ffmpeg's CPU in `top`.
+- [ ] **A USB card and an I2S HAT** (a HiFiBerry DAC): the automatic order is
+  USB, HAT, HDMI, jack; a chosen card pulled out shows "(not connected)";
+  feedback on one output and media on the other.
+- [ ] **A Pi Zero 2 W on the new Buildroot base image:** `aplay -l` lists
+  `b1` and `Headphones` and HDMI sound plays; note the CPU of a 720p film
+  with sound and of a radio through `frameos.audio`.
+- [ ] **A radio's song on Bookworm (ffmpeg 5.1):** whether it prints
+  "Metadata update for StreamTitle" at the verbose level. If it does, the
+  Sounds page and `meta.stream` follow the song; if not, only the first title
+  shows.
+- [ ] **One read:** `ps` shows one ffmpeg reading a video's source and a
+  decoder reading a pipe, the router sees one download per URL, an MKV with a
+  big sound track does not stall the picture, and a video played with
+  `muted: true` has no `-map 0:a:0`.
+- [ ] **The music scenes on a Pi with a speaker and a USB microphone** (once
+  #1431 is in): Internet radio plays on while another scene shows, the
+  Sounds page lists it and Stop ends it, its sleep timer stops it with
+  another scene showing; Mixtape's equalizer and balance are heard and its
+  spectrum follows the music; Voice memos records, the red mark shows while
+  it records, and the microphone switched off stops it.
+- [ ] **The buzzer's volume** (a reTerminal E1001): volume 30 is quieter than
+  100; muted is silent while the LED still follows the notes; the commands
+  act from a frame-map rule; `hardware.volume` reaches both planes.
+- [ ] **Volume keys on a board rendered on the server** (a PhotoPainter or an
+  RLCD with its speaker, or an E1001's buzzer): RIGHT bound to Volume up and
+  LEFT to Volume down; each press sounds the signal at the new level at once,
+  logs `event:mapped` and works with the Wi-Fi off; an arrow held still walks
+  the scenes.
+
+### Sound on an ESP32 (`docs/audio.md` "ESP32", #1432)
+
+What ran: the ESP-Mosaico played a 128 kbps radio through its speaker for
+minutes with no late buffer through scene switches, taps and renders, the
+volume keys and Mute acted, Mixtape's bars and Internet radio played, and
+Voice memos recorded; the Touch-AMOLED-1.75 recorded two memos in a row with
+the round red mark (it plays, but nothing was heard: it needs a speaker attached).
+Everything else is open:
+
+- [ ] **The other codec boards, with a speaker:** the PhotoPainter, the
+  13.3E6 and the RLCD 4.2 play an MP3 from the card and a radio; an e-paper
+  refresh during playback leaves no late buffer (`audio` on the console); a
+  press's click is mixed in, not cut off.
+- [ ] **A radio when the Wi-Fi drops:** it comes back by itself; a `.pls`
+  is followed; the ICY title moves in `meta.stream` and on the Sounds page.
+- [ ] **An MP2 stream or a `.mp2` file** answers "an MP2 stream: this frame
+  plays MP3 and WAV" and plays nothing (minimp3 is built Layer III alone).
+- [ ] **A stop time:** `stopAt` a minute ahead fades over the last 2 s, the
+  state becomes `stopped`, and the Sounds page said "Stops at" before.
+- [ ] **Sleep and power:** `sound:awake` holds a deep sleep while a sound
+  plays and lets it go after a pause; the amplifier goes off 3 s after the
+  last sound and the idle current is back where it was before playback.
+- [ ] **Recording on the boards with a buzzer** (a reTerminal E1001, the
+  Sticky): Voice memos records from the PDM microphone and says the memo
+  plays elsewhere; on the E1001 (whole refresh) no extra refresh for the
+  mark, the LED on while it records; on the Sticky (partial) the mark up at
+  once and off at the stop.
+- [ ] **The voice key and a recording:** the voice key during a recording
+  gives the reject cue; a recording started while the voice chat listens
+  waits; switching the microphone off on the Sounds page ends a recording
+  with the file whole.
+- [ ] **A recording to the flash** (`storage: internal`, no card) stops at
+  half the free flash and the file plays.
+- [ ] **The two known gaps** (from #1432): the feedback source is listed only
+  while the speaker stream is on, and on an LCD a recording makes every
+  animation frame a whole-frame repaint (the mark marks the buffer written):
+  measure Mixtape's frame rate while recording, against without.
+
 ### ESP32 bench
 
 What already passed, so it is not repeated: flash-id detection picks the

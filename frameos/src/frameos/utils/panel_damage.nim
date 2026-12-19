@@ -25,7 +25,8 @@ from pixie/common import breathe  # a long pack lets its core's idle task run (a
 # The firmware is built for size; these loops run over every pixel of a frame
 # and are compiled at -O2 there, as embedded_main.nim's packers are.
 when defined(frameosEmbedded):
-  {.pragma: hotLoop, codegenDecl: "__attribute__((optimize(\"O2\"))) $# $#$#".}
+  from ../hot_loop import hotLoopDecl
+  {.pragma: hotLoop, codegenDecl: hotLoopDecl.}
 else:
   {.pragma: hotLoop.}
 

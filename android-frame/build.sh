@@ -79,7 +79,8 @@ cp ../e2e/assets/bird.png out/assets/frameos/bird.png
 javac --release 8 -classpath "$JAR" -d out/classes src/net/frameos/frame/*.java github/net/frameos/frame/*.java
 "$BT/d8" --lib "$JAR" --min-api 24 --output out out/classes/net/frameos/frame/*.class
 
-# The one native piece: passing the frame's fd to the runtime (jni/).
+# The native pieces (jni/): passing the frame's fd to the runtime, and the
+# frame's sound, the runtime's own mixer core (docs/audio.md "The Android frame").
 if [ -n "${ANDROID_NDK_ROOT:-}" ]; then
   CLANG=$(ls -d "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin | head -1)
 else
@@ -88,6 +89,10 @@ fi
 mkdir -p "out/lib/$ABI"
 "$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 -o "out/lib/$ABI/libframeosshm.so" \
   -Wl,-z,max-page-size=16384 jni/frameosshm.c
+AUDIO=../frameos/src/frameos/audio
+"$CLANG/${TRIPLE}21-clang" -shared -fPIC -O2 -o "out/lib/$ABI/libframeossound.so" \
+  -Wl,-z,max-page-size=16384 -Wl,--no-undefined -I "$AUDIO" \
+  jni/frameossound.c "$AUDIO/fos_mix.c" "$AUDIO/fos_volume.c" -lm
 
 cd out
 # The dex and lib/<abi>/ (the runtime, OpenSSL, the JNI library) into the APK

@@ -61,7 +61,7 @@ async function connect(check: InstallMemoryCheck) {
   });
 }
 
-const outOfMemory = "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 6.1 MB in use.";
+const outOfMemory = "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 5.8 MB in use.";
 
 describe("installing on a frame that renders in a few megabytes", () => {
   it("renders the store scene in the frame's memory and installs nothing when it runs out", async () => {

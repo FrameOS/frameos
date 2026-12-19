@@ -15,15 +15,19 @@ from cryptography.x509.oid import NameOID
 
 from app.utils import samsung_mdc
 from app.utils.samsung_mdc import (
+    SOURCE_PHONE,
+    SOURCE_USB,
     DisplayError,
     DisplayUnreachable,
     battery_command,
     content_download_command,
+    content_source_command,
     content_json,
     magic_packet,
     new_file_id,
     parse_battery,
     parse_byte_range,
+    parse_content_source,
     parse_mac,
     parse_reply,
 )
@@ -148,8 +152,15 @@ class FakeDisplay:
     """The display's side of a push: the greeting, TLS, the PIN, the battery
     and the content download command, answered as `mode` says."""
 
-    def __init__(self, tls: ssl.SSLContext, mode: str = "ack", battery: bool = True, download=None):
+    def __init__(
+        self, tls: ssl.SSLContext, mode: str = "ack", battery: bool = True, download=None, source: int | None = 4
+    ):
         self.tls = tls
+        # Its content source (4 Phone, 3 USB); None refuses the question.
+        self.source = source
+        self.source_asked = False
+        self.source_set: int | None = None
+        self.downloaded_before_set = False
         # What the display does with the content URL: fetch it (a coroutine
         # given the URL), or only say it did.
         self.download = download
@@ -189,11 +200,27 @@ class FakeDisplay:
             writer.write(b"MDCAUTH<<PASS>>")
             await writer.drain()
             command = await self.command(reader)
-            if command[1] == 0x1B:
-                self.battery_asked = command == battery_command()
-                writer.write(
-                    mdc_reply(True, 0x1B, b"\x73\x00\x01\x01\x1d\x02\x02") if self.battery else mdc_reply(False, 0x1B, b"\x73")
-                )
+            while command[1] == 0x1B or command[1] == 0xC7 and command[4] == 0x81:
+                if command[1] == 0x1B:
+                    self.battery_asked = command == battery_command()
+                    writer.write(
+                        mdc_reply(True, 0x1B, b"\x73\x00\x01\x01\x1d\x02\x02")
+                        if self.battery
+                        else mdc_reply(False, 0x1B, b"\x73")
+                    )
+                elif command == content_source_command():
+                    self.source_asked = True
+                    writer.write(
+                        mdc_reply(False, 0xC7, b"\x81")
+                        if self.source is None
+                        else mdc_reply(True, 0xC7, bytes([0x81, self.source]))
+                    )
+                else:
+                    # A second connection, after the download: the source set.
+                    self.source_set = command[5]
+                    self.downloaded_before_set = self.downloaded
+                    self.source = command[5]
+                    writer.write(mdc_reply(True, 0xC7, bytes([0x81, command[5]])))
                 await writer.drain()
                 command = await self.command(reader)
             self.content_url = command[7:7 + command[6]].decode()
@@ -239,6 +266,43 @@ async def test_a_push_hands_the_display_the_content_url_and_reads_its_battery(di
     assert display.content_url == "http://127.0.0.1:8989/api/frames/1/display/token/content.json"
     assert result.local_address == "127.0.0.1"
     assert result.battery is not None and result.battery.percent == 29 and result.battery.plugged_in
+
+
+@pytest.mark.asyncio
+async def test_a_push_reads_the_content_source_and_leaves_phone_as_it_is(display_tls):
+    async with FakeDisplay(display_tls) as display:
+        result, _ = await _push(display)
+    assert display.source_asked
+    assert result.content_source == SOURCE_PHONE and result.content_source_after is None
+    assert display.source_set is None
+
+
+@pytest.mark.asyncio
+async def test_a_display_on_usb_is_put_on_phone_once_it_has_the_picture(display_tls):
+    async with FakeDisplay(display_tls, source=SOURCE_USB) as display:
+        result, _ = await _push(display)
+    assert display.downloaded
+    assert display.source_set == SOURCE_PHONE and display.downloaded_before_set
+    assert result.content_source == SOURCE_USB and result.content_source_after == SOURCE_PHONE
+
+
+@pytest.mark.asyncio
+async def test_a_display_that_does_not_say_its_source_gets_the_picture_and_is_left_as_it_is(display_tls):
+    async with FakeDisplay(display_tls, source=None) as display:
+        result, _ = await _push(display)
+    assert display.downloaded and display.source_asked
+    assert result.content_source is None and display.source_set is None
+
+
+def test_the_content_source_is_asked_set_and_read_as_an_em32dx_answered_it():
+    assert content_source_command() == bytes.fromhex("aac700018149")
+    assert content_source_command(SOURCE_PHONE) == bytes.fromhex("aac7000281044e")
+    on_usb = mdc_reply(True, 0xC7, b"\x81\x03")
+    assert parse_content_source(parse_reply(on_usb[:4], on_usb[4:])) == SOURCE_USB
+    download_ack = mdc_reply(True, 0xC7, b"\x53\x01\x01")
+    assert parse_content_source(parse_reply(download_ack[:4], download_ack[4:])) is None
+    refused = mdc_reply(False, 0xC7, b"\x81")
+    assert parse_content_source(parse_reply(refused[:4], refused[4:])) is None
 
 
 @pytest.mark.asyncio

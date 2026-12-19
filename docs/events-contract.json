@@ -915,7 +915,7 @@
       "coalesce": "none",
       "log": "full",
       "hosts": {"linux": true, "esp32": true, "wasm": true},
-      "since": "2026.12.6"
+      "since": "2026.12.7"
     },
     {
       "name": "voiceChat",
@@ -962,6 +962,70 @@
       "log": "full",
       "hosts": {"linux": false, "esp32": true, "wasm": false},
       "since": "2026.12.5"
+    },
+    {
+      "name": "volumeUp",
+      "class": "device-command",
+      "description": "The frame's volume up by `step` percent (10 when left out), and unmuted (docs/audio.md \"Commands\"). The frame keeps it, says it in a `sound:volume` log line its plane adopts, and sounds one short signal at the new level. Never from a scene: a scene sets its own share of the volume. No preset binds it: a frame-map rule that does takes that key or knob from every scene. A plane sets the volume as the `volume` and `muted` settings, not by this.",
+      "listen": false,
+      "dispatch": false,
+      "payload": [
+        {"name": "step", "label": "Step (percent)", "type": "integer", "required": false}
+      ],
+      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel"],
+      "renderAfter": "never",
+      "coalesce": "none",
+      "log": "full",
+      "hosts": {"linux": true, "esp32": true, "wasm": false},
+      "since": "2026.12.7"
+    },
+    {
+      "name": "volumeDown",
+      "class": "device-command",
+      "description": "The frame's volume down by `step` percent (10 when left out), to 0 at least; 0 is quiet, not muted (docs/audio.md \"Commands\"). Kept, logged and heard as `volumeUp` is.",
+      "listen": false,
+      "dispatch": false,
+      "payload": [
+        {"name": "step", "label": "Step (percent)", "type": "integer", "required": false}
+      ],
+      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel"],
+      "renderAfter": "never",
+      "coalesce": "none",
+      "log": "full",
+      "hosts": {"linux": true, "esp32": true, "wasm": false},
+      "since": "2026.12.7"
+    },
+    {
+      "name": "setVolume",
+      "class": "device-command",
+      "description": "Set the frame's volume (`volume`, 0 to 100) or its mute (`muted`), or both (docs/audio.md \"Commands\"): mute and unmute are this. Kept, logged and heard as `volumeUp` is. Two schedule rows of it are quiet hours. From `driver`, the Android frame's media volume moved by its keys or slider (docs/audio.md \"The Android frame\").",
+      "listen": false,
+      "dispatch": false,
+      "payload": [
+        {"name": "volume", "label": "Volume (percent)", "type": "integer", "required": false},
+        {"name": "muted", "label": "Muted", "type": "boolean", "required": false}
+      ],
+      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel", "driver"],
+      "schedule": {"label": "Set the volume", "description": "Set the frame's volume or mute it at a time: mute at night, unmute in the morning.", "since": "2026.12.7"},
+      "renderAfter": "never",
+      "coalesce": "none",
+      "log": "full",
+      "hosts": {"linux": true, "esp32": true, "wasm": false},
+      "since": "2026.12.7"
+    },
+    {
+      "name": "toggleMute",
+      "class": "device-command",
+      "description": "Mute the frame when it is not, and unmute it when it is (docs/audio.md \"Commands\"). Kept, logged and heard as `volumeUp` is.",
+      "listen": false,
+      "dispatch": false,
+      "payload": [],
+      "origins": ["schedule", "http:write", "http:admin", "system", "eventMap", "panel"],
+      "renderAfter": "never",
+      "coalesce": "none",
+      "log": "full",
+      "hosts": {"linux": true, "esp32": true, "wasm": false},
+      "since": "2026.12.7"
     }
   ],
   "scenes": {

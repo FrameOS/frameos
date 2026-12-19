@@ -49,11 +49,11 @@ def test_an_e1003_whose_firmware_shares_the_panel_buffer_has_one_buffer_more():
 
     shared = frame_render_device(e1003(0, "2026.11.6"))
     assert shared is not None and shared.rotate == 0
-    assert shared.limits(1872, 1404)["memoryBytes"] == 16_539_040
+    assert shared.limits(1872, 1404)["memoryBytes"] == 16_276_896
     for rotate, version in ((90, "2026.11.6"), (0, "2026.11.5"), (0, None)):
         device = frame_render_device(e1003(rotate, version))
         assert device is not None
-        assert device.limits(1872, 1404)["memoryBytes"] == 15_224_896, (rotate, version)
+        assert device.limits(1872, 1404)["memoryBytes"] == 14_962_752, (rotate, version)
     # A rotation the row never set is the device's default, 0.
     assert frame_render_device(e1003(None, "2026.12.0")).rotate == 0
     # The deploy baseline's version when no boot has been heard.
@@ -73,17 +73,20 @@ def test_a_colour_panel_packs_in_its_canvas_only_where_memory_needs_it():
 
     e1004 = frame_render_device(frame("seeed_reterminal_e1004", 1200, 1600))
     assert e1004 is not None and e1004.rotate == 0 and e1004.pixel_format == 7
-    assert e1004.limits(1200, 1600)["memoryBytes"] == 11_180_032
+    assert e1004.limits(1200, 1600)["memoryBytes"] == 10_917_888
     e1002 = frame_render_device(frame("seeed_reterminal_e1002", 800, 480))
     assert e1002 is not None and e1002.rotate == 0 and e1002.pixel_format == 7
-    assert e1002.limits(800, 480)["memoryBytes"] == 7_916_032
+    assert e1002.limits(800, 480)["memoryBytes"] == 7_653_888
     # The four colours' buffer is a quarter of a byte a pixel (panel_buffer_size).
     assert esp32_palette_panel_buffer_bytes(800, 480, 5) == 96_000
     assert esp32_palette_panel_buffer_bytes(801, 480, 7) == 192_480
     assert not esp32_canvas_is_panel_buffer(7, 0, 2, 800, 480, 8 * 1024 * 1024)
     assert esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 8 * 1024 * 1024)
     assert not esp32_canvas_is_panel_buffer(7, 0, 2, 1200, 1600, 16 * 1024 * 1024)
-    assert not esp32_canvas_is_panel_buffer(7, 90, 2, 1200, 1600, 8 * 1024 * 1024)
+    # Turned, the picture is turned inside the canvas (and given only to
+    # firmware that does: esp32_canvas_rotation). A sixteen-grey one is not.
+    assert esp32_canvas_is_panel_buffer(7, 90, 2, 1200, 1600, 8 * 1024 * 1024)
+    assert not esp32_canvas_is_panel_buffer(8, 90, 0.5, 1872, 1404, 8 * 1024 * 1024)
     # The sixteen greys' rule is the size's no matter.
     assert esp32_canvas_is_panel_buffer(8, 0, 0.5, 800, 480, 16 * 1024 * 1024)
 
@@ -93,7 +96,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     device = frame_render_device(e1004)
     assert device is not None
     assert device.label == "ESP32 with 8 MB PSRAM"
-    assert device.limits(1200, 1600)["memoryBytes"] == 10_220_032
+    assert device.limits(1200, 1600)["memoryBytes"] == 9_957_888
 
     sixteen = Frame(id=2, mode="embedded", embedded={"platform": "esp32-s3", "psramMB": 16})
     assert frame_render_device(sixteen).label == "ESP32 with 16 MB PSRAM"
@@ -103,7 +106,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     e1003 = Frame(id=3, mode="embedded", device="waveshare.EPD_10in3", embedded={"hardwarePreset": "seeed_reterminal_e1003"})
     device = frame_render_device(e1003)
     assert device is not None and device.pixel_format == 8
-    assert device.limits(1872, 1404)["memoryBytes"] == 15_224_896
+    assert device.limits(1872, 1404)["memoryBytes"] == 14_962_752
     assert frame_render_device(e1004).pixel_format == 7
 
     # The SenseCAP Indicator's LCD: a 565 canvas that is its own frame buffer,
@@ -112,7 +115,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
                       embedded={"hardwarePreset": "seeed_sensecap_indicator_d1"})
     device = frame_render_device(indicator)
     assert device is not None and device.pixel_format == 9
-    assert device.limits(480, 480)["memoryBytes"] == 5_957_632
+    assert device.limits(480, 480)["memoryBytes"] == 5_695_488
 
     # The Sunton 7" 800x480 LCD: the same three-buffer charge, and each frame
     # buffer is 768 KB, so the heap is smaller than the Indicator's.
@@ -121,7 +124,7 @@ def test_an_esp32_that_renders_on_the_device_renders_in_its_psram():
     device = frame_render_device(sunton)
     assert device is not None and device.pixel_format == 9
     assert device.label == "ESP32 with 8 MB PSRAM"
-    assert device.limits(800, 480)["memoryBytes"] == 5_036_032
+    assert device.limits(800, 480)["memoryBytes"] == 4_773_888
 
 
 def test_frames_that_do_not_render_in_a_few_megabytes_render_unlimited():
@@ -139,4 +142,4 @@ def test_out_of_memory_reads_in_the_devices_bytes():
     # What the wasm renderer refused for the E1004 clock scene: a second
     # 1200x1600 RGBX image, with the RGBX preview canvas already in use.
     text = describe_out_of_memory(7_680_004, 8_416_300, limits)
-    assert text == "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 6.1 MB in use."
+    assert text == "Out of memory: an allocation of 7.3 MB was refused with 4.4 MB of the device's 5.8 MB in use."

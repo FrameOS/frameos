@@ -115,8 +115,12 @@ export type ConversionItem =
       reason: string;
     };
 
+// As OpenAI reports it: `inputTokens` INCLUDES the cached reads and the cache
+// writes (the ledger splits them), `outputTokens` the reasoning.
 export type ModelUsage = {
   inputTokens: number;
+  cachedInputTokens: number;
+  cacheWriteTokens: number;
   outputTokens: number;
   reasoningTokens: number;
 };

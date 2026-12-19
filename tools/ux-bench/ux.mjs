@@ -14,7 +14,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { deflateSync } from 'node:zlib'
@@ -48,6 +48,7 @@ const BUILTINS = !!args.builtins // the scene list, settings and frame page inst
 const SCENE_COUNT = args.sceneCount ? Math.max(2, Number(args.sceneCount)) : null
 const CACHE_DIR = args.cache || join(process.env.HOME, '.frameos-bench/ux/http-cache')
 mkdirSync(CACHE_DIR, { recursive: true })
+const FORECAST_HOSTS = /^https?:\/\/(api\.open-meteo\.com|api\.met\.no|wttr\.in)\//
 
 const panels = JSON.parse(readFileSync(join(here, 'panels.json'), 'utf-8'))
 const panel = panels[PANEL_KEY]
@@ -111,7 +112,12 @@ class SyncXMLHttpRequest {
     const cacheFile = join(CACHE_DIR, key + '.json')
     let result
     const started = Date.now()
-    if (existsSync(cacheFile)) {
+    // A forecast is of its day: one kept for weeks has no hour left in it, and
+    // the scenes that draw it failed for that alone (2026-12-17). Asked for
+    // again after a day; an old one is still better than none.
+    const kept = existsSync(cacheFile)
+    const stale = kept && FORECAST_HOSTS.test(this._url) && started - statSync(cacheFile).mtimeMs > 24 * 3600 * 1000
+    if (kept && !stale) {
       result = JSON.parse(readFileSync(cacheFile, 'utf-8'))
     } else {
       const request = {
@@ -130,7 +136,9 @@ class SyncXMLHttpRequest {
       // Only what worked is kept: a refusal (403, 429) may be the harness's
       // own doing or the API's mood that day, and a run that kept one would
       // show it for good (a 403 kept from before the User-Agent fix).
-      if (result.status && result.status < 400) {
+      if (stale && !(result.status && result.status < 400)) {
+        result = JSON.parse(readFileSync(cacheFile, 'utf-8'))
+      } else if (result.status && result.status < 400) {
         const tmp = `${cacheFile}.${process.pid}`
         writeFileSync(tmp, JSON.stringify(result))
         renameSync(tmp, cacheFile)
@@ -751,18 +759,25 @@ async function runBuiltins() {
     const r = render()
     const l = takeLogs()
     let memPeak = null
+    // What a render that ran out asked for and how much was held then: the
+    // step explains itself (a second canvas-sized picture, or a slow fill).
+    let memFailed = null
+    let memUsed = null
     try {
       memPeak = memBefore === null ? null : call('frameos_wasm_memory_peak', 'number', [], []) - memBefore
+      memUsed = call('frameos_wasm_memory_used', 'number', [], [])
+      if (r.code === 3) memFailed = call('frameos_wasm_memory_failed', 'number', [], [])
     } catch {}
     const placed = uiElements()
     const s = { tag, before, after: currentScene(), delivered, inputMs: Math.round(inputMs), renderMs: Math.round(r.ms), code: r.code,
-      changed: diffFraction(prev, r.pixels), logErrors: errorsIn(l), error: r.error, shot: save(tag, r), memPeak,
+      changed: diffFraction(prev, r.pixels), logErrors: errorsIn(l), error: r.error, shot: save(tag, r), memPeak, memUsed, memFailed,
       uiElements: placed ? placed.filter((e) => e.scene === currentScene()).length : null,
       press: pressMap().filter((p) => p.taken).length, texts: textProblems(currentScene()), elements: elementProblems(currentScene()) }
     prev = r.pixels
     results.push(s)
     console.error(`[${PANEL_KEY}] ${tag}: ${s.after} ${s.renderMs} ms changed ${s.changed}` +
-      (memPeak === null ? '' : ` peak +${Math.round(memPeak / 1024)} KB`) + (s.uiElements === null ? '' : ` ${s.uiElements} elements`))
+      (memPeak === null ? '' : ` peak +${Math.round(memPeak / 1024)} KB`) + (s.uiElements === null ? '' : ` ${s.uiElements} elements`) +
+      (memFailed === null ? '' : ` OUT OF MEMORY: ${memFailed} bytes asked with ${memUsed} of ${panel.memoryBytes} held`))
     return s
   }
   const ev = (name, payload = {}) => () => call('frameos_wasm_event', 'boolean', ['string', 'string'], [name, JSON.stringify(payload)])

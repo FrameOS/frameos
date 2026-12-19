@@ -120,6 +120,13 @@ async def test_save_never_widens_what_a_scene_may_do(async_client, no_auth_clien
     installer["sources"]["app.ts"] = "export function get() { frameos . storeAction ('install', { store }) }"
     response = await post(no_auth_client, frame, {"action": "save", "scene": scene("new", thing=installer)})
     assert response.json()["needs"] == ["store"]
+    # So is the microphone (docs/audio.md "Privacy"), declared or called.
+    response = await post(no_auth_client, frame, {"action": "save", "scene": scene("new", thing=js_app(["microphone"]))})
+    assert response.json()["needs"] == ["microphone"]
+    recorder = js_app([])
+    recorder["sources"]["app.ts"] = "export function get() { return frameos.record('memo', { maxSeconds: 60 }) }"
+    response = await post(no_auth_client, frame, {"action": "save", "scene": scene("new", thing=recorder)})
+    assert response.json()["needs"] == ["microphone"]
     # A built-in app counts by its own config.json.
     chromium = {**scene("shot"), "nodes": [{"id": "c", "type": "app", "data": {"keyword": "data/chromiumScreenshot"}}]}
     response = await post(no_auth_client, frame, {"action": "save", "scene": chromium})

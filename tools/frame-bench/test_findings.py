@@ -5,6 +5,8 @@ Run: python3 -m pytest tools/frame-bench/test_findings.py"""
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from framebench import report, suites  # noqa: E402
@@ -208,11 +210,118 @@ class LayoutConsole:
 
 def test_a_layout_chosen_on_the_frame_is_seen():
     from framebench.benchmarks import frame_layout
+    clock = 'loadScene: "clock" resident (1 of 11)'
     worn = 'loadScene: "layout-windows-98" resident alongside'
-    assert frame_layout(LayoutConsole(['', '', worn], {'id': 'clock'}), 'clock') == 'layout-windows-98'
+    # Beside the boot's first scene, which does not name it: the frame's.
+    assert frame_layout(LayoutConsole(['', clock, worn], {'id': 'clock'}), 'clock') == 'layout-windows-98'
     # The scene's own (its install's), one from before the boot, and none.
     own = {'id': 'clock', 'layout': {'sceneId': 'layout-windows-98'}}
-    assert frame_layout(LayoutConsole(['', '', worn], own), 'clock') is None
-    assert frame_layout(LayoutConsole([worn, ''], {'id': 'clock'}), 'clock') is None
-    assert frame_layout(LayoutConsole(['', '', worn], None), 'clock') is None
-    assert frame_layout(LayoutConsole(['', 'loadScene: "clock" resident (1 of 11)'], {'id': 'clock'}), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock, worn], own), 'clock') is None
+    assert frame_layout(LayoutConsole([clock, worn, ''], {'id': 'clock'}), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock, worn], None), 'clock') is None
+    assert frame_layout(LayoutConsole(['', clock], {'id': 'clock'}), 'clock') is None
+
+
+def test_a_desktop_carried_after_the_boot_is_no_choice():
+    """The SenseCAP, 2026-12-18: booted on Scene store with nothing around it,
+    then Home, whose own Windows 98 was carried into the next scene. Read off
+    that scene, it was the frame's choice, and the suite's restore made it
+    one."""
+    from framebench.benchmarks import frame_layout
+    lines = ['', 'loadScene: "scene-store" resident (1 of 23)', 'loadScene: "home" resident (1 of 23)',
+             'loadScene: "7edb9ece" resident alongside', 'loadScene: "slideshow" resident (1 of 23)']
+    assert frame_layout(LayoutConsole(lines, {'id': 'slideshow'}), 'slideshow') is None
+
+
+# ------------------------------------------------ a console that ran late
+# (The full bench of 2026-12-17, nine boards on one host.) The AMOLED 1.75"
+# switched to Pixel toys in 372 ms and its lines came 13 s after it.
+METRICS = '{"event":"metrics","source":"esp32","uptimeSeconds":%d,"renders":1}'
+
+
+class HeardConsole(ScriptConsole):
+    def __init__(self, history, script=()):
+        super().__init__(script)
+        self.history = list(history)
+
+    def history_since(self, t):
+        return [x for when, x in self.history if when >= t]
+
+    def wait_for(self, pred, timeout):
+        while self.script:
+            when, text = self.script.pop(0)
+            self.history.append((when, text))
+            if pred(text):
+                return when, text, []
+        return None, None, []
+
+
+def test_lateness_is_what_a_line_has_over_the_boots_best():
+    points = [(10.0, 4), (20.1, 14), (393.2, 387), (411.8, 392), (430.0, 424)]
+    assert suites.lateness_s(points, 397.0) == pytest.approx(13.8, abs=0.1)
+    assert suites.lateness_s(points, 425.0) == pytest.approx(0.0, abs=0.1)
+    # Another boot has another difference of the clocks.
+    assert suites.lateness_s([(10.0, 4), (500.0, 494), (510.0, 2), (520.0, 12)], 505.0) == 0
+    assert suites.lateness_s([], 0.0) == 0
+
+
+def test_a_switch_the_console_was_late_for_is_not_the_boards():
+    slow = suites.issue('slow', 'switch_wait', 'scene Pixel toys', 'slow')
+    entry = {'wall_ms': 13021, 'done_ms': 372}
+    con = HeardConsole([(10.0, METRICS % 4), (393.2, METRICS % 387)],
+                       [(410.5, 'render #954 done in 372 ms'), (411.8, METRICS % 392)])
+    got = suites.slow_wait(con, 397.3, entry, slow, suites.issue('note', 'console_late', 'scene Pixel toys', ''))
+    assert got['severity'] == 'note' and got['kind'] == 'console_late' and '14 s behind' in got['detail']
+    assert entry['wall_ms'] is None and entry['done_ms'] is None and entry['console_late_s'] == 13.8
+
+
+def test_a_switch_the_board_waited_for_stays_slow():
+    slow = suites.issue('slow', 'switch_wait', 'scene Weather', 'slow')
+    for lines in ([(411.8, METRICS % 405)],  # on time
+                  [(414.4, METRICS % 405)],  # 2.6 s late of a 13 s wait
+                  []):                       # nothing that says
+        entry = {'wall_ms': 13021, 'done_ms': 372}
+        con = HeardConsole([(10.0, METRICS % 4), (393.2, METRICS % 387)], lines)
+        assert suites.slow_wait(con, 397.3, entry, slow, suites.issue('note', 'console_late', 'x', '')) is slow
+        assert entry == {'wall_ms': 13021, 'done_ms': 372}
+
+
+# ------------------------------------- an earlier run that measured otherwise
+def warm_row(name, ms, asked):
+    row = {'name': name, 'warm': [{'render_ms': ms, 'ms': ms, 'done_ms': ms, 'in_place': True} for _ in range(3)]}
+    return {**row, 'asked': True} if asked else row
+
+
+def test_a_render_the_earlier_run_could_not_tell_is_no_regression():
+    old, new = warm_row('Analog clock face', 71, False), warm_row('Analog clock face', 1683, True)
+    issues = report.compare(run([new]), run([old]))
+    assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
+    # Both say which render it was: what it reads is what it is.
+    issues = report.compare(run([new]), run([{**old, 'asked': True}]))
+    assert [(i['severity'], i['kind']) for i in issues] == [('fail', 'regression')]
+
+
+def bench_run(flick_ms, layout):
+    suite = {'benchmark': {'scroll': {'gestures': {'flick': {'avg_ms': flick_ms, 'fps': 3}}}},
+             'issues': [suites.issue('note', 'frame_layout', 'benchmark', 'taken off')] if layout else []}
+    return {'frames': [{'name': 'Advance 7', 'suites': {'benchmark': suite}}]}
+
+
+def test_a_benchmark_drawn_in_a_window_is_not_compared_with_a_whole_panels():
+    issues = report.compare(bench_run(335, True), bench_run(82, False))
+    assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
+    assert [i['kind'] for i in report.compare(bench_run(335, True), bench_run(82, True))] == ['scroll_regression']
+    assert [i['kind'] for i in report.compare(bench_run(335, False), bench_run(82, False))] == ['scroll_regression']
+
+
+# ------------------------------------------- the build a run is filed under
+def test_a_run_is_filed_under_what_the_board_said_not_the_saved_inventory(tmp_path, monkeypatch):
+    # Nine boards flashed with main were filed as the release they ran when
+    # inventory.json was saved (2026-12-17).
+    import bench
+    said = {'version': '2026.12.5', 'elfSha256': 'd7ff5c65d99358f4ce0e82a8', 'board': {}}
+    monkeypatch.setattr(bench, 'SUITES', {'status': lambda ctx, frame: {'status': said, 'issues': []}})
+    results = []
+    ctx = type('Ctx', (), {'out_dir': str(tmp_path)})()
+    bench.run_frame(ctx, {'name': 'x', 'kind': 'local', 'version': '2026.12.3', 'elf': '66f91d80ddd535c6'}, ['status'], results)
+    assert (results[0]['version'], results[0]['elf']) == ('2026.12.5', 'd7ff5c65d99358f4')

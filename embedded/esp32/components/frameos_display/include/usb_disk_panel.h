@@ -12,6 +12,11 @@
  * The chip's USB port is the display's: the OTG controller takes the PHY from
  * USB-Serial/JTAG, so the console is the UART's alone (main.c claims the
  * pads for it, fos_usb_pads_claim).
+ *
+ * Or the pictures go another way (`sink`: an EMDX over the network,
+ * main/fos_emdx.c, `picture_via` network): the same files, numbered and
+ * named the same, handed to the sink, and the USB port is left alone (the
+ * board only takes its power from it).
  * Only on an ESP32-S3; elsewhere the panel does not start.
  */
 #pragma once
@@ -53,6 +58,12 @@ typedef struct {
      * keeps a copy of every picture by its name and shows that copy for a
      * name it has seen); NULL counts from 1 at every start. */
     uint32_t (*next_number)(void);
+    /* Where the pictures go when not on the stick: `pic` as the stick would
+     * have served it (its folder, name and number set), `owned` the file the
+     * sink holds and hands to `release` once done, `wait` for the panel
+     * buffer, which nothing draws into until the call returns. NULL: the
+     * stick. */
+    bool (*sink)(const fos_usb_picture_t *pic, uint8_t *owned, void (*release)(void *), bool wait);
 } fos_usb_disk_config_t;
 
 /* Whether this firmware can be a USB disk (an ESP32-S3 build). */

@@ -129,6 +129,19 @@ sufficient and simpler.
   file-backed `BitStreamReader` source in the pixie fork (follow-up below).
   Note the in-RAM chunked PNG path already covers PNGs that fit in PSRAM.
 
+### A feed read as a stream
+
+A body an app reads as a stream (`frameos.fetchStream`, what Download URL
+feeds a field with `byteIter`: every calendar) adopts the spill file as its
+spool (`boundedGetSpool`), so a feed longer than memory is read off the card a
+window at a time. What held it back was the limit, not the spill: 4 MiB while
+nobody chose one. With a card mounted it is 16 MiB instead
+(`streamMaxBytes`, `js_runtime/app_runtime.nim`), about what comes down in the
+90 s a render has; a limit the owner set applies as it is. Never for `/state`:
+it took 2.4 MB in 50 s. `tests/test_big_feed.nim` draws the Calendar sample
+from 6 MB this way, and the log says which way a big body went
+(`{"event": "log:<node>:spool", "bytes", "tier": "storage" | "memory"}`).
+
 ### Firmware wiring — done
 
 Wired in `embedded/esp32/main/main.c` after storage init, as designed:

@@ -30,6 +30,8 @@
 #include "fos_assets.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
+#include "fos_emdx.h"
+#include "fos_mdc.h"
 #include "fos_frontlight.h"
 #include "fos_battery.h"
 #include "fos_board.h"
@@ -53,6 +55,7 @@
 #include "fos_rtc.h"
 #include "fos_cloud.h"
 #include "usb_disk_panel.h"
+#include "fos_audio_player.h"
 #include "fos_config.h"
 #include "fos_settings_table.h"
 #include "fos_console_line.h"
@@ -273,6 +276,23 @@ static int cmd_status(int argc, char **argv)
     printf("ap_psk:      %s\n", config->ap_psk[0] ? config->ap_psk : "(minted when the setup network first starts)");
     printf("hardware:    %s\n", config->hardware_preset[0] ? config->hardware_preset : "(custom)");
     printf("panel:       %s (%dx%d)\n", config->panel, fos_display_width(), fos_display_height());
+    if (fos_display_usb_disk() || config->emdx_host[0]) {
+        /* The EMDX on the network (fos_emdx.h); its PIN said only as set. */
+        static const char *const standby[] = {"keep", "off", "on"};
+        fos_emdx_status_t display;
+        printf("emdx:        %s pin=%s standby=%s pictures=%s\n", config->emdx_host[0] ? config->emdx_host : "(none)",
+               config->emdx_pin[0] ? "set" : "(none)", standby[config->emdx_standby < 3 ? config->emdx_standby : 0],
+               config->picture_via == FOS_PICTURE_VIA_NETWORK ? "network" : "usb");
+        if (fos_emdx_status(&display)) {
+            printf("emdx_status: %s %s %s battery=%d%%%s network_standby=%s source=%s (%lus ago)\n", display.name,
+                   display.serial, display.software, display.battery, display.plugged_in ? " charging" : "",
+                   display.network_standby == 1 ? "on" : display.network_standby == 0 ? "off" : "?",
+                   display.content_source == FOS_MDC_SOURCE_PHONE ? "phone"
+                   : display.content_source == FOS_MDC_SOURCE_USB ? "usb"
+                                                                   : "?",
+                   (unsigned long)(esp_timer_get_time() / 1000000 - display.read_at_s));
+        }
+    }
     printf("pins:        %s\n", pins);
     if (config->gpio_button_count > 0) {
         printf("buttons:     ");
@@ -670,6 +690,7 @@ static int cmd_set(int argc, char **argv)
         }
         if (row->hook == FOS_SH_USB_DISK) fos_usb_disk_config_changed();
         if (row->hook == FOS_SH_FRONTLIGHT) fos_frontlight_apply();
+        if (row->hook == FOS_SH_EMDX) fos_emdx_config_changed();
     }
     else if (strcmp(key, "ap_psk") == 0) {
         size_t len = strlen(value);
@@ -2583,6 +2604,34 @@ static int cmd_lcd(int argc, char **argv)
     return 0;
 }
 
+/* `audio`: what the sound player plays and how it goes (late buffers, the
+ * decoder's time a frame, what each sound has read ahead); `audio play
+ * <url|path>` plays one on the bench (no scene's, in the
+ * background), `audio stop` ends it, `audio level <source> <0..100>` is the
+ * frame page's level for a source (docs/audio.md "ESP32"). */
+static int cmd_audio(int argc, char **argv)
+{
+    if (argc >= 3 && strcmp(argv[1], "play") == 0) {
+        fos_play_args_t args = {.scene = "", .key = "bench", .src = argv[2], .storage = "assets",
+                                .background = true, .volume = 1.0f};
+        fos_play_view_t view;
+        int32_t id = fos_player_play(&args, &view);
+        printf("audio: %s (id %ld)%s%s\n", id ? "playing" : "not played", (long)id, view.error[0] ? ": " : "",
+               view.error);
+        return id ? 0 : 1;
+    }
+    if (argc >= 2 && strcmp(argv[1], "stop") == 0) {
+        fos_play_view_t view;
+        int32_t id = fos_player_find("", "bench", &view);
+        return id && fos_player_release(id) ? 0 : 1;
+    }
+    if (argc >= 4 && strcmp(argv[1], "level") == 0) {
+        return fos_player_set_level(argv[2], atoi(argv[3]), false, true) ? 0 : 1;
+    }
+    fos_player_print_stats();
+    return 0;
+}
+
 /* `mic [seconds]`: record from the microphone and print how loud it was,
  * the bench check that the PDM pins (or the codec's) are wired
  * (docs/voice-chat.md). A silent room reads a peak in the tens, a voice at
@@ -2609,6 +2658,7 @@ static int cmd_mic(int argc, char **argv)
         printf("microphone failed to start: %s\n", esp_err_to_name(err));
         return 1;
     }
+    fos_client_hearing_changed(); /* the recording mark, as for any */
     printf("recording %ld s...\n", seconds);
     int16_t block[512];
     size_t total = 0;
@@ -2628,6 +2678,7 @@ static int cmd_mic(int argc, char **argv)
         }
     }
     fos_mic_stop();
+    fos_client_hearing_changed();
     /* Mean absolute level, not RMS: integers only, and as good a "is it
      * wired" answer. */
     unsigned level = samples ? (unsigned)(sum_abs / samples) : 0;
@@ -2682,6 +2733,7 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
         {.command = "pulse", .help = "pulse [white [black [first [frames]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
+        {.command = "audio", .help = "audio [play <url|path>|stop|level <source> <0..100>] — the sound player", .func = cmd_audio},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},
         {.command = "set", .help = "set <key> <value> — persist a config value", .func = cmd_set},
         {.command = "wifi", .help = "wifi <ssid> [pass] — set Wi-Fi and restart", .func = cmd_wifi},

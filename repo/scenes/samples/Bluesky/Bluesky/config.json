@@ -1,0 +1,21 @@
+{
+  "name": "Bluesky",
+  "category": "data",
+  "description": "Bluesky as a client: sign in with an app password for the Following timeline, your pinned feeds and lists, notifications, search, chat, likes, reposts, replies and new posts, or read signed out. Lists scroll on and on, or turn a page at a time on e-paper. Reads Bluesky straight from the frame.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "forward",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

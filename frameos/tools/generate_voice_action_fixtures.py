@@ -34,7 +34,7 @@ OUT = REPO / "docs" / "voice-action-fixtures.json"
 NOW = "2026-11-20T18:45:00Z"
 
 TODO = load_scenes(REPO / "repo/scenes/samples/To-do/scenes.json")[0]
-MEMOS = load_scenes(REPO / "repo/scenes/samples/Voice memos/scenes.json")[0]
+MEMOS = load_scenes(REPO / "repo/scenes/samples/Text memos/scenes.json")[0]
 
 
 def lean(scene: dict) -> dict:
@@ -52,7 +52,7 @@ def lean(scene: dict) -> dict:
 
 SCENES = [
     {"id": "to-do", "name": "To-do"},
-    {"id": "voice-memos", "name": "Voice memos"},
+    {"id": "text-memos", "name": "Text memos"},
     {"id": "calendar", "name": "Calendar"},
     {"id": "clock", "name": "Clock"},
     {"id": "weather", "name": "Weather"},
@@ -93,10 +93,10 @@ CASES = [
     ("todo dictation", "to-do-keyboard", TODO, "and new brakes too"),
     ("todo enter", "to-do-keyboard", TODO, "Send it."),
     ("todo hidden row", "to-do-keyboard", TODO, "Delete the dentist."),
-    ("memos open", "voice-memos", MEMOS, "Open the plumber memo."),
-    ("memos delete", "voice-memos", MEMOS, "Delete the oat milk one."),
-    ("memos fallback", "voice-memos", MEMOS, "Remind me to call mom on Sunday."),
-    ("memos next page", "voice-memos", MEMOS, "Next page."),
+    ("memos open", "text-memos", MEMOS, "Open the plumber memo."),
+    ("memos delete", "text-memos", MEMOS, "Delete the oat milk one."),
+    ("memos fallback", "text-memos", MEMOS, "Remind me to call mom on Sunday."),
+    ("memos next page", "text-memos", MEMOS, "Next page."),
     ("desktop focus window", "desktop", None, "Bring the to-do list to the front."),
     ("desktop press", "desktop", None, "Go to next month."),
 ]
@@ -125,7 +125,7 @@ TOOLS = [
         ["press", {"target": "2:nope"}],
         ["scene_action", {"name": "voiceMemo"}],
     ]),
-    ("voice-memos", MEMOS, "Save this and go to the next page.", [
+    ("text-memos", MEMOS, "Save this and go to the next page.", [
         ["scene_action", {"name": "voiceMemo", "text": "this"}],
         ["scene_action", {"name": "forward"}],
         ["type_text", {"target": "2:94", "text": "  "}],
@@ -183,7 +183,7 @@ async def build(screens: dict, previous: dict, record: bool) -> dict:
         decisions.append({"name": name, "screen": screen_name, "scene": lean_scene, "said": said,
                           "request": decision.request, "answers": answers, "plan": plan_json(plan)})
     contexts = []
-    for screen_name, scene in (("to-do", TODO), ("voice-memos", MEMOS), ("desktop", None)):
+    for screen_name, scene in (("to-do", TODO), ("text-memos", MEMOS), ("desktop", None)):
         screen = va.read_screen(json.dumps(screens[screen_name]))
         contexts.append({"screen": screen_name, "scene": lean(scene) if scene else None,
                          "block": va.screen_context_block(screen, lean(scene) if scene else None)})
@@ -196,7 +196,7 @@ async def build(screens: dict, previous: dict, record: bool) -> dict:
                       "calls": [[tool, args, result] for (tool, args), result in zip(calls, results)],
                       "events": box.events})
     reads = []
-    for screen_name in ("to-do", "voice-memos"):
+    for screen_name in ("to-do", "text-memos"):
         reads.append({"screen": screen_name, "read": va.read_screen(json.dumps(screens[screen_name]))})
     reads.append({"raw": {"v": 2, "t": []}, "read": None})
     reads.append({"raw": {"v": 1, "scene": "x", "t": [{"id": 3, "do": "tap"}, {"id": "1:2", "do": "fly"},
@@ -230,7 +230,7 @@ def main() -> None:
     previous = json.loads(OUT.read_text()) if OUT.exists() else {}
     screens = dict(previous.get("screens", {}))
     if args.screens:
-        for name, scene_id in (("to-do", "to-do"), ("to-do-keyboard", "to-do"), ("voice-memos", "voice-memos")):
+        for name, scene_id in (("to-do", "to-do"), ("to-do-keyboard", "to-do"), ("text-memos", "text-memos")):
             screens[name] = json.loads((args.screens / f"{name}.json").read_text())
             screens[name]["scene"] = scene_id  # the test's own id, as the frame's would be
     screens["desktop"] = DESKTOP

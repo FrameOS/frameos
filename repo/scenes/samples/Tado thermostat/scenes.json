@@ -1,0 +1,286 @@
+[
+  {
+    "id": "tado-thermostat",
+    "name": "Tado thermostat",
+    "fields": [
+      {
+        "name": "room",
+        "label": "Room",
+        "type": "string",
+        "value": "",
+        "placeholder": "Living room",
+        "hint": "The room to show and set, by its name in the tado° app. Leave it empty to see every room as a tile and pick one on the frame (Back returns to the tiles).",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "lasts",
+        "label": "A change lasts",
+        "type": "select",
+        "value": "schedule",
+        "options": [
+          {
+            "value": "schedule",
+            "label": "Until the schedule's next change"
+          },
+          {
+            "value": "1h",
+            "label": "1 hour"
+          },
+          {
+            "value": "2h",
+            "label": "2 hours"
+          },
+          {
+            "value": "3h",
+            "label": "3 hours"
+          },
+          {
+            "value": "manual",
+            "label": "Until I go back to the schedule"
+          }
+        ],
+        "hint": "How long a temperature set on the frame holds before the room follows its schedule again. Press the knob (or tap the chip under the dial) to go back to the schedule at any time.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "knob",
+        "label": "Knob and arrow keys set the temperature",
+        "type": "boolean",
+        "value": true,
+        "hint": "A rotary knob's turns, the frame's next and previous keys, the arrow keys and a mouse wheel turn the temperature up and down, and pressing the knob (the Action key) goes back to the schedule. Off: they move between the buttons on the screen, as in any other scene.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "step",
+        "label": "Step",
+        "type": "select",
+        "value": "0.5",
+        "options": [
+          {
+            "value": "0.5",
+            "label": "0.5°"
+          },
+          {
+            "value": "0.1",
+            "label": "0.1°"
+          },
+          {
+            "value": "1",
+            "label": "1°"
+          }
+        ],
+        "hint": "How far one turn of the knob, or one press of - or +, moves the temperature. A home set to Fahrenheit moves a whole degree.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "units",
+        "label": "Units",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "As the tado° app shows them"
+          },
+          {
+            "value": "celsius",
+            "label": "Celsius"
+          },
+          {
+            "value": "fahrenheit",
+            "label": "Fahrenheit"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "home",
+        "label": "Home",
+        "type": "string",
+        "value": "",
+        "placeholder": "My home",
+        "hint": "Only for an account with more than one home: its name in the tado° app. Empty: the first.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "signIn",
+        "label": "tado° sign-in",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "Filled in by the frame once you sign in on it: tado°'s sign-in token. It stays in this scene's settings on the frame, like a password. tado° gives a new one each time the frame uses it, and the frame keeps that here. Empty it to sign out (or to sign in to another account). Copied to another frame it signs that one in and this one out.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read tado° every (seconds)",
+        "type": "float",
+        "value": 600,
+        "hint": "How often the room is read again, at most. tado° allows 100 requests a day without its Auto-Assist subscription, so on such an account the frame reads about every 17 minutes whatever this says (and less often after a day of many changes), keeping some requests for changes made on the frame. With Auto-Assist this is the interval.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "theme",
+        "label": "Theme",
+        "type": "select",
+        "value": "midnight",
+        "options": [
+          {
+            "value": "midnight",
+            "label": "Midnight (deep blue)"
+          },
+          {
+            "value": "dayNight",
+            "label": "Day and night: Daylight from 7:00 to 20:00, Midnight after"
+          },
+          {
+            "value": "graphite",
+            "label": "Graphite (black)"
+          },
+          {
+            "value": "mono",
+            "label": "Mono (black and white, no colors)"
+          },
+          {
+            "value": "daylight",
+            "label": "Daylight (light)"
+          },
+          {
+            "value": "frost",
+            "label": "Frost (light blue)"
+          },
+          {
+            "value": "sand",
+            "label": "Sand (light, warm)"
+          },
+          {
+            "value": "forest",
+            "label": "Forest (deep green)"
+          },
+          {
+            "value": "ocean",
+            "label": "Ocean (deep teal)"
+          },
+          {
+            "value": "plum",
+            "label": "Plum (deep purple)"
+          },
+          {
+            "value": "ember",
+            "label": "Ember (warm brown)"
+          },
+          {
+            "value": "neon",
+            "label": "Neon (violet and pink)"
+          }
+        ],
+        "hint": "How the frame looks on a screen. On color e-paper a light theme is a white page in the panel's inks and the others black; Contrast decides where there is no color.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "auth",
+        "label": "tado° access token",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "place",
+        "label": "tado° home and rooms",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "last",
+        "label": "Last reading",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "quota",
+        "label": "tado° requests left",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "picked",
+        "label": "Room picked on the frame",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 600,
+      "backgroundColor": "#0b1120",
+      "windowSize": "480x480",
+      "icon": "M16.95,16.95L14.83,14.83C15.55,14.1 16,13.1 16,12C16,9.79 14.21,8 12,8V5C13.93,5 15.68,5.79 16.95,7.05C18.21,8.32 19,10.07 19,12C19,13.93 18.21,15.68 16.95,16.95M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4Z"
+    },
+    "app": "tadoThermostat",
+    "apps": {
+      "tadoThermostat": {
+        "name": "Tado thermostat",
+        "category": "data",
+        "description": "One room's tado° thermostat as a dial: the room's temperature and humidity, what it is set to, whether it is heating and the schedule. A rotary knob, the frame's next and previous keys, the arrow keys or a tap turn it warmer or cooler; pressing the knob goes back to the schedule. Signs in with tado°'s own device code and keeps to its daily request limit.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Tado thermostat/config.json",
+          "app.tsx": "./Tado thermostat/app.tsx",
+          "tado.ts": "./Tado thermostat/tado.ts",
+          "ui.tsx": "./Tado thermostat/ui.tsx",
+          "app.test.ts": "./Tado thermostat/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

@@ -290,6 +290,14 @@ type
     name*: string
     value*: string
 
+  SoundRoute* = object
+    ## Where each kind of sound goes, an output's id (`alsa:vc4hdmi0`), ""
+    ## for automatic (docs/audio.md "Where sounds go").
+    media*, feedback*: string
+    ## And where sound comes from, an input's id (`alsa:Device`), "" for
+    ## automatic (docs/audio.md "Inputs"): a scene's recording, the voice chat.
+    record*, voice*: string
+
   PinOverrides* = ref object
     ## GPIO remap for SPI panel drivers; -1 = keep the driver's default pin.
     rst*, dc*, cs*, busy*, sclk*, mosi*, pwr*: int
@@ -324,6 +332,20 @@ type
       ## docs "Options": `stock_every=100 stock_quiet_ms=1000`), read by the
       ## driver's C with the waveform. "" = the waveform's own values.
       epaperWaveformOptions*: string
+    when not defined(frameosEmbedded):
+      ## The frame's sound (docs/audio.md; the contract's `volume`, `muted`
+      ## and `sound_route`): 0..100 (100 unless said), the mute, and the
+      ## output each kind of sound goes to ("" automatic). Applied on a
+      ## reload (sound.nim), never a restart. The browser preview's is the
+      ## page's level: 100, not muted (wasm_main.nim).
+      volume*: int
+      muted*: bool
+      soundRoute*: SoundRoute
+      ## Every microphone off (the contract's `microphone_off`) and the gain
+      ## added to what one hears, -12..24 dB (`input_gain`): docs/audio.md
+      ## "Inputs". Applied on a reload.
+      microphoneOff*: bool
+      inputGain*: int
 
   SerializedLog* = object
     timestamp*: float
@@ -430,6 +452,10 @@ type
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its
       ## JavaScript runs in the system runtime (sjSystem), its UI at the
       ## built-in scenes' scale (render_scale.effectiveRenderScale).
+    selfCopy*: bool
+      ## A copy of the scene that holds it, made by its own `<Scene id>` with
+      ## props (interpreter.renderEmbeddedScene): a part of the scene drawn on
+      ## its own rhythm. It holds no copy of itself.
     ## On a layout: the scene it wraps has the keyboard on the screen up
     ## (`app.frame.typing`), as its last render pass found.
     typing*: bool
@@ -843,6 +869,10 @@ type
     # code went onto the panel's copy of the last render, after it was stored:
     # the image sinks answer from the stored render while it is up.
     panelOverlayDrawn*: bool
+    # The recording mark went onto the panel's copy of the last render
+    # (docs/audio.md "Privacy"): the next pass after nothing hears takes it
+    # away. Runner thread only.
+    recordingMarkDrawn*: bool
     linkCodeRender*: AppRoot
     linkCodeQrRender*: AppRoot
     linkCodeQrData*: AppRoot
@@ -899,7 +929,7 @@ var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of
   ## windows, a layout that keeps the scenes it has open (`openScenes`,
   ## docs/scene-layouts.md "Windows"). A built-in scene there is sized like
-  ## the desktop's apps, not like the whole panel (builtInUi's panelUnit).
+  ## the desktop's apps, not like the whole panel (the system apps' own unit).
 var frameLayoutShown*: proc(): FrameScene {.nimcall, gcsafe.}
   ## Set by the interpreter: the layout the frame's scene wears on the run at
   ## hand, nil outside one. On a desktop that is the scene with the focus: the
@@ -909,7 +939,9 @@ var layoutToWear*: proc(id: string): FrameScene {.nimcall, gcsafe.}
   ## Set by the interpreter: a layout the frame holds and does not wear, as it
   ## would be put on, its public fields and what they hold, with nothing of it
   ## started; nil for one that cannot be read. The frame page shows its
-  ## settings where it is picked, before it is saved.
+  ## settings where it is picked, before it is saved. Any scene the frame
+  ## holds comes the same way, as it would start: the scene's form shows the
+  ## settings of the one picked in its select.
 var builtInScenesStay* {.threadvar.}: bool
   ## Set by a host that runs a frame's scenes side by side (runner.nim, a
   ## windowed single_scene_host): a built-in scene the frame leaves for

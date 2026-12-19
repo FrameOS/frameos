@@ -10,7 +10,9 @@
 // bar has a gear for its scene's settings, which open as a tile of their own (one a
 // scene, several at once), a cross that closes it, and on the focused tile a corner
 // that gives it the whole desktop until pressed again. The top bar's + lists the
-// frame's scenes to open (a new tile, at the end), its names give a tile the focus
+// frame's scenes to open (a new tile, at the end), a category of them a row that
+// opens in place with its scenes under it (one at a time; the arrows and a
+// frame's buttons walk it: cascadeKey, menuKeyOf), its names give a tile the focus
 // where it is, its bag opens the scene store and its prompt the terminal where the
 // frame has them, and its gear opens the frame's settings (Control Panel). The frame's
 // own scenes (a scene's settings, the frame's, the scene list) are
@@ -25,7 +27,10 @@
 const pad = (n) => String(n).padStart(2, '0')
 const on = (value) => value === true || value === 'true'
 
-// Drawn, not typed: a font need not have these.
+// Drawn, not typed: a font need not have these. MORE and LESS: a category in the
+// + list, shut and open.
+const MORE = 'M3 1.5L7 5L3 8.5Z'
+const LESS = 'M1.5 3L8.5 3L5 7Z'
 const Glyph = ({ d, color, size }) => (
   <svg viewBox="0 0 10 10" className={`w-[${size}px] h-[${size}px]`}>
     <path fill="none" stroke={color} strokeWidth="1.4" d={d} />
@@ -152,6 +157,68 @@ function ownIcon(scene, size) {
     </svg>
   )
 }
+// ------------------------------------------------------------------- submenus
+//
+// A menu of the frame's scenes has a row for each category (grouped()), which
+// opens a submenu of its scenes beside it, as the cascading menus of the day
+// did: a tap or a click opens it, and so does the pointer resting on it where
+// the menu has room for every row. Where no scene has a category, the menu
+// lists the scenes as it always did. These are the same text in every desktop
+// that has such a menu (docs/scene-layouts.md "Submenus"): `cascaded` makes
+// its rows, a category's {title, scenes} or a scene.
+function cascaded(scenes) {
+  const groups = grouped(scenes)
+  return groups.length === 1 && !groups[0].title ? groups[0].scenes : groups
+}
+// The keys in such a menu: `rows` are its rows top to bottom, each {id} or a
+// category's {title, ids}; `pick` is where the keys are ({row, item}: a row,
+// and the item in its submenu or -1), null for nowhere yet; `open` is the row
+// whose submenu shows (-1: none). Down and Up go to the next row and the one
+// before, around past either end (from nowhere the first and the last), Home
+// and End to the first and the last; Right or Enter on a category opens its
+// submenu at its first scene, and Left or Escape closes it again, the keys
+// back on its row; Enter on anything else is that row or scene. What comes back
+// is {pick, open}, {go: id}, or null for a key the menu leaves (Escape with no
+// submenu open, which closes the menu, is the desktop's).
+function cascadeKey(rows, pick, open, key) {
+  const n = rows.length
+  const shown = open >= 0 && open < n && rows[open].ids ? open : -1
+  const row = pick && pick.row >= 0 && pick.row < n ? pick.row : shown
+  const ids = row >= 0 && rows[row].ids ? rows[row].ids : null
+  const item = ids && row === shown && pick && pick.row === row && pick.item >= 0 && pick.item < ids.length ? pick.item : -1
+  const step = (at, all) => ({ ArrowDown: at < all - 1 ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : all - 1, Home: 0, End: all - 1 })[key]
+  if (item >= 0) {
+    const to = step(item, ids.length)
+    if (to !== undefined) return { pick: { row, item: to }, open: row }
+    if (key === 'ArrowLeft' || key === 'Escape') return { pick: { row, item: -1 }, open: -1 }
+    if (key === 'Enter') return { go: ids[item] }
+    return key === 'ArrowRight' ? { pick: { row, item }, open: row } : null
+  }
+  if (shown >= 0 && (key === 'ArrowLeft' || key === 'Escape')) return { pick: { row: shown, item: -1 }, open: -1 }
+  const to = n ? step(row, n) : undefined
+  if (to !== undefined) return { pick: { row: to, item: -1 }, open: -1 }
+  if (row < 0) return null
+  if (ids && (key === 'ArrowRight' || key === 'Enter')) return ids.length ? { pick: { row, item: 0 }, open: row } : null
+  if (key === 'Enter') return { go: rows[row].id }
+  return key === 'ArrowLeft' || key === 'ArrowRight' ? { pick: { row, item: -1 }, open: shown } : null
+}
+// What a key typed or a frame's button pressed is to a menu that is open: the
+// key, or the button by its role (docs/buttons.md): Next and Prev, or a key that
+// points down or up, walk it, Action picks and opens, Back goes back. Nothing
+// ('') for a key with Ctrl, Alt or Cmd, or a long press, which is the frame's.
+function menuKeyOf(context) {
+  const p = context.payload || {}
+  if (context.event === 'keyDown') return p.ctrl === true || p.alt === true || p.meta === true ? '' : String(p.key || '')
+  if (context.event !== 'button' || (p.action && p.action !== 'press')) return ''
+  return { next: 'ArrowDown', down: 'ArrowDown', prev: 'ArrowUp', up: 'ArrowUp', primary: 'Enter', refresh: 'Enter', back: 'Escape' }[p.role] || ''
+}
+// Where a box that scrolls `boxH` high, now at `at`, goes to show a row `rowH`
+// high at `top` in it: as little further as shows the row whole.
+function inSight(at, top, rowH, boxH) {
+  if (top < at) return Math.round(top)
+  return top + rowH > at + boxH ? Math.round(top + rowH - boxH) : at
+}
+
 const findScene = (app, test) => (Array.isArray(app.frame.scenes) ? app.frame.scenes.find(test) : undefined)
 const BAG = 'M6 7V6a6 6 0 0 1 12 0v1h2.5l-1 15h-15l-1-15ZM8 7h8V6a4 4 0 0 0-8 0Z'
 
@@ -543,15 +610,27 @@ export function get(app) {
   }
 
   // The scene store and the terminal have buttons of their own in the top bar,
-  // out of the + list.
+  // out of the + list (addRows()).
   const store = findScene(app, isStore)
   const terminal = findScene(app, isTerminal)
-  const closed = app.frame.scenes.filter((scene) => !open.includes(scene.id) && !isStore(scene) && !isTerminal(scene))
   const target = drag && drag.moved && drag.at && drag.at !== drag.id ? boxes[drag.at] : null
+  // The + list's rows (addRows()), the one the keys are on lit as the one under the
+  // pointer is (and while it is, the pointer lights none), kept in sight.
+  const rows = addRows(app)
+  const pick = pickOf(app)
+  const sub = subOf(app, rows)
+  const keyRow = pick && pick.item < 0 ? pick.row : -1
+  const free = pick === null
+  const lineH = Math.round((barH * 4) / 3)
+  const listH = Math.max(barH, deskH - Math.round(barH / 2))
+  if (pick) {
+    const at = (sub >= 0 && pick.row > sub ? rows[sub].ids.length : 0) + pick.row + (pick.item >= 0 ? pick.item + 1 : 0)
+    listScroll = inSight(listScroll, at * lineH, lineH, listH - 4)
+  }
   return (
     <div className="relative flex flex-col w-full h-full bg-[#0f172a]">
       <Bar app={app} height={barH}>
-        <span className={`px-[${Math.round(barH / 3)}px] font-bold ${adding ? 'bg-white/20' : ''}`} onClick={() => frameos.setState('adding', !adding)}>
+        <span className={`px-[${Math.round(barH / 3)}px] font-bold ${adding ? 'bg-white/20' : ''}`} onClick={() => toggleAdding(app)}>
           +
         </span>
         <div className={`flex flex-1 min-w-0 gap-[${Math.round(barH / 3)}px]`}>
@@ -601,33 +680,50 @@ export function get(app) {
       </div>
       {/* The + list, as tall as the desktop at most (a column that tall, which
           takes no press itself, holds it): what does not fit scrolls, a finger
-          dragging it and a wheel turning it. No onPointerDown on it: a press an
-          element takes is that element's, and the list could not be dragged. */}
+          dragging it and a wheel turning it. It takes a press itself (a box that
+          scrolls is dragged all the same), or a tile's bar under it would. A
+          category is a row that opens in place, its scenes under it. */}
       {adding ? (
-        <div className={`absolute left-[${Math.round(barH / 3)}px] top-[${barH}px] h-[${Math.max(barH, deskH - Math.round(barH / 2))}px] flex flex-col items-start`}>
+        <div className={`absolute left-[${Math.round(barH / 3)}px] top-[${barH}px] h-[${listH}px] flex flex-col items-start`}>
         <div
           className={`flex flex-col min-h-0 min-w-[30vw] overflow-y-auto bg-[#1e293b] text-white text-[${Math.round(barH * 0.55)}px] border-[2px] border-[#334155]`}
+          scrollTop={listScroll}
+          onScroll={(e) => {
+            listScroll = e.scrollTop
+            return false
+          }}
+          onPointerDown={() => {}}
         >
-          {closed.length ? (
-            grouped(closed).flatMap((group) => [
-              // A category's name over its scenes (grouped()).
-              ...(group.title
-                ? [
-                    <span className={`px-[${Math.round(barH / 2)}px] pt-[${Math.round(barH / 3)}px] text-[${Math.round(barH * 0.42)}px] font-bold text-[#94a3b8]`}>
-                      {group.title}
-                    </span>,
-                  ]
-                : []),
-              ...group.scenes.map((scene) => (
+          {rows.length ? (
+            rows.flatMap((row, r) => {
+              const line = (key, inset, picked, onClick, children) => (
                 <span
-                  className={`flex items-center gap-[${Math.round(barH / 3)}px] px-[${Math.round(barH / 2)}px] py-[${Math.round(barH / 3)}px] hover:bg-[#334155]`}
-                  onClick={() => focus(scene.id)}
+                  className={`flex items-center shrink-0 h-[${lineH}px] gap-[${Math.round(barH / 3)}px] pl-[${Math.round(barH / 2 + inset)}px] pr-[${Math.round(barH / 2)}px] ${
+                    picked ? 'bg-[#334155]' : free ? 'hover:bg-[#334155]' : ''
+                  }`}
+                  onClick={onClick}
                 >
-                  {ownIcon(scene, `${Math.round(barH * 0.6)}px`)}
-                  <span>{scene.name || scene.id}</span>
+                  {children}
                 </span>
-              )),
-            ])
+              )
+              if (!row.ids) return [line(row.id, 0, keyRow === r, () => focus(row.id), [ownIcon(row.scene, `${Math.round(barH * 0.6)}px`), <span>{row.scene.name || row.id}</span>])]
+              const shut = sub !== r
+              return [
+                line(row.title, 0, keyRow === r, () => frameos.setState('sub', shut ? row.title : null), [
+                  <Glyph d={shut ? MORE : LESS} color="#94a3b8" size={Math.round(barH * 0.5)} />,
+                  <span className="flex-1">{row.title}</span>,
+                  <span className="text-[#94a3b8]">{row.scenes.length}</span>,
+                ]),
+                ...(shut
+                  ? []
+                  : row.scenes.map((scene, i) =>
+                      line(scene.id, barH * 0.8, !!pick && pick.row === r && pick.item === i, () => focus(scene.id), [
+                        ownIcon(scene, `${Math.round(barH * 0.6)}px`),
+                        <span>{scene.name || scene.id}</span>,
+                      ]),
+                    )),
+              ]
+            })
           ) : (
             <span className={`px-[${Math.round(barH / 2)}px] py-[${Math.round(barH / 3)}px] opacity-60`}>Every scene is open</span>
           )}
@@ -636,4 +732,57 @@ export function get(app) {
       ) : null}
     </div>
   )
+}
+
+// The + list's rows, as the keys walk them (cascadeKey): the scenes not open (a
+// category's {title, ids, scenes}, open in place, or the scenes themselves where
+// none has a category); the store and the terminal have buttons of their own.
+function addRows(app) {
+  const open = openOf(app)
+  const closed = app.frame.scenes.filter((scene) => !open.includes(scene.id) && !isStore(scene) && !isTerminal(scene))
+  return cascaded(closed).map((row) =>
+    row.title ? { title: row.title, ids: row.scenes.map((scene) => scene.id), scenes: row.scenes } : { id: row.id, scene: row },
+  )
+}
+// Where the keys are in the + list (`menuPick`, {row, item}), and the category
+// open in it (`sub`, its name), -1 for none.
+function pickOf(app) {
+  const pick = app.state.menuPick
+  return pick && typeof pick === 'object' && typeof pick.row === 'number' ? pick : null
+}
+const subOf = (app, rows) => (app.state.sub ? rows.findIndex((row) => row.title === app.state.sub) : -1)
+// Where the + list is scrolled to, as it last told it.
+let listScroll = 0
+// The + list opened or closed, no row picked and no category open.
+function toggleAdding(app) {
+  listScroll = 0
+  frameos.setState('menuPick', null)
+  frameos.setState('sub', null)
+  frameos.setState('adding', !on(app.state.adding))
+}
+
+// While the + list is open its arrows walk it and its categories (cascadeKey),
+// Enter opens the scene picked as a tile (or a category), Escape closes a
+// category and then the list, and a frame's buttons do the same (menuKeyOf).
+export function onEvent(app, context) {
+  if (!Array.isArray(app.frame.scenes) || !on(app.state.adding)) return false
+  if (context.event !== 'keyDown' && context.event !== 'button') return false
+  const key = menuKeyOf(context)
+  const rows = addRows(app)
+  const open = subOf(app, rows)
+  const next = cascadeKey(rows, pickOf(app), open, key)
+  if (next && next.pick) {
+    frameos.setState('menuPick', next.pick)
+    frameos.setState('sub', next.open >= 0 ? rows[next.open].title : null)
+    return true
+  }
+  if (next && next.go) {
+    frameos.setState('adding', false)
+    frameos.setState('asked', next.go)
+    frameos.dispatch('setCurrentScene', { sceneId: next.go })
+    return true
+  }
+  if (key !== 'Escape') return false
+  frameos.setState('adding', false)
+  return true
 }

@@ -1,8 +1,8 @@
 {
   "name": "Voice memos",
   "category": "data",
-  "description": "Memos spoken into the frame's microphone (the voiceMemo event) or typed, saved as text files in the assets folder and listed newest first.",
-  "version": "1.1.0",
+  "description": "Voice memos recorded with the frame's microphone and played on its speaker: a big red button (a tap to start and stop, or hold and talk on a fast screen, or the Action key), a level meter while it records, a limit you set, and the memos listed newest first by day, each with a page to play, pause, go 10 seconds back or on, set how loud, name, star or delete it. The memos are files in the frame's assets, under recordings/.",
+  "version": "1.0.0",
   "fields": [],
   "output": [
     {
@@ -11,12 +11,15 @@
     }
   ],
   "events": [
-    "voiceMemo",
+    "button",
     "back",
-    "forward"
+    "keyDown",
+    "open",
+    "close"
   ],
   "permissions": [
     "assets",
-    "assets-write"
+    "assets-write",
+    "microphone"
   ]
 }
