@@ -121,7 +121,9 @@ BUILDROOT_BOOTSTRAP_SCRIPT_VERSION = "6"
 # 20: the Pi 5 gained dtoverlay=vc4-kms-v3d, which _frame_boot_config_lines
 # merges into /boot/config.txt during customization — cards cached from before
 # it carry no framebuffer and must be regenerated, not reused.
-BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION = 20
+# 21: the Pi 0 to 4 gained dtparam=audio=on (docs/audio.md): a card cached
+# from before it has no headphone jack and no HDMI sound.
+BUILDROOT_SD_IMAGE_CUSTOMIZATION_VERSION = 21
 BUILDROOT_FRAMEOS_PARTITION_SIZE = os.environ.get("FRAMEOS_BUILDROOT_FRAMEOS_PARTITION_SIZE", "30M")
 BUILDROOT_ASSETS_PARTITION_SIZE = os.environ.get("FRAMEOS_BUILDROOT_ASSETS_PARTITION_SIZE", "30M")
 BUILDROOT_DATA_PARTITION_HEADROOM_BYTES = 8 * 1024 * 1024
@@ -1173,6 +1175,9 @@ def _buildroot_sd_image_config_payload(frame: Frame | Any) -> dict[str, Any]:
         "last_successful_deploy",
         "last_successful_deploy_at",
         "terminal_history",
+        # What the frame reports of its sound outputs: a monitor plugged in
+        # is no reason to build the card again.
+        "sound",
     ):
         payload.pop(key, None)
 
@@ -2358,6 +2363,14 @@ class BuildrootImageBuilder:
                     "BR2_PACKAGE_FFMPEG=y",
                     "BR2_PACKAGE_FFMPEG_FFPROBE=y",
                     "BR2_PACKAGE_FFMPEG_SWSCALE=y",
+                    # Sound (docs/audio.md): the runtime opens libasound with
+                    # dlopen and mixes in its own thread; aplay and amixer are
+                    # for a person checking a frame by hand and for the bench.
+                    "BR2_PACKAGE_ALSA_LIB=y",
+                    "BR2_PACKAGE_ALSA_UTILS=y",
+                    "BR2_PACKAGE_ALSA_UTILS_APLAY=y",
+                    "BR2_PACKAGE_ALSA_UTILS_AMIXER=y",
+                    "# BR2_PACKAGE_ALSA_UTILS_ALSAMIXER is not set",
                     "BR2_PACKAGE_HOSTAPD=y",
                     "BR2_PACKAGE_HOSTAPD_WPA3=y",
                     "BR2_PACKAGE_DNSMASQ=y",
@@ -2464,6 +2477,11 @@ class BuildrootImageBuilder:
                         if platform.videocore_codec
                         else ()
                     ),
+                    "",
+                    "# Sound (docs/audio.md): a USB sound card or speaker on every Pi, and",
+                    "# where the VideoCore is, its jack and HDMI (bcm2835-audio, in staging).",
+                    "CONFIG_SND_USB_AUDIO=m",
+                    *(("CONFIG_SND_BCM2835=m",) if platform.videocore_codec else ()),
                     *platform.kernel_fragment_lines,
                     "",
                 ]
