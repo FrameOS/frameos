@@ -150,6 +150,16 @@ static bool s_log_upload_enabled = false;
 #define FOS_NIM_LOG_MIN_INTERNAL_FREE_PLAIN (14 * 1024)
 #define FOS_NIM_LOG_MIN_INTERNAL_BLOCK_PLAIN (8 * 1024)
 
+/* How long a line waits for the log lock before it is lost. It was 5 ms, which
+ * at the image's 100 Hz tick is 0 ticks: no wait at all, so a line was lost
+ * whenever another task's line, or the upload taking a batch, held the lock
+ * at that instant, and nothing counted it. A render's `render:done` went that
+ * way on the reTerminal E1004 (2026-12-18): its backend never heard the render
+ * end. A holder holds the lock for a few pointer moves, so a wait is short
+ * unless the holder is stalled (a flash erase stops both cores for tens of
+ * ms). */
+#define FOS_NIM_LOG_LOCK_WAIT_MS 1000
+
 typedef struct fos_nim_log_node {
     struct fos_nim_log_node *next;
     char *line;
@@ -730,7 +740,8 @@ static void press_map_publish(void)
     /* An animation's quiet frame (fos_animation.h) on a scene whose last map
      * held nothing to press (DVD Logo Bounce, a clock's seconds): not built
      * again, frame after frame, for nothing. A frame logged in full and every
-     * other render still build it, and so does every frame of a scene with
+     * other render still build it, a scene's first among them (fos_client.c
+     * never draws that one quietly), and so does every frame of a scene with
      * something in its map (a game's moving buttons). */
     if (s_render_quiet && (state & PRESS_MAP_PUBLISHED) && (state & 0xFF) == 0) return;
     int next = (state & PRESS_MAP_PUBLISHED) ? 1 - (int)((state >> 8) & 1) : 0;
@@ -1512,7 +1523,7 @@ bool frameos_nim_send_input(uint32_t origin, const fos_input_t *input)
 
 static void note_log_drop(void)
 {
-    if (s_log_lock != NULL && xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(5)) == pdTRUE) {
+    if (s_log_lock != NULL && xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(FOS_NIM_LOG_LOCK_WAIT_MS)) == pdTRUE) {
         s_log_dropped++;
         xSemaphoreGive(s_log_lock);
     }
@@ -1555,7 +1566,7 @@ static void queue_log_line(const char *msg)
     node->next = NULL;
     node->line = line;
 
-    if (xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(5)) != pdTRUE) {
+    if (xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(FOS_NIM_LOG_LOCK_WAIT_MS)) != pdTRUE) {
         free_log_nodes(node);
         return;
     }
@@ -1620,7 +1631,7 @@ static uint32_t ring_log_line(const char *msg)
     /* time() before SNTP reports seconds-since-boot epoch; consumers treat
      * anything before ~2001 as "no wall clock". */
     double now = (double)time(NULL);
-    if (xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(5)) != pdTRUE) {
+    if (xSemaphoreTake(s_log_lock, pdMS_TO_TICKS(FOS_NIM_LOG_LOCK_WAIT_MS)) != pdTRUE) {
         free(line);
         return 0;
     }

@@ -368,6 +368,14 @@ export const frameSettingsSections: readonly FrameSettingsSectionSpec[] = [
       'Collapsed behind a summary line by default. The automatic fit and the frame-wide correction (docs/asset-color-profiles.md); a cloud frame needs 2026.10.2 or newer on either profile, older ones get a note.',
   },
   {
+    key: 'sound',
+    title: 'Sound',
+    anchor: 'frame-settings-sound',
+    surfaces: ['backend', 'frameAdmin', 'cloudLinux', 'cloudEsp32'],
+    conditions:
+      'Only where the frame can sound or hear (docs/audio.md): any Linux frame, and an ESP32 board with a buzzer or a speaker (utils/clickSounds.ts frameHasSounds); none on a virtual frame. The volume and the mute everywhere, where each kind of sound goes on a Linux frame alone. Below them the microphone, only where the frame hears (a Linux frame that reported an input, an ESP32 board with a microphone): Microphone off and Input gain, and on a Linux frame Record from and Voice chat hears. A cloud frame needs 2026.12.7 or newer on either profile, older ones render disabled with a note.',
+  },
+  {
     key: 'qr',
     title: 'QR Control Code',
     anchor: 'frame-settings-qr',

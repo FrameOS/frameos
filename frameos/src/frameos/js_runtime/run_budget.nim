@@ -24,6 +24,17 @@
 ##   progress hook in utils/image.nim): a stalled tarpit stops advancing and
 ##   still trips, a decode that is working gets the time it needs, up to a
 ##   hard ceiling nothing extends (`RenderDeadlineHardCeilingMs`).
+##
+##   A decode of what is already here (a body in memory or spilled to the
+##   card, a photo on the card) has no source to stall at all: its time is
+##   handed back to the deadline when it ends (`startLocalDecode` /
+##   `endLocalDecode`, around utils/image.nim's decoders), up to the same
+##   ceiling. Nothing reads the deadline while it runs (no script, no
+##   request), so this is as good as not counting it. Until 2026.12.6 only a
+##   scene's JavaScript ever stopped at the deadline, and a graph's Download
+##   Image was Nim; run by the graph interpreter it is JavaScript, and an
+##   ESP32's photo that took two minutes to decode was thrown away at 90 s
+##   (2026-12-18).
 ## * The per-run dispatch budget. A dispatch node fires an event; an event
 ##   whose handler dispatches again is an unbounded chain — on the Pi it
 ##   floods the event queue and starves rendering, on the ESP32 it recurses
@@ -34,9 +45,16 @@
 ## budgets belong to the run in progress there; the embedded and wasm hosts
 ## have one task. Re-entrant: a nested run (a child scene's init event) rides
 ## on the outer run's budgets and does not re-arm them.
+##
+## The clock is milliseconds in 32 bits (`clockMs`), and every moment is
+## compared by the difference of two, so its wrap every 49 days changes
+## nothing. An ESP32's core is 32 bits wide: a MonoTime's nanoseconds made the
+## deadline's sums 64-bit ones and its conversions divisions in a library
+## call. There the clock is ESP-IDF's own in milliseconds, FreeRTOS's tick
+## (10 ms).
 
-import std/monotimes
-import std/times
+when not defined(frameosEmbedded):
+  import std/monotimes
 
 const
   DefaultRenderDeadlineMs* = when defined(frameosEmbedded):
@@ -55,14 +73,37 @@ const
 
 var
   renderDeadlineArmed {.threadvar.}: bool
-  renderDeadlineAt {.threadvar.}: MonoTime
-  renderDeadlineHardAt {.threadvar.}: MonoTime ## no renewal moves `renderDeadlineAt` past this
+  renderDeadlineAt {.threadvar.}: uint32     ## `clockMs` when the deadline passes
+  renderDeadlineHardAt {.threadvar.}: uint32 ## no renewal moves `renderDeadlineAt` past this
   renderDeadlineBudget {.threadvar.}: int
   dispatchBudgetRemaining {.threadvar.}: int
   dispatchBudgetTotal {.threadvar.}: int
   dispatchBudgetExhaustedLogged {.threadvar.}: bool
   slowestWaitLabel {.threadvar.}: string ## e.g. "api.unsplash.com", for the trip message
   slowestWaitMs {.threadvar.}: int
+  localDecodeDepth {.threadvar.}: int ## decodes of what is here, nested; only the outermost counts its time
+
+{.push overflowChecks: off, rangeChecks: off.}
+
+when defined(frameosEmbedded):
+  # (drop_nim_dead_checks.py knows it runs no Nim: no error check after it.)
+  proc esp_log_timestamp(): uint32 {.importc, cdecl.}
+  template clockMs(): uint32 =
+    ## Milliseconds since the boot, wrapping in 32 bits.
+    esp_log_timestamp()
+else:
+  template clockMs(): uint32 =
+    ## Milliseconds since some moment, wrapping in 32 bits.
+    cast[uint32](getMonoTime().ticks div 1_000_000)
+
+template msFrom*(at, now: uint32): int32 =
+  ## How far `at` lies after `now`: negative once it has passed.
+  cast[int32](at - now)
+
+template spanMs(ms: int): uint32 =
+  ## A positive span as the clock counts it, no longer than the difference
+  ## of two moments can say (a frame.json may set a deadline of a year).
+  cast[uint32](min(ms, 1_000_000_000))
 
 proc armRenderDeadline*(budgetMs: int, hardCeilingMs = RenderDeadlineHardCeilingMs): bool =
   ## Start the wall clock for this run. Returns true when this call armed it
@@ -76,9 +117,9 @@ proc armRenderDeadline*(budgetMs: int, hardCeilingMs = RenderDeadlineHardCeiling
   renderDeadlineBudget = budgetMs
   slowestWaitLabel = ""
   slowestWaitMs = 0
-  let now = getMonoTime()
-  renderDeadlineAt = now + initDuration(milliseconds = budgetMs)
-  renderDeadlineHardAt = now + initDuration(milliseconds = max(budgetMs, hardCeilingMs))
+  let now = clockMs()
+  renderDeadlineAt = now + spanMs(budgetMs)
+  renderDeadlineHardAt = now + spanMs(max(budgetMs, hardCeilingMs))
   true
 
 proc renewRenderDeadline*(graceMs: int): bool =
@@ -90,20 +131,43 @@ proc renewRenderDeadline*(graceMs: int): bool =
   ## lies ahead of this moment.
   if not renderDeadlineArmed or graceMs <= 0:
     return false
-  let now = getMonoTime()
-  if now >= renderDeadlineAt:
+  let now = clockMs()
+  if msFrom(renderDeadlineAt, now) <= 0:
     return false
-  let wanted = now + initDuration(milliseconds = graceMs)
-  let capped = if wanted < renderDeadlineHardAt: wanted else: renderDeadlineHardAt
-  if capped > renderDeadlineAt:
+  let wanted = now + spanMs(graceMs)
+  let capped = if msFrom(renderDeadlineHardAt, wanted) > 0: wanted else: renderDeadlineHardAt
+  if msFrom(capped, renderDeadlineAt) > 0:
     renderDeadlineAt = capped
   true
+
+proc startLocalDecode*(): uint32 =
+  ## A decode of a picture that is already here (memory, the card) begins:
+  ## the moment, for `endLocalDecode`, or 0 where its time is not given back
+  ## (no run, a deadline already passed, a decode inside another). Every call
+  ## is matched by an `endLocalDecode` (a `defer`). Never around a request or
+  ## a socket's decode: a server that stalls is what the deadline is for.
+  inc localDecodeDepth
+  if localDecodeDepth != 1 or not renderDeadlineArmed:
+    return 0
+  let now = clockMs()
+  # (`or 1`: a moment is never 0, which says "none", a millisecond off at most.)
+  if msFrom(renderDeadlineAt, now) <= 0: 0 else: now or 1
+
+proc endLocalDecode*(started: uint32) =
+  ## The decode `startLocalDecode` began has ended: the deadline moves on by
+  ## the time it took, never past the hard ceiling.
+  if localDecodeDepth > 0:
+    dec localDecodeDepth
+  if started == 0 or not renderDeadlineArmed:
+    return
+  let moved = renderDeadlineAt + (clockMs() - started)
+  renderDeadlineAt = if msFrom(renderDeadlineHardAt, moved) > 0: moved else: renderDeadlineHardAt
 
 proc renderDeadlineHardRemainingMs*(): int =
   ## -1 when no deadline is armed; otherwise what is left of the hard ceiling.
   if not renderDeadlineArmed:
     return -1
-  let remaining = (renderDeadlineHardAt - getMonoTime()).inMilliseconds
+  let remaining = msFrom(renderDeadlineHardAt, clockMs())
   if remaining <= 0: 0 else: int(remaining)
 
 proc disarmRenderDeadline*() =
@@ -117,6 +181,7 @@ proc resetRunBudgets*() =
   disarmRenderDeadline()
   slowestWaitLabel = ""
   slowestWaitMs = 0
+  localDecodeDepth = 0
   dispatchBudgetTotal = 0
   dispatchBudgetRemaining = 0
   dispatchBudgetExhaustedLogged = false
@@ -144,13 +209,13 @@ proc renderDeadlineBudgetMs*(): int =
 
 proc renderDeadlinePassed*(): bool =
   ## Safe to call from the QuickJS interrupt handler: no allocation, no raise.
-  renderDeadlineArmed and getMonoTime() >= renderDeadlineAt
+  renderDeadlineArmed and msFrom(renderDeadlineAt, clockMs()) <= 0
 
 proc renderDeadlineRemainingMs*(): int =
   ## -1 when no deadline is armed; 0 once it has passed; otherwise what is left.
   if not renderDeadlineArmed:
     return -1
-  let remaining = (renderDeadlineAt - getMonoTime()).inMilliseconds
+  let remaining = msFrom(renderDeadlineAt, clockMs())
   if remaining <= 0: 0 else: int(remaining)
 
 proc capToRenderDeadline*(timeoutMs: int): int =
@@ -161,6 +226,8 @@ proc capToRenderDeadline*(timeoutMs: int): int =
   if remaining < 0 or timeoutMs <= remaining:
     return timeoutMs
   max(1, remaining)
+
+{.pop.}
 
 type
   DispatchVerdict* = enum

@@ -1924,3 +1924,25 @@ the stamp is the measurement) and ages out of the 24-hour check on its
 own.
 
 Also in this round: `docs/todo.md`'s two stale lines now point here.
+
+### 9.7 Cache writes, and the prices of the 2026-12 models — migration 0092
+
+GPT-5.6 and later bill a token WRITTEN to the prompt cache at 1.25x the
+input rate (the default 30-minute lifetime; 12 hours is 2.5x), and report
+it as `input_tokens_details.cache_write_tokens`, inside `input_tokens` like
+the cached reads. The meter split out the reads only, so every write was
+priced as plain input: a gpt-6.1-terra scene turn writes about a fifth of
+its input and was metered about 19% low (found 2026-12-18 by reading a
+live response's usage). Now a fourth disjoint count, `cache_write_tokens`
+on the record, and a fourth price, `cache_write_micros_per_mtok` on the
+price row (NULL for a model that charges nothing extra: the input rate);
+`splitProviderUsage` takes the writes out of the input after the reads, and
+both SQL list costs (`listCostExpression`, `aiUsageSummary`) count them.
+
+The same migration prices what had no row: gpt-6.3-astra, gpt-6.2-astra,
+gpt-6-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6-sol, gpt-transcribe (billed by
+the second of audio, $0.0045 a minute, and metered one input unit a
+second), and dates gpt-5.6-sol's list price from 2026-11-22, the day after
+its promotion. `unknownModelPrice` was a fixed $5 / $0.50 / $30, BELOW the
+astras' $8-10 / $40-50: it is now each column's highest token price in the
+fallback table, so a model priced in code can never again be guessed low.

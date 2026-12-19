@@ -119,6 +119,9 @@ describe("processor list", () => {
     const discord = row("Discord");
     expect(discord.data).toMatch(/never your name or your email address/i);
     expect(row("PostHog").data).toMatch(/notices/i);
+    // The "New store scenes" workflow announces a scene that goes public in
+    // the public #new-scenes channel: the row says so.
+    expect(discord.purpose).toMatch(/public #new-scenes channel/);
   });
 
   it("lists Microsoft exactly when PhotoDNA scans the uploads", () => {

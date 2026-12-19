@@ -108,6 +108,10 @@ function createNextConfig(phase: string): NextConfig {
       // can open a linked FrameOS backend (user-chosen origin) in a frame.
       "frame-src 'self' https: http:",
       "img-src 'self' data: https:",
+      // The preview's frameos.audio (frameos/wasm/src/sound.ts): a stream
+      // from any https station, and a file of the preview's own assets as a
+      // blob: URL. An http stream never plays on an https page anyway.
+      "media-src 'self' blob: https:",
       "object-src 'none'",
       `${scriptSrc}${scriptSrcElem}`,
       "style-src 'self' 'unsafe-inline'",
@@ -176,9 +180,13 @@ function createNextConfig(phase: string): NextConfig {
               // embedded editor): "Use my location" fills a scene's latitude
               // and longitude (frontend/src/utils/geolocation.ts). With
               // geolocation=() the browser refused before asking anyone.
+              // The microphone for the same pages: the scene preview and the
+              // playground record a scene's frameos.record from it, into the
+              // preview's own folder in the browser (docs/audio.md "Recording
+              // in the browser"). The browser still asks the person first.
               key: "Permissions-Policy",
               value:
-                "camera=(), microphone=(), geolocation=(self), payment=()",
+                "camera=(), microphone=(self), geolocation=(self), payment=()",
             },
             {
               key: "Referrer-Policy",

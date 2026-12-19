@@ -17,7 +17,6 @@ from ../js_runtime/runtime import cleanupSceneJs
 from ../ui/events import uiListens
 import frameos/scene_listing
 from system/apps import systemSceneExport
-import system/sceneSettings/scene as sceneSettings
 import ./repo_scenes
 
 # Layouts, <yield /> and <Scene> (docs/scene-layouts.md), and the pass the
@@ -127,6 +126,32 @@ export function get(app) {
     <div className="relative w-full h-full bg-white">
       <div className="absolute inset-0 flex"><Scene id="tests/child" /></div>
       <div className="absolute top-[30px] left-[5px] w-[10px] h-[5px] bg-black" />
+    </div>
+  )
+}
+"""
+
+# A scene that holds a copy of itself for a part drawn on its own rhythm
+# (Internet radio's levels): the part paints cells 20 times a second, the rest
+# once a second; the part holds a copy too, which must not be made. `bare`
+# holds itself with no props, which is the scene itself and draws nothing.
+const selfCopyUi = """
+export function get(app, context) {
+  if (app.state.part === 'bar') {
+    frameos.setState("runs", (app.state.runs || 0) + 1)
+    frameos.setNextSleep(0.05)
+    const w = context.imageWidth, h = context.imageHeight
+    if (app.state.again) return <div className="flex w-full h-full"><Scene id={app.frame.sceneId} part="again" /></div>
+    return frameos.pixels(new Uint8Array(w * h).fill(1), [0x000000, 0x0000ff], { width: w, height: h })
+  }
+  frameos.setState("uiRuns", (app.state.uiRuns || 0) + 1)
+  frameos.setNextSleep(1)
+  return (
+    <div className="flex flex-col w-full h-full bg-white">
+      <div className="h-[20px]" />
+      <div className="flex h-[20px]">
+        {app.state.bare ? <Scene id={app.frame.sceneId} /> : <Scene id={app.frame.sceneId} part="bar" />}
+      </div>
     </div>
   )
 }
@@ -372,6 +397,9 @@ let scenesJson = "[" & [
   panel("tests/notFull", "#0000ff", 600.0).withLayout("tests/fullLayout"),
   panel("tests/fastChild", "#ff00ff", 1.0),
   jsxScene("tests/twoHoles", twoScenesUi, 300.0),
+  jsxScene("tests/selfCopy", selfCopyUi, 300.0),
+  jsxScene("tests/selfCopyAgain", selfCopyUi.replace("app.state.again", "true"), 300.0),
+  jsxScene("tests/selfBare", selfCopyUi.replace("app.state.bare", "true"), 300.0),
   jsxScene("tests/quietHoles", quietScenesUi, 300.0),
   jsxScene("tests/coveredScene", coveredSceneUi, 300.0),
   jsxScene("tests/pictureAndHole", pictureAndHoleUi, 300.0),
@@ -1106,6 +1134,45 @@ suite "a <yield /> that is a hole":
     check canvas.color(5, 35) == colored("#22c55e")
     check scene.uiRuns == 1
 
+  test "a scene draws a part of itself as a copy in a hole, on the part's own rhythm":
+    let scene = newScene("tests/selfCopy")
+    let canvas = newImage(W, H)
+    discard pass(scene, canvas)
+    let part = scene.panelOf("tests/selfCopy")
+    check not part.isNil and part.selfCopy and part.id == scene.id
+    check scene.slots.len == 1 and scene.slots[0].hole
+    check scene.state{"uiRuns"}.getInt() == 1 and part.runs == 1
+    check canvas.color(5, 5) == rgbx(255, 255, 255, 255)
+    check canvas.color(5, 30) == colored("#0000ff")
+    check abs(scene.refreshInterval - 0.05) < 0.001
+    # The UI asked for a second; the part is due sooner, and the frame comes back for it.
+    let asked = ExecutionContext(scene: scene, event: "render", payload: %*{},
+      image: canvas, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+    rhythmClockOverride = 1001.1
+    discard render(scene, asked)
+    check scene.state{"uiRuns"}.getInt() == 2 and asked.nextSleep > 0 and asked.nextSleep <= 0.051
+    rhythmClockOverride = 1001.1
+    for tick in 1 .. 5:
+      rhythmClockOverride = 1001.1 + tick.float * 0.06
+      discard pass(scene, canvas)
+    check scene.state{"uiRuns"}.getInt() == 2 and part.runs == 7
+    # A copy holds no copy of itself, whatever its UI says.
+    check InterpretedFrameScene(part).sceneNodes.len == 0
+    rhythmClockOverride = 1002.2
+    discard pass(scene, canvas)
+    check scene.state{"uiRuns"}.getInt() == 3
+
+  test "a copy of itself holds none, and the scene itself without props draws nothing":
+    let again = newScene("tests/selfCopyAgain")
+    discard pass(again, newImage(W, H))
+    let part = again.panelOf("tests/selfCopyAgain")
+    check not part.isNil and InterpretedFrameScene(part).sceneNodes.len == 0
+    let bare = newScene("tests/selfBare")
+    let canvas = newImage(W, H)
+    discard pass(bare, canvas)
+    check InterpretedFrameScene(bare).sceneNodes.len == 0
+    check bare.state{"uiRuns"}.getInt() == 1
+
   test "a yield under opacity or under something else is composited instead":
     let faded = newScene("tests/inFaded")
     let image = pass(faded, newImage(W, H))
@@ -1270,7 +1337,7 @@ suite "the layout chosen on the frame":
     check not scene.wornLayout.isNil
 
   test "the tenth pull with the settings already up takes the layout off where they are":
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
     panel.state["from"] = %"tests/content"
     var heard: seq[JsonNode]
     var selected = 0
@@ -1392,10 +1459,10 @@ suite "a layout around the built-in scenes":
 
   test "the settings opened by safe mode wear no layout, whatever is chosen":
     chooseLayout("tests/uiLayout")
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
     let context = ExecutionContext(scene: panel, event: "setCurrentScene", loopIndex: 0, loopKey: ".",
       payload: %*{"state": {"from": "tests/content", "layout": {"sceneId": "tests/layout"}, "noLayout": true}})
-    sceneSettings.exportedScene.runEvent(panel, context)
+    systemSceneExport(SceneSettingsId).runEvent(panel, context)
     discard pass(panel)
     check panel.wornLayout.isNil
     chooseLayout("")
@@ -1407,8 +1474,8 @@ suite "a layout around the built-in scenes":
     const PW = 480
     const PH = 400
     forgetTypedKeys()
-    let panel = sceneSettings.exportedScene.init(SceneSettingsId.SceneId, config, logger(), %*{})
-    sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
+    let panel = systemSceneExport(SceneSettingsId).init(SceneSettingsId.SceneId, config, logger(), %*{})
+    systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: "setCurrentScene",
       loopIndex: 0, loopKey: ".", nextSleep: -1, payload: %*{"state": {
         "from": "tests/content", "layout": {"sceneId": "tests/uiLayout"},
         "fields": [{"name": "city", "label": "City", "type": "string", "placeholder": "", "secret": false}],
@@ -1418,10 +1485,10 @@ suite "a layout around the built-in scenes":
     proc press(x, y: float32) =
       for (event, buttons) in [("pointerDown", 1), ("pointerUp", 0)]:
         let at = %*{"x": x, "y": y, "pointerId": 0, "pointerType": "mouse", "button": 0, "buttons": buttons}
-        sceneSettings.exportedScene.runEvent(panel, ExecutionContext(scene: panel, event: event, payload: at,
+        systemSceneExport(SceneSettingsId).runEvent(panel, ExecutionContext(scene: panel, event: event, payload: at,
           loopIndex: 0, loopKey: ".", nextSleep: -1))
     var at = (-1'f32, -1'f32)
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
+    for r in uiTarget(SceneSettingsId, mapSourceNodeId("app").int, create = false).regions:
       if r.field in 1'u8 .. 3'u8: at = (r.x.float32 + r.w.float32 / 2, r.y.float32 + r.h.float32 / 2)
     check at[0] >= 0
     let hole = panel.wornLayout.holeIn

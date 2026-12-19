@@ -133,6 +133,9 @@ printf 'DATABASE_URL=postgres://fake/fake\nSESSION_SECRET=must-not-reach-migrati
 # The frame hub exists on the real host, so model it as installed and up.
 printf '[Service]\nExecStart=/bin/true\n' >/etc/systemd/system/frameos-cloud-frame-hub.service
 : >"$state/units/frameos-cloud-frame-hub.service.active"
+# So does the upload relay: restarted when its bundle changes, like the hub.
+printf '[Service]\nExecStart=/bin/true\n' >/etc/systemd/system/frameos-cloud-upload.service
+: >"$state/units/frameos-cloud-upload.service.active"
 
 # Deploys are instant here; the drain only slows the rehearsal down.
 export FRAMEOS_CLOUD_DRAIN_SECONDS=0
@@ -159,10 +162,11 @@ check() {
 make_bundle() {
   local sha="$1" hub="${2:-// hub v1}" dir
   dir="$(mktemp -d)"
-  mkdir -p "$dir/cloud/apps/auth-web" "$dir/cloud/apps/frame-hub/dist" \
+  mkdir -p "$dir/cloud/apps/auth-web" "$dir/cloud/apps/frame-hub/dist" "$dir/cloud/apps/upload/dist" \
     "$dir/cloud/scripts" "$dir/cloud/packages/db/drizzle" "$dir/cloud/ops/deploy"
   echo "// server" >"$dir/cloud/apps/auth-web/server.js"
   echo "$hub" >"$dir/cloud/apps/frame-hub/dist/index.cjs"
+  echo "// upload v1" >"$dir/cloud/apps/upload/dist/index.cjs"
   cp /deploy/frameos-cloud-update "$dir/cloud/ops/deploy/frameos-cloud-update"
   cp /deploy/frameos-cloud-deploy-command "$dir/cloud/ops/deploy/"
   cp "/deploy/frameos-cloud-auth-web@.service" "$dir/cloud/ops/deploy/"
@@ -234,6 +238,11 @@ check "the frame hub was restarted at least once" "yes" \
   "$([ "$(hub_restarts)" -ge 1 ] && echo yes || echo no)"
 check "an unchanged hub bundle was not restarted again" "yes" \
   "$(grep -q 'frame hub bundle is unchanged' /tmp/out2 && echo yes || echo no)"
+# The upload relay holds files in flight in its memory: the same rule.
+check "the upload relay was restarted once" "1" \
+  "$(grep -c '^frameos-cloud-upload\.service$' /tmp/fake/log 2>/dev/null || true)"
+check "an unchanged upload relay bundle was not restarted again" "yes" \
+  "$(grep -q 'upload relay bundle is unchanged' /tmp/out2 && echo yes || echo no)"
 
 # --- 3. a release that never becomes healthy --------------------------------
 

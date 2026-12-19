@@ -25,8 +25,9 @@ export type { CredentialSource };
 
 export interface MeterAiUsageInput extends Omit<AiUsageInput, "usage"> {
   // As the provider reported it: `inputTokens` still including the cached
-  // ones. The ledger splits them.
+  // reads and the cache writes. The ledger splits them.
   usage: {
+    cacheWriteTokens?: number | undefined;
     cachedInputTokens?: number | undefined;
     inputTokens?: number | undefined;
     outputTokens?: number | undefined;

@@ -1,0 +1,10 @@
+{
+  "name": "Jellyfin",
+  "description": "Your Jellyfin server on the frame, like a living room app: continue watching and next up with how far along you are, recently added in each library, every library as a grid a page at a time (albums and artists too), and a title's own page with its backdrop, year, rating, length, genres, overview, cast, and a show's seasons and episodes with what you have watched. A remote for the Jellyfin apps playing on the server: pause, skip, seek, volume, or start a title on the TV. On a Raspberry Pi frame with a screen it plays movies and episodes itself, without sound, from where you left off, and Jellyfin's other apps carry on from there. Tap, or turn a rotary knob and press it; Back goes up a level. A frame with no input follows its settings: what to show, a library or a title by name, a cycle through the titles, and do-once controls. Signs in with a Quick Connect code entered in a Jellyfin app, or a password or an API key, and talks to your server directly.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

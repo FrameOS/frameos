@@ -1,6 +1,10 @@
 import type { NextRequest } from "next/server";
 import { identityRateLimitResponse, rateLimitResponse } from "./rate-limit";
-import { maxNewScenesPerDay, maxPublishesPerHour } from "./store";
+import {
+  maxNewScenesPerDay,
+  maxPublishesPerHour,
+  maxScenesPerAccount,
+} from "./store";
 import { accountIsSuperadmin } from "./superadmin";
 
 // A store write's per-address limit (an upload, a new scene, a version saved,
@@ -43,4 +47,16 @@ export async function newSceneDailyLimit(
     return null;
   }
   return maxNewScenesPerDay;
+}
+
+// How many scenes the account may hold, or null for no cap. Every way of
+// making a new scene asks this too. A superadmin has none: the repo's
+// samples on the store are an operator's, and there are nearly 200 of them.
+export async function sceneCountLimit(
+  accountId: string,
+): Promise<number | null> {
+  if (await accountIsSuperadmin(accountId)) {
+    return null;
+  }
+  return maxScenesPerAccount;
 }

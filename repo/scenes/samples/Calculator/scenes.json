@@ -40,8 +40,8 @@
         "origin": "jsxUi",
         "name": "Calculator",
         "category": "data",
-        "description": "A pocket calculator for touch screens.",
-        "version": "1.3.0",
+        "description": "A pocket calculator for touch screens and keyboards.",
+        "version": "1.5.0",
         "fields": [],
         "output": [
           {

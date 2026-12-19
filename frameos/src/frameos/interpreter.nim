@@ -38,6 +38,7 @@ from frameos/ui/theme import themeSource
 import frameos/utils/canvas_log
 from frameos/utils/svg_frames import takePanelRegion, restorePanelRegion, forgetPanelRegions
 import frameos/events_gen
+from frameos/frame_settings_hooks import framePageWithheld
 import std/hashes
 from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
@@ -366,10 +367,18 @@ proc renderContext(scene: FrameScene, image: Image, parent: ExecutionContext): E
   ExecutionContext(scene: scene, image: image, hasImage: true, event: "render",
     payload: %*{}, parent: parent, loopIndex: 0, loopKey: ".", nextSleep: -1)
 
+proc systemSceneOf(sceneId: SceneId): ExportedInterpretedScene =
+  ## A system app's scene by the id it runs under: a scene's own settings on a
+  ## desktop (`system/sceneSettings#<scene>`, event_loop.settingsWindows) are
+  ## instances of the settings' one scene.
+  result = systemScenes.getOrDefault(sceneId, nil)
+  if result.isNil and isSceneSettings(sceneId.string):
+    result = systemScenes.getOrDefault(SceneSettingsId.SceneId, nil)
+
 proc resolveSceneExport(sceneId: SceneId): ExportedScene =
   ## The scene with this id, resident or read in, nil when there is none. An
   ## uploaded one comes before a deployed one, as in scenes.nim.
-  result = systemScenes.getOrDefault(sceneId, nil)
+  result = systemSceneOf(sceneId)
   if result.isNil:
     result = uploadedScenes.getOrDefault(sceneId, nil)
   if result.isNil:
@@ -384,7 +393,7 @@ proc heldDefinition*(sceneId: SceneId, exported: ExportedInterpretedScene): bool
   ## Whether the scene table (an ESP32's, the preview's) still holds
   ## `exported` for `sceneId`: one replaced since is not. No copy of the table.
   ## A system app's scene is never replaced.
-  loadedScenes.getOrDefault(sceneId, nil) == exported or systemScenes.getOrDefault(sceneId, nil) == exported
+  loadedScenes.getOrDefault(sceneId, nil) == exported or systemSceneOf(sceneId) == exported
 
 proc dropLayout(layout: FrameScene) =
   ## A layout the frame stopped wearing: its interpreters go with it, its
@@ -782,8 +791,18 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
     asItIs = true
     hostWindow = true
   else:
-    if sceneId == owner.id.string:
-      return nil
+    # A scene's own id: a copy of it, given props, is a part of the scene drawn
+    # on its own rhythm (Internet radio's levels, 30 times a second in a hole
+    # while the rest of its UI runs once in ten seconds). It has the scene's
+    # id, so what the frame keeps by that id is the copy's too (the scene's
+    # sounds); its state, interpreter and remembered values are its own. It
+    # holds no copy of itself. Without props it is the scene itself, which is
+    # drawn already.
+    let own = sceneId == owner.id.string
+    if own:
+      var quiet = false
+      if owner.selfCopy or parseEmbedProps(props, quiet).len == 0:
+        return nil
     let key = NodeId(-((hash(sceneId) !& nodeId.int !& index) and 0x3fff_ffff) - 2)
     child = parent.sceneNodes.getOrDefault(key, nil)
     if child.isNil:
@@ -793,6 +812,7 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
         return nil
       var quiet = false
       child = exported.init(SceneId(sceneId), owner.frameConfig, owner.logger, parseEmbedProps(props, quiet))
+      child.selfCopy = own
       parent.sceneNodes[key] = child
   if child.rhythm.isNil:
     child.rhythm = SceneRhythm()
@@ -1087,9 +1107,9 @@ proc listensFor(scene: InterpretedFrameScene, event: string): bool {.inline.} =
 
 proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     persistedState: JsonNode): FrameScene =
-  var exportedScene: ExportedInterpretedScene
-  if systemScenes.hasKey(sceneId):
-    exportedScene = systemScenes[sceneId]
+  var exportedScene = systemSceneOf(sceneId)
+  if not exportedScene.isNil:
+    discard
   elif uploadedScenes.hasKey(sceneId):
     exportedScene = uploadedScenes[sceneId]
   elif loadedScenes.hasKey(sceneId):
@@ -1287,6 +1307,10 @@ proc listensThrough(scene: FrameScene, event: string, wearer: FrameScene): bool 
   let interpreted = InterpretedFrameScene(scene)
   if interpreted.listensFor(event) or uiListens(scene.id.string, event) or interpreted.appsHear(event):
     return true
+  # The frame's own screen is run for every key, as it was while it was no
+  # app: its Back key closes it before its UI was ever laid out.
+  if interpreted.systemApp and event in ["keyDown", "button"]:
+    return true
   # A pointer event is built for a scene that listens, and what it embeds
   # hears it through that scene: its layout, the panels, its `<Scene>`s.
   let layout = scene.wornLayout
@@ -1382,25 +1406,9 @@ proc clipped(box, clip: array[4, float32]): array[4, float32] =
 
 proc nonEmpty(box: array[4, float32]): bool = box[2] > box[0] and box[3] > box[1]
 
-proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wearer: FrameScene;
-                depth: int; into: var seq[PressRect]) =
-  ## pressTakenIn as a list: the layout first, a slot answering alone for its
-  ## part (its child's entries, then the slot itself as untaken), then the
-  ## scene's own UI.
-  if scene.isNil or depth > 8 or not clip.nonEmpty:
-    return
-  if scene != wearer and not scene.wornLayout.isNil:
-    pressMapIn(scene.wornLayout, dx, dy, clip, scene, depth + 1, into)
-    return
-  if scene of InterpretedFrameScene and InterpretedFrameScene(scene).takesPresses():
-    into.add PressRect(box: clip, taken: true)
-    return
-  for i in countdown(scene.slots.high, 0):
-    template s: untyped = scene.slots[i]
-    let zone = clipped([dx + s.visible[0], dy + s.visible[1], dx + s.visible[2], dy + s.visible[3]], clip)
-    if zone.nonEmpty:
-      pressMapIn(s.child, dx + s.x.float32, dy + s.y.float32, zone, wearer, depth + 1, into)
-      into.add PressRect(box: zone, taken: false)
+proc ownPressBoxes(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; into: var seq[PressRect]) =
+  ## The elements of the scene's own UI that do something with a press, each
+  ## its own box.
   var regions: seq[array[4, float32]]
   uiPressRects(scene.id.string, regions)
   for region in regions:
@@ -1408,17 +1416,47 @@ proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wea
     if box.nonEmpty:
       into.add PressRect(box: box, taken: true, element: true)
 
-proc pressMap*(scene: FrameScene; width, height: int): seq[PressRect] =
+proc pressMapIn(scene: FrameScene; dx, dy: float32; clip: array[4, float32]; wearer: FrameScene;
+                depth: int; elements: bool; into: var seq[PressRect]) =
+  ## pressTakenIn as a list: the layout first, a slot answering alone for its
+  ## part (its child's entries, then the slot itself as untaken), then the
+  ## scene's own UI.
+  if scene.isNil or depth > 8 or not clip.nonEmpty:
+    return
+  if scene != wearer and not scene.wornLayout.isNil:
+    pressMapIn(scene.wornLayout, dx, dy, clip, scene, depth + 1, elements, into)
+    return
+  if scene of InterpretedFrameScene and InterpretedFrameScene(scene).takesPresses():
+    # A press anywhere is the scene's to hear (the settings and the scene
+    # list hear every one, to know somebody is there), and one on an element
+    # of its UI is that element's too: its box first, where the map is for a
+    # panel that lights it.
+    if elements:
+      ownPressBoxes(scene, dx, dy, clip, into)
+    into.add PressRect(box: clip, taken: true)
+    return
+  for i in countdown(scene.slots.high, 0):
+    template s: untyped = scene.slots[i]
+    let zone = clipped([dx + s.visible[0], dy + s.visible[1], dx + s.visible[2], dy + s.visible[3]], clip)
+    if zone.nonEmpty:
+      pressMapIn(s.child, dx + s.x.float32, dy + s.y.float32, zone, wearer, depth + 1, elements, into)
+      into.add PressRect(box: zone, taken: false)
+  ownPressBoxes(scene, dx, dy, clip, into)
+
+proc pressMap*(scene: FrameScene; width, height: int; elements = false): seq[PressRect] =
   ## pressTakenAt for the whole canvas at once, of what the last render drew:
   ## where a press does something, as a control plane hands it to a board
   ## with the picture (docs/server-rendering.md "The click"). An entry inside
   ## a taken one before it, or after one that covers the canvas, says nothing
-  ## and is left out.
+  ## and is left out. With `elements`, a scene that hears every press says
+  ## its UI's elements before itself: what a board that runs its own scene
+  ## lights at a press. The map a plane sends has no word for an element, so
+  ## it is asked without.
   var all: seq[PressRect]
   for box in keysShown:
     if box[2] > 0:
       all.add PressRect(box: [box[0], box[1], box[0] + box[2], box[1] + box[3]], taken: true, keys: true)
-  pressMapIn(scene, 0, 0, [0'f32, 0, width.float32, height.float32], nil, 0, all)
+  pressMapIn(scene, 0, 0, [0'f32, 0, width.float32, height.float32], nil, 0, elements, all)
   for entry in all:
     var said = true
     for earlier in result:
@@ -1440,11 +1478,13 @@ type PanelPressRect* = object
   element*: bool ## one element's box (PressRect.element)
 
 proc panelPressMap*(scene: FrameScene; canvasW, canvasH, rotate: int; flip: string;
-                    maxEntries: int): seq[PanelPressRect] =
+                    maxEntries: int; elements = false): seq[PanelPressRect] =
   ## pressMap on the panel's pixels, the canvas turned back by the frame's
   ## rotation and flip (utils/image panelToScenePoint the other way round),
   ## cut at `maxEntries`: a press past the cut is not clicked at, nothing
-  ## worse. What a plane sends a board with its picture
+  ## worse, and the cut leaves out elements' own boxes first, so a scene that
+  ## hears every press (pressMap's `elements`) still answers behind them.
+  ## What a plane sends a board with its picture
   ## (wasm_main frameos_wasm_press_map) and what an ESP32 that runs its scene
   ## keeps after every render for its touch task (embedded_main
   ## fos_nim_press_map_impl): both click at a press without asking anyone.
@@ -1457,9 +1497,18 @@ proc panelPressMap*(scene: FrameScene; canvasW, canvasH, rotate: int; flip: stri
   proc up(v: float32): int =
     result = int(v)
     if result.float32 < v: result += 1
-  for entry in pressMap(scene, canvasW, canvasH):
+  let entries = pressMap(scene, canvasW, canvasH, elements)
+  var boxes = maxEntries # how many elements' own boxes there is room for
+  for entry in entries:
+    if not entry.element:
+      dec boxes
+  for entry in entries:
     if result.len == maxEntries:
       break
+    if entry.element:
+      if boxes <= 0:
+        continue
+      dec boxes
     var
       x0 = clamp(down(entry.box[0]), 0, canvasW)
       y0 = clamp(down(entry.box[1]), 0, canvasH)
@@ -1508,7 +1557,17 @@ proc ensureCanvas(self: FrameScene, context: ExecutionContext) =
       else: newImage(self.frameConfig.width, self.frameConfig.height)
     context.hasImage = true
 
+proc pageWithheld(self: FrameScene): bool =
+  ## Input that came through the HTTP write door (the frame access key,
+  ## frame_settings_hooks.nim) on the scene settings: that page is the
+  ## frame's own, and a key handed out to pick scenes presses nothing on it.
+  ## The host's own events (the switch, open, close, the render) are never
+  ## sent under that flag.
+  framePageWithheld and self.systemApp and isSceneSettings(self.id.string)
+
 proc runEventInner(self: FrameScene, context: ExecutionContext) =
+  if pageWithheld(self):
+    return
   if not self.ownRun.isNil:
     # A built-in scene. What happens to it is what it draws next.
     if context.event != "render":
@@ -1622,6 +1681,12 @@ proc renderChrome(host: FrameScene, context: ExecutionContext) =
   runEventInner(host, context)
   if rhythmChromeHasHoles(host):
     rhythmChromeRan(host, decision, context.nextSleep)
+    # What the UI asked is the chrome's own wait; the frame comes back for
+    # the first of its holes due before that (every host takes a nextSleep
+    # over the interval its holes set: Internet radio's levels waited ten
+    # seconds for the UI around them on an ESP32).
+    if context.nextSleep >= 0:
+      context.nextSleep = min(context.nextSleep, rhythmHolesWait(host))
 
 {.pop.}
 
@@ -1814,6 +1879,10 @@ proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
   ## The keys' walk, applied: a new picture when it moved anything.
   if uiKeysFor(keyIds(self, layout), context.event, context.payload):
+    if self.systemApp:
+      # Somebody is there: a system app that goes back by itself reads this
+      # (its `touchedAt`, in milliseconds), as it stamps a tap itself.
+      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
     rhythmMarkDue(self)
     if not layout.isNil:
       rhythmMarkDue(layout)
@@ -1863,11 +1932,16 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     # The frame's scene, before any UI hears a key or a button: is it the
     # keys'? A built-in scene walks its own (its highlight, its form).
     let keys = yieldScene.isNil and context.event in ["keyDown", "button"]
+    # A system app that hears the keys walks its own (the switcher's
+    # highlight): its onEvent hears every key, and its UI the rest. One that
+    # does not (the scene settings) has the keys' ring, its own alone: no key
+    # at the frame's page walks into the layout around it.
+    let paged = keys and self.systemApp and not pageWithheld(self) and
+      not InterpretedFrameScene(self).appsHear(context.event)
+    let ring = if self.systemApp: nil else: layout
     if keys:
-      # A system app walks its own too (the switcher's highlight): its
-      # onEvent hears every key, and its UI the rest.
-      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and not self.systemApp and
-        keysPlanned(self, layout, context)
+      uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and (paged or not self.systemApp) and
+        keysPlanned(self, ring, context)
       keysClaimed = false
     if layout.isNil:
       if rendering:
@@ -1925,7 +1999,13 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         if context.event != "setCurrentScene" and context.event != "setSceneState" and context.event != "uiTimer":
           runEvent(layout, context)
     if keys and uiKeyTaken and not keysClaimed:
-      keysTo(self, layout, context)
+      keysTo(self, ring, context)
+    elif paged and context.event == "button" and uiKeyOf(context.event, context.payload) == ("Escape", false, 1):
+      # A frame's Back key with nothing of the keys' to let go of (no list
+      # open, no keyboard up, no ring): the frame's back, which such an app
+      # hears as any scene does.
+      runEventInner(self, ExecutionContext(scene: self, event: evBack, payload: context.payload, parent: context,
+        loopIndex: 0, loopKey: ".", nextSleep: -1))
   finally:
     yieldScene = outerYield
     if rendering:
@@ -2433,7 +2513,7 @@ proc addSystemScene*(data: string): ExportedInterpretedScene =
 
 proc systemScene*(sceneId: string): ExportedInterpretedScene =
   ## A registered system app's scene, nil for none.
-  systemScenes.getOrDefault(sceneId.SceneId, nil)
+  systemSceneOf(sceneId.SceneId)
 
 proc parseInterpretedScenes*(data: string, files = SceneFiles()): Table[SceneId, ExportedInterpretedScene] =
   ## The deployed scenes (scenes.json), and their order (sceneOrderSnapshot).

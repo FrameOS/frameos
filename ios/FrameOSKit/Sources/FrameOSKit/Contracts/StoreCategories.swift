@@ -9,6 +9,7 @@ public enum StoreCategories {
         ("photos", "Photos"),
         ("art", "AI sample images"),
         ("video", "Video"),
+        ("audio", "Audio"),
         ("clocks", "Clocks & time"),
         ("calendar", "Calendars & agendas"),
         ("weather", "Weather"),

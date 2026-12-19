@@ -60,6 +60,7 @@
         "name": "showLaunchPad",
         "type": "boolean",
         "label": "Show LaunchPad",
+        "hint": "The LaunchPad on the desktop of windows. One scene at a time has the WarpCenter alone.",
         "value": "true",
         "access": "public",
         "persist": "disk"
@@ -68,6 +69,7 @@
         "name": "showWindow",
         "type": "boolean",
         "label": "Show window",
+        "hint": "Off, a scene has no window around it. One scene at a time, it fills the desktop; with windows, each window keeps only its border, no title bar, and its top edge moves it.",
         "value": "true",
         "access": "public",
         "persist": "disk"
@@ -108,7 +110,8 @@
           "app.tsx": "./OS2 Warp/app.tsx"
         },
         "events": [
-          "keyDown"
+          "keyDown",
+          "button"
         ]
       }
     }

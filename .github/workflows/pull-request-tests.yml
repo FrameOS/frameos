@@ -297,6 +297,12 @@ jobs:
       - name: Upload and download in the browser preview's Files
         run: node frameos/tools/wasm_files_transfer.mjs "$RUNNER_TEMP/frameos-wasm"
 
+      # Voice memos recording from the page's microphone through the real
+      # preview worker: a whole WAV in the preview's folder, and the recording
+      # mark on the picture while it records and not after.
+      - name: Record in the browser preview's Voice memos
+        run: node frameos/tools/wasm_record.mjs "$RUNNER_TEMP/frameos-wasm"
+
       # What a scene hears of its panel (app.frame.paper, color) in every
       # phase, in the preview, running as an ESP32 and drawn for a board.
       - name: Hear the panel in every phase

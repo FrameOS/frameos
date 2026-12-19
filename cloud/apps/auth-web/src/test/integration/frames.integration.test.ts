@@ -2796,6 +2796,10 @@ describe("frame management API", () => {
         "usb_inks",
         "usb_width",
         "usb_height",
+        "picture_via",
+        "emdx_host",
+        "emdx_pin",
+        "emdx_standby",
         "brightness",
         "dim_after_seconds",
         "dim_brightness",
@@ -2809,6 +2813,13 @@ describe("frame management API", () => {
         "mic_pwr_pin",
         "led_pin",
         "led_type",
+        // The sound (2026.12.7, docs/audio.md): both profiles but
+        // sound_route, a Pi's.
+        "volume",
+        "muted",
+        "sound_route",
+        "microphone_off",
+        "input_gain",
       ].sort(),
     );
     // The ESP32 profile: exactly what ws_handle_set_settings applies.
@@ -2836,6 +2847,10 @@ describe("frame management API", () => {
         "usb_inks",
         "usb_width",
         "usb_height",
+        "picture_via",
+        "emdx_host",
+        "emdx_pin",
+        "emdx_standby",
         "brightness",
         "dim_after_seconds",
         "dim_brightness",
@@ -2858,6 +2873,10 @@ describe("frame management API", () => {
         "mic_pwr_pin",
         "led_pin",
         "led_type",
+        "volume",
+        "muted",
+        "microphone_off",
+        "input_gain",
       ].sort(),
     );
     for (const key of esp32SettableKeys) {

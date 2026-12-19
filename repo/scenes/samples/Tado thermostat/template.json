@@ -1,0 +1,10 @@
+{
+  "name": "Tado thermostat",
+  "description": "A tado° thermostat for one room, as a dial: the room's temperature and humidity, what it is set to, whether it is heating, and what the schedule does next. Turn a rotary knob, press the frame's next and previous keys, tap - and + or drag round the dial to set it warmer or cooler; press the knob or tap the chip under the dial to go back to the schedule. Name a room in the settings, or leave it empty to pick one from a grid of every room. Eleven themes, light and dark. Works with tado° V3+ and tado X, signs in with a code you allow on your phone (no password on the frame; the sign-in is kept in the scene's settings), and keeps to tado°'s 100 requests a day.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

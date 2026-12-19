@@ -135,6 +135,51 @@ suite "a colour picture packed into its own canvas":
         spectra6ColorPalette, 24, 18, rotate)
       check memory == before
 
+  test "turned inside its own canvas, the bytes are those of a buffer of its own":
+    # Packed unturned at the canvas's head, then turned into its tail: what a
+    # reTerminal E1004 held sideways does on its 8 MB (main.c
+    # canvas_picture_offset). Sizes past a turning tile, and odd ones.
+    for (name, palette) in palettes:
+      for (panelW, panelH) in [(24, 18), (120, 160), (64, 33), (37, 70), (130, 41)]:
+        for rotate in [90, 180, 270]:
+          for amp in [0, DitherJitterDefaultAmp]:
+            ditherJitterAmp = amp
+            let (canvasW, canvasH) = if rotate == 180: (panelW, panelH) else: (panelH, panelW)
+            var memory: seq[uint8]
+            let canvas = canvasOver(pfRgb565, canvasW, canvasH, memory)
+            canvas.paint(uint32(panelW * 131 + panelH + rotate + amp))
+            let expected = referencePack(canvas, palette, panelW, panelH, rotate)
+            let at = memory.len - expected.len
+            check packsInTail(canvas, palette.len, panelW, panelH, rotate, at)
+            check packPalette(canvas, cast[ptr UncheckedArray[uint8]](memory[at].addr), expected.len,
+              palette, panelW, panelH, rotate)
+            if memory[at .. ^1] != expected:
+              checkpoint name & " " & $panelW & "x" & $panelH & " rotate " & $rotate & " amp " & $amp
+              fail()
+    ditherJitterAmp = DitherJitterDefaultAmp
+
+  test "a canvas with no room to turn its picture in is refused, untouched":
+    var memory: seq[uint8]
+    let canvas = canvasOver(pfRgb565, 18, 24, memory)
+    canvas.paint(9)
+    let
+      before = memory
+      picture = paletteRowBytes(24, spectra6ColorPalette.len) * 18
+    proc pack(at, rotate: int): bool =
+      packPalette(canvas, cast[ptr UncheckedArray[uint8]](memory[at].addr), picture, spectra6ColorPalette, 24, 18, rotate)
+    # Over the picture at the head, and past the canvas's end.
+    check not pack(picture - 8, 90)
+    check not pack(memory.len - picture + 8, 270)
+    check memory == before
+    # A 4-bit canvas is its picture's size: nowhere to turn it.
+    var greyMemory: seq[uint8]
+    let grey = canvasOver(pfGray4, 18, 24, greyMemory)
+    check not packsInTail(grey, 7, 24, 18, 90, 18 * 24 div 4)
+    # Another size, a view, and nothing to turn.
+    check not packsInTail(canvas, 7, 24, 24, 90, picture)
+    check not packsInTail(canvas.view(0, 0, 18, 12), 7, 12, 18, 90, 108)
+    check not packsInTail(canvas, 7, 18, 24, 0, picture)
+
   test "what cannot hold its picture is refused, untouched":
     var memory: seq[uint8]
     let canvas = canvasOver(pfRgb565, 16, 16, memory)

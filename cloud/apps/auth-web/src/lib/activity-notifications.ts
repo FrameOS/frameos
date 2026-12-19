@@ -2,7 +2,9 @@
 // "cloud user signed up" (signup-notifications.ts): a frame joins an account,
 // a scene goes public in the store. Any Discord message is a PostHog webhook
 // on these events, not this code. Both never throw; safe to call without
-// awaiting.
+// awaiting. `cloud scene published` is announced in public, in the FrameOS
+// Discord's #new-scenes (docs/deployment.md "Operational Notifications"), by
+// its scene_name and scene_url alone.
 
 import { getScenesBaseUrl } from "./env";
 import { capturePostHogEvent } from "./posthog-capture";

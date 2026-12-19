@@ -10,7 +10,7 @@
 import std/[json, locks, options, sequtils, strformat, tables]
 import pixie
 
-from embedded_scene import statusScreenTapped
+from embedded_scene import statusScreenTapped, hostStatusScreen
 import frameos/render_probe
 import frameos/utils/json_depth
 from frameos/js_runtime/burrito import scriptBreathe
@@ -29,12 +29,13 @@ import frameos/layout_choice
 import frameos/frame_service_keys
 import frameos/scene_listing
 from system/builtInUi import takesNoTaps, panelLook
-import system/sceneSettings/scene as sceneSettings
+import frameos/frame_settings_hooks
 import frameos/scene_store_hooks
 import frameos/scene_code_hooks
 import frameos/scene_icon
 import frameos/tones
 from frameos/utils/memory import panelMemoryBytes, waitingTextDrops
+from frameos/sound_embedded import embeddedSoundSources
 when defined(memProbe): import frameos/utils/memory
 import frameos/interpreter
 import frameos/values
@@ -769,6 +770,7 @@ proc initRuntime*(width, height: int, name: string, maxHttpResponseBytes: int,
   # The scene list in scenes.json order, for `setCurrentScene {direction}`:
   # the catalog's on the lazy path, the parsed payload's on the legacy one.
   host.tapNoScene = statusScreenTapped
+  hostStatusScreen(frameConfig, logger)
   host.sceneOrder = proc (): seq[SceneId] =
     if sceneCatalog.len == 0:
       return loadedSceneOrder
@@ -1138,7 +1140,16 @@ proc frameSettingsJson(): JsonNode {.nimcall, gcsafe, raises: [].} =
   if raw.isNil:
     return nil
   try:
-    result = parseJsonBounded($raw)
+    var text = $raw
+    # The mixer's sources (the Sounds section), written once for this page
+    # and app.frame.sound (sound_embedded.nim), into the one parse.
+    let sources = embeddedSoundSources()
+    if sources.len > 0 and text.len > 2 and text[^1] == '}':
+      text.setLen(text.len - 1)
+      text.add ",\"soundSources\":"
+      text.add sources
+      text.add '}'
+    result = parseJsonBounded(text)
   except Exception:
     result = nil
   cFree(raw)
@@ -1149,9 +1160,9 @@ proc frameSettingsSet(values: JsonNode) {.nimcall, gcsafe, raises: [].} =
 proc frameSettingsDo(action: string) {.nimcall, gcsafe, raises: [].} =
   fos_frame_settings_action(action.cstring)
 
-sceneSettings.frameSettingsRead = frameSettingsJson
-sceneSettings.frameSettingsApply = frameSettingsSet
-sceneSettings.frameSettingsAction = frameSettingsDo
+frameSettingsRead = frameSettingsJson
+frameSettingsApply = frameSettingsSet
+frameSettingsAction = frameSettingsDo
 
 # The service keys typed on the frame page (frame_service_keys.nim), in NVS
 # (main/fos_frame_settings.c): read when an app first asks for a key.
@@ -1299,12 +1310,14 @@ proc displayRenderPsramBytes(): csize_t {.importc: "fos_display_render_psram_byt
 # What the panel takes of the PSRAM before any scene runs, for the window
 # limit (memory.sceneMemoryBytes): the canvas, the packed buffer and an RGB
 # LCD's frame buffers (fos_display_render_psram_bytes, less the 1.5 MiB of
-# render headroom it adds) and the emergency reserve the glue arms at boot
-# (FOS_NIM_EMERGENCY_RESERVE_BYTES). The same sum as devices.ts
+# render headroom it adds), the emergency reserve the glue arms at boot
+# (FOS_NIM_EMERGENCY_RESERVE_BYTES) and the arena the frame's own screens run
+# in (FOS_SYSTEM_HEAP_BYTES, docs/system-apps.md). The same sum as devices.ts
 # esp32DeviceHeapBytes less the canvas, which the preview charges the same way.
+let systemArenaBytes {.importc: "FOS_SYSTEM_HEAP_BYTES", header: "fos_qjs_glue.h", nodecl.}: cint
 panelMemoryBytes = proc(): int {.nimcall, gcsafe, raises: [].} =
   let panel = displayRenderPsramBytes().int
-  if panel <= 0: 0 else: max(0, panel - 1536 * 1024) + 1024 * 1024
+  if panel <= 0: 0 else: max(0, panel - 1536 * 1024) + 1024 * 1024 + systemArenaBytes.int
 
 var sceneCanvas: Image
 
@@ -1464,7 +1477,7 @@ proc panelPressMapNow*(maxEntries: int): seq[PanelPressRect] =
   if host.scene.isNil or frameConfig.isNil or (not host.events.isNil and host.events.locked):
     return # locked: a press does nothing, so nothing shows one
   panelPressMap(host.scene, sceneCanvasWidth(), sceneCanvasHeight(), frameConfig.rotate, frameConfig.flip,
-    maxEntries)
+    maxEntries, elements = true)
 
 proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
   ## What wrote into this kept canvas since it was drawn (scene_rhythm.nim): a
@@ -1487,11 +1500,16 @@ proc canvasGenerationForRhythm(canvas: Image): int64 {.nimcall, raises: [].} =
 rhythmCanvasGeneration = canvasGenerationForRhythm
 
 proc sceneRefreshSeconds*(): float =
+  ## A UI with motion under way (docs/jsx-ui.md "Motion") asks for a frame's
+  ## interval while it lasts, which is what turns the firmware's animation
+  ## mode on (fos_animation_wanted reads the interval, not the next sleep).
+  result = 0.0
   if not host.scene.isNil and host.scene.refreshInterval > 0:
-    return host.scene.refreshInterval
-  if not host.exported.isNil and host.exported.refreshInterval > 0:
-    return host.exported.refreshInterval
-  0.0
+    result = host.scene.refreshInterval
+  elif not host.exported.isNil and host.exported.refreshInterval > 0:
+    result = host.exported.refreshInterval
+  if motionFramesAsked and (result <= 0 or result > MotionFrameSeconds):
+    result = MotionFrameSeconds
 
 proc sceneAwaited*(): bool =
   ## May the next pass show the loading mark (scene_rhythm.nim)?
@@ -1510,6 +1528,7 @@ proc renderCurrentScene*(): Option[Image] =
   ## Render the active interpreted scene; none() when no scenes are loaded
   ## (the caller falls back to the baked demo scene).
   lastNextSleep = -1
+  motionFramesAsked = false
   if not host.lockedOnOwnScene() and not host.ensureScene():
     return none(Image)
   # The persistent canvas goes in with the event; the interpreter's "render"

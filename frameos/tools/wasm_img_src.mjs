@@ -12,7 +12,10 @@
 // 2026-11-16 the runtime fetched in the render only on e-paper, so an LCD's
 // preview never drew a picture (the playground's Scene store showed no
 // covers), and the preview took a new render's context for the last one and
-// stopped after a few pictures, asking for a render every 50 ms.
+// stopped after a few pictures, asking for a render every 50 ms. Until
+// 2026-12-19 a page in a window of a desktop (the playground's Scene store on
+// Windows 98) drew none of what came in: the worker's render ran the desktop,
+// whose window was not due, and only a tap or a scroll in it drew them.
 //
 //   frameos/tools/build_wasm.sh --out DIR
 //   node frameos/tools/wasm_img_src.mjs DIR
@@ -100,15 +103,46 @@ const scene = {
   ],
 }
 
+// A desktop with the scene in a window: in front, in the <yield />, as the
+// Windows 98 desktop shows the scene with the focus, or behind, as a
+// `<Scene id>`, another scene in front; the frame the window's size and a
+// margin around it. The scene is due once a day, as the Scene store is.
+const MARGIN = 10
+const deskOf = (window, front) => `export function get() {
+  return (
+    <div className="relative w-[${WIDTH + 2 * MARGIN}px] h-[${HEIGHT + 2 * MARGIN}px] bg-white">
+      <div className="absolute left-[${MARGIN}px] top-[${MARGIN}px] w-[${WIDTH}px] h-[${HEIGHT}px] flex">${window}</div>
+      ${front ? `<div className="absolute left-0 top-0 w-[${MARGIN}px] h-[${MARGIN}px] flex">${front}</div>` : ''}
+    </div>
+  )
+}
+`
+const deskConfig = { name: 'Desk', category: 'data', version: '1.0.0', fields: [], output: [{ name: 'image', type: 'image' }] }
+const layoutOf = (source) => ({
+  id: 'desk',
+  name: 'Desk',
+  settings: { execution: 'interpreted', backgroundColor: '#ffffff', isLayout: true },
+  fields: [],
+  app: 'desk',
+  apps: { desk: { ...deskConfig, sources: { 'config.json': JSON.stringify(deskConfig), 'app.tsx': source } } },
+})
+const DESKS = {
+  'in front': { layout: layoutOf(deskOf('<yield />')), shown: scene.id },
+  behind: { layout: layoutOf(deskOf(`<Scene id="${scene.id}" />`, '<yield />')), shown: 'other' },
+}
+const daily = (settings) => ({ ...settings, refreshInterval: 86400 })
+const other = { id: 'other', name: 'other', settings: daily(scene.settings), fields: [], nodes: [scene.nodes[0]], edges: [] }
+
 const { default: createFrameOS } = await import(pathToFileURL(join(wasmDir, 'frameos.js')).href)
 const wasmBinary = await readFile(join(wasmDir, 'frameos.wasm'))
 const wanted = COLORS.map((_, i) => `https://img.test/${i}.png`)
 
 // Rendered as the preview worker renders: again as soon as the scene asks,
 // or the worker says pictures came. With `ahead`, as in a browser page: the
-// worker's fetch() answers, after the render that asked. Answers how many
-// renders it took.
-async function play(label, oneARender, ahead = false) {
+// worker's fetch() answers, after the render that asked. With `inWindow`
+// ('in front' or 'behind', DESKS), on a desktop (frameos_wasm_set_windowed), the
+// scene in its window. Answers how many renders it took.
+async function play(label, oneARender, ahead = false, inWindow = false) {
   asked = []
   const fetched = []
   const problems = []
@@ -137,15 +171,21 @@ async function play(label, oneARender, ahead = false) {
   }
   const call = (name, ret, types, args) => Module.ccall(name, ret, types, args)
   const lastError = () => call('frameos_wasm_last_error', 'string', [], [])
+  const margin = inWindow ? MARGIN : 0
+  const frameWidth = WIDTH + 2 * margin
   if (!call('frameos_wasm_init', 'boolean', ['number', 'number', 'string', 'string', 'string'],
-    [WIDTH, HEIGHT, 'img src check', 'UTC', '{}'])) {
+    [frameWidth, HEIGHT + 2 * margin, 'img src check', 'UTC', '{}'])) {
     fail(`${label}: init: ${lastError()}`)
   }
   call('frameos_wasm_set_pictures_one_a_render', null, ['boolean'], [oneARender])
-  if (call('frameos_wasm_load_scenes', 'number', ['string'], [JSON.stringify([scene])]) < 1) {
+  const desk = inWindow ? DESKS[inWindow] : null
+  if (desk) call('frameos_wasm_set_windowed', null, ['boolean'], [true])
+  const scenes = desk ? [{ ...scene, settings: daily(scene.settings) }, other, desk.layout] : [scene]
+  if (call('frameos_wasm_load_scenes', 'number', ['string'], [JSON.stringify(scenes)]) < 1) {
     fail(`${label}: load scenes: ${lastError()}`)
   }
-  if (!call('frameos_wasm_select_scene', 'boolean', ['string'], [scene.id])) fail(`${label}: select scene`)
+  if (desk && !call('frameos_wasm_choose_layout', 'boolean', ['string'], [desk.layout.id])) fail(`${label}: choose layout`)
+  if (!call('frameos_wasm_select_scene', 'boolean', ['string'], [desk ? desk.shown : scene.id])) fail(`${label}: select scene`)
 
   let renders = 0
   let soon = true
@@ -175,9 +215,9 @@ async function play(label, oneARender, ahead = false) {
   if (ahead && asked.length > 0) fail(`${label}: the runtime fetched ${asked.join(', ')} itself`)
 
   const start = call('frameos_wasm_buffer', 'number', [], [])
-  const pixels = Module.HEAPU8.slice(start, start + WIDTH * HEIGHT * 4)
+  const pixels = Module.HEAPU8.slice(start, start + frameWidth * (HEIGHT + 2 * margin) * 4)
   COLORS.forEach(([r, g, b], i) => {
-    const at = ((CELL >> 1) * WIDTH + i * CELL + (CELL >> 1)) * 4
+    const at = ((margin + (CELL >> 1)) * frameWidth + margin + i * CELL + (CELL >> 1)) * 4
     const got = [pixels[at], pixels[at + 1], pixels[at + 2]]
     if (got.some((value, c) => Math.abs(value - [r, g, b][c]) > 8)) {
       fail(`${label}: picture ${i} is not drawn: rgb(${got.join(', ')}) where rgb(${r}, ${g}, ${b}) belongs`)
@@ -193,3 +233,10 @@ if ((await play('pictures the preview cannot fetch ahead', true)) !== wanted.len
 }
 // Asked for in the first render, all in by the second.
 if ((await play('the browser preview', true, true)) !== 2) fail('the preview did not take every picture at once')
+// In a window that is not due, in front or behind, the same: the render after
+// they came runs its scene.
+for (const where of Object.keys(DESKS)) {
+  if ((await play(`the browser preview, in a window ${where}`, true, true, where)) !== 2) {
+    fail(`the preview in a window ${where} did not draw the pictures in the render after they came`)
+  }
+}

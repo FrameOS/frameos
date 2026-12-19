@@ -9,9 +9,9 @@ Samsung's EMDX color e-paper displays are what this was made for (the 32"
 EM32DX reads its `SAMSUNG_E-Paper` folder), but the panel is generic: any
 display, TV or picture frame that shows a stick's pictures can be one.
 
-## Three ways to drive a Samsung EMDX
+## Five ways to drive a Samsung EMDX
 
-The device list has the EM32DX three times, under **Samsung**:
+The device list has the EM32DX five times, under **Samsung**:
 
 - **over LAN** (`samsung.em32dx`): a Linux frame renders, and the display
   downloads each picture from it over the network
@@ -23,20 +23,38 @@ The device list has the EM32DX three times, under **Samsung**:
 - **native on an ESP32-S3 on its USB** (`samsung.em32dx_usb`): the board
   renders the scene itself, as any ESP32 frame does, and the display reads the
   picture straight out of the board's memory as a BMP.
+- **over the network, from an ESP32-S3 on its USB**, drawn by the board
+  (`samsung.em32dx_net`) or by the plane (`samsung.em32dx_net_thin`): the
+  board stays on the display's USB port, which powers it while the display is
+  awake, and hands it each picture over the network the way the LAN driver
+  does ("The display on the network" below). No stick is put in, so the
+  display may stay in Samsung's E-Paper app.
 
 **Generic** has the fourth, `usb.disk`: the same panel for any other display,
 1920x1080 until the frame says otherwise, the picture in the stick's root.
 
-All four USB devices are one panel in the firmware, `USB_DISK`
-(`components/frameos_display/usb_disk_panel.c`), and the two Samsung ones only
-start from Samsung's folder and size.
+All six ESP32 devices are one panel in the firmware, `USB_DISK`
+(`components/frameos_display/usb_disk_panel.c`), and the four Samsung ones only
+start from Samsung's folder, size and inks, the two over the network with
+`picture_via` `network`, all four with the display's network standby `off`.
+Any of them reads the display over the network when it is told its address
+and PIN: its battery, then, is in the frame's metrics.
 
 ## Setting up an EM32DX
 
-1. **Remove the display from Samsung's E-Paper app.** While it is registered
-   there, it copies a stick's pictures and never shows them, whatever its
-   schedule says (`embedded/emdx-stick/README.md` has what was tried). Once it
-   is removed, a picture shows the moment a stick with one is put in.
+1. **Mind the display's content source.** It plays one source at a time,
+   its **Content source** in Samsung's E-Paper app: Phone (what the app, the
+   LAN driver and a board over the network send), USB, Samsung VXT or
+   Custom. A stick's pictures show on USB, a picture sent over the network on
+   Phone. On any other source the display copies or downloads a picture,
+   keeps it and says so (`Successful`), and shows it only once its source is
+   switched to that one. A board told the display's address and PIN sets the
+   source itself ("The display on the network" below). Without them, pick
+   USB in the app for a stick. The display that copied a stick's pictures
+   and never showed them while it was in the app (2026-12-06,
+   `embedded/emdx-stick/README.md`) was on Phone, and the owner's, set to USB
+   in the app later, downloaded network pictures and never showed them
+   (2026-12-19).
 2. Flash an ESP32-S3 board with the device you want and plug it into the
    display's USB port with a cable that carries data. The board needs power of
    its own if the display cuts its port's power while it sleeps (to be
@@ -48,10 +66,14 @@ start from Samsung's folder and size.
    degrees: the scene draws on the turned shape and the picture is turned
    into the display's, as on every panel.
 
-FrameOS Cloud's **Add frame** flasher offers the same three, under "An
-ESP32-S3 as a USB stick, plugged into a display": the EM32DX drawn by the
-board, the EM32DX drawn by FrameOS Cloud (one of a paid plan's frames drawn by
-the cloud, asked before the flash), and any display. It tells the board its
+FrameOS Cloud's **Add frame** flasher offers the same, under "An ESP32-S3 as
+a USB stick, plugged into a display": the EM32DX as a stick or over the
+network, each drawn by the board or by FrameOS Cloud (one of a paid plan's
+frames drawn by the cloud, asked before the flash), and any display. The two
+over the network only from a release that knows the display's settings
+(2026.12.7), and they ask for the display's address and PIN, which the EM32DX
+as a stick asks for too, as optional: the board is told both on its console,
+and the new frame starts with the address, never the PIN. It tells the board its
 panel and what the display reads over the console (`usbDiskDeviceSettings` in
 `frontend/src/utils/usbDiskDevices.ts`), and the new frame starts with the
 same settings: the flasher's enrollment code carries them (the claim token's
@@ -145,6 +167,124 @@ the cloud they are contract settings
 Cloud's flasher seeds for the device picked; on a backend they are
 `device_config` (`usbFolder`, `usbFile`, `usbReplugMs`, `usbInks`) and the
 frame's width and height.
+
+## The display on the network
+
+An EMDX answers Samsung's MDC protocol on TCP 1515, the one the LAN driver
+speaks (`frameos/src/drivers/samsungEmdx/README.md`). A USB disk board that is
+told the display's address and PIN (`emdx_host`, `emdx_pin`) reaches it over
+Wi-Fi the same way (`main/fos_emdx.c`, its bytes the pure `main/fos_mdc.c`,
+host-tested by `main/tests/test_fos_mdc.c`):
+
+1. It connects, reads the display's `MDCSTART<<TLS>>`, starts TLS on the same
+   socket (the display's certificate is its own, so it is not checked: the
+   TLS keeps the PIN off the air, nothing more) and sends the PIN. A wrong PIN
+   is `MDCAUTH<<FAIL:0x01>>`, and the display blocks the address after too
+   many (`0x02`).
+2. It reads the display's name, serial, software, battery and content
+   source, and sets its network standby as `emdx_standby` says (logged as
+   `emdx:standby` when it changed). Each read is an `emdx:status` line in the
+   frame's log. A board that is the stick (`picture_via` `usb`) puts the
+   display on USB here: the stick holds the picture to show.
+3. Over the network (`picture_via` `network`), it then hands it the picture:
+   a listener on a free port for this one picture, a `content.json` naming
+   the file under a path of random letters, and the content download command
+   (`0xC7`). The display downloads both (an 11 MB BMP in 4.6 s, a 48 KB PNG in
+   0.3 s on an EM32DX) and, from software 1130.7 on, says how far it got
+   (`POST /content-transfer-progress`, read until it says `Successful` or
+   stops downloading, five seconds at most). The picture is the same file the
+   stick would have held, served a piece at a time out of the board's memory
+   (`fos_usb_volume_file`): no copy. `emdx:pushed` says it went, with the
+   display's own word on it.
+4. A display on any source but Phone is then put on Phone, and shows the
+   picture it has just downloaded (`emdx:source`, from and to). After the
+   download, not before: a switch first would show the picture before it,
+   and the new one a refresh later.
+
+When it does this:
+
+- **Over the network**, at every picture, on a task of its own (`fos_emdx`,
+  made for the picture and let go after): the render does not wait. It waits
+  up to 2 minutes for the board's Wi-Fi, gives the display 90 s to download,
+  tries a display that does not answer again every minute (`emdx:waiting`),
+  and backs off to 30 minutes after a failure that is not that
+  (`emdx:error`). A newer picture replaces one still waiting.
+- **As a stick**, after each picture went on the stick, four tries 20 s
+  apart (the display is busy with the stick first).
+
+A display that does not answer is asleep to the board (`emdx:waiting`), but
+it may as well be out of the board's reach: on the owner's network
+(2026-12-19) a board on another subnet reached other hosts of the display's
+subnet and never the display, which answered as soon as the board joined
+its Wi-Fi. Put the board on the display's own network.
+
+The battery goes into the frame's metrics where the board has none of its
+own: `batteryPercent`, `onBattery` (false while the display is on its
+charger) and `batterySource` `display`, so the battery chart and the low
+battery warning work as for any frame. Each read takes a sample at once
+(`fos_client_sample_metrics`): the board has power only while the display is
+awake, and the next render's sample would come after it. `status` on the console prints what
+the board last read (`emdx_status:`) and its settings (`emdx:`, the PIN only
+as `set`).
+
+**Content source.** MDC `0xC7` with the subcommand `0x81` (Samsung's
+"launcher play via") is the app's Content source: read and set on an EM32DX,
+software 1130.7 (2026-12-19), USB is 3 and Phone 4 (Samsung VXT and Custom
+not seen yet: the board logs them as their numbers and leaves a display on
+them only if it is not told where to put it). Switched from USB to Phone,
+the display shows the last picture it was sent over the network at once, or,
+when it is still drawing (a display woken by its button first redraws its
+source's picture), once that refresh is done: the old picture comes first
+and the new one a refresh later, seen on the owner's EM32DX.
+The board sets it with no setting of its own: on a display a board serves,
+the source it does not serve shows nothing new.
+
+**Network standby.** The display powers its USB port only while it is awake
+(about three minutes after a button press, by the owner's count), so the
+board, which runs from that port, only ever reaches it then. A display whose
+network standby is on keeps its Wi-Fi up while it sleeps, for a plane that
+pushes over the LAN at any time, and spends its battery on that. The board
+sets it `off` on every EMDX device unless told `keep` or `on`. The LAN driver
+on a Pi or a backend's virtual frame is the one that needs it on.
+
+**On the frames list.** A board that runs from its display's port is heard
+from while the display is awake and is gone the rest of the time (the owner's
+EM32DX: a minute every day or two), and nothing tells a plane when the display
+wakes next. So a USB disk board that is not connected is asleep with its
+display, never stale: "asleep with its display · last seen 5 hours ago",
+in the Active group, for a week after it was last heard from, and stale after
+that (`frameRunsOnDisplayPower` and `frameCheckin` in
+`frontend/src/decorators/frame.tsx`, read off the panel the board reports:
+`hardware.panel` on the cloud, the bootup line's on a backend; the phone
+apps' `FrameStatus` ports, all three pinned by
+`docs/frame-status-fixtures.json`). A push to it queues and applies when the
+display next wakes, as for any sleeping frame.
+
+| Setting | Console key | Default | |
+|---|---|---|---|
+| Pictures go | `picture_via` | `usb`; `network` on the two over the network | a restart |
+| Display address | `emdx_host` | none | an IPv4 address or a host name, no port |
+| Display PIN | `emdx_pin` | none | 1 to 16 digits; never logged or reported back |
+| Display network standby | `emdx_standby` | `off` on an EMDX device, else `keep` | `keep`, `off`, `on` |
+
+On the cloud they are contract settings (esp32-only since 2026.12.7; the
+**Samsung display** block of the frame's settings, on a board that reports
+the `USB_DISK` panel), which is also how a frame flashed as a stick is moved
+to the network: `picture_via` is the one setting of its driver the cloud
+changes. The PIN goes out in the `set_settings` it is saved with, and the
+hub's log keeps it out of its lines. On a backend they are `device_config`
+(`emdxHost`, `emdxPin`, `emdxStandby`, the LAN driver's names) and the device
+picked, sent on USB provisioning and on every settings pull
+(`embedded_emdx_settings` in `embedded_firmware.py`).
+
+The MDC bytes are written three times, in `backend/app/utils/samsung_mdc.py`
+(a backend's virtual frame on an EMDX, `app/tasks/virtual_display.py`), in
+the LAN driver and in `fos_mdc.c`: `test_esp32_mdc.py` runs the C test and
+holds its bytes to the Python's. Change them together. The LAN driver and
+the virtual frame put the display on Phone after a picture too, on a second
+connection (the first is closed by then), and log the source as
+`contentSource` (and `contentSourceAfter` when they switched it) on
+`driver:samsungEmdx`.
 
 ## Colors
 

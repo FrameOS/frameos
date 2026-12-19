@@ -175,7 +175,8 @@ RASPBERRY_PI_32 = BuildrootPlatform(
     # more on the 256MB Pi 1 A/A+ boards. A 512MB board gives the VideoCore
     # 64 (gpu_mem_512 wins over gpu_mem there): its H.264 decoder's working
     # memory, which 32 does not hold (docs/video.md "Hardware").
-    default_boot_config_lines=("gpu_mem=32", "gpu_mem_512=64"),
+    # audio=on: bcm2835-audio, the jack and HDMI sound (docs/audio.md).
+    default_boot_config_lines=("gpu_mem=32", "gpu_mem_512=64", "dtparam=audio=on"),
     videocore_codec=True,
     wifi_firmware_models=("raspberrypi,model-zero-w",),
     needs_zero_2_w_wifi_firmware=False,
@@ -263,7 +264,9 @@ RASPBERRY_PI_64 = BuildrootPlatform(
     # Same 512MB-class default as the Zero 2 W; ignored where irrelevant. The
     # VideoCore's H.264 decoder gets 64 on a 512MB board (the Zero 2 W) and
     # on bigger ones (Pi 3, Pi 4): gpu_mem_512/1024 win over gpu_mem there.
-    default_boot_config_lines=("gpu_mem=32", "gpu_mem_512=64", "gpu_mem_1024=64"),
+    # audio=on as on the Pi 0 and 1 (docs/audio.md). A Pi 5 has no jack and
+    # its HDMI sound is vc4's, which the KMS overlay brings.
+    default_boot_config_lines=("gpu_mem=32", "gpu_mem_512=64", "gpu_mem_1024=64", "dtparam=audio=on"),
     videocore_codec=True,
     # Zero 2 W BCM43436 quirk applies to the unified image too; Pi 3/3B+/4
     # blobs (43430/43455 incl. board-specific NVRAMs) already come from

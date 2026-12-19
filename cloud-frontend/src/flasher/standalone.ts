@@ -3,6 +3,7 @@ import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/fram
 import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
+import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import { TOUCH_PRESETS } from './touchPresets'
 
@@ -36,6 +37,8 @@ export interface StandaloneBoard {
   touch: boolean
   /** A fast screen (an LCD or an AMOLED): it shows what redraws many times a second. */
   fast: boolean
+  /** It has a microphone (a PDM one or a codec's: voiceChat.ts EMBEDDED_PRESETS_WITH_MICROPHONE). */
+  microphone: boolean
   /** The flash the board comes with, which decides its layout and so its `/state`. */
   flashSize: string
 }
@@ -66,6 +69,7 @@ export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE
     rotate: typeof config!.rotate === 'number' ? config!.rotate : null,
     touch: TOUCH_PRESETS.has(key),
     fast: deviceIsFast(config!.device),
+    microphone: (EMBEDDED_PRESETS_WITH_MICROPHONE as readonly string[]).includes(key),
     flashSize: config!.flashSize,
   }))
   .sort((a, b) => a.label.localeCompare(b.label))
@@ -200,6 +204,8 @@ export interface StandaloneBoardKind {
   touch: boolean
   /** A fast screen; null before a board is picked. */
   fast: boolean | null
+  /** It has a microphone: a scene that records goes on no other board. */
+  microphone: boolean
   /** Its flash, which decides its `/state`; null when not known (another S3 board). */
   flashSize: string | null
 }
@@ -207,11 +213,24 @@ export interface StandaloneBoardKind {
 export function standaloneBoardKind(board: string): StandaloneBoardKind {
   const preset = standaloneBoard(board)
   if (preset) {
-    return { touch: preset.touch, fast: preset.fast, flashSize: preset.flashSize }
+    return { touch: preset.touch, fast: preset.fast, microphone: preset.microphone, flashSize: preset.flashSize }
   }
-  // Another S3 board: its panels are all e-paper; its flash is read only once
-  // the flash starts.
-  return { touch: false, fast: board === CUSTOM_BOARD ? false : null, flashSize: null }
+  // Another S3 board: its panels are all e-paper, it has no microphone we
+  // know of; its flash is read only once the flash starts.
+  return { touch: false, fast: board === CUSTOM_BOARD ? false : null, microphone: false, flashSize: null }
+}
+
+/**
+ * The samples this board is offered, in the list and by every preset: all of
+ * them but one that records sound (its `needs` say `microphone`,
+ * sceneNeeds.ts) on a board with no microphone. A fast scene runs on
+ * e-paper too, so nothing else is held back.
+ */
+export function samplesForBoard(
+  samples: FlasherSample[],
+  kind: Pick<StandaloneBoardKind, 'microphone'>
+): FlasherSample[] {
+  return kind.microphone ? samples : samples.filter((sample) => !sample.needs.includes('microphone'))
 }
 
 /** The `state` partition of each flash layout (embedded/esp32/partitions*.csv). */
@@ -363,11 +382,12 @@ function interactive(sample: FlasherSample): boolean {
 }
 
 /** The samples a preset ticks on this board, in the order they are tried.
- * Any sample may go on any board: a fast scene runs on e-paper too (the DVD
- * logo on a fast e-paper, the kitchen sink), so nothing is held back by the
- * panel; the e-paper preset only suggests what changes slowly. */
+ * Any sample the board is offered may go on it (`samplesForBoard`): a fast
+ * scene runs on e-paper too (the DVD logo on a fast e-paper, the kitchen
+ * sink), so nothing is held back by the panel; the e-paper preset only
+ * suggests what changes slowly. */
 function presetCandidates(key: ScenePresetKey, samples: FlasherSample[], kind: StandaloneBoardKind): FlasherSample[] {
-  const fits = samples.filter((sample) => !sample.store)
+  const fits = samplesForBoard(samples, kind).filter((sample) => !sample.store)
   const byName = (names: string[]) =>
     names.map((name) => fits.find((sample) => sample.name === name)).filter((sample) => sample !== undefined)
   switch (key) {

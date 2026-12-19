@@ -22,7 +22,9 @@
 #include "fos_config.h"
 #include "fos_mem.h"
 #include "fos_codec.h"
+#include "fos_audio_pcm.h"
 #include "fos_mic.h"
+#include "fos_mix.h"
 #include "fos_voice_binding.h"
 #include "fos_wifi.h"
 #include "frameos_nim.h"
@@ -269,6 +271,9 @@ static void capture_task(void *arg)
             break;
         }
         if (got == 0) continue;
+        /* The owner's input gain (the contract's `input_gain`), as a
+         * recording hears it. */
+        fos_pcm_gain((int16_t *)(void *)block, got / 2, fos_input_gain_q16(fos_config()->input_gain));
         if (discard > 0) {
             size_t skip = got < discard ? got : discard;
             discard -= skip;
@@ -487,8 +492,9 @@ static void stop_capture(void)
     for (int i = 0; i < 50 && !s_capture_done; i++) vTaskDelay(pdMS_TO_TICKS(10));
     fos_mic_stop();
     /* The microphone is shut: the LED goes back to the notes (the sent
-     * chirp, the ticks, the answer). */
+     * chirp, the ticks, the answer), and the recording mark comes off. */
     fos_led_hold(false);
+    fos_client_hearing_changed();
 }
 
 static void relay_task(void *arg)
@@ -531,12 +537,15 @@ static void relay_task(void *arg)
         voice_log_error("microphone", esp_err_to_name(err));
         goto out;
     }
+    /* The recording mark, as for any recording (docs/audio.md "Privacy"). */
+    fos_client_hearing_changed();
     s_capturing = true;
     s_capture_done = false;
     if (xTaskCreate(capture_task, "fos_mic", 4096, NULL, 6, NULL) != pdPASS) {
         s_capturing = false;
         s_capture_done = true;
         fos_mic_stop();
+        fos_client_hearing_changed();
         fos_led_hold(false);
         voice_log_error("no_memory", "capture task");
         goto out;
@@ -668,9 +677,12 @@ void fos_voice_init(void)
     }
 }
 
+/* A microphone, and the owner's switch over every microphone (the contract's
+ * `microphone_off`) not off: off, a hold is refused as on a board with none. */
 static bool mic_configured(void)
 {
     const fos_config_t *config = fos_config();
+    if (config->microphone_off) return false;
     return (config->mic_pins.clk >= 0 && config->mic_pins.data >= 0) || fos_codec_has_mic();
 }
 
@@ -679,7 +691,10 @@ bool fos_voice_available(void)
     if (!s_lock) return false;
     const fos_config_t *config = fos_config();
     if (!config->voice_chat || !mic_configured()) return false;
-    if (fos_mic_active()) return false; /* the console's `mic` check holds it */
+    /* The console's `mic` check holds it, or a scene records
+     * (fos_record.c): the hold is refused (the dull cue), and the recording
+     * goes on. */
+    if (fos_mic_active()) return false;
     if (!config->wifi_ssid[0] || !plane_configured()) return false;
     return s_state == VOICE_IDLE;
 }

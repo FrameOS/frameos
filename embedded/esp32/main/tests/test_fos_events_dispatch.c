@@ -76,6 +76,8 @@ static struct {
     int http_presses; /* fos_client_http_press(true) calls */
     int http_lifts;   /* fos_client_http_press(false) calls */
     int light;        /* the board's light, -1 for none */
+    int sound_commands; /* fos_sound_command calls */
+    char sound[192];    /* the last one, "origin command payload" */
 } n;
 
 static void reset(void)
@@ -124,6 +126,18 @@ void fos_client_set_display_power(int on)
 }
 int fos_frontlight_toggle(void) { return n.light < 0 ? -1 : (n.light = n.light ? 0 : 50); }
 void fos_scenes_request_sync(void) { n.syncs++; }
+
+bool fos_sound_command(const char *origin, const char *command, const char *payload_json)
+{
+    /* fos_sound.c answers false for anything but the four volume commands. */
+    if (strcmp(command, "volumeUp") != 0 && strcmp(command, "volumeDown") != 0 &&
+        strcmp(command, "setVolume") != 0 && strcmp(command, "toggleMute") != 0) {
+        return false;
+    }
+    n.sound_commands++;
+    snprintf(n.sound, sizeof(n.sound), "%s %s %s", origin, command, payload_json ? payload_json : "(null)");
+    return true;
+}
 
 esp_err_t fos_scenes_select(const char *scene_id)
 {
@@ -465,6 +479,23 @@ static void test_other_commands(void)
     n.light = -1;
     CHECK(fos_events_dispatch(FOS_ORIGIN_SYSTEM, "toggleLight", NULL) == FOS_EVENT_FAILED);
     CHECK(strstr(n.log, "event:unsupported") && strstr(n.log, "no light on this board"));
+
+    /* The volume (docs/audio.md "Commands"): the firmware's own, kept by
+     * fos_sound.c, with the origin that said it and nothing drawn. A scene
+     * may not say it; the API and the schedule may. */
+    reset();
+    CHECK(fos_events_dispatch(FOS_ORIGIN_HTTP_WRITE, "volumeUp", "{\"step\":5}") == FOS_EVENT_DONE);
+    CHECK(n.sound_commands == 1 && strcmp(n.sound, "http:write volumeUp {\"step\":5}") == 0);
+    CHECK(n.renders == 0 && n.nim_sends == 0);
+    reset();
+    CHECK(fos_events_dispatch(FOS_ORIGIN_SCHEDULE, "setVolume", "{\"muted\":true}") == FOS_EVENT_DONE);
+    CHECK(strcmp(n.sound, "schedule setVolume {\"muted\":true}") == 0);
+    reset();
+    CHECK(fos_events_dispatch(FOS_ORIGIN_SCENE, "toggleMute", NULL) == FOS_EVENT_REFUSED);
+    CHECK(n.sound_commands == 0);
+    reset();
+    CHECK(fos_events_dispatch(FOS_ORIGIN_CLOUD, "volumeDown", NULL) == FOS_EVENT_REFUSED);
+    CHECK(n.sound_commands == 0);
 }
 
 static void test_scene_events(void)
@@ -729,6 +760,13 @@ static void test_runtime_hook(void)
     reset();
     CHECK(n.hook("toggleLight", "{}"));
     CHECK(n.light == 50 && n.renders == 0 && n.nim_sends == 0 && n.nim_render_polls == 0);
+
+    /* A key the frame's map binds to the volume: the dispatcher checked who
+     * said it, and a scene may not, so it is the map's. */
+    reset();
+    CHECK(n.hook("volumeDown", "{}"));
+    CHECK(n.sound_commands == 1 && strcmp(n.sound, "eventMap volumeDown {}") == 0);
+    CHECK(n.renders == 0 && n.nim_sends == 0 && n.nim_render_polls == 0);
 
     /* Under the runtime lock a restart is always the deferred one: no log
      * upload while the lock is held. */

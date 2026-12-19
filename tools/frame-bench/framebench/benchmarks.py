@@ -161,25 +161,55 @@ def _journal_set(port, entry):
 LAYOUT_LOADED = re.compile(r'^loadScene: "([^"]+)" resident alongside')
 
 
-def frame_layout(con, shown):
+LAYOUT_SCENE_LOADED = re.compile(r'^loadScene: "([^"]+)" resident \(')
+
+
+def frame_layout(con, shown, frame=None):
     """The layout chosen on the frame itself (its frame page; layout_choice.nim),
-    or None. No status says it, but the firmware does as it loads one beside a
-    scene: the last one since the boot, unless the scene showing names it as
-    its own. The choice goes around every scene, the benchmark's too: the
-    Advance 7.0" wore Windows 98 and was benched as a window on a desktop,
-    whose own pass after each render (73 ms) the suite took for the render
-    (its score read 4101, 1475, 4071 and 1809 in four runs, 2026-12-14)."""
+    or None. No status says it, but the firmware does as it starts: the first
+    scene after a boot wears it, unless that scene names it as its own. The
+    choice goes around every scene, the benchmark's too: the Advance 7.0" wore
+    Windows 98 and was benched as a window on a desktop, whose own pass after
+    each render (73 ms) the suite took for the render (its score read 4101,
+    1475, 4071 and 1809 in four runs, 2026-12-14).
+
+    Only the boot's first scene says it: later, a desktop a scene wears of its
+    own is carried into the scenes switched to (carryLayout). Read from any
+    scene, the SenseCAP's Home and its own Windows 98 were taken for the
+    frame's choice, and the suite's restore made it one (2026-12-18). A
+    console that saw no boot (a run of a few suites without `reboot`) has the
+    board restart once first. `shown` is not read: kept for the callers."""
     if getattr(con, 'linux', False) or getattr(con, 'network', False):
         return None
-    boot = max(con.boots, default=0)
-    worn = [m.group(1) for t, x in list(con.history) if t >= boot and (m := LAYOUT_LOADED.match(x))]
-    if not worn or not shown:
+    if frame is not None and not con.boots and getattr(con, 'layout_boot', None) is None:
+        from .suites import recover_after_boot
+        t = time.time()
+        con.send('restart')
+        con.wait_for(lambda x: '"event":"bootup"' in x, 90)
+        recover_after_boot(con, frame)
+        con.boots = [b for b in con.boots if b < t]  # asked for
+        con.layout_boot = t
+    boot = max(con.boots + [getattr(con, 'layout_boot', None) or 0])
+    if not boot:
         return None
-    scene = con.usb_api_json(f'scene-get {shown}', 60)
+    first = worn = None
+    for t, x in list(con.history):
+        if t < boot:
+            continue
+        if (m := LAYOUT_SCENE_LOADED.match(x)):
+            if first is not None:
+                break  # the next scene: nothing beside the first
+            first = m.group(1)
+        elif first is not None and (m := LAYOUT_LOADED.match(x)):
+            worn = m.group(1)
+            break
+    if not worn:
+        return None
+    scene = con.usb_api_json(f'scene-get {first}', 60)
     if not scene:  # whose layout it is, nobody said: never a choice made up
         return None
     own = (scene.get('layout') or {}).get('sceneId')
-    return worn[-1] if worn[-1] not in (own, None) else None
+    return worn if worn != own else None
 
 
 def set_frame_layout(con, frame, layout):
@@ -466,7 +496,7 @@ def suite_benchmark(ctx, frame):
         # Journaled either way, so a killed run's scenes are deleted.
         # A board over the network is never pointed away: its lines are its
         # backend's (network.py).
-        layout = frame_layout(con, before)
+        layout = frame_layout(con, before, frame)
         if layout:
             issues.append(issue('note', 'frame_layout', 'benchmark',
                                 f'the frame wears {layout} around every scene: taken off for the benchmark, and put back after'))

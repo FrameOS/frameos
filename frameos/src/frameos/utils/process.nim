@@ -60,12 +60,60 @@ posix.signal(SIGPIPE, SIG_IGN)
 var spawnLock: Lock
 initLock(spawnLock)
 
+proc lockSpawns*() {.cdecl, gcsafe.} =
+  ## For a spawn in C (the sound's ffmpeg, audio/fos_audio_linux.c): the
+  ## same lock, so neither leaks its pipes into the other's child.
+  {.cast(gcsafe).}:
+    acquire(spawnLock)
+
+proc unlockSpawns*() {.cdecl, gcsafe.} =
+  {.cast(gcsafe).}:
+    release(spawnLock)
+
+proc closeOnExec(fd: cint) =
+  if fd >= 0:
+    discard fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) or FD_CLOEXEC)
+
+proc childPipe*(bytes = 0): tuple[readFd, writeFd: cint] =
+  ## A pipe for a child to write into besides its stdout (the video's sound,
+  ## docs/audio.md "One read"): both ends close-on-exec until a spawn hands
+  ## the write end over (`passFd`). `bytes`: what it holds, where the kernel
+  ## lets a pipe grow (Linux; best effort). (-1, -1) when there is none.
+  var fds: array[2, cint]
+  withLock spawnLock:
+    if posix.pipe(fds) != 0:
+      return (-1.cint, -1.cint)
+    closeOnExec(fds[0])
+    closeOnExec(fds[1])
+  when defined(linux):
+    if bytes > 0:
+      const F_SETPIPE_SZ = 1031.cint
+      discard fcntl(fds[1], F_SETPIPE_SZ, bytes.cint)
+  (fds[0], fds[1])
+
 proc startProcessSerialized*(command: string;
                              args: seq[string] = @[];
                              workingDir = "";
-                             options: set[ProcessOption] = {poUsePath}): Process =
+                             options: set[ProcessOption] = {poUsePath};
+                             passFd: cint = -1): Process =
+  ## startProcess under the spawn lock. The parent's ends of the child's
+  ## pipes are made close-on-exec before the lock is let go, so no later
+  ## child holds them open (a stdin the runtime writes into would never see
+  ## its EOF). `passFd` (childPipe's write end) stays open in the child under
+  ## its own number, and is closed here once the child has it.
   withLock spawnLock:
-    result = startProcess(command, workingDir = workingDir, args = args, options = options)
+    if passFd >= 0:
+      discard fcntl(passFd, F_SETFD, fcntl(passFd, F_GETFD) and not FD_CLOEXEC)
+    try:
+      result = startProcess(command, workingDir = workingDir, args = args, options = options)
+      if poParentStreams notin options:
+        closeOnExec(cint(result.inputHandle()))
+        closeOnExec(cint(result.outputHandle()))
+        if poStdErrToStdOut notin options:
+          closeOnExec(cint(result.errorHandle()))
+    finally:
+      if passFd >= 0:
+        discard posix.close(passFd)
 
 proc pollExit(p: Process; timeoutMs: int): int =
   ## Waits up to timeoutMs for the process to exit, polling with waitpid(WNOHANG).

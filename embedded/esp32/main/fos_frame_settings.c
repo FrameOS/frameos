@@ -53,6 +53,8 @@
 #include "fos_rtc.h"
 #include "fos_scenes.h"
 #include "fos_settings.h"
+#include "fos_record.h"
+#include "fos_sound.h"
 #include "fos_wifi.h"
 #include "frameos_display.h"
 #include "frameos_nim.h"
@@ -259,6 +261,32 @@ char *fos_frame_settings_json(void)
      * follows them) offers its Tap and click sounds; the page has the words. */
     if (fos_buzzer_sounds()) {
         put_pair(&out, "clickSounds", fos_config_click_sounds_name(config->click_sounds));
+    }
+    /* A frame that is heard (a buzzer, a codec's speaker) offers its volume
+     * and mute, and says where it sounds (docs/audio.md); the page has the
+     * words. */
+    if (fos_sound_present()) {
+        char outputs[256];
+        snprintf(line, sizeof(line), ",\"volume\":%u,\"muted\":%s", (unsigned)config->volume,
+                 config->muted ? "true" : "false");
+        put(&out, line);
+        if (fos_sound_outputs_json(outputs, sizeof(outputs)) > 0) {
+            put(&out, ",\"soundOutputs\":");
+            put(&out, outputs);
+        }
+    }
+    /* A frame with a microphone offers its switch and its gain, and says
+     * which it is (docs/audio.md "Inputs"). One a board: no choice of which
+     * records or which the voice chat hears. The mixer's sources are added
+     * by the runtime (embedded_runtime.nim). */
+    {
+        char inputs[160];
+        if (fos_sound_inputs_json(inputs, sizeof(inputs)) > 2) {
+            snprintf(line, sizeof(line), ",\"microphoneOff\":%s,\"inputGain\":%d,\"soundInputs\":",
+                     config->microphone_off ? "true" : "false", (int)config->input_gain);
+            put(&out, line);
+            put(&out, inputs);
+        }
     }
     /* A frame that deep-sleeps offers how long a tap keeps it up; the page
      * has the words. */
@@ -538,6 +566,58 @@ void fos_frame_settings_apply(const char *json)
         fos_client_apply_brightness();
         bright = !live;
     }
+    /* The volume, the same way: heard at the next note, kept and adopted
+     * (the `sound:volume` line, fos_sound.c) once the finger lifts. The mute
+     * at once. */
+    bool level = false;
+    const cJSON *volume = cJSON_GetObjectItem(root, "volume");
+    if (cJSON_IsNumber(volume) && volume->valuedouble >= 0 && volume->valuedouble <= 100) {
+        config->volume = (uint8_t)volume->valuedouble;
+        level = !live;
+    }
+    const cJSON *muted = cJSON_GetObjectItem(root, "muted");
+    if (cJSON_IsBool(muted) && cJSON_IsTrue(muted) != config->muted) {
+        config->muted = cJSON_IsTrue(muted);
+        level = true;
+    }
+    /* One source's level and mute on the mixer (kept by its key once the
+     * finger lifts), and its Stop (docs/audio.md "The mixer"). */
+    const cJSON *source_level = cJSON_GetObjectItem(root, "sourceLevel");
+    const cJSON *source_key = cJSON_GetObjectItem(source_level, "source");
+    if (cJSON_IsObject(source_level) && cJSON_IsString(source_key) && source_key->valuestring[0]) {
+        const cJSON *to = cJSON_GetObjectItem(source_level, "volume");
+        const cJSON *mute = cJSON_GetObjectItem(source_level, "muted");
+        fos_play_source_t now[4];
+        int count = fos_player_sources(now, 4);
+        int was = 100;
+        bool was_muted = false;
+        for (int i = 0; i < count; i++) {
+            if (strcmp(now[i].source, source_key->valuestring) == 0) {
+                was = now[i].level;
+                was_muted = now[i].level_muted;
+            }
+        }
+        fos_player_set_level(source_key->valuestring, cJSON_IsNumber(to) ? (int)to->valuedouble : was,
+                             cJSON_IsBool(mute) ? cJSON_IsTrue(mute) : was_muted,
+                             !cJSON_IsTrue(cJSON_GetObjectItem(source_level, "live")));
+    }
+    const cJSON *stop_source = cJSON_GetObjectItem(root, "stopSource");
+    if (cJSON_IsString(stop_source)) fos_player_stop(stop_source->valuestring);
+    /* The microphone's switch (off ends a recording, its file whole) and its
+     * gain, heard at the next block: said in a `sound:input` line. */
+    bool input = false;
+    const cJSON *mic_off = cJSON_GetObjectItem(root, "microphoneOff");
+    if (cJSON_IsBool(mic_off) && cJSON_IsTrue(mic_off) != config->microphone_off) {
+        config->microphone_off = cJSON_IsTrue(mic_off);
+        if (config->microphone_off) fos_record_microphone_off();
+        input = true;
+    }
+    const cJSON *gain = cJSON_GetObjectItem(root, "inputGain");
+    if (cJSON_IsNumber(gain) && gain->valuedouble >= -12 && gain->valuedouble <= 24 &&
+        (int8_t)gain->valuedouble != config->input_gain) {
+        config->input_gain = (int8_t)gain->valuedouble;
+        input = true;
+    }
     /* The frontlight, the same way, and the frame's own (no plane adopts
      * it). What a drag passes through on its way to off is not the level
      * `toggleLight` comes back to. */
@@ -602,6 +682,10 @@ void fos_frame_settings_apply(const char *json)
         }
     }
     cJSON_Delete(root);
+    /* Saved, logged for a backend and reported to the cloud by itself, with
+     * a signal at the new level: never in the settings:frame line. */
+    if (level) fos_sound_level_changed("panel");
+    if (input) fos_sound_input_changed("panel");
 
     if (cloud) strlcat(changes, "cloudUrl,", sizeof(changes));
     if (bluetooth_changed) strlcat(changes, "bluetooth,", sizeof(changes));

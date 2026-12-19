@@ -1,0 +1,378 @@
+[
+  {
+    "id": "jellyfin",
+    "name": "Jellyfin",
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 300,
+      "backgroundColor": "#0b1222",
+      "windowSize": "800x480",
+      "needs": [
+        "touch",
+        "keys",
+        "buttons"
+      ],
+      "icon": "M21,3H3C1.89,3 1,3.89 1,5V17A2,2 0 0,0 3,19H8V21H16V19H21A2,2 0 0,0 23,17V5C23,3.89 22.1,3 21,3M21,17H3V5H21M16,11L9,15V7"
+    },
+    "app": "jellyfin",
+    "apps": {
+      "jellyfin": {
+        "name": "Jellyfin",
+        "category": "data",
+        "description": "A Jellyfin server on the frame: continue watching, next up and recently added as shelves, every library as a grid, a title's page with its seasons and episodes, and a remote for the players on the server. A Raspberry Pi frame with a screen plays movies and episodes itself, without sound. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with Jellyfin's Quick Connect code.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Jellyfin/config.json",
+          "app.tsx": "./Jellyfin/app.tsx",
+          "jellyfin.ts": "./Jellyfin/jellyfin.ts",
+          "focus.ts": "./Jellyfin/focus.ts",
+          "screens.tsx": "./Jellyfin/screens.tsx",
+          "player.tsx": "./Jellyfin/player.tsx",
+          "ui.tsx": "./Jellyfin/ui.tsx",
+          "app.test.ts": "./Jellyfin/app.test.ts"
+        }
+      }
+    },
+    "fields": [
+      {
+        "name": "server",
+        "label": "Server address",
+        "type": "string",
+        "value": "",
+        "placeholder": "http://192.168.1.20:8096",
+        "hint": "Your Jellyfin server, as you open it in a browser: http://192.168.1.20:8096 or https://jellyfin.example.com. A server at home needs Local network access on a frame that FrameOS Cloud manages.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "signIn",
+        "label": "Access token or API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "Filled in by the frame once you enter its Quick Connect code in a Jellyfin app: the frame's own access token, which Jellyfin lists under Dashboard, Devices. Empty it to sign out. For a frame with no screen to sign in on, paste an API key from Dashboard, API Keys, and name the user below.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "user",
+        "label": "User",
+        "type": "string",
+        "value": "",
+        "placeholder": "Only with an API key",
+        "hint": "An API key is the server's, not a user's: whose libraries and progress to show. Empty for the first user. Not needed when the frame signed in itself.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "view",
+        "label": "What to show",
+        "type": "select",
+        "value": "home",
+        "options": [
+          {
+            "value": "home",
+            "label": "Home: continue watching, next up, recently added"
+          },
+          {
+            "value": "auto",
+            "label": "Home, and the remote while something plays"
+          },
+          {
+            "value": "remote",
+            "label": "The remote: what plays on the server"
+          },
+          {
+            "value": "resume",
+            "label": "Continue watching"
+          },
+          {
+            "value": "nextup",
+            "label": "Next up"
+          },
+          {
+            "value": "latest",
+            "label": "Recently added"
+          },
+          {
+            "value": "libraries",
+            "label": "Libraries"
+          },
+          {
+            "value": "library",
+            "label": "The library named below"
+          },
+          {
+            "value": "title",
+            "label": "The title named below"
+          }
+        ],
+        "hint": "The screen the frame starts on, and goes back to whenever this changes. What is picked on the frame stays until then. Back on the frame goes up a level, and from the top to the tabs.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "library",
+        "label": "Library",
+        "type": "string",
+        "value": "",
+        "placeholder": "Movies",
+        "hint": "For \"The library named below\": a library's name as Jellyfin shows it. Its titles show a page at a time.",
+        "showIf": [
+          {
+            "field": "view",
+            "operator": "eq",
+            "value": "library"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "title",
+        "label": "Title",
+        "type": "string",
+        "value": "",
+        "placeholder": "The name of a movie, a show or an album",
+        "hint": "For \"The title named below\": a movie, show or album, found by its name on the server. Its page shows, with a show's seasons.",
+        "showIf": [
+          {
+            "field": "view",
+            "operator": "eq",
+            "value": "title"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "player",
+        "label": "Player for the remote",
+        "type": "string",
+        "value": "",
+        "placeholder": "Living Room TV",
+        "hint": "The Jellyfin app that the remote, \"Play on\" and the remote's Do once control, by its device name as Jellyfin's dashboard shows it. Empty: the one playing, else the first that takes commands.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "cycle",
+        "label": "Cycle through the titles every (minutes)",
+        "type": "float",
+        "value": 0,
+        "hint": "For a frame nobody touches: every so many minutes the next title's own page, from what the first screen shows. 0 is off. A tap or a key holds it for two minutes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "remote",
+        "label": "Do once: control the player",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "playpause",
+            "label": "Play or pause"
+          },
+          {
+            "value": "pause",
+            "label": "Pause"
+          },
+          {
+            "value": "play",
+            "label": "Play"
+          },
+          {
+            "value": "next",
+            "label": "Next"
+          },
+          {
+            "value": "previous",
+            "label": "Previous"
+          },
+          {
+            "value": "back30",
+            "label": "Back 30 seconds"
+          },
+          {
+            "value": "ahead30",
+            "label": "On 30 seconds"
+          },
+          {
+            "value": "stop",
+            "label": "Stop"
+          },
+          {
+            "value": "volumeUp",
+            "label": "Louder"
+          },
+          {
+            "value": "volumeDown",
+            "label": "Quieter"
+          },
+          {
+            "value": "mute",
+            "label": "Sound on or off"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field. On the player named above, else the one playing.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "action",
+        "label": "Do once",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "refresh",
+            "label": "Read everything again"
+          },
+          {
+            "value": "next",
+            "label": "Show the next title"
+          },
+          {
+            "value": "reset",
+            "label": "Go back to what the settings say"
+          },
+          {
+            "value": "signOut",
+            "label": "Sign out, and show a new code"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "play",
+        "label": "Do once: play on this frame",
+        "type": "string",
+        "value": "",
+        "placeholder": "A movie, or \"next episode of\" a show",
+        "hint": "A Raspberry Pi frame with a screen plays it, without sound, from where it was left: a movie's or an episode's name, a show's name for its next episode, or \"next episode of\" and the show. The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "stop",
+        "label": "Do once: stop playing on this frame",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "stop",
+            "label": "Stop the video, and tell the server where it was"
+          }
+        ],
+        "hint": "The frame does it once at its next render and empties the field.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read the server every (seconds)",
+        "type": "float",
+        "value": 300,
+        "hint": "How often an e-paper frame looks again. A screen reads what plays every 30 seconds (every 10 on the remote), the shelves every 15 minutes and the libraries every 6 hours.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "client",
+        "label": "The frame's device id at Jellyfin",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "pending",
+        "label": "The Quick Connect code shown",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "place",
+        "label": "The server and user",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "cache",
+        "label": "The home screen's rows",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "nav",
+        "label": "Where the frame is",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "fullScreen",
+        "label": "Full screen while a video plays",
+        "type": "boolean",
+        "value": "false",
+        "access": "private",
+        "persist": "disk",
+        "role": "fullScreen"
+      }
+    ],
+    "customEvents": []
+  }
+]

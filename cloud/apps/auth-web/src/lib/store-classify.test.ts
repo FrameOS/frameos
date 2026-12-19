@@ -57,6 +57,7 @@ describe("classifyStoreScene", () => {
     });
     // The counts the caller meters the call with; this stub reports none.
     expect(result?.usage).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 0,
       inputTokens: 0,
       outputTokens: 0,
@@ -164,6 +165,11 @@ describe("ruleTags", () => {
     ]);
     expect(ruleTags({ appKeywords: ["immich"], name: "Family", needs: [] })).toEqual(["e-ink", "immich"]);
     expect(ruleTags({ name: "Shell", needs: ["linux"] })).toEqual(["raspberry-pi"]);
+    // A scene that plays sound plays it on a Pi and on an ESP32 with a codec,
+    // e-paper among them (docs/audio.md "ESP32").
+    expect(ruleTags({ name: "Radio", needs: ["sound"] })).toEqual(["e-ink"]);
+    // One that records does too, on e-paper as well (docs/audio.md "Recording").
+    expect(ruleTags({ name: "Memos", needs: ["microphone"] })).toEqual(["e-ink"]);
     expect(ruleTags({ category: "games", name: "Tilt maze", needs: ["accelerometer"] })).toEqual([
       "e-ink",
       "accelerometer",

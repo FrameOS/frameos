@@ -24,7 +24,7 @@ export const codeNodeMappings: Mapping[] = [
 export const appMappings: Mapping[] = [
   { js: "app.config.x, app.log/app.logError/frameos.error", nim: "self.appConfig.x, self.log/logError/error" },
   { js: 'app.state.k / frameos.setState("k", v)', nim: 'self.scene.state{"k"} / self.scene.state["k"] = %*v' },
-  { js: "app.frame.width/height/assetsPath/timeZone", nim: "self.frameConfig.renderWidth/renderHeight/assetsPath/timeZone" },
+  { js: "app.frame.width/height/assetsPath/timeZone/debug", nim: "self.frameConfig.renderWidth/renderHeight/assetsPath/timeZone/debug" },
   { js: "context.hasImage, context.imageWidth/imageHeight, frameos.setNextSleep(s)", nim: "context.hasImage, context.image.width/height, context.nextSleep = s" },
   { js: "frameos.httpRequest(url, {method, headers, body, timeoutMs, base64}), frameos.fetchJson/fetchText", nim: "boundedRequestWithHeaders, utils/http_client" },
   { js: "frameos.writeAsset, frameos.readAsset", nim: "self.saveAsset, readFile/writeFile under assets" },
@@ -33,8 +33,9 @@ export const appMappings: Mapping[] = [
   { js: "an SVG string via frameos.svg(): <rect>, <path>, <text> with font-family/font-size, #rrggbb", nim: "pixie newImage, fill, draw, fillPath, strokePath, drawText, typeset, newFont, rgb()" },
   { js: "return an SVG with the message, or frameos.error()", nim: "renderError(...)" },
   { js: "frameos.image({dataUrl|base64, width, height}) and let the runtime scale", nim: "scaleAndDrawImage, decodeImageWithDisplayBounds" },
-  { js: "NO equivalent in an app — feed the Clock app (repo/apps/text/clock) or a format() code node into a field", nim: "times.now().format, chrono" },
-  { js: "NO equivalent — do not fake it; report it as unsupported", nim: "runShellWithParentStreams, EXIF, dither, blake2b, files outside assets, frameConfig.debug, decode-target hints" },
+  { js: "new Date(): it reads the frame's local time (app.frame.timeZone); format it by hand (padStart), an app has no format()", nim: "times.now().format, chrono" },
+  { js: "nothing: drop them. The runtime decodes an image where it is shown and holds every request to its own limits, so no behaviour is lost", nim: "takeDecodeTarget, scaledDecodeFit, ensureRenderAllocation, markRuntimeCheckpoint, maxHttpResponseBytes, maxImageResponseBytes" },
+  { js: "NO equivalent — do not fake it; report it as unsupported", nim: "runShellWithParentStreams, EXIF, dither, blake2b, files outside assets" },
 ];
 
 function table(rows: Mapping[]): string {
@@ -97,10 +98,10 @@ use the names you are given.
 
 **Scene-local apps** are modules in the app sandbox. \`app.config\` holds the fields, \`app.state\` IS the scene
 state (read \`app.state.key\`, write with \`frameos.setState(key, value)\`), \`app.frame\` = {width, height, rotate,
-assetsPath, timeZone}, \`app.log()\`, \`app.logError()\`. Helpers: \`frameos.fetchJson(url)\`, \`frameos.fetchText(url)\`,
+assetsPath, timeZone, debug}, \`app.log()\`, \`app.logError()\`. Helpers: \`frameos.fetchJson(url)\`, \`frameos.fetchText(url)\`,
 \`frameos.httpRequest(url, opts)\`, \`frameos.svg(svg)\`, \`frameos.image(spec)\`, \`frameos.setState(k, v)\`,
 \`frameos.setNextSleep(s)\`, \`frameos.error(msg)\`, \`frameos.readAsset/writeAsset\`. NO \`format()\`/\`now()\`
-(use \`Date\`, UTC only), NO npm, NO async/await/Promises (nothing pumps the job queue — every call is synchronous),
+(use \`Date\`: it reads the frame's local time), NO npm, NO async/await/Promises (nothing pumps the job queue — every call is synchronous),
 NO DOM. The export the runtime calls depends on the wiring you are told: a chain app (between prev/next handles)
 exports \`run(app, context)\`; an app that feeds a field exports \`get(app, context)\` and RETURNS the value.
 

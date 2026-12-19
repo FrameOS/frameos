@@ -1,0 +1,21 @@
+{
+  "name": "Electricity prices (Europe)",
+  "category": "data",
+  "description": "Today's and tomorrow's day-ahead electricity prices of a European bidding zone, slot by slot, the cheapest time to run an appliance, and where the grid's power comes from now, from Energy-Charts (Fraunhofer ISE). A knob or the next and previous keys move along a view, pressing it switches the view.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "forward",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

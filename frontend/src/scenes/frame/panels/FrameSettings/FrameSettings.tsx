@@ -10,6 +10,7 @@ import { FrameSettingsProvider, useFrameSettings, type FrameSettingsProps } from
 import { GpioButtonsSection, InputSettingsSection } from './fields/sharedFields'
 import { ButtonActionsSection } from './fields/buttonActionsSection'
 import { ColorsSection } from './fields/colorsSection'
+import { SoundSection } from './sections/soundSection'
 import { FrameSettingsSection } from './sections/FrameSettingsSection'
 import { LanAccessSection } from './sections/lanAccessSection'
 import { LayoutsSection } from './sections/layoutsSection'
@@ -219,6 +220,9 @@ function FrameSettingsPanel(): JSX.Element {
         </FrameSettingsSection>
         <FrameSettingsSection sectionKey="colors">
           <ColorsSection />
+        </FrameSettingsSection>
+        <FrameSettingsSection sectionKey="sound">
+          <SoundSection />
         </FrameSettingsSection>
         <FrameSettingsSection sectionKey="qr">
           <QrControlCodeSection />

@@ -76,6 +76,13 @@ fos_event_result_t fos_events_dispatch_from_plane(fos_event_origin_t origin, con
  * render task from another one, exactly what fos_events_dispatch would. */
 fos_event_result_t fos_events_dispatch_input(fos_event_origin_t origin, const fos_input_t *input);
 
+/* A rule of the frame's map that the board ran itself in the plane's place
+ * (a volume key on a board rendered on the server, fos_voice_binding_volume):
+ * logged as the dispatcher logs one (`event:mapped`, scope `frame`, its index
+ * and `as`), and `emit` dispatched with `as_json` from the origin
+ * `eventMap`. */
+fos_event_result_t fos_events_dispatch_mapped(const char *name, int rule, const char *emit, const char *as_json);
+
 bool fos_events_defer(fos_event_origin_t origin, const char *name, const char *payload_json);
 bool fos_events_deferred_pending(void);
 bool fos_events_deliver_deferred(void);

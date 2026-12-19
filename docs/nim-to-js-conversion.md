@@ -105,7 +105,7 @@ node) and feeds problems back for up to three attempts.
 |---|---|
 | self.appConfig.x, self.log/logError/error | app.config.x, app.log/app.logError/frameos.error |
 | self.scene.state{"k"} / self.scene.state["k"] = %*v | app.state.k / frameos.setState("k", v) |
-| self.frameConfig.renderWidth/renderHeight/assetsPath/timeZone | app.frame.width/height/assetsPath/timeZone |
+| self.frameConfig.renderWidth/renderHeight/assetsPath/timeZone/debug | app.frame.width/height/assetsPath/timeZone/debug |
 | context.hasImage, context.image.width/height, context.nextSleep = s | context.hasImage, context.imageWidth/imageHeight, frameos.setNextSleep(s) |
 | boundedRequestWithHeaders, utils/http_client | frameos.httpRequest(url, {method, headers, body, timeoutMs, base64}), frameos.fetchJson/fetchText |
 | self.saveAsset, readFile/writeFile under assets | frameos.writeAsset, frameos.readAsset |
@@ -114,8 +114,9 @@ node) and feeds problems back for up to three attempts.
 | pixie newImage, fill, draw, fillPath, strokePath, drawText, typeset, newFont, rgb() | an SVG string via frameos.svg(): <rect>, <path>, <text> with font-family/font-size, #rrggbb |
 | renderError(...) | return an SVG with the message, or frameos.error() |
 | scaleAndDrawImage, decodeImageWithDisplayBounds | frameos.image({dataUrl|base64, width, height}) and let the runtime scale |
-| times.now().format, chrono | NO equivalent in an app — feed the Clock app (repo/apps/text/clock) or a format() code node into a field |
-| runShellWithParentStreams, EXIF, dither, blake2b, files outside assets, frameConfig.debug, decode-target hints | NO equivalent — do not fake it; report it as unsupported |
+| times.now().format, chrono | new Date(): it reads the frame's local time (app.frame.timeZone); format it by hand (padStart), an app has no format() |
+| takeDecodeTarget, scaledDecodeFit, ensureRenderAllocation, markRuntimeCheckpoint, maxHttpResponseBytes, maxImageResponseBytes | nothing: drop them. The runtime decodes an image where it is shown and holds every request to its own limits, so no behaviour is lost |
+| runShellWithParentStreams, EXIF, dither, blake2b, files outside assets | NO equivalent — do not fake it; report it as unsupported |
 
 For every "no equivalent" the model must say so through `unsupported` — never a
 stub. The node then carries `data.needsConversion = {reason, source, at}`, the
@@ -149,7 +150,7 @@ headless render of each converted scene; both come back in the reply as
     {"kind": "app", "id": "…", "name": "Heat timer", "status": "converted", "via": "model", "category": "logic", "files": ["app.ts"], "attempts": 1}
   ],
   "needsModel": [], "needsManualPort": [],
-  "modelCalls": 1, "usage": {"inputTokens": 0, "outputTokens": 0, "reasoningTokens": 0}, "model": "gpt-5.5"
+  "modelCalls": 1, "usage": {"inputTokens": 0, "cachedInputTokens": 0, "cacheWriteTokens": 0, "outputTokens": 0, "reasoningTokens": 0}, "model": "gpt-6.3-astra"
 }
 ```
 

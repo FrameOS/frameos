@@ -38,6 +38,7 @@ export const allFrameSettingsSections: readonly FrameSettingsNavSection[] = [
   { id: 'frame-settings-error-behavior', label: 'Global errors' },
   { id: 'frame-settings-palette', label: 'Palette' },
   { id: 'frame-settings-colors', label: 'Colors' },
+  { id: 'frame-settings-sound', label: 'Sound' },
   { id: 'frame-settings-qr', label: 'QR code' },
   { id: 'frame-settings-assets', label: 'Assets' },
   { id: 'frame-settings-logs', label: 'Logs' },

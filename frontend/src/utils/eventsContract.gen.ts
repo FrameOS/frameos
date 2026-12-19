@@ -66,6 +66,10 @@ export type ContractEventName =
   | 'voiceChat'
   | 'screenLock'
   | 'toggleLight'
+  | 'volumeUp'
+  | 'volumeDown'
+  | 'setVolume'
+  | 'toggleMute'
 
 export interface ContractEventSpec {
   class: EventClass
@@ -1171,6 +1175,100 @@ export const contractEventSpecs: Record<ContractEventName, ContractEventSpec> = 
       "wasm": false
     },
     "since": "2026.12.5"
+  },
+  "volumeUp": {
+    "class": "device-command",
+    "listen": false,
+    "dispatch": false,
+    "origins": [
+      "schedule",
+      "http:write",
+      "http:admin",
+      "system",
+      "eventMap",
+      "panel"
+    ],
+    "renderAfter": "never",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": true,
+      "esp32": true,
+      "wasm": false
+    },
+    "since": "2026.12.7"
+  },
+  "volumeDown": {
+    "class": "device-command",
+    "listen": false,
+    "dispatch": false,
+    "origins": [
+      "schedule",
+      "http:write",
+      "http:admin",
+      "system",
+      "eventMap",
+      "panel"
+    ],
+    "renderAfter": "never",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": true,
+      "esp32": true,
+      "wasm": false
+    },
+    "since": "2026.12.7"
+  },
+  "setVolume": {
+    "class": "device-command",
+    "listen": false,
+    "dispatch": false,
+    "origins": [
+      "schedule",
+      "http:write",
+      "http:admin",
+      "system",
+      "eventMap",
+      "panel",
+      "driver"
+    ],
+    "renderAfter": "never",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": true,
+      "esp32": true,
+      "wasm": false
+    },
+    "since": "2026.12.7",
+    "schedule": {
+      "label": "Set the volume",
+      "description": "Set the frame's volume or mute it at a time: mute at night, unmute in the morning.",
+      "since": "2026.12.7"
+    }
+  },
+  "toggleMute": {
+    "class": "device-command",
+    "listen": false,
+    "dispatch": false,
+    "origins": [
+      "schedule",
+      "http:write",
+      "http:admin",
+      "system",
+      "eventMap",
+      "panel"
+    ],
+    "renderAfter": "never",
+    "coalesce": "none",
+    "log": "full",
+    "hosts": {
+      "linux": true,
+      "esp32": true,
+      "wasm": false
+    },
+    "since": "2026.12.7"
   }
 }
 

@@ -1529,6 +1529,153 @@ parse on the board. The arena is 256 KB of PSRAM reserved at boot
 four scenes leaves 35 KB of it free with the list open, and 256 scenes spill
 141 KB past it while the list shows.
 
+## The settings and the status screen as system apps, the event rules in C: −70,096 (2026-12-17)
+
+Four changes in one pull request: the scene settings with the frame page,
+and an ESP32's status screen with its setup hotspot's screen, left Nim for
+JSX apps in the system runtime (docs/system-apps.md), which is the rest of
+the 80 KB the section above says the Nim UIs cost; and the rules of two
+modules went to C, one file each for every host (docs/greenfield.md step
+5.5, "The third" and "The fourth"). Each was built by itself against main
+at a8dcb27de (3,375,216 B), then together:
+
+| | image | against main |
+|---|---:|---:|
+| The scene settings and the frame page as a system app | 3,335,072 | −40,144 |
+| The status screen and the hotspot's screen as a system app | 3,360,160 | −15,056 |
+| The dispatcher's rules in C (`dispatch/fos_dispatch.c`) | 3,369,024 | −6,192 |
+| What an event does to a UI in C (`ui/fos_ui_events.c`) | 3,369,072 | −6,144 |
+| The four together | 3,307,328 | −67,888 |
+| with the link order written again | 3,304,784 | −70,432 |
+| with a status screen that did not draw failing its render | 3,305,168 | −70,048 |
+
+Main then gained the lock that sleeps (#1385, +5,936: 3,381,152), whose new
+dispatcher rules went into the C at the merge. Against that main the pull
+request was 3,310,896, and is **3,381,152 → 3,311,056, −70,096**, 91.9 % of
+the slot, with a button's own box in the press map of a scene that hears
+every press (+160, below). By object:
+
+| | bytes |
+|---|---:|
+| `system/sceneSettings/scene.nim`, gone | −62,233 |
+| `system/apps.nim`: the two apps' bytecode (settings 42.0 KB → 21.3 KB deflated, status screen 10.7 → 5.7) and their scenes' JSON | +28,835 |
+| `ui/events.nim`: what is left reads and makes JSON | −19,786 |
+| `ui/fos_ui_events.c` | +13,463 |
+| `utils/status_screen.nim`, out of the ESP32 image (a Pi keeps it) | −15,729 |
+| `event_loop.nim` | −7,828 |
+| `dispatch/fos_dispatch.c` | +1,782 |
+| `frame_page.nim`: what the settings ask of the runtime besides the host's facts | +5,161 |
+| `embedded_scene.nim`: the two drawings, now one call of the app | −4,832 |
+| `epaper_waveforms_gen.nim`: the table is the app's (`generate_epaper_waveforms.py` writes it into app.tsx) | −2,830 |
+| `system/builtInUi.nim`: what the Nim settings used of it | −1,984 |
+| std `tables`, `deques`, `algorithm`, `system`: instances nothing else used | −2,933 |
+| `ui/layout.nim`, `utils/asset_colors.nim`, `utils/image.nim`, pixie's PNG and inflate: the same | −2,527 |
+| `interpreter.nim`, `app_runtime.nim`, `single_scene_host.nim`, `embedded_main.nim` | +1,676 |
+| every other object | −331 |
+
+The link order's own −2,544 (5,809 calls left long → 5,400, written from
+the build of the four together) is in those rows: a call that got short is
+three bytes off the object it is in.
+
+The two apps' bytecode is 27.0 KB of the image for 78 KB of Nim; the first
+estimate for all three screens (greenfield step 3, "−15 to −45 KB") was the
+low end of what they gave, −58 KB with the switcher. The C is smaller than
+its Nim by a fifth to a third where the Nim was rules, and not at all where
+it read JSON, as the two pilots before it said.
+
+The 160 bytes are what the port had lost and a board showed
+(docs/realtime-rendering.md "A press shows at once"): the settings hear
+every press, to know somebody is there, so a board's press map said one
+rectangle for the whole of them and the touch task had no button to shade
+under the finger, where the Nim form's map had each. On the CrowPanel
+Advance 7.0" the console's `touch tap` says when a press was lit: at the
+touch on main for a select, Save, Render again, a row of the frame page and
+Back; never, seven taps of seven, on this pull request's first image; at the
+touch again with the elements in the map.
+
+What it costs in PSRAM and time is in docs/system-apps.md "What it costs":
+the settings fill the 256 KB arena and reach 47 to 57 KB past it while they
+show, and a form opens about 0.1 s later than the Nim one did on the E1002.
+
+## Sound on the codec boards: +64,368 (2026-12-19)
+
+MP3 and WAV through a codec's speaker and recording on every microphone
+(docs/audio.md "ESP32"), against the same tree without them (frame-sound at
+a737097e7, both built here with `ci_build_image.sh`): 3,261,120 to 3,325,488
+bytes, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3 (`components/minimp3`, CC0, -Os) | 19,105 |
+| the player (`fos_audio_player.c`) | 8,864 |
+| the Nim bridge (`frameos/sound_embedded.nim`) | 8,413 |
+| the mixer core (`audio/fos_mix.c`) | 5,411 |
+| the stream reader (ICY, playlists: `fos_audio_stream.c`) | 4,354 |
+| libm: `powf`, `expf`, `logf`, `log10f` | 3,435 |
+| string literals | 2,641 |
+| the recorder (`fos_record.c`) | 2,415 |
+| ID3, the WAV reader and writer, the connection, PCM, the ring | 5,282 |
+| `fos_codec.c`'s stream, the console, the report, the rest | about 4,400 |
+
+Two found on the way: newlib's `strftime` for a recording's name brought
+newlib's own formatter with it (13,889 bytes: `sniprintf`, `svfiprintf`),
+so the name is written with the wrapped `snprintf`; and the bridge's
+answers built as a JsonNode tree only to become text were 12.2 KB, written
+as text from the C's values 8.4 KB. Not done: `link_order.txt` has none of
+the new objects (539 more long calls, about 1.6 KB at 3 bytes each: run
+`tools/link_order.py optimize` before the release), and PV AAC (about 98 KB
+with SBR and PS): the owner said no (2026-12-19), MP3 only.
+
+Then the frame page's Sounds section (each source's bar, mute and Stop, the
+microphone's switch and gain), a sound's stop time and the recording mark on
+the panel, with frame-sound's later commits merged: 3,331,920, +6,240. Of
+it the frame page's settings 997, the player 752, the mark's drawing 726
+(`fos_panel_draw.c`), the recorder's source 367, the overlay 363, the
+runtime's splice of the sources 211, and the system apps' bytecode 1,472
+(the settings app's Sounds section, frame-sound's).
+
+Then a recording's cap of half the free flash (+128), and the mark for the
+voice chat's listening as for a recording, put on and taken off the glass by
+one rule (`fos_record_mark_step`: the last image again with or without it on
+an LCD or a partial e-paper, a render to take it off a glass that refreshes
+whole): 3,332,720, +800 in all, 92.5% of the slot (271,760 bytes free).
+
+Then the sound made smaller, against the same tree with #1424 merged
+(3,334,688): 3,327,920, −6,768, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3: Layer III alone and `-fno-inline-functions-called-once` (its object alone: −1,470 and −2,057) | −3,423 |
+| the mixer's `powf`, `expf`, `logf`, `log10f` and their kernels (3,085 of code, the rest their literal pools) | −3,439 |
+| the mixer's own code for it (`fos_mix.c`) | +94 |
+
+- **minimp3 is the smallest MP3 decoder there is to take.** Helix (fixed
+  point, ESP8266Audio's) and libmad are bigger, and their licences are
+  RealNetworks' and the GPL; PDMP3 is smaller but computes in doubles, which
+  the S3 does in software; Espressif's codecs are a closed binary; dr_mp3 is
+  minimp3; the ROM has none. What it can lose is what it was built with:
+  in the image 19,109 bytes, now 15,686.
+- **Layer III alone.** Not one of Radio Browser's 69,686 stations sends MP1
+  or MP2 (its codec counts, 2026-12-19), and the docs said Layer III already.
+  The player refuses such a stream at its first frame, by the layer the
+  header gives (`an MP2 stream: this frame plays MP3 and WAV`), and a `.mp2`
+  is not taken for an MP3 by its name.
+- **Not inlining what is called once** is no slower: under QEMU (the
+  instructions counted, `rsr.ccount` × 25 with `-icount shift=0`) 1.5 s of
+  128 kbps stereo decodes to the same samples, bit for bit, in 27.36 million
+  instructions against 28.01 with both changes, 2.4% fewer. Inlined, the one
+  function that decodes a frame was 8.5 KB; GCC copied its helpers into it
+  and spilled more around them.
+- **The mixer's float libm was a second copy**: QuickJS links libm's double
+  `pow`, `exp`, `log` and `log10` for `Math`, and nothing but `fos_mix.c`
+  wanted the float ones. A gain from decibels (an equalizer band, the
+  preamp, the microphone's gain) is set, not run per sample, so it is the
+  double `pow`. A visualizer's bars run at every picture: their edges are
+  one ratio multiplied along, and a bar's decibels a log10 from the float's
+  exponent and a quadratic on its mantissa, 0.03 dB at worst. 32 bars are
+  1,675 instructions under QEMU where `expf` and `log10f` were 16,300 (the
+  doubles would have been 67,100).
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim
@@ -2218,7 +2365,8 @@ every image draw, OverwriteBlend included: hot. `blends` is the modes above.
 ## Counted, not built
 
 - Veneers for ESP-IDF's own code: ~4,800 long calls to ROM and IRAM, ≈ −10 KB,
-  once every object `sections.ld` places in IRAM is excluded.
+  once every object `sections.ld` places in IRAM is excluded. (Built
+  2026-12-18, −10,400: "ESP-IDF's calls through island d" below.)
 - (Declined with #1208, for the same reason.) Rodata in PSRAM including IDF libraries that first run after `app_main`:
   −197,360 for 348,800 B of PSRAM; the Bluetooth stack inflated only when it
   is turned on: ≈ −42,500 for ≈ 122 KB while on. Both can fail at boot if a
@@ -2647,3 +2795,189 @@ The S3 generic image, against main cb606cfcc:
 - A host run from the bytecode (`-d:frameosPreludeBytecode`) needs no
   `fos_inflate_image` of its own any more: off the ESP32 `imageInflated` is
   zippy's.
+
+---
+
+# The error flag a word, and zeroes the compiler can see: −48,336 (2026-12-17)
+
+Two things Nim writes thousands of times in its C, each a few bytes longer
+on the S3 than it has to be, and neither visible in any one module's size.
+Both are taken care of in `components/frameos_nim/fos_nimbase.h`, which
+`build_nim.sh` puts at the end of Nim's own `nimbase.h`: the generated C is
+as Nim wrote it, and the image reads it through two macros.
+
+- **The check after every call that can raise**, `if
+  (NIM_UNLIKELY(*nimErr_)) goto`, loads a `bool`: `l8ui`, three bytes, where
+  a word is `l32i.n`, two (on RISC-V, the S31, four and two). 22,057 checks
+  in the C, 17,199 of them left after `drop_nim_dead_checks.py`. The
+  flag is a `uint32` now (`src/embedded/patched_excpt.nim`, Nim 2.2's
+  `system/excpt` with that one change, `patchFile`d like the others) and
+  `NIM_UNLIKELY`, which the generated C uses for this check and nothing else
+  (`build_nim.sh` stops the build if that changes, or if the flag is not a
+  word), reads all four bytes. The compiler still writes `NIM_BOOL*
+  nimErr_` and `*nimErr_ = NIM_FALSE`: that clears the low byte, the only
+  one a raise ever sets (`nimInErrorMode = 1` where Nim had `inc`).
+- **A zeroing of a size known when compiling**, `nimZeroMem((void*)(&T1_),
+  sizeof(T))`: Nim writes one before a variable it cannot prove is written
+  first (2,291 calls in the image, 431 of them for a 4-byte `ColorRGBX`, 281
+  for a `JSValue`). `nimZeroMem` is an inline proc over memset, but GCC at -Os
+  left the calls, ten bytes or so each, and could not see that what was
+  zeroed was overwritten on the next line. The macro gives a constant size
+  to memset itself, four bytes at a time up to 16 (GCC turns a memset of
+  more than a few words into a call at -Os), so a dead zeroing is gone and a
+  live one is stores. A size known only at run time still calls Nim's.
+
+The S3 generic image, against main 9c6fe741e:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,314,208 | |
+| the two macros | 3,265,872 | −48,336 |
+
+Each by itself, measured on main 5b62e1dd2 by editing the generated C (the
+same code the macros give): the flag a word −12,192; then the zeroing, up to
+16 bytes as stores −29,888 and every larger constant size to memset −4,800
+more. By module (the linker maps): pixie's `images` −8,742 and `paths`
+−6,583 (both -O2: a raster loop that zeroed a colour each pixel), the bridge
+`app_runtime.nim` −5,537, pixie's `blends` −2,668, `utils/text` −1,997,
+`utils/image` −1,818, pixie's `svg` −1,762, `ui/layout` −1,690,
+`interpreter.nim` −1,581, every other Nim module a little.
+
+- **Stack**: the frames of the image's functions add up to 5.4 KB less (243
+  of 14,000 changed, 55 of them grew, by 16 bytes mostly; `jpeg.buildImage`
+  656 → 128, `images.drawSmooth` 496 → 240). Of the render's path,
+  `runEvent`, `imageFromJsx`, `fillPath`, `strokePath`, `renderSvgFrame`
+  shrank and `renderSvg` and `ui/layout`'s `emit` grew by 16.
+- **Checked on the host**: 117 Nim suites (`utils`, `ui`, `js_runtime`,
+  `system/apps`, the interpreter's, the graph interpreter's corpus) built
+  with the patched `excpt`, `--exceptions:goto` and the header appended to
+  `nimbase.h` pass. Two of them (the TLS client and the local network
+  policy) import std/deques, whose `unlikely` is a `NIM_UNLIKELY` of a
+  comparison: they pass with the zeroing alone, and would stop a firmware
+  build (`build_nim.sh` checks that the flag is the macro's only use).
+  `test_esp32_nimbase.py` holds the two macros to C shaped like Nim's at
+  -O0, -Os and -O2, every size of zeroing with guard bytes around it.
+- Not done: the `=wasMoved` hooks of simple types (a nil store, called out of
+  line 321 times) inlined the same way were −2,848, but only by rewriting
+  the calls in the generated C.
+
+---
+
+# Five passes off: −11,392 (2026-12-18)
+
+GCC's -Os still runs passes that are about speed, and on the S3 five of them
+cost bytes in code no loop waits on. Measured one at a time over the Nim
+runtime's 167 modules that are not -O2 (each module compiled alone, its code
+and literals counted with every call as three bytes, against −Os as built):
+
+| Flag | Bytes |
+|---|---:|
+| `-fno-tree-tail-merge` | −2,879 |
+| `-fno-forward-propagate` | −2,345 |
+| `-fno-move-loop-invariants` | −1,678 |
+| `-fno-tree-dominator-opts` | −1,356 |
+| `-fno-caller-saves` | −1,162 |
+| the five together | −8,403 |
+| `-fno-tree-sra` (not taken: 220 more calls, slower) | −3,600 |
+| `-fno-guess-branch-probability` (not taken: the five with it are −7,861) | −1,115 |
+
+Every other pass tried costs bytes when turned off (`-fno-gcse` +12.2 KB,
+`-fno-tree-vrp` +14.2 KB, `-fno-split-wide-types` +17.6 KB,
+`-fno-reorder-blocks` +7.4 KB, `-fno-if-conversion` +2.4 KB, `-fno-ivopts`,
+`-fno-tree-coalesce-vars`, `-fno-trapping-math`, `-fno-ipa-modref` +1 to
+2 KB) or nothing (`-fira-region=one`, `-fno-shrink-wrap`, `-fno-ipa-ra`,
+`-fconserve-stack`, `-fno-math-errno`, `-fno-schedule-insns2`).
+
+They are `FOS_COLD_OPTIONS` in the project's CMakeLists.txt, given to the
+Nim modules that are not in `FRAMEOS_NIM_HOT_MODULES` and to `main`, on the
+S3 alone. The -O2 modules, QuickJS, the display drivers (it8951.c has an
+-O2 function) and ESP-IDF keep every pass. The S3 generic image, against
+main 930adbe62 (the error flag a word and the zeroing, above):
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,265,984 | |
+| the five passes off | 3,254,592 | −11,392 |
+
+Before that change (main 9c6fe741e) they were −12,624. By module then (the
+linker maps): `app_runtime.nim` −1,894, `interpreter.nim`
+−666, `utils/image` −653, `ui/layout` −532, `utils/text` −509, pixie's `svg`
+−460, system −445, `embedded_runtime` −408, pixie's `webp` −389,
+`embedded_main` −367, `fos_cloud.c` −312, `event_loop` −301, `fos_client.c`
+−219, every other module a little; pixie's `paths` +216 (an -O2 module whose
+calls moved). On ESP-IDF's lwIP, mbedTLS, wpa_supplicant and NimBLE the same
+five were −3,072 more; not taken, as their code is IDF's to tune.
+
+**The loops marked hot keep the five (2026-12-18, +320).** A proc marked
+`{.hotLoop.}` (the panel packers in `embedded_main.nim` and
+`utils/palette_pack.nim`, the colour fit in `utils/asset_colors.nim`,
+`utils/panel_damage.nim`) is compiled at -O2 by GCC's optimize attribute in a
+module built for size, and an explicit `-fno-` on the command line holds
+inside such a function: with the five off, those loops lost loop-invariant
+motion and the dominator optimizations. On the reTerminal E1002, the probe on,
+two passes each in turn: the colour fit of a picture 75 → 82 ms, its dither
+and pack 516 → 538 ms, the base benchmark 126–128 → 133 ms. The attribute
+names the five again now (`frameos/hot_loop.nim`, one constant for the four
+modules; `test_esp32_hot_loops.py` holds it to `FOS_COLD_OPTIONS`): 3,241,296
+→ 3,241,616 bytes, the fit 75 ms and the pack 516 ms again.
+
+---
+
+# ESP-IDF's calls through island d: −10,400 (2026-12-18)
+
+What #1210 did for the Nim runtime and QuickJS, done for ESP-IDF's own
+archives and the toolchain's libm: their calls to ROM and IRAM (`esp_log`,
+`memcpy`, `free`, the soft-float helpers, FreeRTOS's critical sections) were
+six-byte L32R + CALLX8 pairs, 11,497 of them in the image counting
+FrameOS's, and each one an object makes to a function in island d's list
+is a three-byte CALL8 to a veneer now. `tools/veneer_calls.py` does it in
+the same step before the link, with three more rules:
+
+- **What runs from IRAM keeps its calls.** An object is left as it is when
+  it has IRAM code of its own (`.iram1`) or when `sections.ld`, the linker
+  script ESP-IDF generates for the build, puts any code of it anywhere but
+  flash: a whole archive (`*libfreertos.a:`), an object or one function of
+  it (`*libheap.a:tlsf.*(.literal.tlsf_malloc ...)`). That is how ESP-IDF
+  moves code into IRAM, so the list is the build's own. In the image, the
+  IRAM, RTC and DRAM sections are byte for byte the size they were and no
+  word of them names a veneer.
+- **One island in the middle.** The link order gets the objects whose calls
+  are renamed after FrameOS's own, in the order of the build's components,
+  with island d in the middle of them (estimated from their code, 57 % of
+  which survives `--gc-sections`): ESP-IDF's code that is renamed spans
+  about 480 KB, so one island reaches all of it. Objects left alone stand
+  where the linker puts them, after it.
+- **libm in a copy.** The toolchain's `libm.a` (the multilib the link takes)
+  is copied into the build as `fos_veneered/libm.a`, renamed there, and the
+  link is given `-L` to that folder, which ld searches before the
+  toolchain's for every `-l`: the link's own `-lm` takes the copy.
+- Island d's targets are FOS_VENEER_IDF_TARGETS (`fos_veneer_island.h`): the
+  227 functions outside flash that ESP-IDF's objects call four times or
+  more, but for `setjmp`, `longjmp` and the assembly entries of FreeRTOS and
+  the interrupt levels. A name nothing calls is dropped by `--gc-sections`.
+
+The S3 generic image, against main 930adbe62:
+
+| | Image | Δ |
+|---|---:|---:|
+| main | 3,265,984 | |
+| ESP-IDF's and libm's calls through island d | 3,255,584 | −10,400 |
+
+Against main 9c6fe741e (before the error flag a word) it was −10,432, and
+from that build: 12,461 calls in 681 objects renamed before the link; the image's calls out
+of flash 11,497 → 6,753. By subsystem: ESP-IDF misc −5,336, storage −3,038,
+lwIP and HTTP −2,148, mbedTLS −1,779, Wi-Fi (`esp_wifi`, wpa_supplicant)
+−875; FrameOS's own code +2,334, because ESP-IDF's objects now stand between
+it and some of what it calls (its long calls 4,282 → 4,586), which the next
+`link_order.py optimize` takes back in part. Placing the libm copy first,
+beside QuickJS, was +496 more: not done. Every call through a veneer is one
+taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
+interrupt handlers and what they call, has one.
+
+## The link order written again after the three: −2,896 (2026-12-18)
+
+The error flag, the five passes and island d moved most of the image's code,
+ESP-IDF's included, and left 4,798 calls between functions in flash long
+(3,982 of them FrameOS's). `link_order.py optimize` on a build of main
+fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
+generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.

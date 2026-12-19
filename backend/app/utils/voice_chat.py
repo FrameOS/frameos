@@ -82,9 +82,10 @@ VOICE_MAX_AUDIO_BYTES = 30 * VOICE_BYTES_PER_SECOND
 VOICE_MAX_CHUNK_BYTES = 64 * 1024
 VOICE_SESSION_TTL_SECONDS = 60
 VOICE_SESSIONS_PER_FRAME_PER_15_MIN = 20
-# The model that hears: OpenAI's small transcription model, priced per
-# audio minute, fine on a sentence. Whisper-1 would do the same work.
-TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe"
+# The model that hears: OpenAI's file transcription model, $0.0045 an audio
+# minute. gpt-4o-mini-transcribe, before it, shuts down on 2027-02-26. The
+# same on the cloud (src/lib/ai/voice.ts).
+TRANSCRIPTION_MODEL = "gpt-transcribe"
 TRANSCRIPTION_URL = "https://api.openai.com/v1/audio/transcriptions"
 TRANSCRIPTION_TIMEOUT_SECONDS = 60.0
 MAX_TRANSCRIPT_CHARS = 4000

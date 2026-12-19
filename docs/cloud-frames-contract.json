@@ -335,6 +335,32 @@
       "profiles": {"esp32": {"since": "2026.11.15"}},
       "parity": {"only": "esp32", "why": "The tap and button feedback lives in the ESP32 firmware's buzzer path (fos_buzzer.c, fos_touch.c, fos_buttons.c); a Pi frame has no buzzer."}
     },
+    "volume": {
+      "$comment": "The frame's volume in percent (docs/audio.md \"One volume, one mute\"): applied last to every sound of every kind on every output, a scene's tones, the tap and click sounds, the voice chat's cues, a video's soundtrack, an audio source, by one curve (frameos/src/frameos/audio/fos_volume.c: gain (volume/100)^3; a buzzer's PWM duty with that fundamental). Default 100, the source as it was made and the buzzer as loud as before. A scene's own volume is a share of it, never more. Live, no restart. Set from the plane, on the frame page (a bar) or by the volumeUp / volumeDown / setVolume commands, which the frame keeps and says in a `sound:volume` log line, adopted back like the rotation. On a Linux frame frame.json `deviceConfig.volume` (where a backend keeps it for every frame), on an ESP32 the NVS `vol`. Reported as hardware.volume.",
+      "rule": {"type": "int", "min": 0, "max": 100},
+      "profiles": {"linux": {"since": "2026.12.7"}, "esp32": {"since": "2026.12.7"}}
+    },
+    "muted": {
+      "$comment": "Whether the frame is muted (docs/audio.md): nothing it plays is heard, whatever `volume` says, which is kept for the unmute; the status LED still follows the notes. Above `click_sounds`, which mutes the press sounds alone. Default false. Live. Set from the plane, on the frame page or by the setVolume / toggleMute commands, adopted back like `volume`. On a Linux frame frame.json `deviceConfig.muted`, on an ESP32 the NVS `muted`. Reported as hardware.muted.",
+      "rule": {"type": "bool"},
+      "profiles": {"linux": {"since": "2026.12.7"}, "esp32": {"since": "2026.12.7"}}
+    },
+    "sound_route": {
+      "$comment": "Where each kind of sound goes (docs/audio.md \"Where sounds go\", \"Inputs\"): `media` (a video's soundtrack, an audio source, later a spoken reply) and `feedback` (a scene's tones, the press sounds and cues on a frame that makes them), each an output id from hardware.soundOutputs (`alsa:vc4hdmi0`, `alsa:Headphones`, a HAT's or a USB card's `alsa:<card id>`), \"\" or absent the automatic one (media: a codec speaker, a USB card, an I2S HAT, HDMI, the jack, the first of them present; feedback: a buzzer, a codec speaker, else where media goes). A chosen output that is gone gives way to the automatic one until it is back: one rule, fos_sound_route (frameos/src/frameos/audio/fos_sound_rules.c). And where sound comes from, the same way: `record` (a scene's frameos.record) and `voice` (the voice chat), each an input id from hardware.soundInputs (`alsa:<card id>`), \"\" or absent the automatic one (a USB microphone, then an I2S HAT): fos_input_route (FrameOS 2026.12.7+). Live. Frame.json `deviceConfig.soundRoute`. Reported as hardware.soundRoute.",
+      "rule": {"type": "object", "keys": {"media": {"type": "string", "maxLen": 64}, "feedback": {"type": "string", "maxLen": 64}, "record": {"type": "string", "maxLen": 64}, "voice": {"type": "string", "maxLen": 64}}, "minKeys": 1},
+      "profiles": {"linux": {"since": "2026.12.7"}},
+      "parity": {"only": "linux", "why": "A board has one output that sounds, its buzzer or its codec's speaker (the status LED follows the notes and is no sound; the speaker plays media too, docs/audio.md \"ESP32\"), and one microphone, so there is nothing to choose; it reports them in hardware.soundOutputs and hardware.soundInputs."}
+    },
+    "microphone_off": {
+      "$comment": "The frame's microphone switch (docs/audio.md \"Inputs\"): true, nothing on the frame hears anything, neither the voice chat nor a scene's frameos.record (a recording that runs ends, its file whole). The voice chat's own switch, `voice_chat` (an ESP32's), is under it: off there stops the voice chat alone. Default false. Live. Set from the plane or on the frame page. On a Linux frame frame.json `deviceConfig.microphoneOff`, on an ESP32 the NVS `mic_off`. Reported as hardware.microphoneOff.",
+      "rule": {"type": "bool"},
+      "profiles": {"linux": {"since": "2026.12.7"}, "esp32": {"since": "2026.12.7"}}
+    },
+    "input_gain": {
+      "$comment": "The input's gain in dB (docs/audio.md \"Inputs\"): added to what the microphone hears, after the board's own (an ES7210's PGA, a PDM microphone's), for every use of it, a recording and the voice chat. -12 to 24, default 0. Live. Set from the plane or on the frame page. On a Linux frame frame.json `deviceConfig.inputGain`, on an ESP32 the NVS `in_gain`. Reported as hardware.inputGain.",
+      "rule": {"type": "int", "min": -12, "max": 24},
+      "profiles": {"linux": {"since": "2026.12.7"}, "esp32": {"since": "2026.12.7"}}
+    },
     "auto_rotate": {
       "$comment": "Auto-rotate (docs/accelerometer.md): on a board with an accelerometer (the reTerminal Sticky, the Waveshare 1.75\" AMOLED; reported as hardware.imu), the picture turns to stand upright as the frame is turned, by the same reading as the `orientation` event; while it lies flat it keeps the way it stood last, and at boot the rotation set (`rotate`) until the first reading. The stored `rotate` stays the frame's as it was set up. Default off. Live, though switching it on or off may restart the board once: it decides at boot whether its canvas can be the panel's own buffer, which only an unturned picture allows. Set from the plane or on the frame page, where it is adopted back like the rotation. Reported as hardware.autoRotate. A board without an accelerometer ignores it.",
       "rule": {"type": "bool"},
@@ -376,6 +402,30 @@
       "rule": {"anyOf": [{"type": "int", "enum": [0]}, {"type": "int", "min": 64, "max": 8192}]},
       "profiles": {"esp32": {"since": "2026.12.2", "restart": true}},
       "parity": {"only": "esp32", "why": "The USB disk is an ESP32-S3's USB port in device mode (usb_disk_panel.c); a Pi frame drives a display over its network instead (drivers/samsungEmdx)."}
+    },
+    "picture_via": {
+      "$comment": "How a USB disk board (USB_DISK) hands its display the picture (docs/usb-disk.md \"The display on the network\"): `usb`, as the display's USB stick; `network`, over the LAN to the Samsung EMDX named by emdx_host and emdx_pin (its content download command, the picture served by the board), the USB port then only the board's power. Default usb. Takes a restart.",
+      "rule": {"type": "string", "enum": ["usb", "network"]},
+      "profiles": {"esp32": {"since": "2026.12.7", "restart": true}},
+      "parity": {"only": "esp32", "why": "The USB disk is an ESP32-S3's USB port in device mode (usb_disk_panel.c); a Pi frame drives a display over its network instead (drivers/samsungEmdx), set on a backend by device_config."}
+    },
+    "emdx_host": {
+      "$comment": "The Samsung EMDX a USB disk board talks to over the LAN (docs/usb-disk.md \"The display on the network\"): its IPv4 address or host name, no port (MDC is TCP 1515). With emdx_pin the board reads the display's battery, name, serial and software (`emdx:status`, the battery into the frame's metrics) and sets its network standby (emdx_standby); with picture_via network it sends the pictures there too. \"\": none. Live.",
+      "rule": {"type": "string", "maxLen": 63},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
+    },
+    "emdx_pin": {
+      "$comment": "The EMDX's PIN for network control (Samsung's E-Paper app sets it; MDCAUTH), 1 to 16 digits. Never logged or reported, and nothing a plane reads back. \"\": none. Live.",
+      "rule": {"type": "string", "maxLen": 16},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
+    },
+    "emdx_standby": {
+      "$comment": "The EMDX's network standby (MDC 0xB5), set by the board each time it reaches the display: `keep` leaves it as the display has it; `off` lets the display's Wi-Fi sleep with it, so its battery spends nothing on the network while it sleeps (the board reaches it only while it is awake anyway: the display powers its USB port then); `on` keeps it reachable while it sleeps, for a plane that pushes over the LAN at any time. Default keep. Live: applied at the next connection.",
+      "rule": {"type": "string", "enum": ["keep", "off", "on"]},
+      "profiles": {"esp32": {"since": "2026.12.7"}},
+      "parity": {"only": "esp32", "why": "A Pi's EMDX driver (drivers/samsungEmdx) is set on a backend by device_config (emdxHost, emdxPin); the cloud manages no Pi EMDX."}
     },
     "brightness": {
       "$comment": "The glass's brightness in percent, on an ESP32 display whose firmware can set it (fos_display_brightness): the round AMOLED's own brightness register (CO5300 0x51) and the PWM of a backlit SPI LCD's backlight (the Elecrow CrowPanel 2.01\" watch's GPIO13, the CrowPanel 1.46\" rotary's GPIO46). Another display ignores it. Default 100. Live, no reboot; screen off (turnOff, toggleScreen) still turns the glass off, and on comes back at this level.",

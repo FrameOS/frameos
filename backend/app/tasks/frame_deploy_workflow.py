@@ -216,10 +216,12 @@ def _remote_upgrade_plan(frame: Frame) -> RemoteUpgradePlan | None:
     )
 
 
-# A scene that plays video or reads its frames (docs/video.md), or the RTSP
+# A scene that plays video or reads its frames (docs/video.md), one that plays
+# a sound with no picture (`frameos.audio`, docs/audio.md), or the RTSP
 # snapshot app: what needs ffmpeg on the frame. The same calls as the SPA's
-# scene need `video` (frontend/src/utils/sceneNeeds.ts VIDEO_CALL).
-_VIDEO_CALL = re.compile(r"\bframeos\s*\.\s*video(?:Frame|Info)?\s*\(")
+# scene needs `video` and `sound` (frontend/src/utils/sceneNeeds.ts VIDEO_CALL,
+# AUDIO_CALL). A video's soundtrack needs nothing more: ffmpeg reads it too.
+_FFMPEG_CALL = re.compile(r"\bframeos\s*\.\s*(?:video(?:Frame|Info)?|audio)\s*\(")
 
 
 def _scenes_use_ffmpeg(frame: Frame) -> bool:
@@ -231,7 +233,7 @@ def _scenes_use_ffmpeg(frame: Frame) -> bool:
         for app in apps.values() if isinstance(apps, dict) else []:
             sources = app.get("sources") if isinstance(app, dict) else None
             for name, text in sources.items() if isinstance(sources, dict) else []:
-                if isinstance(text, str) and not str(name).endswith(".json") and _VIDEO_CALL.search(text):
+                if isinstance(text, str) and not str(name).endswith(".json") and _FFMPEG_CALL.search(text):
                     return True
         nodes = scene_nodes(scene)
         for node in nodes:
@@ -244,7 +246,7 @@ def _scenes_use_ffmpeg(frame: Frame) -> bool:
                 return True
             for key in ("code", "codeJS"):
                 code = data.get(key)
-                if isinstance(code, str) and _VIDEO_CALL.search(code):
+                if isinstance(code, str) and _FFMPEG_CALL.search(code):
                     return True
     return False
 
@@ -871,7 +873,7 @@ class FrameDeployWorkflow:
 
         # Buildroot images have ffmpeg; Raspberry Pi OS gets it when a scene needs it.
         if not is_buildroot and _scenes_use_ffmpeg(self.frame):
-            package_plans.append(await self._plan_package("ffmpeg", "video playback (docs/video.md)"))
+            package_plans.append(await self._plan_package("ffmpeg", "video and sound playback (docs/video.md, docs/audio.md)"))
 
         if not is_buildroot and drivers.get("evdev"):
             package_plans.append(await self._plan_package("libevdev-dev", "evdev driver support"))

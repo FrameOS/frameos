@@ -1,0 +1,20 @@
+{
+  "name": "Jellyfin",
+  "category": "data",
+  "description": "A Jellyfin server on the frame: continue watching, next up and recently added as shelves, every library as a grid, a title's page with its seasons and episodes, and a remote for the players on the server. A Raspberry Pi frame with a screen plays movies and episodes itself, without sound. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with Jellyfin's Quick Connect code.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "button",
+    "back",
+    "keyDown",
+    "wheel"
+  ],
+  "permissions": []
+}

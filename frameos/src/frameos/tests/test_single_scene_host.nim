@@ -12,7 +12,8 @@ import ../utils/http_client
 import ../utils/memory
 import pixie
 import ../scene_listing
-import system/sceneSettings/scene as sceneSettings
+import ../frame_settings_hooks
+from ../frame_page import heldLayout
 from ../layout_choice import layoutListing
 from ../ui/events import uiTarget
 from ../ui/layout import ueChange, ueClick
@@ -1000,8 +1001,8 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
       {"id": "2", "type": "app", "data": {"keyword": "render/color", "config": {"color": "#ff0000"}}}],
     "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "2", "targetHandle": "prev"}]}
   replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($(%*[desk, shown]))))
-  let savedRead = sceneSettings.frameSettingsRead
-  sceneSettings.frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+  let savedRead = frameSettingsRead
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       result = %*{"rotate": 0, "renderScale": 0}
   let w = SingleSceneHost(frameConfig: FrameConfig(width: 400, height: 240, rotate: 0,
@@ -1016,11 +1017,10 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
     discard w.renderScene(ExecutionContext(scene: w.scene, event: "render",
       payload: %*{}, image: newImage(400, 240), hasImage: true, loopIndex: 0, loopKey: "."))
   proc layoutSettings(): bool =
-    ## The layout's own field under the Layout select (the Layout section's
-    ## second field, its text's handler 1001), in what the page's last render
-    ## laid out.
-    for r in uiTarget(SceneSettingsId, 1, create = false).regions:
-      if r.handlers[ueChange] == 1001 + 1:
+    ## The layout's own field under the Layout select (the section's one
+    ## field to type in), in what the page's last render laid out.
+    for r in uiTarget(SceneSettingsId, mapSourceNodeId("app").int, create = false).regions:
+      if r.field in 1'u8 .. 3'u8:
         return true
   w.makeCurrent(welcome)
   doAssert w.ensureScene()
@@ -1028,13 +1028,13 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   # The frame page, opened over the Welcome: its window has the focus.
   doAssert w.send(eoHttpAdmin, "sceneSettings", %*{"page": "frame"})
   doAssert w.ensureScene() and w.scene.id.string == SceneSettingsId
-  let page = SceneSettingsScene(w.scene)
+  let page = w.scene
   render()
   doAssert page.state{"page"}.getStr() == "frame"
   doAssert not page.wornLayout.isNil and page.wornLayout.id.string == "tests/deskTwo"
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo"
   # Its Layout section, as its row on the list opens it (the section's own
-  # tests tap it: sceneSettings/tests/test_scene.nim).
+  # tests tap it: system/apps/tests/test_scene_settings.nim).
   page.state["section"] = %3
   render()
   doAssert layoutSettings(), "the layout's settings under its select"
@@ -1042,9 +1042,9 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   doAssert w.send(eoHttpAdmin, "setCurrentScene", %*{"sceneId": welcome.string})
   doAssert w.ensureScene() and w.scene.id == welcome
   doAssert page.state{"away"}.getBool() and page.wornLayout.isNil, $page.state
-  uiTarget(SceneSettingsId, 1).regions.setLen(0)
+  uiTarget(SceneSettingsId, mapSourceNodeId("app").int).regions.setLen(0)
   render()
-  doAssert uiTarget(SceneSettingsId, 1).regions.len > 0, "the page was drawn in its window"
+  doAssert uiTarget(SceneSettingsId, mapSourceNodeId("app").int).regions.len > 0, "the page was drawn in its window"
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo", "the frame's layout, not none"
   doAssert layoutSettings(), "and its settings"
   # And back: the same.
@@ -1053,7 +1053,7 @@ block the_frame_page_keeps_the_frame_layout_when_the_focus_moves:
   render()
   doAssert page.heldLayout(layoutListing()) == "tests/deskTwo" and layoutSettings()
   w.setWindowed(false)
-  sceneSettings.frameSettingsRead = savedRead
+  frameSettingsRead = savedRead
   echo "the frame page keeps the frame's layout ok"
 
 # A scene that cannot be built (a split's panel scene that is gone) keeps the frame's own keys and swipes: the held

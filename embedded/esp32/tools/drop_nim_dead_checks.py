@@ -87,6 +87,7 @@ NOT_CALLS = {
 CLEAN_EXTERN = {
     "memcpy", "memset", "memmove", "memcmp", "memchr", "strlen", "strcmp", "strncmp",
     "free", "malloc", "calloc", "realloc", "nimErrorFlag",
+    "esp_log_timestamp",  # the render deadline's clock (run_budget.nim)
     "nimAddInt", "nimSubInt", "nimMulInt", "nimAddInt64", "nimSubInt64", "nimMulInt64",
     "nimModInt", "nimModInt64", "nimDivInt", "nimDivInt64",
     "__builtin_expect", "__builtin_unreachable",

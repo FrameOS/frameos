@@ -1,0 +1,36 @@
+# upload.frameos.net: files from a phone to a frame showing the Upload to
+# frame scene (docs/upload-to-frame.md, cloud/docs/deployment.md "Upload
+# relay"). One process; every session and every file on its way lives in its
+# memory and nowhere else, so it gets no writable path at all, and a
+# MemoryMax above UPLOAD_MAX_MEMORY_MB with room for Node itself.
+#
+# Install once:
+#   install -m 0644 cloud/ops/deploy/frameos-cloud-upload.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now frameos-cloud-upload.service
+# frameos-cloud-update restarts it when a release changes its bundle.
+[Unit]
+Description=FrameOS Cloud upload relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=frameos-cloud
+Group=frameos-cloud
+WorkingDirectory=/opt/frameos-cloud/cloud/apps/upload
+ExecStart=/usr/bin/node /opt/frameos-cloud/cloud/apps/upload/dist/index.cjs
+# Optional: UPLOAD_PORT, UPLOAD_HOST, UPLOAD_PUBLIC_URL, UPLOAD_MAX_MEMORY_MB,
+# UPLOAD_MAX_FILE_MB, UPLOAD_MAX_SESSIONS, RATE_LIMIT_TRUSTED_PROXY_COUNT.
+EnvironmentFile=-/etc/frameos-cloud/upload.env
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=2
+MemoryMax=640M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

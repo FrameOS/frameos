@@ -179,3 +179,45 @@ suite "drawRectBilinear":
         for y in 0 ..< 41:
           for x in 0 ..< 53:
             check direct.unsafe[x, y] == viaRgbx.unsafe[x, y]
+
+suite "drawRectBilinear, nearest":
+  # frameos.placeImage's `pixelated`: a skin's sprites (275x116 of pixel art)
+  # enlarged by a whole number onto the panel, each pixel a sharp block.
+  test "a part enlarged three times is blocks of its pixels":
+    let source = photo(20, 12)
+    for format in [pfRgbx, pfRgb565]:
+      let target = if format == pfRgbx: newImage(15, 12) else: newImage565(15, 12)
+      drawRectBilinear(target, source, 4, 3, 5, 4, nearest = true)
+      for y in 0 ..< 12:
+        for x in 0 ..< 15:
+          let want = source.unsafe[4 + x div 3, 3 + y div 3]
+          if format == pfRgbx:
+            check target.unsafe[x, y] == want
+          else:
+            check target.data16[target.dataIndex(x, y)] == rgbxToRgb565(want)
+
+  test "a 565 picture enlarged onto a dithered 565 canvas keeps its colors":
+    # The dither rounds a color between two levels; one a 565 picture holds
+    # is a level already, so the blocks are its pixels exactly.
+    let source = photo(9, 7).toRgb565Image()
+    let target = newImage565(36, 28)
+    target.ditherStores = true
+    drawRectBilinear(target, source, 0, 0, 9, 7, nearest = true)
+    for y in 0 ..< 28:
+      for x in 0 ..< 36:
+        check target.data16[target.dataIndex(x, y)] == source.data16[source.dataIndex(x div 4, y div 4)]
+
+  test "at 1:1 it is the bilinear copy, and smaller it drops pixels":
+    let source = photo(24, 16)
+    let a = newImage(24, 16)
+    drawRectBilinear(a, source, 0, 0, 24, 16, nearest = true)
+    let b = newImage(24, 16)
+    drawRectBilinear(b, source, 0, 0, 24, 16)
+    for y in 0 ..< 16:
+      for x in 0 ..< 24:
+        check a.unsafe[x, y] == b.unsafe[x, y]
+    let half = newImage(12, 8)
+    drawRectBilinear(half, source, 0, 0, 24, 16, nearest = true)
+    for y in 0 ..< 8:
+      for x in 0 ..< 12:
+        check half.unsafe[x, y] == source.unsafe[x * 2 + 1, y * 2 + 1]

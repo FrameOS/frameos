@@ -9,7 +9,10 @@
 ## display then GETs a `content.json` from that URL (the schedule Samsung's
 ## own E-Paper app sends) and the picture it names. On the way the frame asks
 ## the display for its battery (0x1B 0x73) and puts the charge in the frame's
-## metrics.
+## metrics, and for its content source (0xC7 0x81): the display plays one
+## source, Phone, USB, Samsung VXT or Custom in Samsung's app, and a picture
+## sent over the network shows only on Phone. A display on another source is
+## put on Phone after the download, so the switch shows the new picture.
 ##
 ## The frame serves both from a listener of its own that lives for one push:
 ## `render` binds it on the address the frame reaches the display from, sends
@@ -47,6 +50,11 @@ const
   MdcContentDownload = 0xC7
   MdcBattery = 0x1B
   MdcBatteryQuery = 0x73
+  ## The content source, a subcommand of 0xC7 ("launcher play via"): read and
+  ## set on an EM32DX, software 1130.7 (2026-12-19).
+  MdcContentSource = 0x81
+  MdcSourceUsb* = 3
+  MdcSourcePhone* = 4
   ConnectTimeoutMs = 5000
   IoTimeoutMs = 10000
   ## The battery is asked for on the way to the picture; a display that does
@@ -108,6 +116,8 @@ type
     servePort*: int
     requests*: int
     battery*: DisplayBattery
+    contentSource*: int ## what the display played, -1 not known
+    contentSourceAfter*: int ## what it plays after being put on Phone, -1 not set
 
 proc init*(frameOS: DriverContext): Driver =
   let config = frameOS.frameConfig.deviceConfig
@@ -152,6 +162,14 @@ proc batteryCommand*(displayId = 0): string =
   ## `AA 1B <id> 01 73 <checksum>`: the battery, asked.
   mdcCommand(MdcBattery, $chr(MdcBatteryQuery), displayId)
 
+proc contentSourceCommand*(source = -1, displayId = 0): string =
+  ## `AA C7 <id> 01 81 <checksum>` asks for the display's content source;
+  ## with a `source`, `AA C7 <id> 02 81 <source> <checksum>` sets it.
+  if source < 0:
+    mdcCommand(MdcContentDownload, $chr(MdcContentSource), displayId)
+  else:
+    mdcCommand(MdcContentDownload, chr(MdcContentSource) & chr(source and 0xFF), displayId)
+
 proc parseMdcReply*(header, rest: string): MdcReply =
   ## `header` is `AA FF <id> <len>`, `rest` the `<len>` data bytes and the
   ## checksum. Data is `A`/`N`, the command answered, then its payload.
@@ -181,6 +199,21 @@ proc parseBattery*(reply: MdcReply): DisplayBattery =
       ord(data[0]) != MdcBatteryQuery or ord(data[4]) > 100:
     return
   DisplayBattery(known: true, percent: ord(data[4]), pluggedIn: ord(data[6]) == 2)
+
+proc parseContentSource*(reply: MdcReply): int =
+  ## The answer to `contentSourceCommand`, `81 <source>`: an EM32DX answered
+  ## 3 on USB and 4 on Phone. -1 when it is not one.
+  if not reply.ack or reply.command != MdcContentDownload or reply.payload.len < 2 or
+      ord(reply.payload[0]) != MdcContentSource:
+    return -1
+  ord(reply.payload[1])
+
+proc sourceName*(source: int): string =
+  case source
+  of MdcSourcePhone: "phone"
+  of MdcSourceUsb: "usb"
+  elif source < 0: "unknown"
+  else: $source
 
 proc parseMac*(mac: string): string =
   ## Six bytes from `aa:bb:cc:dd:ee:ff` (or `-`, or none); "" when it is not one.
@@ -444,7 +477,8 @@ proc push*(self: Driver, png: string): PushResult =
     listener.bindAddr(Port(max(0, self.servePort)), localAddress)
     listener.listen()
     let servePort = listener.getLocalAddr()[1].int
-    result = PushResult(localAddress: localAddress, servePort: servePort)
+    result = PushResult(localAddress: localAddress, servePort: servePort, contentSource: -1,
+      contentSourceAfter: -1)
 
     self.authenticate(mdc, ctx)
 
@@ -454,6 +488,12 @@ proc push*(self: Driver, png: string): PushResult =
     try:
       mdc.send(batteryCommand())
       result.battery = parseBattery(readReply(mdc, BatteryTimeoutMs))
+    except CatchableError:
+      discard
+    # Which source the display plays, the same way.
+    try:
+      mdc.send(contentSourceCommand())
+      result.contentSource = parseContentSource(readReply(mdc, BatteryTimeoutMs))
     except CatchableError:
       discard
 
@@ -494,8 +534,8 @@ proc push*(self: Driver, png: string): PushResult =
           replied = true
         except CatchableError:
           discard
-        if replied and reply.command != MdcContentDownload:
-          continue # the battery's answer, late: the command's is still to come
+        if replied and (reply.command != MdcContentDownload or parseContentSource(reply) >= 0):
+          continue # the battery's or the source's answer, late: the command's is still to come
         mdc.close()
         mdcOpen = false
         if replied:
@@ -513,6 +553,26 @@ proc push*(self: Driver, png: string): PushResult =
           discard # the display asks again, or the window ends
         finally:
           client.close()
+
+    # The display plays its content source alone, and kept the picture
+    # whatever that is: on Phone it shows. Set after the download, so the
+    # switch shows this picture and not the one before it, on a connection of
+    # its own (the display may have closed the first). Nothing rides on it.
+    if result.contentSource >= 0 and result.contentSource != MdcSourcePhone:
+      if mdcOpen:
+        mdc.close()
+        mdcOpen = false
+      try:
+        mdc = self.connectDisplay()
+        mdcOpen = true
+        mdc.setIoTimeouts(IoTimeoutMs)
+        self.authenticate(mdc, ctx)
+        mdc.send(contentSourceCommand(MdcSourcePhone))
+        if readReply(mdc, BatteryTimeoutMs).ack:
+          mdc.send(contentSourceCommand())
+          result.contentSourceAfter = parseContentSource(readReply(mdc, BatteryTimeoutMs))
+      except CatchableError:
+        discard
   finally:
     if mdcOpen:
       mdc.close()
@@ -573,6 +633,10 @@ proc render*(self: Driver, image: Image) =
     if self.asleepSince > 0:
       entry["waitedSeconds"] = %int(epochTime() - self.asleepSince)
       self.asleepSince = 0
+    if pushed.contentSource >= 0:
+      entry["contentSource"] = %sourceName(pushed.contentSource)
+    if pushed.contentSource >= 0 and pushed.contentSource != MdcSourcePhone:
+      entry["contentSourceAfter"] = %sourceName(pushed.contentSourceAfter)
     if pushed.battery.known:
       entry["battery"] = %pushed.battery.percent
       entry["pluggedIn"] = %pushed.battery.pluggedIn

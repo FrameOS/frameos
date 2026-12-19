@@ -205,6 +205,14 @@ if [ ! -f "$hub_dir/dist/index.cjs" ]; then
   exit 1
 fi
 
+# Third service: the upload relay (upload.frameos.net), one file like the hub
+# (docs/deployment.md "Upload relay").
+upload_dir="apps/upload"
+if [ ! -f "$upload_dir/dist/index.cjs" ]; then
+  echo "Upload relay bundle missing at $upload_dir/dist/index.cjs; did \`pnpm build\` run @frameos-cloud/upload#build?" >&2
+  exit 1
+fi
+
 stage="$(mktemp -d)"
 probe_log="$(mktemp)"
 probe_pid=""
@@ -240,6 +248,8 @@ cp -a "$app_dir/scripts/." "$stage/cloud/$app_dir/scripts/"
 # Frame hub: the single-file bundle is all the service needs at runtime.
 mkdir -p "$stage/cloud/$hub_dir"
 cp -a "$hub_dir/dist" "$stage/cloud/$hub_dir/dist"
+mkdir -p "$stage/cloud/$upload_dir"
+cp -a "$upload_dir/dist" "$stage/cloud/$upload_dir/dist"
 mkdir -p "$stage/cloud/packages/db"
 cp -a packages/db/drizzle "$stage/cloud/packages/db/drizzle"
 mkdir -p "$stage/cloud/scripts"

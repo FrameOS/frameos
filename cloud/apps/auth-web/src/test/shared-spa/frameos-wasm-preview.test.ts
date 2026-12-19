@@ -88,6 +88,14 @@ describe("FrameOSPreview init", () => {
     });
   });
 
+  // frameos.audio in the browser (docs/audio.md "The browser"): the page
+  // plays a scene's sound unless the preview is told not to.
+  it("asks for the page's sound unless told not to", () => {
+    expect(makePreview().worker.messages[0]).toMatchObject({ sound: true });
+    FakeWorker.instances = [];
+    expect(makePreview({ sound: false }).worker.messages[0]).not.toHaveProperty("sound");
+  });
+
   it("previews one scene unless asked to be a frame of its own", () => {
     const { worker } = makePreview();
     expect(worker.messages[0]).toMatchObject({ framePage: false, windowed: false });
@@ -139,6 +147,7 @@ describe("FrameOSPreview init", () => {
       pointerEvents: false,
       resize: false,
       sceneStateSeeded: false,
+      sound: false,
       version: null,
     });
     expect(preview.assetsInfo).toEqual(browserAssets);
@@ -151,6 +160,7 @@ describe("FrameOSPreview init", () => {
       pointerEvents: false,
       resize: false,
       sceneStateSeeded: false,
+      sound: false,
       version: null,
     });
   });
@@ -167,6 +177,7 @@ describe("FrameOSPreview init", () => {
       pointerEvents: false,
       resize: false,
       sceneStateSeeded: false,
+      sound: false,
       version: "2026.9.2",
     });
     expect(preview.runtimeInfo).toEqual({
@@ -177,6 +188,7 @@ describe("FrameOSPreview init", () => {
       pointerEvents: false,
       resize: false,
       sceneStateSeeded: false,
+      sound: false,
       version: "2026.9.2",
     });
   });

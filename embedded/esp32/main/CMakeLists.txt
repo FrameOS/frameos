@@ -16,6 +16,10 @@ idf_component_register(
         "fos_buzzer.c"
         "fos_frontlight.c"
         "fos_tone.c"
+        "fos_sound.c"
+        # The frame's volume, one file for every host: frameos/src/frameos/audio
+        # (docs/audio.md "One volume, one mute").
+        "../../../frameos/src/frameos/audio/fos_volume.c"
         "fos_restart.c"
         "fos_led.c"
         "fos_i2c.c"
@@ -35,6 +39,18 @@ idf_component_register(
         "fos_hid_report.c"
         "fos_bt.c"
         "fos_codec.c"
+        # Sound (docs/audio.md "ESP32"): the player and the recorder over the
+        # mixer every host compiles (frameos/src/frameos/audio).
+        "fos_audio_ring.c"
+        "fos_audio_stream.c"
+        "fos_audio_net.c"
+        "fos_audio_pcm.c"
+        "fos_audio_player.c"
+        "fos_id3.c"
+        "fos_wav_read.c"
+        "fos_record.c"
+        "../../../frameos/src/frameos/audio/fos_mix.c"
+        "../../../frameos/src/frameos/audio/fos_wav.c"
         "fos_rtc.c"
         "fos_voice_binding.c"
         "fos_voice_hold.c"
@@ -64,6 +80,8 @@ idf_component_register(
         "fos_render_relay.c"
         "fos_checkin.c"
         "fos_cloud.c"
+        "fos_mdc.c"
+        "fos_emdx.c"
         "fos_url_guard.c"
         "fos_cloud_contract.c"
         "fos_json_guard.c"
@@ -104,6 +122,7 @@ idf_component_register(
         "fos_cxx_new.c"
     PRIV_INCLUDE_DIRS
         "../../../frameos/src/frameos/motion"
+        "../../../frameos/src/frameos/audio"
     PRIV_REQUIRES
         nvs_flash
         esp_wifi
@@ -141,6 +160,7 @@ idf_component_register(
         frameos_nim
         frameos_quickjs
         monocypher
+        minimp3
         bt
 )
 
@@ -148,10 +168,16 @@ idf_component_register(
 # CALL8 where a call was an L32R, a CALLX8 and a literal. Not from a file
 # with IRAM code, which must not call flash: test_esp32_veneers.py holds
 # every main/*.c that says IRAM_ATTR to this list.
+# Five -Os passes that cost the S3 bytes here (FOS_COLD_OPTIONS, the
+# project's CMakeLists.txt).
+if(CONFIG_IDF_TARGET_ESP32S3 AND FOS_COLD_OPTIONS)
+    target_compile_options(${COMPONENT_LIB} PRIVATE ${FOS_COLD_OPTIONS})
+endif()
+
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
-    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
+    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
 endif()

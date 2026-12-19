@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import net.frameos.kit.contracts.EpaperWaveforms
+import net.frameos.kit.contracts.FrameSound
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
 import net.frameos.kit.core.ApiError
@@ -41,7 +42,12 @@ import net.frameos.kit.services.editableSettings
 import net.frameos.kit.services.epaperWaveform
 import net.frameos.kit.services.epaperWaveformChoice
 import net.frameos.kit.services.epaperWaveformOptions
+import net.frameos.kit.services.inputGain
+import net.frameos.kit.services.inputRoute
 import net.frameos.kit.services.lanAccess
+import net.frameos.kit.services.microphoneChoice
+import net.frameos.kit.services.microphoneOff
+import net.frameos.kit.services.muted
 import net.frameos.kit.services.renderMode
 import net.frameos.kit.services.renderOnServerChoice
 import net.frameos.kit.services.saveSettings
@@ -50,6 +56,9 @@ import net.frameos.kit.services.setLanAccess
 import net.frameos.kit.services.setServiceSettings
 import net.frameos.kit.services.setTelemetry
 import net.frameos.kit.services.showLanAccessCode
+import net.frameos.kit.services.soundChoice
+import net.frameos.kit.services.soundRoute
+import net.frameos.kit.services.volume
 
 /** The zones a phone knows, as the frame names them: regions, and UTC. */
 private val timeZones: List<String> by lazy {
@@ -176,6 +185,65 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                     edits["cpu_mode"].string ?: service.cpuMode(frame), enabled = cpu.disabledReason == null,
                 ) { edit("cpu_mode", JsonValue.Str(it)) }
                 cpu.reported?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+
+        // The frame's sound (docs/audio.md), edited under the cloud's names; a
+        // backend keeps them in device_config (saveSettings moves them there).
+        val sound = service.soundChoice(frame)
+        if (sound != null) {
+            val enabled = sound.disabledReason == null
+            section("sound", "Sound", sound.text) {
+                VolumeRow("Volume", edits["volume"]?.let { FrameSound.volume(it) } ?: service.volume(frame), enabled) {
+                    edit("volume", JsonValue.Num(it.toDouble()))
+                }
+                SwitchRow("Mute", edits["muted"].strictBool ?: service.muted(frame), enabled) { edit("muted", JsonValue.Bool(it)) }
+                if (sound.linux) {
+                    val (media, feedback) = edits["sound_route"]?.let { FrameSound.route(it) } ?: service.soundRoute(frame)
+                    // The route goes whole: the inputs chosen stay.
+                    val (record, voice) = edits["sound_route"]?.let { FrameSound.inputRoute(it) } ?: service.inputRoute(frame)
+                    fun route(media: String, feedback: String) =
+                        edit("sound_route", FrameSound.wholeRoute(media, feedback, record, voice))
+                    ChoiceRow(
+                        "Media plays on", FrameSound.choices(sound.outputs, media, "media").map { Choice(it.value, it.label) },
+                        media, enabled = enabled,
+                    ) { route(it, feedback) }
+                    ChoiceRow(
+                        "Signals sound on",
+                        FrameSound.choices(sound.outputs, feedback, "feedback").map { Choice(it.value, it.label) },
+                        feedback, enabled = enabled,
+                    ) { route(media, it) }
+                }
+            }
+        }
+
+        // The microphone (docs/audio.md "Inputs"), where the frame hears.
+        val microphone = service.microphoneChoice(frame)
+        if (microphone != null) {
+            val enabled = microphone.disabledReason == null
+            section("microphone", "Microphone", microphone.text) {
+                SwitchRow("Microphone off", edits["microphone_off"].strictBool ?: service.microphoneOff(frame), enabled) {
+                    edit("microphone_off", JsonValue.Bool(it))
+                }
+                GainRow("Input gain", edits["input_gain"]?.let { FrameSound.gain(it) } ?: service.inputGain(frame), enabled) {
+                    edit("input_gain", JsonValue.Num(it.toDouble()))
+                }
+                if (microphone.linux) {
+                    val (media, feedback) = edits["sound_route"]?.let { FrameSound.route(it) } ?: service.soundRoute(frame)
+                    val (record, voice) = edits["sound_route"]?.let { FrameSound.inputRoute(it) } ?: service.inputRoute(frame)
+                    fun route(record: String, voice: String) =
+                        edit("sound_route", FrameSound.wholeRoute(media, feedback, record, voice))
+                    ChoiceRow(
+                        "Record from",
+                        FrameSound.inputChoices(microphone.inputs, record, "record").map { Choice(it.value, it.label) },
+                        record, enabled = enabled,
+                    ) { route(it, voice) }
+                    ChoiceRow(
+                        "Voice chat hears",
+                        FrameSound.inputChoices(microphone.inputs, voice, "voice").map { Choice(it.value, it.label) },
+                        voice, enabled = enabled,
+                    ) { route(record, it) }
+                }
             }
         }
 

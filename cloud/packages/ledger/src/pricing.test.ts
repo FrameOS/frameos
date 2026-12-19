@@ -4,15 +4,19 @@ import {
   baseModelName,
   divideRoundHalfUp,
   fallbackModelPrice,
+  fallbackModelPrices,
   priceUsage,
   providerCostMicros,
   splitProviderUsage,
+  unknownModelPrice,
   type ModelPrice,
 } from "./pricing";
 import { LedgerError } from "./types";
 
-// gpt-5.6-terra: $2 / $0.20 / $12 per 1M input / cached / output.
+// gpt-5.6-terra: $2 / $0.20 / $12 per 1M input / cached / output, $2.50 a
+// cache write.
 const terra: ModelPrice = {
+  cacheWriteMicrosPerMtok: 2_500_000n,
   cachedInputMicrosPerMtok: 200_000n,
   currency: "USD",
   effectiveFrom: new Date("1970-01-01T00:00:00.000Z"),
@@ -34,6 +38,7 @@ describe("provider usage", () => {
         reasoningTokens: 8_000,
       }),
     ).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 12_000,
       inputTokens: 40_000,
       outputTokens: 30_000,
@@ -41,16 +46,48 @@ describe("provider usage", () => {
     });
   });
 
+  // GPT-5.6 and later report the tokens written to the prompt cache inside
+  // input_tokens too, and bill them at 1.25x the input rate.
+  it("separates the cache writes as well", () => {
+    expect(
+      splitProviderUsage({
+        cacheWriteTokens: 6_812,
+        cachedInputTokens: 0,
+        inputTokens: 6_815,
+        outputTokens: 8,
+      }),
+    ).toEqual({
+      cacheWriteTokens: 6_812,
+      cachedInputTokens: 0,
+      inputTokens: 3,
+      outputTokens: 8,
+      reasoningTokens: 0,
+    });
+  });
+
   it("clamps nonsense rather than metering a negative", () => {
     expect(
       splitProviderUsage({ cachedInputTokens: 900, inputTokens: 100 }),
     ).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 900,
       inputTokens: 0,
       outputTokens: 0,
       reasoningTokens: 0,
     });
+    // More writes than the input left after the reads: the writes are cut,
+    // never the cheaper reads.
+    expect(
+      splitProviderUsage({ cacheWriteTokens: 500, cachedInputTokens: 600, inputTokens: 1_000 }),
+    ).toEqual({
+      cacheWriteTokens: 400,
+      cachedInputTokens: 600,
+      inputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+    });
     expect(splitProviderUsage({})).toEqual({
+      cacheWriteTokens: 0,
       cachedInputTokens: 0,
       inputTokens: 0,
       outputTokens: 0,
@@ -139,6 +176,25 @@ describe("pricing a turn", () => {
     expect(unknown.source).toBe("fallback");
     expect(unknown.inputMicrosPerMtok).toBeGreaterThan(0n);
     expect(unknown.outputMicrosPerMtok).toBeGreaterThan(0n);
+  });
+
+  // ...and must not meter BELOW a model we know: the fixed $5 / $30 guess it
+  // used to be sat under gpt-6-astra and gpt-6.3-astra.
+  it("guesses an unknown model at least as dear as every token-priced model", () => {
+    for (const [model, price] of Object.entries(fallbackModelPrices)) {
+      if (model === "gpt-transcribe") continue;
+      expect(unknownModelPrice.input, model).toBeGreaterThanOrEqual(price.input);
+      expect(unknownModelPrice.cached, model).toBeGreaterThanOrEqual(price.cached);
+      expect(unknownModelPrice.output, model).toBeGreaterThanOrEqual(price.output);
+      expect(unknownModelPrice.cacheWrite, model).toBeGreaterThanOrEqual(price.cacheWrite ?? price.input);
+    }
+  });
+
+  it("prices a cache write at its own rate, and at the input rate where there is none", () => {
+    const usage = splitProviderUsage({ cacheWriteTokens: 1_000_000, inputTokens: 1_000_000 });
+    expect(providerCostMicros(usage, fallbackModelPrice("gpt-6.3-astra"))).toBe(10_000_000n);
+    expect(providerCostMicros(usage, fallbackModelPrice("gpt-6.1-terra"))).toBe(1_250_000n);
+    expect(providerCostMicros(usage, fallbackModelPrice("gpt-5.5"))).toBe(5_000_000n);
   });
 });
 

@@ -1,0 +1,10 @@
+{
+  "name": "WLED",
+  "description": "A remote for WLED LED strips and matrices on your home network. See the strip as it shows now (or as it is set, where the controller does not share its LEDs), its brightness on a dial of beads, the effect, palette, preset and colors it plays, and its speed and intensity. Tap the power button, tap round the dial, or turn a knob and press the frame's keys to set the brightness and switch the lights; tap a card for a grid of every effect, palette (each drawn in its colors) or preset to pick from. Several controllers, their addresses separated by commas, show as tiles with their live strips. Frames without a touch screen or keys can pick what to show and do a change once from the scene's settings. No account: WLED's JSON API is open on the local network (on a FrameOS Cloud frame, turn on Local network access).",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

@@ -82,6 +82,10 @@ elif defined(frameosEmbedded):
   # them) share one proc that grows the block.
   patchFile("stdlib", "seqs_v2", "src/embedded/patched_seqs_v2")
 
+  # The error flag read after every call that can raise is a word, not a bool:
+  # a byte less of code at each check (fos_nimbase.h has the C side).
+  patchFile("stdlib", "excpt", "src/embedded/patched_excpt")
+
   # `$float` (Dragonbox) links a 9.9 KB table of powers of ten; QuickJS's
   # js_dtoa, linked anyway, finds the same shortest digits.
   patchFile("stdlib", "dragonbox", "src/embedded/patched_dragonbox")

@@ -129,7 +129,7 @@ export function cloudFrameSupportsColors(frameosVersion: string | null | undefin
  * `colors.inks` (the ink tuning): older firmware refuses the whole push on
  * the key, so cloudFrameSettingsPayload leaves it out below this floor.
  */
-export const inkTuningCloudFrameSettingsMinVersion = '2026.12.6'
+export const inkTuningCloudFrameSettingsMinVersion = '2026.12.7'
 
 export function cloudFrameSupportsInkTuning(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(inkTuningCloudFrameSettingsMinVersion, frameosVersion)
@@ -245,6 +245,32 @@ export const epaperWaveformCloudFrameSettingKeys: readonly LinuxKey[] = linuxKey
 
 export function cloudFrameSupportsEpaperWaveform(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(epaperWaveformCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/** Firmware from here on takes the frame's volume, its mute and, on a Pi, where each kind of sound goes. */
+export const soundCloudFrameSettingsMinVersion = '2026.12.7'
+
+const soundKeys: ReadonlySet<string> = new Set(['volume', 'muted', 'sound_route', 'microphone_off', 'input_gain'])
+
+/**
+ * `volume` (0..100) and `muted`, the frame's one volume and mute that every
+ * sound obeys (docs/audio.md "One volume, one mute"), on both profiles, and
+ * `sound_route` ({media, feedback, record, voice}: an output's or an input's
+ * id each, "" automatic), a Pi's alone (an ESP32 has one output). And the
+ * microphone's switch and gain (`microphone_off`, `input_gain`, docs/audio.md
+ * "Inputs"), both profiles. All live. A backend keeps them in
+ * device_config (`volume`, `muted`, `soundRoute`). Callers gate on
+ * cloudFrameSupportsSound; below the floor the fields render disabled.
+ */
+export const soundCloudFrameSettingKeys: readonly LinuxKey[] = linuxKeysSince(soundCloudFrameSettingsMinVersion).filter(
+  (key) => soundKeys.has(key)
+)
+export const esp32SoundCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysSince(
+  soundCloudFrameSettingsMinVersion
+).filter((key) => soundKeys.has(key))
+
+export function cloudFrameSupportsSound(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(soundCloudFrameSettingsMinVersion, frameosVersion)
 }
 
 /**
@@ -393,6 +419,20 @@ export const esp32UsbDiskCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysS
 
 export function cloudFrameSupportsEsp32UsbDisk(frameosVersion: string | null | undefined): boolean {
   return cloudFrameSupportsSettingsFrom(esp32UsbDiskCloudFrameSettingsMinVersion, frameosVersion)
+}
+
+/**
+ * 2026.12.7: a USB disk board's Samsung EMDX on the network (docs/usb-disk.md
+ * "The display on the network"): its address, PIN and network standby (live)
+ * and whether the pictures go over the network (`picture_via`, a restart).
+ */
+export const esp32EmdxCloudFrameSettingsMinVersion = '2026.12.7'
+export const esp32EmdxCloudFrameSettingKeys: readonly Esp32Key[] = esp32KeysSince(
+  esp32EmdxCloudFrameSettingsMinVersion
+).filter((key) => key.startsWith('emdx_') || key === 'picture_via')
+
+export function cloudFrameSupportsEsp32Emdx(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32EmdxCloudFrameSettingsMinVersion, frameosVersion)
 }
 
 /** 2026.12.3: the moon a deep-sleeping e-paper frame draws over its picture (`sleep_mark`, utils/sleepMark.ts). Live. */
@@ -546,6 +586,8 @@ export const allCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = Array.f
     ...cpuModeCloudFrameSettingKeys,
     // Both profiles' since 2026.12.6.
     ...epaperWaveformCloudFrameSettingKeys,
+    // The volume and the mute on both profiles, where each kind of sound goes on a Pi, since 2026.12.7.
+    ...soundCloudFrameSettingKeys,
     ...esp32PowerSettingKeys,
   ])
 )
@@ -666,6 +708,8 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'usb_inks',
   'usb_width',
   'usb_height',
+  'volume',
+  'input_gain',
 ]
 const numericSettingKeys = numericCloudFrameSettingKeys
 
@@ -900,6 +944,25 @@ export function cloudGpioButtonsPayload(
 }
 
 /**
+ * sound_route: `{media, feedback}`, each an output id (at most 64 characters,
+ * "" the automatic one). Anything else is dropped; undefined when neither is
+ * there (the contract wants one key at least).
+ */
+export function cloudSoundRoutePayload(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined
+  }
+  const form = value as Record<string, unknown>
+  const out: Record<string, string> = {}
+  for (const key of ['media', 'feedback', 'record', 'voice'] as const) {
+    if (typeof form[key] === 'string' && (form[key] as string).length <= 64) {
+      out[key] = form[key] as string
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/**
  * input_settings: `{keyboardLayout, grabKeyboard}` from the form's strings.
  * The device REPLACES its stored object with what is sent (a missing key is
  * that key's default), so both keys always go: an unknown layout falls back
@@ -970,6 +1033,9 @@ export function cloudFrameSettingsPayload(
         break
       case 'event_map':
         converted = cloudEventMapPayload(value)
+        break
+      case 'sound_route':
+        converted = cloudSoundRoutePayload(value)
         break
       case 'epaper_waveform_options':
         // Text the frame reads: trimmed, and left out when it is too long

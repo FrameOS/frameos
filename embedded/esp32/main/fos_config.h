@@ -72,6 +72,11 @@ typedef enum {
     FOS_RENDER_REMOTE = 1, /* thin client: fetch prerendered bitmap from backend */
 } fos_render_mode_t;
 
+/* How a USB disk board's pictures reach its display (picture_via; the
+ * contract's enum, in its order). */
+#define FOS_PICTURE_VIA_USB 0
+#define FOS_PICTURE_VIA_NETWORK 1
+
 typedef struct {
     int8_t rst;
     int8_t dc;
@@ -333,6 +338,16 @@ typedef struct {
                                     * 1920x1080 */
     uint8_t usb_inks;              /* FOS_USB_INKS_*: the display's inks,
                                     * which a render is dithered to. Live. */
+    uint8_t picture_via;           /* FOS_PICTURE_VIA_*: the USB disk's
+                                    * pictures on the stick or over the
+                                    * network to the EMDX (fos_emdx.h).
+                                    * Takes a restart. */
+    /* A Samsung EMDX on the network (fos_emdx.h): read for its battery and
+     * set to emdx_standby, and the pictures' way with picture_via network.
+     * Live. */
+    char emdx_host[64];            /* its address or name, "" none */
+    char emdx_pin[17];             /* its PIN, never logged */
+    uint8_t emdx_standby;          /* FOS_MDC_STANDBY_*: keep, off, on */
     bool touch_beep;               /* e-paper: a click when something takes a
                                     * press on the glass, and when it lifts.
                                     * Default on. */
@@ -341,7 +356,17 @@ typedef struct {
                                     * of touch_beep. The frame's own (its frame
                                     * page, the console): no plane sets it.
                                     * Default normal. */
-    bool bluetooth;                /* Bluetooth LE keyboards and mice
+    uint8_t volume;                /* the frame's volume in percent, applied
+                                    * to every sound (fos_volume.h, docs/audio.md):
+                                    * the buzzer's duty, the codec's tone ring.
+                                    * Default 100, as loud as before. Live. */
+    bool muted;                    /* nothing sounds (the LED still follows the
+                                    * notes); `volume` is kept. Live. */
+    bool microphone_off;           /* nothing hears: no voice chat, no recording
+                                    * (docs/audio.md "Inputs"). Live. */
+    int8_t input_gain;             /* dB added to what the microphone hears,
+                                    * -12..24, after the board's own. Live. */
+    bool bluetooth;               /* Bluetooth LE keyboards and mice
                                     * (fos_bt.c), read at boot. Default off. */
     uint8_t cpu_mode;              /* fos_cpu_mode_t, read at boot */
     uint8_t epaper_waveform;       /* the experimental e-paper waveform, an
