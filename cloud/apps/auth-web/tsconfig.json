@@ -130,6 +130,8 @@
     "src/test/shared-spa/frame-status-fixtures.test.ts",
     // Same story: mounts FrameImage, whose sleep badge reads decorators/frame.tsx.
     "src/test/shared-spa/frame-image-sleep-badge.test.tsx",
+    // Same story: renders FrameImage itself, for its loading spinner.
+    "src/test/shared-spa/frame-image-spinner.test.tsx",
     // Same story: renders the workspace chat drawer from FrameosShell.
     "src/test/shared-spa/frame-admin-ai-drawer.test.tsx",
     // Same story: renders the frames home's chat drawer with the real
