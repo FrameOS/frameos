@@ -804,7 +804,10 @@ export function get(app) {
   landed, unless `autoFit: false`. The target is a picture of the app's own,
   or null for the canvas of this render; it is what comes back. Without a
   `fit`, the rectangle `part` of the picture is stretched over the box (a
-  view that moves over a photo).
+  view that moves over a photo), smoothly, or with `pixelated: true` each
+  pixel of the box taken from the one pixel under its centre (2026.12.7+):
+  pixel art enlarged by a whole number of the panel's pixels stays sharp
+  blocks, as the Mixtape sample draws a classic skin's sprites.
 - **`frameos.picture({ width, height, color, opacity })`** is a picture of this
   render of the app's own, as the New image app makes one
   (`utils/image.nim` `filledImage`): the panel's pixels, the canvas's size

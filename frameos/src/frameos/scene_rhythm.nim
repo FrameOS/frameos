@@ -694,6 +694,19 @@ proc rhythmChromeHasHoles*(host: FrameScene): bool =
     if host.slots[i].hole:
       return true
 
+proc rhythmHolesWait*(host: FrameScene): float =
+  ## How long from this pass's start until the first of a UI's holes that
+  ## wakes it is due; Inf for none. A UI's own nextSleep is its chrome's
+  ## (rhythmChromeRan): the frame's next pass is the first of that and this,
+  ## or a part of the scene animating in a hole waits for a UI that asked for
+  ## ten seconds.
+  result = Inf
+  for i in 0 ..< host.slots.len:
+    template s: untyped = host.slots[i]
+    if s.hole and not s.child.isNil and not s.child.rhythm.isNil and
+        s.child.rhythm.visitPass == passId and not s.child.rhythm.quiet:
+      result = min(result, max(ShortestPace, s.child.rhythm.dueAt - passStart))
+
 proc rhythmChromeCanStay*(host: FrameScene): bool =
   ## A UI with holes, whose every other embedded scene (a picture: a window
   ## behind another) is not due this pass. A picture is part of the UI's
