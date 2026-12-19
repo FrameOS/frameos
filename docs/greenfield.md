@@ -891,8 +891,17 @@ switched on per scene until it carries every sample, then the old path goes.
     scene that collects in its components and reads that in `get()` changes,
     and a parent sees a component's element where it saw what it returned.
     What 4.7 needs first: a tree that costs no memory the classic walk did
-    not (a scene's tree let go when it stops showing, props not held past
-    their reading), then the bench the same on every sample.
+    not, then the bench the same on every sample. The owner's choice for it
+    (2026-12-19): one kept node per element, the tree's fibers merged into
+    the layout's nodes, the display list (4.4) their paint and layers (4.5)
+    on them.
+  - **An element's props go once read** (#1418): compared next time by a
+    hash, its handlers kept apart; props that hold an object stay. With the
+    tree on for every app, against the classic walker, a scene's peak on the
+    UX bench: Nonogram +63 → +23 KB, Sudoku +49 → +5, the Calculator
+    +9 → +1, the Scene store +124 → −20. What is left is a fiber per element
+    (64 bytes on a 32-bit board): Checkers' board of 640 elements +40 KB,
+    Agenda +43. The merge takes those away with the input `SvgNode`s.
 - **Targets against "Baselines":** a tap's render on the SenseCAP toward the
   15–35 ms a native toolkit was estimated at; DVD Logo Bounce at the panel's
   rate; the image no bigger than the JSX layer was when it came (+37.3 KB)
