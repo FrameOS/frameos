@@ -1,0 +1,494 @@
+# Sound
+
+*Written 2026-12-19, FrameOS 2026.12.7.*
+
+Until now a frame made two kinds of sound: the ESP32's beeps (a tap, a key,
+the voice chat's cues, a scene's `frameos.tone()`: docs/tones.md) and nothing
+else. A Raspberry Pi made none: no ALSA in the image, no tone sink, a video
+without its soundtrack (docs/video.md). This is the model every host follows
+from here: what a frame can sound through, where each sound goes, one volume
+and one mute that everything obeys, the commands that change them, and what a
+scene may ask for. The first slice is built (the end of this page); the rest
+is decided here so that it lands without a redesign.
+
+## The model
+
+- A frame has a **list of outputs**, each `{id, kind, name, present}`. The
+  host makes the list; the planes and the scenes read it.
+- A sound is one of **two kinds**: `feedback` (short signals: a tap, a key, a
+  chirp, the voice chat's cues, a scene's tones) or `media` (a soundtrack, a
+  radio, a podcast, later a spoken reply).
+- **Where each kind goes** is a choice the frame keeps (`feedback_output`,
+  `media_output`, "" for automatic), and one rule turns the choice and the
+  list into an output: `fos_sound_route` (`frameos/src/frameos/audio/fos_sound.c`).
+- **One volume and one mute for the frame** (`volume` 0 to 100, `muted`),
+  applied last, to every sound of every kind on every output, by one curve
+  (`fos_volume_gain`, `audio/fos_volume.c`).
+- A scene asks for **a share** of the frame's volume (0 to 1), never more:
+  the frame's volume is the ceiling.
+- Four **device commands** change the volume and the mute
+  (`volumeUp`, `volumeDown`, `setVolume`, `toggleMute`), from a key, a
+  schedule, a plane, the MCP or a phone. A scene cannot send them.
+
+## Outputs
+
+| kind | what it is | where | id |
+|---|---|---|---|
+| `buzzer` | a piezo on a PWM pin: one pitch at a time | ESP32 (`buzzer_pin`) | `buzzer` |
+| `speaker` | a codec's DAC and amplifier (ES8311) | ESP32 PhotoPainter, 13.3E6, RLCD-4.2, AMOLED 1.75, ESP-Mosaico | `speaker` |
+| `hdmi` | a monitor's or TV's speakers over HDMI | Pi (`vc4hdmi0`, `vc4hdmi1`) | `alsa:vc4hdmi0` |
+| `headphones` | the Pi's 3.5 mm jack (PWM audio) | Pi 1 to 4 (`dtparam=audio=on`) | `alsa:Headphones` |
+| `i2s` | a DAC or amplifier HAT on the I2S pins | Pi with its overlay | `alsa:<card id>` |
+| `usb` | a USB sound card or speaker | Pi | `alsa:<card id>` |
+| `bluetooth` | a paired speaker (later) | Pi, ESP32-S31 (later) | `bt:<address>` |
+| `android` | the Android frame's own audio (later) | Android frame | `android` |
+| `browser` | the page's Web Audio | the browser preview, the playground | `browser` |
+
+- **The id is stable**: on a Pi it is ALSA's card id (`/proc/asound/cards`,
+  the name in brackets), not its number, which moves when a USB card comes
+  first at a boot. The name is what a person reads ("HDMI 1", "Headphone
+  jack", the card's own name for a HAT or a USB card).
+- **Present** is whether it can be heard now. A Pi's HDMI is present while
+  something is plugged into that port (its DRM connector's `status`,
+  `/sys/class/drm/card*-HDMI-A-<n>/status`, `connected`: `vc4hdmi0` is
+  HDMI-A-1); whether that monitor has speakers is not read yet (its ELD,
+  later), so a monitor without them is a present output that stays silent. A
+  HAT and a USB card are present while their card is there; the jack is
+  always present (it has no detect). An
+  output that was chosen and is gone stays on the list, not present, so a
+  person sees what the frame waits for.
+- **How a host says so.** To the planes: `hardware.soundOutputs` in the hello
+  and the state (each output with `media: true` / `feedback: true` where that
+  kind goes now), `hardware.volume`, `hardware.muted`, and on Linux
+  `hardware.mediaOutput` / `hardware.feedbackOutput` (the choices). To a
+  scene: `app.frame.sound` (below). To a backend: the same facts in a
+  `sound:outputs` log line at start and whenever the list changes (it learns a
+  Linux frame's other facts the same way).
+- A Pi's list is read again every 5 s while anything sounds and at the start
+  of every sound, so an HDMI monitor plugged in or a USB card pulled is seen
+  within seconds. Nothing polls while the frame is quiet.
+
+## Where sounds go
+
+Two kinds, not one and not more:
+
+- **One choice for everything** fails the frame that has both a buzzer and a
+  speaker that should do different work: the taps on the buzzer and a film on
+  the TV. On a Pi with a TV on HDMI and a small speaker on the jack, a
+  reminder's chime belongs on the small speaker, near the frame, and the film
+  on the TV.
+- **A choice per sound** (per scene, per tone) is more than anyone sets, and
+  it moves the choice into scenes, which should not decide where a frame's
+  sound goes.
+- **Two** covers what differs: signals are short, near the frame and fine on
+  a piezo; media needs a speaker that plays a waveform. A spoken voice reply
+  (later) is media: it needs a speaker.
+
+The settings (both planes, the frame page, the phone apps):
+
+| key | what | default |
+|---|---|---|
+| `media_output` | the output id media plays on | "" automatic |
+| `feedback_output` | the output id signals sound on | "" automatic |
+
+**The rule** (`fos_sound_route`, one C function, host-tested):
+
+1. The chosen output, when it is on the list and present.
+2. Else the automatic one for the kind, among the present outputs:
+   - `feedback`: the buzzer, then the codec's speaker, then what media gets.
+   - `media`: the codec's speaker, a USB card, an I2S HAT, HDMI, the jack,
+     the browser, in that order (what a person added beats what the board
+     came with; the jack has no detect, so it is last).
+3. Else none: the sound is not heard, and nothing fails (`frameos.tone()`
+   answers false, a video plays without its soundtrack).
+
+The rule runs when a sound starts and whenever the list changes, so a sound
+on the fallback moves back to the chosen output when it returns (an HDMI TV
+switched on again, a USB card put back, later a Bluetooth speaker in range),
+mid-film. The player's clock does not care which output plays it.
+
+An ESP32 board has one output that sounds (its buzzer or its codec's
+speaker; the status LED follows the notes but is no sound), so there is
+nothing to choose: it reports that one and the two keys are Linux's
+(`parity` in the contract says so). A board with both a buzzer and a speaker
+would take `feedback_output` as a row in its settings store.
+
+## One volume, one mute
+
+- `volume`, 0 to 100, default **100**: an update changes nothing a person
+  hears. 100 is the source as it was made (a PCM sample unchanged, the buzzer
+  at half duty as before); the output's own level (a TV's, an amplifier's,
+  ALSA's mixer) is where loudness is set once. FrameOS never writes a
+  hardware mixer in this slice: what the image or the owner set stays.
+- `muted`, default false: nothing is heard; the level is kept for the unmute.
+  The status LED still lights with the notes (it is not a sound).
+- **One for the frame, not one per output.** "Turn it down" means the frame,
+  and a knob, a schedule or a voice says it without naming an output. A
+  per-output trim (the TV always louder than the jack) is a later field the
+  frame keeps for itself, under the one volume.
+- **The curve** is cubic, `gain = (volume / 100)^3` (`fos_volume_gain_q16`,
+  the same on every host: 50 is -18 dB, 20 is -42 dB). A buzzer has no
+  sample to scale: its PWM duty is the one whose fundamental has that gain
+  (`fos_volume_duty`: `asin(gain) / pi`, half duty at 100).
+- **Everything obeys it**: a scene's tones, the tap and click sounds, the
+  loading chirp, the voice chat's cues, a video's soundtrack, an audio
+  source, later a spoken reply. On the ESP32 that is `fos_buzzer.c` (duty)
+  and `fos_codec.c` (the tone ring's amplitude); on a Pi it is the mixer's
+  last step; in the browser the preview's gain node.
+- **Tap and click sounds** (`click_sounds`) stay what they are: the switch
+  for the press sounds alone (silent or normal). Mute is above them and above
+  everything. A frame can be loud for a film and silent to the touch.
+- A scene's share multiplies: `frameos.video(..., {volume: 0.5})` at frame
+  volume 60 plays at `gain(60) * 0.5`. A scene can make itself quieter,
+  never louder than the frame.
+
+Where it lives:
+
+| place | volume | muted |
+|---|---|---|
+| contract (`docs/cloud-frames-contract.json`) | `volume` | `muted` |
+| ESP32 (settings store row, NVS) | `volume` (`vol`) | `muted` (`muted`) |
+| Linux frame.json | `deviceConfig.volume` | `deviceConfig.muted` |
+| backend row | `device_config.volume` | `device_config.muted` |
+| cloud | the contract settings mirror | |
+| SPA, phone apps | Frame settings, "Sound" | |
+| on the frame | the frame page's Sounds section: a bar, live as the finger moves, and a Mute switch | |
+
+`media_output` and `feedback_output` go the same ways, Linux only.
+
+A backend keeps them in `device_config` beside `cpuMode`, `brightness` and
+`clickSounds`, as it keeps every device setting a deploy carries: no column
+and no migration. The Pi's frame.json keeps them in `deviceConfig`, where a
+cloud push of `cpu_mode` lands too (`server/api.nim`).
+
+**Set on the frame, adopted by the plane**, like the rotation: the frame page,
+a key bound to a volume command or a schedule changes the frame's own value,
+which it keeps (frame.json, NVS) and says in one line, `{"event":
+"sound:volume", "volume": 40, "muted": false, "origin": "eventMap"}`. A
+backend adopts that line into the row (`frame_settings_adopt.py`); the cloud
+follows `hardware.volume` and `hardware.muted` in the state the frame sends
+after (`settingsWithReported`). A plane's own push is no news and logs
+nothing of the kind.
+
+## Commands
+
+Device commands in `docs/events-contract.json`, carried out by the host,
+never delivered to a scene:
+
+| event | payload | does |
+|---|---|---|
+| `volumeUp` | `step` (1 to 100, default 10) | the volume up by a step, and unmuted |
+| `volumeDown` | `step` | down by a step, to 0 at least (0 is not mute) |
+| `setVolume` | `volume` (0 to 100), `muted` (true, false) | either or both; mute and unmute are this |
+| `toggleMute` | | muted when it is not, unmuted when it is |
+
+- **Who may send them**: the frame's event map (a key, a knob, a gesture), a
+  schedule, the HTTP API, a plane (`scene_event`, as `button` goes), the
+  frame page (`panel`) and the system. **Not a scene**: a store scene that
+  could turn the frame up could wake a bedroom. A scene sets its own share.
+- After a change the frame sounds one short signal at the new level on the
+  feedback output (unless muted, or the tap and click sounds are silent), so a
+  person turning it hears how loud it is now, and draws the frame page again
+  if it shows.
+- **A knob is never taken from a scene.** No preset's map binds a volume
+  command, and the button standard (docs/buttons.md) is unchanged: every key
+  plays its five roles as before. A frame-map rule that binds a knob or a key
+  to `volumeUp` takes it from every scene, which is the owner's choice and
+  says so in the Button actions dialog. A media scene that wants the knob for
+  its own volume or seek keeps hearing it, and turns its own share: the frame
+  volume stays the owner's. Binding the volume by default to keys the
+  standard already uses (Next and Prev held walk the scenes) would take a
+  role away from every board for a sound most boards do not make: not done.
+- **Quiet hours** are two schedule rows already: `setVolume {muted: true}` at
+  22:00 and `setVolume {muted: false}` at 07:00. A Quiet hours setting with
+  its own words is later.
+
+## A scene's API
+
+Kept small, one native for the player (`jsVideo`, as before):
+
+- **`frameos.video(key, {..., volume, muted})`**: the soundtrack plays with
+  the picture, at the frame's volume times `volume` (0 to 1, default 1);
+  `muted: true` plays the picture alone and starts no sound at all. A scene
+  that says neither plays its sound: every video scene written before this
+  plays its soundtrack with no change. What it returns says `audio` (true
+  while its sound plays: the source has a sound and the frame has a media
+  output).
+- **`frameos.audio(key, {src, storage, loop, paused, start, volume, muted, headers})`**:
+  a sound with no picture (an internet radio, a podcast, an alarm sound): the
+  same sources and the same network guard as a video, the same player
+  without its picture. It returns `{ __frameosType: "audio", id, src, state,
+  time, duration, live, error, volume, muted }` and draws nothing. A sibling,
+  not a video with no picture: an author looking for a radio looks for
+  `audio`, and an image ref that is never an image is a trap (an `<img>` of
+  it draws nothing, silently). `seekVideo` and `releaseVideo` take it too:
+  they act on the app's player of that key, whichever it is. 4 at most an app,
+  as for videos.
+- **`frameos.tone()`** plays on a Pi now: the same notes as a triangle wave
+  (the browser preview's) on the feedback output, at the frame's volume.
+  `app.frame.tone` is true there when a feedback output is present.
+- **`app.frame.sound`**: `{ volume, muted, feedback, media }`, the frame's
+  volume and mute and the KIND of output each kind of sound goes to now
+  (`buzzer`, `speaker`, `hdmi`, `headphones`, `i2s`, `usb`, `browser`), ""
+  where none. Undefined on a runtime before it. A scene asks
+  `app.frame.sound?.media` before it offers a soundtrack. Read when read: a
+  volume changed while a scene shows is the next read's.
+- **A need, not a permission.** Sound reaches nothing of the owner's (no
+  data, no network, no device but the speaker), and the frame's volume, mute
+  and outputs are the owner's ceiling, so there is nothing to grant. What
+  matters is whether a frame can play it: `sound` is a store need
+  (`utils/sceneNeeds.ts`: a call to `frameos.audio`), "Plays sound: a
+  Raspberry Pi frame with a speaker", left out of an ESP32's store
+  (`without=sound`) until an ESP32 plays media. A video's soundtrack adds no
+  need: a video plays without it.
+
+## Linux
+
+### ALSA in the images
+
+- **Buildroot**: `alsa-lib` (the library the runtime opens), `alsa-utils`'
+  `aplay` and `amixer` (to check a frame by hand and for the bench), and
+  FFmpeg built with its ALSA device (Buildroot turns it on with alsa-lib;
+  FrameOS does not use it, ffmpeg writes PCM to the runtime). The Pi's
+  firmware config gets `dtparam=audio=on` for the jack (Pi 1 to 4; a Pi 5 and
+  a Zero have none) and keeps vc4's HDMI audio (`vc4-kms-v3d`, on by
+  default). A HAT needs its overlay (`dtoverlay=hifiberry-dac`, `iqaudio-dacplus`,
+  `max98357a`): a hardware preset's `config.txt` lines, as a display's are,
+  when there is one; until then the owner adds it on the boot partition.
+  Cost: alsa-lib about 1 MB on the image, alsa-utils' two programs 0.3 MB.
+- **Raspberry Pi OS** has `libasound2` already, and `alsa-utils` on the
+  desktop image. A backend's deploy installs `ffmpeg` when a scene plays video
+  or calls `frameos.audio` (`_scenes_use_ffmpeg`), which pulls nothing more
+  for sound. A cloud-managed Pi OS frame needs `sudo apt install ffmpeg`, as
+  for video.
+- **No library at link time.** The runtime opens `libasound.so.2` with
+  `dlopen` when a sound first needs it (`fos_audio_linux.c`): a frame
+  without it runs, lists no output and answers every sound "not heard". No
+  new dependency for the release binary, the wasm build or the Android frame.
+
+### One mixer, in the runtime
+
+`frameos/src/frameos/audio/fos_audio_linux.c`, in C (docs/greenfield.md:
+a new native subsystem with no untrusted input is C), its rules in
+`fos_sound.c` and `fos_volume.c`:
+
+- **A stream** is one sound: a scene's tone, a video's soundtrack, an audio
+  source. It has a kind, a share (gain), a pause, and a ring of PCM: 48 kHz,
+  16-bit, stereo, 2 s at most (384 KB). Its producer writes into it and
+  blocks when it is full; the mixer takes from it.
+- **An output in use is a thread** that opens the device
+  (`default:CARD=<id>`, so ALSA's own config converts for HDMI's IEC958 and a
+  HAT's rate), mixes every stream routed to it, scales by the frame's volume,
+  clips, and writes 10 ms at a time. ALSA's blocking write paces it. Two
+  outputs at most in use (a kind each). No `dmix`: the runtime is the only
+  thing that sounds, and one mixer in the runtime knows each stream's
+  position, which a video needs.
+- **Quiet for 3 s, the device closes**: a TV's amplifier sleeps, another
+  program may use the card, and the next sound opens it again (about 50 ms).
+- **What a stream has been heard to** is the frames the mixer took less what
+  the device still holds (`snd_pcm_delay`), so a stream's clock is what came
+  out of the speaker, a Bluetooth speaker's delay included later.
+- An underrun (the mixer late, a busy core) is ALSA's `-EPIPE`, recovered with
+  `snd_pcm_recover` and counted in the log once a minute at most.
+
+### A video's soundtrack
+
+The sound decides which frame shows, as in every player: the audio clock is
+the master, because a jump in a picture is seen less than a gap in a sound is
+heard.
+
+- **A second ffmpeg** reads the same source for its sound alone (`-vn -ac 2
+  -ar 48000 -f s16le`, `video/args.nim` `audioArgs`), through the same
+  network guard and the same protocol and format whitelists, started by the
+  reader thread with every launch of the picture, at the launch's start (a
+  seek, a new size, a loop, a slow decoder's keyframe start). Its PCM goes
+  into a media stream (`fos_audio_player_start`, a thread of the mixer's
+  module that reads the pipe; no Nim, no ref).
+- **The clock**: frame `k` of a launch is due when the launch's sound has
+  been heard to `k / F` seconds, so a frame due in `(k / F) - heard`
+  seconds. `fos_av_due` is that rule; the render thread's take and a plane's
+  reader (`showWhenDue`) both ask it in place of their own clock when the
+  launch has sound. Before the first sample is heard the first frame shows
+  and waits, as today.
+- **Pause** pauses the stream (the mixer takes nothing, the clock stops) and
+  the picture; the ffmpeg of the sound blocks on its full ring, and after
+  6 s idle both stop and start again where they were.
+- **Seek, a new size, a loop**: a new launch, a new sound from the same time.
+- **Not drawn** (a list over it, another scene): the stream holds a keep-alive
+  that every take renews (3 s: longer than a plane's once-a-second take);
+  past it the stream is silent and its clock stops, so the picture and the
+  sound wait together and start together, as the picture alone did.
+- **Behind** (a decoder slower than real time: a Pi Zero's software decode of
+  720p): the picture cannot move the sound's clock as it moved its own. A
+  picture more than 1.5 s behind its sound starts again where the sound is
+  (a new launch of the picture alone, once every 10 s at most), so the picture
+  catches up in jumps and the sound plays on whole.
+- **A live source** (a camera, a live stream: no duration) plays its sound as
+  it comes and its newest frame, as now. Its two reads are two sessions of the
+  camera.
+- **A source with no sound** (ffprobe found no audio stream) starts no second
+  ffmpeg and keeps the picture's own clock, as before. So does `muted: true`,
+  and a frame with no media output.
+
+Turned down:
+
+- **ffmpeg writing to ALSA itself** (`-f alsa`, a second output of the same
+  child): no live volume (a filter fixed at launch), no clock to take the
+  frames by, and two videos would fight for the device. It is the simplest and
+  the worst.
+- **The same ffmpeg writing the PCM as a second pipe**: one read of the
+  source, but one process: a ring full of pictures stops ffmpeg, and with it
+  the sound, whenever the file's sound comes later in it than the picture it
+  goes with (a Matroska file's clusters: seconds). It is the right shape once
+  the picture's side reads ahead in compressed packets (the ISP and zero-copy
+  launches already demux), which is the next step ("Next").
+
+### What it costs a Pi Zero W
+
+Estimated from docs/video.md's measures (Cloud-W, one core at 1 GHz); the
+hardware test plan measures them:
+
+- The sound's ffmpeg: AAC at 44.1 kHz decoded and resampled to 48 kHz is
+  3 to 6 % of the core; MP3 the same; Opus more. Its process is 6 to 10 MB
+  resident.
+- The mixer: one thread, 10 ms a period, about 1 % of the core for one
+  stream (a multiply and a clip a sample).
+- Memory: the ring, 384 KB a stream.
+- **The network**: the second read of a URL is the second download of the
+  whole file. A 1080p film at 8 Mbit/s is 16 over a Zero W's 2.4 GHz Wi-Fi,
+  which carries 20 to 25 on a good day. That, not the CPU, is why "one read"
+  is next. A file on the frame costs nothing of the kind.
+
+### Tones on a Pi
+
+`frameos.tone()` writes its notes as today (`tones.nim`), and the Linux host's
+`toneSink` synthesizes them into a feedback stream: a triangle wave at each
+pitch (`fos_sound_synth`, the browser's `tones.ts` shape) with 5 ms ramps at
+each edge, so no note clicks. A new call replaces the notes sounding, as on a
+board. A frame with no feedback output answers false, as before.
+
+## ESP32
+
+- **Now**: the volume and the mute, rows of the settings store, applied to
+  everything that sounds: the buzzer's duty (`fos_volume_duty`, 12-bit), the
+  codec's tone ring (its amplitude, `fos_volume_gain_q16`), and silence when
+  muted (the LED still follows). The four commands in `fos_events.c`, the
+  frame page's bar and switch in `fos_frame_settings.c`, the report
+  (`hardware.volume`, `hardware.muted`, `hardware.soundOutputs`).
+- **PCM on a codec board**, later: the ES8311 boards run their I2S at 16 kHz
+  for the microphone and the tone ring; a soundtrack-less sound (an alarm, a
+  reply) is a second ring fed by a task. What it could decode, against the S3
+  image at 89.9 % of its 3520 KB slot (docs/esp32-image-size.md, the owner's
+  line is 90 %):
+  - WAV (PCM): no decoder, a few hundred bytes. The first step.
+  - IMA ADPCM: a decoder of about 1 KB, a quarter of PCM's bytes.
+  - MP3: minimp3 about 25 KB of code and 16 KB of RAM a stream, or Helix
+    about 20 KB: not in the S3's 8 MB image without a cut elsewhere; the
+    S31's 4032 KB slot has 279 KB free.
+  - AAC, Opus: 50 to 100 KB: no.
+  - A film's soundtrack: no (no video either).
+- **The buzzer boards stay tones.** A piezo plays one pitch at a time.
+
+## Bluetooth audio, later
+
+Not built. The model takes it as one more output kind (`bluetooth`, id
+`bt:<address>`, present while connected), routed by the same rule, so a
+speaker out of range falls back and comes back by itself.
+
+- **A Pi**: two ways.
+  - **BlueZ and bluez-alsa**: `bluetoothd` and `bluealsa`, about 3 MB on the
+    image (BlueZ 2.5, bluez-alsa 0.5, SBC), and 3 to 5 MB of memory running.
+    bluez-alsa is an ALSA device (`bluealsa:DEV=<address>`), so the mixer
+    opens it as it opens any card: nothing else changes. On a Zero W the
+    radio is shared with Wi-Fi (the CYW43438's coexistence): a 2.4 GHz
+    network and A2DP together cut both. The first choice.
+  - **PipeWire with WirePlumber**: 10 MB or more on the image and 15 to 25 MB
+    running, a session manager the runtime would talk to instead of ALSA,
+    for what one mixer in the runtime already does. Not for a Zero.
+  - **Pairing** is a frame page section, as an ESP32's keyboards and mice
+    (`fos_bt.c`, docs/scene-settings.md "Bluetooth"): a switch, the speakers
+    in range, a tap to pair; a speaker needs no passkey (Just Works). The
+    planes see the result as an output, never the pairing.
+  - **Latency**: A2DP with SBC is 100 to 250 ms behind the write. The clock
+    already counts what the device holds (`snd_pcm_delay`, which bluez-alsa
+    reports with the codec's delay), so a video stays in sync with a
+    Bluetooth speaker. Feedback signals arrive that late: a tap's click on a
+    Bluetooth speaker is no click, so the automatic feedback route never picks
+    one.
+- **ESP32**:
+  - The **ESP32-S3** (every FrameOS board with a runtime but the
+    ESP-Mosaico) and the **C3** have Bluetooth LE alone: no Classic, so no
+    A2DP, and no LE Audio (no isochronous channels): **no Bluetooth audio,
+    ever**.
+  - The **classic ESP32** has Classic and A2DP, and is a thin client with no
+    runtime: no.
+  - The **ESP32-S31** (the ESP-Mosaico) has Bluetooth 5.4 with Classic
+    (BR/EDR, A2DP) and LE Audio, and ESP-IDF 6.1 has both for it: the one
+    chip that could, in its 4032 KB slot, after PCM.
+- The rules of AGENTS.md hold: FrameOS is no Bluetooth-qualified product (no
+  logo, no "certified", no "qualified"), and Bluetooth is never a paid plan's
+  feature.
+
+## Other hosts
+
+- **The browser preview and the playground**: one output, `browser`. Tones
+  play through Web Audio (`frameos/wasm/src/tones.ts`) as before. The preview
+  is the editor's page, played at the page's level, not a frame's; a later
+  step plays a video's soundtrack in the page (the preview plays no video
+  yet). The playground the same.
+- **A board rendered on its plane** (docs/server-rendering.md): its tones
+  ride `X-FrameOS-Tone` as before, and the board plays them at its own volume
+  and mute (its settings store row). Nothing else a plane renders sounds.
+- **The Android frame**: the app is the panel; it would be the sound too
+  (`android` output), the runtime handing PCM over its socket to an
+  `AudioTrack`, at Android's own media volume times the frame's. Later; until
+  then it lists no output.
+- **Spoken voice replies**, later: the plane's answer as speech (a TTS's PCM
+  or Opus) is a media sound, played where `media_output` goes: on a Pi by the
+  mixer, on a codec ESP32 once it plays PCM (WAV first). The words on the
+  panel stay.
+
+## Quiet hours and abuse
+
+A frame in a bedroom, and a store scene that sounds at 3 am. This slice:
+
+- The frame's volume and mute are the ceiling, and no scene can move them
+  (the commands' origins leave `scene` out). A scene's share is at most 1.
+- Mute is one tap on the frame page, one rule on a key, one schedule row.
+- Quiet hours are two schedule rows (above).
+- A scene that plays sound by itself says `sound` among its needs, and the
+  store shows it.
+
+Later: a Quiet hours setting (a time span when the frame is muted whatever
+happens, under which a scene's sound is not even started), and a store tag
+for scenes that sound by themselves at times nobody is there.
+
+## The first slice
+
+- The contract: `volume`, `muted` (both profiles), `media_output`,
+  `feedback_output` (Linux); the four commands in the events contract.
+- The rules in C, one place each: `fos_volume.c` (the curve, a step, the
+  duty) for every host, `fos_sound.c` (the route, the card list, the synth,
+  the mix, the A/V rule) for Linux and any host after it.
+- The ESP32: the two rows, applied to the buzzer, the codec and the clicks;
+  the commands; the frame page; the report.
+- Linux: the mixer and ALSA (`fos_audio_linux.c`), the outputs and the route
+  with the fallback, tones, a video's soundtrack in sync, `frameos.audio`,
+  `app.frame.sound`, the commands, the frame page's Sounds section;
+  Buildroot's ALSA and the Pi OS install.
+- Both planes: the settings (backend `device_config`, the cloud's contract
+  mirror), the output list as a hardware fact, the SPA's Sound fields, the
+  commands in Button actions, the MCP, the phone apps.
+
+## Next
+
+- **One read**: the picture's launches read ahead in compressed packets and
+  the same ffmpeg writes the sound, so a URL is downloaded once (the Pi Zero's
+  Wi-Fi). The ISP and zero-copy launches demux already.
+- A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
+  USB speaker.
+- A per-output trim; Quiet hours; the preview playing a soundtrack.
+- ESP32 PCM (WAV, then IMA ADPCM) on the codec boards; MP3 on the S31.
+- Spoken voice replies.
+- Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
+- The Android frame's sound.
