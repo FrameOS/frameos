@@ -1,0 +1,614 @@
+[
+  {
+    "id": "electricity-prices-europe",
+    "name": "Electricity prices (Europe)",
+    "fields": [
+      {
+        "name": "view",
+        "label": "Show",
+        "type": "select",
+        "value": "prices",
+        "options": [
+          {
+            "value": "prices",
+            "label": "Prices: today and tomorrow"
+          },
+          {
+            "value": "best",
+            "label": "Best time to run an appliance"
+          },
+          {
+            "value": "grid",
+            "label": "Grid now: where the power comes from"
+          }
+        ],
+        "hint": "The view the frame shows. A press of the knob (the Action key) or a tap on the tabs picks another on the frame, until this setting changes again.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "zone",
+        "label": "Bidding zone",
+        "type": "select",
+        "value": "DE-LU",
+        "options": [
+          {
+            "value": "DE-LU",
+            "label": "Germany and Luxembourg (DE-LU)"
+          },
+          {
+            "value": "AT",
+            "label": "Austria (AT)"
+          },
+          {
+            "value": "BE",
+            "label": "Belgium (BE)"
+          },
+          {
+            "value": "BG",
+            "label": "Bulgaria (BG)"
+          },
+          {
+            "value": "HR",
+            "label": "Croatia (HR)"
+          },
+          {
+            "value": "CZ",
+            "label": "Czechia (CZ)"
+          },
+          {
+            "value": "DK1",
+            "label": "Denmark West (DK1)"
+          },
+          {
+            "value": "DK2",
+            "label": "Denmark East (DK2)"
+          },
+          {
+            "value": "EE",
+            "label": "Estonia (EE)"
+          },
+          {
+            "value": "FI",
+            "label": "Finland (FI)"
+          },
+          {
+            "value": "FR",
+            "label": "France (FR)"
+          },
+          {
+            "value": "GR",
+            "label": "Greece (GR)"
+          },
+          {
+            "value": "HU",
+            "label": "Hungary (HU)"
+          },
+          {
+            "value": "IT-North",
+            "label": "Italy North (IT-North)"
+          },
+          {
+            "value": "IT-Centre-North",
+            "label": "Italy Centre-North (IT-Centre-North)"
+          },
+          {
+            "value": "IT-Centre-South",
+            "label": "Italy Centre-South (IT-Centre-South)"
+          },
+          {
+            "value": "IT-South",
+            "label": "Italy South (IT-South)"
+          },
+          {
+            "value": "IT-Calabria",
+            "label": "Italy Calabria (IT-Calabria)"
+          },
+          {
+            "value": "IT-Sicily",
+            "label": "Italy Sicily (IT-Sicily)"
+          },
+          {
+            "value": "IT-Sardinia",
+            "label": "Italy Sardinia (IT-Sardinia)"
+          },
+          {
+            "value": "LV",
+            "label": "Latvia (LV)"
+          },
+          {
+            "value": "LT",
+            "label": "Lithuania (LT)"
+          },
+          {
+            "value": "ME",
+            "label": "Montenegro (ME)"
+          },
+          {
+            "value": "NL",
+            "label": "Netherlands (NL)"
+          },
+          {
+            "value": "NO1",
+            "label": "Norway East (Oslo) (NO1)"
+          },
+          {
+            "value": "NO2",
+            "label": "Norway South (Kristiansand) (NO2)"
+          },
+          {
+            "value": "NO3",
+            "label": "Norway Central (Trondheim) (NO3)"
+          },
+          {
+            "value": "NO4",
+            "label": "Norway North (Tromsø) (NO4)"
+          },
+          {
+            "value": "NO5",
+            "label": "Norway West (Bergen) (NO5)"
+          },
+          {
+            "value": "PL",
+            "label": "Poland (PL)"
+          },
+          {
+            "value": "PT",
+            "label": "Portugal (PT)"
+          },
+          {
+            "value": "RO",
+            "label": "Romania (RO)"
+          },
+          {
+            "value": "RS",
+            "label": "Serbia (RS)"
+          },
+          {
+            "value": "SK",
+            "label": "Slovakia (SK)"
+          },
+          {
+            "value": "SI",
+            "label": "Slovenia (SI)"
+          },
+          {
+            "value": "ES",
+            "label": "Spain (ES)"
+          },
+          {
+            "value": "SE1",
+            "label": "Sweden North (Luleå) (SE1)"
+          },
+          {
+            "value": "SE2",
+            "label": "Sweden Central (Sundsvall) (SE2)"
+          },
+          {
+            "value": "SE3",
+            "label": "Sweden South-Central (Stockholm) (SE3)"
+          },
+          {
+            "value": "SE4",
+            "label": "Sweden South (Malmö) (SE4)"
+          },
+          {
+            "value": "CH",
+            "label": "Switzerland (CH)"
+          }
+        ],
+        "hint": "The day-ahead market area your electricity is priced in. Most countries are one zone; Denmark, Italy, Norway and Sweden have several (your supplier or grid operator says which). Prices from Energy-Charts (Fraunhofer ISE); for some zones they are for private use only.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "hours",
+        "label": "An appliance runs for",
+        "type": "select",
+        "value": "2",
+        "options": [
+          {
+            "value": "0.5",
+            "label": "30 minutes"
+          },
+          {
+            "value": "1",
+            "label": "1 hour"
+          },
+          {
+            "value": "1.5",
+            "label": "1.5 hours"
+          },
+          {
+            "value": "2",
+            "label": "2 hours"
+          },
+          {
+            "value": "2.5",
+            "label": "2.5 hours"
+          },
+          {
+            "value": "3",
+            "label": "3 hours"
+          },
+          {
+            "value": "4",
+            "label": "4 hours"
+          },
+          {
+            "value": "5",
+            "label": "5 hours"
+          },
+          {
+            "value": "6",
+            "label": "6 hours"
+          },
+          {
+            "value": "8",
+            "label": "8 hours"
+          }
+        ],
+        "hint": "How long the dishwasher, the washing machine or the car's charge takes: the Best time view finds the cheapest stretch of that length from now. The 1 h to 4 h buttons on the frame pick another until this setting changes.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "doneBy",
+        "label": "Done by",
+        "type": "string",
+        "value": "",
+        "placeholder": "07:00",
+        "hint": "Optional: the latest the appliance may finish, as 07:00. The Best time view then only looks before the next 07:00. Empty: any time the prices are known for.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "slot",
+        "label": "Point at a time",
+        "type": "string",
+        "value": "",
+        "placeholder": "18:30",
+        "hint": "A time to read on the price chart, as 18:30, or tomorrow 07:00: the frame points at that slot (its price, its rank in the day, how long until it) and shows Prices. The frame does it once at its next render and empties the field. The slot stays picked for an hour, or until it has passed if that is later.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "unit",
+        "label": "Unit",
+        "type": "select",
+        "value": "ct",
+        "options": [
+          {
+            "value": "ct",
+            "label": "Cents per kWh"
+          },
+          {
+            "value": "mwh",
+            "label": "Euro per MWh (as traded)"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "addOn",
+        "label": "Your add-on (cents per kWh)",
+        "type": "float",
+        "value": 0,
+        "hint": "To see roughly what a dynamic tariff charges: what is added to the market price, in euro cents per kWh (grid fees, taxes and levies, the supplier's margin). 0 shows the market price alone.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "vat",
+        "label": "VAT (%)",
+        "type": "float",
+        "value": 0,
+        "hint": "Added on top of the market price and your add-on, as on a bill. 0 for none.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "country",
+        "label": "Power mix of",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "The bidding zone's country"
+          },
+          {
+            "value": "all",
+            "label": "Europe"
+          },
+          {
+            "value": "eu",
+            "label": "The European Union"
+          },
+          {
+            "value": "at",
+            "label": "Austria"
+          },
+          {
+            "value": "ba",
+            "label": "Bosnia and Herzegovina"
+          },
+          {
+            "value": "be",
+            "label": "Belgium"
+          },
+          {
+            "value": "bg",
+            "label": "Bulgaria"
+          },
+          {
+            "value": "hr",
+            "label": "Croatia"
+          },
+          {
+            "value": "cy",
+            "label": "Cyprus"
+          },
+          {
+            "value": "cz",
+            "label": "Czechia"
+          },
+          {
+            "value": "dk",
+            "label": "Denmark"
+          },
+          {
+            "value": "ee",
+            "label": "Estonia"
+          },
+          {
+            "value": "fi",
+            "label": "Finland"
+          },
+          {
+            "value": "fr",
+            "label": "France"
+          },
+          {
+            "value": "ge",
+            "label": "Georgia"
+          },
+          {
+            "value": "de",
+            "label": "Germany"
+          },
+          {
+            "value": "gr",
+            "label": "Greece"
+          },
+          {
+            "value": "hu",
+            "label": "Hungary"
+          },
+          {
+            "value": "ie",
+            "label": "Ireland"
+          },
+          {
+            "value": "it",
+            "label": "Italy"
+          },
+          {
+            "value": "xk",
+            "label": "Kosovo"
+          },
+          {
+            "value": "lv",
+            "label": "Latvia"
+          },
+          {
+            "value": "lt",
+            "label": "Lithuania"
+          },
+          {
+            "value": "lu",
+            "label": "Luxembourg"
+          },
+          {
+            "value": "md",
+            "label": "Moldova"
+          },
+          {
+            "value": "me",
+            "label": "Montenegro"
+          },
+          {
+            "value": "nl",
+            "label": "The Netherlands"
+          },
+          {
+            "value": "mk",
+            "label": "North Macedonia"
+          },
+          {
+            "value": "no",
+            "label": "Norway"
+          },
+          {
+            "value": "pl",
+            "label": "Poland"
+          },
+          {
+            "value": "pt",
+            "label": "Portugal"
+          },
+          {
+            "value": "ro",
+            "label": "Romania"
+          },
+          {
+            "value": "rs",
+            "label": "Serbia"
+          },
+          {
+            "value": "sk",
+            "label": "Slovakia"
+          },
+          {
+            "value": "si",
+            "label": "Slovenia"
+          },
+          {
+            "value": "es",
+            "label": "Spain"
+          },
+          {
+            "value": "se",
+            "label": "Sweden"
+          },
+          {
+            "value": "ch",
+            "label": "Switzerland"
+          },
+          {
+            "value": "ua",
+            "label": "Ukraine"
+          },
+          {
+            "value": "uk",
+            "label": "The United Kingdom"
+          }
+        ],
+        "hint": "Whose power the Grid now view shows. The bidding zone's country by default: Germany for DE-LU, Denmark for DK1 and DK2, Italy for every Italian zone.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "cycle",
+        "label": "Walk the views every (minutes)",
+        "type": "integer",
+        "value": 0,
+        "hint": "For a frame nobody touches: it shows Prices, Best time and Grid now in turn, each this many minutes. 0 keeps the view the Show setting names. A touch or a key on the frame waits a full turn before it moves on.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Draw again every (seconds)",
+        "type": "float",
+        "value": 900,
+        "hint": "How often the frame draws again; the price of the slot now changes every 15 minutes. Whatever this says, prices are read once a day (and in the early afternoon until tomorrow's are in), the power mix at most every 15 minutes while its view shows.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "prices",
+        "label": "Prices read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "mix",
+        "label": "Power mix read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "signal",
+        "label": "Traffic light read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "reads",
+        "label": "When Energy-Charts was asked",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "picked",
+        "label": "Picked on the frame",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seen",
+        "label": "Settings last seen",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "turn",
+        "label": "When the view last turned",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 900,
+      "backgroundColor": "#0b1020",
+      "windowSize": "800x480",
+      "icon": "M11 15H6L13 1V9H18L11 23V15Z"
+    },
+    "app": "electricityPrices",
+    "apps": {
+      "electricityPrices": {
+        "name": "Electricity prices (Europe)",
+        "category": "data",
+        "description": "Today's and tomorrow's day-ahead electricity prices of a European bidding zone, slot by slot, the cheapest time to run an appliance, and where the grid's power comes from now, from Energy-Charts (Fraunhofer ISE). A knob or the next and previous keys move along a view, pressing it switches the view.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Electricity prices (Europe)/config.json",
+          "app.tsx": "./Electricity prices (Europe)/app.tsx",
+          "energycharts.ts": "./Electricity prices (Europe)/energycharts.ts",
+          "prices.ts": "./Electricity prices (Europe)/prices.ts",
+          "ui.tsx": "./Electricity prices (Europe)/ui.tsx",
+          "app.test.ts": "./Electricity prices (Europe)/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

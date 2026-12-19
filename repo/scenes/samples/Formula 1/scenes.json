@@ -1,0 +1,236 @@
+[
+  {
+    "id": "formula-1",
+    "name": "Formula 1",
+    "fields": [
+      {
+        "name": "view",
+        "label": "Show",
+        "type": "select",
+        "value": "next",
+        "options": [
+          {
+            "value": "next",
+            "label": "Next race (the champions once the season is over)"
+          },
+          {
+            "value": "drivers",
+            "label": "Drivers' standings"
+          },
+          {
+            "value": "teams",
+            "label": "Teams' standings"
+          },
+          {
+            "value": "race",
+            "label": "A race's results (the last one, or the round below)"
+          },
+          {
+            "value": "calendar",
+            "label": "The calendar with its winners"
+          },
+          {
+            "value": "driver",
+            "label": "A driver's season (the favorite's, else the leader's)"
+          }
+        ],
+        "hint": "The screen the frame shows. A screen picked on the frame by a tap, a knob or the keys stays until this setting changes again (or the cycle below moves on).",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "favorite",
+        "label": "Favorite driver or team",
+        "type": "string",
+        "value": "",
+        "placeholder": "VER, Hamilton, 44 or Ferrari",
+        "hint": "Highlighted on every screen. A driver by their three letters, number or name, or a team by its name. A driver's season shows the favorite driver, or the favorite team's best placed driver.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "round",
+        "label": "Race to show (round)",
+        "type": "integer",
+        "value": 0,
+        "hint": "For Show: a race's results. 0 shows the last race run; a number shows that round of the season.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "season",
+        "label": "Season",
+        "type": "string",
+        "value": "",
+        "placeholder": "2021",
+        "hint": "Empty: the current season. A year from 1950 on explores that season instead: its calendar, standings, races and drivers.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "cycle",
+        "label": "Walk the screens every (minutes)",
+        "type": "float",
+        "value": 0,
+        "hint": "0 stays on one screen. Otherwise the frame moves to the next screen by itself (Next, Drivers, Teams, Race, Calendar, and the favorite's season when there is one), so a frame nobody touches shows all of it. A screen picked on the frame stays this long before the walk goes on.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "clock",
+        "label": "Clock",
+        "type": "select",
+        "value": "24",
+        "options": [
+          {
+            "value": "24",
+            "label": "24-hour (18:30)"
+          },
+          {
+            "value": "12",
+            "label": "12-hour (6:30 pm)"
+          }
+        ],
+        "hint": "How session times are written. They are always in the frame's time zone.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "readEvery",
+        "role": "refreshInterval",
+        "label": "Read the season every (seconds)",
+        "type": "float",
+        "value": 3600,
+        "hint": "The most often the frame reads the standings and the calendar again when no race or sprint has happened since. After a race or a sprint it reads by itself (every 15 minutes until the results are in), a past race's results are kept and never read again, and the countdown keeps time between reads. At least 600.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "seen",
+        "label": "Settings last applied",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "cal",
+        "label": "Calendar",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "table",
+        "label": "Standings",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "winners",
+        "label": "Winners by round",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "results",
+        "label": "Race results by round",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seasons",
+        "label": "Drivers' seasons",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "tops",
+        "label": "Qualifying and sprint top three",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "colors",
+        "label": "Team colors",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "block",
+        "label": "Asked to slow down until",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 3600,
+      "backgroundColor": "#0b0b10",
+      "windowSize": "800x480",
+      "icon": "M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z"
+    },
+    "app": "formula1",
+    "apps": {
+      "formula1": {
+        "name": "Formula 1",
+        "category": "data",
+        "description": "The Formula 1 season from open data (Jolpica-F1, no key): the next race weekend with a countdown, the drivers' and teams' standings, a race's results, the calendar with its winners, and a driver's or a team's season round by round. Tap, or walk it with a knob or the frame's keys; a favorite driver or team is highlighted everywhere.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Formula 1/config.json",
+          "app.tsx": "./Formula 1/app.tsx",
+          "f1.ts": "./Formula 1/f1.ts",
+          "ui.tsx": "./Formula 1/ui.tsx",
+          "app.test.ts": "./Formula 1/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

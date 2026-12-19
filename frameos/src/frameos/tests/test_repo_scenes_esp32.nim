@@ -48,7 +48,11 @@ let networkApps = toHashSet([
   "archiveFilms",
   # the Tado thermostat sample's own JS app: a frame never signed in asks
   # tado° for a sign-in code at its first render
-  "tadoThermostat"
+  "tadoThermostat",
+  # The integration samples that read the network with no settings: Bluesky's,
+  # Formula 1's and Energy-Charts' public APIs, Plex's sign-in code, Philips'
+  # bridge discovery
+  "bluesky", "formula1", "electricityPrices", "plex", "philipsHue"
 ])
 # Apps that need host-only child processes; excluded from embedded builds
 let hostOnlyApps = toHashSet([

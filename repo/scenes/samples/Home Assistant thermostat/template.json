@@ -1,0 +1,10 @@
+{
+  "name": "Home Assistant thermostat",
+  "description": "Any thermostat Home Assistant knows (Nest, ecobee, Netatmo, Z-Wave, a generic thermostat, tado and more) on the frame. The panel is the thermometer: it fills up to the room's temperature, warm while it heats and cool while it cools, with a line across it for what it is set to, or two for a heat/cool range. Turn a rotary knob, press the frame's keys or tap the scale to set it; change the mode, preset and fan speed with a tap. Leave the thermostat unnamed to pick one from tiles grouped by area. A frame with nothing to press is set from the scene's settings. Uses the Home Assistant address and access token in your FrameOS settings; on a frame managed by FrameOS Cloud, a Home Assistant at home needs the frame's Local network access on.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 600,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}
