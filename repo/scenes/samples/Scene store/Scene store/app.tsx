@@ -210,8 +210,14 @@ function paramsFor(view, look, page, limit, needShelves) {
     if (prefer.length) parts.push('prefer=' + prefer.join(','))
   }
   // What this frame cannot run is not offered at all: what needs a fast
-  // screen on a slow one (e-paper), a program on a Linux frame or a video on an ESP32.
-  const without = [!look.fast ? 'fast' : '', look.embedded ? 'linux' : '', look.embedded ? 'video' : ''].filter(Boolean)
+  // screen on a slow one (e-paper), a program on a Linux frame, or a video or
+  // a sound on an ESP32 (docs/audio.md: no media there yet).
+  const without = [
+    !look.fast ? 'fast' : '',
+    look.embedded ? 'linux' : '',
+    look.embedded ? 'video' : '',
+    look.embedded ? 'sound' : '',
+  ].filter(Boolean)
   if (without.length) parts.push('without=' + without.join(','))
   parts.push('page=' + page, 'limit=' + limit)
   if (needShelves) parts.push('categories=1')

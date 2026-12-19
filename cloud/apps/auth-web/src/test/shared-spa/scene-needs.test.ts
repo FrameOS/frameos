@@ -54,6 +54,23 @@ describe("scene needs", () => {
     expect(sceneFitsFrame(["video"], { video: false })).toBe(false);
   });
 
+  it("reads sound from the call that plays it, never from a tone or a video (docs/audio.md)", () => {
+    const radio = { apps: { a: { sources: { "app.tsx": "const a = frameos . audio('radio', { src, loop: true })" } } } };
+    expect(sceneNeeds([radio])).toEqual(["sound"]);
+    const node = { nodes: [{ type: "code", data: { code: "frameos.audio('bell', { src: 'bell.ogg' })" } }] };
+    expect(sceneNeeds([node])).toEqual(["sound"]);
+    // A tone sounds on every frame, a video's soundtrack is the video's.
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "frameos.tone(440, 200)" } } } }])).toEqual([]);
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "frameos.video('v', { src })" } } } }])).toEqual(["video"]);
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "// frameos.audio plays it\nconst audioUrl = 1" } } } }])).toEqual([]);
+    // Stated needs win, as for video.
+    expect(sceneNeeds([{ ...radio, settings: { needs: ["touch"] } }])).toEqual(["touch"]);
+    // A Pi plays it, cloud-managed or not; an ESP32 does not yet.
+    expect(sceneFitsFrame(["sound"], { linux: false, sound: true })).toBe(true);
+    expect(sceneFitsFrame(["sound"], { sound: false })).toBe(false);
+    expect(sceneFitsFrame(["sound"], {})).toBe(true);
+  });
+
   it("reads an accelerometer from the call that reads it or the motion events, never from asking whether there is one", () => {
     const reads = { apps: { a: { sources: { "app.tsx": "const g = frameos.accelerometer()" } } } };
     expect(sceneNeeds([reads])).toEqual(["accelerometer"]);
