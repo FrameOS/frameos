@@ -4,12 +4,33 @@
     "name": "Bluesky",
     "fields": [
       {
+        "name": "account",
+        "label": "Account",
+        "type": "string",
+        "value": "",
+        "placeholder": "name.bsky.social",
+        "hint": "The Bluesky account to sign in with: its handle (name.bsky.social, or your own domain) or its email address. With the app password below, the frame is a Bluesky client: the Following timeline, your pinned feeds and lists, notifications, search, chat, likes, reposts, replies and new posts. Empty: the frame reads Bluesky signed out. A touch frame can also sign in on its own screen.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "appPassword",
+        "label": "App password",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "placeholder": "xxxx-xxxx-xxxx-xxxx",
+        "hint": "An app password, never the account's own password: on bsky.app, Settings, Privacy and security, App passwords (bsky.app/settings/app-passwords), add one and copy it here. Turn on \"Allow access to your direct messages\" there for Chat. It signs in without the email code and can be revoked there any time. The frame keeps the session Bluesky gives it, not a password typed on its screen. Empty this field, or press Sign out on the frame's profile, to sign out.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "feeds",
         "label": "Feeds",
         "type": "text",
         "value": "",
-        "placeholder": "discover\ntrending\nbsky.app\nhttps://bsky.app/profile/bsky.app/feed/whats-hot",
-        "hint": "One a line, each a tab: a person's handle (bsky.app, or @name.bsky.social) for their posts, a feed's or a list's link copied from bsky.app (https://bsky.app/profile/…/feed/…), an at:// feed address, \"discover\" or \"trending\" (today's trending topics). Empty: Discover.",
+        "placeholder": "following\ndiscover\ntrending\nnotifications\nbsky.app\nhttps://bsky.app/profile/bsky.app/feed/whats-hot",
+        "hint": "One a line, each a tab: \"following\" (the account's timeline), \"discover\", \"trending\" (today's trending topics), \"notifications\", a person's handle (bsky.app, or @name.bsky.social) for their posts, a feed's or a list's link copied from bsky.app (https://bsky.app/profile/…/feed/…), or an at:// feed address. Empty: signed in, the account's pinned feeds and lists as Bluesky's app shows them; signed out, Discover.",
         "access": "public",
         "persist": "disk"
       },
@@ -19,7 +40,7 @@
         "type": "string",
         "value": "",
         "placeholder": "1",
-        "hint": "Which of the feeds the frame shows: its number (1 is the first line) or its name. Empty: the first. A tab tapped on the frame holds until this changes.",
+        "hint": "Which tab the frame shows: its number (1 is the first) or its name, or any line the Feeds setting takes (\"notifications\" for a frame that shows them on a wall). Empty: the first. A tab tapped on the frame holds until this changes.",
         "access": "public",
         "persist": "disk"
       },
@@ -53,11 +74,21 @@
       },
       {
         "name": "open",
-        "label": "Open a post or a person",
+        "label": "Open a post, a person or a search",
         "type": "string",
         "value": "",
         "placeholder": "https://bsky.app/profile/bsky.app/post/…",
-        "hint": "A post's link from bsky.app, a person's handle or profile link, or a feed's link. The frame opens it once at its next render and empties the field; Back (or Back to the feed after) returns to the feed.",
+        "hint": "A post's link from bsky.app, a person's handle or profile link, a feed's link, or words to search for (#tags too). The frame opens it once at its next render and empties the field; Back (or Back to the feed after) returns to the feed.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "post",
+        "label": "Post this",
+        "type": "text",
+        "value": "",
+        "placeholder": "Good morning from the kitchen frame",
+        "hint": "Signed in: the frame posts this text once to the account, at its next render, and empties the field. Links, @handles and #tags work as on bsky.app; 300 characters at most.",
         "access": "public",
         "persist": "disk"
       },
@@ -76,7 +107,7 @@
             "label": "Show them"
           }
         ],
-        "hint": "A frame on a wall is shared space: posts and people that Bluesky's moderation or their authors label porn, sexual, nudity or graphic media are left out, pictures and all. People who ask to be seen only by those signed in to Bluesky are always left out, as Bluesky's app does for someone not signed in, and so is what Bluesky took down.",
+        "hint": "A frame on a wall is shared space: posts and people that Bluesky's moderation or their authors label porn, sexual, nudity or graphic media are left out, pictures and all. Show them only shows what the signed-in account's own settings show too. What the account muted, blocked or hid is always left out, and so are people who ask to be seen only by those signed in (signed out), and what Bluesky took down.",
         "access": "public",
         "persist": "disk"
       },
@@ -121,7 +152,7 @@
         "label": "Read the feed every (seconds)",
         "type": "float",
         "value": 900,
-        "hint": "How often the list is read again (never while someone is scrolling it). Bluesky's public API is cached for 30 seconds, so a minute is the least that brings anything new.",
+        "hint": "How often the list is read again. While someone scrolls it, newer posts are offered at its top instead. Bluesky's public API is cached for 30 seconds, so a minute is the least that brings anything new.",
         "access": "public",
         "persist": "disk"
       },
@@ -130,7 +161,7 @@
         "label": "Back to the feed after (minutes)",
         "type": "integer",
         "value": 30,
-        "hint": "A thread or a profile opened on the frame (or by the Open setting) goes back to the feed when nobody has touched the frame for this long. 0: it stays.",
+        "hint": "A thread, a profile, search or chat opened on the frame (or by the Open setting) goes back to the feed when nobody has touched the frame for this long. 0: it stays.",
         "access": "public",
         "persist": "disk"
       },
@@ -179,6 +210,22 @@
         "value": "",
         "access": "private",
         "persist": "disk"
+      },
+      {
+        "name": "auth",
+        "label": "The Bluesky session",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "prefs",
+        "label": "The account's Bluesky settings",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
       }
     ],
     "settings": {
@@ -194,7 +241,7 @@
       "bluesky": {
         "name": "Bluesky",
         "category": "data",
-        "description": "Bluesky to read and explore without an account: feeds as tabs, posts with their pictures, quotes and link cards, threads and profiles, or one post at a time, big. Reads Bluesky's public API straight from the frame.",
+        "description": "Bluesky as a client: sign in with an app password for the Following timeline, your pinned feeds and lists, notifications, search, chat, likes, reposts, replies and new posts, or read signed out. Lists scroll on and on, or turn a page at a time on e-paper. Reads Bluesky straight from the frame.",
         "version": "1.0.0",
         "fields": [],
         "output": [
@@ -207,6 +254,11 @@
           "config.json": "./Bluesky/config.json",
           "app.tsx": "./Bluesky/app.tsx",
           "bluesky.ts": "./Bluesky/bluesky.ts",
+          "session.ts": "./Bluesky/session.ts",
+          "compose.ts": "./Bluesky/compose.ts",
+          "nav.ts": "./Bluesky/nav.ts",
+          "list.tsx": "./Bluesky/list.tsx",
+          "screens.tsx": "./Bluesky/screens.tsx",
           "ui.tsx": "./Bluesky/ui.tsx",
           "app.test.ts": "./Bluesky/app.test.ts"
         }

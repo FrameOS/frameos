@@ -1,7 +1,7 @@
 {
   "name": "Plex",
   "category": "data",
-  "description": "A Plex Media Server's library to browse on the frame: what is playing now, continue watching and recently added as shelves of posters, every library as a grid, and a title's own page with its seasons and episodes. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with a code entered at plex.tv/link.",
+  "description": "A Plex Media Server's library to browse on the frame: what is playing now, continue watching and recently added as shelves of posters, every library as a grid, and a title's own page with its seasons and episodes. A Raspberry Pi frame with a screen plays movies and episodes itself, without sound. Taps, a rotary knob or the frame's keys move around; a frame with no input follows its settings. Signs in with a code entered at plex.tv/link.",
   "version": "1.0.0",
   "fields": [],
   "output": [

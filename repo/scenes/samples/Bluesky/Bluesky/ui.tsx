@@ -182,6 +182,19 @@ const PATHS: Record<string, string> = {
   photo: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01',
   play: 'M8 5.5v13l11-6.5z',
   pin: 'M12 3v4M12 17v4',
+  home: 'M3 11l9-7 9 7M5.5 9.5V20h4.5v-6h4v6h4.5V9.5',
+  search: 'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM21 21l-5.2-5.2',
+  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20.5a2 2 0 0 0 4 0',
+  chat: 'M4 5h16v11H9l-5 4z',
+  pen: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
+  key: 'M8 15a4 4 0 1 1 3.9-5H21v3.5h-2.5V16H15v-2.5h-3.1A4 4 0 0 1 8 15z',
+  send: 'M4 12l16-8-6 16-2.5-6.5z',
+  out: 'M10 4H5v16h5M15 8l4 4-4 4M19 12H9',
+  follow: 'M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM3 21a7 7 0 0 1 12-4.9M19 14v6M16 17h6',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  close: 'M6 6l12 12M18 6L6 18',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  at: 'M16 12a4 4 0 1 1-1.2-2.8M16 8v5.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
 }
 export function Icon({ name, size, className, filled }: { name: string; size: number; className?: string; filled?: boolean }) {
   return (
@@ -233,7 +246,10 @@ export function Avatar({ t, url, name, size, behind }: { t: Theme; url: string; 
 
 // A post's text: its lines as blocks (a UI folds white space, so a line
 // break is a new block), links, mentions and tags in the look's color.
-export function RichText({ t, pieces, size, className, links }: { t: Theme; pieces: Piece[]; size: number; className?: string; links?: boolean }) {
+// `onTag` and `onMention` make a tag and a mention something to tap.
+export function RichText({ t, pieces, size, className, links, onTag, onMention }: {
+  t: Theme; pieces: Piece[]; size: number; className?: string; links?: boolean; onTag?: (tag: string) => void; onMention?: (did: string) => void
+}) {
   const lines: Piece[][] = [[]]
   for (const piece of pieces) {
     const parts = piece[0].split('\n')
@@ -244,13 +260,15 @@ export function RichText({ t, pieces, size, className, links }: { t: Theme; piec
   }
   while (lines.length > 1 && !lines[lines.length - 1].length) lines.pop()
   return (
-    <div className={`flex flex-col min-w-0 overflow-hidden text-[${size}px] leading-snug ${className || ''}`}>
+    <div className={`flex flex-col shrink-0 min-w-0 overflow-hidden text-[${size}px] leading-snug ${className || ''}`}>
       {lines.map((line) =>
         line.length ? (
           <div>
             {line.map((piece) =>
               !piece[1] ? piece[0]
                 : links && piece[1] === 'l' && /^https?:\/\//.test(piece[2] || '') ? <a href={piece[2]} className={t.rich}>{piece[0]}</a>
+                : onTag && piece[1] === 't' && piece[2] ? <span onClick={() => onTag(piece[2]!)} className={t.rich}>{piece[0]}</span>
+                : onMention && piece[1] === 'm' && piece[2] ? <span onClick={() => onMention(piece[2]!)} className={t.rich}>{piece[0]}</span>
                 : <span className={t.rich}>{piece[0]}</span>,
             )}
           </div>
@@ -268,15 +286,17 @@ export const flat = (pieces: Piece[]) => pieces.map((piece) => piece[0]).join(''
 
 // A post's pictures as Bluesky lays them out, `width` wide and at most
 // `most` tall: one at its own shape, two side by side, three as one and two,
-// four in a square. Each is the CDN's thumbnail at the size it is drawn.
-export function Pictures({ t, pictures, width, most, gap, r, behind, big }: {
-  t: Theme; pictures: Picture[]; width: number; most: number; gap: number; r: number; behind?: string; big?: boolean
+// four in a square. Bluesky's CDN has two sizes of a post's picture: its
+// thumbnail (1000 pixels at most) unless it is drawn bigger than that on
+// the panel (`full`: the panel's pixels to a layout pixel, 0 for never).
+export function Pictures({ t, pictures, width, most, gap, r, behind, full }: {
+  t: Theme; pictures: Picture[]; width: number; most: number; gap: number; r: number; behind?: string; full?: number
 }) {
   if (!pictures.length || width < 20) return null
   const color = behind || t.bg
   const one = (p: Picture, w: number, h: number) => (
     <div className={`relative shrink-0 w-[${w}px] h-[${h}px] ${t.hole}`}>
-      <img src={sized(p.s, big ? 'feed_fullsize' : 'feed_thumbnail')} className={`absolute left-0 top-0 w-[${w}px] h-[${h}px] object-cover`} />
+      <img src={sized(p.s, full && Math.max(w, h) * full > 1000 ? 'feed_fullsize' : 'feed_thumbnail')} className={`absolute left-0 top-0 w-[${w}px] h-[${h}px] object-cover`} />
       {p.video ? <PlayMark t={t} w={w} h={h} /> : null}
       <Corners w={w} h={h} r={r} color={color} line={t.look === 'color' ? '' : t.lineHex} />
     </div>
@@ -345,15 +365,15 @@ export function NoPictures({ t, z, text }: { t: Theme; z: Sizes; text: string })
 export function LinkCard({ t, z, card, width, pictures, href }: { t: Theme; z: Sizes; card: Card; width: number; pictures: boolean; href?: boolean }) {
   const thumb = pictures && card.s ? z.s(72) : 0
   const inner = (
-    <div className={`flex items-stretch min-w-0 w-[${width}px] rounded-[${z.s(12)}px] overflow-hidden ${t.card}`}>
+    <div className={`flex items-stretch shrink-0 min-w-0 w-[${width}px] rounded-[${z.s(12)}px] overflow-hidden ${t.card}`}>
       {thumb ? (
         <div className={`relative shrink-0 w-[${thumb}px] h-[${thumb}px] ${t.hole}`}>
           <img src={sized(card.s, 'feed_thumbnail')} className={`absolute left-0 top-0 w-[${thumb}px] h-[${thumb}px] object-cover`} />
         </div>
       ) : null}
       <div className={`flex flex-col flex-1 min-w-0 justify-center gap-[${z.s(2)}px] px-[${z.s(10)}px] py-[${z.s(6)}px]`}>
-        <span className={`text-[${z.s(14)}px] font-semibold ${thumb ? 'line-clamp-2' : 'truncate'}`}>{card.t || domainOf(card.u)}</span>
-        {!thumb && card.d ? <span className={`text-[${z.s(13)}px] truncate ${t.muted}`}>{card.d}</span> : null}
+        <span className={`text-[${z.s(14)}px] font-semibold shrink-0 ${thumb ? 'line-clamp-2' : 'truncate'}`}>{card.t || domainOf(card.u)}</span>
+        {!thumb && card.d ? <span className={`text-[${z.s(13)}px] shrink-0 truncate ${t.muted}`}>{card.d}</span> : null}
         <div className={`flex items-center gap-[${z.s(4)}px] ${t.muted}`}>
           <Icon name="link" size={z.s(12)} />
           <span className={`text-[${z.s(12)}px] truncate`}>{domainOf(card.u)}</span>
@@ -373,8 +393,8 @@ export function QuoteCard({ t, z, q, width, now, pictures, onOpen }: { t: Theme;
       <div onClick={onOpen} className={`flex items-center gap-[${z.s(8)}px] w-[${width}px] rounded-[${z.s(12)}px] p-[${pad}px] ${t.card}`}>
         <Icon name="feed" size={z.s(22)} className={t.accent} />
         <div className="flex flex-col flex-1 min-w-0">
-          <span className={`text-[${z.s(14)}px] font-semibold truncate`}>{q.feed.n}</span>
-          <span className={`text-[${z.s(12)}px] truncate ${t.muted}`}>{`A feed by @${q.feed.by}`}</span>
+          <span className={`text-[${z.s(14)}px] font-semibold shrink-0 truncate`}>{q.feed.n}</span>
+          <span className={`text-[${z.s(12)}px] shrink-0 truncate ${t.muted}`}>{`A feed by @${q.feed.by}`}</span>
         </div>
       </div>
     )
@@ -405,7 +425,7 @@ export function QuoteCard({ t, z, q, width, now, pictures, onOpen }: { t: Theme;
           </div>
         ) : null}
       </div>
-      {q.x && !q.i.length ? <span className={`text-[${z.s(12)}px] truncate ${t.muted}`}>{domainOf(q.x.u)}</span> : null}
+      {q.x && !q.i.length ? <span className={`text-[${z.s(12)}px] shrink-0 truncate ${t.muted}`}>{domainOf(q.x.u)}</span> : null}
     </div>
   )
 }
