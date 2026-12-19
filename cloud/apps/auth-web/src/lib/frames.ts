@@ -865,7 +865,27 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   // That waveform's options as text, set on the frame page too. "" is the
   // waveform's own values.
   ["epaperWaveformOptions", "epaper_waveform_options", ""],
+  // The frame's sound (2026.12.7, docs/audio.md): a volume key, a schedule or
+  // the frame page moves it at the frame. Where each kind of sound goes is a
+  // Pi's ("" automatic); the outputs it chooses from stay in `hardware`
+  // (`soundOutputs`), a report and never a setting.
+  ["volume", "volume", 100],
+  ["muted", "muted", false],
+  ["soundRoute", "sound_route", { media: "", feedback: "" }],
 ];
+
+// Two values of a setting are the same: a number, a word or a bool as they
+// are, an object of them (sound_route) key by key whatever their order.
+function sameSettingValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) {
+    return false;
+  }
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
+}
 
 // The stored settings with what the frame reports, or undefined when there is
 // nothing to change. The mirror follows the device: without this the Settings
@@ -888,7 +908,7 @@ export function settingsWithReported(
     if (value === undefined || !allowedFrameSettings.get(key)!(value)) {
       continue;
     }
-    if (settings[key] === value || (settings[key] === undefined && value === fallback)) {
+    if (sameSettingValue(settings[key], value) || (settings[key] === undefined && sameSettingValue(value, fallback))) {
       continue;
     }
     next[key] = value;
