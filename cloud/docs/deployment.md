@@ -710,7 +710,16 @@ forces it), because a restart forgets the files in flight and gives every
 frame showing the scene a new code. A host without the unit is skipped with a
 notice.
 
-One-time host setup:
+One-time host setup, once a release with the relay is live: first the box's
+`frameos-cloud-update` must be one that knows the relay, and a deploy never
+installs that script by itself (it only reports that the box is behind), so
+from a checkout:
+
+```sh
+pnpm deploy:install -- --scripts-only   # cloud/scripts/install-deploy.sh
+```
+
+then, on the box:
 
 ```sh
 install -m 0644 /opt/frameos-cloud/cloud/ops/deploy/frameos-cloud-upload.service /etc/systemd/system/
@@ -729,14 +738,47 @@ UPLOAD_MAX_SESSIONS=5000      # frames showing the scene at once
 RATE_LIMIT_TRUSTED_PROXY_COUNT=1  # auth-web's meaning: nginx is the one hop
 ```
 
-DNS: `upload.frameos.net`, proxied through Cloudflare like the other
-hostnames, with a certificate. nginx, a server block of its own:
+DNS: `upload.frameos.net`, a CNAME to `cloud.frameos.net` proxied through
+Cloudflare like `scenes`, `playground` and `flash` (in place since
+2026-12-19). Its certificate is the box's one Let's Encrypt certificate,
+`cloud.frameos.net`, renewed by certbot over HTTP from `/var/www/letsencrypt`,
+with the name added:
+
+```sh
+certbot certonly --webroot -w /var/www/letsencrypt --cert-name cloud.frameos.net --expand \
+  -d cloud.frameos.net -d account.frameos.net -d scenes.frameos.net \
+  -d playground.frameos.net -d flash.frameos.net -d upload.frameos.net
+systemctl reload nginx
+```
+
+nginx, in a file of its own (`sites-available/frameos-upload.conf`, linked
+from `sites-enabled/`), with the challenge path the renewal needs:
 
 ```nginx
 server {
-    listen 443 ssl;
+    listen 80;
+    listen [::]:80;
     server_name upload.frameos.net;
-    # ssl_certificate ... as for the other hostnames
+    access_log off;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type "text/plain";
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name upload.frameos.net;
+
+    ssl_certificate /etc/letsencrypt/live/cloud.frameos.net/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/cloud.frameos.net/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
 
     # The page's address holds a frame's code: no access log for this host.
     access_log off;
@@ -751,6 +793,11 @@ server {
     client_body_timeout 60s;
     proxy_read_timeout 120s;
     proxy_send_timeout 120s;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type "text/plain";
+    }
 
     location / {
         proxy_pass http://127.0.0.1:3200;
