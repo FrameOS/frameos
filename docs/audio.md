@@ -304,9 +304,9 @@ Kept small, one native for the player (`jsVideo`, as before):
   and outputs are the owner's ceiling, so there is nothing to grant. What
   matters is whether a frame can play it: `sound` is a store need
   (`utils/sceneNeeds.ts`: a call to `frameos.audio`), "Plays sound: a
-  Raspberry Pi frame with a speaker", left out of an ESP32's store
-  (`without=sound`) until an ESP32 plays media. A video's soundtrack adds no
-  need: a video plays without it.
+  frame with a speaker", left out of the store of an ESP32 with no codec's
+  speaker (`without=sound`, from `app.frame.sound.media`). A video's
+  soundtrack adds no need: a video plays without it.
 
 ## The mixer
 
@@ -650,25 +650,135 @@ before.
 
 ## ESP32
 
-- **Now**: the volume and the mute, rows of the settings store, applied to
+- **The volume and the mute**: rows of the settings store, applied to
   everything that sounds: the buzzer's duty (`fos_volume_duty`, 12-bit), the
-  codec's tone ring (its amplitude, `fos_volume_gain_q16`), and silence when
-  muted (the LED still follows). The four commands in `fos_events.c`, the
-  frame page's bar and switch in `fos_frame_settings.c`, the report
-  (`hardware.volume`, `hardware.muted`, `hardware.soundOutputs`).
-- **PCM on a codec board**, later: the ES8311 boards run their I2S at 16 kHz
-  for the microphone and the tone ring; a soundtrack-less sound (an alarm, a
-  reply) is a second ring fed by a task. What it could decode, against the S3
-  image at 89.9 % of its 3520 KB slot (docs/esp32-image-size.md, the owner's
-  line is 90 %):
-  - WAV (PCM): no decoder, a few hundred bytes. The first step.
-  - IMA ADPCM: a decoder of about 1 KB, a quarter of PCM's bytes.
-  - MP3: minimp3 about 25 KB of code and 16 KB of RAM a stream, or Helix
-    about 20 KB: not in the S3's 8 MB image without a cut elsewhere; the
-    S31's 4032 KB slot has 279 KB free.
-  - AAC, Opus: 50 to 100 KB: no.
-  - A film's soundtrack: no (no video either).
-- **The buzzer boards stay tones.** A piezo plays one pitch at a time.
+  codec's tone ring (its amplitude, `fos_volume_gain_q16`), the mixer
+  (`fos_mix_frame`), and silence when muted (the LED still follows). The four
+  commands in `fos_events.c`, the frame page's bar and switch in
+  `fos_frame_settings.c`, the report (`hardware.volume`, `hardware.muted`,
+  `hardware.soundOutputs`, `hardware.soundInputs`; a backend gets the last
+  two from a `sound:outputs` line at boot).
+- **The buzzer boards stay tones.** A piezo plays one pitch at a time; their
+  store leaves out scenes that need `sound`.
+
+### Playing on a codec board
+
+A board with a codec's speaker (the ES8311 boards: the Waveshare
+PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
+`frameos.audio`: its speaker is the `media` output and
+`app.frame.sound.media` says `speaker`.
+
+- **What it plays**: MP3 (MPEG-1, 2 and 2.5 Layer III, any bitrate, mono or
+  stereo) through minimp3 (CC0, `components/minimp3`,
+  `docs/licenses/minimp3`), and WAV as it is: PCM of 8, 16 or 24 bits and IMA
+  ADPCM (what an ESP32 records), 8 to 48 kHz. A file in the assets (the SD
+  card, the flash; `storage` as `readAsset` takes it) or an http(s) URL: a
+  radio's Icecast or SHOUTcast stream with its ICY titles (`meta.stream`)
+  and name (`meta.name`), an ID3 tag's title, artist and album, a `.pls` or
+  `.m3u` followed to its stream. AAC and HLS answer an error that says so
+  (a SomaFM station offers MP3 beside its AAC). Not Ogg, FLAC or Opus.
+- **The mixer is the core every host compiles** (`audio/fos_mix.c`): each
+  sound a source under `<scene id>/<key>`, the owner's level and mute kept in
+  NVS by that key (namespace `fos_sound`), the app's share, balance, the
+  equalizer, and the buzzer's notes in the same mix while a sound plays (the
+  source `feedback`, a square wave at the note's pitch). The codec has one
+  channel: the mix's two are averaged.
+- **The tasks.** Each sound has a reader, a task on an internal stack (6 KB
+  for a file, 8 KB for a URL: the flash is read with the cache off and
+  mbedTLS wants one) that reads its bytes into a ring of its own (64 KB of
+  PSRAM, 4 s of a 128 kbps radio). One player task, priority 10 on a 28 KB
+  stack in PSRAM (an MP3 frame's scratch is 16 KB of it, the mixer's 4 KB),
+  is woken by the codec's DMA interrupt as each of its eight buffers of 512
+  samples is played (11.6 ms at 44.1 kHz): it fills the played ones from the
+  mix, then decodes ahead into each source's PCM ring (16384 frames) for at
+  most 8 ms, then the buffers again. The speaker's buffers come first: a
+  render, a tap or a scene's JavaScript on the render task (priority 5) never
+  holds them up, and a decode never holds up a render longer than its 8 ms.
+  The CPU is at its full clock while the player decodes (a waiting S3 is at
+  80 MHz, `fos_cpu.c`).
+- **The network**: a stream is a connection of its own (`fos_audio_net.c`,
+  esp-tls, HTTP/1.0, the certificate bundle), never the JavaScript I/O
+  task's one TLS session, and every hop (a redirect, a playlist's stream)
+  goes through the network guard (`fos_netguard_check_url_pinned`, pinned
+  for the connect): a cloud frame's local network access holds for a radio
+  as for a fetch. A radio that drops is opened again (six times, waiting 2 to
+  16 s); a sound waits for half a second read ahead to start, and one that
+  ran dry for two (`fos_audio_pace`), so a slow link stops for a moment
+  rather than stuttering. A TLS stream holds about 40 KB of PSRAM for its
+  buffers beside its ring; the player task's 28 KB stack is in PSRAM too.
+- **The microphone and the speaker share the codec's I2S**: while anything
+  hears (a recording, the voice chat) the I2S runs at 16 kHz for the
+  microphone, and a sound waits (state `loading`) until it is done.
+- **What it costs**: see "What it costs an S3" below.
+- **The frame stays awake while a sound plays or a recording runs**: a deep
+  sleep would end them (`fos_client.c`, a `sound:awake` line when that holds
+  the frame and when it lets go). A sound that is paused lets it sleep.
+- **What is heard** (`bars`, `wave`, `peak`) is worked out on the scene's own
+  task, the render task, when the scene asks, never on the player's: the
+  FFT and its `logf` are the scene's time, and a scene that asks nothing
+  costs nothing.
+- Two sounds at once (`FOS_PLAYER_SOUNDS`); a third stops the one started
+  first. The console's `audio` says what plays, how far it has read ahead,
+  how many of the speaker's buffers were late, and the decoder's time a
+  frame; `audio play <url|path>` plays one on the bench.
+
+### Recording on an ESP32
+
+`frameos.record` on a board with a microphone (a PDM microphone: the
+reTerminals, the Sticky, the CrowPanels; a codec's ADC: the Waveshare
+boards, the ESP-Mosaico) writes IMA ADPCM WAV (`format: "wav-adpcm"`), 16 kHz
+mono, 8 KB a second: 4 MB is about eight minutes, so the default
+`maxSeconds` (300) is 2.4 MB.
+
+- `fos_record.c`: a task on an internal stack (it writes the file) reads the
+  microphone (`fos_mic.c`, the same one the voice chat opens), applies
+  `input_gain`, encodes blocks of 1017 samples (`audio/fos_wav.c`, the shared
+  encoder) and writes them 4 KB at a time (half a second) through the asset
+  writer (a temporary file, renamed when whole); the header is written again
+  with the sizes when it ends. On a board whose assets are the flash each
+  write stalls both cores for a few milliseconds, which the microphone's DMA
+  ring (190 ms) and the speaker's (93 ms) ride over.
+- What it hears is a source of kind `record` in the mixer, for its meter
+  (`bars`, `wave`, `peak` on the ref), and the LED is on while it records.
+- One microphone, one listener: while the voice chat listens a recording
+  waits (state `starting`); while a scene records, holding the voice key is
+  declined with the dull cue and the recording goes on. `microphone_off` ends
+  a recording (its file whole) and refuses the voice key as on a board with
+  no microphone.
+- A board that records and has no speaker (the reTerminal E1001, the Sticky)
+  records; playing it back is a codec board's, a Pi's or the browser's.
+
+### What it costs an S3
+
+Measured 2026-12-19 on the generic S3 image (docs/esp32-image-size.md
+"Sound on the codec boards"); the CPU numbers are instructions counted in
+Espressif's QEMU (`rsr.ccount` × 25 with `-icount shift=0`), so a board's
+cycles are these and the FPU's and PSRAM's stalls on top: the bench's
+`audio` line is the board's own number.
+
+- **Flash: +64.4 KB** (3,261,120 to 3,325,488 bytes, 90.5% to 92.3% of the
+  3520 KB slot): minimp3 19.1 KB, the player, readers and stream parsers 16
+  KB, the mixer core 5.4 KB, the recorder 2.4 KB, the Nim bridge 8.4 KB, libm
+  3.4 KB (`powf`, `expf`, `logf`, `log10f`: the equalizer's and the
+  analysis's; `sinf` and `cosf` were in already).
+- **Internal RAM: 0.7 KB** of static data. While a sound plays, the codec's
+  eight DMA buffers (8 KB) and a reader's stack (6 KB for a file, 8 KB for a
+  URL) are internal; both go back when it stops.
+- **PSRAM while a sound plays**: 64 KB read ahead, 64 KB of decoded PCM in
+  the mixer, 8 KB of history (bars, wave), 8 KB of the MP3's input and 6.6
+  KB of its decoder, and with a URL about
+  40 KB of TLS buffers (mbedTLS's dynamic buffers in PSRAM): about 190 KB
+  for a radio, 150 KB for a file. What stays after the first sound: the
+  player's stack, the mixer (7 KB) and its buffers (about 14 KB).
+- **CPU**: an MP3 of 128 kbps at 44.1 kHz is about 17 million instructions a
+  second (7 to 11% of one core at 240 MHz); the mix of one source about 5
+  million, two (one resampled) 13 million, and one with the equalizer on 23
+  million (ten biquads a channel: more than the decoder). The analysis runs
+  on the render task when a scene asks: 310,000 instructions for 75 bars
+  (about 1.5 ms; a quarter of it the Hann window's 512 `cosf`), 86,000 for a
+  wave of 576, 55,000 for the peaks alone.
+- **Recording**: a 4 KB internal stack, 2 KB of PCM and 4 KB of encoded
+  blocks; 8 KB a second to the card, written 4 KB at a time.
 
 ## Bluetooth audio, later
 
@@ -776,7 +886,8 @@ for scenes that sound by themselves at times nobody is there.
 - A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
   USB speaker.
 - A per-output trim; Quiet hours; the preview playing a soundtrack.
-- ESP32 PCM (WAV, then IMA ADPCM) on the codec boards; MP3 on the S31.
+- AAC on the codec boards (PV AAC, Apache 2.0, about 98 KB with SBR and PS:
+  the owner's call against the image's room).
 - Spoken voice replies.
 - Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
 - The Android frame's sound.

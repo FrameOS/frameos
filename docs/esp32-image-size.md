@@ -1597,6 +1597,35 @@ What it costs in PSRAM and time is in docs/system-apps.md "What it costs":
 the settings fill the 256 KB arena and reach 47 to 57 KB past it while they
 show, and a form opens about 0.1 s later than the Nim one did on the E1002.
 
+## Sound on the codec boards: +64,368 (2026-12-19)
+
+MP3 and WAV through a codec's speaker and recording on every microphone
+(docs/audio.md "ESP32"), against the same tree without them (frame-sound at
+a737097e7, both built here with `ci_build_image.sh`): 3,261,120 to 3,325,488
+bytes, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3 (`components/minimp3`, CC0, -Os) | 19,105 |
+| the player (`fos_audio_player.c`) | 8,864 |
+| the Nim bridge (`frameos/sound_embedded.nim`) | 8,413 |
+| the mixer core (`audio/fos_mix.c`) | 5,411 |
+| the stream reader (ICY, playlists: `fos_audio_stream.c`) | 4,354 |
+| libm: `powf`, `expf`, `logf`, `log10f` | 3,435 |
+| string literals | 2,641 |
+| the recorder (`fos_record.c`) | 2,415 |
+| ID3, the WAV reader and writer, the connection, PCM, the ring | 5,282 |
+| `fos_codec.c`'s stream, the console, the report, the rest | about 4,400 |
+
+Two found on the way: newlib's `strftime` for a recording's name brought
+newlib's own formatter with it (13,889 bytes: `sniprintf`, `svfiprintf`),
+so the name is written with the wrapped `snprintf`; and the bridge's
+answers built as a JsonNode tree only to become text were 12.2 KB, written
+as text from the C's values 8.4 KB. Not done: `link_order.txt` has none of
+the new objects (539 more long calls, about 1.6 KB at 3 bytes each: run
+`tools/link_order.py optimize` before the release), and PV AAC (about 98 KB
+with SBR and PS) is the owner's call.
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim
