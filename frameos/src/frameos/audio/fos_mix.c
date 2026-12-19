@@ -26,6 +26,28 @@ const char *fos_source_kind_name(int kind) {
     }
 }
 
+/* Decibels to a gain. The math is libm's double `pow`, which every runtime
+ * links already (QuickJS's Math): `powf`, `expf`, `logf` and `log10f` were
+ * 3.4 KB of an ESP32's flash for this file alone (docs/esp32-image-size.md
+ * "Sound on the codec boards"). None of this runs per sample. */
+static float gain_of_db(float db, float per) {
+    return (float)pow(10.0, (double)db / per);
+}
+
+/* log10 of a positive normal float, to 0.005 in log2 (0.03 dB): its
+ * exponent and a quadratic on its mantissa. A bar's height needs no more,
+ * and it runs for every bar of every picture of a visualizer. */
+static float log10_near(float x) {
+    union {
+        float f;
+        uint32_t u;
+    } v = {x};
+    float e = (float)((int)((v.u >> 23) & 0xFF) - 128);
+    v.u = (v.u & 0x007FFFFFu) | 0x3F800000u; /* the mantissa, in [1, 2) */
+    float m = v.f;
+    return (e + (-0.34484843f * m + 2.02466578f) * m - 0.67487759f) * 0.30103f;
+}
+
 static bool slot_ok(const fos_mix_t *mix, int slot) {
     return mix && slot >= 0 && slot < FOS_MIX_SOURCES && mix->source[slot].used;
 }
@@ -171,7 +193,7 @@ static float clamp_db(float db) {
 /* A peaking filter (the RBJ cookbook's) of `db` at `hz`, for `rate`. */
 static fos_biquad_t peaking(float hz, float db, float rate) {
     fos_biquad_t q;
-    float a = powf(10.0f, db / 40.0f);
+    float a = gain_of_db(db, 40.0f);
     float w0 = 2.0f * MIX_PI * hz / rate;
     float alpha = sinf(w0) / (2.0f * MIX_BAND_Q);
     float c = cosf(w0);
@@ -191,7 +213,7 @@ void fos_mix_eq(fos_mix_t *mix, int slot, const fos_eq_t *eq) {
     memset(&flat, 0, sizeof(flat));
     if (!eq) eq = &flat;
     s->eq.preamp_db = clamp_db(eq->preamp_db);
-    s->preamp = s->eq.preamp_db == 0.0f ? 1.0f : powf(10.0f, s->eq.preamp_db / 20.0f);
+    s->preamp = s->eq.preamp_db == 0.0f ? 1.0f : gain_of_db(s->eq.preamp_db, 20.0f);
     uint16_t on = 0;
     for (int b = 0; b < FOS_MIX_BANDS; b++) {
         float db = clamp_db(eq->band_db[b]);
@@ -515,11 +537,14 @@ void fos_mix_analyse(const fos_mix_t *mix, int slot, uint32_t delay, float *bars
         float high = MIX_BARS_HIGH_HZ;
         if (high > (float)rate * 0.5f) high = (float)rate * 0.5f;
         float low = MIX_BARS_LOW_HZ;
-        float span = logf(high / low);
+        /* The bars' edges go from low to high in equal ratios: one ratio,
+         * multiplied along. */
+        float step = (float)pow((double)(high / low), 1.0 / nbars);
         float bin_hz = (float)rate / (float)FOS_MIX_FFT;
+        float f1 = low;
         for (int b = 0; b < nbars; b++) {
-            float f0 = low * expf(span * (float)b / (float)nbars);
-            float f1 = low * expf(span * (float)(b + 1) / (float)nbars);
+            float f0 = f1;
+            f1 = f0 * step;
             int k0 = (int)(f0 / bin_hz + 0.5f);
             int k1 = (int)(f1 / bin_hz + 0.5f);
             if (k0 < 1) k0 = 1;
@@ -534,7 +559,7 @@ void fos_mix_analyse(const fos_mix_t *mix, int slot, uint32_t delay, float *bars
             /* A full-scale sine is 1: the window halves it, a bin has half
              * its power. */
             float amp = m * 4.0f / (float)FOS_MIX_FFT;
-            float db = amp > 1e-6f ? 20.0f * log10f(amp) : -120.0f;
+            float db = amp > 1e-6f ? 20.0f * log10_near(amp) : -120.0f;
             float v = (db + MIX_BARS_FLOOR_DB) / MIX_BARS_FLOOR_DB;
             bars[b] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
         }
@@ -544,5 +569,5 @@ void fos_mix_analyse(const fos_mix_t *mix, int slot, uint32_t delay, float *bars
 uint32_t fos_input_gain_q16(int db) {
     if (db < -12) db = -12;
     if (db > 24) db = 24;
-    return (uint32_t)(powf(10.0f, (float)db / 20.0f) * 65536.0f + 0.5f);
+    return (uint32_t)(gain_of_db((float)db, 20.0f) * 65536.0f + 0.5f);
 }

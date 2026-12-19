@@ -813,7 +813,9 @@ PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
   radio's Icecast or SHOUTcast stream with its ICY titles (`meta.stream`)
   and name (`meta.name`), an ID3 tag's title, artist and album, a `.pls` or
   `.m3u` followed to its stream. AAC and HLS answer an error that says so
-  (most radio stations offer MP3 beside their AAC). Not Ogg, FLAC or Opus.
+  (most radio stations offer MP3 beside their AAC), and so do MP1 and MP2
+  (minimp3 is built with Layer III alone: no station of Radio Browser's
+  sends either). Not Ogg, FLAC or Opus.
   **AAC is not planned on an ESP32**: MP3 only, the owner's call
   (2026-12-19). A decoder (PV AAC, Apache 2.0) would be about 98 KB of the
   slot with SBR and PS; do not add it.

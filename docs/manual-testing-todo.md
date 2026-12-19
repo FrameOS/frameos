@@ -419,6 +419,44 @@ have no output.
   logs `event:mapped` and works with the Wi-Fi off; an arrow held still walks
   the scenes.
 
+### Sound on an ESP32 (`docs/audio.md` "ESP32", #1432)
+
+What ran: the ESP-Mosaico played a 128 kbps radio through its speaker for
+minutes with no late buffer through scene switches, taps and renders, the
+volume keys and Mute acted, Mixtape's bars and Internet radio played, and
+Voice memos recorded; the Touch-AMOLED-1.75 recorded two memos in a row with
+the round red mark (it plays, but nothing was heard: it needs a speaker attached).
+Everything else is open:
+
+- [ ] **The other codec boards, with a speaker:** the PhotoPainter, the
+  13.3E6 and the RLCD 4.2 play an MP3 from the card and a radio; an e-paper
+  refresh during playback leaves no late buffer (`audio` on the console); a
+  press's click is mixed in, not cut off.
+- [ ] **A radio when the Wi-Fi drops:** it comes back by itself; a `.pls`
+  is followed; the ICY title moves in `meta.stream` and on the Sounds page.
+- [ ] **An MP2 stream or a `.mp2` file** answers "an MP2 stream: this frame
+  plays MP3 and WAV" and plays nothing (minimp3 is built Layer III alone).
+- [ ] **A stop time:** `stopAt` a minute ahead fades over the last 2 s, the
+  state becomes `stopped`, and the Sounds page said "Stops at" before.
+- [ ] **Sleep and power:** `sound:awake` holds a deep sleep while a sound
+  plays and lets it go after a pause; the amplifier goes off 3 s after the
+  last sound and the idle current is back where it was before playback.
+- [ ] **Recording on the boards with a buzzer** (a reTerminal E1001, the
+  Sticky): Voice memos records from the PDM microphone and says the memo
+  plays elsewhere; on the E1001 (whole refresh) no extra refresh for the
+  mark, the LED on while it records; on the Sticky (partial) the mark up at
+  once and off at the stop.
+- [ ] **The voice key and a recording:** the voice key during a recording
+  gives the reject cue; a recording started while the voice chat listens
+  waits; switching the microphone off on the Sounds page ends a recording
+  with the file whole.
+- [ ] **A recording to the flash** (`storage: internal`, no card) stops at
+  half the free flash and the file plays.
+- [ ] **The two known gaps** (from #1432): the feedback source is listed only
+  while the speaker stream is on, and on an LCD a recording makes every
+  animation frame a whole-frame repaint (the mark marks the buffer written):
+  measure Mixtape's frame rate while recording, against without.
+
 ### ESP32 bench
 
 What already passed, so it is not repeated: flash-id detection picks the

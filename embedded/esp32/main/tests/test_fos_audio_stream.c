@@ -63,6 +63,7 @@ static void test_codecs(void)
     CHECK_INT(fos_audio_codec_of_path("memo.wav"), FOS_AUDIO_CODEC_WAV);
     CHECK_INT(fos_audio_codec_of_path("a.b/c"), FOS_AUDIO_CODEC_UNKNOWN);
     CHECK_INT(fos_audio_codec_of_path("song.flac"), FOS_AUDIO_CODEC_OTHER);
+    CHECK_INT(fos_audio_codec_of_path("talk.mp2"), FOS_AUDIO_CODEC_OTHER); /* Layer III alone */
 
     const uint8_t id3[] = {'I', 'D', '3', 4, 0};
     const uint8_t mpeg[] = {0xFF, 0xFB, 0x90, 0x64}; /* MPEG-1 layer 3, 128 kbps, 44.1 kHz */

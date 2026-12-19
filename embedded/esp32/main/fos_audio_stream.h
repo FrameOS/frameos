@@ -20,7 +20,7 @@
 
 typedef enum {
     FOS_AUDIO_CODEC_UNKNOWN = 0,
-    FOS_AUDIO_CODEC_MP3,      /* MPEG audio, layer 1 to 3 (minimp3) */
+    FOS_AUDIO_CODEC_MP3,      /* MPEG audio (minimp3: Layer III alone, MP1 and MP2 refused at their first frame) */
     FOS_AUDIO_CODEC_AAC,      /* AAC in ADTS frames (a radio's audio/aacp) */
     FOS_AUDIO_CODEC_WAV,      /* RIFF WAVE: PCM, or IMA ADPCM (fos_wav.h) */
     FOS_AUDIO_CODEC_PLAYLIST, /* a .pls or .m3u that names the stream */

@@ -109,7 +109,7 @@ fos_audio_codec_t fos_audio_codec_of_path(const char *path)
         const char *ext;
         fos_audio_codec_t codec;
     } exts[] = {
-        {"mp3", FOS_AUDIO_CODEC_MP3},  {"mp2", FOS_AUDIO_CODEC_MP3},      {"mpga", FOS_AUDIO_CODEC_MP3},
+        {"mp3", FOS_AUDIO_CODEC_MP3},  {"mp2", FOS_AUDIO_CODEC_OTHER},    {"mpga", FOS_AUDIO_CODEC_MP3},
         {"aac", FOS_AUDIO_CODEC_AAC},  {"adts", FOS_AUDIO_CODEC_AAC},     {"wav", FOS_AUDIO_CODEC_WAV},
         {"wave", FOS_AUDIO_CODEC_WAV}, {"pls", FOS_AUDIO_CODEC_PLAYLIST}, {"m3u", FOS_AUDIO_CODEC_PLAYLIST},
         {"m3u8", FOS_AUDIO_CODEC_PLAYLIST}, {"ogg", FOS_AUDIO_CODEC_OTHER}, {"oga", FOS_AUDIO_CODEC_OTHER},

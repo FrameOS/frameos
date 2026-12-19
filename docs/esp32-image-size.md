@@ -1640,6 +1640,42 @@ one rule (`fos_record_mark_step`: the last image again with or without it on
 an LCD or a partial e-paper, a render to take it off a glass that refreshes
 whole): 3,332,720, +800 in all, 92.5% of the slot (271,760 bytes free).
 
+Then the sound made smaller, against the same tree with #1424 merged
+(3,334,688): 3,327,920, −6,768, 92.3% of the slot.
+
+| What | Bytes |
+| --- | ---: |
+| minimp3: Layer III alone and `-fno-inline-functions-called-once` (its object alone: −1,470 and −2,057) | −3,423 |
+| the mixer's `powf`, `expf`, `logf`, `log10f` and their kernels (3,085 of code, the rest their literal pools) | −3,439 |
+| the mixer's own code for it (`fos_mix.c`) | +94 |
+
+- **minimp3 is the smallest MP3 decoder there is to take.** Helix (fixed
+  point, ESP8266Audio's) and libmad are bigger, and their licences are
+  RealNetworks' and the GPL; PDMP3 is smaller but computes in doubles, which
+  the S3 does in software; Espressif's codecs are a closed binary; dr_mp3 is
+  minimp3; the ROM has none. What it can lose is what it was built with:
+  in the image 19,109 bytes, now 15,686.
+- **Layer III alone.** Not one of Radio Browser's 69,686 stations sends MP1
+  or MP2 (its codec counts, 2026-12-19), and the docs said Layer III already.
+  The player refuses such a stream at its first frame, by the layer the
+  header gives (`an MP2 stream: this frame plays MP3 and WAV`), and a `.mp2`
+  is not taken for an MP3 by its name.
+- **Not inlining what is called once** is no slower: under QEMU (the
+  instructions counted, `rsr.ccount` × 25 with `-icount shift=0`) 1.5 s of
+  128 kbps stereo decodes to the same samples, bit for bit, in 27.36 million
+  instructions against 28.01 with both changes, 2.4% fewer. Inlined, the one
+  function that decodes a frame was 8.5 KB; GCC copied its helpers into it
+  and spilled more around them.
+- **The mixer's float libm was a second copy**: QuickJS links libm's double
+  `pow`, `exp`, `log` and `log10` for `Math`, and nothing but `fos_mix.c`
+  wanted the float ones. A gain from decibels (an equalizer band, the
+  preamp, the microphone's gain) is set, not run per sample, so it is the
+  double `pow`. A visualizer's bars run at every picture: their edges are
+  one ratio multiplied along, and a bar's decibels a log10 from the float's
+  exponent and a quadratic on its mantissa, 0.03 dB at worst. 32 bars are
+  1,675 instructions under QEMU where `expf` and `log10f` were 16,300 (the
+  doubles would have been 67,100).
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim

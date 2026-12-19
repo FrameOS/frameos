@@ -769,6 +769,12 @@ static bool decode_step(source_t *s)
             s->in_len = 0; /* no frame in a whole window: nothing of it is sound */
             return true;
         }
+        if (info.layer != 3) {
+            /* MP1 or MP2: the decoder has Layer III alone (components/minimp3). */
+            snprintf(s->error, sizeof(s->error), "an MP%d stream: this frame plays MP3 and WAV", info.layer);
+            halt(s, FOS_PLAY_ERROR);
+            return false;
+        }
         if (samples <= 0) return true;
         s_decode_frames++;
         if (!s->bitrate && info.bitrate_kbps) s->bitrate = info.bitrate_kbps;
