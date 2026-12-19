@@ -524,7 +524,7 @@ static void log_metrics_sample(void)
         "\"freeHeapKB\":%u,\"largestHeapBlockKB\":%u,"
         "\"freeHeapMallocKB\":%u,\"largestHeapMallocBlockKB\":%u,"
         "\"freePsramKB\":%u,\"largestPsramBlockKB\":%u,"
-        "\"renderStackFreeBytes\":%u,\"cloudStackFreeBytes\":%u,"
+        "\"cloudStackFreeBytes\":%u,"
         "\"wifiRssi\":%d,\"renders\":%lu,\"renderLastMs\":%lld,\"renderSceneMs\":%lld,"
         "\"loadedScenes\":%d,\"httpConnectRetries\":%lu",
         wake_cause_name(),
@@ -543,11 +543,6 @@ static void log_metrics_sample(void)
         (unsigned)(fos_heap_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DEFAULT | MALLOC_CAP_8BIT) / 1024),
         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
         psram_largest_kb_for_log(),
-        /* Stack high-water marks, in bytes. This sample runs on the client
-         * task itself, so NULL is the render task — the 40 KB
-         * CLIENT_TASK_STACK_BYTES that internal RAM pays for whether the
-         * renderer ever needed it or not. */
-        (unsigned)uxTaskGetStackHighWaterMark(NULL),
         (unsigned)fos_cloud_task_stack_free(),
         fos_wifi_rssi(), (unsigned long)s_render_count, s_last_render_ms,
         /* The picture alone (the scene here, or the pull), without the
@@ -555,6 +550,15 @@ static void log_metrics_sample(void)
         s_last_scene_ms,
         fos_scenes_loaded(),
         (unsigned long)(fos_http_connect_retries() + fos_nim_http_connect_retries()));
+    /* The render task's lowest-ever free stack, in bytes: the 40 KB
+     * CLIENT_TASK_STACK_BYTES that internal RAM pays for whether the renderer
+     * ever needed it or not. By its handle, because a sample may be taken on
+     * another task (fos_client_sample_metrics), and left out before the task
+     * runs. */
+    if (s_client_task != NULL && used < sizeof(json) - 40) {
+        used += (size_t)snprintf(json + used, sizeof(json) - used, ",\"renderStackFreeBytes\":%u",
+                                 (unsigned)uxTaskGetStackHighWaterMark(s_client_task));
+    }
     /* The charger's word, where the board has one: USB in or not, charging
      * or not. It also decides onBattery below, as it does the deep sleep. */
     fos_charger_status_t charger;
