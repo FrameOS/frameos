@@ -4,7 +4,7 @@
 // Voice memos, recorded with the frame's microphone and played on its
 // speaker. A big red button records: tap it to start and again to stop, or
 // on a fast screen hold it and talk, and let go to stop. A memo is saved at
-// once in the frame's assets folder, under recordings/ (where the runtime
+// once in the frame's storage, under recordings/ (where the runtime
 // keeps every recording), named by the date and time it was recorded, and
 // its own page gives it a name typed on the frame's keyboard. The memos are
 // listed newest first, by day; one opens to play it, pause it, go 10 seconds
@@ -21,7 +21,7 @@
 // in place of a speaker records and lists, one with no microphone plays
 // what is there, and each says so in one line. The runtime draws its own
 // recording mark while the microphone hears.
-import { DIR, byDay, clockText, cleanName, dateText, lengthOf, lengthText, listFolder, memosFrom, timeOfFile, titleOf } from './memos'
+import { DIR, byDay, clockText, cleanName, dateText, lengthOf, lengthText, listFolder, memosFrom, timeOfFile, titleOf, useStorage, deleteMemo } from './memos'
 import type { Info, Infos, Memo } from './memos'
 import { memoPlaying, micOf, playMemo, recordMemo, seekMemo, speakerOf, stopMemo, stopMemoRecording } from './sound'
 import type { Mic, Playing, Speaker, Take } from './sound'
@@ -114,6 +114,7 @@ const NEWEST = '*newest'
 // ---------------------------------------------------------------- keys
 
 export function onEvent(app: any, context: any) {
+  useStorage(app)
   const p = context.payload || {}
   const view = recalled<View>('view', { mode: 'list', count: 0, play: false })
   if (context.event === 'open') {
@@ -233,6 +234,7 @@ export function missingLine(mic: Mic, spk: Speaker) {
 // ---------------------------------------------------------------- the render
 
 export function get(app: any, context: any) {
+  useStorage(app)
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
   const round = context.round === true
@@ -370,7 +372,7 @@ export function get(app: any, context: any) {
         // Asked twice: gone.
         if (play && play.file === file) stopPlaying()
         const memo = fileOf(file)
-        if (memo && frameos.deleteAsset(memo.path)) {
+        if (memo && deleteMemo(memo.path)) {
           const { [file]: _gone, ...rest } = infos
           infos = rest
           infosChanged = true

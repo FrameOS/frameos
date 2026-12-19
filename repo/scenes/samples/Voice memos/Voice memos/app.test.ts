@@ -336,6 +336,31 @@ describe('recording', () => {
     expect(app.nextSleep).toBe(0.15)
   })
 
+  test('on a board whose card slot is empty, the memos are in its internal storage', () => {
+    const { there } = folder()
+    const listed = mock.listAssets(() => there.map((name) => `recordings/${name}`))
+    const r = recorder()
+    const p = player()
+    const board = { ...PI, embedded: true, storages: [{ id: 'internal', name: 'Internal storage' }] }
+    const app = makeApp({ frame: board, state: { memoInfo: known(), limit: '2' } })
+    render(app)
+    expect(listed.calls[0][1]).toEqual({ shallow: true, strict: true, storage: 'internal' })
+    expect(press(app, 'primary')).toBe(true)
+    render(app)
+    expect(r.calls[0].options).toEqual({ format: 'wav', maxSeconds: 120, wave: 32, storage: 'internal' })
+    expect(p.calls.every((call) => !call.o || !call.o.src || call.o.storage === 'internal')).toBe(true)
+  })
+
+  test('with a card in, the memos are on the card, as before', () => {
+    const { there } = folder()
+    const listed = mock.listAssets(() => there.map((name) => `recordings/${name}`))
+    recorder()
+    player()
+    const storages = [{ id: 'assets', name: 'TF card' }, { id: 'internal', name: 'Internal storage' }]
+    render(makeApp({ frame: { ...PI, embedded: true, storages }, state: { memoInfo: known() } }))
+    expect(listed.calls[0][1]).toEqual({ shallow: true, strict: true })
+  })
+
   test('it goes on at each render, and the meter follows what it hears', () => {
     folder()
     const r = recorder({ time: 42, peak: 0.8 })

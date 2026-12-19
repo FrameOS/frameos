@@ -1,4 +1,4 @@
-// The memos: audio files in the frame's assets folder, under recordings/,
+// The memos: audio files in the frame's storage, under recordings/,
 // where the runtime writes every recording, named by the key that recorded
 // them and the date and time ("memo 2026-12-19 18.04.12.wav"), so the Assets
 // panel of the frame's control plane lists them in order and any one can be
@@ -8,6 +8,24 @@
 // by file name.
 
 export const DIR = 'recordings'
+
+// Which of the frame's storages the memos are in (app.frame.storages): the
+// assets folder, unless the frame lists none, as an ESP32 whose card slot
+// is empty does, which keeps its files in its internal storage alone; then
+// the first place it lists. Read off `app` at each way into the scene (get,
+// onEvent), before any call below; none is the assets folder, as it was
+// before storages.
+type Storage = 'internal'
+let storage: Storage | '' = ''
+export function useStorage(app: any) {
+  const listed = app && app.frame && Array.isArray(app.frame.storages) ? app.frame.storages : []
+  const ids: string[] = listed.map((each: any) => String((each && each.id) || '')).filter(Boolean)
+  storage = ids.length && !ids.includes('assets') ? (ids[0] as Storage) : ''
+}
+export const where = (): { storage?: Storage } => (storage ? { storage } : {})
+
+// Deletes a memo's file, from the storage the memos are in.
+export const deleteMemo = (path: string): boolean => !!(storage ? frameos.deleteAsset(path, { storage }) : frameos.deleteAsset(path))
 const AUDIO = /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac|webm)$/i
 
 // What the scene keeps of one memo: its name, a star, its length in
@@ -34,7 +52,7 @@ export const isAudio = (file: string) => AUDIO.test(file)
 // The memo files in the folder, by name; null when the storage cannot be
 // read at all (a card taken out), which is not the same as no memos.
 export function listFolder(): string[] | null {
-  const listed = frameos.listAssets(DIR, { shallow: true, strict: true }) as string[] | null
+  const listed = frameos.listAssets(DIR, { shallow: true, strict: true, ...where() }) as string[] | null
   if (listed === null || listed === undefined) return null
   const files: string[] = []
   for (const entry of listed) {
@@ -179,9 +197,9 @@ export function wavSeconds(bytes: Uint8Array | null, size: number): number | nul
 // player says once it plays it.
 export function lengthOf(path: string): number | null {
   if (!/\.wav$/i.test(path)) return null
-  const size = Number(frameos.assetSize(path))
+  const size = Number(storage ? frameos.assetSize(path, { storage }) : frameos.assetSize(path))
   if (!(size > 0)) return null
-  const head = frameos.readAsset(path, { offset: 0, length: Math.min(size, 512), bytes: true }) as Uint8Array | null
+  const head = frameos.readAsset(path, { offset: 0, length: Math.min(size, 512), bytes: true, ...where() }) as Uint8Array | null
   const seconds = wavSeconds(head, size)
   return seconds === null ? null : Math.round(seconds * 10) / 10
 }

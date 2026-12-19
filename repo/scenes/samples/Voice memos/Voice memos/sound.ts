@@ -1,7 +1,9 @@
 // What the frame does with sound, asked of the runtime in this one file
 // (docs/audio.md "Recording", "A scene's API"): whether it has a microphone
-// and something that plays a memo, recording one into the assets, and
-// playing one back. The rest of the scene reads the plain values these give.
+// and something that plays a memo, recording one into the frame's storage,
+// and playing one back. The rest of the scene reads the plain values these
+// give.
+import { where } from './memos'
 
 // Why the frame cannot do it, when it cannot: no such thing on the frame,
 // the microphone switched off in the frame's settings, a FrameOS too old for
@@ -87,6 +89,7 @@ const recordOptions = (o: RecordOptions) => ({
   format: o.format === 'm4a' || o.format === 'opus' ? o.format : 'wav',
   maxSeconds: Math.max(1, Math.min(3600, Math.round(o.maxSeconds))),
   ...(o.meter ? { wave: 32 } : {}),
+  ...where(),
 })
 
 // Starts the memo's recording (into recordings/, the runtime's own folder
@@ -118,7 +121,7 @@ export type Playing = { state: string; time: number; duration: number | null; er
 export type PlayOptions = { paused: boolean; volume: number }
 
 function playOptions(path: string, o: PlayOptions) {
-  return { src: path, paused: o.paused, volume: Math.max(0, Math.min(1, o.volume)) }
+  return { src: path, paused: o.paused, volume: Math.max(0, Math.min(1, o.volume)), ...where() }
 }
 
 function playingFrom(ref: any): Playing {
@@ -161,6 +164,6 @@ export function seekMemo(path: string, o: PlayOptions, seconds: number): boolean
 // Stops the memo playing and lets its player go.
 export function stopMemo(path: string) {
   if (!has('audio') || !has('releaseVideo')) return
-  const ref = frameos.audio(PLAY, { src: path, paused: true })
+  const ref = frameos.audio(PLAY, { src: path, paused: true, ...where() })
   frameos.releaseVideo(ref)
 }
