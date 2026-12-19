@@ -231,6 +231,90 @@ int fos_sound_route(const fos_sound_output_t *outputs, int n, fos_sound_kind_t k
     return -1;
 }
 
+/* --------------------------------------------------------------- inputs */
+
+static const char *const k_input_kind_names[FOS_IN_KINDS] = {
+    "pdm", "codec", "usb", "i2s", "bluetooth", "android", "browser",
+};
+
+const char *fos_input_kind_name(int kind)
+{
+    return kind >= 0 && kind < FOS_IN_KINDS ? k_input_kind_names[kind] : "";
+}
+
+/* Whether /proc/asound/pcm says card `card` captures: a line
+ * "01-00: USB Audio : USB Audio : playback 1 : capture 1". */
+static bool card_captures(const char *pcm_text, int card)
+{
+    if (pcm_text == NULL || card < 0 || card > 99) return false;
+    const char *line = pcm_text;
+    while (*line != '\0') {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        if (len > 3 && line[0] == (char)('0' + card / 10) && line[1] == (char)('0' + card % 10) && line[2] == '-') {
+            for (size_t j = 0; j + 9 <= len; j++) {
+                if (memcmp(line + j, "capture 1", 9) == 0) return true;
+            }
+        }
+        if (end == NULL) break;
+        line = end + 1;
+    }
+    return false;
+}
+
+int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sound_input_t *out, int max)
+{
+    int n = 0;
+    if (cards_text == NULL || out == NULL) return 0;
+    const char *line = cards_text;
+    while (*line != '\0' && n < max) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        size_t i = 0;
+        while (i < len && line[i] == ' ') i++;
+        int card = -1;
+        if (i < len && line[i] >= '0' && line[i] <= '9') {
+            card = 0;
+            while (i < len && line[i] >= '0' && line[i] <= '9') card = card * 10 + (line[i++] - '0');
+        }
+        fos_sound_output_t as_output;
+        if (card >= 0 && parse_card_line(line, len, &as_output) && card_captures(pcm_text, card)) {
+            fos_sound_input_t *in = &out[n++];
+            memset(in, 0, sizeof(*in));
+            memcpy(in->id, as_output.id, sizeof(in->id));
+            memcpy(in->name, as_output.name, sizeof(in->name));
+            in->kind = as_output.kind == FOS_OUT_USB ? FOS_IN_USB : FOS_IN_I2S;
+            in->present = true;
+        }
+        if (end == NULL) break;
+        line = end + 1;
+    }
+    return n;
+}
+
+/* What a person added beats what the board came with. */
+static const uint8_t k_input_order[] = {
+    FOS_IN_USB, FOS_IN_I2S, FOS_IN_CODEC, FOS_IN_PDM, FOS_IN_BLUETOOTH, FOS_IN_ANDROID, FOS_IN_BROWSER,
+};
+
+int fos_input_route(const fos_sound_input_t *inputs, int n, fos_input_use_t use, const char *chosen,
+                    bool microphone_off)
+{
+    (void)use;
+    if (microphone_off || inputs == NULL || n <= 0) return -1;
+    if (chosen != NULL && chosen[0] != '\0') {
+        for (int i = 0; i < n; i++) {
+            if (inputs[i].present && strcmp(inputs[i].id, chosen) == 0) return i;
+        }
+    }
+    for (size_t k = 0; k < sizeof(k_input_order); k++) {
+        for (int i = 0; i < n; i++) {
+            if (inputs[i].present && inputs[i].kind == k_input_order[k]) return i;
+        }
+    }
+    return -1;
+}
+
 /* ---------------------------------------------------------------- tones */
 
 #define TONE_AMPLITUDE 8192 /* -12 dBFS at the frame's full volume */

@@ -25,6 +25,11 @@
  *   leaves such a scene out (`without=sound`). A tone (`frameos.tone`) plays
  *   everywhere and a video's soundtrack is part of the video: neither is
  *   this need.
+ * - `microphone`: it records what the frame hears (`frameos.record`:
+ *   docs/audio.md "Recording"), which takes a frame with a microphone: a
+ *   Raspberry Pi with one for now. An ESP32 records nothing yet, so its store
+ *   leaves such a scene out (`without=microphone`), as a Pi with no
+ *   microphone does. It is a red permission too (sceneAccess.ts).
  * - `accelerometer`: it is moved by tilting, flicking or shaking the frame
  *   (`frameos.accelerometer()`, or the `tilt`, `flick`, `shake` and
  *   `orientation` events: docs/accelerometer.md), which a frame with an
@@ -64,6 +69,7 @@ export type SceneNeed =
   | 'linux'
   | 'video'
   | 'sound'
+  | 'microphone'
   | 'round'
 export const SCENE_NEEDS: readonly SceneNeed[] = [
   'fast',
@@ -74,6 +80,7 @@ export const SCENE_NEEDS: readonly SceneNeed[] = [
   'linux',
   'video',
   'sound',
+  'microphone',
   'round',
 ]
 
@@ -86,6 +93,7 @@ const needLabels: Record<SceneNeed, string> = {
   linux: 'Pi only',
   video: 'Video',
   sound: 'Sound',
+  microphone: 'Microphone',
   round: 'Round screen',
 }
 
@@ -100,6 +108,7 @@ const needDescriptions: Record<SceneNeed, string> = {
     'Runs a program on the frame (Chromium, FFmpeg or a shell command): a Raspberry Pi only, not an ESP32 or a cloud-managed frame.',
   video: 'Plays video: a Raspberry Pi frame with FFmpeg (every FrameOS image has it), not an ESP32.',
   sound: 'Plays sound: a Raspberry Pi frame with a speaker, not an ESP32.',
+  microphone: 'Records sound: a frame with a microphone, a Raspberry Pi for now, not an ESP32.',
   round: 'Made for round screens too: it keeps inside the circle. It looks the same on any other screen.',
 }
 
@@ -163,6 +172,8 @@ const MOTION_NAME = /(?:===?\s*|\bcase\s+)['"`](?:tilt|flick|shake|orientation)[
 const VIDEO_CALL = /\bframeos\s*\.\s*video(?:Frame|Info)?\s*\(/
 /** Code that plays sound (docs/audio.md); a tone is no need. */
 const AUDIO_CALL = /\bframeos\s*\.\s*audio\s*\(/
+/** Code that records sound (docs/audio.md "Recording"). */
+const RECORD_CALL = /\bframeos\s*\.\s*(?:record|stopRecord)\s*\(/
 
 /** Built-in apps that start a program on the frame (sceneAccess.ts gives them `shell`). */
 const LINUX_APPS = new Set(['data/chromiumScreenshot', 'data/rstpSnapshot'])
@@ -278,6 +289,9 @@ export function sceneNeedsForScene(scene: unknown, riskFlags: readonly string[] 
     if (codeOf(entry).some((text) => AUDIO_CALL.test(text))) {
       needs.add('sound')
     }
+    if (codeOf(entry).some((text) => RECORD_CALL.test(text))) {
+      needs.add('microphone')
+    }
     const interval = refreshIntervalOf(entry)
     if (!isLayout(entry) && interval !== null && interval < 1) {
       needs.add('fast')
@@ -353,6 +367,8 @@ export interface FrameFit {
   video?: boolean
   /** Plays sound: a Pi frame (docs/audio.md), cloud-managed or not; no ESP32 yet. */
   sound?: boolean
+  /** Records sound: a frame with a microphone (docs/audio.md "Inputs"); no ESP32 yet. */
+  microphone?: boolean
 }
 
 /**
@@ -372,6 +388,9 @@ export function sceneFitsFrame(needs: readonly unknown[] | null | undefined, fra
     return false
   }
   if (known.includes('sound') && frame.sound === false) {
+    return false
+  }
+  if (known.includes('microphone') && frame.microphone === false) {
     return false
   }
   return true

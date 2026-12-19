@@ -300,8 +300,8 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
         description=(
             "Everything the backend records about one frame: connection (host, ports, mode), display "
             "(device, size, rotate, color palette, colors), timing (timezone, schedule, reboot), "
-            "scene summaries, error behavior, GPIO buttons, build/deploy state, and `sound`: the outputs a "
-            "Pi says it has and where its sounds go now. Credentials are redacted."
+            "scene summaries, error behavior, GPIO buttons, build/deploy state, and `sound`: the outputs and "
+            "the inputs (microphones) a Pi says it has and where its sounds go now. Credentials are redacted."
         ),
         properties={"frame_id": FRAME_ID},
         required=["frame_id"],
@@ -438,8 +438,11 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
             "scenes to the running runtime), deploy (full), restart, reboot. Credentials (SSH password, "
             "admin login, agent secret, Wi-Fi) are not settable here. device_config is replaced whole (send "
             "the frame's own with the change); it holds the frame's sound (docs/audio.md): volume (0-100, "
-            "100 the default), muted (true/false) and, on a Pi, soundRoute ({media, feedback}, each an "
-            "output id from frame_get's `sound.outputs`, \"\" automatic)."
+            "100 the default), muted (true/false), microphoneOff (true/false: nothing on the frame hears, "
+            "no voice chat and no recording), inputGain (dB added to what the microphone hears, -12 to 24, "
+            "0 the default) and, on a Pi, soundRoute ({media, feedback, record, voice}: media and feedback "
+            "an output id from frame_get's `sound.outputs`, record and voice an input id from its "
+            "`sound.inputs`, \"\" automatic)."
         ),
         properties={
             "confirm": confirmed("changes what a physical frame does or shows"),

@@ -26,8 +26,15 @@ const audioDir = currentSourcePath().parentDir / "audio"
 {.passC: "-I" & audioDir.}
 {.compile: "audio/fos_volume.c".}
 {.compile: "audio/fos_sound_rules.c".}
-{.compile: "audio/fos_audio_linux.c".}
-when defined(linux) or defined(android):
+{.compile: "audio/fos_mix.c".}
+{.compile: "audio/fos_wav.c".}
+when defined(android):
+  # The Android frame has no sound yet (docs/audio.md "Other hosts"): no ALSA,
+  # and bionic has no posix_spawn before API 28.
+  {.compile: "audio/fos_audio_none.c".}
+else:
+  {.compile: "audio/fos_audio_linux.c".}
+when defined(linux):
   {.passL: "-ldl".}
 
 const
@@ -248,12 +255,15 @@ proc setSoundRoute*(config: FrameConfig, media, feedback: string, origin: string
   ## and said as the volume is (`sound:route`).
   if config.isNil or config.deviceConfig.isNil:
     return
+  var inputs: SoundRoute
   withLiveConfigLock:
-    config.deviceConfig.soundRoute = SoundRoute(media: media, feedback: feedback)
+    inputs = config.deviceConfig.soundRoute
+    config.deviceConfig.soundRoute = SoundRoute(media: media, feedback: feedback, record: inputs.record,
+                                                voice: inputs.voice)
   noteFrameConfigChanged()
   applySound(config)
   # The whole choice, "" for a kind left automatic, kept and said.
-  let route = %*{"media": media, "feedback": feedback}
+  let route = %*{"media": media, "feedback": feedback, "record": inputs.record, "voice": inputs.voice}
   if not soundSaver.isNil:
     try:
       soundSaver(%*{"sound_route": route})

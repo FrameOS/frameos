@@ -71,6 +71,18 @@ describe("scene needs", () => {
     expect(sceneFitsFrame(["sound"], {})).toBe(true);
   });
 
+  it("reads a microphone from the call that records, and leaves it out where nothing hears (docs/audio.md)", () => {
+    const memos = { apps: { a: { sources: { "app.tsx": "const r = frameos . record('memo', { maxSeconds: 60 })" } } } };
+    expect(sceneNeeds([memos])).toEqual(["microphone"]);
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "frameos.stopRecord('memo')" } } } }])).toEqual(["microphone"]);
+    // Playing a recording back is sound, not a microphone.
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "frameos.audio('memo', { src })" } } } }])).toEqual(["sound"]);
+    expect(sceneNeeds([{ apps: { a: { sources: { "app.tsx": "const recordings = app.frame.sound?.record" } } } }])).toEqual([]);
+    expect(sceneFitsFrame(["microphone"], { microphone: true })).toBe(true);
+    expect(sceneFitsFrame(["microphone"], { microphone: false })).toBe(false);
+    expect(sceneFitsFrame(["microphone"], {})).toBe(true);
+  });
+
   it("reads an accelerometer from the call that reads it or the motion events, never from asking whether there is one", () => {
     const reads = { apps: { a: { sources: { "app.tsx": "const g = frameos.accelerometer()" } } } };
     expect(sceneNeeds([reads])).toEqual(["accelerometer"]);

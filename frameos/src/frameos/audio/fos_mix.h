@@ -83,9 +83,11 @@ typedef struct {
     float balance;          /* -1 left alone .. 0 both .. 1 right alone */
     bool eq_on;
     fos_eq_t eq;
+    uint16_t bands_on;      /* a bit a band that is not 0 dB */
     fos_biquad_t band[FOS_MIX_BANDS];
     float preamp;
     float eq_z[FOS_MIX_BANDS][2][2]; /* each band's state, a channel's two */
+    float gain_now;         /* the gain it was last mixed at: a change ramps over 256 frames */
     /* What was heard of it: stereo s16 after its equalizer and balance and
      * before any volume, the host's buffer, a ring that `taken` indexes. */
     int16_t *history;

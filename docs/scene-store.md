@@ -199,14 +199,17 @@ whether there is one, is no need), `linux`
 frames, `frameos.video` / `videoFrame` / `videoInfo`: a Pi, cloud-managed or
 not, never an ESP32; docs/video.md), `sound` (it plays sound with no picture,
 `frameos.audio`: a Pi with a sound output; docs/audio.md; a video's soundtrack
-adds no need), and `round`, which is no need but a
+adds no need), `microphone` (it records what the frame hears, `frameos.record`:
+a frame with a microphone, a Pi for now; docs/audio.md "Recording"; also a red
+permission, so a frame's own store never installs it), and `round`, which is no need but a
 fit: the scene works on a round screen too (code that asks `context.round`
 or `app.frame.round`, or `settings.round`, which wins either way;
 docs/scene-guide.md "Round panels"). The store front shows them on each tile
 ("Fast screen", "Touch & mouse", "Keyboard", "Buttons", "Accelerometer", "Pi only", "Video", "Round
 screen") and filters by them (Any screen, Fits e-paper, Made for fast
 screens, Touch & mouse, Keyboard, Accelerometer, Round screens). A frame's own store leaves
-out what it cannot run (`without=fast` on a slow panel, `linux,video,sound` on an ESP32)
+out what it cannot run (`without=fast` on a slow panel, `linux,video,sound,microphone` on an ESP32,
+`microphone` on a Pi that hears nothing)
 and puts what fits first: `prefer=fast` on a fast panel, `round` on a round
 one, `accelerometer` on a frame with one (`app.frame.accelerometer`; the
 Scene store asks `prefer=round,accelerometer,fast` as it applies, the first

@@ -741,11 +741,11 @@ export const esp32EmdxFrameSettingKeys = new Set<string>(
   ),
 );
 // 2026.12.7: the frame's volume and mute (docs/audio.md), live: the next
-// sound is at the new level.
+// sound is at the new level; and the microphone's switch and gain.
 export const esp32SoundFrameSettingsMinVersion = "2026.12.7";
 export const esp32SoundFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32SoundFrameSettingsMinVersion)].filter(
-    (key) => key === "volume" || key === "muted",
+    (key) => key === "volume" || key === "muted" || key === "microphone_off" || key === "input_gain",
   ),
 );
 
@@ -881,11 +881,16 @@ const reportedFrameSettings: ReadonlyArray<readonly [string, string, unknown]> =
   // (`soundOutputs`), a report and never a setting.
   ["volume", "volume", 100],
   ["muted", "muted", false],
-  ["soundRoute", "sound_route", { media: "", feedback: "" }],
+  ["soundRoute", "sound_route", { media: "", feedback: "", record: "", voice: "" }],
+  // The microphone's switch and gain (2026.12.7, docs/audio.md "Inputs"),
+  // set on the frame page too.
+  ["microphoneOff", "microphone_off", false],
+  ["inputGain", "input_gain", 0],
 ];
 
 // Two values of a setting are the same: a number, a word or a bool as they
-// are, an object of them (sound_route) key by key whatever their order.
+// are, an object of them (sound_route) key by key whatever their order, a key
+// one leaves out being "" (automatic: a frame reports only the kinds chosen).
 function sameSettingValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) {
@@ -893,8 +898,8 @@ function sameSettingValue(a: unknown, b: unknown): boolean {
   }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && left[key] === right[key]);
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => (left[key] ?? "") === (right[key] ?? ""));
 }
 
 // The stored settings with what the frame reports, or undefined when there is
