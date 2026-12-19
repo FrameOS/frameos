@@ -1065,7 +1065,13 @@ export const get = () => (
   its release (a `pointerCancel`: the input overflowed, the device went
   away, the browser lost the capture; docs/events.md "Pointer") is the
   holder's `onPointerUp` with `type` `"pointerCancel"`, so every drag lets
-  go (2026.11.17+; before it, no element heard it and a drag stayed held). A move with no press goes to the element under it,
+  go (2026.11.17+; before it, no element heard it and a drag stayed held).
+  A press whose element a render took away (a press that changed the
+  screen: a record button held to talk, whose recording's screen hears the
+  release) lets go, as a browser's capture does when its element leaves
+  the page: its moves and its release go where an unheld pointer's would
+  (2026.12.7+; before it, they went nowhere). An element still there after
+  the render keeps its press. A move with no press goes to the element under it,
   as in a browser, with `buttons` 0: a mouse or a pen passing over (a finger is over nothing
   until it presses). `buttons` is the mask of what is held (`1 << button`), so a slider or a
   paint brush that follows the pointer acts only while it is set. A drag renders at
