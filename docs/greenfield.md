@@ -43,7 +43,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.7 Native allocations that can fail | not started | |
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
-| 4.2 Component state | done | React's hooks, `useEffect` and context, in every UI (#1283, #1413); the AI evals are owed |
+| 4.2 Component state | done | React's hooks, `useEffect` and context, in every UI (#1283, #1413) |
 | 4.3 The retained node tree | done | reconciled by key and place (#1283), relayout boundaries (#1413) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
@@ -754,7 +754,8 @@ switched on per scene until it carries every sample, then the old path goes.
     they set is drawn by the same render: no second refresh of a slow panel.
     Every UI keeps its tree (4.7), and the hooks are in the declarations
     (`docs/frameos-api.json`, `appTypeDeclarations.ts`) and the scene guide.
-    **Owed:** the AI evals against the guide's new text.
+    The AI evals against main the same day (gpt-6.1-terra, 28 cases): 28/28
+    and judge 4.90 against 27/28 and 4.76.
 - [x] **4.3 The retained node tree**: components' output reconciled into it
   by key and position, with dirty flags and relayout boundaries, so a keypad
   press lays out the key, not 55 nodes.
@@ -805,7 +806,21 @@ switched on per scene until it carries every sample, then the old path goes.
   36 KB less PSRAM was free. What the numbers asked for next: the tree's own
   reading (props compared without listing them: not done), relayout
   boundaries and `useEffect` (done in #1413), and every app on the tree
-  (#1413, 4.7). A board's numbers for those are owed.
+  (#1413, 4.7). The SenseCAP after them, the release and #1413 in turn (two
+  rounds, the bench's benchmark and builtin suites):
+
+  | ms (debug 0) | 2026.12.6 | #1413 |
+  |---|---|---|
+  | Bench: UI, a render | 177, 174 | **150, 159** |
+  | Bench: UI, the scene's first render | 797, 804 | 846, 867 |
+  | Bench: CPU, a render | 3020, 3050 | 2962, 2998 |
+  | Bench: raster / image, a render | 1820, 1824 / 1453, 1480 | 1823, 1832 / 1481, 1467 |
+  | the scene list / settings opened | 1173, 1029 / 771, 755 | 1029, 1029 / 776, 772 |
+  | a box scrolled by a flick, a picture | 176, 178 | 178, 187 |
+  | a spinner and a pulse (4.6), fps | nothing moves | **29.5, 29.5** (21 ms a frame) |
+
+  A UI's render is a tenth quicker and its first render 6 % slower (reading
+  every component into the tree); the rest is level, the free memory too.
 - [ ] **4.4 A display list between layout and rasterizer**: rectangles,
   rounded rectangles, borders, text runs and images drawn by direct paths;
   `<svg>` content parsed into the same list and filled by pixie's path code.
