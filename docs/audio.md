@@ -327,11 +327,12 @@ each has its own level.
   0 to 1): `fos_mix_gain`. The frame's mute, the owner's mute of the source
   and the app's `muted` each silence it. No app sets the owner's level or
   another source's.
-- **The frame page's Sounds section** lists them under **Playing now**
-  (shown once anything but the frame's own signals plays): each by its
-  scene's name (and its key, where the app named one), what it plays (its
-  `label`) and when it stops by itself, with a bar of its own, Mute and, for
-  a background source, Stop. A host hands them over as `soundSources` (the
+- **The frame page's Sounds section** lists them under **Playing now**,
+  right under the frame's Volume and Mute (shown once anything but the
+  frame's own signals plays): each by its scene's name (and its key, where
+  that scene plays more than one), what it plays (its `label`) and, on a
+  line of its own, when it stops by itself, with a bar of its own, Mute and,
+  for a background source, Stop. A host hands them over as `soundSources` (the
   same objects as `app.frame.sound.sources`) and takes `sourceLevel:
   {source, volume, muted, live}` (a bar being dragged is `live`: set, not
   kept) and `stopSource: "<key>"` (docs/scene-settings.md).
@@ -472,8 +473,10 @@ What a frame hears through, beside what it sounds through.
   (`voice_chat`, an ESP32's): microphone off means no voice chat and no
   recording, voice chat off means no voice chat. Set on the frame page, from
   either plane and the phone apps; reported as `hardware.microphoneOff`.
-- The frame page's Sounds section has the switch, the gain (-12 to +24 dB in
-  6 dB steps) and, where there is more than one input, **Records with**
+- The frame page's Sounds section has them as a group of their own, last:
+  the switch **Microphone** (on while it works: the host's `microphoneOff`
+  turned round), the gain (-12 to +24 dB in 6 dB steps) and, where there is
+  more than one input, **Records with**
   (Automatic saying the one that records now). It opens no microphone of its
   own: a recording that runs is listed under **Playing now** as "Recording",
   and its meter is the scene's (`bars`, `peak`). A meter on the page would

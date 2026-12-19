@@ -197,7 +197,7 @@ What the list holds, top to bottom:
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Rotation**, **Auto-rotate**, **Waveform**, **Scale** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
-| Sounds | the volume (or Muted), Silent or Normal, Recording or Microphone off | the bar **Volume**, then **Tap and click sounds**, **Mute**, and on a Pi **Media plays on** and **Signals sound on**, **Microphone off**, **Microphone gain** and **Records with**, then **Playing now**: each source with its bar, Mute and Stop (docs/audio.md "The mixer") |
+| Sounds | the volume (or Muted), Silent or Normal, Recording or Microphone off | the bar **Volume**, **Mute**, **Playing now** (each source with its bar, Mute and Stop: docs/audio.md "The mixer"), **Tap and click sounds**, and on a Pi **Media plays on** and **Signals sound on**, then **Microphone** (on while it works), **Microphone gain** and **Records with** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
 | Date and time | the clock (an ESP32) | **Date and time** |
 | Updates | a release waiting, scene updates, else up to date | Version, Update, Scenes; **Check for updates** / **Install update**, **Update scenes** |

@@ -312,6 +312,7 @@ function current(edits, read, name) {
   if (name === 'wifiSsid') return read.wifi?.ssid
   if (name === 'cloudUrl') return read.link?.server
   if (name === 'bluetooth') return read.bluetooth?.on
+  if (name === 'microphone') return typeof read.microphoneOff === 'boolean' ? !read.microphoneOff : undefined
   return read[name]
 }
 
@@ -488,6 +489,9 @@ function frameFields(read) {
     scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
     fields.push(scale)
   }
+  // The frame's mute, under its volume's bar, where the host hands it over
+  // (what plays now goes under it: frameList).
+  if (sect === S_SOUNDS && typeof read.muted === 'boolean') fields.push(field('muted', 'Mute', 'boolean'))
   // Only a frame that makes them (a buzzer, a speaker, an LED that follows
   // them): the host says so by handing the mode over.
   if (sect === S_SOUNDS && read.clickSounds != null) {
@@ -495,8 +499,6 @@ function frameFields(read) {
     sounds.options = options(CLICK_SOUNDS)
     fields.push(sounds)
   }
-  // The frame's mute, under its volume's bar, where the host hands it over.
-  if (sect === S_SOUNDS && typeof read.muted === 'boolean') fields.push(field('muted', 'Mute', 'boolean'))
   // Where media and signals go, on a frame with outputs to choose from (a
   // Pi's HDMI, its jack, a USB card, a HAT): the one going now as Automatic's
   // words, a chosen one not there now said so.
@@ -511,10 +513,11 @@ function frameFields(read) {
       fields.push(route)
     }
   }
-  // The microphone, where there is one or was (docs/audio.md "Microphones"):
-  // its switch, its gain and which one hears what.
+  // The microphone, where there is one or was (docs/audio.md "Inputs"), a
+  // group of its own: its switch (on: it works; the host's `microphoneOff`
+  // the other way round), its gain and which one hears what.
   if (sect === S_SOUNDS && typeof read.microphoneOff === 'boolean') {
-    fields.push(field('microphoneOff', 'Microphone off', 'boolean'))
+    fields.push(field('microphone', 'Microphone', 'boolean'))
     if (typeof read.inputGain === 'number') {
       const gain = field('inputGain', 'Microphone gain', 'integer')
       gain.options = GAINS.map((db) => option(String(db), `${db > 0 ? '+' : ''}${db} dB`))
@@ -619,6 +622,10 @@ function save() {
 // The page stays up so what it did shows.
 function saveFrame(fields) {
   const changes = collect(fields, obj('frameValues'))
+  if (changes.microphone !== undefined) {
+    changes.microphoneOff = !changes.microphone
+    delete changes.microphone
+  }
   const layout = pickedLayout()
   set('frameValues', {})
   set('address', false)
@@ -1159,12 +1166,14 @@ function slider(words, pct, setTo, nowOf) {
 // `soundSources`): each by its name, what it plays, its own bar and mute, and
 // Stop for one that plays on in the background, with when it stops by itself.
 // A recording is listed with no bar: the microphone's switch ends it.
-function sourceName(source) {
+// A source by its scene's name, and its key only where that scene plays more
+// than one (`sources`, all of them).
+function sourceName(source, sources) {
   if (source.kind === 'feedback') return 'Taps, keys and tones'
   const scene = scenes().find((s) => str(s.id) === str(source.scene))
-  const named = scene ? str(scene.name) : str(source.scene) || str(source.source)
-  const key = str(source.key)
-  return key && key !== 'audio' && key !== 'video' && key !== 'record' ? `${named}: ${key}` : named
+  const named = (scene && str(scene.name)) || str(source.scene) || str(source.source)
+  const several = sources.filter((s) => str(s.scene) === str(source.scene)).length > 1
+  return several && str(source.key) ? `${named}: ${str(source.key)}` : named
 }
 
 const clock = (ms) => {
@@ -1181,14 +1190,19 @@ function sourcesCard(sources) {
     const level = (to, live, mute) => host('apply', { sourceLevel: { source: key, volume: clamp(to, 0, 100), muted: mute, live } })
     let about = source.kind === 'record' ? 'Recording' : str(source.label)
     if (source.state === 'paused' && source.kind !== 'feedback') about = about ? `${about}, paused` : 'Paused'
-    if (typeof source.stopAt === 'number' && source.stopAt > 0) about += `${about ? ', s' : 'S'}tops at ${clock(source.stopAt)}`
+    const stops = typeof source.stopAt === 'number' && source.stopAt > 0 ? `Stops at ${clock(source.stopAt)}` : ''
     rows.push(
       <div className="flex items-center gap-3">
         <div className="grow min-w-0 flex flex-col">
-          <span className="truncate">{sourceName(source)}</span>
+          <span className="truncate">{sourceName(source, sources)}</span>
           {about ? (
             <span className={`truncate ${grey()}`} look="muted">
               {about}
+            </span>
+          ) : null}
+          {stops ? (
+            <span className={grey()} look="muted">
+              {stops}
             </span>
           ) : null}
         </div>
@@ -1493,9 +1507,19 @@ function frameList(read, fields, width, height) {
   // The volume, the same way: heard as it moves, one note at it when it lifts.
   if (sect === S_SOUNDS && typeof read.volume === 'number') page.push(barRow(VOLUME_BAR, Math.trunc(read.volume)))
   const typing = edits.typing === true
+  // What sounds now, each at its own level, right under the frame's Mute (what
+  // the page is opened for), shown once anything but the frame's own signals
+  // plays.
+  const sources = arr(read.soundSources).filter(isObj)
+  let playing = sect === S_SOUNDS && sources.some((source) => source.kind !== 'feedback') ? sourcesCard(sources) : null
   for (const f of fields) {
     const name = str(f.name)
     page.push(row(f, current(edits, read, name), true, typing && name === 'wifiSsid'))
+    if (name === 'muted' && playing) {
+      page.push(playing)
+      playing = null
+    }
+    if (name === 'microphone') page.push(note('When it is off, nothing on the frame listens: no recording and no voice chat.'))
     const picked = name === 'epaperWaveform' || name === 'epaperWaveformOptions' ? str(current(edits, read, 'epaperWaveform')) : ''
     // At the owner's own risk, said where it is picked and before anything else
     // about it: right under the choice, where no scroll hides it. Bold, and red
@@ -1529,10 +1553,7 @@ function frameList(read, fields, width, height) {
   // The keyboards and mice, under their switch while it is on.
   const bluetooth = read.bluetooth
   if (sect === S_BLUETOOTH && isObj(bluetooth) && bluetooth.on === true && bluetooth.devices != null) page.push(bluetoothCard(bluetooth))
-  // What sounds now, each at its own level, but for the frame's own taps when
-  // nothing else does.
-  const sources = arr(read.soundSources).filter(isObj)
-  if (sect === S_SOUNDS && sources.some((source) => source.kind !== 'feedback')) page.push(sourcesCard(sources))
+  if (playing) page.push(playing)
   return list(page)
 }
 
