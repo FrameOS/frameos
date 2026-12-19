@@ -95,6 +95,9 @@ type
     sounding: bool
     stop_at_ms: int64
     peak: array[2, cfloat]
+    title, artist: array[96, char]
+    song: array[128, char]
+    name: array[96, char]
 
   CLevel {.importc: "fos_audio_level_t", header: "fos_audio_linux.h".} = object
     key: array[80, char]
@@ -140,6 +143,7 @@ type
     sounding*: bool
     stopAt*: int64      ## epoch ms, 0 none
     peak*: array[2, float]
+    title*, artist*, song*, name*: string ## what its tags say, a radio's song and name
 
   SoundPlayer* = object
     ## One ffmpeg's sound in the mixer. Its C side lets itself go once
@@ -179,6 +183,16 @@ proc fos_audio_player_rate(player: CPlayer, rate: uint32) {.importc, header: "fo
 proc fos_audio_player_settled(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_fresh(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_duration(player: CPlayer): cdouble {.importc, header: "fos_audio_linux.h".}
+type CMeta {.importc: "fos_sound_meta_t", header: "fos_sound_rules.h".} = object
+  title, artist, album: array[96, char]
+  genre: array[48, char]
+  date: array[24, char]
+  track: array[16, char]
+  stream: array[128, char]
+  name: array[96, char]
+  codec: array[24, char]
+  bitrate, rate, channels: cint
+proc fos_audio_player_meta(player: CPlayer, meta: ptr CMeta) {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_buffered(player: CPlayer): cdouble {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_state(player: CPlayer): cint {.importc, header: "fos_audio_linux.h".}
 proc fos_audio_player_routed(player: CPlayer): bool {.importc, header: "fos_audio_linux.h".}
@@ -689,6 +703,34 @@ proc duration*(player: SoundPlayer): float =
 proc state*(player: SoundPlayer): SoundPlayerState =
   if player.handle.isNil: spFailed else: SoundPlayerState(fos_audio_player_state(player.handle))
 
+proc meta*(player: SoundPlayer): JsonNode =
+  ## What it says of itself (docs/audio.md "What a sound says of itself"):
+  ## its tags, a radio's name and current song, its codec, bitrate, rate and
+  ## channels; only what was said. nil when nothing was.
+  if player.handle.isNil:
+    return nil
+  var m: CMeta
+  fos_audio_player_meta(player.handle, addr m)
+  result = newJObject()
+  template text(key: string, field: untyped) =
+    let value = $cast[cstring](addr field[0])
+    if value.len > 0:
+      result[key] = %value
+  text("title", m.title)
+  text("artist", m.artist)
+  text("album", m.album)
+  text("genre", m.genre)
+  text("date", m.date)
+  text("track", m.track)
+  text("stream", m.stream)
+  text("name", m.name)
+  text("codec", m.codec)
+  if m.bitrate > 0: result["bitrate"] = %m.bitrate.int
+  if m.rate > 0: result["rate"] = %m.rate.int
+  if m.channels > 0: result["channels"] = %m.channels.int
+  if result.len == 0:
+    result = nil
+
 proc setEq*(player: SoundPlayer, preamp: float, bands: openArray[float]) =
   ## Its equalizer, in dB (-12..12), Winamp's ten bands; all 0 is flat.
   if player.handle.isNil: return
@@ -837,12 +879,13 @@ proc soundSources*(): seq[SoundSource] =
     result.add SoundSource(source: text(c.key), kind: SourceKind(clamp(c.kind.int, 0, 3)), label: text(c.label),
       level: c.level.int, levelMuted: c.level_muted, share: c.share.float, background: c.background,
       paused: c.paused, sounding: c.sounding, stopAt: c.stop_at_ms,
-      peak: [round(c.peak[0].float * 1000) / 1000, round(c.peak[1].float * 1000) / 1000])
+      peak: [round(c.peak[0].float * 1000) / 1000, round(c.peak[1].float * 1000) / 1000],
+      title: text(c.title), artist: text(c.artist), song: text(c.song), name: text(c.name))
 
 proc soundSourcesJson*(): JsonNode =
   ## `soundSources` as `app.frame.sound.sources` and the frame page read
   ## them (FrameOSSoundSource): `{source, scene, key, kind, state,
-  ## background, volume, muted, output, label, stopAt, peak}`.
+  ## background, volume, muted, output, label, stopAt, peak, meta}`.
   var media, feedback = ""
   for output in soundOutputs():
     if output.media: media = output.kind
@@ -864,6 +907,14 @@ proc soundSourcesJson*(): JsonNode =
       "peak": [s.peak[0], s.peak[1]]}
     if s.label.len > 0: item["label"] = %s.label
     if s.stopAt > 0: item["stopAt"] = %s.stopAt
+    # What its tags say (never its src): {title, artist, stream, name}.
+    if s.title.len > 0 or s.artist.len > 0 or s.song.len > 0 or s.name.len > 0:
+      let meta = newJObject()
+      if s.title.len > 0: meta["title"] = %s.title
+      if s.artist.len > 0: meta["artist"] = %s.artist
+      if s.song.len > 0: meta["stream"] = %s.song
+      if s.name.len > 0: meta["name"] = %s.name
+      item["meta"] = meta
     result.add item
 
 # ----------------------------------------------------------- tests

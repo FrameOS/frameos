@@ -65,7 +65,9 @@ struct fos_audio_stream {
     int mixer;             /* the mixer it plays through, -1 none */
     int writers;           /* a player's thread writing into it */
     bool producer_done;    /* nothing more will be written */
-    bool closed;           /* its owner let it go */
+    bool closed;           /* its owner let it go, or a newer sound took its key */
+    bool held;             /* its opener (a player) still points at it: never swept */
+    char title[96], artist[96], song[128], name[96]; /* its player's meta, for the listing */
     bool tone;
     fos_tone_synth_t synth;
 };
@@ -85,6 +87,7 @@ struct fos_audio_player {
     bool stop, released, exited;
     int exit_code;
     double duration;
+    fos_sound_meta_t meta; /* what ffmpeg's log said of it (fos_sound_log_line) */
     char error[160];
 };
 
@@ -478,7 +481,7 @@ static void sweep_locked(void)
 {
     for (fos_audio_stream_t **link = &g_streams; *link != NULL;) {
         fos_audio_stream_t *s = *link;
-        if (s->closed && s->writers == 0) {
+        if (s->closed && s->writers == 0 && !s->held) {
             if (s->slot >= 0) close_locked(s);
             *link = s->next;
             if (g_tone == s) g_tone = NULL;
@@ -758,6 +761,9 @@ fos_audio_stream_t *fos_audio_stream_open(fos_sound_kind_t kind, const char *key
 {
     pthread_mutex_lock(&g_lock);
     fos_audio_stream_t *s = stream_new_locked(kind, key, source_kind, share_q16, paused, false);
+    /* Its opener's until fos_audio_stream_close: a newer sound under its key
+     * closes it, and its opener still reads it then. */
+    if (s != NULL) s->held = true;
     pthread_mutex_unlock(&g_lock);
     return s;
 }
@@ -796,6 +802,7 @@ void fos_audio_stream_close(fos_audio_stream_t *s)
 {
     if (s == NULL) return;
     pthread_mutex_lock(&g_lock);
+    s->held = false;
     close_locked(s);
     sweep_locked();
     pthread_cond_broadcast(&g_room);
@@ -880,18 +887,23 @@ static void note_error_line(fos_audio_player_t *p, const char *line, size_t len)
 {
     while (len > 0 && (line[len - 1] == '\r' || line[len - 1] == ' ')) len--;
     if (len == 0) return;
-    char text[256];
+    char text[512];
     size_t n = len < sizeof(text) - 1 ? len : sizeof(text) - 1;
     memcpy(text, line, n);
     text[n] = '\0';
     double duration = fos_sound_parse_duration(text);
     pthread_mutex_lock(&g_lock);
-    if (duration > -2) {
-        if (p->duration <= -2) p->duration = duration;
-    } else if (strstr(text, "Input #") == NULL && strncmp(text, "  ", 2) != 0 && strstr(text, "Output #") == NULL &&
-               strstr(text, "Stream mapping") == NULL && strstr(text, "Press [q]") == NULL) {
-        /* ffmpeg's own words, not the dump of what it reads: the reason it failed. */
-        snprintf(p->error, sizeof(p->error), "%s", text);
+    if (duration > -2 && p->duration <= -2) p->duration = duration;
+    /* Its tags and a radio's song, and ffmpeg's reason when it fails: the
+     * log's levels say which is which (`-loglevel repeat+level+verbose`). */
+    fos_sound_log_line(&p->meta, text, p->error, sizeof(p->error));
+    if (!p->released) {
+        /* What the frame page shows of it (fos_audio_sources). */
+        fos_audio_stream_t *s = p->stream;
+        snprintf(s->title, sizeof(s->title), "%s", p->meta.title);
+        snprintf(s->artist, sizeof(s->artist), "%s", p->meta.artist);
+        snprintf(s->song, sizeof(s->song), "%s", p->meta.stream);
+        snprintf(s->name, sizeof(s->name), "%s", p->meta.name);
     }
     pthread_mutex_unlock(&g_lock);
 }
@@ -912,7 +924,9 @@ static void *player_main(void *arg)
         /* Its stop time came (said here too: a source no output takes is
          * no mixer's to end). */
         if (p->stream->stop_at_ms > 0 && wall_ms() >= p->stream->stop_at_ms) p->stream->expired = true;
-        stop = p->stop || p->stream->expired;
+        /* Closed (a newer sound under its key) is stopped too: what comes
+         * is read and dropped. */
+        stop = p->stop || p->stream->expired || p->stream->closed;
         pthread_mutex_unlock(&g_lock);
         /* A pipe another process writes (one read: the video's ffmpeg) is
          * read to its end and let go: closed early, that ffmpeg would fail
@@ -1056,19 +1070,46 @@ fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *
     return player_run(p);
 }
 
+static void *drain_main(void *arg)
+{
+    int fd = (int)(intptr_t)arg;
+    char buf[4096];
+    for (;;) {
+        ssize_t n = read(fd, buf, sizeof(buf));
+        if (n > 0 || (n < 0 && errno == EINTR)) continue;
+        break;
+    }
+    close(fd);
+    return NULL;
+}
+
+/* A pipe no sound takes is still read to its end: its writer (a video's
+ * ffmpeg) fails on a closed one, and its picture with it. */
+static void drain_detached(int fd)
+{
+    pthread_t thread;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 32 * 1024);
+    if (pthread_create(&thread, &attr, drain_main, (void *)(intptr_t)fd) != 0) close(fd);
+    pthread_attr_destroy(&attr);
+}
+
 fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
                                            uint32_t share_q16, bool paused, double duration)
 {
     if (fd < 0) return NULL;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
     fos_audio_player_t *p = calloc(1, sizeof(*p));
     if (p == NULL) {
-        close(fd);
+        drain_detached(fd);
         return NULL;
     }
     p->duration = duration > 0 || duration == -1 ? duration : -2;
     p->stream = fos_audio_stream_open(kind, key, source_kind, share_q16, paused);
     if (p->stream == NULL) {
-        close(fd);
+        drain_detached(fd);
         free(p);
         return NULL;
     }
@@ -1170,6 +1211,18 @@ double fos_audio_player_buffered(fos_audio_player_t *p)
     return seconds;
 }
 
+void fos_audio_player_meta(fos_audio_player_t *p, fos_sound_meta_t *out)
+{
+    if (out == NULL) return;
+    if (p == NULL) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
+    pthread_mutex_lock(&g_lock);
+    *out = p->meta;
+    pthread_mutex_unlock(&g_lock);
+}
+
 double fos_audio_player_duration(fos_audio_player_t *p)
 {
     if (p == NULL) return -2;
@@ -1235,6 +1288,7 @@ void fos_audio_player_stop(fos_audio_player_t *p)
     pthread_mutex_lock(&g_lock);
     p->stop = true;
     p->released = true;
+    p->stream->held = false;
     close_locked(p->stream);
     /* Its thread stops ffmpeg (it looks every 100 ms) and frees it; one
      * that is done already is freed here. */
@@ -1374,6 +1428,10 @@ int fos_audio_sources(fos_audio_source_t *out, int max)
         o->paused = !live_locked(s, now);
         o->sounding = s->taken_at_us > 0 && now - s->taken_at_us < FRESH_US;
         o->stop_at_ms = s->stop_at_ms;
+        snprintf(o->title, sizeof(o->title), "%s", s->title);
+        snprintf(o->artist, sizeof(o->artist), "%s", s->artist);
+        snprintf(o->song, sizeof(o->song), "%s", s->song);
+        snprintf(o->name, sizeof(o->name), "%s", s->name);
         fos_mix_analyse(&g_mix, s->slot, device_delay_locked(s), NULL, 0, NULL, 0, o->peak);
     }
     /* The recordings: heard nowhere, listed with their meter. */

@@ -23,10 +23,10 @@ if haveFfmpeg:
   # Three seconds of red with a 440 Hz tone, and two of a tone alone.
   var made = execCmdEx("ffmpeg -hide_banner -loglevel error -y -f lavfi -i color=c=red:size=160x90:rate=10:duration=3 " &
     "-f lavfi -i sine=frequency=440:duration=3 -map 0:v -map 1:a -pix_fmt yuv420p -c:v mpeg4 -c:a aac -shortest " &
-    quoteShell(assets / "media" / "tone.mp4"))
+    "-metadata title='Red' " & quoteShell(assets / "media" / "tone.mp4"))
   doAssert made.exitCode == 0, made.output
   made = execCmdEx("ffmpeg -hide_banner -loglevel error -y -f lavfi -i sine=frequency=660:duration=2 " &
-    quoteShell(assets / "media" / "tone.wav"))
+    "-metadata title='A tone' -metadata artist='The tests' " & quoteShell(assets / "media" / "tone.wav"))
   doAssert made.exitCode == 0, made.output
 
 const Pi4 = """ 0 [vc4hdmi0      ]: vc4-hdmi - vc4-hdmi-0
@@ -68,6 +68,15 @@ proc playFor(ui: Ui, seconds: float, until: proc(): bool = nil) =
       return
     sleep(int(clamp(if wait < 0: 0.05 else: wait, 0.01, 0.1) * 1000))
 
+proc readersOf(name: string): int =
+  ## This process's children whose command line opens `name`.
+  let me = $getCurrentProcessId()
+  let listed = execCmdEx("ps -A -o ppid= -o command=")
+  for line in listed.output.splitLines():
+    let parts = line.strip().split(maxsplit = 1)
+    if parts.len == 2 and parts[0] == me and ("-i " & name) in parts[1]:
+      inc result
+
 proc quietFor(seconds: float): int =
   ## The loudest sample the mixer wrote over the next `seconds`.
   discard soundTestPeak()
@@ -85,8 +94,11 @@ export function get(app) {
 const film = """
 export function get(app) {
   const video = frameos.video('main', { src: 'media/tone.mp4', loop: true, muted: !!app.state.muted,
-    volume: app.state.volume ?? 1 })
-  frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null })
+    volume: app.state.volume ?? 1, bars: 6, eq: { preamp: -3 }, balance: 0.5 })
+  frameos.setState('video', { state: video.state, audio: !!video.audio, error: video.error || null,
+    title: video.meta?.title ?? null, source: video.source ?? null, mixer: video.mixer ?? null,
+    bars: video.bars ?? null })
+  frameos.setState('sources', app.frame.sound.sources)
   return (
     <div className="w-full h-full">
       <img className="w-[100px] h-[56px]" src={video} />
@@ -147,14 +159,36 @@ suite "sound in a JS app":
       let ui = newUi(film, "tests/sound-film", config)
       ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
       check ui.scene.state{"video"}{"audio"}.getBool()
+      check ui.scene.state{"video"}{"title"}.getStr() == "Red"
+      # A source of the frame's mixer like frameos.audio's: its key, its
+      # level, what is heard of it, and its name on the frame page.
+      check ui.scene.state{"video"}{"source"}.getStr() == "tests/sound-film/main"
+      check ui.scene.state{"video"}{"mixer"} == %*{"volume": 100, "muted": false}
+      check ui.scene.state{"video"}{"bars"}.len == 6
       ui.playFor(0.5)
       check soundTestPeak() > 0
+      var named = false
+      for source in ui.scene.state{"sources"}:
+        if source{"source"}.getStr() == "tests/sound-film/main":
+          named = source{"kind"}.getStr() == "video" and source{"label"}.getStr() == "tone.mp4" and
+            source{"background"} == %false
+      check named
+      # Read once (docs/audio.md "One read"): one ffmpeg opens the file for
+      # its picture and its sound.
+      check readersOf(assets / "media" / "tone.mp4") == 1
       ui.scene.state["muted"] = %*true
       discard ui.render()
       check not ui.scene.state{"video"}{"audio"}.getBool()
       check ui.scene.state{"video"}{"state"}.getStr() == "playing"
       ui.playFor(0.3)
       check quietFor(0.3) == 0
+      # Unmuted while it plays: again where it is, with its sound.
+      ui.scene.state["muted"] = %*false
+      ui.playFor(20, proc(): bool = ui.scene.state{"video"}{"audio"}.getBool())
+      check ui.scene.state{"video"}{"audio"}.getBool()
+      ui.playFor(0.5)
+      check soundTestPeak() > 0
+      check readersOf(assets / "media" / "tone.mp4") == 1
       releaseIdleJsAppRuntimes()
 
   test "frameos.audio plays on in the background, and pauses with its scene only when asked":
@@ -166,6 +200,11 @@ suite "sound in a JS app":
       check ui.scene.state{"audio"}{"state"}.getStr() == "playing"
       check ui.scene.state{"audio"}{"audible"}.getBool()
       check ui.scene.state{"audio"}{"id"}.getInt() > 0
+      # What it says of itself: its tags and its format.
+      let meta = ui.scene.state{"audio"}{"meta"}
+      check meta{"title"}.getStr() == "A tone" and meta{"artist"}.getStr() == "The tests"
+      check meta{"codec"}.getStr() == "pcm_s16le" and meta{"rate"}.getInt() == 44100
+      check meta{"channels"}.getInt() == 1
       check ui.scene.state{"audio"}{"source"}.getStr() == "tests/sound-radio/radio"
       check ui.scene.state{"audio"}{"background"}.getBool()
       check ui.scene.state{"audio"}{"mixer"} == %*{"volume": 100, "muted": false}
@@ -175,7 +214,8 @@ suite "sound in a JS app":
       var listed = false
       for source in ui.scene.state{"sources"}:
         if source{"source"}.getStr() == "tests/sound-radio/radio":
-          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav"
+          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav" and
+            source{"meta"} == %*{"title": "A tone", "artist": "The tests"}
       check listed
       # Away, it plays on: a radio in the background.
       pauseSceneSounds("tests/sound-radio", true)

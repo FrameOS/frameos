@@ -130,6 +130,10 @@ double fos_audio_player_duration(fos_audio_player_t *player) {
     (void)player;
     return -2;
 }
+void fos_audio_player_meta(fos_audio_player_t *player, fos_sound_meta_t *out) {
+    (void)player;
+    if (out != NULL) memset(out, 0, sizeof(*out));
+}
 fos_player_state_t fos_audio_player_state(fos_audio_player_t *player) {
     (void)player;
     return FOS_PLAYER_FAILED;

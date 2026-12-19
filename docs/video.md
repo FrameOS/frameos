@@ -562,17 +562,17 @@ of memory and one that makes no frame (`test_video_player.nim`).
 
 A video plays its sound with it, at the frame's volume times its `volume`,
 on the output the frame sends media to (docs/audio.md "A video's
-soundtrack"; `video/soundtrack.nim`): a second ffmpeg reads the same source
-for its sound alone, the picture keeps its own clock, and the sound is moved
-to it after each take of the picture (started again, held back, skipped or
-played 0.5 % faster or slower, `fos_av_look` in `audio/fos_sound_rules.c`).
-It plays while its picture is drawn and stops 2.5 s after the last take, so
-a scene switched away from or a list over it silences it. `muted: true`
-starts no second ffmpeg at all: a camera wall, where four feeds would be
-four sounds and four more RTSP sessions. A source with no sound is tried
-once. A URL is read twice, once for each ffmpeg (docs/audio.md says what
-that costs a Pi Zero's Wi-Fi). `frameos.audio` (docs/audio.md) is the same
-player with no picture.
+soundtrack" and "One read"; `video/soundtrack.nim`): the ffmpeg that reads
+the source for its picture writes its sound on a second pipe, so a URL is
+downloaded once and a camera is one session. The picture keeps its own
+clock, and the sound is moved to it after each take of the picture (held
+back, skipped or played 0.5 % faster or slower, `fos_av_look` in
+`audio/fos_sound_rules.c`). It plays while its picture is drawn and stops
+2.5 s after the last take, so a scene switched away from or a list over it
+silences it. `muted: true` carries no sound at all: a camera wall, where
+four feeds would be four sounds. A video unmuted while it plays starts
+again where it is, with its sound. `frameos.audio` (docs/audio.md) is the
+same mixer with no picture.
 
 ## Network
 

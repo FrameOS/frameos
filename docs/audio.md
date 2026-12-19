@@ -8,8 +8,8 @@ else. A Raspberry Pi made none: no ALSA in the image, no tone sink, a video
 without its soundtrack (docs/video.md). This is the model every host follows
 from here: what a frame can sound through, where each sound goes, one volume
 and one mute that everything obeys, the commands that change them, and what a
-scene may ask for. The first slice is built (the end of this page); the rest
-is decided here so that it lands without a redesign.
+scene may ask for. What is built is at the end of this page ("What is
+built"); the rest is decided here so that it lands without a redesign.
 
 ## The model
 
@@ -247,6 +247,36 @@ never delivered to a scene:
   frame makes sounds; a rule with a `step`, or a mute beside a volume, is the
   owner's own and kept as written (`docs/button-map-fixtures.json`).
 
+### Volume keys on a board rendered on the server
+
+On an ESP32 whose scenes its plane renders (docs/server-rendering.md) the
+dispatcher is the plane's: a key's `gpio` edges are relayed, and the plane
+makes the press and runs the frame's map. A volume key would go there and
+back to change the board's own volume, and do nothing without a network, so
+the board keeps such a key:
+
+- A key is a volume key when the first rule of the frame's map that matches
+  the `button` its press or long press makes emits `volumeUp`,
+  `volumeDown`, `setVolume` or `toggleMute` (`fos_voice_binding_volume`,
+  host-tested beside the voice keys: values compared in their string form,
+  as `event_map.nim` compares them). The board knows the key's label, role,
+  pin and the action; a rule that names anything else (a role the board does
+  not give the key, `durationMs`) leaves the key to the plane, and so does a
+  key whose double or triple press a rule binds (its press waits for a
+  second there).
+- Its down waits on the board (`fos_buttons.c`); at its up the board takes
+  the press (or the long press, held `longPressMs`) as the map says: logged
+  `event:mapped` (scope `frame`, the rule's index and `as`) and dispatched
+  from the origin `eventMap`, so it is kept, logged and heard as any
+  `volumeUp` is. When the map says something else for that action, the down
+  and the up go to the plane as they came, stamped, and make the same press
+  there. Another key down at the same time (Back, the lock), a voice hold
+  or a locked screen: the plane's.
+- The crown's detents and the toggle key (presses the board makes whole)
+  go the same way.
+- A board that renders its own scenes needs none of this: its dispatcher
+  runs the map.
+
 ## A scene's API
 
 Kept small, one native for the player (`jsVideo`, as before):
@@ -330,8 +360,9 @@ each has its own level.
 - **The frame page's Sounds section** lists them under **Playing now**,
   right under the frame's Volume and Mute (shown once anything but the
   frame's own signals plays): each by its scene's name (and its key, where
-  that scene plays more than one), what it plays (its `label`) and, on a
-  line of its own, when it stops by itself, with a bar of its own, Mute and,
+  that scene plays more than one), what it plays (a radio's song as it
+  changes, else a file's artist and title, else its `label`: a file's name,
+  a radio's host) and, on a line of its own, when it stops by itself, with a bar of its own, Mute and,
   for a background source, Stop. A host hands them over as `soundSources` (the
   same objects as `app.frame.sound.sources`) and takes `sourceLevel:
   {source, volume, muted, live}` (a bar being dragged is `live`: set, not
@@ -415,34 +446,78 @@ For the music players (a Winamp, a radio), the same options on
 
 ### What a sound says of itself
 
-`meta` in what `frameos.audio` and `frameos.video` return, where the source
-says it: a file's tags (ID3, Vorbis comments, MP4: `title`, `artist`,
-`album`, `genre`, `date`, `track`), a radio's `name` and `genre` (icy-name,
-icy-genre) and its current song (`stream`, the ICY `StreamTitle`, as it
-changes), and the codec, bitrate (kbit/s), rate and channels. `duration` is
-on the ref as before. On a Pi ffmpeg reads them from the stream's head; a
-radio's `StreamTitle` comes in the stream itself every few seconds, and the
-runtime reads it there (ffmpeg's command line never shows it).
+`meta` in what `frameos.audio` returns, where the source says it: a file's
+tags (ID3, Vorbis comments, MP4: `title`, `artist`, `album`, `genre`,
+`date`, `track`), a radio's `name` and `genre` (icy-name, icy-genre) and its
+current song (`stream`, the ICY `StreamTitle`, as it changes), and the
+`codec`, `bitrate` (kbit/s), `rate` and `channels`. `duration` is on the ref
+as before. `frameos.video` has its file's `title` and `artist` (ffprobe's
+format tags, read with its probe).
+
+- On a Pi a sound's ffmpeg logs with `-loglevel level+verbose`, every line
+  tagged with its level, and one C reader (`fos_sound_log_line`,
+  `fos_sound_rules.c`, host-tested) takes the tags, codec, rate and channels
+  off the "[info]" dump of its input (its first sound stream's tags fill
+  what the input left empty: an Ogg file's), a radio's song off the http
+  reader's "[verbose] Metadata update for StreamTitle" (said at each
+  metadata block, every few seconds), and its reason for failing off the
+  "[error]" and "[fatal]" lines (the first fatal one, else the last error).
+  Nothing is downloaded or parsed twice.
+- A sound with no tags has no `meta`.
+- Its source in `app.frame.sound.sources` has the `title`, `artist`,
+  `stream` and `name` of it (never its src), and the frame page's Sounds
+  says under each source a radio's song as it changes, else a file's
+  artist and title, else its name.
 
 ### One read
 
-A video's URL is read once: one ffmpeg reads the source and demuxes it, the
-picture's packets as they are (`-c:v copy`) on its stdout and the sound
-decoded to PCM on a second pipe; nothing downloads it twice.
+A video's source is read once (`video/player.nim`): the ffmpeg that reads it
+for its picture writes its sound too, decoded to PCM (`-map 0:a:0 -ac 2 -ar
+48000 -f s16le`) into a second pipe the runtime gives it (`pipe:<fd>`,
+`utils/process.nim` `childPipe` and `passFd`, under the spawn lock). A URL is
+downloaded once, a camera is one session.
 
-- The runtime reads the picture's packets ahead into memory (up to 8 MB,
-  about 8 s of a 1080p film) whatever the picture's ring holds, so a file
-  whose sound lies seconds after its picture in the file (a Matroska
-  cluster) never stops the sound, and hands them to the picture's decoder:
-  the Pi's hardware, as the ISP and zero-copy launches did already (their one
-  ffmpeg gains the sound's pipe and nothing else), or for every other video a
-  second ffmpeg that decodes from its stdin (`-f nut`), as the one ffmpeg
-  did from the source.
-- The sound's PCM goes into its source in the mixer, and the A/V rule
-  ("A video's soundtrack" below) keeps it with the picture as before.
-- A video with no sound to play (`muted`, none in the file, no media output)
-  is one ffmpeg as before. A video unmuted while it plays starts its launch
-  again where it is.
+- **The VideoCore's launches** (the ISP and the zero-copy plane: ffmpeg only
+  demuxes, `-c:v copy -f h264`) gain the sound's output and nothing else,
+  and read the picture's packets up to 8 MB ahead of the decoder, not 1 MB,
+  whatever its frames wait for.
+- **Every other launch** is two ffmpegs: one reads the source (`-ss X
+  -copyts -start_at_zero`, the picture's packets as they are, in NUT, the
+  source's own times), the other decodes them from its stdin (`-copyts -f
+  nut -i pipe:0`, `fps=…:start_time=X`), and a relay in the runtime
+  (`video/fos_relay.c`, a thread, a buffer of 1 MB doubled up to 8 MB as it
+  fills) holds the packets between the two. The decoder's frames waiting for
+  a render never stop the reading ffmpeg, so a file whose sound lies seconds
+  after its picture (a Matroska cluster) never stops the sound. The sound
+  starts at X to the sample, and so does the picture: its frames before X
+  (from the keyframe before) are dropped by the filter.
+- Each launch hands its sound to the mixer **paused** (`adoptSound`,
+  `fos_audio_player_adopt`), from the reader thread; the render thread takes
+  it at its next look (`takeSound`) and lets it play with its picture. A
+  launch's sound and picture start at the same place, so the A/V rule
+  ("A video's soundtrack") rarely has more than a few frames to do.
+- **The pipe is read to its end**, whatever the sound does: ffmpeg fails
+  with all its outputs on a broken one, the picture too. A sound stopped,
+  closed by a newer one under its key, or that the mixer had no room for
+  (`drain_detached`) is read and dropped.
+- **Muted**, a launch carries no sound (a camera wall: no audio decode at
+  all). A video unmuted while it plays starts its launch again where it is,
+  with its sound: a moment's pause of the picture.
+- A source with no sound (ffprobe lists none: `ProbeResult.audio`) is one
+  ffmpeg as before.
+
+Turned down:
+
+- **One ffmpeg decoding the picture and writing the PCM**: a ring full of
+  pictures stops ffmpeg, and with it the sound, whenever the file's sound
+  comes later than its picture. Packets read ahead are small; decoded
+  pictures are not.
+- **The sound behind its own pipe size alone** (no relay, a big pipe): a
+  pipe holds 1 MB on Linux at most without root, a second of 1080p.
+
+Known: a looped file started part way in (`-ss` with `-stream_loop`) drops a
+second or two of picture at its first seam, in ffmpeg's own timing, with or
+without one read; the A/V rule moves the sound to it.
 
 ## Inputs
 
@@ -625,39 +700,31 @@ The picture keeps the clock it had before it had sound, and the sound is
 moved to it (`video/soundtrack.nim`, the rule `fos_av_look` in
 `fos_sound_rules.c`, host-tested).
 
-- **A second ffmpeg** reads the same source for its sound alone (`-map
-  0:a:0 -vn -ac 2 -ar 48000 -f s16le`, `video/args.nim` `soundArgs`),
-  through the same network guard and the same protocol and format
-  whitelists, started from the render thread when the picture first plays,
-  at the picture's time. Its PCM goes into a media stream
-  (`fos_audio_player_start`: a thread of the mixer's module reads the pipe;
-  no Nim, no ref; spawned under the runtime's spawn lock).
+- **Its sound comes from its picture's launch** ("One read" above): a media
+  stream of the mixer (`fos_audio_player_adopt`: a thread of the mixer's
+  module reads the pipe; no Nim, no ref), taken by the render thread at its
+  first look after the launch, from the launch's start.
 - **Kept together** after each take of the picture: where the sound is heard
   (`heard`: what the mixer took, less what the device still holds,
   `snd_pcm_delay`) against the picture's time plus half a frame. More than
-  2 s apart, the sound starts again at the picture's time; more than 0.2 s
-  twice running, it is held back (ahead) or skipped forward (behind); more
-  than 40 ms on average, it plays 0.5 % slower or faster (a resample in the
-  mixer, not heard) until it is within 10 ms. It is looked at only while the
-  mixer takes from it freely (no hold or skip pending, a take in the last
-  250 ms). The first look skips a late start forward, which is what a
-  network source's sound does (a second or two after its picture).
+  0.2 s twice running, it is held back (ahead) or skipped forward (behind);
+  more than 2 s, all of it at once (the sound has no ffmpeg of its own to
+  start again); more than 40 ms on average, it plays 0.5 % slower or faster
+  (a resample in the mixer, not heard) until it is within 10 ms. It is looked
+  at only while the mixer takes from it freely (no hold or skip pending, a
+  take in the last 250 ms). The first look skips the moment between the
+  picture's first frame and the sound's release.
 - **Pause** pauses the stream with the picture, read at each take; the
-  ffmpeg of the sound blocks on its full ring.
-- **Seek, a loop, a new size**: the picture moves and the rule above
-  follows it (a seek is more than 2 s: a new sound from there). A file that
-  loops is read with `-stream_loop -1` and compared round its end.
+  ffmpeg blocks on the sound's full pipe, and the picture is paused too.
+- **Seek, a loop, a new size**: a new launch, and its sound with it. A file
+  that loops is read with `-stream_loop -1` and compared round its end.
 - **Not drawn** (a list over it, another scene): every take renews a
   keep-alive of 2.5 s (longer than a plane's once-a-second take); past it
   the stream is silent, and a scene switched away from pauses it at once.
-- **A live source** (a camera, a live stream: no duration): two connections
-  share no clock, so its sound keeps at most 0.3 s buffered, as near now as
-  its newest frame. Its two reads are two sessions of the camera: the Camera
-  wall sample plays `muted`.
-- **A source with no sound** (ffmpeg: "matches no streams") is tried once and
-  never again for that video. `muted: true` starts no second ffmpeg, and
-  neither does a frame with no media output; an ended or failed sound is
-  tried again after 10 s at most.
+- **A live source** (a camera, a live stream: no duration): its sound keeps
+  at most 0.3 s buffered, as near now as its newest frame.
+- **A source with no sound** plays its picture alone. `muted: true` carries
+  no sound in its launches, and neither does a frame with no media output.
 
 Turned down:
 
@@ -668,32 +735,41 @@ Turned down:
   them as they were, and what it costs (a hold or a skip now and then, a
   0.5 % pitch change while it closes in) is not heard. It can be turned the
   other way later without a change to any scene.
-
 - **ffmpeg writing to ALSA itself** (`-f alsa`, a second output of the same
   child): no live volume (a filter fixed at launch), no clock to take the
   frames by, and two videos would fight for the device. It is the simplest and
   the worst.
-- **The same ffmpeg decoding the picture and writing the PCM as a second
-  pipe**: one read of the source, but a ring full of pictures stops ffmpeg,
-  and with it the sound, whenever the file's sound comes later in it than the
-  picture it goes with (a Matroska file's clusters: seconds). "One read"
-  above reads ahead in compressed packets instead.
+- **A second ffmpeg for the sound** (the first version): two downloads of a
+  URL, two sessions of a camera. "One read" replaced it.
 
 ### What it costs a Pi Zero W
 
-Estimated from docs/video.md's measures (Cloud-W, one core at 1 GHz); the
-hardware test plan measures them:
+Measured on a laptop (an Apple M-series core, ffmpeg 9.1; a 720p H.264 film
+with AAC sound, 50 s of it, as fast as it goes; CPU seconds of every
+ffmpeg, three runs), and scaled to a Pi Zero W (one ARM11 core at 1 GHz,
+no NEON: 30 to 50 times slower) as an estimate the hardware test plan
+checks:
 
-- The sound's ffmpeg: AAC at 44.1 kHz decoded and resampled to 48 kHz is
-  3 to 6 % of the core; MP3 the same; Opus more. Its process is 6 to 10 MB
-  resident.
+| | laptop | a Zero W's core, estimated |
+| --- | --- | --- |
+| The sound alone (AAC to 48 kHz PCM) | 0.08 to 0.09 s | 5 to 9 % |
+| The VideoCore's demux alone | 0.02 to 0.03 s | 1 to 2 % |
+| VideoCore: two reads (demux + the sound's ffmpeg) | 0.13 to 0.14 s | 8 to 13 % |
+| VideoCore: one read | 0.10 to 0.11 s | 6 to 11 % |
+| Decoding the picture (ffmpeg's own, 800x450) | 5.3 to 5.7 s | far past the core |
+| Decoding: two reads / one read (NUT and the relay) | 5.5 to 5.7 / 5.4 to 5.8 s | the same, within the noise |
+
+- **One read saves the second demux and the second process**: 1 to 3 % of a
+  Zero W's core and 6 to 10 MB of memory. The sound's own decode stays, the
+  cost of having sound at all.
+- **The network is what it saves most**: a URL is downloaded once, not
+  twice. A 1080p film at 8 Mbit/s was 16 over a Zero W's 2.4 GHz Wi-Fi,
+  which carries 20 to 25 on a good day; it is 8 now. A camera is one
+  session.
+- The relay copies the packets once (a 720p film is 0.3 MB a second) and
+  holds what the sound is ahead of the picture, a few seconds at most.
 - The mixer: one thread, 10 ms a period, about 1 % of the core for one
-  stream (a multiply and a clip a sample).
-- Memory: the ring, 384 KB a stream.
-- **The network**: the second read of a URL is the second download of the
-  whole file. A 1080p film at 8 Mbit/s is 16 over a Zero W's 2.4 GHz Wi-Fi,
-  which carries 20 to 25 on a good day. That, not the CPU, is why "one read"
-  is next. A file on the frame costs nothing of the kind.
+  stream (a multiply and a clip a sample). The ring: 384 KB a stream.
 
 ### Tones on a Pi
 
@@ -913,6 +989,8 @@ speaker out of range falls back and comes back by itself.
 - **A board rendered on its plane** (docs/server-rendering.md): its tones
   ride `X-FrameOS-Tone` as before, and the board plays them at its own volume
   and mute (its settings store row). Nothing else a plane renders sounds.
+  Its volume keys are its own ("Volume keys on a board rendered on the
+  server").
 - **The Android frame**: today it has no sound. Its runtime is the Linux one
   built for `--os:android`, and the ALSA engine is left out of that build
   (no ALSA, and bionic has no `posix_spawn` before API 28): no outputs, no
@@ -941,28 +1019,39 @@ Later: a Quiet hours setting (a time span when the frame is muted whatever
 happens, under which a scene's sound is not even started), and a store tag
 for scenes that sound by themselves at times nobody is there.
 
-## The first slice
+## What is built
 
 - The contract: `volume`, `muted` (both profiles), `sound_route` (Linux);
-  the four commands in the events contract.
+  the four commands in the events contract; the `microphone` permission and
+  store need.
 - The rules in C, one place each: `fos_volume.c` (the curve, a step, the
-  duty) for every host, `fos_sound_rules.c` (the route, the card list, the synth,
-  the mix, the A/V rule) for Linux and any host after it.
+  duty) for every host; `fos_mix.c` (the sources, their levels, the
+  equalizer, the balance, what is heard) for every host that mixes;
+  `fos_sound_rules.c` (the route, the card list, the synth, the A/V rule,
+  ffmpeg's log) for Linux and any host after it.
 - The ESP32: the two rows, applied to the buzzer, the codec and the clicks;
-  the commands; the frame page; the report.
+  the commands; the frame page; the report; the volume keys of a board
+  rendered on the server. On a board with a codec, MP3 (minimp3) and WAV
+  from the assets and radio streams through `frameos.audio`, `frameos.record`
+  as IMA ADPCM WAV, and the recording mark for any open microphone (the
+  section "ESP32" above).
 - Linux: the mixer and ALSA (`fos_audio_linux.c`), the outputs and the route
-  with the fallback, tones, a video's soundtrack in sync, `frameos.audio`,
-  `app.frame.sound`, the commands, the frame page's Sounds section;
-  Buildroot's ALSA and the Pi OS install.
+  with the fallback, tones, a video's soundtrack in sync and read once,
+  `frameos.audio` with background play, a stop time, the equalizer, the
+  balance, bars, wave and `meta` (tags, a radio's name and song),
+  `app.frame.sound` with its sources, the commands, the frame page's Sounds
+  section (the mixer, the outputs, the microphone), the inputs and
+  `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
 - Both planes: the settings (backend `device_config`, the cloud's contract
-  mirror), the output list as a hardware fact, the SPA's Sound fields, the
-  commands in Button actions, the MCP, the phone apps.
+  mirror), the output and input lists as hardware facts, the SPA's Sound
+  fields, the commands in Button actions, the MCP, the phone apps.
 
 ## Next
 
 - A hardware preset for a DAC HAT (its overlay in `config.txt`) and one for a
   USB speaker.
-- A per-output trim; Quiet hours; the preview playing a soundtrack.
+- A per-output trim; Quiet hours; the preview playing a soundtrack; a
+  meter on the frame page.
 - Spoken voice replies.
 - Bluetooth speakers on a Pi (bluez-alsa), then on the S31.
 - The Android frame's sound.

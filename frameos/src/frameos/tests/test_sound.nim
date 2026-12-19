@@ -40,6 +40,24 @@ proc fos_tone_synth_init(synth: ptr CSynth, hz, ms: ptr uint16, count: cint, rat
 proc fos_tone_synth_run(synth: ptr CSynth, output: ptr int16, frames: uint32): uint32 {.importc,
   header: "fos_sound_rules.h".}
 proc fos_sound_parse_duration(line: cstring): cdouble {.importc, header: "fos_sound_rules.h".}
+type LogMeta {.importc: "fos_sound_meta_t", header: "fos_sound_rules.h".} = object
+  title, artist, album: array[96, char]
+  genre: array[48, char]
+  stream: array[128, char]
+  name: array[96, char]
+  codec: array[24, char]
+  bitrate, rate, channels: cint
+proc fos_sound_log_line(meta: ptr LogMeta, line: cstring, error: cstring, size: csize_t): cint {.importc,
+  header: "fos_sound_rules.h".}
+
+proc readLog(lines: openArray[string], meta: var LogMeta, error: var string) =
+  var said: array[160, char]
+  for line in lines:
+    discard fos_sound_log_line(addr meta, line.cstring, cast[cstring](addr said[0]), csize_t(said.len))
+  error = $cast[cstring](addr said[0])
+
+proc textOf(field: openArray[char]): string =
+  $cast[cstring](unsafeAddr field[0])
 proc fos_av_init(av: ptr CAv) {.importc, header: "fos_sound_rules.h".}
 proc fos_av_look(av: ptr CAv, soundAt, pictureAt, duration: cdouble): CAvStep {.importc,
   header: "fos_sound_rules.h".}
@@ -173,6 +191,72 @@ suite "a tone on a Pi":
       check buf[i * 2] == 0
 
 suite "ffmpeg's words":
+  test "what a sound says of itself: a file's tags, a radio's name and its song as it changes":
+    var meta: LogMeta
+    var error = ""
+    readLog([
+      "[tcp @ 0x7c49003020] [verbose] Successfully connected to 127.0.0.1 port 18731",
+      "[in#0 @ 0x7c49010000] [warning] invalid concatenated file detected - using bitrate for duration",
+      "[http @ 0x7c49002f80] [verbose] Metadata update for StreamTitle: Song 0",
+      "[info] Input #0, mp3, from 'http://radio.example/stream':",
+      "[info]   Metadata:",
+      "[info]     title           : File Title",
+      "[info]     artist          : Some Artist",
+      "[info]     encoder         : Lavf63.16.100",
+      "[info]     icy-name        : Night Harbor FM",
+      "[info]     icy-genre       : Ambient",
+      "[info]     StreamTitle     : Song 0",
+      "[info]   Duration: N/A, start: 0.025057, bitrate: 128 kb/s",
+      "[info]   Stream #0:0: Audio: mp3 (mp3float), 44100 Hz, stereo, fltp, 128 kb/s, start 0.025057",
+      "[info]     Metadata:",
+      "[info]       encoder         : Lavc63.24",
+      "[aist#0:0/mp3 @ 0x7c48c10300] [dec:mp3float @ 0x7c48c18280] [verbose] Starting thread...",
+      "[info] Output #0, s16le, to 'pipe:1':",
+      "[info]   Metadata:",
+      "[info]     title           : Not this one",
+      "[info]   Stream #0:0: Audio: pcm_s16le, 48000 Hz, stereo, s16, 1536 kb/s",
+      "[http @ 0x7c49002f80] [verbose] Metadata update for StreamTitle: Song 1 - A Long Name"], meta, error)
+    check textOf(meta.title) == "File Title"
+    check textOf(meta.artist) == "Some Artist"
+    check textOf(meta.name) == "Night Harbor FM"
+    check textOf(meta.genre) == "Ambient"
+    check textOf(meta.stream) == "Song 1 - A Long Name"
+    check textOf(meta.codec) == "mp3"
+    check meta.rate == 44100 and meta.channels == 2 and meta.bitrate == 128
+    check error == "" # a warning is no reason
+
+    # An Ogg file's tags are its sound stream's.
+    var ogg: LogMeta
+    readLog([
+      "[info] Input #0, ogg, from 'song.opus':",
+      "[info]   Duration: 00:00:02.01, start: 0.000000, bitrate: 69 kb/s",
+      "[info]   Stream #0:0: Audio: opus, 48000 Hz, mono, fltp, delay 312",
+      "[info]     Metadata:",
+      "[info]       encoder         : Lavc63.24.100 libopus",
+      "[info]       title           : Ogg Title",
+      "[info]       ARTIST          : Ogg Artist",
+      "[info] Stream mapping:"], ogg, error)
+    check textOf(ogg.title) == "Ogg Title" and textOf(ogg.artist) == "Ogg Artist"
+    check textOf(ogg.codec) == "opus" and ogg.channels == 1 and ogg.rate == 48000
+    check ogg.bitrate == 69
+
+  test "ffmpeg's reason: its first fatal line, else its last error":
+    var meta: LogMeta
+    var error = ""
+    readLog([
+      "[fatal] Stream map '' matches no streams.",
+      "To ignore this, add a trailing '?' to the map.",
+      "[error] Failed to set value '0:a:0' for option 'map': Invalid argument",
+      "[fatal] Error opening output files: Invalid argument"], meta, error)
+    check error == "Stream map '' matches no streams."
+    check soundless(error)
+    var refused: LogMeta
+    readLog([
+      "[tcp @ 0x7b8d003020] [verbose] Starting connection attempt to 127.0.0.1 port 1",
+      "[in#0 @ 0x7b8d010000] [error] Error opening input: Connection refused",
+      "[error] Error opening input file http://127.0.0.1:1/nothing."], refused, error)
+    check error == "Error opening input file http://127.0.0.1:1/nothing."
+
   test "a duration, a live stream's, and a line with none":
     check abs(fos_sound_parse_duration("  Duration: 00:03:12.34, start: 0.000000, bitrate: 128 kb/s") - 192.34) < 1e-9
     check fos_sound_parse_duration("  Duration: N/A, start: 0.0, bitrate: N/A") == -1
@@ -180,7 +264,7 @@ suite "ffmpeg's words":
 
   test "the sound's command line":
     let file = VideoSource(input: "/srv/assets/song.mp3")
-    let args = soundArgs(file, 12.5, loopFile = true, alone = true)
+    let args = soundArgs(file, 12.5, loopFile = true)
     check args.join(" ").contains("-format_whitelist " & SoundFormats)
     check args.join(" ").contains("-ss 12.500 -stream_loop -1 -i /srv/assets/song.mp3 -map 0:a:0 -vn")
     check args[^7 .. ^1] == @["-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1"]
@@ -298,7 +382,8 @@ suite "the mixer, on no device":
     check player.state == spEnded
     check abs(player.heard - 0.5) < 0.02
     player.stop()
-    var silent = startSound("/bin/sh", @["-c", "echo \"Stream map '0:a:0' matches no streams.\" >&2; exit 1"],
+    # ffmpeg's log as soundArgs asks for it: each line tagged with its level.
+    var silent = startSound("/bin/sh", @["-c", "echo \"[fatal] Stream map '0:a:0' matches no streams.\" >&2; exit 1"],
       skMedia, 1.0, false, error)
     for i in 0 ..< 200:
       if silent.state == spFailed: break

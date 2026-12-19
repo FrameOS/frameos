@@ -174,7 +174,7 @@ else:
         return i
     -1
 
-  proc videoJson(runtime: JsAppRuntime, video: JsVideo): JsonNode =
+  proc videoJson(runtime: JsAppRuntime, video: JsVideo, bars = 0, wave = 0): JsonNode =
     let image = if video.player.isNil: nil else: video.player.shownImage()
     result = %*{"__frameosType": "imageRef", "id": video.id,
       "width": (if image.isNil: 0 else: image.width), "height": (if image.isNil: 0 else: image.height),
@@ -186,6 +186,17 @@ else:
     # Its sound plays now (docs/audio.md): it has one, and the frame has an
     # output for it.
     result["audio"] = %(video.sound.playing and not video.muted)
+    # Its sound as the frame's mixer has it: its key, the owner's level for
+    # it, and what is heard of it now when asked.
+    if video.sound.source.len > 0:
+      result["source"] = %video.sound.source
+      let level = sourceLevel(video.sound.source)
+      result["mixer"] = %*{"volume": level.level, "muted": level.muted}
+    if bars > 0 or wave > 0:
+      let heard = video.sound.heardNow(bars, wave)
+      if bars > 0: result["bars"] = %heard.bars
+      if wave > 0: result["wave"] = %heard.wave
+      result["peak"] = %[heard.peak[0], heard.peak[1]]
     let status = video.player.status()
     result["state"] = %status.state
     result["time"] = %(round(status.time * 1000) / 1000)
@@ -199,6 +210,13 @@ else:
     if status.decoder.len > 0:
       result["decoder"] = %status.decoder
       result["fast"] = %status.fast
+    # Its tags, where the file says them (docs/audio.md "What a sound says
+    # of itself").
+    if status.title.len > 0 or status.artist.len > 0:
+      let meta = newJObject()
+      if status.title.len > 0: meta["title"] = %status.title
+      if status.artist.len > 0: meta["artist"] = %status.artist
+      result["meta"] = meta
     if status.error.len > 0:
       result["error"] = %status.error
 
@@ -208,6 +226,28 @@ else:
     if volume.isNil or volume.kind notin {JInt, JFloat}: 1.0
     else: clamp(volume.getFloat(), 0.0, 1.0)
 
+  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
+    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
+    preamp = 0
+    for b in bands.mitems: b = 0
+    let eq = arg{"eq"}
+    if eq.isNil or eq.kind != JObject:
+      return
+    let pre = eq{"preamp"}
+    if not pre.isNil and pre.kind in {JInt, JFloat}:
+      preamp = clamp(pre.getFloat(), -12.0, 12.0)
+    let given = eq{"bands"}
+    if not given.isNil and given.kind == JArray:
+      for i in 0 ..< min(10, given.len):
+        if given[i].kind in {JInt, JFloat}:
+          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
+
+  proc nameSound(owner: AppRoot, video: var JsVideo) =
+    ## Its key in the frame's mixer: "<scene id>/<video key>".
+    if video.sound.source.len == 0:
+      video.sound.source = (if owner.scene.isNil: "" else: owner.scene.id.string) & "/" & video.key
+      if video.sound.source.len > 79: video.sound.source.setLen(79)
+
   proc followSound(owner: AppRoot, video: var JsVideo) =
     ## After a take of its picture: its sound moved to it (soundtrack.nim).
     if video.player.isNil:
@@ -215,10 +255,8 @@ else:
     let status = video.player.status()
     let fps = if status.fps > 0: status.fps else: 25.0
     let wasNone = video.sound.none
-    if video.sound.source.len == 0:
-      video.sound.source = (if owner.scene.isNil: "" else: owner.scene.id.string) & "/" & video.key
-      if video.sound.source.len > 79: video.sound.source.setLen(79)
-    video.sound.follow(video.source, status.time + 0.5 / fps, status.state == "playing",
+    nameSound(owner, video)
+    video.sound.follow(video.player, video.source, status.time + 0.5 / fps, status.state == "playing",
       live = status.probed and status.duration <= 0, duration = status.duration,
       loop = video.player.looping, share = video.share, muted = video.muted)
     if video.sound.none and not wasNone and not video.toldSound:
@@ -282,17 +320,26 @@ else:
       runtime.videos.add video
       at = runtime.videos.high
     template video: untyped = runtime.videos[at]
-    # Its sound (docs/audio.md): the app's share of the frame's volume, or none.
+    # Its sound (docs/audio.md): the app's share of the frame's volume, or
+    # none, and its eq and balance, as frameos.audio's.
     video.share = shareArg(arg)
     video.muted = arg{"muted"}.getBool(false)
+    eqArg(arg, video.sound.preamp, video.sound.bands)
+    video.sound.balance = clamp(arg{"balance"}.getFloat(0), -1.0, 1.0)
+    video.sound.label = shownName(src)
     if not video.player.isNil:
       video.player.setLoop(arg{"loop"}.getBool(false))
       video.player.setPaused(arg{"paused"}.getBool(false))
       video.player.setMaxFps(arg{"fps"}.getFloat(DefaultMaxFps))
       video.player.lastUse = nowSeconds()
       video.fit = arg{"fit"}.getStr()
+      # Said before its first launch, so that one carries its sound (one
+      # read, docs/audio.md): the picture's ffmpeg is the sound's.
+      nameSound(e.owner, video)
+      video.player.wantSound(not video.muted and soundCanPlay(skMedia), video.sound.kept, video.sound.source,
+        video.share)
       runtime.images[video.id] = video.player.shownImage()
-    runtime.videoJson(video)
+    runtime.videoJson(video, clamp(arg{"bars"}.getInt(0), 0, 75), clamp(arg{"wave"}.getInt(0), 0, 576))
 
   proc videoStillJson(e: JsAppEvalEnv, arg: JsonNode): JsonNode =
     ## `frameos.videoFrame(src, {at, width, height, fit, keep, timeout, whole})`:
@@ -408,7 +455,7 @@ else:
     sound.startAt = max(at, 0)
     sound.stopped = false
     var error = ""
-    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile, alone = true),
+    sound.player = startSound(ffmpegCommand(), soundArgs(sound.source, sound.startAt, sound.loopFile),
       skMedia, sound.share, paused = sound.paused or (sound.away and not sound.background), error,
       source = sound.mixKey, sourceKind = sourceAudio)
     sound.error = error
@@ -465,6 +512,10 @@ else:
     result["time"] = %(round((if state == spEnded and duration > 0: duration else: sound.audioTime()) * 1000) / 1000)
     result["duration"] = (if duration > 0: %(round(duration * 1000) / 1000) else: newJNull())
     result["live"] = %(duration == -1.0)
+    # What it says of itself: its tags, a radio's name and song (docs/audio.md).
+    let meta = sound.player.meta
+    if not meta.isNil:
+      result["meta"] = meta
     # Heard: an output takes it (an output could be missing: nothing hears it).
     result["audible"] = %(sound.player.routed and not sound.muted and not level.muted and level.level > 0)
     if bars > 0 or wave > 0:
@@ -481,22 +532,6 @@ else:
     ## `frameos.audio(key)` when nothing plays under the key.
     %*{"__frameosType": "audio", "id": 0, "audio": key, "source": mixKeyOf(sceneId, key), "state": "stopped",
        "background": true, "volume": 1.0, "muted": false, "stopAt": nil}
-
-  proc eqArg(arg: JsonNode, preamp: var float, bands: var array[10, float]) =
-    ## `eq`: `{preamp, bands}` in dB, -12 to 12; null or left out is flat.
-    preamp = 0
-    for b in bands.mitems: b = 0
-    let eq = arg{"eq"}
-    if eq.isNil or eq.kind != JObject:
-      return
-    let pre = eq{"preamp"}
-    if not pre.isNil and pre.kind in {JInt, JFloat}:
-      preamp = clamp(pre.getFloat(), -12.0, 12.0)
-    let given = eq{"bands"}
-    if not given.isNil and given.kind == JArray:
-      for i in 0 ..< min(10, given.len):
-        if given[i].kind in {JInt, JFloat}:
-          bands[i] = clamp(given[i].getFloat(), -12.0, 12.0)
 
   proc stopAtArg(arg: JsonNode, now: var int64): bool =
     ## `stopAt`: epoch ms; null or 0 clears it; left out leaves it as it is

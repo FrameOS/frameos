@@ -515,6 +515,22 @@ fos_event_result_t fos_events_dispatch(fos_event_origin_t origin, const char *na
     return dispatch_event(origin, name, payload_json, false);
 }
 
+fos_event_result_t fos_events_dispatch_mapped(const char *name, int rule, const char *emit, const char *as_json)
+{
+    char escaped_name[2 * FOS_CUSTOM_EVENT_MAX_NAME_LENGTH + 8];
+    char escaped_emit[2 * FOS_CUSTOM_EVENT_MAX_NAME_LENGTH + 8];
+    json_escape_into(escaped_name, sizeof(escaped_name), name);
+    json_escape_into(escaped_emit, sizeof(escaped_emit), emit);
+    const char *as = as_json && as_json[0] ? as_json : "{}";
+    char line[384];
+    int used = snprintf(line, sizeof(line),
+                        "{\"event\":\"event:mapped\",\"source\":\"esp32\",\"name\":\"%s\",\"scope\":\"frame\","
+                        "\"rule\":%d,\"as\":%s,\"emit\":\"%s\"}",
+                        escaped_name, rule, as, escaped_emit);
+    if (used > 0 && (size_t)used < sizeof(line)) frameos_nim_log_hook(line);
+    return dispatch_event(FOS_ORIGIN_EVENT_MAP, emit, as, false);
+}
+
 fos_event_result_t fos_events_dispatch_from_plane(fos_event_origin_t origin, const char *name,
                                                   const char *payload_json)
 {

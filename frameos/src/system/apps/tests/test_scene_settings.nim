@@ -2175,7 +2175,8 @@ check "the_frame_page_has_the_mixer_and_the_microphone":
            "background": false, "volume": 100, "muted": false, "output": "hdmi", "peak": [0, 0]},
           {"source": "internet-radio/radio", "scene": "internet-radio", "key": "radio", "kind": "audio",
            "state": "playing", "background": true, "volume": 80, "muted": false, "output": "hdmi",
-           "peak": [0.2, 0.2], "label": "Night Harbor FM", "stopAt": stops},
+           "peak": [0.2, 0.2], "label": "Night Harbor FM", "stopAt": stops,
+           "meta": {"name": "Night Harbor FM", "stream": "Tide Pools - Slow Water"}},
           {"source": "voice-memos/memo", "scene": "voice-memos", "key": "memo", "kind": "record", "state": "playing",
            "background": false, "volume": 100, "muted": false, "output": "", "peak": [0.1, 0.1]}],
         "soundInputs": [
@@ -2198,9 +2199,9 @@ check "the_frame_page_has_the_mixer_and_the_microphone":
   if previews.len > 0: scene.drawSized(480, 1400).writeFile(previews / "settings-frame-mixer.png")
   doAssert "Playing now" in said and "Microphone\n" in said and "Microphone gain" in said and
     "Records with" in said and "Voice chat hears with" notin said, said
-  # By the scene's own name; what plays, and when it stops on a line of its
-  # own.
-  doAssert "Internet radio\nNight Harbor FM\nStops at " in said and "Voice memos\nRecording" in said and
+  # By the scene's own name; what plays (a radio's song as it changes), and
+  # when it stops on a line of its own.
+  doAssert "Internet radio\nTide Pools - Slow Water\nStops at " in said and "Voice memos\nRecording" in said and
     "Volume 80%" in said, said
   doAssert "Taps, keys and tones" in said, said
   # In order: the frame's volume and Mute, what plays, where it plays, the

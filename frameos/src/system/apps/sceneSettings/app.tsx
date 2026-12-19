@@ -1188,7 +1188,10 @@ function sourcesCard(sources) {
     const quiet = source.muted === true
     const pct = clamp(int(source.volume, 100), 0, 100)
     const level = (to, live, mute) => host('apply', { sourceLevel: { source: key, volume: clamp(to, 0, 100), muted: mute, live } })
-    let about = source.kind === 'record' ? 'Recording' : str(source.label)
+    // A radio's song as it changes, else a file's artist and title, else its name.
+    const meta = source.meta && typeof source.meta === 'object' ? source.meta : {}
+    const tagged = [str(meta.artist), str(meta.title)].filter((part) => part).join(' - ')
+    let about = source.kind === 'record' ? 'Recording' : str(meta.stream) || tagged || str(source.label)
     if (source.state === 'paused' && source.kind !== 'feedback') about = about ? `${about}, paused` : 'Paused'
     const stops = typeof source.stopAt === 'number' && source.stopAt > 0 ? `Stops at ${clock(source.stopAt)}` : ''
     rows.push(
