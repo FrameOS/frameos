@@ -30,6 +30,7 @@ static const char *TAG = "fos_codec";
 
 #if FOS_CODEC_I2S
 #include "esp_attr.h"
+#include "esp_rom_sys.h"
 #include "esp_heap_caps.h"
 #include "esp_private/gdma.h"
 #include "esp_private/gpio.h"
@@ -265,6 +266,9 @@ static void i2s_setup(const fos_codec_pins_t *pins)
     }
 }
 
+/* The stream's buffer played (below): the player's cue. */
+static bool on_tx_eof(gdma_channel_handle_t chan, gdma_event_data_t *event, void *user);
+
 static esp_err_t tone_ring_setup(void)
 {
     s_tone = heap_caps_calloc(1, TONE_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -375,6 +379,21 @@ static void stream_stop_locked(void)
     set_rate_locked(FOS_CODEC_SAMPLE_RATE);
     if (s_pa_pin >= 0) gpio_set_level((gpio_num_t)s_pa_pin, s_tone_on ? 1 : 0);
     tx_run_locked(s_tone_on || s_rx_on);
+}
+
+/* The stream's 8 KB of internal RAM back until the next sound, once its
+ * feeder said it is done (fos_codec_stream_end: a stream the microphone
+ * stopped keeps them, its feeder may still be writing). The DMA is off them,
+ * and an interrupt on the other core past its s_streaming look has had a
+ * millisecond to finish its buffer. */
+static void stream_free_locked(void)
+{
+    if (s_streaming || !s_stream) return;
+    esp_rom_delay_us(1000);
+    heap_caps_free(s_stream);
+    heap_caps_free(s_stream_desc);
+    s_stream = NULL;
+    s_stream_desc = NULL;
 }
 
 static void fill_tone(uint32_t freq_hz, int16_t amplitude)
@@ -583,6 +602,7 @@ void fos_codec_stream_end(void)
     /* A note that sounded in the mix is not carried over into the ring. */
     s_tone_on = false;
     stream_stop_locked();
+    stream_free_locked();
     xSemaphoreGive(s_lock);
 #endif
 }

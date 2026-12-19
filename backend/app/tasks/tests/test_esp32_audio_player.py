@@ -9,7 +9,8 @@ import pytest
 # Runs the host tests of the ESP32's sound player's pure parts (docs/audio.md
 # "ESP32"): the byte ring between its tasks (two threads), what a stream's
 # bytes are (codecs, URLs, the request, an HTTP or ICY head, ICY metadata,
-# playlists), an MP3's ID3 tag and a WAV played (IMA ADPCM decoded). Pure C:
+# playlists), an MP3's ID3 tag, a WAV played (IMA ADPCM decoded) and the
+# player's arithmetic (samples, the codec's buffers owed, the pace). Pure C:
 # a laptop compiler is all they need, and each runs again under
 # AddressSanitizer where the compiler has it, because every one of them reads
 # bytes off the network or a card.
@@ -22,9 +23,10 @@ SUITES = {
     "test_fos_audio_stream": (["fos_audio_stream.c"], []),
     "test_fos_id3": (["fos_id3.c", "fos_audio_stream.c"], []),
     "test_fos_wav_read": (["fos_wav_read.c"], ["-lm"]),
+    "test_fos_audio_pcm": (["fos_audio_pcm.c"], []),
 }
 
-PURE = ["fos_audio_ring.c", "fos_audio_stream.c", "fos_id3.c", "fos_wav_read.c"]
+PURE = ["fos_audio_ring.c", "fos_audio_stream.c", "fos_id3.c", "fos_wav_read.c", "fos_audio_pcm.c"]
 
 
 def test_the_player_s_readers_are_pure():
