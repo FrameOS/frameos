@@ -56,9 +56,9 @@ suite "bmpIsProvablyOpaque":
     check not bmpIsProvablyOpaque(bmpHeader(24, 3))
     check not bmpIsProvablyOpaque(bmpHeader(24, 6))
 
-  test "RLE-compressed palette bitmaps stay safe":
-    check bmpIsProvablyOpaque(bmpHeader(8, 1))
-    check bmpIsProvablyOpaque(bmpHeader(4, 2))
+  test "RLE bitmaps are not proven opaque: a pixel the stream skips is transparent":
+    check not bmpIsProvablyOpaque(bmpHeader(8, 1))
+    check not bmpIsProvablyOpaque(bmpHeader(4, 2))
 
   test "a truncated or non-BMP header is never proven opaque":
     check not bmpIsProvablyOpaque("")
