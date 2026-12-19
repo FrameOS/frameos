@@ -197,10 +197,18 @@ When it does this:
 - **As a stick**, after each picture went on the stick, four tries 20 s
   apart (the display is busy with the stick first).
 
+A display that does not answer is asleep to the board (`emdx:waiting`), but
+it may as well be out of the board's reach: on the owner's network
+(2026-12-19) a board on another subnet reached other hosts of the display's
+subnet and never the display, which answered as soon as the board joined
+its Wi-Fi. Put the board on the display's own network.
+
 The battery goes into the frame's metrics where the board has none of its
 own: `batteryPercent`, `onBattery` (false while the display is on its
 charger) and `batterySource` `display`, so the battery chart and the low
-battery warning work as for any frame. `status` on the console prints what
+battery warning work as for any frame. Each read takes a sample at once
+(`fos_client_sample_metrics`): the board has power only while the display is
+awake, and the next render's sample would come after it. `status` on the console prints what
 the board last read (`emdx_status:`) and its settings (`emdx:`, the PIN only
 as `set`).
 

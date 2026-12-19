@@ -282,7 +282,7 @@ static open_result_t conn_open(conn_t *c, const char *host, const char *pin, con
     bool asleep = false;
     c->fd = connect_within(&to, CONNECT_TIMEOUT_MS, &asleep);
     if (c->fd < 0) {
-        *why = asleep ? "the display is not on the network: asleep?" : "no socket for the display";
+        *why = asleep ? "the display does not answer: asleep, or not reachable from the board's network?" : "no socket for the display";
         return asleep ? OPEN_ASLEEP : OPEN_FAILED;
     }
     struct sockaddr_in local;
