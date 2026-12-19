@@ -261,8 +261,48 @@ describe("the Settings panel on a cloud-managed Linux frame", () => {
     expect(flip?.matches(":disabled")).toBe(true);
     // Every gated batch says so — the extended one, the hardware one, the
     // display driver, the input batch, the colours batch, the button
-    // actions (the frame's event map), the scale and the frame page switch.
-    expect(screen.getAllByText(/once the frame connects and reports its version/i).length).toBe(8);
+    // actions (the frame's event map), the scale, the frame page switch and
+    // the sound.
+    expect(screen.getAllByText(/once the frame connects and reports its version/i).length).toBe(9);
+  });
+
+  it("sets the volume, the mute and where each kind of sound goes, on firmware that has them (docs/audio.md)", () => {
+    const outputs = [
+      { id: "alsa:vc4hdmi0", kind: "hdmi", name: "HDMI 1", present: true, media: true, feedback: true },
+      { id: "alsa:vc4hdmi1", kind: "hdmi", name: "HDMI 2", present: false },
+      { id: "alsa:Device", kind: "usb", name: "USB Audio", present: true },
+    ];
+    const pi = cloudFrame("raspberry-pi-64", "2026.12.7", undefined, { volume: 60, muted: false, soundOutputs: outputs });
+    renderPanel(pi);
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    const slider = screen.getByTestId("volume-slider") as HTMLInputElement;
+    expect(slider.value).toBe("60");
+    expect(slider.matches(":disabled")).toBe(false);
+    fireEvent.change(slider, { target: { value: "35" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.volume).toBe(35);
+    // Automatic says what it picks now; an output not there now says so.
+    const media = screen.getByText("Media plays on").closest("div")!.querySelector("select")!;
+    const labels = Array.from(media.querySelectorAll("option")).map((option) => option.textContent);
+    expect(labels).toEqual(["Automatic (now HDMI 1)", "HDMI 1", "HDMI 2 (not connected)", "USB Audio"]);
+    fireEvent.change(media, { target: { value: "alsa:Device" } });
+    expect(frameLogic({ frameId: pi.id }).values.frameForm.sound_route).toEqual({ media: "alsa:Device", feedback: "" });
+    cleanup();
+
+    // Below the floor: drawn, disabled, and says why.
+    renderPanel(cloudFrame("raspberry-pi-64", "2026.12.6"));
+    expect((screen.getByTestId("volume-slider") as HTMLInputElement).matches(":disabled")).toBe(true);
+    expect(screen.getByText(/The volume needs FrameOS 2026\.12\.7 or newer/)).toBeTruthy();
+    cleanup();
+
+    // An ESP32 that makes sounds gets the volume and the mute, and no outputs to pick.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: true }));
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    expect(screen.queryByText("Media plays on")).toBeNull();
+    cleanup();
+
+    // One that makes none draws no Sound at all.
+    renderPanel(cloudFrame("esp32-s3", "2026.12.7", undefined, { sounds: false }));
+    expect(screen.queryByRole("heading", { name: "Sound" })).toBeNull();
   });
 
   it("offers the display driver on firmware that takes it, showing the one the frame reports", () => {

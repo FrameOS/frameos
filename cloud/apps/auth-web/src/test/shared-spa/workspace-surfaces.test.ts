@@ -326,12 +326,14 @@ describe("the esp32 cloud device profile", () => {
     // renders under their own heading.
     // Local network access too: the switch is a device verb, not a pushed setting.
     // Button actions (the frame's event map, 2026.10.20) renders on every
-    // surface from the shared list below the cloud blocks.
+    // surface from the shared list below the cloud blocks, and so does Sound
+    // (the volume and the mute, 2026.12.7) on a board that makes sounds.
     const esp32Sections = [
       "frame-settings-layouts",
       "frame-settings-power",
       "frame-settings-palette",
       "frame-settings-colors",
+      "frame-settings-sound",
       "frame-settings-lan-access",
       "frame-settings-button-actions",
     ];

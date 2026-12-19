@@ -105,6 +105,28 @@ export type CpuMode = 'auto' | 'battery' | 'performance'
 /** The sounds of a tap and a press (docs/cloud-frames-contract.json `click_sounds`). More modes may join. */
 export type ClickSounds = 'silent' | 'normal'
 
+/** Where each kind of sound goes (the contract's `sound_route`, docs/audio.md "Where sounds go"):
+ * an output id from the frame's `soundOutputs`, "" or absent the automatic one. Linux only. */
+export interface SoundRoute {
+  media?: string
+  feedback?: string
+}
+
+/** One output a frame can sound through (`hardware.soundOutputs`, docs/audio.md "Outputs"). */
+export interface SoundOutput {
+  /** Stable: `buzzer`, `speaker`, a Pi's `alsa:<card id>`, later `bt:<address>`. */
+  id: string
+  /** buzzer, speaker, hdmi, headphones, i2s, usb, bluetooth, android, browser; more may join. */
+  kind: string
+  /** What a person reads ("HDMI 1", "Headphone jack", a card's own name). */
+  name: string
+  /** Whether it can be heard now (a monitor on that HDMI port, the card plugged in). */
+  present: boolean
+  /** Where media / signals go now. */
+  media?: boolean
+  feedback?: boolean
+}
+
 /** Where an ESP32's scenes run (the contract's `render_mode`, docs/server-rendering.md):
  * on the frame's own runtime, or on its control plane, which hands it the finished picture. */
 export type RenderMode = 'local' | 'remote'
@@ -188,6 +210,13 @@ export interface FrameType {
     clickSounds?: ClickSounds | null
     /** ESP32 only: the board makes sounds (a buzzer, a speaker, an LED that follows them), 2026.11.15+. */
     sounds?: boolean | null
+    /** The frame's volume (0..100) and mute, which every sound obeys (docs/audio.md), 2026.12.7+. */
+    volume?: number | null
+    muted?: boolean | null
+    /** What the frame can sound through and where each kind of sound goes now (docs/audio.md "Outputs"), 2026.12.7+. */
+    soundOutputs?: SoundOutput[] | null
+    /** Linux only: where each kind of sound was chosen to go (`sound_route`), 2026.12.7+. */
+    soundRoute?: SoundRoute | null
     /** ESP32 only: the board has an accelerometer (docs/accelerometer.md). */
     imu?: boolean | null
     /** ESP32 only: auto-rotate, the picture turned upright as the frame is turned (`auto_rotate`, 2026.11.17+). */
@@ -435,6 +464,13 @@ export interface FrameType {
     /** Auto-rotate: the picture turned upright as the frame is turned, by its accelerometer. Default off. */
     autoRotate?: boolean
     auto_rotate?: boolean
+    /** The frame's volume in percent and its mute (docs/audio.md "One volume, one mute"):
+     * a Pi's frame.json deviceConfig and an ESP32's settings poll. Unset = 100 and not muted. */
+    volume?: number
+    muted?: boolean
+    /** Linux: where each kind of sound goes (frame.json deviceConfig.soundRoute); unset = automatic. */
+    soundRoute?: SoundRoute
+    sound_route?: SoundRoute
     /** ESP32: the chip's clock (main.c, at boot); unset = auto. */
     cpuMode?: CpuMode
     cpu_mode?: CpuMode
@@ -582,6 +618,11 @@ export interface FrameType {
   emdx_standby?: string
   /** ESP32: the chip's clock, 160 MHz (battery) or 240 (performance); unset = auto. */
   cpu_mode?: CpuMode
+  /** The frame's volume in percent and its mute (docs/audio.md), both profiles (2026.12.7+); unset = 100, not muted. */
+  volume?: number
+  muted?: boolean
+  /** Linux: where each kind of sound goes (`sound_route`, 2026.12.7+); unset = automatic. */
+  sound_route?: SoundRoute
   /** The experimental e-paper waveform (docs/epaper-waveforms.md); unset = stock. */
   epaper_waveform?: string
   /** That waveform's options as text (`name=value` pairs); unset or "" = the waveform's own. */
@@ -728,6 +769,10 @@ export interface FrameType {
   buildroot?: FrameBuildrootConfig
   embedded?: FrameEmbeddedConfig
   rpios?: FrameRpiOSConfig
+  /** Backend only: what a Linux frame last said of its sound (its `sound:outputs`
+   * log line, docs/audio.md): the outputs and where each kind goes. Read through
+   * utils/frameSound.ts, never here. A cloud frame says it as `hardware.soundOutputs`. */
+  sound?: { outputs?: SoundOutput[] | null; route?: SoundRoute | null; at?: string | null } | null
   terminal_history?: string[]
   active_connections?: number
   // Cloud frames only: whether the device's management WebSocket is live on
@@ -911,10 +956,11 @@ export interface ScheduledEvent {
   /**
    * setCurrentScene shows a scene; restart / reboot (ScheduledEventName,
    * utils/scheduleEvents.ts) carry an empty payload, and so does a scene's
-   * custom event, which is any other name.
+   * custom event, which is any other name. setVolume carries the volume or
+   * the mute it sets (docs/audio.md "Commands").
    */
   event: string
-  payload: { sceneId?: string; state?: Record<string, any> }
+  payload: { sceneId?: string; state?: Record<string, any>; volume?: number; muted?: boolean }
   disabled?: boolean
 }
 

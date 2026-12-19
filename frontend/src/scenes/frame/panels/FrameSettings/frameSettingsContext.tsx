@@ -28,6 +28,8 @@ import {
   cloudFrameSupportsEsp32CpuMode,
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingsMinVersion,
+  cloudFrameSupportsSound,
+  soundCloudFrameSettingsMinVersion,
   cloudFrameSupportsEpaperWaveform,
   epaperWaveformCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32RenderMode,
@@ -75,6 +77,7 @@ import { backendFrameRenderMode, cloudFrameRenderMode, frameCanRenderItself } fr
 import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
+import { frameSoundOutputs, soundRouteOf, volumeOf } from '../../../../utils/frameSound'
 import { frameHasAccelerometer } from '../../../../utils/accelerometer'
 import {
   epaperWaveform,
@@ -90,6 +93,7 @@ import type {
   FrameType,
   GPIOButton,
   Palette,
+  SoundOutput,
 } from '../../../../types'
 import type { Option } from '../../../../components/Select'
 import {
@@ -233,6 +237,24 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
    */
   clickSounds: { value: ClickSounds; disabledReason: string | undefined } | null
   setClickSounds: (value: ClickSounds) => void
+  /**
+   * The frame's sound (docs/audio.md), null where it makes none: its one
+   * volume (0..100) and mute, which every sound obeys, on any Linux frame and
+   * on an ESP32 board that makes sounds; and on a Linux frame where each kind
+   * of sound goes (`route`: an output id each, "" automatic, with the outputs
+   * the frame reported). The cloud pushes `volume`, `muted`, `sound_route`;
+   * a backend keeps `volume`, `muted`, `soundRoute` in device_config (a Pi's
+   * frame.json deviceConfig, an ESP32's settings poll). Also set on the frame
+   * page and by the volume commands, which the planes adopt.
+   */
+  sound: {
+    volume: number
+    muted: boolean
+    disabledReason: string | undefined
+    appliedNote: string
+    route: { media: string; feedback: string; outputs: SoundOutput[] } | null
+  } | null
+  setSound: (patch: { volume?: number; muted?: boolean; media?: string; feedback?: string }) => void
   /**
    * ESP32 boards with an accelerometer (utils/accelerometer.ts), null elsewhere:
    * auto-rotate, the picture turned upright as the frame is turned. The cloud
@@ -917,6 +939,65 @@ export function FrameSettingsProvider({
     next.clickSounds = value
     setFrameFormValues({ device_config: next })
   }
+  // The frame's volume and mute (docs/audio.md): any Linux frame, and an
+  // ESP32 board that makes sounds; where each kind of sound goes, a Linux
+  // frame's alone (an ESP32 board has one output).
+  const soundOnCloud = surface === 'cloudLinux' || (esp32CloudProfile && hasSounds)
+  const soundOnDevice =
+    (surface === 'backend' || surface === 'frameAdmin') && (!isEmbeddedMode || (hasSounds && !isVirtualPlatform))
+  const soundOnLinux = surface === 'cloudLinux' || ((surface === 'backend' || surface === 'frameAdmin') && !isEmbeddedMode)
+  const deviceSoundRoute = powerDeviceConfig.soundRoute ?? powerDeviceConfig.sound_route
+  const soundRoute = soundRouteOf(soundOnCloud ? (frameForm.sound_route ?? frame.hardware?.soundRoute) : deviceSoundRoute)
+  const sound: FrameSettingsContextValue['sound'] =
+    !soundOnCloud && !soundOnDevice
+      ? null
+      : {
+          volume: volumeOf(soundOnCloud ? (frameForm.volume ?? frame.hardware?.volume) : powerDeviceConfig.volume),
+          muted: (soundOnCloud ? (frameForm.muted ?? frame.hardware?.muted) : powerDeviceConfig.muted) === true,
+          disabledReason:
+            !soundOnCloud || cloudFrameSupportsSound(frame.frameos_version)
+              ? undefined
+              : frame.frameos_version
+                ? `The volume needs FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to set it here.`
+                : `The volume needs FrameOS ${soundCloudFrameSettingsMinVersion} or newer on the frame. It unlocks once the frame connects and reports its version.`,
+          appliedNote: soundOnCloud
+            ? 'Applies without a restart.'
+            : surface === 'frameAdmin'
+              ? 'Applied when you save, without a restart.'
+              : isEmbeddedMode
+                ? 'The frame takes it at its next settings check, without a restart.'
+                : `The frame takes it with the next deploy (FrameOS ${soundCloudFrameSettingsMinVersion} or newer), without a restart.`,
+          route: soundOnLinux ? { ...soundRoute, outputs: frameSoundOutputs(frame) } : null,
+        }
+  const setSound = (patch: { volume?: number; muted?: boolean; media?: string; feedback?: string }): void => {
+    const routeChanged = 'media' in patch || 'feedback' in patch
+    const nextRoute = {
+      ...soundRoute,
+      ...('media' in patch ? { media: patch.media ?? '' } : {}),
+      ...('feedback' in patch ? { feedback: patch.feedback ?? '' } : {}),
+    }
+    if (soundOnCloud) {
+      setFrameFormValues({
+        ...('volume' in patch ? { volume: volumeOf(patch.volume) } : {}),
+        ...('muted' in patch ? { muted: patch.muted === true } : {}),
+        ...(routeChanged ? { sound_route: nextRoute } : {}),
+      })
+      return
+    }
+    const next: NonNullable<FrameType['device_config']> = { ...powerDeviceConfig }
+    if ('volume' in patch) {
+      next.volume = volumeOf(patch.volume)
+    }
+    if ('muted' in patch) {
+      next.muted = patch.muted === true
+    }
+    if (routeChanged) {
+      // The camelCase key wins, as for the power keys: drop a snake_case copy.
+      delete next.sound_route
+      next.soundRoute = nextRoute
+    }
+    setFrameFormValues({ device_config: next })
+  }
   // Auto-rotate: only an ESP32 with an accelerometer.
   const hasAccelerometer =
     (esp32CloudProfile || (!cloudProfile && isEmbeddedMode && !isVirtualPlatform && !isPicoPlatform)) &&
@@ -1363,6 +1444,8 @@ export function FrameSettingsProvider({
     setButtonBeep,
     clickSounds,
     setClickSounds,
+    sound,
+    setSound,
     autoRotate,
     setAutoRotate,
     cloudUsbDisk,
