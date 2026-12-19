@@ -13,6 +13,7 @@ import {
   soundOutputChoices,
 } from '../../../../../utils/frameSound'
 import { useFrameSettings } from '../frameSettingsContext'
+import { SectionBody } from './FrameSettingsSection'
 
 /**
  * Sound (docs/audio.md): the frame's one volume and mute, which everything it
@@ -30,8 +31,10 @@ export function SoundSection(): JSX.Element | null {
   return (
     <>
       <H6 id="frame-settings-sound">Sound</H6>
-      {sound ? <SoundOutputFields /> : null}
-      {soundInput ? <MicrophoneFields /> : null}
+      <SectionBody className="space-y-4">
+        {sound ? <SoundOutputFields /> : null}
+        {soundInput ? <MicrophoneFields /> : null}
+      </SectionBody>
     </>
   )
 }
@@ -47,7 +50,7 @@ function SoundOutputFields(): JSX.Element | null {
       <fieldset
         disabled={sound.disabledReason !== undefined}
         title={sound.disabledReason}
-        className="min-w-0 pl-2 @md:pl-8 space-y-2"
+        className="min-w-0 space-y-2"
       >
         <div className="min-w-0 space-y-1 @md:flex @md:gap-2">
           <Label className="@md:w-1/3">
@@ -139,7 +142,7 @@ function MicrophoneFields(): JSX.Element | null {
     <fieldset
       disabled={soundInput.disabledReason !== undefined}
       title={soundInput.disabledReason}
-      className="min-w-0 pl-2 @md:pl-8 space-y-2 pt-2"
+      className="min-w-0 space-y-2"
     >
       <div className="min-w-0 space-y-1 @md:flex @md:gap-2">
         <Label className="@md:w-1/3">
