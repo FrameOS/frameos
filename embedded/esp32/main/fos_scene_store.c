@@ -272,6 +272,12 @@ static fos_scene_store_err_t write_parts(const char *path, const fos_scene_store
      * SenseCAP Indicator holding 24 scenes, 6 s each, and SPIFFS's own pick
      * inside the write at times found none (2026-12-18). */
     if (s_hooks.make_room) s_hooks.make_room(len);
+    if (s_hooks.no_room && s_hooks.no_room(len)) {
+        fclose(f);
+        remove(path);
+        errno = ENOSPC;
+        return FOS_SCENE_STORE_ERR_NO_SPACE;
+    }
     /* Without one the file is written as before, a call for each 2 KB. */
     char *buffer = write_buffer_new();
     if (buffer != NULL) setvbuf(f, buffer, _IOFBF, WRITE_BUFFER_BYTES);
@@ -409,7 +415,7 @@ cJSON *fos_scene_store_read_index(void)
  * (fos_scene_store_read_index). Two lookups by name where a tmp, a remove and
  * a rename took five (2.7 s on a 24 MB SPIFFS). Both files stay. An index the
  * rewrite could not finish is removed, so no reader takes the old one. */
-static fos_scene_store_err_t write_index(const cJSON *index)
+static fos_scene_store_err_t write_index(const cJSON *index, size_t *out_len)
 {
     char *text = cJSON_PrintUnformatted(index);
     if (text == NULL) return FOS_SCENE_STORE_ERR_NO_MEMORY;
@@ -418,6 +424,7 @@ static fos_scene_store_err_t write_index(const cJSON *index)
     path_of(FOS_SCENE_STORE_INDEX_NAME, path);
     path_of(FOS_SCENE_STORE_INDEX_TMP_NAME, tmp);
     size_t len = strlen(text);
+    if (out_len != NULL) *out_len = len;
     /* An index no reader would take back (fos_scene_store_read_file) is
      * never written: the change is refused and the set stays as it was.
      * make_entry bounds what one scene adds; this is for what 256 of them
@@ -1014,7 +1021,26 @@ fos_scene_store_err_t fos_scene_store_apply(const fos_scene_store_change_t *chan
         const char *source = change->source ? change->source
                              : cJSON_IsString(old_source) ? old_source->valuestring : NULL;
         if (source != NULL) cJSON_AddStringToObject(index, "source", source);
-        err = write_index(index);
+        size_t index_len = 0;
+        err = write_index(index, &index_len);
+        /* A removal on a /state too full for the index's two copies: the
+         * scene that goes is the room there is. Its file is emptied first
+         * and the index written again, where that file was at least both
+         * copies' size (a smaller one would be gone with the index still
+         * naming it). Else nothing can ever be removed from a full /state:
+         * a SenseCAP Indicator 88 % full refused every scene-delete, the
+         * bench's own cleanup included (2026-12-19). Under the store lock,
+         * as every read of a scene file is. */
+        if (err == FOS_SCENE_STORE_ERR_NO_SPACE && change->remove_id != NULL && change->put_count == 0 &&
+            change->put_items == NULL && change->order == NULL && !change->replace_all && change->staged == 0) {
+            const cJSON *gone = find_entry(old_scenes, change->remove_id);
+            const cJSON *bytes = cJSON_GetObjectItem(gone, "bytes");
+            int slot = fos_scene_store_entry_slot(gone);
+            if (slot >= 0 && cJSON_IsNumber(bytes) && bytes->valuedouble >= 2.0 * (double)index_len) {
+                retire_slot(slot);
+                err = write_index(index, NULL);
+            }
+        }
     }
 
     if (err != FOS_SCENE_STORE_OK) {
@@ -1321,7 +1347,7 @@ fos_scene_store_err_t fos_scene_store_repoint(const char *scene_id, int slot)
          * so was where it came from: read again off the file. */
         cJSON_DeleteItemFromObject(entry, "hash");
         cJSON_DeleteItemFromObject(entry, "store");
-        err = write_index(index);
+        err = write_index(index, NULL);
     }
     cJSON_Delete(index);
     return err;
@@ -1342,7 +1368,7 @@ fos_scene_store_err_t fos_scene_store_keep_origins(const fos_store_origin_t *row
         if (!add_origin(entry, rows[i].store, rows[i].v)) err = FOS_SCENE_STORE_ERR_NO_MEMORY;
         added = true;
     }
-    if (added && err == FOS_SCENE_STORE_OK) err = write_index(index);
+    if (added && err == FOS_SCENE_STORE_OK) err = write_index(index, NULL);
     cJSON_Delete(index);
     return err;
 }

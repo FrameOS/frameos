@@ -2244,6 +2244,15 @@ no room beside it (a 1 MB `/state` holding 680 KB takes 120 KB more): where
 `/state` could hold it and memory has twice its size, it is read once more,
 held, and stored a scene at a time, the scenes it drops first.
 
+**A full `/state` still removes a scene.** A removal writes the index (its
+copy, then in place) before the scene's file goes, and on a `/state` too
+full for that (a SenseCAP Indicator at 88 %, 2026-12-19) every removal was
+refused, a plane's and the bench's cleanup alike, so nothing could make the
+room. Such a removal empties the scene's own file first and writes the
+index again, where that file is at least the index's two copies; a smaller
+one is refused as before, its file whole. Between the two, a load of that
+scene fails as a missing slot does (`slot-read-failed`).
+
 **One index write for a set, where there is room.** A whole set held in
 memory goes into a per-scene store as changes (above). With room on `/state`
 for every changed scene beside the set as it is (`has_room`, and slots for
