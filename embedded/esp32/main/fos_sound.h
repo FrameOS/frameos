@@ -7,12 +7,14 @@
  * tone ring), so a change is heard at the next one.
  *
  * A board has one output that sounds, its buzzer or its codec's speaker (the
- * status LED follows the notes and is no sound): nothing to route.
+ * status LED follows the notes and is no sound): nothing to route. The
+ * codec's speaker plays media too (fos_audio_player.c: frameos.audio).
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* A buzzer pin or a codec's speaker: something the volume is heard on. */
 bool fos_sound_present(void);
@@ -40,3 +42,31 @@ void fos_sound_tick(void);
  * (hardware.soundOutputs): a JSON array, `[]` on a board that sounds nowhere.
  * Returns the length written, or -1 when `len` is too small. */
 int fos_sound_outputs_json(char *buf, size_t len);
+
+/* `app.frame.sound`'s values (docs/audio.md "A scene's API"), plain for the
+ * Nim side (sound_embedded.nim declares the same; the size pins it): the
+ * frame's level, the KIND of output each kind of sound goes to ("" none),
+ * and the kind of input a recording hears with ("pdm", "codec"; "" none or
+ * the microphone off). */
+typedef struct {
+    int32_t volume;
+    int32_t muted;
+    int32_t microphone_off;
+    char feedback[12];
+    char media[12];
+    char record[12];
+} fos_sound_facts_t;
+
+#define FOS_SOUND_FACTS_BYTES 48
+_Static_assert(sizeof(fos_sound_facts_t) == FOS_SOUND_FACTS_BYTES, "sound_embedded.nim reads this layout");
+
+void fos_sound_facts(fos_sound_facts_t *out);
+
+/* The kind of input a recording hears with now: "pdm" (a PDM microphone's
+ * pins), "codec" (the codec's ADC), "" with none or the microphone off. */
+const char *fos_sound_record_input(void);
+
+/* The board's inputs as the planes read them (hardware.soundInputs: `{id,
+ * kind, name, present}`), a JSON array, `[]` on a board that hears nothing.
+ * Returns the length written, or -1 when `len` is too small. */
+int fos_sound_inputs_json(char *buf, size_t len);
