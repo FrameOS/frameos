@@ -90,6 +90,8 @@ const fos_setting_t k_fos_settings[] = {
     {"click_sounds\000click_sounds\000click_sounds\000clickSounds\000click_sounds", offsetof(fos_config_t, click_sounds), sizeof(((fos_config_t *)0)->click_sounds), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT | FOS_SF_ENUM_FALLBACK, 0, 1, {.i = FOS_CLICK_SOUNDS_NORMAL}, k_fos_setting_names_click_sounds},
     {"volume\000vol\000volume\000volume\000volume", offsetof(fos_config_t, volume), sizeof(((fos_config_t *)0)->volume), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 100, {.i = 100}, NULL},
     {"muted\000muted\000muted\000muted\000muted", offsetof(fos_config_t, muted), sizeof(((fos_config_t *)0)->muted), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 1, {.i = 0}, NULL},
+    {"microphone_off\000mic_off\000microphone_off\000microphoneOff\000microphone_off", offsetof(fos_config_t, microphone_off), sizeof(((fos_config_t *)0)->microphone_off), FOS_ST_BOOL, FOS_SH_NONE, FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 1, {.i = 0}, NULL},
+    {"input_gain\000in_gain\000input_gain\000inputGain\000input_gain", offsetof(fos_config_t, input_gain), sizeof(((fos_config_t *)0)->input_gain), FOS_ST_I8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, -12, 24, {.i = 0}, NULL},
     {"cpu_mode\000cpu_mode\000cpu_mode\000cpuMode\000cpu_mode", offsetof(fos_config_t, cpu_mode), sizeof(((fos_config_t *)0)->cpu_mode), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_CPU_AUTO}, k_fos_setting_names_cpu_mode},
     {"epaper_waveform\000epd_waveform\000epaper_waveform\000epaperWaveform\000epaper_waveform", offsetof(fos_config_t, epaper_waveform), sizeof(((fos_config_t *)0)->epaper_waveform), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 3, {.i = 0}, k_fos_setting_names_epaper_waveform},
     {"epaper_waveform_options\000epd_wave_opt\000epaper_waveform_options\000epaperWaveformOptions\000epaper_waveform_options", offsetof(fos_config_t, epaper_waveform_options), sizeof(((fos_config_t *)0)->epaper_waveform_options), FOS_ST_STR, FOS_SH_NONE, FOS_SF_RESTART | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 0, {.s = ""}, NULL},
@@ -102,4 +104,4 @@ const fos_setting_t k_fos_settings[] = {
     {"led_pin\000led\000led_pin\000ledPin\000led_pin", offsetof(fos_config_t, led_pin), sizeof(((fos_config_t *)0)->led_pin), FOS_ST_I8, FOS_SH_NONE, FOS_SF_PIN | FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, -1, FOS_GPIO_PIN_MAX, {.i = -1}, NULL},
     {"led_type\000led_type\000led_type\000ledType\000led_type", offsetof(fos_config_t, led_type), sizeof(((fos_config_t *)0)->led_type), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_LED_GPIO}, k_fos_setting_names_led_type},
 };
-#define FOS_SETTINGS_COUNT 83
+#define FOS_SETTINGS_COUNT 85

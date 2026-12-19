@@ -85,6 +85,12 @@ export const cloudFramesContractSettings = {
     "sound_route": {
       "since": "2026.12.7"
     },
+    "microphone_off": {
+      "since": "2026.12.7"
+    },
+    "input_gain": {
+      "since": "2026.12.7"
+    },
     "cpu_mode": {
       "since": "2026.11.15"
     },
@@ -187,6 +193,12 @@ export const cloudFramesContractSettings = {
       "since": "2026.12.7"
     },
     "muted": {
+      "since": "2026.12.7"
+    },
+    "microphone_off": {
+      "since": "2026.12.7"
+    },
+    "input_gain": {
       "since": "2026.12.7"
     },
     "auto_rotate": {

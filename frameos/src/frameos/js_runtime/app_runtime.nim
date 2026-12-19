@@ -5174,6 +5174,8 @@ const appJsPrelude* = compactJs("""
     splitBox: jsPaint.bind(null, 4),
     video: (key, o) => __frameosVideo("play", { ...o, key: String(key || "video") }),
     audio: (key, o) => __frameosVideo("audio", { ...o, key: String(key || "audio") }),
+    record: (key, o) => __frameosVideo("record", { ...o, key: String(key || "record") }),
+    stopRecord: (key) => __frameosVideo("stopRecord", { key: String(key || "record") }),
     seekVideo: (v, at) => __frameosVideo("seek", { id: (v && v.id) || 0, at: Number(at || 0) }) === true,
     releaseVideo: (v) => __frameosVideo("release", { id: (v && v.id) || 0 }) === true,
     videoInfo: (src, o) => __frameosVideo("info", { ...o, src: String(src || "") }),

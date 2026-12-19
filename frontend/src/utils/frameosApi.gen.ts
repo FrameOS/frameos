@@ -94,10 +94,13 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
     tone?: boolean;
     /** The frame's sound (docs/audio.md): its volume, 0 to 100, which every sound on the frame plays at, whether it is
      * muted, and the kind of output each kind of sound goes to now ("hdmi", "headphones", "usb", "i2s", "speaker",
-     * "buzzer"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). A scene shows
-     * the level or says when nothing will be heard; it never sets it. Undefined where the frame says nothing of it
-     * (FrameOS 2026.12.7+, a Raspberry Pi). */
-    sound?: { volume: number; muted: boolean; feedback: string; media: string };
+     * "buzzer"; "" for none): feedback (frameos.tone) and media (a video's soundtrack, frameos.audio). record is the
+     * kind of input frameos.record hears now ("usb", "i2s", "pdm", "codec"; "" for none, or the microphone off),
+     * microphoneOff the owner's switch that stops every microphone.
+     * sources are the sounds the frame's mixer has now, each with the owner's level for it: a player shows what plays
+     * in the background. A scene shows the levels or says when nothing will be heard; it never sets the frame's or
+     * another sound's. Undefined where the frame says nothing of it (FrameOS 2026.12.7+, a Raspberry Pi). */
+    sound?: { volume: number; muted: boolean; feedback: string; media: string; record: string; microphoneOff: boolean; sources: FrameOSSoundSource[] };
     /** True where frameos.video plays: a Linux frame with ffmpeg (a Raspberry Pi; Buildroot images have it). False on
      * an ESP32, in the preview, on an Android frame and on a Pi without ffmpeg: offer a film only where it is true.
      * frameos.audio plays where it is true too, heard where app.frame.sound.media is not "" (FrameOS 2026.12.7+;
@@ -521,7 +524,9 @@ export const frameosDeclarations = `declare const frameos: {
    * (and opens a stream that ended or failed again, every 10 s while it fails). A Raspberry Pi with ffmpeg plays it (Buildroot images have it); an ESP32
    * and the preview (any wasm runtime) answer state "error". 4 at most; it stops with the interpreter or releaseVideo.
    * Its sound plays with it on the frame's sound output, at the frame's volume times volume (FrameOS 2026.12.7+,
-   * docs/audio.md): muted plays none (a camera wall), and audio in what it returns says whether it is heard.
+   * docs/audio.md), read from the same download as the picture: muted plays none (a camera wall), and audio in
+   * what it returns says whether it is heard. Its sound is a source of the frame's mixer like frameos.audio's, with
+   * the same eq, balance, bars and wave, and it plays only while its picture is drawn.
    */
   video(
     key: string,
@@ -537,33 +542,56 @@ export const frameosDeclarations = `declare const frameos: {
       fit?: "contain" | "cover" | "fill";
       /** Its sound's share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
       volume?: number;
-      /** No sound at all: its sound is not even read. */
+      /** No sound at all: its sound is not even decoded. */
       muted?: boolean;
+      /** A 10-band equalizer with a preamp, Winamp's bands, each -12 to 12 dB: flat when left out. */
+      eq?: FrameOSEqualizer | null;
+      /** -1 the left alone, 0 both (the default), 1 the right alone. */
+      balance?: number;
+      /** Asks for its spectrum as heard now: this many bars (up to 75), 0..1, lowest first. */
+      bars?: number;
+      /** Asks for its wave as heard now: this many samples (up to 576), -1..1, and each channel's peak. */
+      wave?: number;
       /** http(s) request headers (an API key). */
       headers?: Record<string, string>;
     }
   ): FrameOSVideoRef;
   /**
    * The app's sound called key, with no picture (FrameOS 2026.12.7+, docs/audio.md): a song, a podcast, a radio
-   * stream. src is a file in the assets (as readAsset takes it, storage too) or an http(s) URL; ffmpeg reads it,
-   * so any format it knows. It plays on the frame's sound output at the frame's volume times volume, while its
-   * scene shows: it pauses when another scene is switched to and goes on when its scene comes back. Call it every
-   * render: options apply at once, a new src starts again from start. seekVideo and releaseVideo take it too. A
-   * Raspberry Pi with ffmpeg plays it; an ESP32 and the preview answer state "error". 4 at most; it stops with
-   * the interpreter or releaseVideo.
+   * stream. src is a file in the assets (as readAsset takes it, storage too) or an http(s) URL; ffmpeg reads it on
+   * a Pi, so any format it knows. It plays on the frame's media output at the frame's volume, times the owner's
+   * level for it (the frame page's mixer), times volume. It is a source of the frame's mixer, "<scene id>/<key>"
+   * (app.frame.sound.sources): with background (the default) it plays on when its scene is switched away from, its
+   * window loses the focus or its interpreter goes, until releaseVideo, a new src, its end or Stop on the frame
+   * page; background: false pauses it while its scene does not show. Call it every render: options apply at once,
+   * a new src starts again from start, the same src goes on where it is. Called with the key alone it is what plays
+   * under that key (state "stopped" and id 0 when nothing does): how a scene finds its radio again. eq and
+   * balance shape it, bars and wave ask what is heard of it now (cheap enough for every render), meta is what its
+   * tags and stream say. seekVideo and releaseVideo take it too. A Raspberry Pi with ffmpeg plays it; the preview
+   * answers state "error". 4 at most an app.
    */
   audio(
     key: string,
-    options: {
-      src: string;
+    options?: {
+      src?: string;
       storage?: string;
       loop?: boolean;
       paused?: boolean;
       /** Where a new src starts, in seconds. */
       start?: number;
+      /** Plays on when its scene does not show, until it is stopped (true by default). */
+      background?: boolean;
       /** Its share of the frame's volume, 0 to 1 (1 by default): never louder than the frame. */
       volume?: number;
       muted?: boolean;
+      /** A 10-band equalizer with a preamp, Winamp's bands, each -12 to 12 dB: flat when left out. */
+      eq?: FrameOSEqualizer | null;
+      /** -1 the left alone, 0 both (the default), 1 the right alone. */
+      balance?: number;
+      /** Asks for its spectrum as heard now: this many bars (up to 75), 0..1, lowest first. */
+      bars?: number;
+      /** Asks for its wave as heard now: this many samples (up to 576), -1..1, and each channel's peak. */
+      wave?: number;
       /** http(s) request headers (an API key). */
       headers?: Record<string, string>;
     }
@@ -572,6 +600,37 @@ export const frameosDeclarations = `declare const frameos: {
   seekVideo(video: FrameOSVideoRef | FrameOSAudioRef, seconds: number): boolean;
   /** Stops the video or the sound now and lets its decoder go. */
   releaseVideo(video: FrameOSVideoRef | FrameOSAudioRef): boolean;
+  /**
+   * Records from the frame's microphone into a file in its assets (FrameOS 2026.12.7+, docs/audio.md
+   * "Recording"): the app's recording called key, started by the first call and going on while the app calls it
+   * every render, with the options as they are now (paused holds it). to is the file ("recordings/<key>
+   * <date> <time>" when left out), its extension the format's; format "wav" is what every host makes and plays
+   * (16-bit PCM on a Pi, IMA ADPCM on an ESP32), "opus" and "m4a" a Pi's alone (elsewhere it writes wav and
+   * says so in format). It ends with stopRecord, at maxSeconds (300 by default, 3600 at most), when its scene stops
+   * showing and when the microphone is turned off: never in the background. While it records the frame draws its
+   * recording mark, which no scene covers. bars and wave ask what it hears now, for a meter. Called with the key
+   * alone it is the recording of that key. For an app whose config.json permissions include "microphone"
+   * (saving the scene adds it when the code calls this); an app without it, a frame with no microphone or with
+   * the microphone off, and the preview answer id 0 and state "error".
+   */
+  record(
+    key: string,
+    options?: {
+      to?: string;
+      storage?: string;
+      format?: "wav" | "opus" | "m4a";
+      /** Samples a second, 8000 to 48000 (16000 by default: speech). */
+      rate?: number;
+      channels?: 1 | 2;
+      maxSeconds?: number;
+      paused?: boolean;
+      bars?: number;
+      wave?: number;
+    }
+  ): FrameOSRecordingRef;
+  /** Ends the app's recording called key: the file is whole when this returns, state "done" (FrameOS 2026.12.7+).
+   * The ref of a key that is not recording has id 0. */
+  stopRecord(key: string): FrameOSRecordingRef;
   /** What a video file or URL holds (ffprobe), without playing it; error when it is no video or cannot be read. */
   videoInfo(
     src: string,

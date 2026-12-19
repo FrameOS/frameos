@@ -87,6 +87,51 @@ void fos_sound_missing_output(const char *id, fos_sound_output_t *out);
 int fos_sound_route(const fos_sound_output_t *outputs, int n, fos_sound_kind_t kind,
                     const char *chosen, const char *media_chosen);
 
+/* The inputs (docs/audio.md "Inputs"): what a frame hears through, beside
+ * its outputs. */
+#define FOS_SOUND_INPUTS_MAX 8
+
+typedef enum {
+    FOS_IN_PDM = 0,   /* an ESP32's PDM microphone */
+    FOS_IN_CODEC,     /* an ESP32 codec's ADC (ES7210, an ES8311's own) */
+    FOS_IN_USB,       /* a USB microphone, a webcam's */
+    FOS_IN_I2S,       /* a microphone HAT on a Pi's I2S pins */
+    FOS_IN_BLUETOOTH, /* a headset (HFP), later */
+    FOS_IN_ANDROID,   /* the Android frame's, later */
+    FOS_IN_BROWSER,   /* the page's, later */
+    FOS_IN_KINDS
+} fos_input_kind_t;
+
+/* What an input is used for. */
+typedef enum {
+    FOS_INPUT_RECORD = 0, /* a scene's frameos.record */
+    FOS_INPUT_VOICE = 1,  /* the voice chat */
+} fos_input_use_t;
+
+typedef struct {
+    char id[FOS_SOUND_ID_MAX];     /* stable: "alsa:<card id>", "pdm", "codec" */
+    char name[FOS_SOUND_NAME_MAX]; /* what a person reads */
+    uint8_t kind;                  /* fos_input_kind_t */
+    bool present;
+} fos_sound_input_t;
+
+const char *fos_input_kind_name(int kind);
+
+/* /proc/asound/cards and /proc/asound/pcm as inputs: each card with a
+ * capture device ("capture 1" on its pcm line), "alsa:<id>", a USB-Audio
+ * card as USB, any other as an I2S HAT, present. The number, at most `max`. */
+int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sound_input_t *out, int max);
+
+/* The one rule of what a frame hears with, as fos_sound_route is for what
+ * it sounds through: the index in `inputs` of the input `use` takes, -1 for
+ * none (and always none while the microphone is off). The chosen one
+ * (`chosen`, an id, "" or NULL automatic) when it is present; else among the
+ * present a USB microphone, an I2S HAT, a codec's ADC, a PDM microphone, a
+ * Bluetooth headset, the Android frame's, the browser's, in that order (what
+ * a person added beats what the board came with). */
+int fos_input_route(const fos_sound_input_t *inputs, int n, fos_input_use_t use, const char *chosen,
+                    bool microphone_off);
+
 /* A tone's notes as a soft triangle wave (the browser preview's), 48 kHz
  * stereo, each note faded in and out over 4 ms so none clicks. */
 #define FOS_TONE_NOTES_MAX 16
