@@ -7,8 +7,9 @@ import { micOf, recordMemo, speakerOf } from './sound'
 // what was asked of them.
 const F = frameos as any
 const NOW = new Date(2026, 11, 19, 18, 10, 0).getTime()
+// As the runtime names a recording: recordings/<key> <date> <time>.
 const FILE = (d: number, h: number, m: number, s: number) =>
-  `memo 2026-12-${String(d).padStart(2, '0')} ${String(h).padStart(2, '0')}.${String(m).padStart(2, '0')}.${String(s).padStart(2, '0')}.wav`
+  `memo 2026-12-${String(d).padStart(2, '0')} ${String(h).padStart(2, '0')}-${String(m).padStart(2, '0')}-${String(s).padStart(2, '0')}.wav`
 const TODAY = FILE(19, 18, 4, 12)
 const EARLIER = FILE(19, 9, 30, 0)
 const YESTERDAY = FILE(18, 21, 15, 3)
@@ -56,20 +57,30 @@ function find(node: any, test: (props: any) => boolean): any {
 const SOUND = { volume: 60, muted: false, feedback: 'speaker', media: 'speaker', record: 'usb', microphoneOff: false, sources: [] }
 const PI = { width: 800, height: 480, fast: true, paper: false, color: true, video: true, embedded: false, sound: SOUND }
 
-type Rec = { calls: any[]; stops: number; state: string; time: number; id: number; error: string; to: string; peak: number }
+type Rec = { calls: any[]; stops: number; state: string; time: number; id: number; error: string; to: string; peak: number; let: boolean }
+// As the runtime: an ended recording stays under its key, the same one
+// whatever is asked, until stopRecord lets it go; the next call with options
+// after that starts a new one.
 function recorder(given: Partial<Rec> = {}) {
-  const r: Rec = { calls: [], stops: 0, state: 'recording', time: 0, id: 1, error: '', to: `recordings/${TODAY}`, peak: 0.5, ...given }
+  const r: Rec = { calls: [], stops: 0, state: 'recording', time: 0, id: 1, error: '', to: `recordings/${TODAY}`, peak: 0.5, let: false, ...given }
   const ref = () =>
     r.id
       ? { __frameosType: 'recording', id: r.id, record: 'memo', to: r.to, format: 'wav', state: r.state, time: r.time, bytes: r.time * 32000, peak: [r.peak, r.peak] }
       : { __frameosType: 'recording', id: 0, record: 'memo', state: 'error', error: r.error }
   F.record = (key: string, options?: any) => {
     r.calls.push({ key, options })
+    if (options && r.let && r.id) {
+      r.let = false
+      r.id++
+      r.state = 'recording'
+      r.time = 0
+    }
     return ref()
   }
   F.stopRecord = (key: string) => {
     r.stops++
     if (r.id) r.state = 'done'
+    r.let = true
     return ref()
   }
   return r
@@ -138,6 +149,7 @@ describe('the memos', () => {
   test('a memo is dated by its file name, the runtime\'s and others', () => {
     expect(timeOfFile(TODAY)).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('2026-12-19-180412.wav')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
+    expect(timeOfFile('memo 2026-12-19 18.04.12.wav')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('memo 2026-12-19 18:04:12.m4a')).toBe(new Date(2026, 11, 19, 18, 4, 12).getTime())
     expect(timeOfFile('Interview with Ana.wav')).toBeNull()
     expect(timeOfFile('memo 2026-13-19 18.04.12.wav')).toBeNull()
@@ -364,12 +376,21 @@ describe('recording', () => {
 
   test('the limit stops it, and the memo says so', () => {
     folder()
-    recorder({ time: 300, state: 'done' })
+    const r = recorder({ time: 300, state: 'done' })
     player()
     const app = makeApp({ frame: PI, state: { memoInfo: known(FILES.filter((f) => f !== TODAY)), taking: { file: TODAY, at: NOW - 300000, max: 300 } } })
     const text = textOf(render(app))
     expect(text).toMatch('Saved: 5:00, stopped at the 5 minutes limit.')
     expect(app.state.taking).toBe('')
+    // The frame let it go, so the next press records a new memo (the saved
+    // one is open: Back closes it first).
+    expect(r.stops).toBe(1)
+    onEvent(app, makeContext({ event: 'back' }))
+    render(app)
+    press(app, 'primary')
+    render(app)
+    expect(app.state.taking).toMatchObject({ max: 300 })
+    expect(textOf(render(app))).not.toMatch('did not start')
   })
 
   test('held is hold to talk; a tap keeps it going until the next tap', () => {

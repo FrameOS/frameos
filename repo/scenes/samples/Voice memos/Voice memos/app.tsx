@@ -416,6 +416,10 @@ export function get(app: any, context: any) {
       levels = [...levels, take.level].slice(-LEVELS_KEPT)
       frameos.remember('levels', levels)
     } else {
+      // A recording that ended by itself (its limit, the microphone switched
+      // off) stays the frame's under its key until it is stopped, and a new
+      // one could not start: let it go.
+      if (!stop && take.state !== 'gone') stopMemoRecording()
       const done = taking
       const saved = saveTake(infos, done, take)
       const file = saved.file
