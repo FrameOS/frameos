@@ -44,6 +44,20 @@ import Testing
         #expect(FrameSound.choices([], chosen: "bt:1", kind: "media").last?.label == "bt:1 (not seen)")
     }
 
+    /// The boards that make sounds are the SPA's (utils/clickSounds.ts SOUND_HARDWARE_PRESETS).
+    @Test func presetsMatchTheSpa() throws {
+        let source = String(decoding: try RepoFixtures.data("frontend/src/utils/clickSounds.ts"), as: UTF8.self)
+        let list = try #require(source.components(separatedBy: "SOUND_HARDWARE_PRESETS: ReadonlySet<string> = new Set([").dropFirst().first?
+            .components(separatedBy: "])").first)
+        let presets = Set(list.split(separator: "\n").compactMap { line -> String? in
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard text.hasPrefix("'") else { return nil }
+            return text.split(separator: "'").first.map(String.init)
+        })
+        #expect(!presets.isEmpty)
+        #expect(presets == FrameSound.hardwarePresets)
+    }
+
     @Test func backendKeepsItInDeviceConfig() throws {
         let backend = service(.backend)
         let pi = Frame(raw: ["id": 5, "mode": "rpios", "device_config": ["volume": 30, "muted": true],

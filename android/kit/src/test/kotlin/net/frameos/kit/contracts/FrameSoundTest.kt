@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import net.frameos.kit.RepoFixtures
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.get
@@ -62,6 +63,16 @@ class FrameSoundTest {
             FrameSound.choices(emptyList(), "", "media").map { it.value },
         )
         assertEquals("bt:1 (not seen)", FrameSound.choices(emptyList(), "bt:1", "media").last().label)
+    }
+
+    /** The boards that make sounds are the SPA's (utils/clickSounds.ts SOUND_HARDWARE_PRESETS). */
+    @Test
+    fun `presets match the SPA`() {
+        val source = RepoFixtures.text("frontend/src/utils/clickSounds.ts")
+        val list = source.substringAfter("SOUND_HARDWARE_PRESETS: ReadonlySet<string> = new Set([").substringBefore("])")
+        val presets = list.lines().map { it.trim() }.filter { it.startsWith("'") }.map { it.substringAfter("'").substringBefore("'") }.toSet()
+        assertTrue(presets.isNotEmpty())
+        assertEquals(presets, FrameSound.hardwarePresets)
     }
 
     @Test
