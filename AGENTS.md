@@ -16,6 +16,11 @@
   line-by-line translation, and may stay where its checks are what keep code
   safe (a reader of bytes the frame did not make). **Binary size is still the
   first objective**: a step is judged by the ESP32 image first.
+  **A port from Nim to C is made for what it gains** (owner, 2026-12-19):
+  where it makes the image smaller or the frame faster, never only to change
+  the language. At 90 % of the slot that is enough: no port starts for its
+  own sake (pixie in C, for one), and when room is needed the more obvious
+  wins come first. Looked at again if the image reaches 95 % of the slot.
 - **The freeze** (step 0.2): nothing the end state removes gets a new user.
   No new UI in Nim (a built-in scene's UI is JSX); no new JSON text across
   the C↔Nim boundary or into a new native (read the JS object or pass
@@ -1504,9 +1509,21 @@
   step 4.2 and 4.3; experimental, off by default): an app whose config.json
   says `"jsx": "tree"` keeps the tree it rendered, in C
   (`js_runtime/jsx_native.nim`: fibers matched by key, else place and type;
-  hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`;
+  hooks `useState` / `useReducer` / `useMemo` / `useCallback` / `useRef`,
+  `useEffect` run before the tree is drawn, `createContext` / `useContext`;
   `get()` its root component), and `jsx.nim` `treeSync` reads only what
-  changed into nodes, every other node the object it was. Both readers read
+  changed into nodes, every other node the object it was. **An app without
+  the switch keeps the classic walker, its `memo()` slots and its `signal()`
+  splices, as it always has** (owner, 2026-12-19: no scene out there loses
+  what it did). The tree was every UI's for a day and went back: on the UX
+  bench's E1004 Visited world map lost its title after a scene switch (the
+  trees kept beside it took the room its text needed), and a component runs
+  after `get()` returns, so a scene that collects in its components and
+  reads it in `get()` changes. The tree becomes the default only when the UX
+  bench runs every sample on every panel the same with it (`tools/ux-bench`,
+  two runs of each build: the games and clocks differ run to run, and a
+  scene drawn by the hour, World clock, peaks by the hour: compare memory
+  run back to back), memory included. Both readers read
   an element through `jsx.nim` `element`: a new attribute goes there once.
   A kept node says what its element's props say and nothing else, so what a
   node takes from anywhere else (a picture by its ref, a theme's look) is

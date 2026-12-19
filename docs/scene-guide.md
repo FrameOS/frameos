@@ -812,6 +812,14 @@ export function get(app, context) {
 - Paint: `bg-*`, `text-*`, `border-*` from Tailwind's palette, `/50`
   opacity, `bg-[#hex]`, `bg-gradient-to-r from-* via-* to-*`, `border`,
   `rounded-*`, `opacity-*`.
+- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`;
+  `transition` / `transition-opacity` / `-transform` / `-colors` with
+  `duration-*`, `delay-*`, `ease-*`, which ease a box into its new classes
+  (a tap, a state); `animate-spin`, `-pulse`, `-ping`, `-bounce`. The
+  runtime runs them by itself, no `get()` a frame, on a fast panel; on
+  e-paper a transition is its end and an animation does not run, so a
+  spinner there is a still mark. Prefer them to a timer or `setNextSleep`
+  that calls `get()` for every frame.
 - Text: `text-xs` .. `text-9xl`, `font-bold` and the other weights,
   `italic`, `underline`, `uppercase`, `text-center`, `leading-*`,
   `truncate`, `line-clamp-N`. Lines wrap at the box's width by themselves.
