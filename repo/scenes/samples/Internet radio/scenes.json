@@ -1,0 +1,351 @@
+[
+  {
+    "id": "internet-radio",
+    "name": "Internet radio",
+    "fields": [
+      {
+        "name": "station",
+        "label": "Station",
+        "type": "string",
+        "value": "",
+        "placeholder": "Smooth jazz",
+        "hint": "A station to play, by its name in the Radio Browser directory: the station of exactly that name, else the most listened whose name holds it, of those this frame can play. A station's id from radio-browser.info works too. When it changes, the frame tunes in at its next render; a station picked on the frame plays until this changes again. With a Stream URL below, this only names that stream on the screen.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "streamUrl",
+        "label": "Stream URL",
+        "type": "string",
+        "value": "",
+        "placeholder": "https://example.com/live.mp3",
+        "hint": "Any station's own stream address (MP3 or AAC), for a station that is not in the directory or one you have your own right to play. A .pls or .m3u playlist works: the frame plays the first stream it names. HLS streams (.m3u8) do not play. When it changes, the frame tunes in at its next render.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "list",
+        "label": "The list shows",
+        "type": "select",
+        "value": "votes",
+        "options": [
+          {
+            "value": "votes",
+            "label": "Top voted"
+          },
+          {
+            "value": "clicks",
+            "label": "Most listened"
+          },
+          {
+            "value": "favorites",
+            "label": "Favorites"
+          },
+          {
+            "value": "genre",
+            "label": "A genre (below)"
+          },
+          {
+            "value": "country",
+            "label": "A country (below)"
+          }
+        ],
+        "hint": "Which stations the list shows. A list picked on the frame shows until this, Genre or Country changes again.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "genre",
+        "label": "Genre",
+        "type": "string",
+        "value": "",
+        "placeholder": "jazz",
+        "hint": "With \"A genre\": a tag as the directory writes it (jazz, classical, news, 80s, chillout). Empty: the frame shows the genres to pick from.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "country",
+        "label": "Country",
+        "type": "string",
+        "value": "",
+        "placeholder": "DE",
+        "hint": "With \"A country\": its two-letter code (DE, FR, US) or its name in English. Empty: the frame shows the countries to pick from.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "command",
+        "label": "Do once",
+        "type": "select",
+        "value": "",
+        "options": [
+          {
+            "value": "",
+            "label": "Nothing"
+          },
+          {
+            "value": "play",
+            "label": "Play"
+          },
+          {
+            "value": "stop",
+            "label": "Stop"
+          },
+          {
+            "value": "toggle",
+            "label": "Play if stopped, stop if playing"
+          },
+          {
+            "value": "next",
+            "label": "Tune to the next favorite"
+          },
+          {
+            "value": "prev",
+            "label": "Tune to the previous favorite"
+          },
+          {
+            "value": "favorite",
+            "label": "Keep the station playing as a favorite"
+          },
+          {
+            "value": "unfavorite",
+            "label": "Take the station playing out of the favorites"
+          },
+          {
+            "value": "louder",
+            "label": "Louder (10% more of the frame's volume)"
+          },
+          {
+            "value": "quieter",
+            "label": "Quieter (10% less)"
+          },
+          {
+            "value": "sleep15",
+            "label": "Stop in 15 minutes"
+          },
+          {
+            "value": "sleep30",
+            "label": "Stop in 30 minutes"
+          },
+          {
+            "value": "sleep60",
+            "label": "Stop in an hour"
+          },
+          {
+            "value": "sleep90",
+            "label": "Stop in an hour and a half"
+          },
+          {
+            "value": "sleepOff",
+            "label": "Turn the sleep timer off"
+          },
+          {
+            "value": "list",
+            "label": "Show the list of stations"
+          },
+          {
+            "value": "playing",
+            "label": "Show what plays"
+          }
+        ],
+        "hint": "For a frame with no touch and no keys. The frame does it once at its next render, says what it did, and empties the field. Next and previous tune through the favorites when there are two or more, else through the list.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "volume",
+        "label": "Radio volume (%)",
+        "type": "integer",
+        "value": 100,
+        "hint": "This radio's share of the frame's volume, 0 to 100, on the frame's own curve: 100 plays as loud as the frame's volume allows, 50 sounds half as loud. The frame's volume, and this radio's level on the frame page's Sounds, stay above it. - and + on the screen change it in steps of 10.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "background",
+        "label": "Keep playing in other scenes",
+        "type": "boolean",
+        "value": true,
+        "hint": "On: the radio plays on while the frame shows other scenes, until it is stopped here, on the frame page's Sounds, or this scene leaves the frame. Off: it pauses while another scene shows, and goes on when this one is back. The sleep timer counts only while this scene shows.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "levels",
+        "label": "Show the levels",
+        "type": "boolean",
+        "value": true,
+        "hint": "A bar of the sound's levels under the station, on a screen (round ones get a ring at the rim). E-paper never shows them.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "pictures",
+        "label": "Station pictures",
+        "type": "boolean",
+        "value": true,
+        "hint": "The stations' own pictures, which the frame fetches from each station's website. Off: each station is its initials on a color, and nothing is asked of the stations' sites.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "keys",
+        "label": "Keys tune the radio",
+        "type": "boolean",
+        "value": true,
+        "hint": "On the station playing, a rotary knob or the frame's next and previous keys tune to the next or previous favorite (or the next in the list), and the Action key plays and stops. Off: they move between the buttons on the screen, as in any other scene.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "theme",
+        "label": "Theme",
+        "type": "select",
+        "value": "night",
+        "options": [
+          {
+            "value": "night",
+            "label": "Night (deep blue, amber)"
+          },
+          {
+            "value": "dusk",
+            "label": "Dusk (plum, coral)"
+          },
+          {
+            "value": "forest",
+            "label": "Forest (deep green, mint)"
+          },
+          {
+            "value": "day",
+            "label": "Daylight (warm white, teal)"
+          }
+        ],
+        "hint": "The look on a screen. E-paper has its own: color e-paper black on white with the panel's inks, a panel without color black and white.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "label": "Contrast",
+        "type": "select",
+        "value": "auto",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "hint": "Auto: the theme on a screen, the panel's inks on color e-paper, black and white where the panel has no color. High contrast: black and white everywhere.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "tuned",
+        "label": "The station tuned to",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "favorites",
+        "label": "Favorites",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "shelf",
+        "label": "The list picked on the frame",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "sleep",
+        "label": "The sleep timer",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "listed",
+        "label": "The list, as last read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "countries",
+        "label": "The countries, as last read",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "servers",
+        "label": "The directory's servers",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "seen",
+        "label": "The settings as last seen",
+        "type": "json",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Audio",
+      "execution": "interpreted",
+      "refreshInterval": 600,
+      "backgroundColor": "#0b1324",
+      "windowSize": "800x480",
+      "needs": [
+        "sound"
+      ],
+      "icon": "M3.24 6.15C2.51 6.43 2 7.17 2 8v12c0 1.1.89 2 2 2h16c1.11 0 2-.9 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z"
+    },
+    "app": "internetRadio",
+    "apps": {
+      "internetRadio": {
+        "name": "Internet radio",
+        "category": "data",
+        "description": "An internet radio over the Radio Browser directory: top voted, most listened, genres, countries and search; favorites, a sleep timer, the song the stream names and its levels. Plays in the background on a frame with a speaker.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Internet radio/config.json",
+          "app.tsx": "./Internet radio/app.tsx",
+          "radio.ts": "./Internet radio/radio.ts",
+          "ui.tsx": "./Internet radio/ui.tsx",
+          "app.test.ts": "./Internet radio/app.test.ts"
+        }
+      }
+    }
+  }
+]
