@@ -63,7 +63,7 @@ proc fos_audio_remote_said(id: uint32, meta: ptr CMeta) {.importc, header: "fos_
 proc fos_audio_remote_samples(id: uint32, frames: ptr int16, count: uint32) {.importc,
   header: "fos_audio_remote.h".}
 proc fos_audio_remote_volume(volume: ptr uint8, muted: ptr bool): uint32 {.importc, header: "fos_audio_remote.h".}
-proc fos_audio_remote_microphone(present: bool, name: cstring) {.importc, header: "fos_audio_remote.h".}
+proc fos_audio_remote_microphone(present: bool, name: cstring): bool {.importc, header: "fos_audio_remote.h".}
 proc fos_audio_remote_records(outp: ptr CRecord, max: cint): cint {.importc, header: "fos_audio_remote.h".}
 proc fos_audio_remote_record_heard(id: uint32, opened: bool, error: cstring) {.importc,
   header: "fos_audio_remote.h".}
@@ -146,9 +146,10 @@ proc stateOf(word: string): int =
   of "error", "failed": 3
   else: -1
 
-proc remoteMicrophone*(present: bool, name = "") =
+proc remoteMicrophone*(present: bool, name = ""): bool {.discardable.} =
   ## The player has a microphone (a page that may ask for one), named
   ## `name`: the frame's one input, "browser". Gone, every recording ends.
+  ## True when it came, went or was renamed.
   fos_audio_remote_microphone(present, name.cstring)
 
 proc remoteRecords*(): JsonNode =
@@ -169,13 +170,15 @@ proc remoteRecorded*(id: uint32, frames: ptr int16, count: int) =
     return
   fos_audio_remote_record_samples(id, frames, uint32(count))
 
-proc remoteHeard*(report: JsonNode) =
+proc remoteHeard*(report: JsonNode): bool {.discardable.} =
   ## What the player says (the page's report): `{rate, waiting, microphone:
   ## {present, name}, players: [{id, state, time, duration, error, note,
   ## meta}], records: [{id, opened, error}]}`. `duration` null for a live
   ## stream, left out while not known; `meta` its tags and a radio's `name`
   ## and `stream` (its song), as `frameos.audio`'s ref says them. A
-  ## record's `error` ends it with those words.
+  ## record's `error` ends it with those words. True when the frame's inputs
+  ## moved (the microphone came or went): a scene that showed them renders
+  ## again.
   if report.isNil or report.kind != JObject:
     return
   let waiting = report{"waiting"}
@@ -183,7 +186,7 @@ proc remoteHeard*(report: JsonNode) =
     fos_audio_remote_waiting(waiting.getBool())
   let microphone = report{"microphone"}
   if not microphone.isNil and microphone.kind == JObject:
-    remoteMicrophone(microphone{"present"}.getBool(false), microphone{"name"}.getStr())
+    result = remoteMicrophone(microphone{"present"}.getBool(false), microphone{"name"}.getStr())
   let records = report{"records"}
   if not records.isNil and records.kind == JArray:
     for item in records:

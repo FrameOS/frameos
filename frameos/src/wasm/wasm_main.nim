@@ -1029,10 +1029,12 @@ proc frameos_wasm_sound(): cstring {.exportc, cdecl.} =
     discard
   soundBuffer.cstring
 
-proc frameos_wasm_sound_report(report: cstring) {.exportc, cdecl.} =
+proc frameos_wasm_sound_report(report: cstring): bool {.exportc, cdecl.} =
   ## How each source goes, as the page says it (sound_remote.remoteHeard:
   ## `{rate, waiting, microphone: {present, name}, players: [{id, state,
   ## time, duration, error, note, meta}], records: [{id, opened, error}]}`).
+  ## True when the frame's inputs moved: the page reports its microphone
+  ## after the first render, and a scene that read none renders again.
   try:
     let parsed = parseJson($report)
     let rate = parsed{"rate"}
@@ -1040,7 +1042,7 @@ proc frameos_wasm_sound_report(report: cstring) {.exportc, cdecl.} =
         rate.getInt() != soundRate:
       soundRate = rate.getInt()
       remoteSoundStart(soundRate)
-    remoteHeard(parsed)
+    result = remoteHeard(parsed)
   except Exception:
     discard
 

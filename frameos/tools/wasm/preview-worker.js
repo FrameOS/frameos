@@ -1436,7 +1436,13 @@ function soundReport(msg) {
     return
   }
   try {
-    call('frameos_wasm_sound_report', null, ['string'], [JSON.stringify(msg.report || {})])
+    // True when the frame's inputs moved (the page's microphone, reported
+    // after the first render): a scene that read them renders again.
+    if (call('frameos_wasm_sound_report', 'boolean', ['string'], [JSON.stringify(msg.report || {})])) {
+      if (!(renderTimer && renderDueAt <= Date.now() + SOON_MS)) {
+        setRenderTimer(SOON_MS)
+      }
+    }
     for (const heard of Array.isArray(msg.samples) ? msg.samples : []) {
       const frames = Math.min(Math.floor(Number(heard.frames) || 0), 4096)
       if (frames <= 0 || !(heard.data instanceof ArrayBuffer) || heard.data.byteLength < frames * 4) {

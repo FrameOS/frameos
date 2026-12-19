@@ -60,7 +60,13 @@ suite "the browser's microphone, the runtime's half":
 
   test "the page's microphone is the frame's one input":
     remoteSoundStart(48000)
-    remoteHeard(%*{"waiting": false, "players": [], "microphone": {"present": true, "name": "This browser"}})
+    remoteMicrophone(false)
+    # Said after the first render: the answer asks for another.
+    let report = %*{"waiting": false, "players": [], "microphone": {"present": true, "name": "This browser"}}
+    check remoteHeard(report)
+    # Said again at every report: nothing moved.
+    check not remoteHeard(report)
+    check not remoteHeard(%*{"waiting": false, "players": []})
     let inputs = soundInputs(config)
     check inputs.len == 1
     check inputs[0].id == "browser"
@@ -68,6 +74,10 @@ suite "the browser's microphone, the runtime's half":
     check inputs[0].name == "This browser"
     check inputs[0].record
     check soundView(config)["record"].getStr() == "browser"
+    check remoteMicrophone(true, "Headset")
+    check not remoteMicrophone(true, "Headset")
+    check remoteMicrophone(false)
+    check soundView(config)["record"].getStr() == ""
 
   test "a recording is listened for, and its file written from what the page heard":
     remoteSoundStart(48000)

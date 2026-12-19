@@ -855,14 +855,18 @@ static void recordings_end_locked(const char *why)
     }
 }
 
-void fos_audio_remote_microphone(bool present, const char *name)
+bool fos_audio_remote_microphone(bool present, const char *name)
 {
+    char named[sizeof(g_microphone_name)];
+    snprintf(named, sizeof(named), "%s", name && name[0] ? name : "Microphone");
     pthread_mutex_lock(&g_lock);
-    if (g_microphone != present) g_outputs_generation++;
+    bool moved = g_microphone != present || (present && strcmp(named, g_microphone_name) != 0);
+    if (moved) g_outputs_generation++;
     g_microphone = present;
-    snprintf(g_microphone_name, sizeof(g_microphone_name), "%s", name && name[0] ? name : "Microphone");
+    memcpy(g_microphone_name, named, sizeof(named));
     if (!present) recordings_end_locked("the microphone went");
     pthread_mutex_unlock(&g_lock);
+    return moved;
 }
 
 fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,

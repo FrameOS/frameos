@@ -106,10 +106,11 @@ void fos_audio_remote_samples(uint32_t id, const int16_t *frames, uint32_t count
 void fos_audio_remote_waiting(bool waiting);
 
 /* The player's microphone (docs/audio.md "The browser"): one input,
- * "browser", of kind FOS_IN_BROWSER, while `present` (the page was granted
+ * "browser", of kind FOS_IN_BROWSER, while `present` (the page may ask for
  * one), named `name` ("" for "Microphone"). Without it fos_audio_record_start
- * answers "No microphone here". */
-void fos_audio_remote_microphone(bool present, const char *name);
+ * answers "No microphone here". True when it came, went or was renamed: what
+ * a scene reads of the frame's inputs moved. */
+bool fos_audio_remote_microphone(bool present, const char *name);
 
 /* A recording the player hears for: the runtime writes its file (a 16-bit
  * PCM WAV) from what the player hands over; the player only listens, at the
