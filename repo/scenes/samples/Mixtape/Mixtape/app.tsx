@@ -545,7 +545,10 @@ export function get(app: any, context: any) {
 
   // ------------------------------------------------ when to draw again
   if (failed || (!tracks.length && !listError)) frameos.setNextSleep(3600)
-  else if (fast && p.state === 'playing') frameos.setNextSleep(p.vis !== 'off' && L.wins.some((w) => w.win === 'main') ? 0.08 : 0.25)
+  // The visualization at 30 frames a second where a render is cheap (the
+  // browser, a Pi), and as fast as an ESP32 draws its whole UI beside the
+  // decoder without rendering back to back.
+  else if (fast && p.state === 'playing') frameos.setNextSleep(p.vis !== 'off' && L.wins.some((w) => w.win === 'main') ? (app.frame.embedded === true ? 0.2 : 1 / 30) : 0.25)
   else if (fast && p.state === 'paused') frameos.setNextSleep(0.5)
   else if (p.state === 'playing') {
     const left = ref && ref.duration ? ref.duration - (ref.time || 0) : 60

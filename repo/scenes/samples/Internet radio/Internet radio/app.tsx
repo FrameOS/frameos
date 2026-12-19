@@ -485,12 +485,14 @@ export function get(app, context) {
   if (api.changed) store('servers', api.servers)
 
   // ------------------------------------------------ when to look again
-  // A screen follows the levels five times a second and the song every ten
+  // A screen follows the levels 30 times a second where a render is cheap
+  // (the browser, a Pi) and five times on an ESP32, whose whole UI takes a
+  // tenth of a second or more beside the decoder, and the song every ten
   // seconds; e-paper looks every half minute and is drawn again only when
   // the picture changed (a new song), as its driver skips a picture it has.
   const levels = levelsOf(sound)
   let wake = 600
-  if (status.live) wake = fast ? (showLevels && levels ? 0.2 : 10) : 30
+  if (status.live) wake = fast ? (showLevels && levels ? (app.frame.embedded === true ? 0.2 : 1 / 30) : 10) : 30
   else if (tuned.on && here.ok && !status.problem) wake = fast ? 1 : 5
   if (listProblem) wake = Math.min(wake, RETRY_MS / 1000)
   // The mixer stops it; the screen says so right after.

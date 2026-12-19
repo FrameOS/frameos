@@ -591,7 +591,15 @@ describe('playing', () => {
     expect(words(tree)).toContain('Misty')
     const fast = piApp(tunedTo(JAZZ[0]))
     when(NOW, () => get(fast, makeContext()))
-    expect(fast.nextSleep).toBe(0.2)
+    expect(fast.nextSleep).toBe(1 / 30)
+  })
+
+  it('follows the levels 30 times a second on a Pi, five on an ESP32', () => {
+    directory()
+    speaker()
+    const board = piApp(tunedTo(JAZZ[0]), { ...PI, embedded: true })
+    when(NOW, () => get(board, makeContext()))
+    expect(board.nextSleep).toBe(0.2)
   })
 })
 
