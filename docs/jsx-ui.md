@@ -223,8 +223,8 @@ on where the image's code landed in the 16 KB instruction cache,
 ## Components and their state: the tree
 
 *Every app keeps the tree it rendered (2026.12.3+ behind an app's `"jsx":
-"tree"`, every app's since greenfield step 4.7). The hooks are not in the
-scene guide or `appTypeDeclarations.ts` yet (`docs/greenfield.md` step 4.2).*
+"tree"`, every app's in 2026.12.7+), and the hooks are in the scene guide
+and `appTypeDeclarations.ts`.*
 
 An app's components are React's:
 

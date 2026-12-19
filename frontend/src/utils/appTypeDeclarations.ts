@@ -485,23 +485,45 @@ declare namespace JSX {
   interface IntrinsicElements { [tag: string]: FrameOSElementProps; }
 }
 /**
- * memo(Component), as React's: called with props shallow-equal to its last
- * call at the same place (its turn among this render's calls, or its key),
- * the component does not run and the frame takes that element's layout and
- * drawing back as they were. A function made anew each render
- * (onClick={() => ...}) is never equal: pass values, make handlers inside.
+ * memo(Component), as React's: called with props shallow-equal to the call
+ * before at its place (its key, else its place and type), the component does
+ * not run and the frame takes its layout and drawing back as they were.
  */
 declare function memo<P extends Record<string, any>>(component: (props: P) => any): (props: P & { key?: string | number }) => any;
 /**
- * signal(value): a value a memo()'d component reads through .value, which
- * subscribes it. A handler that sets signals and nothing else the picture
- * reads redraws only the components that read them, without running get()
- * (docs/jsx-ui.md "Signals"). .peek() reads without subscribing. One
- * signal per list item, not one every item compares with.
+ * signal(value): a value a component reads through .value, which subscribes
+ * it. Setting it redraws only the components that read it, without running
+ * get() (docs/jsx-ui.md "Signals"). .peek() reads without subscribing.
  * FrameOS 2026.11.14+.
  */
 interface Signal<T> { value: T; peek(): T; }
 declare function signal<T>(value: T): Signal<T>;
+/**
+ * React's hooks, for a component (get() is the root one) of the tree the
+ * frame keeps (FrameOS 2026.12.7+, docs/jsx-ui.md "Components and their state"): the
+ * same hooks in the same order at every run. Setting a component's state
+ * redraws that component alone, without get(). The state lives with the
+ * app's interpreter, which a frame may let go between renders: what must
+ * outlive it goes in app.state (setState) or frameos.remember.
+ */
+declare function useState<T>(initial: T | (() => T)): [T, (next: T | ((previous: T) => T)) => void];
+declare function useReducer<S, A>(reducer: (state: S, action: A) => S, initial: S): [S, (action: A) => void];
+declare function useReducer<S, A, I>(reducer: (state: S, action: A) => S, initial: I, init: (initial: I) => S): [S, (action: A) => void];
+declare function useMemo<T>(make: () => T, deps: readonly any[]): T;
+declare function useCallback<T extends (...args: any[]) => any>(fn: T, deps: readonly any[]): T;
+declare function useRef<T>(initial: T): { current: T };
+/**
+ * Runs once the tree is read and before it is drawn, when the component is
+ * new, when a dep changed, or at every run without deps; what it sets is
+ * drawn by the same render. Return a cleanup: it runs before the effect runs
+ * again and when the component leaves.
+ */
+declare function useEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+declare function useLayoutEffect(effect: () => void | (() => void), deps?: readonly any[]): void;
+interface Context<T> { Provider: (props: { value: T; children?: any }) => any; }
+/** A value components read with useContext, from the nearest <Ctx.Provider value={...}> above them. */
+declare function createContext<T>(defaultValue: T): Context<T>;
+declare function useContext<T>(context: Context<T>): T;
 
 ${appInterfaceDeclarations}
 

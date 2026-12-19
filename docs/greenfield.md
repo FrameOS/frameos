@@ -43,7 +43,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.7 Native allocations that can fail | not started | |
 | 3.8 A frame arena | not started | |
 | 4.1 Typed style | begun | the classes read in C (#1324) |
-| 4.2 Component state | every app's | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7); not in the scene guide yet |
+| 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
@@ -745,7 +745,7 @@ switched on per scene until it carries every sample, then the old path goes.
     `Text`; a class that sets one field is a row of a table). A class string
     is still read each time the layout makes its node (`readClasses`), and
     what the layout emits still carries attribute strings.
-- [ ] **4.2 Component state.** Hooks with React's rules (`useState`,
+- [x] **4.2 Component state.** Hooks with React's rules (`useState`,
   `useReducer`, `useMemo`, keys), kept per component instance, so a change
   re-runs that component alone. UI state stops living in `remember` /
   `recall` and in module variables; the scene guide says so and the AI evals
@@ -759,6 +759,10 @@ switched on per scene until it carries every sample, then the old path goes.
     and the tree every UI's, the AI evals against main the same day
     (gpt-6.1-terra, 28 cases) were 28/28 and judge 4.90 against 27/28 and
     4.76.
+  - **Published (2026-12-19, stacked on the tree for every app):**
+    `docs/frameos-api.json`, `appTypeDeclarations.ts` and the scene guide
+    (and its backend and cloud copies) have the hooks, `useEffect` and
+    context, in the text those evals ran on.
 - [ ] **4.3 The retained node tree**: components' output reconciled into it
   by key and position, with dirty flags and relayout boundaries, so a keypad
   press lays out the key, not 55 nodes.
