@@ -227,9 +227,11 @@ describe("the playground's scenes", () => {
   it("keep the scenes whose sound the page plays", () => {
     // frameos.audio plays in the browser (docs/audio.md "The browser"): a
     // radio and a music player need no Pi there.
-    for (const name of ["Internet radio", "Mixtape", "Voice memos"]) {
+    for (const name of ["Internet radio", "Mixtape"]) {
       expect(excludedTemplates.has(name), name).toBe(false);
     }
+    // A recorder is not one of them: the browser has no frameos.record.
+    expect(excludedTemplates.has("Voice memos")).toBe(true);
   });
 
   it("leave out what needs a key or a Pi", () => {
