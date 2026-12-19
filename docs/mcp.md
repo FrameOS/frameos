@@ -165,6 +165,16 @@ save on the backend for a `frame_deploy` later).
   font sync take an optional `storage` (`assets`, the default, or
   `internal`: an ESP32's own flash, where `frame_assets_list`'s `storages`
   names it; any other frame refuses it with a 400).
+- **The frame's sound** (docs/audio.md) is no tool of its own:
+  `frame_update`'s `device_config` holds `volume` (0 to 100), `muted` and,
+  on a Pi, `soundRoute {media, feedback}`, each an output id from
+  `frame_get`'s `sound.outputs`, "" for automatic (`device_config` is
+  replaced whole, so send the frame's own with the change), and
+  `frame_event` sends the volume commands (`setVolume {volume?, muted?}`,
+  `volumeUp` / `volumeDown {step?}`, `toggleMute`). The cloud's
+  `frame_settings_update` takes `volume`, `muted` and, on a Pi,
+  `sound_route` (FrameOS 2026.12.7 or newer); it has no tool for the
+  commands, which have no cloud origin. The confirm gate is unchanged.
 - **scenes** — the project's saved scenes (the UI's templates): `scenes_list`,
   `scene_get`, `scene_create` (scene JSON, a frame's scenes, or a URL),
   `scene_update` (name, description), `scene_delete`; and the catalog:
