@@ -290,43 +290,65 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   `frameos.remember`, as before.
 
 How it works (`js_runtime/jsx_native.nim`, in C, beside `memo()` and the
-signals' records; `js_runtime/jsx.nim` `treeSync`):
+signals' records; `js_runtime/jsx.nim` `treeRead`):
 
-- The tree is fibers, one per element, text, component and nested array,
-  owned by an object on the app's entry in its context, so it goes with the
-  interpreter. Reading what `get()` returned into it compares each element
-  with the one that stood there: **the same props object is the same
-  subtree** and nothing under it is looked at (a `memo()`'d component's
-  element, an element kept in a variable); else the props are compared one
-  by one, and two functions are always the same, because **a handler is
-  found through its element** when it is called (the node says which
-  element and which of its functions), so a new arrow function at every
-  render changes no node.
+- **The tree is its components** (fibers, owned by an object on the app's
+  entry in its context, so it goes with the interpreter); an element is no
+  fiber but the node it is read into, and that is all it costs. A
+  component's output is kept as it was read: its nodes, with a placeholder
+  where a component of its own stands (`CompOut` in `jsx.nim`), and the
+  nodes the layout sees are those put together (`assemble`).
+- A component is found among what its parent's output holds by its `key`
+  in its list, else by its place and its function. One the parent made a
+  new element for runs with the new props, but **the same props object is
+  the same output** (a `memo()`'d component's element, an element kept in a
+  variable), and `memo(Component)` with equal props does not run.
+- **An element is matched by its place and what it says**: its tag and
+  props hashed in C as they are read (`frameos_tree_props`, the node's
+  `mark`) and compared with the node at its place in what the component
+  returned last time, or one within three places of it (a child put in or
+  taken out before it moves it). One that says the same is the same node
+  object, its attributes not read again, and so is a node whose children
+  are all the ones they were. What a hash cannot say (a picture by its
+  ref, another object) is read in full every time. An element a theme
+  dresses (`look`) is known the same way, with the theme's number in its
+  mark. An element's `key` is not read: it has nothing to keep but its
+  node.
+- **A handler is numbered by its component**: a node says
+  `on-click="65"`, a block of its component's handlers times 32 and which
+  of them, and the function is the one its component's last reading
+  holds (`treeHandler`). A new arrow function at every render changes no
+  node, and a component that did not run keeps its numbers.
 - A component is run with the tree's record of it current: its hooks are
   slots of that record, and a signal it reads subscribes the record, the one
-  the classic `memo()` makes for a call. A set marks the record and the way
+  the classic `memo()` makes for a call. A component that nothing runs
+  alone (no hook, no signal or context read, not `memo()`'d, no Provider)
+  lets its props go once it ran: they hold the elements its parent made. A set marks the record and the way
   up to it; the next render runs what is marked, top down, until nothing is
   (eight rounds at most: a component that sets its own state at every run
   is left as it is).
-- **Only what changed gets a new node.** Each element's `SvgNode` is kept by
-  its fiber; a fiber the reading marked, and the ones above it, are read
-  again, and one that says what its node said keeps the node. Every other
-  node is the same object, which the layout (`sameTree`), pixie's kept parse
-  and the damage take for unchanged without comparing. The layout, the SVG
-  it emits and the rasterizer are the ones every UI has: a UI is still an
-  SVG.
-- A node says what its element's props say. What it shows beyond them is
-  marked: an element that names a picture by its ref is read at every render
-  (the app's table of pictures can change under the same ref:
-  `FosVolatile`), and a theme's `look` reads every node again when the
-  layout's theme is another (`JsxMemo.themed`).
-- Scene code is untrusted, and props, keys and components run it where the
-  tree reads them: a tree being read is not read again from inside, a
-  reading that threw starts the tree over at the next whole render (the
-  node fails as a throwing `get()` does), a component that left has no
-  hooks before its signals are told, and a setter kept past its component
-  sets nothing. As many elements and as deep as the walker reads (20,000,
-  64).
+- **Only what changed gets a new node.** The nodes of a component that did
+  not run are the objects they were, and a node above it is new only when
+  something under it is; a component that ran and said what it said changes
+  nothing above it. The layout (`sameTree`), pixie's kept parse and the
+  damage take the same object for unchanged without comparing. The layout,
+  the SVG it emits and the rasterizer are the ones every UI has: a UI is
+  still an SVG.
+- What a node shows beyond what its element says is marked: a component
+  whose output names a picture by its ref runs at every whole render (the
+  app's table of pictures can change under the same ref), and a theme's
+  `look` runs every component again when the layout's theme is another
+  (`JsxMemo.themed`).
+- An element with a component in it is no data: a scene of nodes that
+  keeps an app's JSX behind a node's cache lets it go when its interpreter
+  goes, and the node makes it again (`graph/core.js` `save`), where the
+  classic walker's plain elements survived the text the graph hands on.
+- Scene code is untrusted, and props and components run it where the tree
+  reads them: a tree being read is not read again from inside, a reading
+  that threw fails the node as a throwing `get()` does and the next whole
+  render reads it again, a component that left has no hooks before its
+  signals are told, and a setter kept past its component sets nothing. As
+  many elements and as deep as the walker reads (20,000, 64).
 - **Where no tree keeps it**, a component runs where it is written and a
   hook is its first state: an `<svg>` an app returns and `frameos.draw` (a
   drawing is read and let go), an app's own tests (they call `get()` and

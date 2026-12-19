@@ -37,6 +37,32 @@ type
     used: bool
     path: seq[int32] ## where its node is in the tree read last (children indexes from the root)
 
+  Joined = object
+    ## A template's node with a component under it: what it was put
+    ## together into, how many components are under it and how many such
+    ## nodes (each of these follows it).
+    node, made: SvgNode
+    under, inner: int32
+
+  CompOut = object
+    ## What a component's run returned, read (jsx_native.nim "The retained
+    ## tree"): its nodes, with a placeholder (KidTag) where a component of its
+    ## own stands, those components' slots in their order (`kids`), and the
+    ## nodes put together (`built`, `gen` counting each time they changed).
+    ## An element is a node and nothing more: no fiber, no props kept.
+    tmpl: SvgNode  ## its nodes as children of this one: what the next reading compares with
+    built: SvgNode ## its nodes put together, the same as `tmpl` with no component of its own
+    # Its template's nodes with a component under them, in order: each with
+    # the node it was put together into, how many components are under it
+    # and how many such nodes, so that one with none changed under it is
+    # taken back as it was, not walked.
+    joined: seq[Joined]
+    kids: seq[int32]
+    kidGens: seq[int32]
+    gen: int32
+    read: bool     ## read in this reading: put together again
+    volatile: bool ## a node of it names a picture by its ref: it runs at every whole reading
+
   JsxMemo* = object
     ## The nodes of elements memo() made (the prelude's), by the number the
     ## walker gave each: memo returns the same element object while its props
@@ -46,14 +72,15 @@ type
     sawScene*: bool ## a `<Scene>` or `<yield />` has been read: its UI's layout is searched for them
     sawUrl*: bool ## an `<img src="https://…">` has been read: its UI's layout is searched for them
     handlers*: int ## the handlers (onClick, ...) of the last UI read: they live in its interpreter
-    # An app that keeps a tree (jsx_native.nim "The retained tree"): the node
-    # of each of its elements and texts, by the fiber's slot.
+    # An app that keeps a tree (jsx_native.nim "The retained tree"): what
+    # each of its components read, by the component's slot.
     viaTree*: bool ## the last UI read came off the tree: its handlers are found there
-    nodes: seq[SvgNode]
-    spare: seq[int32] ## the slots of `nodes` that are free
+    outs: seq[CompOut]
+    spare: seq[int32] ## the slots of `outs` that are free
     serial: uint32 ## the tree `nodes` is of: an interpreter made anew has another
     themed: bool ## an element with a `look` has been read: another theme reads them all again
     theme: JsonNode ## the theme they were read in
+    themeGen: uint64 ## how many themes there have been: a dressed node's mark says which
 
   JsxReader = object
     ctx: ptr JSContext
@@ -67,8 +94,19 @@ type
     curPath: seq[int32] # the path of the node whose children are being read
     topIndex: int32     # the top node's index in its parent (-1: it is the root)
     track: bool         # paths kept: an app with a signal() record (signalRecords), else nobody splices
-    volatile: bool      # the element read last names a picture by an image ref (FosVolatile)
-    fiber: ptr FosFiber # the tree's element being read: its children are its fibers', its handlers its own
+    volatile: bool      # the element read last names a picture by an image ref
+    # Reading a tree (treeRead): the component whose output is read, its
+    # handlers so far (a JS array, by the number their nodes say), and the
+    # components of its own found in it.
+    inTree: bool
+    tree: JSValue
+    t: ptr FosTree      # the tree's own: its atoms, made once
+    comp: ptr FosFiber
+    fns: JSValue
+    fnCount: int
+    kids: seq[int32]
+    compVolatile: bool
+    failed: bool        # an exception is pending: the reading stops
 
 proc attrName(name: string): string =
   if name == "className":
@@ -129,17 +167,24 @@ proc handlerAttr(r: var JsxReader, name: string, value: JSValueConst, nth: int, 
   ## or in a tree the element's block and which of its function props it is
   ## (jsx_native.nim frameos_tree_handler), which no render changes.
   if name.len > 2 and name[0] == 'o' and name[1] == 'n' and name[2] in {'A' .. 'Z'}:
-    if r.fiber.isNil:
+    if not r.inTree:
       discard JS_SetPropertyUint32(r.ctx, r.handlers, r.handlerCount.uint32, JS_DupValue(r.ctx, value))
       attrs.add((attrName(name), $r.handlerCount))
       inc r.handlerCount
-    elif r.fiber.handlersAt >= 0 and nth < 32:
-      attrs.add((attrName(name), $(r.fiber.handlersAt * 32 + nth)))
+    else:
+      # Its component's: a block of its handlers times 32, and which of those.
+      let b = treeBlock(r.ctx, r.tree, r.comp, r.fnCount.cint).int
+      if b >= 0:
+        if jsIsUndefined(r.fns):
+          r.fns = JS_NewArray(r.ctx)
+        discard JS_SetPropertyUint32(r.ctx, r.fns, r.fnCount.uint32, JS_DupValue(r.ctx, value))
+        attrs.add((attrName(name), $(b * 32 + r.fnCount mod 32)))
+        inc r.fnCount
 
 proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst, depth: int, myIndex: int32): string =
   ## What the element with `props` says, read into `node` (its tag is set):
   ## its attributes, its picture, its handlers, and its children unless a
-  ## tree reads them from its fibers (r.fiber). Its `look`, for `dressed`.
+  ## tree reads them (r.inTree). Its `look`, for `dressed`.
   let ctx = r.ctx
   var fns = 0 # its function props so far, `children` apart
   if node.tag == "Scene" or node.tag == "yield":
@@ -190,7 +235,7 @@ proc element(r: var JsxReader, node: var SvgNode, props: JSValueConst, depth: in
       let name = $raw
       JS_FreeCString(ctx, raw)
       if name == "children":
-        if r.fiber.isNil:
+        if not r.inTree:
           let value = JS_GetProperty(ctx, props, tab[i].atom)
           let tracked = r.track and myIndex >= 0
           if tracked: r.curPath.add myIndex
@@ -377,125 +422,471 @@ proc jsxNode*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Image]
     discard JS_SetPropertyStr(ctx, holder, "handlers", reader.handlers)
   if nodes.len > 0: nodes[0] else: SvgNode(tag: "svg")
 
-proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode
+const
+  KidTag = "\x01" ## a template's placeholder: a component of its own stands there
+  KidMark = 3'u64 ## a placeholder's mark: no element's (theirs are FNV hashes)
 
-proc treeChildren(r: var JsxReader, f: ptr FosFiber, into: var seq[SvgNode], depth: int) =
-  ## The nodes of what stands under `f`: an element's and a text's own, a
-  ## component's and a list's those of what is under them.
-  var c = f.child
-  while not c.isNil:
-    if c.kind <= FosText:
-      into.add r.treeNode(c, depth)
-    else:
-      c.flags = c.flags and not (FosChanged or FosBelow)
-      r.treeChildren(c, into, depth)
-    c = c.sibling
+proc mixPlace(h, v: uint64): uint64 {.inline.} =
+  ## A list's place in its component's output: the child indexes from the
+  ## output's top, mixed (FNV-1a over the words, as frameos_tree_child mixes
+  ## a component's index or key into it).
+  (h xor v) * 1099511628211'u64
 
-proc treeNode(r: var JsxReader, f: ptr FosFiber, depth: int): SvgNode =
-  ## The node of the element or text at `f`: the one it had while the tree
-  ## marked nothing at or under it, the same object, which the layout and
-  ## pixie take for unchanged without comparing (ui/layout.nim sameTree).
-  let
-    ctx = r.ctx
-    flags = f.flags
-    old = if f.slot >= 0: r.memo.nodes[f.slot] else: nil
-  f.flags = flags and not (FosChanged or FosBelow)
-  if not old.isNil and (flags and (FosChanged or FosBelow or FosVolatile or FosVolatileBelow)) == 0:
-    return old
-  var node: SvgNode
-  if f.kind == FosText:
-    node = SvgNode(text: toNimString(ctx, f.props))
-  elif not old.isNil and (flags and (FosChanged or FosWrapped or FosVolatile)) == 0:
-    # Only what is in it changed: what it says is what its node said.
-    node = SvgNode(tag: old.tag, attrs: old.attrs, image: old.image)
-    r.treeChildren(f, node.children, depth + 1)
-  else:
-    node = SvgNode(tag: toNimString(ctx, f.`type`))
-    r.fiber = f
-    r.volatile = false
-    let look = r.element(node, f.props, depth, 0)
-    r.fiber = nil
-    if r.volatile:
-      # The picture an image ref names is the app's table's, not the props':
-      # this element is read at every render, and so the way down to it.
-      f.flags = f.flags or FosVolatile
-      var up = f.parent
-      while not up.isNil and (up.flags and FosVolatileBelow) == 0:
-        up.flags = up.flags or FosVolatileBelow
-        up = up.parent
-    else:
-      f.flags = f.flags and not FosVolatile
-    if node.tag != "Scene":
-      r.treeChildren(f, node.children, depth + 1)
-      let inner = node
-      node = r.dressed(node, look)
-      f.flags = if node == inner: f.flags and not FosWrapped else: f.flags or FosWrapped
-    # Read: its props go, unless it is read again with nothing in it changed
-    # (a picture by its ref, a look a theme wraps it in), or one holds an
-    # object (the C keeps them then).
-    if (f.flags and (FosVolatile or FosWrapped)) == 0:
-      treeRead(ctx, f)
-  if not old.isNil and old.tag == node.tag and old.text == node.text and old.image == node.image and
-      old.attrs == node.attrs and old.children.len == node.children.len:
-    # It says what it said (a prop that is a new array of the same numbers,
-    # a parent whose children came back the same): the node it had stays.
-    var same = true
-    for i in 0 ..< node.children.len:
-      if old.children[i] != node.children[i]:
-        same = false
-        break
-    if same:
-      return old
+proc slotOf(r: var JsxReader, f: ptr FosFiber): int32 =
+  ## The place of `f`'s output in the reader's list, taken when it has none.
   if f.slot < 0:
     if r.memo.spare.len > 0:
       f.slot = r.memo.spare.pop()
     else:
-      f.slot = r.memo.nodes.len.int32
-      r.memo.nodes.add nil
-  r.memo.nodes[f.slot] = node
-  node
+      f.slot = r.memo.outs.len.int32
+      r.memo.outs.add CompOut()
+  f.slot
+
+proc sameAs(a: seq[SvgNode], b: seq[SvgNode]): bool =
+  ## Whether two lists hold the very same nodes.
+  if a.len != b.len:
+    return false
+  for i in 0 ..< a.len:
+    if a[i] != b[i]:
+      return false
+  true
+
+proc nearby(was: SvgNode, at: int, n: SvgNode): SvgNode =
+  ## The child of `was` at `at`, else the nearest within three places, that
+  ## says what `n` says (its tag, attributes, text and picture; for a text or
+  ## a placeholder, no children): a child put in or taken out before it moves
+  ## it, as a hole in React's list keeps it. nil for none.
+  if was.isNil:
+    return nil
+  for d in [0, 1, -1, 2, -2, 3, -3]:
+    let j = at + d
+    if j >= 0 and j < was.children.len:
+      let o = was.children[j]
+      if o.tag == n.tag and o.text == n.text and o.image == n.image and o.attrs == n.attrs and
+          (n.tag.len > 0 and n.tag != KidTag or o.children.len == 0):
+        return o
+  nil
+
+proc marked(was: SvgNode, at: int, mark: uint64): SvgNode =
+  ## The child of `was` at `at`, else the nearest within three places, whose
+  ## element said what `mark` says (its tag and props hashed). nil for none.
+  if was.isNil:
+    return nil
+  for d in [0, 1, -1, 2, -2, 3, -3]:
+    let j = at + d
+    if j >= 0 and j < was.children.len and was.children[j].mark == mark:
+      return was.children[j]
+  nil
+
+proc within(n: SvgNode, mark: uint64): SvgNode =
+  ## The element's own node inside the boxes its look put around it (each the
+  ## last child of the one around it: ui/theme.nim role), by its mark; `n`
+  ## where the look is the node itself.
+  var x = n
+  for depth in 0 ..< 8:
+    if x.children.len == 0:
+      break
+    x = x.children[^1]
+    if x.mark == mark:
+      return x
+  n
+
+proc readFull(r: var JsxReader, kind, props: JSValueConst, depth, start: int, look: var string): SvgNode =
+  ## The element read in full (element()), its handlers numbered from
+  ## `start`, into the slots a hash numbered them in.
+  r.fnCount = start
+  result = SvgNode(tag: toNimString(r.ctx, kind))
+  r.volatile = false
+  look = r.element(result, props, depth, -1)
+  if r.volatile:
+    r.compVolatile = true
+
+proc readComp(r: var JsxReader, f: ptr FosFiber, value: JSValueConst, depth: int)
+proc flush(r: var JsxReader, f: ptr FosFiber, depth: int): int
+
+proc readValue(r: var JsxReader, v: JSValueConst, was: SvgNode, into: var seq[SvgNode],
+    list: uint64, index: int, depth: int) =
+  ## `v`, what stands at `index` of the list `list` of the output of the
+  ## component being read, as nodes appended to `into`: a child of `was`
+  ## (what stood at this place last time) when it says the same, the same
+  ## object, which the layout and pixie take for unchanged without
+  ## comparing, and made anew only where something is new; a placeholder
+  ## for a component, run where it stands when it is to.
+  let ctx = r.ctx
+  if r.failed or r.nodes >= MaxNodes or depth > MaxDepth or
+      not (jsIsString(v) or jsIsNumber(v) or jsIsObject(v)):
+    return
+  inc r.nodes
+  let at = into.len
+  if not jsIsObject(v):
+    let text = toNimString(ctx, v)
+    if not was.isNil and at < was.children.len:
+      let o = was.children[at]
+      if o.tag.len == 0 and o.text == text and o.children.len == 0:
+        into.add o
+        return
+    let n = SvgNode(text: text)
+    let near = was.nearby(at, n)
+    into.add(if near.isNil: n else: near)
+    return
+  if JS_IsArray(ctx, v) != 0:
+    let place = mixPlace(list, index.uint64 + 1)
+    let length = JS_GetProperty(ctx, v, r.t.lengthAtom)
+    for i in 0 ..< ctx.int32Of(length):
+      let item = JS_GetPropertyUint32(ctx, v, i.uint32)
+      r.readValue(item, was, into, place, i, depth + 1)
+      JS_FreeValue(ctx, item)
+      if r.failed:
+        break
+    JS_FreeValue(ctx, length)
+    return
+  let
+    kind = JS_GetProperty(ctx, v, r.t.typeAtom)
+    props = JS_GetProperty(ctx, v, r.t.propsAtom)
+  if not jsIsObject(props):
+    discard
+  elif JS_IsFunction(ctx, kind) != 0:
+    # A component: the one that stood here (by its key, else its place),
+    # run when it is to; its nodes go in where the placeholder is.
+    var run: cint = 0
+    let f = treeChild(ctx, r.tree, r.comp, kind, props, list, index.uint32, run)
+    if f.isNil:
+      r.failed = run < 0 # else the tree is full: what is past it is not drawn
+    elif run > 0:
+      let made = treeRun(ctx, f)
+      if JS_IsException(made) != 0:
+        r.failed = true
+      else:
+        r.readComp(f, made, depth + 1)
+      JS_FreeValue(ctx, made)
+    elif (f.flags and FosDirtyBelow) != 0 and r.flush(f, depth + 1) < 0:
+      r.failed = true
+    if not r.failed and not f.isNil:
+      r.kids.add r.slotOf(f)
+      var near = if was.isNil or at >= was.children.len or was.children[at].tag != KidTag: was.marked(at, KidMark)
+        else: was.children[at]
+      if near.isNil:
+        near = SvgNode(tag: KidTag)
+        near.mark = KidMark
+      into.add near
+  elif jsIsString(kind):
+    # An element: its tag and props hashed (treeProps, in C) and taken for
+    # the node nearby that said the same, which keeps its attributes; read
+    # in full (element()) where none did. Its children are read against
+    # that node's, else those of the one at its place. One a theme dresses
+    # (`look`) is known by its mark and the theme's number, its children by
+    # the element's own node inside the boxes (`within`).
+    let start = r.fnCount
+    var count = start.int32
+    var mark = treeProps(ctx, r.tree, r.comp, kind, props, r.fns, count)
+    let themed = (mark and 2) != 0
+    if themed:
+      mark = mixPlace(mark, r.memo.themeGen) or 3
+    var near = if mark == 0: nil else: was.marked(at, mark)
+    var inside = if themed and not near.isNil: near.within(mark xor 4) else: near
+    var n: SvgNode = nil
+    var look = ""
+    if near.isNil:
+      n = r.readFull(kind, props, depth, start, look)
+      if r.volatile:
+        mark = 0
+      elif not themed:
+        n.mark = mark
+      near = was.nearby(at, n)
+      if near.isNil and not was.isNil and at < was.children.len and was.children[at].tag == n.tag:
+        near = was.children[at]
+      inside = near
+    else:
+      r.fnCount = count.int
+    var children: seq[SvgNode]
+    if (if n.isNil: inside.tag else: n.tag) != "Scene":
+      let inner = JS_GetProperty(ctx, props, r.t.childrenAtom)
+      r.readValue(inner, inside, children, mixPlace(list, index.uint64 + 1), 0, depth + 1)
+      JS_FreeValue(ctx, inner)
+    if themed and n.isNil and inside.children.sameAs(children):
+      into.add near
+    elif themed or look.len > 0:
+      if n.isNil:
+        # Read in full after all, its handlers numbered again where they
+        # were, before its children's.
+        let after = r.fnCount
+        n = r.readFull(kind, props, depth, start, look)
+        r.fnCount = after
+      n.children = move(children)
+      if mark != 0:
+        n.mark = mark xor 4
+      let d = r.dressed(n, look)
+      if mark != 0:
+        d.mark = mark
+      into.add d
+    elif not near.isNil and (n.isNil or near.tag == n.tag and near.text == n.text and near.attrs == n.attrs and
+        near.image == n.image) and near.children.sameAs(children):
+      into.add near
+    else:
+      if n.isNil:
+        n = SvgNode(tag: near.tag, attrs: near.attrs, image: near.image)
+        n.mark = mark
+      n.children = move(children)
+      into.add n
+  JS_FreeValue(ctx, kind)
+  JS_FreeValue(ctx, props)
+
+proc readComp(r: var JsxReader, f: ptr FosFiber, value: JSValueConst, depth: int) =
+  ## What the component at `f` returned (`value`), read as its output: its
+  ## nodes against what it read last, its components found in it (those not
+  ## found leave), its handlers.
+  let slot = r.slotOf(f)
+  let
+    savedComp = r.comp
+    savedFns = r.fns
+    savedCount = r.fnCount
+    savedVolatile = r.compVolatile
+  var savedKids = move(r.kids)
+  r.comp = f
+  r.fns = jsUndefined(r.ctx)
+  r.fnCount = 0
+  r.kids = @[]
+  r.compVolatile = false
+  treeChildrenBegin(f)
+  let holder = SvgNode()
+  r.readValue(value, r.memo.outs[slot].tmpl, holder.children, 0, 0, depth)
+  if r.failed:
+    JS_FreeValue(r.ctx, r.fns)
+  else:
+    treeChildrenEnd(r.ctx, r.tree, f)
+    treeSetHandlers(r.ctx, r.tree, f, r.fns, r.fnCount.cint)
+    template o: untyped = r.memo.outs[slot]
+    o.tmpl = holder
+    o.kids = move(r.kids)
+    o.volatile = r.compVolatile
+    o.read = true
+  r.comp = savedComp
+  r.fns = savedFns
+  r.fnCount = savedCount
+  r.compVolatile = savedVolatile
+  r.kids = move(savedKids)
+
+proc flush(r: var JsxReader, f: ptr FosFiber, depth: int): int =
+  ## The components at and under `f` that were marked (their state, a signal
+  ## they read), run and read again, parents first. 1: the root is one, which
+  ## is the app's get(), the caller's to run; -1: one threw.
+  f.flags = f.flags and not FosDirtyBelow
+  if treeMarked(f):
+    if f.parent.isNil:
+      return 1
+    let made = treeRun(r.ctx, f)
+    if JS_IsException(made) != 0:
+      return -1
+    r.readComp(f, made, depth)
+    JS_FreeValue(r.ctx, made)
+    if r.failed:
+      return -1
+  var c = f.child
+  while not c.isNil:
+    if (c.flags and FosDirtyBelow) != 0:
+      let state = r.flush(c, depth + 1)
+      if state != 0:
+        return state
+    c = c.sibling
+  0
+
+type Joining = object
+  ## A putting together under way: where it is in the kids and the joined
+  ## nodes of the last one (`k`, `j`), and the new joined nodes.
+  k, j: int
+  joined: seq[Joined]
+
+proc putTogether(r: var JsxReader, nodes: seq[SvgNode], o: ptr CompOut, read: bool, p: var Joining): seq[SvgNode] =
+  ## `nodes` of a template, the placeholders' components' nodes in their
+  ## place: a node with none under it is the node itself, one with some the
+  ## node it was put together into last time where none of them changed
+  ## (not walked again unless the template was read again: `read`), else a
+  ## new node over its children.
+  for n in nodes:
+    if n.tag == KidTag:
+      if p.k < o.kids.len:
+        result.add r.memo.outs[o.kids[p.k]].built.children
+      inc p.k
+      continue
+    if n.children.len == 0:
+      result.add n
+      continue
+    let was = p.j < o.joined.len and o.joined[p.j].node == n
+    if not read:
+      if not was:
+        result.add n # no component under it
+        continue
+      # The template is as it was: its components' places are too.
+      let last = o.joined[p.j]
+      var moved = false
+      for q in p.k ..< min(p.k + last.under, o.kids.len):
+        if r.memo.outs[o.kids[q]].gen != o.kidGens[q]:
+          moved = true
+          break
+      if not moved:
+        result.add last.made
+        for t in p.j .. p.j + last.inner:
+          p.joined.add o.joined[t]
+        p.k += last.under
+        p.j += 1 + last.inner
+        continue
+    let (k0, at, old) = (p.k, p.joined.len, if was: o.joined[p.j].made else: nil)
+    if was: inc p.j
+    p.joined.add Joined(node: n)
+    let children = r.putTogether(n.children, o, read, p)
+    if p.k == k0:
+      # No component under it after all (a template read again).
+      p.joined.setLen(at)
+      result.add n
+      continue
+    let made = if not old.isNil and old.children.sameAs(children): old
+      else: SvgNode(tag: n.tag, text: n.text, attrs: n.attrs, children: children, image: n.image)
+    p.joined[at].made = made
+    p.joined[at].under = int32(p.k - k0)
+    p.joined[at].inner = int32(p.joined.len - at - 1)
+    result.add made
+
+proc assemble(r: var JsxReader, f: ptr FosFiber) =
+  ## The nodes of `f` and the components under it put together, where it or
+  ## one of them was read: the others are the nodes they were. A component's
+  ## `gen` moves only when its nodes are other objects, so one that ran again
+  ## and said what it said stops there.
+  var c = f.child
+  while not c.isNil:
+    r.assemble(c)
+    c = c.sibling
+  if f.slot < 0:
+    return
+  let o = addr r.memo.outs[f.slot]
+  var moved = o.read or o.kidGens.len != o.kids.len
+  for i in 0 ..< o.kids.len:
+    if moved: break
+    moved = r.memo.outs[o.kids[i]].gen != o.kidGens[i]
+  if not moved:
+    return
+  let read = o.read or o.kidGens.len != o.kids.len
+  o.read = false
+  var built = o.tmpl
+  if o.kids.len > 0:
+    var p: Joining
+    built = SvgNode(children: r.putTogether(o.tmpl.children, o, read, p))
+    o.joined = move(p.joined)
+  else:
+    o.joined.setLen(0)
+  o.kidGens.setLen(o.kids.len)
+  for i in 0 ..< o.kids.len:
+    o.kidGens[i] = r.memo.outs[o.kids[i]].gen
+  if o.built.isNil or not o.built.children.sameAs(built.children):
+    o.built = built
+    inc o.gen
+
+proc settle(r: var JsxReader, t: ptr FosTree): int =
+  ## What the reading marked, run until nothing is (eight rounds at most: a
+  ## component that sets its state at every run is left as it is).
+  for pass in 0 ..< 8:
+    if result != 0 or (t.root.flags and FosDirtyBelow) == 0:
+      break
+    result = r.flush(t.root, 0)
 
 proc treeThemeMoved*(memo: ptr JsxMemo, commit: bool): bool =
   ## A look is the theme's of the layout around the scene, which no prop
   ## says: whether another theme is there since the last reading, which then
-  ## reads every element again (treeAll). Its props are gone once read, so
-  ## the reading needs what a whole get() returns. `commit`: this reading
-  ## goes ahead, and the theme is the one it read with.
+  ## runs every component again. `commit`: this reading goes ahead, and the
+  ## theme is the one it read with.
   if memo.isNil or not memo.themed:
     return false
   let theme = if themeSource.isNil: nil else: themeSource()
   result = theme != memo.theme
   if commit:
     memo.theme = theme
+    if result:
+      inc memo.themeGen
 
-proc treeSync*(ctx: ptr JSContext, tree: JSValueConst, images: ptr Table[int, Image], memo: ptr JsxMemo): SvgNode =
-  ## The node tree of an app that keeps a tree (jsx_native.nim "The retained
-  ## tree"), after `treeRender`: the fibers it marked read again, every other
-  ## node the object it was. Handlers are found through the tree, so a node
-  ## names its element and no render's list.
+proc markAgain(memo: ptr JsxMemo, f: ptr FosFiber, all: bool) =
+  ## The components to run at a whole reading: those whose output names a
+  ## picture by its ref (which can be another since), every one with `all`.
+  var c = f.child
+  while not c.isNil:
+    if all or (c.slot >= 0 and c.slot < memo.outs.len.int32 and memo.outs[c.slot].volatile):
+      treeMark(c)
+    markAgain(memo, c, all)
+    c = c.sibling
+
+proc treeRead*(ctx: ptr JSContext, tree: JSValueConst, element: JSValueConst, images: ptr Table[int, Image],
+    memo: ptr JsxMemo, root: var SvgNode): int =
+  ## A reading of an app's tree (jsx_native.nim "The retained tree"): what
+  ## get() returned (`element`; undefined: only the components a handler
+  ## marked), its components run where they stand and read, the marked ones
+  ## settled, the effects run (and what they mark), and the nodes put
+  ## together into `root`. 0 done, 1 get() is to run (its own state was set,
+  ## or another theme came with no get()), 2 get() is to run again before
+  ## anything is drawn (an effect set its state), -1 a component threw (the
+  ## exception pending).
   let t = treeOf(tree)
   if t.isNil:
-    return SvgNode(tag: "svg")
+    root = SvgNode(tag: "svg")
+    return 0
+  let whole = not jsIsUndefined(element)
+  let rethemed = treeThemeMoved(memo, commit = whole)
+  if rethemed and not whole:
+    return 1
   if memo.serial != t.serial:
     # Another tree (the interpreter was made anew): none of these are its.
     memo.serial = t.serial
-    memo.nodes.setLen(0)
+    memo.outs.setLen(0)
     memo.spare.setLen(0)
   else:
     for i in 0 ..< t.ndead.int:
       let slot = t.dead[i]
-      if slot >= 0 and slot < memo.nodes.len.int32:
-        memo.nodes[slot] = nil
+      if slot >= 0 and slot < memo.outs.len.int32:
+        memo.outs[slot] = CompOut()
         memo.spare.add slot
   t.ndead = 0
-  var reader = JsxReader(ctx: ctx, images: images, memo: memo, handlers: jsUndefined(ctx),
-    previous: jsUndefined(ctx))
-  var nodes: seq[SvgNode]
-  t.root.flags = t.root.flags and not (FosChanged or FosBelow)
-  reader.treeChildren(t.root, nodes, 0)
+  if not treeBegin(ctx, tree):
+    return -1
+  var r = JsxReader(ctx: ctx, images: images, memo: memo, handlers: jsUndefined(ctx),
+    previous: jsUndefined(ctx), inTree: true, tree: tree, t: t, fns: jsUndefined(ctx))
+  var state = 0
+  if whole:
+    markAgain(memo, t.root, rethemed)
+    discard treeBroken(tree, 0)
+    r.readComp(t.root, element, 0)
+    if r.failed:
+      state = -1
+  elif treeBroken(tree, -1):
+    state = 1
+  if state == 0:
+    state = r.settle(t)
+  # The effects, once what the reading marked has run: before the tree is
+  # drawn, so what they set is drawn with it (no second refresh of a slow
+  # panel), and what that runs has its effects too, a few times over.
+  var byEffect = false
+  for pass in 0 ..< 8:
+    if state != 0:
+      break
+    var ran: cint = 0
+    if treeEffects(ctx, tree, ran) < 0:
+      state = -1
+      break
+    if ran == 0 and (t.root.flags and FosDirtyBelow) == 0:
+      break
+    state = r.settle(t)
+    if state == 1:
+      byEffect = true
+  # get() set its own state as it ran: its next run's; an effect set it: get()
+  # runs again before this render draws (2).
+  if whole and state == 1:
+    state = if byEffect: 2 else: 0
+  if state < 0:
+    discard treeBroken(tree, 1)
+  treeEnd(tree)
+  if state in [0, 2]:
+    r.assemble(t.root)
+    let built = if t.root.slot >= 0: memo.outs[t.root.slot].built else: nil
+    root = if built.isNil or built.children.len == 0: SvgNode(tag: "svg") else: built.children[0]
   memo.handlers = t.handlers.int
   memo.viaTree = true
-  if nodes.len > 0: nodes[0] else: SvgNode(tag: "svg")
+  state
 
 proc splicedAt(n: SvgNode, path: seq[int32], at: int, repl: SvgNode): SvgNode =
   ## `n` with the node at `path` (from `at`) replaced by `repl`: the nodes on

@@ -2712,8 +2712,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
         for k in 1 ..< view.children.len:
           template glyph: untyped = view.children[k]
           if not glyph.path.isNil:
-            marks[m].children.add SvgNode(tag: "path", path: glyph.path, offset: glyph.offset,
-              filled: ink.filled, fill: ink.fill, opacity: ink.opacity)
+            let copy = SvgNode(tag: "path", path: glyph.path, offset: glyph.offset)
+            copy.paintLike(ink)
+            marks[m].children.add copy
         view.children.add marks[m]
     if clips:
       if caret[2] > 0:

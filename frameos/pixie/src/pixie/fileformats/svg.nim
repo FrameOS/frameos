@@ -26,6 +26,17 @@ type
     tx, ty: float32
     first, last: int32
 
+  SvgNodePaint = object
+    fill: ColorRGBA
+    opacity: float32
+
+  SvgNodeShared {.union.} = object
+    ## Room a node uses one way or the other, never both: a node one fills
+    ## by value (`filled`) has its colour and opacity there, any other its
+    ## caller's mark. Two words, so that a node is no larger for it.
+    paint: SvgNodePaint
+    mark: array[2, uint32]
+
   SvgNode* {.acyclic.} = ref object
     ## What `parseSvg` reads: an element (`tag`, `attrs`, `children`), a run
     ## of text inside one (an empty `tag`), or the text of an entity, which
@@ -44,12 +55,8 @@ type
     offset*: Vec2 ## a translation after `transform`: what a caller would
                   ## otherwise write as a transform string for every glyph
                   ## of a text run (frameos/ui/layout.nim emitText)
-    filled*: bool ## `fill` and `opacity` below, not attributes, say how the
-                  ## node is filled: a caller that has the colour as a value
-                  ## (a UI's every box and glyph) writes no "#rrggbb" for the
-                  ## parse to read back.
-    fill*: ColorRGBA ## with `filled`: the colour, its alpha the fill-opacity
-    opacity*: float32 ## with `filled`: the node's opacity
+    shared: SvgNodeShared ## with `filled` its fill and opacity, else the
+                          ## caller's mark (the accessors below)
     stamp*: float32 ## the fill is drawn this far around the node's place
                     ## (in its own units), and not at it: the line around a
                     ## letter that another node fills over it
@@ -57,6 +64,10 @@ type
                     ## copies, two of the target's pixels apart, at whole
                     ## pixels: nothing is stroked, and a glyph's copies are
                     ## the one mask the glyph cache has of it.
+    filled*: bool ## `fill` and `opacity`, not attributes, say how the node
+                  ## is filled: a caller that has the colour as a value (a
+                  ## UI's every box and glyph) writes no "#rrggbb" for the
+                  ## parse to read back.
     # What parseSvg made of this node as a child of the document, and under
     # which inherited properties: a caller that hands the same node over
     # again (a UI's unchanged card) gets the same elements back unparsed.
@@ -179,6 +190,41 @@ proc attrLen(node: SvgNode, name: string): int =
   for i in 0 ..< node.attrs.len:
     if node.attrs[i][0] == name:
       return node.attrs[i][1].len
+
+proc fill*(node: SvgNode): ColorRGBA {.inline.} =
+  ## With `filled`: the colour, its alpha the fill-opacity.
+  node.shared.paint.fill
+
+proc `fill=`*(node: SvgNode, color: ColorRGBA) {.inline.} =
+  node.shared.paint.fill = color
+
+proc opacity*(node: SvgNode): float32 {.inline.} =
+  ## With `filled`: the node's opacity.
+  node.shared.paint.opacity
+
+proc `opacity=`*(node: SvgNode, opacity: float32) {.inline.} =
+  node.shared.paint.opacity = opacity
+
+proc filledNode*(tag: string, path: Path, fill: ColorRGBA, opacity = 1'f32, stamp = 0'f32,
+    offset = vec2(0, 0)): SvgNode =
+  ## A node filled by value (`filled`): its outline, colour and opacity.
+  result = SvgNode(tag: tag, path: path, filled: true, stamp: stamp, offset: offset)
+  result.fill = fill
+  result.opacity = opacity
+
+proc paintLike*(node, other: SvgNode) {.inline.} =
+  ## `node` filled as `other` is: by value where `other` is, else not.
+  node.filled = other.filled
+  node.shared = other.shared
+
+proc mark*(node: SvgNode): uint64 {.inline.} =
+  ## Without `filled`: the caller's own, never read here (what the element
+  ## the node was read from said, hashed: frameos's JSX reader knows an
+  ## element again by it); 0 for nothing.
+  node.shared.mark[0].uint64 or (node.shared.mark[1].uint64 shl 32)
+
+proc `mark=`*(node: SvgNode, mark: uint64) {.inline.} =
+  node.shared.mark = [uint32(mark and 0xffff_ffff'u64), uint32(mark shr 32)]
 
 proc setAttr*(node: SvgNode, name, value: string) =
   for i in 0 ..< node.attrs.len:
