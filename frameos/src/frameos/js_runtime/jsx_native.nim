@@ -511,7 +511,7 @@ static void fos_mark(FosMemoRec *r);
    1 (rec, set): the call read a signal, whose subscribers are set;
    2 (rec): a signal it read was set, true when it was not dirty yet;
    3 (rec): its component again, alone: [the walker's number of the element it
-     made last, the new element] for jsx.nim's jsxSplice, undefined when it is
+     made last, the new element] for jsx.nim's treeSplice, undefined when it is
      not dirty any more, null when it cannot be spliced (never drawn);
    4: a partial render begins (memo()'d calls inside the ones run again take
      their slots afresh). */
@@ -1558,6 +1558,7 @@ type
     ## A component of the tree (the root: get()).
     parent*, child*, sibling*: ptr FosFiber
     props*: JSValue
+    fns*: JSValue ## its output's handlers as the last reading numbered them
     slot*: int32 ## its output in the reader's list, -1 before it is read
     flags*: uint8
   FosTree* {.importc: "FosTree", nodecl.} = object

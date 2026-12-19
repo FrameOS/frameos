@@ -1439,11 +1439,11 @@
   `frameos/tools/generate_font_catalog.py` (every file checked there, never
   converted on a frame), downloaded straight from where the files are in
   ranges by the scene's own JS, no firmware for it and no plane in the way.
-- Handlers (`onClick`, …) and `hover:` / `active:` classes: the walker keeps
-  each render's handler functions in the app's interpreter, the layout hands
+- Handlers (`onClick`, …) and `hover:` / `active:` classes: the reader keeps
+  the handler functions in the app's interpreter, by component, the layout hands
   back the regions, and `ui/events.nim` hit-tests the scene's pointer events
   in `runEventInner` (every host) and dispatches `render` when something
-  changed. A new handler is a `UiEvent` and a walker attribute, never a
+  changed. A new handler is a `UiEvent` and a reader attribute, never a
   `case event` in a host.
 - **What an event does to a UI is C: `ui/fos_ui_events.c`**, one file for
   every host (docs/jsx-ui.md "Events", "Where a rule lives"; greenfield step
@@ -1520,10 +1520,18 @@
   placeholder where a component of its own stands and put together
   (`assemble`), so a node is the object it was unless something under it
   changed. A handler is numbered by its component (blocks of 32 of the
-  tree's table, `frameos_tree_block`), never by the render. **An app without
-  the switch keeps the classic walker, its `memo()` slots and its `signal()`
-  splices, as it always has** (owner, 2026-12-19: no scene out there loses
-  what it did). The tree was every UI's for a day and went back: on the UX
+  tree's table, `frameos_tree_block`), never by the render. **One reader
+  for every app**, and **an app without the switch keeps what it does** (owner,
+  2026-12-19: no scene out there loses what it did, even where old code is
+  slower): its components run where they are written, `get()` is its tree's
+  one component (`treeRead` `classic`), a `memo()`'d element is taken back
+  by its number with its handlers (`takeBack`), and a render in which only
+  signals were set reads what their `memo()`'d calls made where the old
+  elements stood (`treeSplice`), no `get()`. An `<svg>` an app returns,
+  `frameos.draw` and `frameos.measure` are drawings, read once by the same
+  reader with no tree (`jsxDrawing`). The classic walker is gone (its slots
+  and splices with it): a new way into the reader is one of these, never a
+  second walker. The tree was every UI's for a day and went back: on the UX
   bench's E1004 Visited world map lost its title after a scene switch (the
   trees kept beside it took the room its text needed), and a component runs
   after `get()` returns, so a scene that collects in its components and
@@ -1531,8 +1539,8 @@
   bench runs every sample on every panel the same with it (`tools/ux-bench`,
   two runs of each build: the games and clocks differ run to run, and a
   scene drawn by the hour, World clock, peaks by the hour: compare memory
-  run back to back), memory included. Both readers read
-  an element through `jsx.nim` `element`: a new attribute goes there once.
+  run back to back), memory included. The reader reads an element in full
+  through `jsx.nim` `element`: a new attribute goes there once.
   A kept node says what its element said and nothing else, so what a node
   takes from anywhere else (a picture by its ref, a theme's look) runs its
   component again (`CompOut.volatile`, `JsxMemo.themed`): a new one of

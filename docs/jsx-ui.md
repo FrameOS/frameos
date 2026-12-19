@@ -151,9 +151,10 @@ cheap is that the pictures are reconciled, not the code:
   prelude's JavaScript one in `js_runtime/runtime.nim` is the reference):
   a component called with props shallow-equal to its last call at the same
   place (its turn among the render's calls, or its `key`) returns the element
-  it made then, the same object. The walker gave that element a number
+  it made then, the same object. The reader gave that element a number
   (`__frameosNode`) and takes its nodes back without reading it, its
-  handler functions copied into the render's list at the numbers they had.
+  handler functions copied into the render's list at the numbers they had
+  (`jsx.nim` `takeBack`).
   Pass values, not functions made anew each render, and make the handlers
   inside the component. A call costs about 0.25 ms on the SenseCAP Indicator,
   hit or miss (the JavaScript one was 1.1 ms), and an element made inline
@@ -205,9 +206,9 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) =
   subscribes nothing.
 - **A handler that set signals and nothing else** asks for a partial render:
   the components that read them run again alone, with the props they had,
-  and their elements are spliced into the tree the walker read last
-  (`jsx.nim` `jsxSplice`: the nodes from the root down to each copied,
-  everything else the same objects). `get()` does not run, and nothing
+  and their elements are read where the old ones stood in the tree read
+  last (`jsx.nim` `treeSplice`: the nodes from the root down to each
+  copied, everything else the same objects). `get()` does not run, and nothing
   that did not change is walked; the layout, the damage and the raster
   are as for any render. A `memo()`'d call that reads a signal gets a
   record (the C `memo()`'s, `js_runtime/jsx_native.nim`), made at the first
@@ -342,7 +343,8 @@ signals' records; `js_runtime/jsx.nim` `treeRead`):
 - An element with a component in it is no data: a scene of nodes that
   keeps an app's JSX behind a node's cache lets it go when its interpreter
   goes, and the node makes it again (`graph/core.js` `save`), where the
-  classic walker's plain elements survived the text the graph hands on.
+  plain elements of an app without the tree survived the text the graph
+  hands on.
 - Scene code is untrusted, and props and components run it where the tree
   reads them: a tree being read is not read again from inside, a reading
   that threw fails the node as a throwing `get()` does and the next whole
@@ -1170,8 +1172,9 @@ export const get = () => (
   reTerminal Sticky and E1003), the pointer over the browser preview, and
   `POST /event/pointerDown` / `pointerMove` / `pointerUp` (0..32767 across
   the panel).
-- **How**: the JSX walker keeps the handler functions of each render in the
-  app's interpreter (`__frameosHandlers`) and numbers them in the tree; the
+- **How**: the JSX reader keeps the handler functions in the app's
+  interpreter, by the component they are its (the root's, `get()`'s, in an
+  app without the tree), and numbers them in the tree; the
   layout hands back the boxes of the elements with handlers or pointer
   classes (`UiRegion`), placed where the UI lands in the canvas (its cell, or
   the canvas's corner when the UI is the canvas's size; a UI drawn scaled is

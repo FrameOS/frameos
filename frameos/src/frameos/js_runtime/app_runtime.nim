@@ -1097,10 +1097,7 @@ proc jsMeasure(ctx: ptr JSContext, content: JSValue, width: JSValue): JSValue {.
   let e = env(ctx)
   var answer = "0 0"
   if e != nil and jsIsObject(content):
-    let entry = e.runtime.appEntry()
-    let size = measureUi(jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true),
-      toNimFloat(ctx, width).float32)
-    JS_FreeValue(ctx, entry)
+    let size = measureUi(jsxDrawing(ctx, content, addr e.runtime.images), toNimFloat(ctx, width).float32)
     answer = $int(size.x + 0.5) & " " & $int(size.y + 0.5)
   nimStringToJS(ctx, answer)
 
@@ -4431,9 +4428,7 @@ proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst
         else: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" & $image.width &
           "\" height=\"" & $image.height & "\">" & markup & "</svg>")
     else:
-      let entry = e.runtime.appEntry()
-      node = jsxNode(ctx, content, addr e.runtime.images, entry, drawing = true)
-      JS_FreeValue(ctx, entry)
+      node = jsxDrawing(ctx, content, addr e.runtime.images)
       if node.tag == "div":
         # A UI (a photo's caption): laid out over the whole picture as the
         # app's own UI is over the canvas, in the app's pixels (the render
@@ -6005,11 +6000,8 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
     # In a tree the node names its element, whose handler is the function it
     # has now (jsx_native.nim frameos_tree_handler).
     let entry = runtime.appEntry()
-    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, if runtime.jsxMemo.viaTree: "tree" else: "handlers")
-      else: jsUndefined(ctx)
-    let fn = if runtime.jsxMemo.viaTree: treeHandler(ctx, handlers, handler)
-      elif jsIsObject(handlers): JS_GetPropertyUint32(ctx, handlers, handler.uint32)
-      else: jsUndefined(ctx)
+    let handlers = if jsIsObject(entry): JS_GetPropertyStr(ctx, entry, "tree") else: jsUndefined(ctx)
+    let fn = treeHandler(ctx, handlers, handler)
     JS_FreeValue(ctx, handlers)
     JS_FreeValue(ctx, entry)
     if JS_IsFunction(ctx, fn) == 0:
@@ -6626,7 +6618,8 @@ proc readTree(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, conte
   var root: SvgNode
   withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
     probe(phGet):
-      result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root)
+      result = treeRead(ctx, tree, element, addr runtime.images, addr runtime.jsxMemo, root,
+        classic = not runtime.tree)
   if result in [0, 2]:
     runtime.lastJsx = root
   JS_FreeValue(ctx, tree)
@@ -6660,11 +6653,12 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     # the prelude's __frameosJsx made. `<image>` is the plain canvas spec it
     # has always been.
     let tag = jsxTag(ctx, payload)
-    if runtime.tree and tag != "svg" and tag != "image" and treeElement(ctx, payload):
-      # A UI of an app that keeps its tree: what get() returned is read into
-      # it, each component run where it stands, and the nodes of what changed
-      # are read again (jsx.nim treeRead). An `<svg>` is a drawing, read and
-      # let go as ever.
+    if tag != "image" and tag != "svg" and treeElement(ctx, payload):
+      # A UI: what get() returned read into the tree the app keeps, each
+      # component run where it stands (an app without the tree ran them where
+      # they are written, and get() is its one component), and the nodes of
+      # what changed are read again (jsx.nim treeRead). An `<svg>` is a
+      # drawing, read and let go as ever.
       var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
@@ -6684,9 +6678,11 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
     if tag.len > 0 and tag != "image":
       when defined(memProbe): memProbe("    jsx walk BEFORE")
       probe(phWalk):
-        let entry = runtime.appEntry()
-        runtime.lastJsx = jsxNode(ctx, payload, addr runtime.images, entry, addr runtime.jsxMemo)
-        JS_FreeValue(ctx, entry)
+        # An <svg>: a drawing (jsx.nim jsxDrawing), its components' hooks
+        # their first state, and no UI read before stays to be spliced into.
+        runtime.lastJsx = jsxDrawing(ctx, payload, addr runtime.images)
+        treeDrawn(addr runtime.jsxMemo)
+        runtime.jsxMemo.handlers = 0
       when defined(memProbe): memProbe("    jsx walk AFTER")
       if not spent.isNil:
         # What get() returned goes before its tree is drawn: the tree is the
@@ -6841,11 +6837,11 @@ proc init*(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode) =
 
 proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): Image =
   ## Only the memo()'d components the handlers' signals dirtied run again,
-  ## their elements spliced into the tree read last (jsx.nim jsxSplice): no
+  ## their elements read into the tree read last (jsx.nim treeSplice): no
   ## get(), no walk of what did not change. nil when a whole get() is needed.
   let ctx = runtime.js.context
   var root = runtime.lastJsx
-  if runtime.jsxMemo.viaTree:
+  if runtime.tree:
     # The tree's components a handler marked (their state, a signal they
     # read), where they stand; get() being one of them is a whole get().
     var state: int
@@ -6863,10 +6859,15 @@ proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, 
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson, context: context)):
       probe(phGet):
         pairs = callGlobalFunction(ctx, "__frameosPartial", [])
-    probe(phWalk):
-      let entry = runtime.appEntry()
-      root = jsxSplicePairs(ctx, root, pairs, addr runtime.images, entry, addr runtime.jsxMemo)
-      JS_FreeValue(ctx, entry)
+      probe(phWalk):
+        # The signals' memo()'d calls, run again: what they made read where
+        # their old elements stood in the tree read last (jsx.nim treeSplice).
+        let entry = runtime.appEntry()
+        let tree = treeValue(ctx, entry)
+        if not treeSplice(ctx, tree, pairs, addr runtime.images, addr runtime.jsxMemo, root):
+          root = nil
+        JS_FreeValue(ctx, tree)
+        JS_FreeValue(ctx, entry)
     JS_FreeValue(ctx, pairs)
   if root.isNil:
     return nil

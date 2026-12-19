@@ -48,7 +48,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.4 A display list | not started | paths, fills and opacities are values already |
 | 4.5 Layers | not started | |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
-| 4.7 Retire the old path | not started | every UI on the tree was tried and taken back (2026-12-19): no scene out there may lose what it did |
+| 4.7 Retire the old path | begun | one reader for every app, the classic walker gone, every app's semantics kept (2026-12-19); the tree's semantics stay an app's choice |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
@@ -928,293 +928,27 @@ switched on per scene until it carries every sample, then the old path goes.
     each run). The ESP32 image: +5,424 B over #1421 (the reader is Nim now,
     the hash C), which 4.7's retirement of the classic walker gives back and
     more.
-- **Targets against "Baselines":** a tap's render on the SenseCAP toward the
-  15–35 ms a native toolkit was estimated at; DVD Logo Bounce at the panel's
-  rate; the image no bigger than the JSX layer was when it came (+37.3 KB)
-  for the same features. By phase: emit, parse and the damage diff gone
-  (12 ms of the 76 ms toggle); layout the changed node to its boundary;
-  `get()` one component; raster as today, so the floor of a tap that
-  repaints a card is the raster of the card.
-- **Tried and parked**, not to be tried again without a new reason
-  (`docs/perf-todo.md` "Not on the ladder"): JSX lowered to templates with
-  holes (#682, #684: a tap 74.5 → 79.5 ms on the SenseCAP for +15.4 KB), and
-  a structural digest per JSX node. Both sped up the walk, which is 3–5 ms.
-  Everything in this step is judged on the board.
-
-## Step 5: one engine shape, one native language (decisions 1, 7 and 9)
-
-Since 2026-12-19 (0.1) a port in this step is made for what it gains, a
-smaller image or a faster frame, measured; one native language is not a
-reason by itself. At 90 % of the slot nothing here is started for its own
-sake, and it is looked at again if the image reaches 95 %. What steps 1 to 4
-remove is never ported: of the Nim of 2026-12-03, the graph's runtime is
-gone, and the UI layer's emit and the boundary go with steps 4 and 5.
-
-- [ ] **5.1 One host.** `runner.nim` takes `single_scene_host.nim`'s model
-  (one owner of scenes, windows and their lifetime), while both are still
-  Nim.
-- [ ] **5.2 The Pi's system agent in its own process**: the portal,
-  supplicant control, upgrades, mounts and the privileged worker leave the
-  engine's process, which keeps one thread for scene work and I/O workers
-  that exchange plain values.
-- [x] **5.3 Settings as one table** (2026-12-07):
-  `embedded/esp32/settings-store.json` (74 rows), the contract's ranges, enums
-  and restarts, `generate_cloud_contract.py` writing
-  `fos_settings_store_gen.h`, and `fos_settings_table.c` walking it for the
-  defaults, NVS, the console's `set`, both planes' pushes, the change log
-  line and the hello report. −5,312 B (the per-key code −11.0 KB, the table
-  and its walker +7.6). The Linux side was a table already. AGENTS.md "An
-  ESP32 setting is a row" has the rule.
-- [ ] **5.4 The device agent in C on both**: the ESP32 shell's plane-facing
-  modules made portable behind a platform layer (HTTP serving, a WebSocket
-  client, TLS, storage): the cloud client first (`fos_cloud.c` replacing
-  `cloud/*.nim` on the Pi), then the scene store, then the HTTP API. It
-  shrinks the Pi's Nim, not the ESP32 image.
-- [ ] **5.5 The engine's Nim in C, leaf first**, where a port gains space or
-  speed (0.1). Four modules so far, all 2026-12-16 and 12-17, each held to
-  the Nim it replaced by a fuzzer that ran both on the same random input
-  (millions of sequences, ASan clean):
-
-  | Module | Nim before | After | Image |
-  |---|---:|---:|---:|
-  | `input_state.nim` (#1322) | 23,987 | 15,173 (C 7,846, Nim 7,327) | −8,864 |
-  | the class reader, `ui/tailwind.nim` (#1324) | 11.1 KB | 7.9 KB | −3,168 |
-  | the dispatcher's rules, `event_loop.nim` (#1386) | 27,892 | 22,091 (C 1,597, Nim 20,494) | −6,192 |
-  | a UI's events, `ui/events.nim` (#1386) | 27,481 | 21,777 (C 14,034, Nim 7,743) | −6,144 |
-
-  - **What they say:** rules and tables shrink by a fifth to a half in C,
-    float arithmetic by a fifth (the layout's measure and place, drafted at
-    8.3 → 6.5 KB and not taken), and what reads and builds JSON does not
-    shrink at all: it goes only when payloads are values. The rest of
-    `event_loop.nim` (the routing, the event maps, the built-in scenes, 11.5
-    KB) waits for that. Speed: even where it was measured (the class reader
-    on a CrowPanel, the dispatcher on a host); a UI's events cost 0.05 to
-    0.15 µs more an event on a host and were not timed on a board.
-  - **Each caps what the Nim let grow** (12 pointers, 8 keys, 47-byte
-    labels, 12 presses held at once), and fixed what the fuzzer found (a
-    hang on pointer −1 in a focused field's drag).
-  - **Traps for the next one:** Nim's `int` is 64 bits on the host and C's
-    is 32, so feed both ends; Nim's rounding (`inMilliseconds` toward zero; a
-    template with `float32` parameters does not convert a `float` argument;
-    `float32` times a literal with a point is `float` arithmetic).
-  - **Three rules for any port:** a reader of bytes the frame did not make
-    goes over one checked cursor and gets a fuzzer before it replaces the
-    Nim one, which is its oracle; the codecs go behind one interface (a byte
-    source in, rows into a target out, a budget), and before porting a
-    decoder, measure one the platform can bring; a module that is -O2
-    because its loops are the frame rate (`FRAMEOS_NIM_HOT_MODULES`) is
-    benched on a board against its Nim version, in turn.
-- [ ] **5.6 The last Nim module out**: the Nim toolchain, the patched stdlib
-  modules, the passes over generated C and `nimble.lock` go. Not planned:
-  it is a reason of the language alone (0.1).
-- [ ] **5.7 Decision: shared rules from the wasm build** (decision 9): the
-  cloud calls the engine's exported functions; the backend through the
-  node-run wasm it already uses for renders; the phone apps keep their
-  generated copies. Start with the canvas-format rule.
-
-## Step 6: drivers as data, and the store (decisions 2 and 10)
-
-Independent of steps 1 to 5.
-
-- [ ] **6.1 One e-paper interpreter**: the vendored drivers rewritten at
-  their source, one by one, as sequence tables plus each controller's
-  quirks, each checked against its bus trace.
-  - **The runs, done (#1311, 2026-12-11):** in the 73 vendored drivers the
-    firmware links, every run of five or more constant sends, waits and busy
-    waits is a table in the driver's own source (218 of them), read by one
-    `DEV_Sequence` on the Pi and the ESP32 alike
-    (`frameos/src/drivers/waveshare/README.md` "Sequences"), and every
-    driver is held to its bus trace (`test_epd_bus_traces.py`,
-    `epd_bus_traces.json`). −4,064 B. The LCD controllers' inits were tables
-    already.
-  - **Left:** the quirks (a busy wait between two controllers, a LUT sent
-    from an array in a loop, a window from the panel's size), controller by
-    controller, and FrameOS's own drivers (`it8951.c`, the X4 Pro's, the
-    SSD2677).
-- [ ] **6.2 Decision: `/state` off SPIFFS.** Land the filesystem bench's
-  findings in `embedded/esp32/README.md` "Scene storage" first, its write
-  side included (a scene put under a tap, the erase stalls, wear), and its
-  flash cost on the size comment (SPIFFS is 19.7 KB of the image). Then the
-  store behind `fos_scene_store.c`'s interface moves; boards in the field
-  migrate `/state` at a required upgrade stop (`docs/upgrade-stops.json`,
-  component `esp32`), keeping their scenes and scene state, or are told
-  plainly what a reformat loses. The rules about flash and not about SPIFFS
-  stay: a changed scene goes to a new slot, the index is switched, writes
-  are paced around renders.
-
-## Open decisions
-
-| Decision | Step | What it weighs |
-|---|---|---|
-| Fields declared once, and how | 1.2 | one declaration a field against a binding in the editor or edges lowered by the planes; a name match changed what scenes on frames do (#1241, closed) |
-| A runtime per scene on 8 MB boards | 3.1 | about 115 KB of PSRAM more per window against one scene's out-of-memory resetting all |
-| "A UI is an SVG" | 4.4 | one rasterizer, one damage model and one background rule, which the display list keeps, against emit, parse and the damage diff |
-| Shared rules from wasm | 5.7 | a wasm dependency in the backend against five copies and their corpora |
-| `/state` off SPIFFS | 6.2 | a second of every deep sleeper's wake against a migration of every board's state |
-| The flash layout | none waits for it | decision 8's table: rollback and every board in the field against room |
-| When a port to C is worth it again | 5.5 | looked at again if the image reaches 95 % of the slot (0.1) |
-
-## How we know we are there
-
-- No JSON inside the device; JSON at the network alone.
-- The system UI is JavaScript bytecode in its own runtime.
-- A scene is a module with a manifest, sharing packages; the device keeps
-  the bytecode it compiled.
-- A tap re-runs the components whose state changed and repaints the nodes
-  that changed; a render under way is dropped for it.
-- What moves between two states moves without JavaScript.
-- A scene that runs out of memory stops alone, on every board.
-- The image under the 90 % line with every feature it has, uncompressed and
-  executed in place, in whichever layout decision 8 ends on.
-
-"Where it stands" says which hold. One native language and one engine host
-were goals of this page's first version; since 2026-12-19 (0.1) a port is
-made for space or speed, and one host (5.1) stands on its own reasons.
-
-## Baselines (main 835feeb2b, 2026.12.0, measured 2026-12-04)
-
-All board numbers are from the image `2026.12.0-main-835feeb`. It was built from origin/main 835feeb2b with `~/.frameos-bench/firmware/build.sh` and flashed to each board at 230400 baud: the generic image on the SenseCAP Indicator and the E1002, the 32mb image on the E1003. Boards hang off flasher-one (SenseCAP usb:10, E1002 usb:7, E1003 usb:8). Each was driven through `framebench.console.Console`, and the probe scripts (and their raw output) are kept on the bench host in `~/.frameos-bench/greenfield-baselines/`.
-
-"Isolated" means `set backend http://127.0.0.1:9` for the run, so no backend pull lands in a measured render. Each board's backend was restored afterwards. A median is written as m (min–max, n).
-
-### Size (decision 1's table, ESP32-S3 generic, 8 MB layout)
-
-Source: the build's `firmware-size.json`, set against the v2026.11.17 release asset `frameos-2026.11.17-esp32-s3-generic-size.json`. The 11.17 column reproduces the doc's existing table.
-
-| What | v2026.11.17 | main 835feeb | Δ |
-|---|---:|---:|---:|
-| App image | 3,401,008 | **3,420,688** | +19,680 |
-| Share of the 3,604,480 B slot | 94.36 % | **94.90 %** | +0.54 pt |
-| Over the 90 % line (3,244,032) | 156,976 | **176,656** | +19,680 |
-| Free in the slot | 203,472 | 183,792 | −19,680 |
-| Nim, total (core + stdlib + apps + packages + font) | 1,495,625 | 1,497,408 | +1,783 |
-| · FrameOS core (Nim) | 1,240,677 | 1,244,479 | +3,802 |
-| · Nim stdlib | 119,409 | 118,926 | −483 |
-| · FrameOS apps (Nim) | 56,111 | 55,190 | −921 |
-| · Nim packages | 18,293 | 17,678 | −615 |
-| · Embedded font | 61,135 | 61,135 | 0 |
-| pixie | 348,189 | 354,885 | +6,696 |
-| · paths.nim | 71,941 | 72,191 | +250 |
-| · fileformats/svg.nim | 56,574 | 63,468 | +6,894 |
-| · images.nim | 37,110 | 36,712 | −398 |
-| · webp / jpeg / png / bmp / gif | 35,424 / 31,567 / 17,575 / 7,398 / 5,534 | 35,314 / 31,365 / 17,665 / 7,226 / 5,648 | −110 / −202 / +90 / −172 / +114 |
-| js_runtime | 192,750 | 192,457 | −293 |
-| · app_runtime.nim | 148,215 | 147,750 | −465 |
-| utils | 166,298 | 164,938 | −1,360 |
-| · image / asset_colors / status_screen / text / svg_frames | 35,731 / 19,008 / 15,226 / 12,506 / 8,830 | 35,359 / 17,853 / 14,392 / 12,321 / 9,803 | −372 / −1,155 / −834 / −185 / +973 |
-| ui | 108,115 | 106,978 | −1,137 |
-| · layout / events / tailwind / keyboard | 58,738 / 27,554 / 10,377 / 7,802 | 57,775 / 27,507 / 10,306 / 7,746 | −963 / −47 / −71 / −56 |
-| Graph, total | 180,383 | 179,191 | −1,192 |
-| · interpreter.nim | 76,231 | 76,042 | −189 |
-| · scene_compiler.nim | 24,246 | 24,091 | −155 |
-| · planner + values + spool + apps | 23,795 | 23,868 | +73 |
-| · Nim apps | 56,111 | 55,190 | −921 |
-| · (types.nim, not in the graph row) | 7,915 | 7,922 | +7 |
-| Built-in scenes | 80,035 | 80,058 | +23 |
-| · settings / switcher | 58,925 / 21,110 | 58,956 / 21,102 | +31 / −8 |
-| C↔Nim boundary | 74,620 | 75,358 | +738 |
-| event_loop + input_state + single_scene_host + scene_rhythm | 70,625 | 68,782 | −1,843 |
-| stdlib + packages | 137,702 | 136,604 | −1,098 |
-| QuickJS | 358,678 | 358,289 | −389 |
-| fos_* firmware shell (C) | 277,740 | 282,678 | +4,938 |
-| String pool | 148,296 | 150,045 | +1,749 |
-| Storage (SPIFFS / FatFS / SD / NVS) | 88,691 | 95,535 | +6,844 |
-| Display drivers (C) | 86,291 | 90,287 | +3,996 |
-| mbedTLS + certificates / Wi-Fi / lwIP / IDF misc | — | 121,162 / 292,428 / 120,104 / 306,074 | −16 / +25 / +72 / +322 |
-
-Since 11.17 the image grew 19,680 B. The growth is storage +6.8 KB, pixie's SVG reader +6.9 KB, the fos shell +4.9 KB, display drivers +4.0 KB and the string pool +1.7 KB. Deleting compiled scenes saved no flash on the ESP32, because they were never in its image.
-
-### Memory (heapinfo over usb_api, and `status`.memory)
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| PSRAM free / min_ever_free / largest block | SenseCAP Indicator (8 MB PSRAM, 480x480 RGB LCD) | 3,861,012 / **3,414,420** / 3,801,088 of 8,388,608 | `framebench.benchmarks.heapinfo`, fresh boot (`restart`) on Calculator, 30 s after the first render, isolated, n = 1 |
-| Internal free / min_ever_free / largest | SenseCAP | 76,995 / **56,763** / 38,912 | same |
-| Internal, malloc-able free / min_ever_free / largest | SenseCAP | 36,028 / 22,300 / 27,648 | same |
-| PSRAM free / min_ever_free / largest | reTerminal E1003 (10.3" IT8951, 32mb image) | 5,017,284 / **4,895,196** / 4,849,664 of 8,388,608 (framebuffer reserve 1,314,144) | heapinfo, fresh boot on Analog clock face, 30 s after boot, n = 1 |
-| Internal free / min_ever_free / largest | E1003 | 115,567 / **95,463** / 53,248 | same |
-| Internal, malloc-able free / min_ever_free / largest | E1003 | 62,104 / 42,000 / 31,744 | same |
-| PSRAM free / min_ever_free / largest | reTerminal E1002 (7.3" Spectra 6, EPD_7in3e, 8 MB) | 5,796,160 / **5,333,316** / 5,505,024 of 8,388,608 (framebuffer reserve 192,000) | heapinfo, awake on Big typographic clock 30 s after a `render`. The boot had begun at a timer wake and run several renders (no fresh `restart`), n = 1 |
-| Internal free / min_ever_free / largest | E1002 | 77,279 / **49,951** / 38,912 | same |
-| Internal, malloc-able free / min_ever_free / largest | E1002 | 37,072 / 20,732 / 21,504 | same |
-| Allocations per frame | — | **not measured** | The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25, and repeating it needs that instrumentation built again. |
-
-### Taps and input (LCD: SenseCAP Indicator, ST7701S 480x480 RGB)
-
-All runs were isolated. `touch tap <x> <y>` goes through the touch task. A render line's "render N ms" is the render task's time for the scene, and "done in" runs to the present. Taps with `set debug 1` print the probe split, of which the table gives medians.
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| Home panel card tap: first render after the tap | SenseCAP | **72.5 ms** (64–82, n = 16 over two runs; one outlier at 282) | Home scene, `touch tap 63 132`, debug 0, 8 taps per run |
-| Home card tap: render:done | SenseCAP | **76.5 ms** (68–86, n = 16; outlier 286) | same |
-| Home card tap: renders after the first | SenseCAP | two of ~25 ms, then one of ~3 ms | same |
-| Home card tap, split (debug 1, taps 2–8) | SenseCAP | scene 79.5 · app 69.5 · get 7.5 · walk 3.1 · layout 7.0 (first tap 10.2) · emit 3.1 · parse 4.2 · damage 24.0 (copy 20.9) · raster 14.0 (first tap 33.8) · native 4.7 · settle 0.3 · persist 0.6 · input 12.4 | probe split on the render line, n = 7 |
-| Home card tap, around the app node (scene − app) | SenseCAP | **9.6 ms** (8.7–10.0, n = 7): native 4.7 + settle 0.3 + persist 0.6 = 5.6 located, **~4 ms not located** | same lines, scene − app − native − settle − persist |
-| Home card tap, render:timeline | SenseCAP | waited 89.8–95.8 (the tap's hold included) · scene 82–88 · total 175–184 | `render:timeline` JSON, debug 1, n = 8 |
-| Calculator key `7` (keys set a signal()): first render | SenseCAP | **62.5 ms** (45–64 typical; 262 once; n = 8) | Calculator sample, `touch tap 69 212`, debug 0 |
-| Calculator `7`: render:done | SenseCAP | **67 ms** (50–68 typical; 266 once; n = 8) | same |
-| Calculator `7`: the burst that follows | SenseCAP | 2 frames, avg **62 ms** (55–67; 167 once; n = 8) | `render:burst` summary |
-| Calculator `7`, split (debug 1) | SenseCAP | scene 66.6 · app 57.2 · get 11.4 · walk 5.2 · layout 7.2 · emit 1.3 · parse 1.6 · damage 21.7 (copy 20.9) · raster 4.4 · native 4.5 · input 4.1 | probe split, n = 7 |
-| Calculator `7`, quiet frames in the burst | SenseCAP | app 48–52 · get 2–3 · damage 19–24 (copy 18–23) · raster 6–11 | same |
-| Calculator `7`, around the app node | SenseCAP | scene − app 9.1–10.5 (n = 5; two lines skewed by a burst) | same |
-| Calculator `7`, render:timeline | SenseCAP | waited 6–10 · scene 52–75 (120 and 293 once) · total 61–83 | debug 1, n = 8 |
-| Lift to DU start (render "done in", which ends when the DU waveform starts) | reTerminal E1003 (IT8951, 1872x1404 shown at its 2x render scale) | **80.5 ms** (68–93, n = 8) at debug 0; 80.5 ms (71–93, n = 8) at debug 1 | Calculator sample, `touch tap` at 8 keypad points, isolated. Each logs `it8951: partial fast, N rect(s) up in 5–16 ms (hash 19–21 ms), waveform started` |
-| E1003 tap: scene render | E1003 | 26 ms (19–32, n = 8) debug 0; with debug 1 scene 18.0–34.3 · app 12.4–28.3 · get 1.4–1.6 · layout 2.4–3.5 · raster 3.1–16.8 (grows with the display's digits) · native 3.0–3.7 | render line + probe |
-| E1003 tap, render:timeline | E1003 | waited 67–68 · scene 21.6–38.0 · update **45.6–58.0** (of which 19–21 ms is the tile hash before the upload) · total 141–162 | debug 1, n = 8 |
-
-### Animation (SenseCAP Indicator, isolated)
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| JSX DVD Logo Bounce | SenseCAP | **29.0 fps** (28.7–29.2, 4 windows of 10 s); avgMs 30–31, period 33 ms | `render:animation` lines, debug 0 |
-| DVD, get() alone | SenseCAP | **4.5 ms** (4.5–4.6) of app 21.8–22.1, scene 28.8–29.3 | debug 1 `quiet N:` medians, 4 windows of ~280–293 frames |
-| DVD, the rest of a quiet frame | SenseCAP | walk 1.6 · parse 3.3 · damage 2.5 · raster 7.6–7.7 · native 2.0; frames that get logged run 37–41 ms (native 8–9.3) | same |
-| Pixel toys, Hellfire (palette mode, `frameos.pixels`) | SenseCAP | **32.9 fps** (32.9–33.0, 4 windows of 10 s); avgMs 29–30, maxMs 41–75, period 20 ms | Pixel toys sample, `event setCurrentScene {"sceneId":…,"state":{"effect":"fire"}}`, debug 0 |
-| Hellfire, get() alone | SenseCAP | **13.0 ms** (12.9–13.0) of app 22.2, scene 28.5, native 2.3; 31.2–31.3 fps under debug 1 | debug 1 `quiet N:` medians, 4 windows of 311–313 frames |
-
-### Scene start and the switcher
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| First switcher open after boot | SenseCAP | **858 ms** first render (814–890, n = 3; the 890 at debug 1), then 174–189 and ~32 ms; wall clock to the last frame 1.0–1.2 s | `restart`, Calculator, then `event sceneSwitcher`. Isolated, n = 3 boots |
-| First open, split (debug 1) | SenseCAP | scene 878.7 · app 846.6 · raster 541.0 (glyph 290 × 312 ms) · layout 107.1 · text 65.1 · emit 57.7 · parse 60.2 · get 36.0 · build 37.8 · walk 10.0 | probe split, n = 1 |
-| Second open, same boot | SenseCAP | **317 ms** (288–330, n = 3), then 97–105 and ~32 ms | the same boot, back to Calculator, `event sceneSwitcher` again |
-| Second open, split (debug 1) | SenseCAP | scene 306.5 · raster 174.2 (glyph 290 × 14.4 ms) · layout 14.8 · text 0.3 · get 40.0 | n = 1 |
-
-### A deep sleeper's timer wake (reTerminal E1002, Spectra 6, attached to its backend)
-
-The scene is Big typographic clock (refreshInterval 60). Deep sleep and `wakeCheckSeconds 0` were set on the backend's `device_config` and over the console (`set deep_sleep 1`, `set wake_check 0`), so the wake's settings sync keeps them. The board was watched for 9 minutes, and both settings were put back afterwards.
-
-Times are host stamps of the console lines, counted from the arrival of the ROM's `rst:0x5 (DSLEEP)` line, at 0.1 s granularity. The chip's own clock reads about 0.4 s more: `W (4242)` printed at host +3.8 s. The ESP log stamps are given where a line has one.
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| ROM + bootloader → app loaded | E1002 | **0.74 s** (`I (739) boot: Loaded app`, every one of n = 11 wakes) | ESP stamp |
-| SD card mounted | E1002 | **1.50 s** on the chip clock (1.18 once, n = 11) | `W (1502) fos_assets_sd: SD assets mounted` |
-| Nim runtime initialized → `wake` event | E1002 | +1.1–1.3 s → +1.5–2.8 s | host stamps, n = 4 |
-| Cloud link's boot commands drained | E1002 | `waitedMs` 1,697–1,992 | `cloud:boot_commands` event. The frame has a cloud link and waits for its boot commands before the scene loads |
-| Scene loaded (`loadScene … resident`) | E1002 | **+3.7–4.2 s** | host stamps, n = 3 |
-| Render start | E1002 | +4.1–4.7 s | n = 3 |
-| Scene start on the wake: first render | E1002 | **2,185 ms** (2,120–2,253, n = 4) + dither+pack 484–495 ms; done in 2,912 ms (2,787–3,261) | render line, debug 0 |
-| The same scene's render while awake | E1002 | 226 ms + dither+pack 478 ms (n = 1). With debug 1 at the 60 s renders of a deep-sleep-mode frame kept awake by the console: 579–662 ms (n = 4) | render line |
-| Wake render, split (debug 1) | E1002 | scene 2,003.9 · app 1,852.7 · raster 1,684.5, of which **card 52 pages in 1,335.8 ms** (the SD card font, read page by page) and glyph 21 × 439.0 ms · prelude 12.5 · compile 109.4 · init 130.5 · native 120.6 · fit 77.7 · get 28.9; render:timeline pass 2,601 · scene 2,726 · before 408 · after 137 · total 5,879 | `set debug 1` kept across the sleep, n = 1 wake. The run was cut short by the restore |
-| Awake render split for comparison (debug 1) | E1002 | card 9 pages in 235.5 ms or 2 in 68.0 ms, or none · glyph 21 × 25–77 ms · compile 105–108 · init 160–237 | n = 4 |
-| `rst` → `sleep` event (asleep) | E1002 | **+7.1–8.35 s** (n = 3); metrics `uptimeSeconds` 6 | host stamps. Then `wakeInSeconds` 52–55 |
-| The same wake with the backend unreachable | E1002 | rst → sleep +10.0–11.3 s (n = 4); scene loaded +4.9–6.0 s, after the failed scenes / settings / commands connects | `set backend http://127.0.0.1:9`, the same scene |
-
-The Spectra waveform is not in these numbers. render:done reports `refresh: updated` 0.1 s after "refreshing display" (timeline `update` 7.5 ms), and the `sleep` event follows at once.
-
-### Photo change (SenseCAP Indicator, 640x640 JPEG to a 480x480 panel)
-
-| What | Board | Number | How |
-|---|---|---:|---|
-| Baseline JPEG, 640x640, q85, 70,984 B | SenseCAP | **1,314 ms** render (1,305–1,319, n = 7); done in 1,309–1,323 | One-scene test (`usb_api scene-put`): `data/downloadImage` of a `data:` URL, cache off, into `render/image` (cover). The image comes from `tools/frame-bench/benchmarks/image/make_photo.py`. Renders from the `render` command, 5 at debug 0 and 2 at debug 1. Isolated |
-| Progressive JPEG, same picture, 68,523 B | SenseCAP | **1,565 ms** render (1,562–1,574, n = 7) | same |
-
-Not the same path as the old 3.7 s / 6.3 s slideshow figures, which used `localImage` → `zoomPan` from the SD card (Ken Burns). The SenseCAP holds no assets, and usb_api has no asset put, so this measures the decode into `render/image` from a data URL instead. The two are not comparable.
-
-### Not measured
-
-- **Allocations per frame.** The tree has no allocation-count probe. The ~560 a frame in docs/realtime-todo.md item 5 came from an instrumented build on 2026-10-25.
-- **The slideshow's Ken Burns path (`localImage` → `zoomPan`) on the Indicator.** The SenseCAP has no SD card assets, and usb_api has no asset put. The photo rows above measure the JPEG decode into `render/image` instead.
-- **A first switcher open on the E1002 / E1003.** It was measured on the SenseCAP only.
+  - **One reader for every app, the classic walker gone (2026-12-19, stacked
+    on #1433).** The owner's rule: keep everything existing code does, even
+    where it is slower, and put it all on the new paths, with no more memory
+    and no slower. An app without the switch keeps its semantics: its
+    components run where they are written, `get()` is its tree's one
+    component (`treeRead` `classic`), a `memo()`'d element is taken back by
+    its number with its handlers (`takeBack`), and a render in which only
+    signals were set reads what their `memo()`'d calls made where the old
+    elements stood (`treeSplice`), no `get()`. An `<svg>` an app returns,
+    `frameos.draw` and `frameos.measure` are drawings, read once with no tree
+    (`jsxDrawing`): through the tree a big chart peaked higher (Weather year
+    +42 KB on the round 1.46"). `addNodes`, `jsxNode`, `jsxSplice` and the
+    handlers' list on the app's entry are gone; `memo()`, `signal()` and the
+    hooks are as apps see them. Against the classic walker (the build of
+    #1413), every sample on the UX bench (two runs of each, three of the
+    walker): no difference that holds back to back (the candidates were
+    games), peaks median +16 B, none of the flagged ones above the walker's
+    back to back (Nixie clock +24 B, Weather horizon +3 KB, Reversi −9 KB).
+    On a host, a whole `get()` of the bench's UI scene reads and lays out in
+    305 µs against 352 to 388, a hundred plain components 177 to 190 against
+    201 to 220, the Calculator level. On the SenseCAP a Calculator key's tap
+    is 38 ms against the release's 47 (no walk; half the layout). The ESP32
+    image: +112 B for the step (the reader's classic support about what the
+    walker was), +6,672 B over #1413 in all.
