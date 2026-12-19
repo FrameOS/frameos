@@ -3,7 +3,7 @@ import {
   ALL, UA, ask, countriesOf, findStation, isHls, isPlaylist, levelsOf, maxKbpsOf, playable, searchPath, serverNames, shareOf,
   shuffled, songOf, splitSong, stationFromStream, stationOf, stationsOf, streamIn,
 } from './radio'
-import { ICONS, initialsOf, themeOf, tileColor } from './ui'
+import { ICONS, initialsOf, levelCells, levelPalette, themeOf, tileColor } from './ui'
 
 // Real answers of Radio Browser (de1.api.radio-browser.info, 2026-12-19),
 // cut to the fields the scene reads: stations from a search for "jazz", the
@@ -60,6 +60,17 @@ function words(node: any): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
   if (Array.isArray(node)) return node.map(words).join(' ')
   return words(node.props && node.props.children)
+}
+// The <Scene>s in a tree, by their props.
+function scenesIn(node: any, out: any[] = []): any[] {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const each of node) scenesIn(each, out)
+    return out
+  }
+  if (node.type === Scene) out.push(node.props || {})
+  scenesIn(node.props && node.props.children, out)
+  return out
 }
 // Everything with an onClick: its words, and the icon it draws.
 function pressables(node: any, out: any[] = []): any[] {
@@ -144,7 +155,7 @@ function speaker(ref: any = {}) {
   return { audio, release, seek, kept }
 }
 const lastAsked = (audio: any) => audio.calls[audio.calls.length - 1][1]
-const PI = { fast: true, paper: false, color: true, video: true, sound: { volume: 60, muted: false, feedback: 'speaker', media: 'speaker' } }
+const PI = { sceneId: 'internet-radio', fast: true, paper: false, color: true, video: true, sound: { volume: 60, muted: false, feedback: 'speaker', media: 'speaker' } }
 const EPAPER = { ...PI, fast: false, paper: true }
 const piApp = (state: any = {}, frame: any = PI) => makeApp({ state, frame })
 const tunedTo = (raw: any, on = true) => ({ tuned: { s: stationOf(raw), on } })
@@ -400,7 +411,10 @@ describe('playing', () => {
     expect(http.calls.filter(([url]: any) => url.endsWith(`/json/url/${JAZZ[4].stationuuid}`)).length).toBe(1)
     const [key, options] = audio.calls[audio.calls.length - 1]
     expect(key).toBe('radio')
-    expect(options).toMatchObject({ src: JAZZ[4].url_resolved, volume: 0.125, background: true, paused: false, bars: 40 })
+    expect(options).toMatchObject({ src: JAZZ[4].url_resolved, volume: 0.125, background: true, paused: false })
+    // The levels are no part of this render's: a copy of the scene draws them.
+    expect(options.bars).toBe(undefined)
+    expect(scenesIn(tree)).toMatchObject([{ id: 'internet-radio', part: 'levels', bg: '#0b1324', accent: '#fbbf24' }])
     expect(words(tree)).toContain('On air')
     expect(words(tree)).toContain('Misty')
     expect(words(tree)).toContain('Ella Fitzgerald')
@@ -589,17 +603,49 @@ describe('playing', () => {
     expect(audio.calls[0][1].bars).toBe(undefined)
     expect(app.nextSleep).toBe(30)
     expect(words(tree)).toContain('Misty')
+    expect(scenesIn(tree)).toEqual([])
+    // A fast panel: the levels are their own part, and the rest looks for a new song every ten seconds.
     const fast = piApp(tunedTo(JAZZ[0]))
-    when(NOW, () => get(fast, makeContext()))
-    expect(fast.nextSleep).toBe(1 / 30)
+    expect(scenesIn(when(NOW, () => get(fast, makeContext()))).length).toBe(1)
+    expect(fast.nextSleep).toBe(10)
   })
 
-  it('follows the levels 30 times a second on a Pi, five on an ESP32', () => {
-    directory()
-    speaker()
-    const board = piApp(tunedTo(JAZZ[0]), { ...PI, embedded: true })
-    when(NOW, () => get(board, makeContext()))
-    expect(board.nextSleep).toBe(0.2)
+  it("draws the levels as a part of itself: cells 30 times a second, from the sound it only reads", () => {
+    const { audio } = speaker()
+    const drawn: any[] = []
+    frameos.pixels = mock.fn((cells: Uint8Array, palette: number[], options: any) => {
+      drawn.push({ cells: Array.from(cells), palette, options })
+      return { __frameosType: 'pixels' }
+    })
+    const part = makeApp({ state: { part: 'levels', cell: 2, bg: '#0b1324', accent: '#fbbf24' }, frame: PI })
+    get(part, makeContext({ imageWidth: 30, imageHeight: 20 }))
+    expect(audio.calls).toEqual([['radio', { bars: 40 }]])
+    expect(part.nextSleep).toBe(1 / 30)
+    expect(drawn[0].options).toEqual({ width: 15, height: 10, pixelSize: 2 })
+    expect(drawn[0].palette).toEqual([0x0b1324, 0xfbbf24, levelPalette('#0b1324', '#fbbf24')[2]])
+    // The first of the four bars is at 0.2 of its ten rows, the second at 0.9.
+    const column = (x: number) => Array.from({ length: 10 }, (_, y) => drawn[0].cells[y * 15 + x])
+    expect(column(0)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 1, 1])
+    expect(column(4)).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+    expect(column(3)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    // Nothing plays: low dim bars, and a look once a second.
+    speaker({ state: 'stopped' })
+    get(part, makeContext({ imageWidth: 30, imageHeight: 20 }))
+    expect(part.nextSleep).toBe(1)
+    expect(drawn[1].cells.filter((each: number) => each === 1).length).toBe(0)
+    expect(drawn[1].cells.filter((each: number) => each === 2).length).toBeGreaterThan(0)
+  })
+
+  it('lays the levels out in whole cells, three to a bar and one between', () => {
+    const cells = levelCells([1, 0], 7, 4)
+    const rows = [0, 1, 2, 3].map((y) => Array.from(cells.slice(y * 7, y * 7 + 7)))
+    expect(rows).toEqual([
+      [1, 1, 1, 0, 0, 0, 0],
+      [1, 1, 1, 0, 0, 0, 0],
+      [1, 1, 1, 0, 0, 0, 0],
+      [1, 1, 1, 0, 1, 1, 1],
+    ])
+    expect(levelPalette('#000000', '#ffffff')).toEqual([0, 0xffffff, 0x727272])
   })
 })
 

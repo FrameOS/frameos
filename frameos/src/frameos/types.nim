@@ -450,6 +450,10 @@ type
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its
       ## JavaScript runs in the system runtime (sjSystem), its UI at the
       ## built-in scenes' scale (render_scale.effectiveRenderScale).
+    selfCopy*: bool
+      ## A copy of the scene that holds it, made by its own `<Scene id>` with
+      ## props (interpreter.renderEmbeddedScene): a part of the scene drawn on
+      ## its own rhythm. It holds no copy of itself.
     ## On a layout: the scene it wraps has the keyboard on the screen up
     ## (`app.frame.typing`), as its last render pass found.
     typing*: bool

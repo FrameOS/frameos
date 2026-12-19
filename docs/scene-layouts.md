@@ -282,6 +282,44 @@ From then on, one host loop and one scene:
 Inside a JSX `<Scene>` or a panel, the keyboard-on-the-screen's flash and held
 backspace (`uiTimer`) only reach the frame's own scene, not a nested one.
 
+### A part of the scene
+
+A scene can hold a copy of itself as a `<Scene>`: its own id, given props,
+for a part of it that changes many times a second while the rest changes
+seldom (Internet radio's levels). The copy is a hole like any `<Scene>`, so
+a pass that only the part is due on runs the part alone: Internet radio's
+levels are cells (`frameos.pixels`) painted 30 times a second, and the rest
+of Now playing runs every ten seconds, where it ran whole at every frame of
+the levels before (about 190 ms a frame on an ESP-Mosaico).
+
+```tsx
+export function get(app, context) {
+  if (app.state.part === 'levels') return levels(app, context) // the copy
+  return (
+    <div className="flex flex-col w-full h-full">
+      ...
+      <div className="flex w-[440px] h-[48px]">
+        <Scene id={app.frame.sceneId} part="levels" />
+      </div>
+    </div>
+  )
+}
+```
+
+- Its props are its state, as on any `<Scene>`: the app tells the copy by
+  them (`part` above). The scene's own id with no props is the scene itself,
+  which is drawn already, and draws nothing.
+- It has the scene's id, so what the frame keeps by that id is the copy's
+  too: `frameos.audio(key)` with no `src` reads the sound the scene plays
+  under that key (its levels, its song) and starts or changes nothing. Its
+  state, its interpreter and what it remembers are its own, and its state is
+  never saved: the scene's is.
+- A copy holds no copy of itself (`FrameScene.selfCopy`,
+  `interpreter.renderEmbeddedScene`).
+- What the UI asks of `frameos.setNextSleep` is its own wait (the chrome's,
+  above): the frame comes back for the part when the part is due, whichever
+  is first (`rhythmHolesWait`, for every `<Scene>` hole that wakes it).
+
 ## Windows
 
 On a frame that runs its scenes side by side (a Raspberry Pi, an ESP32, and the

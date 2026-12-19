@@ -30,6 +30,7 @@ export type Theme = {
   button: string // a button
   active: string // the tab or row that is on
   accent: string // the one color that says "this": play, the levels, a heart
+  bg: string // the page's color, behind the levels
   onAccent: string // words on the accent
   line: string // a thin line
   tiles: string[] // the colors of the stations' initials tiles
@@ -150,6 +151,7 @@ export function themeOf(app: any): Theme {
       button: 'bg-white text-black border-2 border-black active:bg-black active:text-white',
       active: 'bg-black text-white',
       accent: '#000000',
+      bg: '#ffffff',
       onAccent: '#ffffff',
       line: '#000000',
       tiles: ['#000000'],
@@ -166,6 +168,7 @@ export function themeOf(app: any): Theme {
       button: 'bg-white text-black border-2 border-black active:bg-black active:text-white',
       active: 'bg-[#0000ff] text-white',
       accent: '#ff0000',
+      bg: '#ffffff',
       onAccent: '#ffffff',
       line: '#000000',
       tiles: ['#0000ff', '#ff0000', '#008000', '#000000', '#ffff00'],
@@ -182,6 +185,7 @@ export function themeOf(app: any): Theme {
     button: `bg-[${p.button}] text-[${p.text}] active:bg-[${p.pressed}]`,
     active: `bg-[${p.active}] text-[${p.text}]`,
     accent: p.accent,
+    bg: p.bg,
     onAccent: p.onAccent,
     line: p.line,
     tiles: p.tiles,
@@ -277,53 +281,62 @@ export function Tile({ t, station, size, pictures }: { t: Theme; station: Statio
 
 // The sound's levels as bars (as many as fit), from the player's levels;
 // `null` draws a still row of short bars, a stream with no levels to show.
-export function Levels({ t, levels, width, height }: { t: Theme; levels: number[] | null; width: number; height: number }) {
-  const gap = Math.max(2, Math.round(width / 160))
-  const count = Math.max(8, Math.min(48, Math.floor(width / (gap * 4))))
-  const bar = (width - gap * (count - 1)) / count
-  const bars: any[] = []
-  for (let i = 0; i < count; i++) {
-    let v = 0.06
-    if (levels && levels.length) {
-      const at = (i / count) * levels.length
-      v = Math.max(0.04, levels[Math.min(levels.length - 1, Math.floor(at))])
-    }
-    const h = Math.max(2, Math.round(v * height))
-    bars.push(
-      <rect x={Math.round(i * (bar + gap) * 10) / 10} y={height - h} width={Math.round(bar * 10) / 10} height={h} rx={Math.min(3, bar / 3)} fill={t.accent} opacity={levels ? 1 : 0.45} />,
-    )
-  }
+// The levels are a part of the scene drawn by itself: a copy of the scene in
+// a hole of Now playing (docs/scene-layouts.md "A part of the scene"), whose
+// get() is levelsPart in app.tsx. It paints the spectrum as cells 30 times a
+// second straight into the panel (frameos.pixels), and the rest of the
+// screen runs only when it has something new to show. The hole is a whole
+// number of cells, so the cells cover it.
+export function LevelsHole({ app, t, width, height }: { app: any; t: Theme; width: number; height: number }) {
+  const cell = Math.max(2, Math.round(width / 160))
+  const w = Math.max(1, Math.floor(width / cell)) * cell
+  const h = Math.max(1, Math.floor(height / cell)) * cell
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className={`w-[${width}px] h-[${height}px] shrink-0`}>
-      {bars}
-    </svg>
+    <div className={`flex shrink-0 self-center w-[${w}px] h-[${h}px]`}>
+      <Scene id={app.frame.sceneId} part="levels" cell={cell} bg={t.bg} accent={t.accent} />
+    </div>
   )
 }
 
-// On a round panel the levels go round the rim, a ring of short bars
-// pointing out from the middle.
-export function RimLevels({ t, levels, D }: { t: Theme; levels: number[] | null; D: number }) {
-  const count = 60
-  const c = D / 2
-  const inner = c - Math.max(16, D * 0.06)
-  const most = Math.max(8, D * 0.045)
-  const bars: any[] = []
+// The cells of the levels: a bar of three cells and a gap of one, as many as
+// fit, each as tall as its share of the spectrum; 1 is the accent, 2 the
+// accent dimmed (nothing heard yet), 0 the page. One array, used again.
+let cellsKept: Uint8Array | null = null
+export function levelCells(levels: number[] | null, cols: number, rows: number): Uint8Array {
+  const size = cols * rows
+  if (!cellsKept || cellsKept.length !== size) cellsKept = new Uint8Array(size)
+  const cells = cellsKept
+  cells.fill(0)
+  const count = Math.max(1, ((cols + 1) / 4) | 0)
+  const left = (cols - (count * 4 - 1)) >> 1
+  const ink = levels && levels.length ? 1 : 2
   for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 - Math.PI / 2
-    let v = 0.12
-    if (levels && levels.length) v = Math.max(0.08, levels[Math.floor((Math.abs(i - count / 2) / (count / 2)) * (levels.length - 1))])
-    const r2 = inner + most * v
-    const x1 = Math.round((c + Math.cos(a) * inner) * 10) / 10
-    const y1 = Math.round((c + Math.sin(a) * inner) * 10) / 10
-    const x2 = Math.round((c + Math.cos(a) * r2) * 10) / 10
-    const y2 = Math.round((c + Math.sin(a) * r2) * 10) / 10
-    bars.push(<line x1={x1} y1={y1} x2={x2} y2={y2} stroke={t.accent} strokeWidth={Math.max(2, D / 160)} strokeLinecap="round" opacity={levels ? 1 : 0.4} />)
+    let v = 0.06
+    if (levels && levels.length) v = Math.max(0.04, levels[Math.min(levels.length - 1, ((i * levels.length) / count) | 0)])
+    const h = Math.max(1, Math.min(rows, Math.round(v * rows)))
+    const x = Math.max(0, left + i * 4)
+    for (let y = rows - h; y < rows; y++) {
+      const at = y * cols + x
+      cells[at] = ink
+      if (x + 1 < cols) cells[at + 1] = ink
+      if (x + 2 < cols) cells[at + 2] = ink
+    }
   }
-  return (
-    <svg viewBox={`0 0 ${D} ${D}`} className={`absolute left-0 top-0 w-[${D}px] h-[${D}px]`}>
-      {bars}
-    </svg>
-  )
+  return cells
+}
+
+// The palette of those cells: the page, the accent, and the accent at 45%
+// over the page.
+export function levelPalette(bg: string, accent: string): number[] {
+  const page = parseInt(String(bg || '#000000').slice(1, 7), 16) || 0
+  const ink = parseInt(String(accent || '#ffffff').slice(1, 7), 16) || 0
+  let dim = 0
+  for (let shift = 0; shift <= 16; shift += 8) {
+    const a = (ink >> shift) & 255
+    const b = (page >> shift) & 255
+    dim |= ((b + (((a - b) * 45) / 100) | 0) & 255) << shift
+  }
+  return [page, ink, dim]
 }
 
 // ---------------------------------------------------------------- buttons

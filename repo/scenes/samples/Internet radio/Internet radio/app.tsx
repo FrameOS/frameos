@@ -24,7 +24,7 @@ import {
   stationFromStream, store, stored,
 } from './radio'
 import type { Api, Country, Shelf, Station } from './radio'
-import { Banner, Icon, IconButton, Levels, Pill, RimLevels, Tile, clockAt, insideCircle, sizesOf, themeOf } from './ui'
+import { Banner, Icon, IconButton, LevelsHole, Pill, Tile, clockAt, insideCircle, levelCells, levelPalette, sizesOf, themeOf } from './ui'
 import type { Sizes, Theme } from './ui'
 
 const KEY = 'radio'
@@ -340,7 +340,27 @@ export function statusOf(tuned: Tuned, sound: any, here: { ok: boolean; why: str
 
 // ---------------------------------------------------------------- the render
 
+// A copy of this scene in Now playing's hole (LevelsHole in ui.tsx): the
+// levels of the stream that plays under this scene's key, and nothing else
+// of the radio. It starts and changes nothing: a key alone only reads.
+function levelsPart(app, context) {
+  const W = context.imageWidth ?? app.frame.width
+  const H = context.imageHeight ?? app.frame.height
+  const cell = Math.max(1, Number(app.state.cell) || 4)
+  const cols = Math.max(1, Math.floor(W / cell))
+  const rows = Math.max(1, Math.floor(H / cell))
+  const sound = frameos.audio(KEY, { bars: BARS })
+  const levels = sound && sound.state === 'playing' ? levelsOf(sound) : null
+  frameos.setNextSleep(levels ? 1 / 30 : 1)
+  return frameos.pixels(levelCells(levels, cols, rows), levelPalette(app.state.bg, app.state.accent), {
+    width: cols,
+    height: rows,
+    pixelSize: cell,
+  })
+}
+
 export function get(app, context) {
+  if (app.state.part === 'levels') return levelsPart(app, context)
   newPass()
   const W = context.imageWidth ?? app.frame.width
   const H = context.imageHeight ?? app.frame.height
@@ -422,7 +442,7 @@ export function get(app, context) {
       src: tuned.s.u,
       volume: shareOf(volumeOf(app)),
       background: s.background,
-      bars: showLevels ? BARS : 0,
+      bars: 0,
       stopAt: timer ? timer.at || null : undefined,
     }
     sound = playStream(options)
@@ -490,14 +510,12 @@ export function get(app, context) {
   if (api.changed) store('servers', api.servers)
 
   // ------------------------------------------------ when to look again
-  // A screen follows the levels 30 times a second where a render is cheap
-  // (the browser, a Pi) and five times on an ESP32, whose whole UI takes a
-  // tenth of a second or more beside the decoder, and the song every ten
-  // seconds; e-paper looks every half minute and is drawn again only when
-  // the picture changed (a new song), as its driver skips a picture it has.
-  const levels = levelsOf(sound)
+  // The song every ten seconds (the levels are their own part, on their own
+  // rhythm: levelsPart); e-paper looks every half minute and is drawn again
+  // only when the picture changed (a new song), as its driver skips a
+  // picture it has.
   let wake = 600
-  if (status.live) wake = fast ? (showLevels && levels ? (app.frame.embedded === true ? 0.2 : 1 / 30) : 10) : 30
+  if (status.live) wake = fast ? 10 : 30
   else if (tuned.on && here.ok && !status.problem) wake = fast ? 1 : 5
   if (listProblem) wake = Math.min(wake, RETRY_MS / 1000)
   // The mixer stops it; the screen says so right after.
@@ -522,7 +540,7 @@ export function get(app, context) {
       <NowPlaying
         app={app} t={t} z={z} W={rw} H={rh} round={round} station={station} tuned={tuned} status={status}
         song={status.live ? songOf(sound) : null}
-        levels={showLevels && status.live ? levels : undefined} favorite={favorites.some((each) => sameStation(each, station))}
+        levels={showLevels && status.live} favorite={favorites.some((each) => sameStation(each, station))}
         stopsAt={stopsAt} volume={volumeOf(app)} muted={muteOf(app, sound)} pictures={s.pictures}
         note={[said, problem, status.problem].filter((x) => x).join(' ')}
       />
@@ -541,7 +559,6 @@ export function get(app, context) {
   if (!round) return page
   return (
     <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
-      {view === 'playing' && showLevels && status.live ? <RimLevels t={t} levels={levels} D={Math.min(W, H)} /> : null}
       <div className={`absolute left-[${(W - side) >> 1}px] top-[${(H - side) >> 1}px] w-[${side}px] h-[${side}px]`}>{page}</div>
     </div>
   )
@@ -562,7 +579,7 @@ const aboutOf = (station: Station) => [station.t, station.c, kbpsText(station)].
 
 function NowPlaying(props: {
   app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; station: Station; tuned: Tuned; status: Status
-  song: { artist: string; title: string } | null; levels: number[] | null | undefined; favorite: boolean; stopsAt: number; volume: number
+  song: { artist: string; title: string } | null; levels: boolean; favorite: boolean; stopsAt: number; volume: number
   muted: string; pictures: boolean; note: string
 }) {
   const { app, t, z, W, H, round, station, tuned, status, song, favorite, stopsAt, volume } = props
@@ -616,10 +633,7 @@ function NowPlaying(props: {
       <IconButton t={t} icon="louder" size={s(44)} onClick={() => nudgeVolume(app, VOLUME_STEP)} />
     </div>
   )
-  const bars =
-    props.levels !== undefined && !round ? (
-      <Levels t={t} levels={props.levels} width={W - pad * 2} height={Math.round(H * (tall ? 0.08 : 0.11))} />
-    ) : null
+  const bars = props.levels ? <LevelsHole app={app} t={t} width={W - pad * 2} height={Math.round(H * (tall ? 0.08 : 0.11))} /> : null
   const note = props.note ? <Banner t={t} text={props.note} size={s(15)} /> : null
   const tile = <Tile t={t} station={station} size={art} pictures={props.pictures} />
 
