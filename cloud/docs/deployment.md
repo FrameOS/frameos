@@ -1064,6 +1064,17 @@ posts to Discord directly nowhere, so an event without a workflow notifies
 nobody. A new plan event needs its name added to the "Cloud plans"
 workflow's trigger.
 
+One of them posts in public: "New store scenes" sends every
+`cloud scene published` to the FrameOS Discord's **#new-scenes**, which
+anyone on the server reads: the scene's name and its store link, which
+Discord unfurls with the cover and description. It fires only for a
+`scene_url` on `https://scenes.frameos.net/s/` (a local or staging auth-web
+with the production key posts nothing) and once per `scene_id` (trigger
+masking, three years), so a scene switched private and back is not
+announced twice. Its message prints `scene_name` and `scene_url` alone:
+keep it so, whatever the event grows. The webhook lives in the workflow, not
+in any env file; a new channel is a new webhook pasted there.
+
 **The browser SDK does not read this from the server's env file.**
 `NEXT_PUBLIC_*` values are inlined into the client bundle when `next build`
 runs, and the bundle is built wherever the deploy is run from — the GitHub
