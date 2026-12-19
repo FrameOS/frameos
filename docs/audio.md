@@ -830,13 +830,84 @@ speaker out of range falls back and comes back by itself.
   logo, no "certified", no "qualified"), and Bluetooth is never a paid plan's
   feature.
 
+## The browser
+
+The editor's live preview and the playground play `frameos.audio` the way a
+Pi does, with the same calls and the same answers: files of the preview's
+assets and `http(s)` streams (an internet radio), MP3 and whatever else the
+browser decodes, each source at its own level and mute, background play
+across scene switches, `stopAt`, `eq`, `balance`, and `bars`, `wave` and
+`peak` that move with the music. The one output is `browser` ("This
+browser"), and `app.frame.sound.media` says so.
+
+**The runtime keeps the sources, the page plays them.** The wasm runtime's
+sound host is `audio/fos_audio_remote.c`: the mixer's bookkeeping (`fos_mix`:
+the sources, the owner's levels, the shares, the stop fade, the equalizer's
+bands, the balance) with no engine of its own. After each render the worker
+asks it what should play (`frameos_wasm_sound`: each player's key, `src`,
+start, loop, paused, and its gain, preamp, bands (Hz, Q, dB), left and right
+as numbers, `sound_remote.nim` `remotePlays`) and posts that to the page,
+which plays it (`frameos/wasm/src/sound.ts`, `PageSound`, one per page). The
+page has no rule of its own: the bands and the gains are the runtime's,
+applied as Web Audio nodes (a gain for the preamp, a peaking biquad per band,
+a gain per side). It tells the runtime how each goes about four times a
+second (`soundReport`: state, time, duration, errors, `note`, `meta`), and
+while a scene asks for `bars`, `wave` or `peak`, about 30 times a second
+with what was heard (an `AnalyserNode` per side after the equalizer and the
+balance, handed over as stereo s16): `fos_mix_analyse` makes the bars and the
+wave from that in the runtime, as on a Pi. A file of the assets goes to the
+page once, as a blob, and again only when it changes.
+
+**Where nothing plays the page's sound, nothing sounds.** The page turns the
+sound on (`sound: true` in the worker's `init`, which `FrameOSPreview` sends
+unless told `sound: false`). A plane's render (the cloud's `scene-render.ts`,
+a virtual frame, the backend's `embedded_wasm_render.mjs`, the AI's render
+check) never does: there `frameos.audio` answers state `error` with "No
+sound here", `app.frame.sound` is undefined, and none of it costs anything.
+
+**No frame volume.** The preview is the editor's page: it plays at the
+page's level and the computer's, and `app.frame.sound.volume` is 100. The
+frame page's Sounds section lists what plays, each with its bar, Mute and
+Stop, and says that there is no frame volume here.
+
+**What a browser allows**, in words a scene can show (the sound's `note`,
+`error`):
+
+- **Autoplay.** A page plays nothing until someone clicks or presses a key
+  on it. A sound asked for before that waits (state `loading`, `note` "Waiting
+  for a click: the browser plays sound only after a click or a key on the
+  page."), and starts at the first click or key.
+- **CORS.** The equalizer, the balance and the bars read the sound, and a
+  browser lets a page read a stream only when its server allows it
+  (`Access-Control-Allow-Origin`). Most stations do. One that does not
+  plays anyway, straight from the element, at its level and mute, with
+  `note` "Plays without its equalizer, balance and bars: its server does not
+  let a page's audio read it (no CORS headers)."
+- **Mixed content.** An `https` page plays no `http` stream: `error` says to
+  try its `https` address. The editor on a backend served over `http` plays
+  both.
+- **The network.** The preview reaches what the page may reach: no stream
+  from the preview's own server, and none on a private address from a
+  public page (the same rule as the preview's `fetch`,
+  `frameos_library.js` `frameos_wasm_js_media_refusal`). There is no proxy
+  for a stream, ever.
+- **A radio's song.** The page cannot read the ICY metadata inside the
+  stream it plays. Now and then (every 15 s while it plays) it asks the
+  stream again with `Icy-MetaData: 1` and reads the first block that names
+  the song, then lets that request go; that works where the server allows a
+  page to ask for it (CORS that allows the header and shows `icy-metaint`,
+  as Icecast and many stations do). Else it reads the server's Icecast
+  status page (`/status-json.xsl`) where a page may; else the station has
+  its name (`icy-name` where a page may read it) and no song. A file's tags
+  are its ID3 tags (MP3).
+
+A video's soundtrack still does not play in the preview (the preview plays
+no video), and nothing records there.
+
 ## Other hosts
 
-- **The browser preview and the playground**: one output, `browser`. Tones
-  play through Web Audio (`frameos/wasm/src/tones.ts`) as before. The preview
-  is the editor's page, played at the page's level, not a frame's; a later
-  step plays a video's soundtrack in the page (the preview plays no video
-  yet). The playground the same.
+- **The browser preview and the playground**: above ("The browser"). Tones
+  play through Web Audio (`frameos/wasm/src/tones.ts`) as before.
 - **A board rendered on its plane** (docs/server-rendering.md): its tones
   ride `X-FrameOS-Tone` as before, and the board plays them at its own volume
   and mute (its settings store row). Nothing else a plane renders sounds.
@@ -890,6 +961,8 @@ for scenes that sound by themselves at times nobody is there.
   `app.frame.sound` with its sources, the commands, the frame page's Sounds
   section (the mixer, the outputs, the microphone), the inputs and
   `frameos.record` with its mark; Buildroot's ALSA and the Pi OS install.
+- The browser's preview and the playground: `frameos.audio` played by the
+  page, its sources on the frame page ("The browser").
 - Both planes: the settings (backend `device_config`, the cloud's contract
   mirror), the output and input lists as hardware facts, the SPA's Sound
   fields, the commands in Button actions, the MCP, the phone apps.

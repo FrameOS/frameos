@@ -2372,6 +2372,52 @@ check "the_frame_page_has_the_mixer_and_the_microphone":
     @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
   echo "mixer and microphone ok"
 
+check "the_frame_page_lists_what_the_browser_plays":
+  # The browser's preview (wasm_main.nim's read; docs/audio.md "The
+  # browser"): no frame volume, the page's sources alone. The Sounds row
+  # says how many play, the page lists them with their bars and says whose
+  # volume is heard.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.7",
+        "soundSources": [
+          {"source": "internet-radio/radio", "scene": "internet-radio", "key": "radio", "kind": "audio",
+           "state": "playing", "background": true, "volume": 100, "muted": false, "output": "browser",
+           "peak": [0.2, 0.2], "label": "Heart 80s", "meta": {"name": "Heart 80s", "stream": "Carly Simon - Why"}}]}
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather"), SwitcherEntry(id: "internet-radio", name: "Internet radio")]
+  let scene = newSettings(frameConfig)
+  scene.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather", "opened": "frame"}})
+  discard scene.draw()
+  doAssert "Sounds\n1 playing\n" in texts(scene.tree(480, 480, false, "", info = frameSettingsRead())),
+    texts(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  scene.openSection(SSounds)
+  let said = words(scene, 480, 1000)
+  doAssert "Playing now" in said and "Internet radio\nCarly Simon - Why" in said and "Volume 100%" in said and
+    "There is no frame volume here" in said, said
+  # One that stops in ten seconds (its stop time, or Stop here) leaves the
+  # list then: the page is drawn again just after, on every host.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.7",
+        "soundSources": [
+          {"source": "internet-radio/radio", "scene": "internet-radio", "key": "radio", "kind": "audio",
+           "state": "playing", "background": true, "volume": 100, "muted": false, "output": "browser",
+           "peak": [0.2, 0.2], "label": "Heart 80s", "stopAt": int64(epochTime() * 1000) + 10_000}]}
+  discard scene.draw()
+  doAssert lastSleep > 9 and lastSleep < 11.5, $lastSleep
+  # Then nothing plays: the page open says so.
+  frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      result = %*{"rotate": 0, "renderScale": 0, "version": "2026.12.7", "soundSources": []}
+  let after = words(scene, 480, 1000)
+  doAssert "Nothing is playing." in after and "Playing now" notin after, after
+  scene.send("close", %*{})
+  frameSettingsRead = nil
+  sceneSwitcherListing = proc (): seq[SwitcherEntry] {.nimcall, gcsafe.} =
+    @[SwitcherEntry(id: "scenes/weather", name: "Weather")]
+  echo "browser sources ok"
+
 check "the_frame_page_offers_a_frontlight":
   # A frontlit e-paper (an ESP32's fos_frontlight.c): Display has a bar for
   # its lamp's level and one for its color, as the brightness's: on the glass

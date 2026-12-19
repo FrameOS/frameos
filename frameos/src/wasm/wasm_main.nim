@@ -26,7 +26,7 @@ from frameos/ui/events as uiEvents import uiTimersPending, lastingUiInput, resto
   uiElementsReport, uiTextsReport
 from frameos/ui/layout import uiClipboard, setUiClipboard, uiClipboardChanges, textsSeenOn
 from frameos/js_runtime/app_runtime import keepAppMemoryAcrossProcesses, keptAppMemory, restoreKeptAppMemory,
-  urlImagesOneARender, wasmPicturesCame
+  urlImagesOneARender, wasmPicturesCame, stopAllSceneSounds, stopSceneSoundsUnless, browserSoundRefusal
 import frameos/interpreter
 from frameos/layout_choice import chooseLayout
 import frameos/utils/image as frameos_image
@@ -46,6 +46,8 @@ import frameos/scene_code_preview
 import frameos/preview_scenes
 import frameos/file_transfer_preview
 import frameos/tones
+import frameos/sound
+import frameos/sound_remote
 from frameos/utils/http_client import boundedRequestWithHeaders
 
 # ------------------------------------------------------------------ JS hooks
@@ -55,6 +57,7 @@ proc jsLogHook(msg: cstring) {.importc: "frameos_wasm_js_log", cdecl.}
 proc jsEventHook(event: cstring, payload: cstring) {.importc: "frameos_wasm_js_event", cdecl.}
 proc jsOpenLinkHook(url: cstring): cint {.importc: "frameos_wasm_js_open_link", cdecl.}
 proc jsFileRequestHook(request: cstring) {.importc: "frameos_wasm_js_file_request", cdecl.}
+proc jsMediaRefusal(url: cstring, output: cstring, cap: cint): cint {.importc: "frameos_wasm_js_media_refusal", cdecl.}
 
 proc openLinkInPage(url: string): bool {.nimcall, raises: [].} =
   ## A tapped link, to the embedding page: the browser preview opens it in a
@@ -382,6 +385,8 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
   ## frameConfig.settings{"openAI"}{"apiKey"} and the like.
   try:
     host.dropScene()
+    # Nothing a scene played before plays on (docs/audio.md "The browser").
+    stopAllSceneSounds()
     # One scene at a time, no frame page and every picture in the render,
     # until the page asks again.
     host.setWindowed(false)
@@ -430,6 +435,9 @@ proc frameos_wasm_init(width, height: cint, name: cstring,
         partialMaxAreaPercent: 0.0,
         partialMaxRefreshesBeforeFull: 0,
         pins: PinOverrides(rst: -1, dc: -1, cs: -1, busy: -1, sclk: -1, mosi: -1, pwr: -1),
+        # The page's level (docs/audio.md "The browser"): the frame's volume
+        # stays as loud as it can, and the page's own is what one hears.
+        volume: 100,
       ),
       maxHttpResponseBytes: DefaultMaxHttpResponseBytes,
       rotate: 0,
@@ -531,6 +539,9 @@ proc frameos_wasm_load_scenes(payload: cstring): cint {.exportc, cdecl.} =
     host.dropScene()
     host.dropWindows()
     dropParkedLayout()
+    # A scene sent again plays on (an edit in the editor), one gone stops:
+    # what a push does on a frame (runner.nim).
+    stopSceneSoundsUnless(proc (sceneId: string): bool = newScenes.hasKey(sceneId.SceneId))
     replaceInterpretedScenesCache(newScenes)
     scenesLoadedCount = newScenes.len
     # A layout is in no scene list (docs/scene-layouts.md).
@@ -609,6 +620,10 @@ proc wasmFrameSettingsRead(): JsonNode {.nimcall, gcsafe, raises: [].} =
         "version": publishedFrameOSVersion(compiledFrameOSVersion()), "actions": ["restart"],
         # What the frame is: the page's tab, the panel the frame's config says.
         "about": {"chip": "wasm"}}
+      # What the page plays (docs/audio.md "The browser"): each source at its
+      # own level, no frame volume (the page's own is what one hears).
+      if remoteSoundOn():
+        result["soundSources"] = soundSourcesJson()
       if framePageNote.len > 0:
         result["note"] = %framePageNote
     except Exception:
@@ -629,6 +644,19 @@ proc wasmFrameSettingsApply(changes: JsonNode) {.nimcall, gcsafe, raises: [].} =
         frameConfig.renderScale = scale.getFloat()
         # For the page's own control, which shows the same scale.
         jsEventHook("frameSettings", ($(%*{"renderScale": frameConfig.renderScale})).cstring)
+      # One source's level (the mixer's bar and mute) and its Stop, as on a
+      # Pi (frame_settings_linux.nim).
+      let level = changes{"sourceLevel"}
+      if not level.isNil and level.kind == JObject and level{"source"}.getStr().len > 0:
+        let source = level{"source"}.getStr()
+        let now = sourceLevel(source)
+        let to = if level{"volume"}.kind in {JInt, JFloat}: clamp(int(level{"volume"}.getFloat()), 0, 100)
+                 else: now.level
+        let mute = if level{"muted"}.kind == JBool: level{"muted"}.getBool() else: now.muted
+        setSourceLevel(source, to, mute, "panel", save = not level{"live"}.getBool())
+      let stop = changes{"stopSource"}
+      if not stop.isNil and stop.kind == JString:
+        discard stopSource(stop.getStr(), "panel")
       # Drawn at once, this page included, every window anew.
       sendEvent("render", newJObject(), eoSystem)
     except Exception as error:
@@ -946,6 +974,78 @@ proc frameos_wasm_tones(): cstring {.exportc, cdecl.} =
   tonesBuffer = pendingTones
   pendingTones = ""
   tonesBuffer.cstring
+
+# ------------------------------------------------------------- the sound
+
+# The page plays what `frameos.audio` plays (docs/audio.md "The browser";
+# sound_remote.nim): the runtime keeps the sources, their keys, levels, stop
+# times and what each says, and hands the page each one as plain values;
+# the page says how each goes and what it heard. Off until the page says
+# it plays: a plane's render, the AI's render check and a test never turn
+# it on, and there `frameos.audio` answers "No sound here".
+
+var
+  soundSent: string
+  soundBuffer: string
+  soundRate: int
+
+proc mediaRefusal(url: string): string {.nimcall, gcsafe.} =
+  ## Why the page may not play `url`, in words a scene can show; "" it may
+  ## (frameos_library.js: the rules its requests keep, with no proxy).
+  {.cast(gcsafe).}:
+    var words = newString(400)
+    discard jsMediaRefusal(url.cstring, words.cstring, words.len.cint)
+    words.setLen(words.cstring.len)
+    words
+
+proc frameos_wasm_set_sound(rate: cint) {.exportc, cdecl.} =
+  ## The page plays sound, mixing at `rate` frames a second (its
+  ## AudioContext's, or 48000 until it has one); 0: it does not (any more),
+  ## and every sound fails.
+  if rate > 0:
+    browserSoundRefusal = mediaRefusal
+    remoteSoundStart(rate.int)
+  else:
+    remoteSoundStop()
+  soundRate = max(rate.int, 0)
+  soundSent = ""
+
+proc frameos_wasm_sound(): cstring {.exportc, cdecl.} =
+  ## What the page plays now (sound_remote.remotePlays: `[{id, key, src,
+  ## start, loop, paused, analyse, gain, preamp, bands, left, right}]`) as
+  ## JSON, when it is not what the last call said; "" when it is. A `src`
+  ## that does not start with a scheme is a file of the runtime's: the
+  ## worker hands the page its bytes. Ask after every render and event, and
+  ## at every report of the page's.
+  soundBuffer = ""
+  try:
+    let plays = $remotePlays(int64(epochTime() * 1000))
+    if plays != soundSent:
+      soundSent = plays
+      soundBuffer = plays
+  except Exception:
+    discard
+  soundBuffer.cstring
+
+proc frameos_wasm_sound_report(report: cstring) {.exportc, cdecl.} =
+  ## How each source goes, as the page says it (sound_remote.remoteHeard:
+  ## `{rate, waiting, players: [{id, state, time, duration, error, note,
+  ## meta}]}`).
+  try:
+    let parsed = parseJson($report)
+    let rate = parsed{"rate"}
+    if remoteSoundOn() and not rate.isNil and rate.kind == JInt and rate.getInt() > 0 and
+        rate.getInt() != soundRate:
+      soundRate = rate.getInt()
+      remoteSoundStart(soundRate)
+    remoteHeard(parsed)
+  except Exception:
+    discard
+
+proc frameos_wasm_sound_samples(id: cuint, frames: ptr int16, count: cint) {.exportc, cdecl.} =
+  ## What the page heard of one source lately, `count` stereo frames of s16
+  ## at its rate: what its bars, wave and peaks are worked out from here.
+  remoteSamples(id.uint32, frames, count.int)
 
 # ------------------------------------------------------------- the cursor
 

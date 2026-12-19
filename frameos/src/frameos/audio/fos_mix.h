@@ -167,6 +167,21 @@ uint32_t fos_mix_gain(const fos_mix_t *mix, int slot);
 void fos_mix_analyse(const fos_mix_t *mix, int slot, uint32_t delay, float *bars, int nbars, float *wave,
                      int nwave, float peak[2]);
 
+/* What a host whose own engine plays a source (the browser's Web Audio, the
+ * Android frame's app: docs/audio.md "Other hosts") builds to sound as
+ * fos_mix_take would: its gain (fos_mix_gain, as a float), its preamp as a
+ * gain, each band that is on as the RBJ peaking filter fos_mix_take runs
+ * (centre, width as a Q, dB; a band at or past half the rate left out), and
+ * each side's gain of its balance. The number of bands on. */
+typedef struct {
+    float gain;
+    float preamp;
+    int bands;
+    float hz[FOS_MIX_BANDS], q[FOS_MIX_BANDS], db[FOS_MIX_BANDS];
+    float left, right;
+} fos_mix_shape_t;
+int fos_mix_shape_of(const fos_mix_t *mix, int slot, fos_mix_shape_t *out);
+
 /* An input's gain in dB (-12..24) in Q16, for a host's capture. */
 uint32_t fos_input_gain_q16(int db);
 
