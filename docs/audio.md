@@ -433,6 +433,10 @@ format tags, read with its probe).
   "[error]" and "[fatal]" lines (the first fatal one, else the last error).
   Nothing is downloaded or parsed twice.
 - A sound with no tags has no `meta`.
+- Its source in `app.frame.sound.sources` has the `title`, `artist`,
+  `stream` and `name` of it (never its src), and the frame page's Sounds
+  says under each source a radio's song as it changes, else a file's
+  artist and title, else its name.
 
 ### One read
 

@@ -67,6 +67,7 @@ struct fos_audio_stream {
     bool producer_done;    /* nothing more will be written */
     bool closed;           /* its owner let it go, or a newer sound took its key */
     bool held;             /* its opener (a player) still points at it: never swept */
+    char title[96], artist[96], song[128], name[96]; /* its player's meta, for the listing */
     bool tone;
     fos_tone_synth_t synth;
 };
@@ -896,6 +897,14 @@ static void note_error_line(fos_audio_player_t *p, const char *line, size_t len)
     /* Its tags and a radio's song, and ffmpeg's reason when it fails: the
      * log's levels say which is which (`-loglevel repeat+level+verbose`). */
     fos_sound_log_line(&p->meta, text, p->error, sizeof(p->error));
+    if (!p->released) {
+        /* What the frame page shows of it (fos_audio_sources). */
+        fos_audio_stream_t *s = p->stream;
+        snprintf(s->title, sizeof(s->title), "%s", p->meta.title);
+        snprintf(s->artist, sizeof(s->artist), "%s", p->meta.artist);
+        snprintf(s->song, sizeof(s->song), "%s", p->meta.stream);
+        snprintf(s->name, sizeof(s->name), "%s", p->meta.name);
+    }
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -1419,6 +1428,10 @@ int fos_audio_sources(fos_audio_source_t *out, int max)
         o->paused = !live_locked(s, now);
         o->sounding = s->taken_at_us > 0 && now - s->taken_at_us < FRESH_US;
         o->stop_at_ms = s->stop_at_ms;
+        snprintf(o->title, sizeof(o->title), "%s", s->title);
+        snprintf(o->artist, sizeof(o->artist), "%s", s->artist);
+        snprintf(o->song, sizeof(o->song), "%s", s->song);
+        snprintf(o->name, sizeof(o->name), "%s", s->name);
         fos_mix_analyse(&g_mix, s->slot, device_delay_locked(s), NULL, 0, NULL, 0, o->peak);
     }
     /* The recordings: heard nowhere, listed with their meter. */

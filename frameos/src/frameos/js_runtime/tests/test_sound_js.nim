@@ -201,7 +201,8 @@ suite "sound in a JS app":
       var listed = false
       for source in ui.scene.state{"sources"}:
         if source{"source"}.getStr() == "tests/sound-radio/radio":
-          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav"
+          listed = source{"kind"}.getStr() == "audio" and source{"label"}.getStr() == "tone.wav" and
+            source{"meta"} == %*{"title": "A tone", "artist": "The tests"}
       check listed
       # Away, it plays on: a radio in the background.
       pauseSceneSounds("tests/sound-radio", true)

@@ -95,6 +95,9 @@ type
     sounding: bool
     stop_at_ms: int64
     peak: array[2, cfloat]
+    title, artist: array[96, char]
+    song: array[128, char]
+    name: array[96, char]
 
   CLevel {.importc: "fos_audio_level_t", header: "fos_audio_linux.h".} = object
     key: array[80, char]
@@ -140,6 +143,7 @@ type
     sounding*: bool
     stopAt*: int64      ## epoch ms, 0 none
     peak*: array[2, float]
+    title*, artist*, song*, name*: string ## what its tags say, a radio's song and name
 
   SoundPlayer* = object
     ## One ffmpeg's sound in the mixer. Its C side lets itself go once
@@ -875,12 +879,13 @@ proc soundSources*(): seq[SoundSource] =
     result.add SoundSource(source: text(c.key), kind: SourceKind(clamp(c.kind.int, 0, 3)), label: text(c.label),
       level: c.level.int, levelMuted: c.level_muted, share: c.share.float, background: c.background,
       paused: c.paused, sounding: c.sounding, stopAt: c.stop_at_ms,
-      peak: [round(c.peak[0].float * 1000) / 1000, round(c.peak[1].float * 1000) / 1000])
+      peak: [round(c.peak[0].float * 1000) / 1000, round(c.peak[1].float * 1000) / 1000],
+      title: text(c.title), artist: text(c.artist), song: text(c.song), name: text(c.name))
 
 proc soundSourcesJson*(): JsonNode =
   ## `soundSources` as `app.frame.sound.sources` and the frame page read
   ## them (FrameOSSoundSource): `{source, scene, key, kind, state,
-  ## background, volume, muted, output, label, stopAt, peak}`.
+  ## background, volume, muted, output, label, stopAt, peak, meta}`.
   var media, feedback = ""
   for output in soundOutputs():
     if output.media: media = output.kind
@@ -902,6 +907,14 @@ proc soundSourcesJson*(): JsonNode =
       "peak": [s.peak[0], s.peak[1]]}
     if s.label.len > 0: item["label"] = %s.label
     if s.stopAt > 0: item["stopAt"] = %s.stopAt
+    # What its tags say (never its src): {title, artist, stream, name}.
+    if s.title.len > 0 or s.artist.len > 0 or s.song.len > 0 or s.name.len > 0:
+      let meta = newJObject()
+      if s.title.len > 0: meta["title"] = %s.title
+      if s.artist.len > 0: meta["artist"] = %s.artist
+      if s.song.len > 0: meta["stream"] = %s.song
+      if s.name.len > 0: meta["name"] = %s.name
+      item["meta"] = meta
     result.add item
 
 # ----------------------------------------------------------- tests

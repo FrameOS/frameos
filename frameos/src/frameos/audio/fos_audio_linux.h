@@ -161,6 +161,7 @@ typedef struct {
     bool sounding;         /* the mixer took from it in the last quarter second */
     int64_t stop_at_ms;
     float peak[2];
+    char title[96], artist[96], song[128], name[96]; /* its tags, a radio's song and name */
 } fos_audio_source_t;
 /* The sources playing (a tone, which is no source of its own, left out).
  * The count, at most `max`. */
