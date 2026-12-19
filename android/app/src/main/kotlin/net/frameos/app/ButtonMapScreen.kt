@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import net.frameos.kit.contracts.Accelerometer
 import net.frameos.kit.contracts.ButtonBinding
 import net.frameos.kit.contracts.ButtonBindings
+import net.frameos.kit.contracts.FrameSound
 import net.frameos.kit.contracts.Frontlight
 import net.frameos.kit.contracts.SceneForm
 import net.frameos.kit.core.JsonValue
@@ -129,6 +130,8 @@ fun ButtonMapScreen(app: AppModel, model: FrameModel, plane: PlaneKind, back: ()
             triple = ButtonBindings.supportsTriplePress(frame, cloud = plane != PlaneKind.BACKEND),
             motion = Accelerometer.present(frame),
             light = Frontlight.present(frame),
+            sound = FrameSound.present(frame, plane) &&
+                ButtonBindings.supportsVolumeActions(frame, cloud = plane != PlaneKind.BACKEND),
             lockLook = ButtonBindings.supportsLockScreenLook(frame, cloud = plane != PlaneKind.BACKEND),
             dismiss = { adding = false },
         ) { binding ->
@@ -147,6 +150,11 @@ private fun AddBindingSheet(
     triple: Boolean,
     motion: Boolean,
     light: Boolean,
+    /**
+     * The frame makes sounds (FrameSound.present) on a FrameOS that takes the
+     * volume commands: a press may turn it up, down, set it or mute it.
+     */
+    sound: Boolean,
     /** The frame's FrameOS shows a lock screen scene. */
     lockLook: Boolean,
     dismiss: () -> Unit,
@@ -165,6 +173,8 @@ private fun AddBindingSheet(
     // lock's marks show is not asked: they are drawn where a rule says its
     // keys are, which only a preset's rule does, never one added here.
     var lockScene by rememberSaveable { mutableStateOf("") }
+    // The volume a Set volume press sets.
+    var volume by rememberSaveable { mutableIntStateOf(ButtonBindings.DEFAULT_SET_VOLUME) }
     // The Show scene's settings set here (the SPA's row of the scene's public
     // fields): a field left alone keeps the scene's own.
     var settings by remember { mutableStateOf(emptyMap<String, JsonValue>()) }
@@ -193,6 +203,7 @@ private fun AddBindingSheet(
                         ButtonBinding(
                             gesture, kind, sceneId.takeIf { kind == "showScene" }, state,
                             lockScene = lockScene.takeIf { locks && it.isNotEmpty() },
+                            volume = volume.takeIf { kind == "setVolume" },
                         ),
                     )
                     dismiss()
@@ -230,8 +241,10 @@ private fun AddBindingSheet(
             }
 
             Section("Do") {
-                val kinds = ButtonBindings.actionKinds + listOfNotNull("toggleLight".takeIf { light }, "showScene", "voiceChat".takeIf { voice })
+                val kinds = ButtonBindings.actionKinds + listOfNotNull("toggleLight".takeIf { light }) +
+                    (if (sound) ButtonBindings.soundActionKinds else emptyList()) + listOfNotNull("showScene", "voiceChat".takeIf { voice })
                 ChoiceRow("Action", kinds.map { Choice(it, ButtonBindings.actionTitles[it] ?: it) }, kind) { kind = it }
+                if (kind == "setVolume") VolumeRow("Volume", volume) { volume = it }
                 if (kind == "showScene") {
                     ChoiceRow("Scene", listOf(Choice("", "Choose")) + scenes.map { Choice(it.id, it.name) }, sceneId) {
                         sceneId = it

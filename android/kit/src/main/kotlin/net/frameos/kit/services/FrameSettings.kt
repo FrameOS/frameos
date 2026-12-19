@@ -8,8 +8,10 @@ import net.frameos.kit.contracts.ButtonBindings
 import net.frameos.kit.contracts.CloudSettingsContract
 import net.frameos.kit.contracts.EpaperWaveform
 import net.frameos.kit.contracts.EpaperWaveforms
+import net.frameos.kit.contracts.FrameSound
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
+import net.frameos.kit.contracts.SoundChoice
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.array
@@ -184,6 +186,8 @@ fun FrameOsService.editableSettings(frame: Frame): Set<String> {
 private val deviceConfigSettings = mapOf(
     "render_mode" to "renderMode", "cpu_mode" to "cpuMode", "epaper_waveform" to "epaperWaveform",
     "epaper_waveform_options" to "epaperWaveformOptions",
+    // The frame's sound (docs/audio.md): a Pi's frame.json deviceConfig, an ESP32's settings poll.
+    "volume" to "volume", "muted" to "muted", "sound_route" to "soundRoute",
 )
 
 /**
@@ -318,6 +322,53 @@ fun FrameOsService.cpuMode(frame: Frame): String {
     }
     return value.strictString?.takeIf { mode -> CpuModeChoice.options.any { it.value == mode } } ?: "auto"
 }
+
+// region the frame's sound (Settings, Sound; docs/audio.md)
+
+/**
+ * "Sound" for this frame (the SPA's SoundSection), or null where it makes
+ * none (FrameSound.present). Cloud: gated on the firmware that takes
+ * `volume`; where each kind of sound goes on a Linux frame alone.
+ */
+fun FrameOsService.soundChoice(frame: Frame): SoundChoice? {
+    if (!FrameSound.present(frame, kind)) return null
+    if (kind == PlaneKind.BACKEND) {
+        val linux = frame.mode != "embedded"
+        return SoundChoice(
+            linux = linux, outputs = FrameSound.outputs(frame),
+            appliedNote = if (linux) {
+                "The frame takes it with the next deploy, without a restart."
+            } else {
+                "The frame takes it at its next settings check, without a restart."
+            },
+        )
+    }
+    return SoundChoice(
+        disabledReason = needsNewer(frame, "volume", "The volume"),
+        linux = CloudSettingsContract.profile(frame) != "esp32",
+        outputs = FrameSound.outputs(frame),
+        appliedNote = "Applies without a restart.",
+    )
+}
+
+/** The frame's volume, 0..100 (cloud: else what it reports), 100 by default. */
+fun FrameOsService.volume(frame: Frame): Int = FrameSound.volume(
+    if (kind == PlaneKind.CLOUD) frame["volume"].nonNull ?: frame.hardware["volume"] else frame.deviceConfig["volume"],
+)
+
+/** Whether the frame is muted (cloud: else what it reports). */
+fun FrameOsService.muted(frame: Frame): Boolean =
+    (if (kind == PlaneKind.CLOUD) frame["muted"].nonNull ?: frame.hardware["muted"] else frame.deviceConfig["muted"]) ==
+        JsonValue.Bool(true)
+
+/** Where each kind of sound goes, an output id each ("" automatic): media to signals. */
+fun FrameOsService.soundRoute(frame: Frame): Pair<String, String> = FrameSound.route(
+    if (kind == PlaneKind.CLOUD) {
+        frame["sound_route"].nonNull ?: frame.hardware["soundRoute"]
+    } else {
+        frame.deviceConfig["soundRoute"].nonNull ?: frame.deviceConfig["sound_route"]
+    },
+)
 
 /**
  * "Waveform" for this frame (the SPA's EpaperWaveformField), or null: only a

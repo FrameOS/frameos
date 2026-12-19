@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import net.frameos.kit.contracts.EpaperWaveforms
+import net.frameos.kit.contracts.FrameSound
 import net.frameos.kit.contracts.RenderMode
 import net.frameos.kit.contracts.RenderOnServer
 import net.frameos.kit.core.ApiError
@@ -42,6 +43,7 @@ import net.frameos.kit.services.epaperWaveform
 import net.frameos.kit.services.epaperWaveformChoice
 import net.frameos.kit.services.epaperWaveformOptions
 import net.frameos.kit.services.lanAccess
+import net.frameos.kit.services.muted
 import net.frameos.kit.services.renderMode
 import net.frameos.kit.services.renderOnServerChoice
 import net.frameos.kit.services.saveSettings
@@ -50,6 +52,9 @@ import net.frameos.kit.services.setLanAccess
 import net.frameos.kit.services.setServiceSettings
 import net.frameos.kit.services.setTelemetry
 import net.frameos.kit.services.showLanAccessCode
+import net.frameos.kit.services.soundChoice
+import net.frameos.kit.services.soundRoute
+import net.frameos.kit.services.volume
 
 /** The zones a phone knows, as the frame names them: regions, and UTC. */
 private val timeZones: List<String> by lazy {
@@ -176,6 +181,33 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                     edits["cpu_mode"].string ?: service.cpuMode(frame), enabled = cpu.disabledReason == null,
                 ) { edit("cpu_mode", JsonValue.Str(it)) }
                 cpu.reported?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+
+        // The frame's sound (docs/audio.md), edited under the cloud's names; a
+        // backend keeps them in device_config (saveSettings moves them there).
+        val sound = service.soundChoice(frame)
+        if (sound != null) {
+            val enabled = sound.disabledReason == null
+            section("sound", "Sound", sound.text) {
+                VolumeRow("Volume", edits["volume"]?.let { FrameSound.volume(it) } ?: service.volume(frame), enabled) {
+                    edit("volume", JsonValue.Num(it.toDouble()))
+                }
+                SwitchRow("Mute", edits["muted"].strictBool ?: service.muted(frame), enabled) { edit("muted", JsonValue.Bool(it)) }
+                if (sound.linux) {
+                    val (media, feedback) = edits["sound_route"]?.let { FrameSound.route(it) } ?: service.soundRoute(frame)
+                    fun route(media: String, feedback: String) =
+                        edit("sound_route", JsonValue.of(mapOf("media" to media, "feedback" to feedback)))
+                    ChoiceRow(
+                        "Media plays on", FrameSound.choices(sound.outputs, media, "media").map { Choice(it.value, it.label) },
+                        media, enabled = enabled,
+                    ) { route(it, feedback) }
+                    ChoiceRow(
+                        "Signals sound on",
+                        FrameSound.choices(sound.outputs, feedback, "feedback").map { Choice(it.value, it.label) },
+                        feedback, enabled = enabled,
+                    ) { route(media, it) }
+                }
             }
         }
 
