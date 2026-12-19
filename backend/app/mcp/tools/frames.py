@@ -300,7 +300,8 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
         description=(
             "Everything the backend records about one frame: connection (host, ports, mode), display "
             "(device, size, rotate, color palette, colors), timing (timezone, schedule, reboot), "
-            "scene summaries, error behavior, GPIO buttons, build/deploy state. Credentials are redacted."
+            "scene summaries, error behavior, GPIO buttons, build/deploy state, and `sound`: the outputs a "
+            "Pi says it has and where its sounds go now. Credentials are redacted."
         ),
         properties={"frame_id": FRAME_ID},
         required=["frame_id"],
@@ -435,7 +436,10 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
             "`settings` holds only the keys to change: " + ", ".join(FRAME_SETTING_KEYS) + ". "
             "`then` carries it to the device: none (default; deploy later), fast_deploy (push config and "
             "scenes to the running runtime), deploy (full), restart, reboot. Credentials (SSH password, "
-            "admin login, agent secret, Wi-Fi) are not settable here."
+            "admin login, agent secret, Wi-Fi) are not settable here. device_config is replaced whole (send "
+            "the frame's own with the change); it holds the frame's sound (docs/audio.md): volume (0-100, "
+            "100 the default), muted (true/false) and, on a Pi, soundRoute ({media, feedback}, each an "
+            "output id from frame_get's `sound.outputs`, \"\" automatic)."
         ),
         properties={
             "confirm": confirmed("changes what a physical frame does or shows"),
@@ -830,7 +834,9 @@ def register_frame_tools(server: McpServer, ctx: ToolContext) -> None:
         description=(
             "Send a named event to the frame's runtime with a JSON payload: the generic path behind "
             "frame_render / frame_scene_activate / frame_scene_state_set, for events a scene defines itself "
-            "(custom events) or runtime events like reload. Requires confirm=true."
+            "(custom events) or runtime events like reload, and the volume commands (docs/audio.md): "
+            "setVolume {volume?: 0-100, muted?: bool}, volumeUp / volumeDown {step?}, toggleMute. "
+            "Requires confirm=true."
         ),
         properties={
             "confirm": confirmed("changes what a physical frame does"),
