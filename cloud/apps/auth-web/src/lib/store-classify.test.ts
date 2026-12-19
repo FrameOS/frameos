@@ -167,6 +167,8 @@ describe("ruleTags", () => {
     expect(ruleTags({ name: "Shell", needs: ["linux"] })).toEqual(["raspberry-pi"]);
     // A scene that plays sound plays it on a Pi alone (docs/audio.md).
     expect(ruleTags({ name: "Radio", needs: ["sound"] })).toEqual(["raspberry-pi"]);
+    // One that records does too, on e-paper as well (docs/audio.md "Recording").
+    expect(ruleTags({ name: "Memos", needs: ["microphone"] })).toEqual(["e-ink", "raspberry-pi"]);
     expect(ruleTags({ category: "games", name: "Tilt maze", needs: ["accelerometer"] })).toEqual([
       "e-ink",
       "accelerometer",

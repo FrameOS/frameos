@@ -26,6 +26,8 @@ const audioDir = currentSourcePath().parentDir / "audio"
 {.passC: "-I" & audioDir.}
 {.compile: "audio/fos_volume.c".}
 {.compile: "audio/fos_sound_rules.c".}
+{.compile: "audio/fos_mix.c".}
+{.compile: "audio/fos_wav.c".}
 when defined(android):
   # The Android frame has no sound yet (docs/audio.md "Other hosts"): no ALSA,
   # and bionic has no posix_spawn before API 28.
