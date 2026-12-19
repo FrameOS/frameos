@@ -2,7 +2,9 @@
 where each kind of sound goes, kept in device_config and sent to the frame
 (frame.json on a Pi, the settings pull and the USB console on an ESP32); a
 volume changed at the frame adopted from its `sound:volume` line; the outputs
-a frame says it has kept from its `sound:outputs` line."""
+a frame says it has kept from its `sound:outputs` line; and the microphone's
+switch, gain and input, sent the same ways and adopted from `sound:input` and
+`sound:route`."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -16,6 +18,8 @@ from app.tasks.embedded_firmware import embedded_provisioning_plan
 from app.utils.frame_secrets import deploy_snapshot
 from app.utils.sound import (
     frame_json_sound_config,
+    normalize_input_gain,
+    normalize_sound_inputs,
     normalize_sound_outputs,
     normalize_sound_route,
     normalize_volume,
@@ -225,3 +229,117 @@ async def test_the_report_is_served_and_not_written_by_the_settings(async_client
     response = await async_client.post(f"/api/frames/{frame.id}", json={"sound": {"outputs": []}})
     db.refresh(frame)
     assert db.get(Frame, frame.id).sound["outputs"][0]["id"] == "alsa:Headphones"
+
+
+# The microphone (docs/audio.md "Inputs"): its switch, its gain and which
+# input a recording and the voice chat hear.
+
+
+def test_the_microphone_settings_are_read_as_the_contract_says():
+    assert [normalize_input_gain(v) for v in (-12, 0, 24, 6.0)] == [-12, 0, 24, 6]
+    assert [normalize_input_gain(v) for v in (-13, 25, 1.5, True, "6", None)] == [None] * 6
+    assert normalize_sound_route({"media": "", "record": "alsa:Mic", "voice": ""}) == {
+        "media": "", "record": "alsa:Mic", "voice": "",
+    }
+    assert frame_json_sound_config({"microphoneOff": True, "inputGain": 6}) == {"microphoneOff": True, "inputGain": 6}
+    assert frame_json_sound_config({"microphone_off": False, "input_gain": 30}) == {"microphoneOff": False}
+    serialized = serialize_device_config({"soundRoute": {"media": "", "feedback": "", "record": "alsa:Mic", "voice": ""}})
+    assert serialized["soundRoute"]["record"] == "alsa:Mic"
+
+
+def test_reported_inputs_are_kept_as_said_within_bounds():
+    inputs = normalize_sound_inputs([
+        {"id": "alsa:Mic", "kind": "usb", "name": "USB microphone", "present": True, "record": True, "voice": True,
+         "media": True},
+        {"id": "alsa:Mic", "kind": "usb", "voice": False},
+        {"id": "alsa:hat", "kind": "i2s", "present": False},
+        {"kind": "usb"},
+    ])
+    assert inputs == [
+        {"id": "alsa:Mic", "kind": "usb", "name": "USB microphone", "present": True, "record": True, "voice": True},
+        {"id": "alsa:hat", "kind": "i2s", "name": "alsa:hat", "present": False},
+    ]
+    assert normalize_sound_inputs("alsa:Mic") is None
+
+
+@pytest.mark.asyncio
+async def test_an_esp32_gets_the_microphone_off_its_pull_and_its_console(async_client, no_auth_client, db):
+    frame = await device_frame(async_client, db)
+    base = {key: value for key, value in (frame.device_config or {}).items()
+            if key not in ("microphoneOff", "inputGain")}
+    for config, microphone_off, gain in (
+        (base, None, None),
+        ({**base, "microphoneOff": True, "inputGain": -6}, True, -6),
+        ({**base, "microphone_off": False, "input_gain": 24}, False, 24),
+        ({**base, "microphoneOff": "yes", "inputGain": 40}, None, None),
+    ):
+        frame.device_config = config
+        db.add(frame)
+        db.commit()
+        response = await no_auth_client.get(f"/api/frames/{frame.id}/embedded/settings", headers=auth(frame))
+        assert response.status_code == 200, response.text
+        settings = response.json()["frame"]
+        assert settings.get("microphoneOff") == microphone_off
+        assert settings.get("inputGain") == gain
+        console = {setting["key"]: setting["value"] for setting in embedded_provisioning_plan(frame)["settings"]}
+        assert console.get("microphone_off") == (None if microphone_off is None else ("1" if microphone_off else "0"))
+        assert console.get("input_gain") == (None if gain is None else str(gain))
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_the_microphone_set_at_the_frame_lands_in_device_config_and_the_baseline(_pub, db, redis):
+    frame = await new_frame(db, redis, "Kitchen", "kitchen.local", "backend.local")
+    frame.device_config = {"cpuMode": "battery", "volume": 60}
+    frame.last_successful_deploy = {"interval": 300, "device_config": {"cpuMode": "auto", "volume": 60}}
+    db.commit()
+    # On and 0 dB are the defaults: nothing to say about a frame at them.
+    await process_log(db, redis, frame, {"event": "sound:input", "microphoneOff": False, "inputGain": 0,
+                                         "origin": "panel"})
+    db.refresh(frame)
+    assert frame.device_config == {"cpuMode": "battery", "volume": 60}
+    await process_log(db, redis, frame, {"event": "sound:input", "microphoneOff": True, "inputGain": 6,
+                                         "origin": "panel"})
+    db.refresh(frame)
+    assert frame.device_config == {"cpuMode": "battery", "volume": 60, "microphoneOff": True, "inputGain": 6}
+    assert frame.last_successful_deploy == {
+        "interval": 300, "device_config": {"cpuMode": "auto", "volume": 60, "microphoneOff": True, "inputGain": 6},
+    }
+    # Out of range, or not a bool: nothing.
+    for line in ({"inputGain": 25}, {"inputGain": 1.5}, {"microphoneOff": "off"}):
+        await process_log(db, redis, frame, {"event": "sound:input", "origin": "panel", **line})
+    db.refresh(frame)
+    assert frame.device_config == {"cpuMode": "battery", "volume": 60, "microphoneOff": True, "inputGain": 6}
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_an_input_chosen_at_the_frame_lands_beside_the_outputs(_pub, db, redis):
+    frame = await new_frame(db, redis, "Kitchen", "kitchen.local", "backend.local")
+    frame.device_config = {"soundRoute": {"media": "alsa:Headphones", "feedback": ""}}
+    db.commit()
+    route = {"media": "alsa:Headphones", "feedback": "", "record": "alsa:Mic", "voice": ""}
+    await process_log(db, redis, frame, {"event": "sound:route", "soundRoute": route, "origin": "panel"})
+    db.refresh(frame)
+    assert frame.device_config == {"soundRoute": route}
+    # A line that names no input (a runtime before them) keeps the row's.
+    await process_log(db, redis, frame, {"event": "sound:route", "soundRoute": {"media": "", "feedback": ""}})
+    db.refresh(frame)
+    assert frame.device_config == {"soundRoute": {"media": "", "feedback": "", "record": "alsa:Mic", "voice": ""}}
+
+
+@pytest.mark.asyncio
+@patch("app.models.log.publish_message", new_callable=AsyncMock)
+async def test_the_inputs_a_frame_says_it_has_are_kept_on_the_row(_pub, db, redis):
+    frame = await new_frame(db, redis, "Kitchen", "kitchen.local", "backend.local")
+    db.commit()
+    outputs = [{"id": "alsa:Headphones", "kind": "headphones", "name": "Headphone jack", "present": True}]
+    inputs = [{"id": "alsa:Mic", "kind": "usb", "name": "USB microphone", "present": True, "record": True,
+               "voice": True}]
+    await process_log(db, redis, frame, {"event": "sound:outputs", "outputs": outputs, "inputs": inputs})
+    db.refresh(frame)
+    assert frame.sound["inputs"] == inputs
+    # The microphone pulled: the list moves.
+    await process_log(db, redis, frame, {"event": "sound:outputs", "outputs": outputs, "inputs": []})
+    db.refresh(frame)
+    assert frame.sound["inputs"] == []
