@@ -25,8 +25,15 @@ object FrameStatus {
 
     val statusesWithSpinner = setOf("deploying", "preparing", "rendering", "restarting", "starting")
 
+    /** How long a board on its display's power counts as asleep with it: the firmware's longest sleep. */
+    private const val DISPLAY_SLEEP_MAX_MS = 7 * 86400 * 1000.0
+
+    /**
+     * [wakeAt] null: a board on its display's power, back when the display
+     * wakes (reason "display"), which nothing announces; never overdue.
+     */
     data class Checkin(
-        val kind: Kind, val wakeAt: Double, val renderAt: Double?, val announced: Boolean, val reason: String?,
+        val kind: Kind, val wakeAt: Double?, val renderAt: Double?, val announced: Boolean, val reason: String?,
     ) {
         enum class Kind { SLEEPING, OVERDUE }
     }
@@ -46,6 +53,14 @@ object FrameStatus {
         return (if (wakeCheck >= 60 && wakeCheck < interval) wakeCheck else interval).coerceIn(60.0, 7 * 86400.0)
     }
 
+    /**
+     * The SPA's frameRunsOnDisplayPower: a USB disk board (docs/usb-disk.md),
+     * which its display's USB port powers only while the display is awake.
+     */
+    fun runsOnDisplayPower(frame: Frame): Boolean =
+        frame.hardware["panel"].strictString == "USB_DISK" ||
+            frame["embedded"]["lastBoot"]["panel"].strictString == "USB_DISK"
+
     fun checkin(frame: Frame, now: Double = FrameTime.nowMs()): Checkin? {
         if (frame.connected == true || frame.activeConnections > 0) return null
         fun kind(overdue: Boolean) = if (overdue) Checkin.Kind.OVERDUE else Checkin.Kind.SLEEPING
@@ -58,6 +73,11 @@ object FrameStatus {
                 reason = frame.sleepReason,
             )
         }
+        if (runsOnDisplayPower(frame)) {
+            val lastSeenAt = FrameTime.parse(frame.activityTimestamp) ?: return null
+            if (now - lastSeenAt > DISPLAY_SLEEP_MAX_MS) return null
+            return Checkin(Checkin.Kind.SLEEPING, wakeAt = null, renderAt = null, announced = false, reason = "display")
+        }
         val period = estimatedCheckinPeriodSeconds(frame) ?: return null
         val wakeAt = (FrameTime.parse(frame.activityTimestamp) ?: return null) + period * 1000
         val graceMs = CHECKIN_GRACE_MS + period * 1000 / 2
@@ -66,17 +86,19 @@ object FrameStatus {
 
     fun checkinDescription(frame: Frame, now: Double = FrameTime.nowMs()): String? {
         val checkin = checkin(frame, now) ?: return null
+        val lastSeen = FrameTime.relative(frame.activityTimestamp, now)?.let { " · last seen $it" }.orEmpty()
+        // On its display's power: back when the display wakes, which may be days.
+        val wakeAt = checkin.wakeAt ?: return "asleep with its display$lastSeen"
         val approx = if (checkin.announced) "" else "~"
         if (checkin.kind == Checkin.Kind.SLEEPING) {
-            val wakes = FrameTime.relativeFuture(checkin.wakeAt, now, approx)
+            val wakes = FrameTime.relativeFuture(wakeAt, now, approx)
             // A board without PSRAM, awake and pulling its pictures: the
             // socket is a check-in after each one.
             if (checkin.reason == "checkin") return "next check-in $wakes"
             val renders = checkin.renderAt?.let { " · renders ${FrameTime.relativeFuture(it, now)}" }.orEmpty()
             return "asleep · wakes $wakes$renders"
         }
-        val lastSeen = FrameTime.relative(frame.activityTimestamp, now)?.let { " · last seen $it" }.orEmpty()
-        return "overdue · expected $approx${FrameTime.relative(checkin.wakeAt, now).orEmpty()}$lastSeen"
+        return "overdue · expected $approx${FrameTime.relative(wakeAt, now).orEmpty()}$lastSeen"
     }
 
     fun isStale(frame: Frame, now: Double = FrameTime.nowMs()): Boolean {

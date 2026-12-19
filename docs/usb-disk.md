@@ -247,6 +247,19 @@ pushes over the LAN at any time, and spends its battery on that. The board
 sets it `off` on every EMDX device unless told `keep` or `on`. The LAN driver
 on a Pi or a backend's virtual frame is the one that needs it on.
 
+**On the frames list.** A board that runs from its display's port is heard
+from while the display is awake and is gone the rest of the time (the owner's
+EM32DX: a minute every day or two), and nothing tells a plane when the display
+wakes next. So a USB disk board that is not connected is asleep with its
+display, never stale: "asleep with its display · last seen 5 hours ago",
+in the Active group, for a week after it was last heard from, and stale after
+that (`frameRunsOnDisplayPower` and `frameCheckin` in
+`frontend/src/decorators/frame.tsx`, read off the panel the board reports:
+`hardware.panel` on the cloud, the bootup line's on a backend; the phone
+apps' `FrameStatus` ports, all three pinned by
+`docs/frame-status-fixtures.json`). A push to it queues and applies when the
+display next wakes, as for any sleeping frame.
+
 | Setting | Console key | Default | |
 |---|---|---|---|
 | Pictures go | `picture_via` | `usb`; `network` on the two over the network | a restart |

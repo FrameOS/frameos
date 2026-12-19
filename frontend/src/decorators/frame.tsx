@@ -116,11 +116,7 @@ const checkinGraceMs = 2 * 60 * 1000
 /** The firmware's own "a cell is present" threshold (FOS_BATTERY_PRESENT_MV). */
 const batteryPresentMillivolts = 2500
 
-export interface FrameCheckin {
-  /** sleeping: expected back at wakeAt; overdue: wakeAt passed, still not seen. */
-  kind: 'sleeping' | 'overdue'
-  /** Epoch ms when the frame is expected to redial. */
-  wakeAt: number
+interface FrameCheckinFacts {
   /** Epoch ms of the next panel refresh when it is a separate, later event
    * (the wake is only a command check-in); null when unknown or the same. */
   renderAt: number | null
@@ -129,6 +125,20 @@ export interface FrameCheckin {
   announced: boolean
   reason: string | null
 }
+
+export type FrameCheckin =
+  | (FrameCheckinFacts & {
+      /** sleeping: expected back at wakeAt; overdue: wakeAt passed, still not seen. */
+      kind: 'sleeping' | 'overdue'
+      /** Epoch ms when the frame is expected to redial. */
+      wakeAt: number
+    })
+  | (FrameCheckinFacts & {
+      /** A board on its display's power (reason 'display'): back when the
+       * display wakes, which nothing announces, so never overdue. */
+      kind: 'sleeping'
+      wakeAt: null
+    })
 
 function frameDeviceConfigValue(frame: FrameType, camel: string, snake: string): unknown {
   const config = (frame.device_config ?? {}) as Record<string, unknown>
@@ -164,12 +174,29 @@ function estimatedCheckinPeriodSeconds(frame: FrameType): number | null {
   return Math.min(Math.max(period, 60), 7 * 86400)
 }
 
+// How long a frame that runs on its display's power counts as asleep with
+// it: the firmware's longest sleep. A display woken by its button may stay
+// dark for days (an EM32DX's board was heard from a minute a day or two).
+const displaySleepMaxMs = 7 * 86400 * 1000
+
+/**
+ * A board that runs on its display's power: a USB disk (docs/usb-disk.md),
+ * the stick in a display's USB port, which powers it only while the display
+ * is awake. Gone, it is with its display, asleep or off, and nothing tells
+ * the plane when it is back. Read off the panel the board says it drives:
+ * `hardware.panel` on the cloud, the bootup line's on a backend.
+ */
+export function frameRunsOnDisplayPower(frame: FrameType): boolean {
+  return frame.hardware?.panel === 'USB_DISK' || frame.embedded?.lastBoot?.panel === 'USB_DISK'
+}
+
 /**
  * What a disconnected deep-sleeping frame is up to: asleep until `wakeAt`
  * (a deploy queued now lands then), or overdue — it should have redialed
- * already and has not. null for a frame that is online, or that is not
- * known to sleep (a plain offline Pi, a USB-powered board that stays
- * connected).
+ * already and has not. A board on its display's power is asleep until the
+ * display wakes (`wakeAt` null), for a week at most. null for a frame that
+ * is online, or that is not known to sleep (a plain offline Pi, a
+ * USB-powered board that stays connected).
  */
 /**
  * The cloud's notify_update_available verb is in this frame's queue and
@@ -559,8 +586,13 @@ export function frameCheckin(frame: FrameType, now: number = Date.now()): FrameC
       reason: frame.sleep_reason ?? null,
     }
   }
-  const period = estimatedCheckinPeriodSeconds(frame)
   const lastSeenAt = parseFrameTimestamp(frameActivityTimestamp(frame))
+  if (frameRunsOnDisplayPower(frame)) {
+    return Number.isFinite(lastSeenAt) && now - lastSeenAt <= displaySleepMaxMs
+      ? { kind: 'sleeping', wakeAt: null, renderAt: null, announced: false, reason: 'display' }
+      : null
+  }
+  const period = estimatedCheckinPeriodSeconds(frame)
   if (period === null || !Number.isFinite(lastSeenAt)) {
     return null
   }
@@ -576,6 +608,13 @@ export function frameCheckin(frame: FrameType, now: number = Date.now()): FrameC
   }
 }
 
+/** "when it wakes in ~5 min", or "when its display wakes" for a board on its display's power: when a push queued now lands. */
+export function frameWhenItWakes(checkin: FrameCheckin, now: number = Date.now()): string {
+  return checkin.wakeAt === null
+    ? 'when its display wakes'
+    : `when it wakes ${formatFrameRelativeFuture(checkin.wakeAt, now, checkin.announced ? '' : '~')}`
+}
+
 /** "asleep · wakes in 5 min · renders in 2 h" / "overdue · expected 10 minutes ago · last seen 40 minutes ago". */
 export function frameCheckinDescription(
   frame: FrameType,
@@ -584,6 +623,11 @@ export function frameCheckinDescription(
 ): string | null {
   if (!checkin) {
     return null
+  }
+  const lastSeen = formatFrameRelativeTime(frameActivityTimestamp(frame), now)
+  if (checkin.wakeAt === null) {
+    // On its display's power: back when the display wakes, which may be days.
+    return `asleep with its display${lastSeen ? ` · last seen ${lastSeen}` : ''}`
   }
   const approx = checkin.announced ? '' : '~'
   if (checkin.kind === 'sleeping' && checkin.reason === 'checkin') {
@@ -598,7 +642,6 @@ export function frameCheckinDescription(
     }
     return parts.join(' · ')
   }
-  const lastSeen = formatFrameRelativeTime(frameActivityTimestamp(frame), now)
   return `overdue · expected ${approx}${formatFrameRelativeTime(checkin.wakeAt, now)}${
     lastSeen ? ` · last seen ${lastSeen}` : ''
   }`
