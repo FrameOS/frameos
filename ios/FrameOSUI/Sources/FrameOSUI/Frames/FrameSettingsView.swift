@@ -178,6 +178,42 @@ struct FrameSettingsView: View {
                     }
                 }
 
+                if let microphone = service.microphoneChoice(frame) {
+                    let gain = inputGainBinding(frame, service)
+                    Section {
+                        Toggle("Microphone off", isOn: microphoneOffBinding(frame, service))
+                            .disabled(microphone.disabledReason != nil)
+                        LabeledContent("Input gain") {
+                            HStack {
+                                Slider(value: gain, in: Double(FrameSound.gainRange.lowerBound)...Double(FrameSound.gainRange.upperBound), step: 1)
+                                Text(FrameSound.gainLabel(Int(gain.wrappedValue))).monospacedDigit()
+                                    .frame(minWidth: 56, alignment: .trailing)
+                            }
+                        }
+                        .disabled(microphone.disabledReason != nil)
+                        if microphone.linux {
+                            let record = inputRouteBinding("record", frame, service)
+                            Picker("Record from", selection: record) {
+                                ForEach(FrameSound.inputChoices(microphone.inputs, chosen: record.wrappedValue, use: "record"), id: \.value) {
+                                    Text($0.label).tag($0.value)
+                                }
+                            }
+                            .disabled(microphone.disabledReason != nil)
+                            let voice = inputRouteBinding("voice", frame, service)
+                            Picker("Voice chat hears", selection: voice) {
+                                ForEach(FrameSound.inputChoices(microphone.inputs, chosen: voice.wrappedValue, use: "voice"), id: \.value) {
+                                    Text($0.label).tag($0.value)
+                                }
+                            }
+                            .disabled(microphone.disabledReason != nil)
+                        }
+                    } header: {
+                        Text("Microphone")
+                    } footer: {
+                        Text(microphone.text)
+                    }
+                }
+
                 if let wave = service.epaperWaveformChoice(frame) {
                     let picked = epaperWaveformBinding(frame, service)
                     Section {
@@ -330,17 +366,46 @@ struct FrameSettingsView: View {
         Binding { edits["muted"]?.boolValue ?? service.muted(frame) } set: { edits["muted"] = .bool($0) }
     }
 
-    /// One kind's output in `sound_route`, the other kept as it is.
+    /// One kind's output in `sound_route`, the rest kept as it is (the route goes whole).
     func soundRouteBinding(_ kind: String, _ frame: Frame, _ service: FrameOSService) -> Binding<String> {
-        func route() -> (media: String, feedback: String) {
-            edits["sound_route"].map { FrameSound.route($0) } ?? service.soundRoute(frame)
+        Binding { kind == "media" ? outputRoute(frame, service).media : outputRoute(frame, service).feedback } set: { value in
+            let outputs = outputRoute(frame, service)
+            let inputs = inputRoute(frame, service)
+            edits["sound_route"] = FrameSound.wholeRoute(
+                media: kind == "media" ? value : outputs.media, feedback: kind == "feedback" ? value : outputs.feedback,
+                record: inputs.record, voice: inputs.voice
+            )
         }
-        return Binding { kind == "media" ? route().media : route().feedback } set: { value in
-            let current = route()
-            edits["sound_route"] = .object([
-                "media": .string(kind == "media" ? value : current.media),
-                "feedback": .string(kind == "feedback" ? value : current.feedback),
-            ])
+    }
+
+    /// One use's input in `sound_route`, the rest kept as it is.
+    func inputRouteBinding(_ use: String, _ frame: Frame, _ service: FrameOSService) -> Binding<String> {
+        Binding { use == "record" ? inputRoute(frame, service).record : inputRoute(frame, service).voice } set: { value in
+            let outputs = outputRoute(frame, service)
+            let inputs = inputRoute(frame, service)
+            edits["sound_route"] = FrameSound.wholeRoute(
+                media: outputs.media, feedback: outputs.feedback,
+                record: use == "record" ? value : inputs.record, voice: use == "voice" ? value : inputs.voice
+            )
+        }
+    }
+
+    func outputRoute(_ frame: Frame, _ service: FrameOSService) -> (media: String, feedback: String) {
+        edits["sound_route"].map { FrameSound.route($0) } ?? service.soundRoute(frame)
+    }
+
+    func inputRoute(_ frame: Frame, _ service: FrameOSService) -> (record: String, voice: String) {
+        edits["sound_route"].map { FrameSound.inputRoute($0) } ?? service.inputRoute(frame)
+    }
+
+    /// The microphone's switch and gain, edited under the cloud's names like the volume.
+    func microphoneOffBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<Bool> {
+        Binding { edits["microphone_off"]?.boolValue ?? service.microphoneOff(frame) } set: { edits["microphone_off"] = .bool($0) }
+    }
+
+    func inputGainBinding(_ frame: Frame, _ service: FrameOSService) -> Binding<Double> {
+        Binding { Double(edits["input_gain"]?.intValue ?? service.inputGain(frame)) } set: {
+            edits["input_gain"] = .number($0.rounded())
         }
     }
 }

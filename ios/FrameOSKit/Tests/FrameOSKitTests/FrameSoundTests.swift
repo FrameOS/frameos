@@ -79,6 +79,68 @@ import Testing
         #expect(FrameSound.volume(.number(140)) == 100 && FrameSound.volume(nil) == 100 && FrameSound.volume(.number(-2)) == 0)
     }
 
+    /// The microphone (docs/audio.md "Inputs"): the SPA's MicrophoneFields
+    /// (frame-sound-settings.test.tsx, cloud-frame-settings-panel.test.tsx).
+    @Test func microphoneWhereTheFrameHears() throws {
+        let cloud = service(.cloud)
+        let pi = Frame(raw: [
+            "id": "a", "frameos_version": "2026.12.7",
+            "hardware": ["platform": "raspberry-pi-64", "inputGain": 3, "soundRoute": ["media": "alsa:vc4hdmi0"],
+                         "soundInputs": [
+                            ["id": "alsa:Mic", "kind": "usb", "name": "USB microphone", "present": true, "record": true],
+                            ["id": "alsa:hat", "kind": "i2s", "name": "Mic HAT", "present": false],
+                         ]],
+        ])
+        let choice = try #require(cloud.microphoneChoice(pi))
+        #expect(choice.disabledReason == nil && choice.linux && choice.inputs.map(\.id) == ["alsa:Mic", "alsa:hat"])
+        #expect(cloud.inputGain(pi) == 3 && !cloud.microphoneOff(pi))
+        #expect(cloud.inputRoute(pi) == (record: "", voice: "") && cloud.soundRoute(pi).media == "alsa:vc4hdmi0")
+        #expect(FrameSound.inputChoices(choice.inputs, chosen: "", use: "record").map(\.label)
+            == ["Automatic (now USB microphone)", "USB microphone", "Mic HAT (not connected)"])
+        #expect(FrameSound.inputChoices(choice.inputs, chosen: "", use: "voice").first?.label == "Automatic")
+        #expect(FrameSound.inputChoices([], chosen: "alsa:gone", use: "record").map(\.value) == ["", "alsa:gone"])
+        // A Pi that said it hears nothing has no microphone to set; an older one is drawn disabled.
+        #expect(cloud.microphoneChoice(Frame(raw: ["id": "b", "hardware": ["platform": "raspberry-pi-64"]])) == nil)
+        let old = Frame(raw: ["id": "c", "frameos_version": "2026.12.6", "hardware": [
+            "platform": "raspberry-pi-64", "soundInputs": [["id": "alsa:Mic", "kind": "usb"]],
+        ]])
+        #expect(cloud.microphoneChoice(old)?.disabledReason == "The microphone's settings need FrameOS 2026.12.7 or newer on the frame.")
+        // An ESP32 by what it reports or its preset: no input to pick.
+        let board = Frame(raw: ["id": "d", "frameos_version": "2026.12.7",
+                                "hardware": ["platform": "esp32-s3", "sounds": false, "microphone": true]])
+        #expect(cloud.microphoneChoice(board)?.linux == false)
+        #expect(cloud.soundChoice(board) == nil)
+        #expect(FrameSound.gain(.number(30)) == 24 && FrameSound.gain(nil) == 0 && FrameSound.gain(.number(-20)) == -12)
+        #expect([6, 0, -3].map(FrameSound.gainLabel) == ["+6 dB", "0 dB", "-3 dB"])
+        // The route goes whole: both outputs, an input only when chosen.
+        #expect(FrameSound.wholeRoute(media: "", feedback: "", record: "", voice: "") == ["media": "", "feedback": ""])
+        #expect(FrameSound.wholeRoute(media: "a", feedback: "", record: "", voice: "pdm")
+            == ["media": "a", "feedback": "", "voice": "pdm"])
+    }
+
+    @Test func backendKeepsTheMicrophoneInDeviceConfig() throws {
+        let backend = service(.backend)
+        let pi = Frame(raw: ["id": 5, "mode": "rpios", "device_config": ["microphone_off": true, "inputGain": -6],
+                             "sound": ["inputs": [["id": "alsa:Mic", "kind": "usb", "name": "USB microphone"]]]])
+        let choice = try #require(backend.microphoneChoice(pi))
+        #expect(choice.linux && choice.inputs.map(\.name) == ["USB microphone"])
+        #expect(backend.microphoneOff(pi) && backend.inputGain(pi) == -6)
+        let body = try #require(backend.settingsBody(pi, [
+            "microphone_off": false, "input_gain": 6, "sound_route": ["media": "", "feedback": "", "record": "alsa:Mic"],
+        ]))
+        #expect(body["microphone_off"] == nil && body["input_gain"] == nil)
+        #expect(body["device_config"]?["microphoneOff"] == .bool(false))
+        #expect(body["device_config"]?["microphone_off"] == nil)
+        #expect(body["device_config"]?["inputGain"] == .number(6))
+        #expect(body["device_config"]?["soundRoute"]?["record"] == .string("alsa:Mic"))
+        // A Pi with no inputs said: none. An ESP32 by its preset's microphone.
+        #expect(backend.microphoneChoice(Frame(raw: ["id": 6, "mode": "rpios"])) == nil)
+        let photopainter = Frame(raw: ["id": 7, "mode": "embedded",
+                                       "embedded": ["hardwarePreset": "waveshare_esp32_s3_photopainter"]])
+        #expect(backend.microphoneChoice(photopainter)?.linux == false)
+        #expect(backend.microphoneChoice(Frame(raw: ["id": 8, "mode": "embedded"])) == nil)
+    }
+
     @Test func volumeButtonActions() throws {
         let press = ButtonBinding.Gesture.button(label: "UP", action: "press")
         for kind in ["volumeUp", "volumeDown", "toggleMute"] {

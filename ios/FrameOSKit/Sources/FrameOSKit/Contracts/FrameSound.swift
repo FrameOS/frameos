@@ -22,8 +22,31 @@ public struct SoundOutput: Hashable, Sendable, Identifiable {
     }
 }
 
+/// One input a frame can hear through (`hardware.soundInputs`, docs/audio.md "Inputs").
+public struct SoundInput: Hashable, Sendable, Identifiable {
+    /// Stable: an ESP32's `pdm` or `codec`, a Pi's `alsa:<card id>`.
+    public var id: String
+    public var kind: String
+    public var name: String
+    /// Whether it can hear now.
+    public var present: Bool
+    /// What a recording / the voice chat hears now.
+    public var record: Bool
+    public var voice: Bool
+
+    public init(id: String, kind: String, name: String, present: Bool = true, record: Bool = false, voice: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.present = present
+        self.record = record
+        self.voice = voice
+    }
+}
+
 /// A frame's sound in its settings (docs/audio.md): one volume and one mute,
-/// and on a Linux frame where each kind of sound goes. A port of
+/// and on a Linux frame where each kind of sound goes; the microphone's
+/// switch and gain, and on a Linux frame which input hears. A port of
 /// frontend/src/utils/frameSound.ts and of `frameHasSounds`
 /// (utils/clickSounds.ts), which decide where the SPA shows its Sound section.
 public enum FrameSound {
@@ -105,11 +128,86 @@ public enum FrameSound {
 
     /// `sound_route` as two ids, "" automatic.
     public static func route(_ value: JSONValue?) -> (media: String, feedback: String) {
-        let id = { (text: JSONValue?) -> String in
-            guard let text = text?.stringValueIfString, text.count <= 64 else { return "" }
-            return text
+        (routeId(value?["media"]), routeId(value?["feedback"]))
+    }
+
+    static func routeId(_ text: JSONValue?) -> String {
+        guard let text = text?.stringValueIfString, text.count <= 64 else { return "" }
+        return text
+    }
+
+    // MARK: the inputs (docs/audio.md "Inputs")
+
+    /// The microphone's gain in dB (the contract's `input_gain`).
+    public static let gainRange = -12...24
+
+    /// Whether the frame hears, so its settings offer the microphone: a Linux
+    /// frame that reported an input, an ESP32 board with a microphone (the
+    /// SPA's `soundInput`).
+    public static func hears(_ frame: Frame, plane: PlaneKind) -> Bool {
+        if frame.hardware["platform"]?.stringValue == "virtual" { return false }
+        switch plane {
+        case .cloud:
+            if CloudSettingsContract.profile(for: frame) != "esp32" { return !inputs(frame).isEmpty }
+            return Microphone.present(frame, plane: .cloud) || frame.hardware["microphone"] == .bool(true)
+        case .backend:
+            guard frame.mode == "embedded" else { return !inputs(frame).isEmpty }
+            return Microphone.present(frame, plane: .backend)
         }
-        return (id(value?["media"]), id(value?["feedback"]))
+    }
+
+    /// The gain, held to -12...24 dB, 0 when unset.
+    public static func gain(_ value: JSONValue?) -> Int {
+        guard let number = value?.doubleValue, number.isFinite else { return 0 }
+        return max(gainRange.lowerBound, min(gainRange.upperBound, Int(number.rounded())))
+    }
+
+    /// "+6 dB", "0 dB", "-3 dB".
+    public static func gainLabel(_ gain: Int) -> String { "\(gain > 0 ? "+" : "")\(gain) dB" }
+
+    /// The inputs the frame said it has, each once: the cloud's
+    /// `hardware.soundInputs`, else a backend's `sound.inputs`.
+    public static func inputs(_ frame: Frame) -> [SoundInput] {
+        let raw = frame.hardware["soundInputs"]?.arrayValue ?? frame["sound"]?["inputs"]?.arrayValue ?? []
+        var seen = Set<String>()
+        var inputs: [SoundInput] = []
+        for item in raw {
+            guard let id = item["id"]?.stringValueIfString, !id.isEmpty, id.count <= 64, !seen.contains(id) else { continue }
+            seen.insert(id)
+            let name = item["name"]?.stringValueIfString?.trimmingCharacters(in: .whitespaces) ?? ""
+            inputs.append(SoundInput(
+                id: id, kind: item["kind"]?.stringValueIfString ?? "", name: name.isEmpty ? id : name,
+                present: item["present"] != .bool(false), record: item["record"] == .bool(true),
+                voice: item["voice"] == .bool(true)
+            ))
+        }
+        return inputs
+    }
+
+    /// A "hears" picker's choices: Automatic (saying what it hears now), the
+    /// inputs, "(not connected)" beside one not there now, a chosen id on no list.
+    public static func inputChoices(_ inputs: [SoundInput], chosen: String, use: String) -> [(value: String, label: String)] {
+        let now = chosen.isEmpty ? inputs.first { use == "record" ? $0.record : $0.voice } : nil
+        var choices: [(value: String, label: String)] = [("", now.map { "Automatic (now \($0.name))" } ?? "Automatic")]
+        choices += inputs.map { ($0.id, $0.present ? $0.name : "\($0.name) (not connected)") }
+        if !chosen.isEmpty && !choices.contains(where: { $0.value == chosen }) {
+            choices.append((chosen, "\(chosen) (not seen)"))
+        }
+        return choices
+    }
+
+    /// The inputs half of `sound_route`, two ids, "" automatic.
+    public static func inputRoute(_ value: JSONValue?) -> (record: String, voice: String) {
+        (routeId(value?["record"]), routeId(value?["voice"]))
+    }
+
+    /// The whole `sound_route` a save sends (the SPA's wholeSoundRoute): both
+    /// outputs always, an input only when one is chosen.
+    public static func wholeRoute(media: String, feedback: String, record: String, voice: String) -> JSONValue {
+        var route: [String: JSONValue] = ["media": .string(media), "feedback": .string(feedback)]
+        if !record.isEmpty { route["record"] = .string(record) }
+        if !voice.isEmpty { route["voice"] = .string(voice) }
+        return .object(route)
     }
 }
 
@@ -130,4 +228,20 @@ public struct SoundChoice: Sendable, Equatable {
         + "output as media."
 
     public var text: String { disabledReason ?? "\(Self.volumeHelp) \(appliedNote)" }
+}
+
+/// The microphone as the settings offer it (the SPA's MicrophoneFields).
+public struct MicrophoneChoice: Sendable, Equatable {
+    public var disabledReason: String?
+    /// A Linux frame: which input a recording and the voice chat hear is chosen too.
+    public var linux: Bool
+    public var inputs: [SoundInput]
+    /// When the frame takes a change.
+    public var appliedNote: String
+
+    public static let offHelp = "Nothing on the frame hears anything: no voice chat and no recording."
+    public static let gainHelp = "Makes what the microphone hears louder or quieter, for a recording and the voice "
+        + "chat alike. 0 dB keeps it as the board hears it."
+
+    public var text: String { disabledReason ?? "\(Self.offHelp) \(appliedNote)" }
 }

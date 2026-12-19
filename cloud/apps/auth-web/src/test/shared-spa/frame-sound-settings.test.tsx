@@ -2,7 +2,8 @@
 //
 // A frame's sound in its settings (docs/audio.md): one volume and one mute,
 // and on a Linux frame where each kind of sound goes, among the outputs it
-// reported. The same section on both planes: FrameOS Cloud pushes `volume`,
+// reported; the microphone's switch and gain, and on a Linux frame which input
+// hears, among the inputs it reported. The same section on both planes: FrameOS Cloud pushes `volume`,
 // `muted`, `sound_route` (cloud-frame-settings-panel.test.tsx); a backend
 // keeps `volume`, `muted`, `soundRoute` in device_config, which this pins.
 // The helpers that read them from either plane are frame-sound.test.ts.
@@ -142,6 +143,63 @@ describe("Sound on a backend's frame", () => {
     // The other keys of device_config stay.
     expect(form().device_config?.volume).toBe(20);
     expect(screen.getByText(/with the next deploy/)).toBeTruthy();
+  });
+
+  it("keeps the microphone's switch, its gain and the input that hears in device_config (docs/audio.md \"Inputs\")", () => {
+    renderPanel(
+      backendFrame({
+        device_config: { volume: 70, soundRoute: { media: "alsa:Headphones", feedback: "" } },
+        sound: {
+          outputs: [{ id: "alsa:Headphones", kind: "headphones", name: "Headphone jack", present: true }],
+          inputs: [
+            { id: "alsa:Mic", kind: "usb", name: "USB microphone", present: true, record: true, voice: true },
+            { id: "alsa:hat", kind: "i2s", name: "Mic HAT", present: false },
+          ],
+        },
+      }),
+    );
+    const record = routeSelect("Record from");
+    expect(Array.from(record.querySelectorAll("option")).map((option) => option.textContent)).toEqual([
+      "Automatic (now USB microphone)",
+      "USB microphone",
+      "Mic HAT (not connected)",
+    ]);
+    fireEvent.change(record, { target: { value: "alsa:Mic" } });
+    // The outputs' half of the route stays as it was.
+    expect(form().device_config?.soundRoute).toEqual({ media: "alsa:Headphones", feedback: "", record: "alsa:Mic" });
+    // And changing an output keeps the input.
+    fireEvent.change(routeSelect("Media plays on"), { target: { value: "" } });
+    expect(form().device_config?.soundRoute).toEqual({ media: "", feedback: "", record: "alsa:Mic" });
+
+    const gain = screen.getByTestId("input-gain-slider") as HTMLInputElement;
+    expect(gain.value).toBe("0");
+    fireEvent.change(gain, { target: { value: "6" } });
+    expect(form().device_config?.inputGain).toBe(6);
+    expect(screen.getByText("+6 dB")).toBeTruthy();
+    const off = screen.getByText("Microphone off").closest("div")!.parentElement!.querySelector('[role="switch"]')!;
+    fireEvent.click(off);
+    expect(form().device_config?.microphoneOff).toBe(true);
+    expect(form().device_config?.volume).toBe(70);
+  });
+
+  it("draws no microphone where the frame said it hears nothing, and no inputs to pick on an ESP32", () => {
+    renderPanel(backendFrame({ sound: { outputs: [], inputs: [] } }));
+    expect(screen.getByRole("heading", { name: "Sound" })).toBeTruthy();
+    expect(screen.queryByText("Microphone off")).toBeNull();
+    cleanup();
+
+    // An ESP32 whose board has a codec microphone: the switch and the gain.
+    renderPanel(
+      backendFrame({
+        mode: "embedded",
+        embedded: { platform: "esp32s3", hardwarePreset: "waveshare_esp32_s3_photopainter" },
+        device_config: { inputGain: -6 },
+      } as Partial<FrameType>),
+    );
+    expect(screen.getByText("Microphone off")).toBeTruthy();
+    expect((screen.getByTestId("input-gain-slider") as HTMLInputElement).value).toBe("-6");
+    expect(screen.queryByText("Record from")).toBeNull();
+    expect(screen.getAllByText(/at its next settings check/).length).toBeGreaterThan(0);
   });
 
   it("offers the volume commands under Button actions where the frame makes sounds", () => {

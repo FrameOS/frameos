@@ -6,11 +6,18 @@
 import { describe, expect, it } from "vitest";
 import {
   PI_SOUND_OUTPUTS,
+  automaticInputLabel,
   automaticSoundLabel,
+  frameSoundInputs,
   frameSoundOutputs,
+  inputGainLabel,
+  inputGainOf,
+  inputRouteOf,
+  soundInputChoices,
   soundOutputChoices,
   soundRouteOf,
   volumeOf,
+  wholeSoundRoute,
 } from "../../../../../../frontend/src/utils/frameSound";
 
 describe("the frame's sound, read from either plane", () => {
@@ -51,5 +58,41 @@ describe("the frame's sound, read from either plane", () => {
     expect(automaticSoundLabel(outputs, "media", "")).toBe("Automatic");
     expect(soundRouteOf({ media: "alsa:vc4hdmi0", other: 1 })).toEqual({ media: "alsa:vc4hdmi0", feedback: "" });
     expect(soundRouteOf(null)).toEqual({ media: "", feedback: "" });
+  });
+
+  it("holds the gain to -12..24 dB, 0 when unset, and says it with its sign", () => {
+    expect(inputGainOf(undefined)).toBe(0);
+    expect(inputGainOf("6")).toBe(6);
+    expect(inputGainOf(-30)).toBe(-12);
+    expect(inputGainOf(40)).toBe(24);
+    expect(inputGainOf(2.6)).toBe(3);
+    expect([6, 0, -3].map(inputGainLabel)).toEqual(["+6 dB", "0 dB", "-3 dB"]);
+  });
+
+  it("reads the inputs from either plane, offers them, and sends the route whole", () => {
+    const mic = { id: "alsa:Mic", kind: "usb", name: "USB microphone", present: true, record: true, other: 1 };
+    expect(frameSoundInputs({ hardware: { soundInputs: [mic, mic] } })).toEqual([
+      { id: "alsa:Mic", kind: "usb", name: "USB microphone", present: true, record: true },
+    ]);
+    expect(frameSoundInputs({ sound: { inputs: [{ id: "pdm", kind: "pdm" }] } })).toEqual([
+      { id: "pdm", kind: "pdm", name: "pdm", present: true },
+    ]);
+    expect(frameSoundInputs({ hardware: {} })).toEqual([]);
+    // No usual inputs to fall back on: a frame that said none hears nothing.
+    expect(soundInputChoices([], "")).toEqual([{ value: "", label: "Automatic" }]);
+    expect(soundInputChoices([{ ...mic, present: false }], "alsa:gone")).toEqual([
+      { value: "", label: "Automatic" },
+      { value: "alsa:Mic", label: "USB microphone (not connected)" },
+      { value: "alsa:gone", label: "alsa:gone (not seen)" },
+    ]);
+    expect(automaticInputLabel([mic], "record", "")).toBe("Automatic (now USB microphone)");
+    expect(automaticInputLabel([mic], "voice", "")).toBe("Automatic");
+    expect(inputRouteOf({ media: "x", record: "alsa:Mic" })).toEqual({ record: "alsa:Mic", voice: "" });
+    expect(wholeSoundRoute({ media: "", feedback: "" }, { record: "", voice: "" })).toEqual({ media: "", feedback: "" });
+    expect(wholeSoundRoute({ media: "a", feedback: "" }, { record: "", voice: "pdm" })).toEqual({
+      media: "a",
+      feedback: "",
+      voice: "pdm",
+    });
   });
 });
