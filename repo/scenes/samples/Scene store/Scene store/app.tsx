@@ -212,13 +212,15 @@ function paramsFor(view, look, page, limit, needShelves) {
   // What this frame cannot run is not offered at all: what needs a fast
   // screen on a slow one (e-paper), a program on a Linux frame, a video or a
   // sound on an ESP32 (docs/audio.md: no media there yet), and a recording
-  // on an ESP32 (none there yet) or on a Pi with no microphone.
+  // on an ESP32 (none there yet). Never what a Pi has plugged in now: a USB
+  // microphone or a speaker can come any minute, and a scene that needs one
+  // says when none is there.
   const without = [
     !look.fast ? 'fast' : '',
     look.embedded ? 'linux' : '',
     look.embedded ? 'video' : '',
     look.embedded ? 'sound' : '',
-    look.embedded || look.deaf ? 'microphone' : '',
+    look.embedded ? 'microphone' : '',
   ].filter(Boolean)
   if (without.length) parts.push('without=' + without.join(','))
   parts.push('page=' + page, 'limit=' + limit)
@@ -395,10 +397,6 @@ function lookOf(frame, context) {
     // The frame has an accelerometer (the reTerminal Sticky, the round
     // AMOLED): the scenes moved by tilting it first.
     accelerometer: frame.accelerometer === true,
-    // A Pi that hears nothing: no microphone (app.frame.sound says the input
-    // a recording would use, "" for none, and whether the owner turned the
-    // microphone off). A runtime that does not say is taken to have one.
-    deaf: !embedded && !!frame.sound && frame.sound.record === '' && frame.sound.microphoneOff === false,
     embedded,
     width,
     height,

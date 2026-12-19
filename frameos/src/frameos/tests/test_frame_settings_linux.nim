@@ -9,6 +9,7 @@ import frameos/local_access
 import frameos/cloud/link_state
 import frameos/about_linux
 from frameos/utils/system import setSystemHostnameForTest
+import frameos/sound
 
 # The settings panel's frame page on a Linux frame (docs/scene-settings.md
 # "The frame page"): what the host hands the page, the plane's switch and the
@@ -386,5 +387,44 @@ suite "the frame page on a Linux frame":
     check readFile(root / "sys/class/backlight/rpi/brightness") == "13"
     check readFile(brightnessPath) == "5"
     aboutRoot = ""
+
+  test "Sounds: the mixer's sources and the microphone, read and set (docs/audio.md)":
+    writeConfig(true)
+    let config = loadConfig()
+    setLiveConfigForTest(config)
+    setSourceLevelsPathForTest(dir / "state" / "sound_sources.json")
+    soundTestMode(""" 0 [vc4hdmi0       ]: vc4-hdmi - vc4-hdmi-0
+                      vc4-hdmi-0
+ 2 [Device         ]: USB-Audio - USB PnP Sound Device
+                      C-Media USB PnP Sound Device at usb-0000:01:00.0-1.3, full speed
+""", "1")
+    soundTestInputs("02-00: USB Audio : USB Audio : capture 1\n")
+    applySound(config)
+    var read = linuxFrameSettingsRead()
+    check read{"soundSources"}[0]{"source"}.getStr() == "feedback"
+    check read{"soundInputs"}.len == 1
+    check read{"soundInputs"}[0]{"record"}.getBool()
+    check read{"microphoneOff"} == %false
+    check read{"inputGain"} == %0
+    check read{"soundRecord"} == %""
+    check not read.hasKey("soundVoice")
+    # A source's bar: set while dragged, kept when it lifts.
+    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/somafm", "volume": 40, "muted": false,
+      "live": true}})
+    check sourceLevel("radio/somafm") == (40, false)
+    check not fileExists(dir / "state" / "sound_sources.json")
+    linuxFrameSettingsApply(%*{"sourceLevel": {"source": "radio/somafm", "volume": 40, "muted": true}})
+    check sourceLevel("radio/somafm") == (40, true)
+    check "radio/somafm" in readFile(dir / "state" / "sound_sources.json")
+    # The microphone off, the gain, the input that records: in the config.
+    linuxFrameSettingsApply(%*{"microphoneOff": true, "inputGain": 12, "soundRecord": "alsa:Device"})
+    read = linuxFrameSettingsRead()
+    check read{"microphoneOff"} == %true
+    check read{"inputGain"} == %12
+    check read{"soundRecord"} == %"alsa:Device"
+    check not read{"soundInputs"}[0]{"record"}.getBool() # off: nothing hears
+    check logged("sound:input").len == 1
+    soundTestInputs("")
+    soundTestMode("", "0")
 
 removeDir(dir)

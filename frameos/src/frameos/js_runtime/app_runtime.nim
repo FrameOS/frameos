@@ -53,6 +53,7 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/sound
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+  from frameos/utils/process import runProcessPiped
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -224,6 +225,9 @@ type
       ## config.json `permissions` asks for "store": `frameos.storeAction`,
       ## installing, updating and removing the frame's scenes and choosing its
       ## layout (docs/scene-store.md).
+    microphoneGrant*: bool
+      ## config.json `permissions` asks for "microphone": `frameos.record`,
+      ## recordings of what the frame hears (docs/audio.md "Privacy").
     js*: QuickJS
     ready*: bool
     initialized*: bool
@@ -4947,10 +4951,11 @@ proc settingsKeysFromConfig*(config: JsonNode): seq[string] =
       if key.kind == JString and key.getStr().len > 0:
         result.add(key.getStr())
 
-proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store: bool] =
+proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store, microphone: bool] =
   ## config.json `permissions`: exactly what the app asks for. No list, or a
   ## value that is not one, asks for nothing. "frame" is `frameos.frame`,
-  ## "code" `frameos.code`, "store" `frameos.storeAction`.
+  ## "code" `frameos.code`, "store" `frameos.storeAction`, "microphone"
+  ## `frameos.record`.
   ## One pass for them all: a second walk of the list cost 0.5 KB of ESP32 flash.
   result.assets = agOwnFolder
   let declared = config{"permissions"}
@@ -4962,6 +4967,7 @@ proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, cod
       of "frame": result.frame = true
       of "code": result.code = true
       of "store": result.store = true
+      of "microphone": result.microphone = true
       else: discard
 
 template assetGrantFromConfig*(config: JsonNode): JsAssetGrant = grantsFromConfig(config).assets
@@ -4977,6 +4983,7 @@ when not defined(frameosEmbedded):
 template frameGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).frame
 template codeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).code
 template storeGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).store
+template microphoneGrantFromConfig*(config: JsonNode): bool = grantsFromConfig(config).microphone
 
 proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, sources: JsonNode,
     reload: proc (): JsonNode = nil, config: JsonNode = nil): AppRoot =
@@ -4997,6 +5004,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
+  runtime.microphoneGrant = grants.microphone
   if config{"jsx"}.getStr() == "tree":
     runtime.tree = true
   runtime.reload = reload

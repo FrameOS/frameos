@@ -244,22 +244,55 @@ const char *fos_input_kind_name(int kind)
 
 /* Whether /proc/asound/pcm says card `card` captures: a line
  * "01-00: USB Audio : USB Audio : playback 1 : capture 1". */
-static bool card_captures(const char *pcm_text, int card)
+static bool card_has(const char *pcm_text, int card, const char *what)
 {
+    size_t what_len = strlen(what);
     if (pcm_text == NULL || card < 0 || card > 99) return false;
     const char *line = pcm_text;
     while (*line != '\0') {
         const char *end = strchr(line, '\n');
         size_t len = end ? (size_t)(end - line) : strlen(line);
         if (len > 3 && line[0] == (char)('0' + card / 10) && line[1] == (char)('0' + card % 10) && line[2] == '-') {
-            for (size_t j = 0; j + 9 <= len; j++) {
-                if (memcmp(line + j, "capture 1", 9) == 0) return true;
+            for (size_t j = 0; j + what_len <= len; j++) {
+                if (memcmp(line + j, what, what_len) == 0) return true;
             }
         }
         if (end == NULL) break;
         line = end + 1;
     }
     return false;
+}
+
+static int card_number(const char *line, size_t len)
+{
+    size_t i = 0;
+    int card = -1;
+    while (i < len && line[i] == ' ') i++;
+    if (i < len && line[i] >= '0' && line[i] <= '9') {
+        card = 0;
+        while (i < len && line[i] >= '0' && line[i] <= '9') card = card * 10 + (line[i++] - '0');
+    }
+    return card;
+}
+
+int fos_sound_parse_outputs(const char *cards_text, const char *pcm_text, fos_sound_output_t *out, int max)
+{
+    if (pcm_text == NULL || pcm_text[0] == '\0') return fos_sound_parse_cards(cards_text, out, max);
+    int n = 0;
+    if (cards_text == NULL || out == NULL) return 0;
+    const char *line = cards_text;
+    while (*line != '\0' && n < max) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        int card = card_number(line, len);
+        /* A card that only captures (a USB microphone, a webcam) is no output. */
+        if (card >= 0 && parse_card_line(line, len, &out[n]) &&
+            (out[n].kind == FOS_OUT_HDMI || card_has(pcm_text, card, "playback 1")))
+            n++;
+        if (end == NULL) break;
+        line = end + 1;
+    }
+    return n;
 }
 
 int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sound_input_t *out, int max)
@@ -278,7 +311,7 @@ int fos_sound_parse_inputs(const char *cards_text, const char *pcm_text, fos_sou
             while (i < len && line[i] >= '0' && line[i] <= '9') card = card * 10 + (line[i++] - '0');
         }
         fos_sound_output_t as_output;
-        if (card >= 0 && parse_card_line(line, len, &as_output) && card_captures(pcm_text, card)) {
+        if (card >= 0 && parse_card_line(line, len, &as_output) && card_has(pcm_text, card, "capture 1")) {
             fos_sound_input_t *in = &out[n++];
             memset(in, 0, sizeof(*in));
             memcpy(in->id, as_output.id, sizeof(in->id));
@@ -438,6 +471,189 @@ fos_av_step_t fos_av_look(fos_av_t *av, double sound_at, double picture_at, doub
 }
 
 /* ----------------------------------------------------- ffmpeg's words */
+
+enum { META_NONE, META_INPUT, META_INPUT_TAGS, META_STREAM, META_STREAM_TAGS, META_OTHER_STREAM, META_DONE };
+
+static void copy_trimmed(char *dst, size_t size, const char *src, size_t len)
+{
+    while (len > 0 && (src[0] == ' ' || src[0] == '\t')) {
+        src++;
+        len--;
+    }
+    while (len > 0 && (src[len - 1] == ' ' || src[len - 1] == '\r' || src[len - 1] == '\n')) len--;
+    if (len >= size) len = size - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+static bool same_word(const char *a, size_t alen, const char *b)
+{
+    size_t blen = strlen(b);
+    if (alen != blen) return false;
+    for (size_t i = 0; i < alen; i++) {
+        char x = a[i], y = b[i];
+        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
+        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
+        if (x != y) return false;
+    }
+    return true;
+}
+
+/* "    title           : Song": a tag of the input (or of its sound, which
+ * fills only what the input left empty: an Ogg file's). */
+static void meta_tag(fos_sound_meta_t *m, const char *text, bool only_empty)
+{
+    const char *colon = strstr(text, " : ");
+    if (colon == NULL) return;
+    const char *key = text;
+    while (*key == ' ') key++;
+    size_t key_len = (size_t)(colon - key);
+    while (key_len > 0 && key[key_len - 1] == ' ') key_len--;
+    if (key_len == 0) return; /* a value's next line */
+    const char *value = colon + 3;
+    size_t value_len = strlen(value);
+    struct {
+        const char *key;
+        char *field;
+        size_t size;
+    } fields[] = {
+        {"title", m->title, sizeof(m->title)},       {"artist", m->artist, sizeof(m->artist)},
+        {"album", m->album, sizeof(m->album)},       {"genre", m->genre, sizeof(m->genre)},
+        {"date", m->date, sizeof(m->date)},          {"track", m->track, sizeof(m->track)},
+        {"icy-name", m->name, sizeof(m->name)},      {"icy-genre", m->genre, sizeof(m->genre)},
+        {"StreamTitle", m->stream, sizeof(m->stream)},
+    };
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        if (!same_word(key, key_len, fields[i].key)) continue;
+        /* icy-genre only where the file said none. */
+        bool fill_only = only_empty || strcmp(fields[i].key, "icy-genre") == 0;
+        if (fill_only && fields[i].field[0] != '\0') return;
+        copy_trimmed(fields[i].field, fields[i].size, value, value_len);
+        return;
+    }
+}
+
+static int number_before(const char *text, const char *at)
+{
+    /* The whole number that ends right before `at`. */
+    const char *start = at;
+    while (start > text && start[-1] >= '0' && start[-1] <= '9') start--;
+    int n = 0;
+    for (const char *c = start; c < at; c++) n = n * 10 + (*c - '0');
+    return n;
+}
+
+/* "  Stream #0:0: Audio: mp3 (mp3float), 44100 Hz, stereo, fltp, 128 kb/s". */
+static void meta_stream(fos_sound_meta_t *m, const char *audio)
+{
+    const char *codec = audio + 7;
+    size_t len = 0;
+    while (codec[len] != '\0' && codec[len] != ' ' && codec[len] != ',' && codec[len] != '(') len++;
+    copy_trimmed(m->codec, sizeof(m->codec), codec, len);
+    const char *hz = strstr(audio, " Hz");
+    if (hz != NULL) m->rate = number_before(audio, hz);
+    static const struct {
+        const char *word;
+        int channels;
+    } layouts[] = {{", mono", 1}, {", stereo", 2}, {", 2.1", 3}, {", quad", 4}, {", 5.0", 5}, {", 5.1", 6},
+                   {", 6.1", 7}, {", 7.1", 8}};
+    for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
+        const char *at = strstr(audio, layouts[i].word);
+        size_t n = strlen(layouts[i].word);
+        if (at != NULL && (at[n] == ',' || at[n] == '(' || at[n] == '\0')) {
+            m->channels = layouts[i].channels;
+            break;
+        }
+    }
+    const char *channels = strstr(audio, " channels");
+    if (m->channels == 0 && channels != NULL) m->channels = number_before(audio, channels);
+    const char *kbs = strstr(audio, " kb/s");
+    if (kbs != NULL) {
+        int bitrate = number_before(audio, kbs);
+        if (bitrate > 0) {
+            m->bitrate = bitrate;
+            m->stream_bitrate = true;
+        }
+    }
+}
+
+static const char *after(const char *text, const char *prefix)
+{
+    size_t n = strlen(prefix);
+    return strncmp(text, prefix, n) == 0 ? text + n : NULL;
+}
+
+fos_log_kind_t fos_sound_log_line(fos_sound_meta_t *m, const char *line, char *error, size_t error_size)
+{
+    if (m == NULL || line == NULL) return FOS_LOG_OTHER;
+    /* The level's tag: at the start, or after the "[ctx @ 0x..] " parts. */
+    static const char *const levels[] = {"[info] ", "[verbose] ", "[warning] ", "[error] ", "[fatal] ",
+                                         "[panic] ", "[debug] ", "[trace] "};
+    const char *msg = NULL;
+    int level = -1;
+    const char *at = line;
+    while (msg == NULL && at != NULL && *at == '[') {
+        for (int i = 0; i < (int)(sizeof(levels) / sizeof(levels[0])); i++) {
+            const char *rest = after(at, levels[i]);
+            if (rest != NULL) {
+                msg = rest;
+                level = i;
+                break;
+            }
+        }
+        if (msg != NULL) break;
+        const char *close = strstr(at, "] ");
+        at = close != NULL ? close + 2 : NULL;
+    }
+    if (msg == NULL) return FOS_LOG_OTHER;
+    if (level == 3 || level == 4 || level == 5) {
+        /* Until a fatal line is kept: the last error, then that one. */
+        if (error != NULL && error_size > 0 && msg[0] != '\0' && !m->fatal) {
+            copy_trimmed(error, error_size, msg, strlen(msg));
+            m->fatal = level != 3;
+        }
+        return FOS_LOG_ERROR;
+    }
+    if (level == 1) {
+        const char *update = strstr(msg, "Metadata update for StreamTitle: ");
+        if (update != NULL) {
+            const char *value = update + 33;
+            copy_trimmed(m->stream, sizeof(m->stream), value, strlen(value));
+        }
+        return FOS_LOG_OTHER;
+    }
+    if (level != 0) return FOS_LOG_OTHER;
+    /* The input dump, "[info]" lines: Input #0 alone, its tags, its first
+     * sound stream and that stream's tags; nothing from Output on. */
+    if (m->section == META_DONE) return FOS_LOG_OTHER;
+    if (after(msg, "Input #") != NULL) {
+        m->section = after(msg, "Input #0,") != NULL ? META_INPUT : META_DONE;
+    } else if (after(msg, "Output #") != NULL || after(msg, "Stream mapping:") != NULL) {
+        m->section = META_DONE;
+    } else if (strcmp(msg, "  Metadata:") == 0 && m->section == META_INPUT) {
+        m->section = META_INPUT_TAGS;
+    } else if (after(msg, "    Metadata:") != NULL && msg[13] == '\0') {
+        if (m->section == META_STREAM) m->section = META_STREAM_TAGS;
+    } else if (after(msg, "  Duration: ") != NULL) {
+        m->section = META_INPUT;
+        const char *bitrate = strstr(msg, "bitrate: ");
+        const char *kbs = bitrate != NULL ? strstr(bitrate, " kb/s") : NULL;
+        if (kbs != NULL && !m->stream_bitrate) m->bitrate = number_before(msg, kbs);
+    } else if (after(msg, "  Stream #0:") != NULL) {
+        const char *audio = strstr(msg, ": Audio: ");
+        if (audio != NULL && m->codec[0] == '\0') {
+            meta_stream(m, audio + 2);
+            m->section = META_STREAM;
+        } else {
+            m->section = META_OTHER_STREAM;
+        }
+    } else if (m->section == META_INPUT_TAGS && after(msg, "    ") != NULL && msg[4] != ' ') {
+        meta_tag(m, msg, false);
+    } else if (m->section == META_STREAM_TAGS && after(msg, "      ") != NULL && msg[6] != ' ') {
+        meta_tag(m, msg, true);
+    }
+    return FOS_LOG_OTHER;
+}
 
 double fos_sound_parse_duration(const char *line)
 {

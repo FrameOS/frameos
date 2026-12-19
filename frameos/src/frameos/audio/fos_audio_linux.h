@@ -72,8 +72,9 @@ void fos_audio_stream_close(fos_audio_stream_t *stream);
 fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
                                            fos_sound_kind_t kind, uint32_t share_q16, bool paused);
 /* The same from a pipe another process writes, the player's to read and
- * close (`fd`): a video's ffmpeg's sound (one read). Stopped, it reads the
- * pipe to its end, so the writer never fails on it. `duration` as
+ * close (`fd`): a video's ffmpeg's sound (one read). Stopped, closed by a
+ * newer sound under its key, or not made at all (NULL), it reads the pipe
+ * to its end, so the writer never fails on it. `duration` as
  * fos_audio_player_duration says it, when known. */
 fos_audio_player_t *fos_audio_player_adopt(int fd, const char *key, int source_kind, fos_sound_kind_t kind,
                                            uint32_t share_q16, bool paused, double duration);
@@ -99,6 +100,8 @@ bool fos_audio_player_settled(fos_audio_player_t *player);
 double fos_audio_player_buffered(fos_audio_player_t *player);
 /* Seconds ffmpeg said its input lasts, -1 for a live stream, -2 not said yet. */
 double fos_audio_player_duration(fos_audio_player_t *player);
+/* What its ffmpeg said of it so far: tags, codec, a radio's song. */
+void fos_audio_player_meta(fos_audio_player_t *player, fos_sound_meta_t *out);
 
 typedef enum {
     FOS_PLAYER_LOADING = 0, /* nothing heard yet */
@@ -158,6 +161,7 @@ typedef struct {
     bool sounding;         /* the mixer took from it in the last quarter second */
     int64_t stop_at_ms;
     float peak[2];
+    char title[96], artist[96], song[128], name[96]; /* its tags, a radio's song and name */
 } fos_audio_source_t;
 /* The sources playing (a tone, which is no source of its own, left out).
  * The count, at most `max`. */
@@ -166,6 +170,50 @@ int fos_audio_sources(fos_audio_source_t *out, int max);
 /* Tests: no ALSA, a device that takes 10 ms of sound every 10 ms; the cards
  * and the HDMI connectors as given (`hdmi_connected` "12": both ports with a
  * monitor, "?": no connector to ask). */
+/* The inputs (docs/audio.md "Inputs"): every ALSA card that captures, as
+ * /proc/asound/cards and /proc/asound/pcm say. The count, at most `max`. */
+int fos_audio_inputs(fos_sound_input_t *out, int max);
+
+/* A recording (docs/audio.md "Recording"): `device` (an ALSA name,
+ * "plughw:CARD=<id>") into a 16-bit PCM WAV at `path`, or into an encoder's
+ * stdin (`encoder_argv`, NULL-ended: ffmpeg reading s16le at `rate` and
+ * `channels`, writing the file itself), at most `max_seconds`, `gain_db`
+ * added. It is the mixer's source `key` (kind record: heard nowhere, its
+ * meter analysed). NULL when it could not start (fos_audio_last_error).
+ * A test frame hears a 440 Hz tone. */
+typedef struct fos_audio_recorder fos_audio_recorder_t;
+typedef enum {
+    FOS_RECORD_STARTING = 0,
+    FOS_RECORD_RECORDING = 1,
+    FOS_RECORD_PAUSED = 2,
+    FOS_RECORD_DONE = 3,
+    FOS_RECORD_ERROR = 4,
+} fos_record_state_t;
+fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
+                                             const char *const *encoder_argv, unsigned rate, unsigned channels,
+                                             double max_seconds, int gain_db);
+void fos_audio_record_pause(fos_audio_recorder_t *recorder, bool paused);
+void fos_audio_record_gain(fos_audio_recorder_t *recorder, int gain_db);
+int fos_audio_record_state(fos_audio_recorder_t *recorder);
+double fos_audio_record_seconds(fos_audio_recorder_t *recorder);
+uint64_t fos_audio_record_bytes(fos_audio_recorder_t *recorder);
+void fos_audio_record_error(fos_audio_recorder_t *recorder, char *buf, size_t cap);
+void fos_audio_record_analyse(fos_audio_recorder_t *recorder, float *bars, int nbars, float *wave, int nwave,
+                              float *peak);
+/* Ends it and makes the file whole (its header, the encoder's end): done
+ * when this returns. Free lets it go. */
+void fos_audio_record_finish(fos_audio_recorder_t *recorder);
+void fos_audio_record_free(fos_audio_recorder_t *recorder);
+/* The microphone's switch and gain (docs/audio.md "Inputs"): off, nothing
+ * records (a recording that runs ends, its file whole) and nothing starts. */
+void fos_audio_configure_input(bool microphone_off, int gain_db);
+/* How many recordings hear now, from their start until their file is made
+ * whole: the recording mark is drawn while any does. */
+int fos_audio_recording(void);
+
+/* A test frame's /proc/asound/pcm, for its inputs. */
+void fos_audio_test_inputs(const char *pcm_text);
+
 void fos_audio_test_mode(const char *cards_text, const char *hdmi_connected);
 /* Frames the test device took for a kind's output so far, and the loudest
  * sample in them. */

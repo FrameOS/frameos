@@ -61,6 +61,10 @@ const char *fos_output_kind_name(int kind);
  * the jack, a USB-Audio card as USB, any other card as an I2S HAT, all of
  * them present but HDMI. The number of outputs, at most `max`. */
 int fos_sound_parse_cards(const char *text, fos_sound_output_t *out, int max);
+/* The same, but a card /proc/asound/pcm (`pcm_text`) lists no playback
+ * device of is left out: a USB microphone or a webcam plays nothing. With
+ * no `pcm_text` ("" or NULL), fos_sound_parse_cards. */
+int fos_sound_parse_outputs(const char *cards_text, const char *pcm_text, fos_sound_output_t *out, int max);
 
 /* A DRM connector's `status` file says something is plugged in. */
 bool fos_sound_drm_connected(const char *status_text);
@@ -201,6 +205,36 @@ fos_av_step_t fos_av_look(fos_av_t *av, double sound_at, double picture_at, doub
 /* An ffmpeg input dump's "Duration: 00:03:12.34, ..." in seconds: -1 for
  * "N/A" (a live stream), -2 when the line says no duration. */
 double fos_sound_parse_duration(const char *line);
+
+/* What a sound says of itself (docs/audio.md "What a sound says of
+ * itself"), read off ffmpeg's log as it comes, run with `-loglevel
+ * repeat+level+verbose` (every line tagged "[info]", "[error]", ...): the
+ * input dump's tags, codec, rate and channels, and a radio's StreamTitle
+ * from each "Metadata update" the http reader says. */
+#define FOS_META_TEXT 96
+typedef struct {
+    char title[FOS_META_TEXT], artist[FOS_META_TEXT], album[FOS_META_TEXT];
+    char genre[48], date[24], track[16];
+    char stream[128];      /* a radio's current song (ICY StreamTitle) */
+    char name[FOS_META_TEXT]; /* a radio's name (icy-name) */
+    char codec[24];
+    int bitrate;           /* kbit/s, 0 not said */
+    int rate;              /* Hz */
+    int channels;
+    int section;           /* the reader's place in the dump */
+    bool stream_bitrate;   /* the bitrate is the sound stream's own */
+    bool fatal;            /* the error kept is ffmpeg's fatal one */
+} fos_sound_meta_t;
+
+typedef enum {
+    FOS_LOG_OTHER = 0,     /* chatter, or a line of the dump */
+    FOS_LOG_ERROR = 1,     /* ffmpeg's reason it failed: kept in `error` */
+} fos_log_kind_t;
+
+/* One line of ffmpeg's log into `meta`; an "[error]" or "[fatal]" line's
+ * words (no tag, no "[ctx @ 0x..]") into `error` (the first fatal one, else
+ * the last error). */
+fos_log_kind_t fos_sound_log_line(fos_sound_meta_t *meta, const char *line, char *error, size_t error_size);
 
 #ifdef __cplusplus
 }

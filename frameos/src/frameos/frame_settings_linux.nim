@@ -367,6 +367,17 @@ proc linuxFrameSettingsRead*(): JsonNode {.nimcall, gcsafe, raises: [].} =
         result["soundOutputs"] = outputs
         result["soundMedia"] = %sound.media
         result["soundFeedback"] = %sound.feedback
+        # The mixer: every source by its key at its own level.
+        result["soundSources"] = soundSourcesJson()
+      # The microphones (docs/audio.md "Microphones"): where there is one, or
+      # one was chosen. A Pi has no voice chat: no `soundVoice`.
+      let inputs = soundInputsJson(live)
+      if inputs.len > 0:
+        let microphone = live.microphoneSettings()
+        result["soundInputs"] = inputs
+        result["microphoneOff"] = %microphone.off
+        result["inputGain"] = %microphone.gain
+        result["soundRecord"] = %microphone.record
       # A panel with an experimental waveform (docs/epaper-waveforms.md)
       # offers the ones it has; the page has the words and the credits.
       let
@@ -553,6 +564,33 @@ proc linuxFrameSettingsApply*(changes: JsonNode) {.nimcall, gcsafe, raises: [].}
           let toFeedback = if feedback.isNil or feedback.kind != JString: now.feedback else: feedback.getStr()
           if (toMedia != now.media or toFeedback != now.feedback) and toMedia.len <= 64 and toFeedback.len <= 64:
             live.setSoundRoute(toMedia, toFeedback, "panel")
+        # One source's level (the mixer's bar and mute: kept when the finger
+        # lifts) and its Stop.
+        let level = changes{"sourceLevel"}
+        if not level.isNil and level.kind == JObject and level{"source"}.getStr().len > 0:
+          let source = level{"source"}.getStr()
+          let now = sourceLevel(source)
+          let to = if level{"volume"}.kind in {JInt, JFloat}: clamp(int(level{"volume"}.getFloat()), 0, 100)
+                   else: now.level
+          let mute = if level{"muted"}.kind == JBool: level{"muted"}.getBool() else: now.muted
+          setSourceLevel(source, to, mute, "panel", save = not level{"live"}.getBool())
+        let stop = changes{"stopSource"}
+        if not stop.isNil and stop.kind == JString:
+          discard stopSource(stop.getStr(), "panel")
+        # The microphone's switch and gain, and which input records.
+        let off = changes{"microphoneOff"}
+        let gain = changes{"inputGain"}
+        if (not off.isNil and off.kind == JBool) or (not gain.isNil and gain.kind in {JInt, JFloat}):
+          let now = live.microphoneSettings()
+          let toOff = if off.isNil or off.kind != JBool: now.off else: off.getBool()
+          let toGain = if gain.isNil or gain.kind notin {JInt, JFloat}: now.gain else: int(gain.getFloat())
+          if toOff != now.off or toGain != now.gain:
+            live.setMicrophone(toOff, toGain, "panel")
+        let record = changes{"soundRecord"}
+        if not record.isNil and record.kind == JString and record.getStr().len <= 64:
+          let now = live.microphoneSettings()
+          if record.getStr() != now.record:
+            live.setInputRoute(record.getStr(), now.voice, "panel")
       # Android owns the radio (the app joins networks and shows their state).
       when not defined(android):
         if not changes{"wifiSsid"}.isNil or not changes{"wifiPassword"}.isNil:
