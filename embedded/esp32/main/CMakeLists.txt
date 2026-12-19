@@ -164,7 +164,7 @@ endif()
 if(CONFIG_IDF_TARGET_ESP32S3)
     get_target_property(fos_veneered_srcs ${COMPONENT_LIB} SOURCES)
     list(FILTER fos_veneered_srcs INCLUDE REGEX "\\.c$")
-    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
+    list(FILTER fos_veneered_srcs EXCLUDE REGEX "/?(fos_codec|fos_led|fos_mic|fos_restart|fos_touch)\\.c$")
     set_source_files_properties(${fos_veneered_srcs} PROPERTIES
         COMPILE_OPTIONS "-include;${CMAKE_CURRENT_LIST_DIR}/fos_veneers.h")
 endif()

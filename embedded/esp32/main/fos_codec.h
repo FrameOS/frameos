@@ -15,6 +15,14 @@
  *    voice chat's cues — play as tones here on a board without a buzzer, so
  *    the two boards sound like the rest.
  *
+ *  - a sound's PCM (fos_audio_player.c, docs/audio.md "ESP32"): while a
+ *    sound plays the transmitter runs at its rate (8 to 48 kHz, MCLK 256 fs
+ *    through the fractional divider; the ES8311's own dividers are the same
+ *    at 256 fs for every rate) from a ring of DMA buffers the player's task
+ *    fills, and the buzzer's notes go into that mix instead of the tone
+ *    ring. The microphone takes the clock back to 16 kHz: a sound waits
+ *    while anything hears.
+ *
  * One I2S controller (I2S0) in standard Philips mode, master, 16 kHz:
  * MCLK 4.096 MHz (256 fs) on the mclk pin, BCLK 512 kHz, TX and RX sharing
  * the bit and word clocks. Driven on the HAL's register layer like fos_mic.c
@@ -52,6 +60,29 @@ void fos_codec_rx_end(void);
  * quantized to the DMA ring's period (31.25 Hz steps, so a 2000 Hz click
  * is exact and a 70 Hz "no" lands on 62.5). Safe from any task. */
 void fos_codec_tone(uint32_t freq_hz);
+
+/* The sound's stream: FOS_CODEC_STREAM_BUFS buffers of
+ * FOS_CODEC_STREAM_SAMPLES mono 16-bit samples, played in a ring (93 ms at
+ * 44.1 kHz), each zeroed by the DMA's interrupt once played (a feeder that
+ * falls behind is heard as silence, never as a buffer again) and handed
+ * back to `feeder` by a task notification. The n-th buffer played
+ * (fos_codec_stream_played counts them) is fos_codec_stream_buffer(n); the
+ * feeder fills them in order. `tone` hears the buzzer's notes while it
+ * streams (fos_codec_tone's frequency, 0 for a rest), for the feeder to mix.
+ * ESP_ERR_INVALID_STATE while the microphone holds the clock, and the
+ * stream ends by itself when the microphone starts (fos_codec_streaming
+ * says so). Internal RAM: 8 KB and the descriptors, taken at the first
+ * stream and kept. */
+#define FOS_CODEC_STREAM_BUFS 8
+#define FOS_CODEC_STREAM_SAMPLES 512
+typedef void (*fos_codec_tone_hook_t)(uint32_t freq_hz);
+esp_err_t fos_codec_stream_begin(uint32_t rate, void *feeder_task, fos_codec_tone_hook_t tone);
+void fos_codec_stream_end(void);
+bool fos_codec_streaming(void);
+uint32_t fos_codec_stream_played(void);
+int16_t *fos_codec_stream_buffer(uint32_t n);
+/* The microphone runs (fos_codec_rx_begin to fos_codec_rx_end). */
+bool fos_codec_rx_on(void);
 
 /* The last word to the chips before a deep sleep: both powered down and the
  * speaker amplifier held off. Nothing plays or records after it; the next
