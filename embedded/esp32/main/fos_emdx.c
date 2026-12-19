@@ -2,6 +2,7 @@
  * fos_mdc.c's; this is the socket, the TLS, the task and the listener. */
 
 #include "fos_emdx.h"
+#include "fos_client.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -433,6 +434,10 @@ static void read_status(conn_t *c, uint8_t standby_wanted)
              s.network_standby == 1 ? "true" : s.network_standby == 0 ? "false" : "null",
              (long long)(now_ms() - start));
     log_line(line);
+    /* A sample now carries the battery: on the display the board has power
+     * only while the display is awake, a few minutes, and the next render's
+     * sample would come after it is gone. */
+    if (s.battery >= 0) fos_client_sample_metrics();
 }
 
 /* ------------------------------------------------------------ the push */

@@ -128,6 +128,9 @@ typedef struct {
     char *json;
 } fos_metrics_sample_t;
 size_t fos_client_metrics_recent(fos_metrics_sample_t *out, size_t max);
+/* Takes a metrics sample now, from any task: the EMDX task's, once it has
+ * read the display's battery (fos_emdx.h). */
+void fos_client_sample_metrics(void);
 /* Timestamp of the newest sample (0 when none) — what the cloud client
  * compares against its last push to know whether one is still owed. */
 double fos_client_metrics_newest_timestamp(void);

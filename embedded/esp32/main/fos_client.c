@@ -635,6 +635,11 @@ static void log_metrics_sample(void)
     xSemaphoreGive(s_metrics_lock);
 }
 
+void fos_client_sample_metrics(void)
+{
+    log_metrics_sample();
+}
+
 double fos_client_metrics_newest_timestamp(void)
 {
     if (s_metrics_lock == NULL) return 0;
