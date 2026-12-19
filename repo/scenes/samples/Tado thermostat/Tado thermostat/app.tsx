@@ -4,18 +4,20 @@
 // One room's tado° thermostat as a dial: what the room is at, what it is set
 // to, whether it is heating, and the schedule. Turn a rotary knob (or press
 // a frame's next and previous keys, the arrow keys, a mouse wheel, the - and
-// + on the screen, or tap the ring) to set it warmer or cooler; press the
-// knob (the Action key) or tap the chip under the dial to go back to the
-// schedule. The Room setting picks the room; left empty, the frame shows
-// every room as a tile to pick from.
+// + on the screen, or tap or drag round the ring) to set it warmer or cooler;
+// press the knob (the Action key) or tap the chip under the dial to go back to
+// the schedule. The Room setting picks the room; left empty, the frame shows
+// every room as a tile to pick from. The frame signs in to tado° itself (a
+// code and a QR code to open on a phone), and keeps the sign-in in the
+// scene's settings, like a password.
 //
 // tado° gives an account without its Auto-Assist subscription 100 requests a
 // day, so the scene reads as seldom as that allows (tado.ts, readGap below),
 // keeps what it read on the frame's disk, and sends a change once the knob
 // has stopped turning, as one request.
 import {
-  call, newRender, pollSignIn, problemOf, readHome, readKept, readRooms, refreshed, resumeSchedule, setRoom,
-  startSignIn, terminationOf, writeKept,
+  call, newRender, pollSignIn, problemOf, readHome, readKept, readRooms, readText, refreshed, resumeSchedule,
+  setRoom, startSignIn, terminationOf, writeKept,
 } from './tado'
 import type { Api, Auth, Home, Quota, Reading } from './tado'
 import {
@@ -24,10 +26,10 @@ import {
 } from './ui'
 import type { Sizes, Theme, Units } from './ui'
 
-// A change waits this long for the knob to stop before it is sent, on a
-// screen; on e-paper the frame already gathers the presses of a turn into
-// one render, and that render sends it.
-const SEND_AFTER_MS = 2500
+// A change waits this long for the knob to stop (or the finger to lift)
+// before it is sent, on a screen; on e-paper the frame already gathers the
+// presses of a turn into one render, and that render sends it.
+const SEND_AFTER_MS = 4000
 // Requests kept back from the reads for changes made on the frame.
 const RESERVE = 15
 const HOME_EVERY_MS = 7 * 24 * 3600 * 1000
@@ -114,7 +116,9 @@ type View = {
   picker?: boolean
   signIn?: boolean
 }
-type Pending = { room: string; set: number | null; at: number }
+// A change not sent yet. `failed` says why tado° did not take it: it stays on
+// the dial until it is sent again (the knob pressed, Try again) or cancelled.
+type Pending = { room: string; set: number | null; at: number; failed?: string }
 
 const viewNow = (): View => (frameos.recall('view') as any) || {}
 const pendingNow = (): Pending | null => (frameos.recall('pending') as any) || null
@@ -137,6 +141,8 @@ function setTo(temp: number) {
   frameos.remember('pending', { room: view.room, set: Math.max(view.lo || 5, Math.min(view.hi || 25, snapped)), at: Date.now() })
 }
 const cancel = () => frameos.remember('pending', null)
+// Which sign-in an access token came from: the end of its refresh token.
+const tagOf = (token: string) => (token ? token.slice(-12) : '')
 // Pressing the knob: a change waiting goes now; otherwise a setting made by
 // hand ends (back to the schedule); otherwise the room is read again.
 function press() {
@@ -215,26 +221,44 @@ export function get(app, context) {
   const fast = app.frame.fast !== false
 
   // ------------------------------------------------ the sign-in
+  // tado°'s refresh token is the scene's secret field `signIn`, shown as a
+  // password in its settings and kept with them. A new one comes with every
+  // refresh (each works once), and goes back into the field. Emptied, the
+  // frame signs in again; one pasted in is used.
   let auth = readKept<Auth>(app, 'auth')
+  let token = readText(app, 'signIn')
+  if (!token && auth.refresh && !auth.of) {
+    // A sign-in kept before the field: moved into it, its access token with it.
+    token = auth.refresh
+    const { refresh: _moved, ...rest } = auth
+    auth = { ...rest, of: tagOf(token) }
+    writeKept('auth', auth)
+    writeKept('signIn', token)
+  }
+  if (auth.access && auth.of !== tagOf(token)) auth = { ...auth, access: '', expires: 0 }
+  auth = token ? { ...auth, refresh: token, ended: undefined, device: undefined } : { ...auth, refresh: undefined }
+  const keep = (next: Auth) => {
+    auth = next
+    const { refresh, ...rest } = next
+    writeKept('auth', { ...rest, of: tagOf(refresh || '') })
+    if ((refresh || '') !== token) {
+      token = refresh || ''
+      writeKept('signIn', token)
+    }
+  }
   let problem: Problem | null = null
   if (!auth.refresh) {
     if (asked === 'signIn' || (!auth.device && !auth.ended)) {
       const started = startSignIn(now)
       if (started.auth) {
-        auth = started.auth
-        writeKept('auth', auth)
+        keep(started.auth)
         frameos.remember('polled', now)
       } else problem = { text: started.problem || '', short: 'No connection' }
     } else if (auth.device && now - Number(frameos.recall('polled') || 0) >= (auth.every || 5) * 1000 - 1000) {
       frameos.remember('polled', now)
       const polled = pollSignIn(auth, now)
-      if (polled.auth) {
-        auth = polled.auth
-        writeKept('auth', auth)
-      } else if (polled.ended) {
-        auth = { ended: polled.ended }
-        writeKept('auth', auth)
-      }
+      if (polled.auth) keep(polled.auth)
+      else if (polled.ended) keep({ ended: polled.ended })
       if (polled.problem) problem = { text: polled.problem, short: 'No connection' }
     }
     if (!auth.refresh) {
@@ -257,15 +281,13 @@ export function get(app, context) {
     }
     const next = refreshed(auth, now)
     if (next.auth) {
-      auth = next.auth
-      writeKept('auth', auth)
+      keep(next.auth)
       api.token = auth.access || ''
       return true
     }
     if (next.signedOut) {
       signedOut = true
-      auth = { ended: 'signedOut' }
-      writeKept('auth', auth)
+      keep({ ended: 'signedOut' })
     } else problem = { text: next.problem || '', short: 'No connection' }
     return false
   }
@@ -333,7 +355,10 @@ export function get(app, context) {
     if (reply && reply.status >= 200 && reply.status < 300) resumed = true
     else if (reply || blocked) problem = problemFrom(reply, api.quota, u)
   }
-  if (room && pending && (asked === 'send' || !fast || now - pending.at >= SEND_AFTER_MS)) {
+  // A finger still on the ring: the change goes once it lifts.
+  const dragging = Number(frameos.recall('dragging') || 0)
+  const held = dragging > 0 && now - dragging < 30000
+  if (room && pending && (asked === 'send' || (!pending.failed && !held && (!fast || now - pending.at >= SEND_AFTER_MS)))) {
     const target = pending.set
     const reply = attempt(() => setRoom(api, place, room.id, target, s.lasts))
     if (reply && reply.status >= 200 && reply.status < 300) {
@@ -346,10 +371,16 @@ export function get(app, context) {
       rooms[room.id] = { ...before, set: target, away: false, manual: { kind: end.type, until } }
       roomsChanged = true
       sent = true
-    } else if (reply || blocked) problem = problemFrom(reply, api.quota, u)
-    else if (!problem) problem = { text: 'The change could not be sent.', short: 'Not sent' }
-    pending = null
-    frameos.remember('pending', null)
+      pending = null
+      frameos.remember('pending', null)
+    } else {
+      const why =
+        blocked || reply?.status === 429 ? limitProblem(api.quota, u).short
+          : reply ? problemOf(reply)
+          : problem?.text || 'tado° could not be reached.'
+      pending = { ...pending, failed: why }
+      frameos.remember('pending', pending)
+    }
   }
 
   const shownIds = room ? [room.id] : (place.rooms || []).map((each) => each.id)
@@ -377,8 +408,9 @@ export function get(app, context) {
 
   // ------------------------------------------------ when to look again
   const reading = room ? settled(rooms[room.id], now) : null
-  if (pending && fast) frameos.setNextSleep(Math.max(0.2, (SEND_AFTER_MS - (now - pending.at)) / 1000 + 0.1))
-  else {
+  if (pending && fast && !pending.failed) {
+    frameos.setNextSleep(held ? SEND_AFTER_MS / 1000 : Math.max(0.2, (SEND_AFTER_MS - (now - pending.at)) / 1000 + 0.1))
+  } else {
     const newest = shownIds.length ? Math.min(...shownIds.map((id) => rooms[id]?.at || 0)) : now
     let wake = Math.max(30000, gap - (now - newest))
     const ends = reading?.manual?.until
@@ -402,8 +434,9 @@ export function get(app, context) {
     manual: !!reading?.manual, knob: s.knob, picker: !fixed,
   } as View)
   return (
-    <RoomView t={t} W={W} H={H} round={round} name={room.n} home={place.name} back={fixed ? null : backToRooms}
-      r={reading} set={set} pending={!!pending} lo={lo} hi={hi} u={u} problem={problem} footer={footer} />
+    <RoomView t={t} W={W} H={H} round={round} fast={fast} name={room.n} home={place.name} back={fixed ? null : backToRooms}
+      r={reading} set={set} pending={!!pending} failed={pending?.failed || ''} lo={lo} hi={hi} u={u} problem={problem}
+      footer={footer} />
   )
 }
 
@@ -435,7 +468,8 @@ function footerOf(rooms: Record<string, Reading>, ids: string[], quota: Quota, u
 }
 
 type Look = { label: string; icon: string; hot: boolean }
-function lookOf(r: Reading | null, set: number | null, pending: boolean): Look {
+function lookOf(r: Reading | null, set: number | null, pending: boolean, failed: string): Look {
+  if (failed) return { label: 'Not sent', icon: 'offline', hot: false }
   if (pending) return { label: 'Set to', icon: 'sliders', hot: false }
   if (!r) return { label: 'Reading', icon: 'thermo', hot: false }
   if (r.offline) return { label: 'Offline', icon: 'offline', hot: false }
@@ -456,8 +490,9 @@ function statusLine(r: Reading | null, set: number | null): { icon: string; text
 }
 // What the room follows: the schedule, a setting made by hand, or a change
 // on its way.
-function modeOf(r: Reading | null, pending: boolean, u: Units) {
-  if (pending) return { icon: 'sliders', title: 'Changing the temperature', sub: 'Sent once the knob stops', chip: 'Cancel', action: 'cancel' }
+function modeOf(r: Reading | null, pending: boolean, failed: string, u: Units) {
+  if (failed) return { icon: 'offline', title: 'Not sent', sub: failed, chip: 'Not sent: try again', action: 'retry' }
+  if (pending) return { icon: 'sliders', title: 'Changing the temperature', sub: 'Sent by itself in a few seconds', chip: 'Cancel', action: 'cancel' }
   if (r?.manual) {
     const until = r.manual.until ? clock(r.manual.until, u) : ''
     return {
@@ -480,12 +515,14 @@ type RoomProps = {
   W: number
   H: number
   round: boolean
+  fast: boolean
   name: string
   home: string
   back: (() => void) | null
   r: Reading | null
   set: number | null
   pending: boolean
+  failed: string
   lo: number
   hi: number
   u: Units
@@ -504,16 +541,43 @@ function Dial(v: RoomProps & { D: number; inside: boolean }) {
   // for bigger words.
   const small = D < 320
   const big = (n: number, m: number) => px(small ? m : n)
-  const look = lookOf(r, set, v.pending)
-  const mode = modeOf(r, v.pending, u)
-  const accent = look.hot || v.pending ? tint(t, set) : ''
+  const look = lookOf(r, set, v.pending, v.failed)
+  const mode = modeOf(r, v.pending, v.failed, u)
+  const accent = look.hot || (v.pending && !v.failed) ? tint(t, set) : ''
+  // A tap on the ring sets what is there. On a fast panel a finger pressed on
+  // the ring is followed round it until it lifts; e-paper takes the tap alone.
   const onRing = (e: any) => {
     const temp = tempAt(e.localX, e.localY, e.width || D, v.lo, v.hi)
     if (temp !== null) setTo(temp)
   }
-  const chipAction = mode.action === 'cancel' ? cancel : mode.action === 'resume' ? () => ask('resume') : undefined
+  const ring = v.fast
+    ? {
+        onPointerDown: (e: any) => {
+          const temp = tempAt(e.localX, e.localY, e.width || D, v.lo, v.hi)
+          if (temp === null) return false
+          frameos.remember('dragging', Date.now())
+          setTo(temp)
+        },
+        onPointerMove: (e: any) => {
+          if (!e.buttons || !frameos.recall('dragging')) return false
+          const temp = tempAt(e.localX, e.localY, e.width || D, v.lo, v.hi, true)
+          if (temp === null) return false
+          frameos.remember('dragging', Date.now())
+          setTo(temp)
+        },
+        onPointerUp: () => {
+          if (!frameos.recall('dragging')) return false
+          frameos.remember('dragging', null)
+        },
+      }
+    : { onClick: onRing }
+  const chipAction =
+    mode.action === 'cancel' ? cancel
+      : mode.action === 'resume' ? () => ask('resume')
+      : mode.action === 'retry' ? () => ask('send')
+      : undefined
   return (
-    <div onClick={onRing} className={`relative w-[${D}px] h-[${D}px]`}>
+    <div {...ring} className={`relative w-[${D}px] h-[${D}px]`}>
       <DialRing t={t} D={D} lo={v.lo} hi={v.hi} set={set} now={r ? r.t : null} u={u} />
       <div className={`absolute left-0 top-0 w-[${D}px] h-[${D}px] flex flex-col items-center justify-center gap-[${px(6)}px]`}>
         {v.inside ? (
@@ -529,7 +593,7 @@ function Dial(v: RoomProps & { D: number; inside: boolean }) {
         <div className={`flex items-center gap-[${px(12)}px]`}>
           {small ? null : <RoundButton t={t} icon="minus" size={px(46)} onClick={() => turn(-1)} />}
           <div className={`flex justify-center w-[${big(150, 230)}px]`}>
-            <BigTemp c={set} u={u} size={big(88, 130)} className={v.pending ? tint(t, set) : ''} />
+            <BigTemp c={set} u={u} size={big(88, 130)} className={v.pending && !v.failed ? tint(t, set) : ''} />
           </div>
           {small ? null : <RoundButton t={t} icon="plus" size={px(46)} onClick={() => turn(1)} />}
         </div>
@@ -548,12 +612,14 @@ function Dial(v: RoomProps & { D: number; inside: boolean }) {
       </div>
       {v.inside && D >= 260 ? (
         <div className={`absolute left-0 w-[${D}px] top-[${Math.round(D * 0.83)}px] flex justify-center`}>
-          <div className={`flex max-w-[${Math.round(D * 0.56)}px]`}>
+          <div className={`flex gap-[${big(6, 9)}px] max-w-[${Math.round(D * (mode.action === 'retry' ? 0.7 : 0.56))}px]`}>
+            {mode.action === 'retry' ? <Chip t={t} icon="close" text="" size={big(14, 20)} onClick={cancel} className={t.primary} /> : null}
             {v.problem && !v.pending ? (
               <Chip t={t} icon="refresh" text={v.problem.short} size={big(14, 20)} className={t.banner} onClick={() => ask('refresh')} />
             ) : (
-              <Chip t={t} icon={mode.action ? 'close' : mode.icon} text={mode.chip} size={big(14, 20)} onClick={chipAction}
-                className={mode.action ? t.primary : t.chip} />
+              <Chip t={t} icon={mode.action === 'retry' ? 'refresh' : mode.action ? 'close' : mode.icon} text={mode.chip}
+                size={big(14, 20)} onClick={chipAction}
+                className={mode.action === 'retry' ? t.banner : mode.action ? t.primary : t.chip} />
             )}
           </div>
         </div>
@@ -576,16 +642,19 @@ function Stat({ t, z, icon, label, value }: { t: Theme; z: Sizes; icon: string; 
 
 // Beside the dial (a wide panel) or under it (a tall one): the room, how it
 // heats, the schedule and what to press.
-function Details(v: RoomProps & { z: Sizes; header: boolean; compact: boolean }) {
+// The room's details. `middle`: as tall as they are, for a column that
+// centers them; otherwise they fill the space under the dial, the footer at
+// its bottom.
+function Details(v: RoomProps & { z: Sizes; header: boolean; compact: boolean; middle?: boolean }) {
   const { t, z, r, u } = v
   const status = statusLine(r, v.set)
-  const mode = modeOf(r, v.pending, u)
+  const mode = modeOf(r, v.pending, v.failed, u)
   const stats = [
     <Stat t={t} z={z} icon="thermo" label="Room" value={r && r.t !== null ? `${degrees(r.t, u)}°` : '–'} />,
     <Stat t={t} z={z} icon="drop" label="Humidity" value={r && r.h !== null ? `${Math.round(r.h)}%` : '–'} />,
   ]
   return (
-    <div className={`flex flex-col flex-1 min-w-0 min-h-0 gap-[${z.s(12)}px]`}>
+    <div className={`flex flex-col min-w-0 gap-[${z.s(12)}px] ${v.middle ? '' : 'flex-1 min-h-0'}`}>
       {v.header ? <Title {...v} z={z} /> : null}
       <div className={`flex items-center gap-[${z.s(8)}px] ${r && r.heat > 0 && v.set !== null ? tint(t, v.set) : ''}`}>
         <Icon name={status.icon} size={z.s(20)} />
@@ -593,22 +662,26 @@ function Details(v: RoomProps & { z: Sizes; header: boolean; compact: boolean })
       </div>
       {v.compact ? null : <div className={`grid grid-cols-2 gap-[${z.s(10)}px]`}>{stats}</div>}
       <div className={`flex flex-col gap-[${z.s(10)}px] rounded-[${z.s(16)}px] p-[${z.s(14)}px] ${t.card}`}>
-        <div className={`flex items-center gap-[${z.s(8)}px]`}>
+        <div className={`flex items-center gap-[${z.s(8)}px] ${mode.action === 'retry' ? tint(t, 30) : ''}`}>
           <Icon name={mode.icon} size={z.s(20)} />
           <div className="flex flex-col flex-1 min-w-0">
             <span className={`text-[${z.s(17)}px] font-semibold ${v.compact ? 'line-clamp-2' : 'truncate'}`}>{mode.title}</span>
-            {mode.sub ? <span className={`text-[${z.s(14)}px] ${v.compact ? 'line-clamp-2' : 'truncate'} ${t.muted}`}>{mode.sub}</span> : null}
+            {mode.sub ? <span className={`text-[${z.s(14)}px] ${v.compact || mode.action === 'retry' ? 'line-clamp-2' : 'truncate'} ${t.muted}`}>{mode.sub}</span> : null}
           </div>
         </div>
         {mode.action === 'resume' ? <Wide t={t} z={z} icon="clock" text="Back to schedule" onClick={() => ask('resume')} /> : null}
-        {mode.action === 'cancel' ? (
+        {mode.action === 'cancel' || mode.action === 'retry' ? (
           <div className={`flex gap-[${z.s(8)}px]`}>
             <Wide t={t} z={z} icon="close" text="Cancel" onClick={cancel} plain />
-            <Wide t={t} z={z} icon="check" text="Set now" onClick={() => ask('send')} />
+            {mode.action === 'retry' ? (
+              <Wide t={t} z={z} icon="refresh" text="Try again" onClick={() => ask('send')} />
+            ) : (
+              <Wide t={t} z={z} icon="check" text="Set now" onClick={() => ask('send')} />
+            )}
           </div>
         ) : null}
       </div>
-      <div className="flex-1" />
+      {v.middle ? null : <div className="flex-1" />}
       {v.problem ? (
         <div onClick={() => ask('refresh')} className={`flex items-center gap-[${z.s(8)}px] rounded-[${z.s(12)}px] px-[${z.s(12)}px] py-[${z.s(8)}px] ${t.banner}`}>
           <Icon name="refresh" size={z.s(18)} />
@@ -660,11 +733,20 @@ function RoomView(v: RoomProps) {
   if (W >= H * 1.2) {
     const D = Math.min(H - 2 * m, Math.round(W * 0.54))
     const side = W - D - 3 * m
+    // The dial's open bottom holds only its end labels: what shows of it is
+    // about 0.88 of its box, and that is what stands in the middle, beside
+    // the details, which stand in the middle too (from the top, if they are
+    // taller than the room they have).
+    const top = Math.min(Math.round((H - D * 0.88) / 2), H - D)
     return (
-      <div className={`flex items-center w-[${W}px] h-[${H}px] gap-[${m}px] p-[${m}px] ${t.page}`}>
-        <Dial {...v} D={D} inside={false} />
-        <div className={`flex flex-col flex-1 min-w-0 h-[${H - 2 * m}px]`}>
-          <Details {...v} z={z} header compact={side / z.k < 270} />
+      <div className={`relative w-[${W}px] h-[${H}px] ${t.page}`}>
+        <div className={`absolute left-[${m}px] top-[${top}px]`}>
+          <Dial {...v} D={D} inside={false} />
+        </div>
+        <div className={`absolute left-[${D + 2 * m}px] top-[${m}px] w-[${side}px] h-[${H - 2 * m}px] flex flex-col`}>
+          <div className="flex-1" />
+          <Details {...v} z={z} header compact={side / z.k < 270} middle />
+          <div className="flex-1" />
         </div>
       </div>
     )

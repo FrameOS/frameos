@@ -33,10 +33,15 @@ export const query = (values: Record<string, string>) =>
 // and `every` are a sign-in that is waiting for the person; `ended` says why
 // the last one stopped ("expired", "denied", "signedOut"), and then the
 // screen waits for a tap before it asks for a new code.
+// The sign-in. Its refresh token is the scene's secret field `signIn` (shown
+// as a password in the scene's settings, kept with them); the rest is the
+// private `auth`, whose `of` says which refresh token its access token came
+// from.
 export type Auth = {
   access?: string
   expires?: number
   refresh?: string
+  of?: string
   device?: string
   code?: string
   link?: string
@@ -89,6 +94,11 @@ export function readKept<T>(app, key: string): T {
     }
   }
   return (saved && typeof saved === 'object' ? saved : {}) as T
+}
+// A text field as this render left it.
+export function readText(app, key: string): string {
+  const value = key in written ? written[key] : app.state[key]
+  return typeof value === 'string' ? value.trim() : ''
 }
 export function writeKept(key: string, value: any) {
   written[key] = value
@@ -386,5 +396,9 @@ export function problemOf(reply: Reply) {
   if (reply.status === 403) return 'tado° says this account may not do that.'
   if (reply.status === 404) return 'tado° does not know that home or room any more.'
   if (!reply.status) return `Could not reach tado°: ${reply.error}`
-  return `tado° answered HTTP ${reply.status}.`
+  // tado° says why in `errors`; a proxy in between (an editor's preview) in `error`.
+  const data = reply.data || {}
+  const first = Array.isArray(data.errors) ? data.errors[0] || {} : {}
+  const why = String(first.title || first.code || data.error || '').slice(0, 80)
+  return `tado° answered HTTP ${reply.status}${why ? `: ${why}` : ''}.`
 }

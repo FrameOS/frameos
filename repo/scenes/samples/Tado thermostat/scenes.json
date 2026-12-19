@@ -109,6 +109,16 @@
         "persist": "disk"
       },
       {
+        "name": "signIn",
+        "label": "tado° sign-in",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "hint": "Filled in by the frame once you sign in on it: tado°'s sign-in token. It stays in this scene's settings on the frame, like a password. tado° gives a new one each time the frame uses it, and the frame keeps that here. Empty it to sign out (or to sign in to another account). Copied to another frame it signs that one in and this one out.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "readEvery",
         "role": "refreshInterval",
         "label": "Read tado° every (seconds)",
@@ -142,7 +152,7 @@
       },
       {
         "name": "auth",
-        "label": "tado° sign-in",
+        "label": "tado° access token",
         "type": "json",
         "value": "",
         "access": "private",

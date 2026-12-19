@@ -85,8 +85,11 @@ function tado(answers: Answers = {}) {
     return mock.response(404, { errors: [{ code: 'notFound' }] })
   })
 }
+// Signed in: the refresh token in the secret field, the access token beside
+// it in the private `auth`, tagged with the end of the token it came from.
 const signedIn = (extra: any = {}) => ({
-  auth: { access: 'eyJ.access', expires: NOW + 500 * 1000, refresh: 'refresh-1', at: 1 },
+  signIn: 'refresh-1',
+  auth: { access: 'eyJ.access', expires: NOW + 500 * 1000, of: 'refresh-1', at: 1 },
   ...extra,
 })
 const known = (extra: any = {}) =>
@@ -124,7 +127,10 @@ describe('the sign-in', () => {
     expect(form(poll[1].body)).toEqual({ client_id: CLIENT_ID, device_code: DEVICE.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' })
     allowed = true
     const tree = at(NOW + 12000, () => get(app, makeContext()))
-    expect(app.state.auth).toMatchObject({ access: 'eyJ.access', refresh: 'refresh-1' })
+    // The refresh token goes into the secret field, the access token stays private.
+    expect(app.state.signIn).toBe('refresh-1')
+    expect(app.state.auth).toMatchObject({ access: 'eyJ.access', of: 'refresh-1' })
+    expect(app.state.auth.refresh).toBe(undefined)
     expect(app.state.auth.device).toBe(undefined)
     expect(urls(http)).toContain('GET https://my.tado.com/api/v2/me')
     expect(textOf(tree)).toContain('Living room')
@@ -146,21 +152,60 @@ describe('the sign-in', () => {
 
   it('renews the access token with the refresh token and keeps the new refresh token', () => {
     const http = tado({ 'oauth2/token': () => mock.json({ ...TOKENS, access_token: 'eyJ.new', refresh_token: 'refresh-2' }) })
-    const app = makeApp({ state: known({ room: 'Living room', auth: { access: 'old', expires: NOW - 1000, refresh: 'refresh-1' } }) })
+    const app = makeApp({ state: known({ room: 'Living room', auth: { access: 'old', expires: NOW - 1000, of: 'refresh-1' } }) })
     at(NOW, () => get(app, makeContext()))
     const refresh = http.calls.find(([url]) => url.endsWith('/oauth2/token'))
     expect(form(refresh[1].body)).toEqual({ client_id: CLIENT_ID, grant_type: 'refresh_token', refresh_token: 'refresh-1' })
-    expect(app.state.auth).toMatchObject({ access: 'eyJ.new', refresh: 'refresh-2' })
+    // tado° hands out a new refresh token each time: the field follows it.
+    expect(app.state.signIn).toBe('refresh-2')
+    expect(app.state.auth).toMatchObject({ access: 'eyJ.new', of: 'refresh-2' })
     const read = http.calls.find(([url]) => url.endsWith('/zones/1/state'))
     expect(read[1].headers.Authorization).toBe('Bearer eyJ.new')
   })
 
   it('shows the sign-in again when tado° has ended it', () => {
     tado({ 'oauth2/token': () => mock.response(400, { error: 'invalid_grant' }) })
-    const app = makeApp({ state: known({ room: 'Living room', auth: { access: 'old', expires: NOW - 1000, refresh: 'gone' } }) })
+    const app = makeApp({ state: known({ room: 'Living room', signIn: 'gone', auth: { access: 'old', expires: NOW - 1000, of: 'gone' } }) })
     const tree = at(NOW, () => get(app, makeContext()))
-    expect(app.state.auth).toEqual({ ended: 'signedOut' })
+    expect(app.state.auth).toEqual({ ended: 'signedOut', of: '' })
+    expect(app.state.signIn).toBe('')
     expect(textOf(tree)).toContain('signed this frame out')
+  })
+
+  it('signs out when the sign-in field is emptied, and asks for a new code', () => {
+    const http = tado()
+    const app = makeApp({ state: known({ room: 'Living room', signIn: '' }) })
+    const tree = at(NOW, () => get(app, makeContext()))
+    expect(urls(http)).toEqual(['POST https://login.tado.com/oauth2/device_authorize'])
+    expect(app.state.auth.access).toBe(undefined)
+    expect(textOf(tree)).toContain('7BQ5ZQ')
+  })
+
+  it('signs in with a token pasted into the field, not the access token of the one before', () => {
+    const http = tado({ 'oauth2/token': () => mock.json({ ...TOKENS, access_token: 'eyJ.pasted', refresh_token: 'pasted-2' }) })
+    const app = makeApp({ state: known({ room: 'Living room', signIn: 'pasted-1' }) })
+    at(NOW, () => get(app, makeContext()))
+    const refresh = http.calls.find(([url]) => url.endsWith('/oauth2/token'))
+    expect(form(refresh[1].body).refresh_token).toBe('pasted-1')
+    expect(app.state.signIn).toBe('pasted-2')
+    const read = http.calls.find(([url]) => url.endsWith('/zones/1/state'))
+    expect(read[1].headers.Authorization).toBe('Bearer eyJ.pasted')
+  })
+
+  it('moves a sign-in kept the old way into the field', () => {
+    const http = tado()
+    const app = makeApp({ state: known({ room: 'Living room', signIn: '', auth: { access: 'eyJ.access', expires: NOW + 500000, refresh: 'old-way' } }) })
+    at(NOW, () => get(app, makeContext()))
+    expect(app.state.signIn).toBe('old-way')
+    expect(app.state.auth).toMatchObject({ access: 'eyJ.access', of: 'old-way' })
+    expect(app.state.auth.refresh).toBe(undefined)
+    // Its access token still works, now and at the next render: no sign-in request.
+    at(NOW + 60000, () => onEvent(app, button('primary')))
+    at(NOW + 60000, () => get(app, makeContext()))
+    expect(urls(http)).toEqual([
+      'GET https://my.tado.com/api/v2/homes/1234/zones/1/state',
+      'GET https://my.tado.com/api/v2/homes/1234/zones/1/state',
+    ])
   })
 })
 
@@ -222,8 +267,8 @@ describe('the knob', () => {
     expect(textOf(tree)).toContain('21')
     expect(textOf(tree)).toContain('.5')
     expect(http.calls.length).toBe(0)
-    expect(app.nextSleep).toBeGreaterThan(2)
-    at(NOW + 2900, () => get(app, makeContext()))
+    expect(app.nextSleep).toBeGreaterThan(3)
+    at(NOW + 4400, () => get(app, makeContext()))
     expect(urls(http)).toEqual(['PUT https://my.tado.com/api/v2/homes/1234/zones/1/overlay'])
     expect(JSON.parse(http.calls[0][1].body)).toEqual({
       setting: { type: 'HEATING', power: 'ON', temperature: { celsius: 21.5 } },
@@ -252,6 +297,44 @@ describe('the knob', () => {
     expect(onEvent(app, makeContext({ event: 'back' }))).toBe(true)
     at(NOW + 5000, () => get(app, makeContext()))
     expect(http.calls.length).toBe(0)
+  })
+
+  it('keeps a change tado° did not take on the dial, and sends it again when asked', () => {
+    let refuse = true
+    const http = tado({
+      'PUT https://my.tado.com': (url, o) =>
+        refuse ? mock.response(400, { error: 'method_not_allowed' }) : mock.response(200, { type: 'MANUAL' }, { headers: LIMITS }),
+    })
+    const app = makeApp({ state: ready() })
+    at(NOW, () => get(app, makeContext()))
+    at(NOW + 100, () => onEvent(app, button('next')))
+    const tree = at(NOW + 4200, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(1)
+    expect(textOf(tree)).toContain('Not sent')
+    expect(textOf(tree)).toContain('method_not_allowed')
+    expect(textOf(tree)).toContain('21')
+    expect(textOf(tree)).toContain('.5')
+    // Not sent again by itself: each try is one of the day's requests.
+    at(NOW + 60000, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(1)
+    refuse = false
+    expect(onEvent(app, button('primary'))).toBe(true)
+    at(NOW + 61000, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(2)
+    expect(app.state.last.rooms['1'].set).toBe(21.5)
+  })
+
+  it('waits for the finger to lift before sending a change dragged round the ring', () => {
+    const http = tado()
+    const app = makeApp({ state: ready() })
+    at(NOW, () => get(app, makeContext()))
+    frameos.remember('pending', { room: '1', set: 23, at: NOW })
+    frameos.remember('dragging', NOW + 4000)
+    at(NOW + 5000, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(0)
+    frameos.remember('dragging', null)
+    at(NOW + 5100, () => get(app, makeContext()))
+    expect(JSON.parse(http.calls[0][1].body).setting.temperature).toEqual({ celsius: 23 })
   })
 
   it('goes back to the schedule on a press of the knob when set by hand', () => {
@@ -344,8 +427,8 @@ describe('tado X', () => {
     // The rooms came with the home: no second read.
     expect(urls(http).filter((url) => url.includes('hops')).length).toBe(1)
     expect(textOf(tree)).toContain('19.6°')
-    onEvent(app, button('next'))
-    at(NOW + 3000, () => get(app, makeContext()))
+    at(NOW, () => onEvent(app, button('next')))
+    at(NOW + 4200, () => get(app, makeContext()))
     const [url, options] = http.calls[http.calls.length - 1]
     expect(url).toBe('https://hops.tado.com/homes/1234/rooms/1/manualControl')
     expect(JSON.parse(options.body)).toEqual({ setting: { power: 'ON', temperature: { value: 20.5 } }, termination: { type: 'MANUAL' } })

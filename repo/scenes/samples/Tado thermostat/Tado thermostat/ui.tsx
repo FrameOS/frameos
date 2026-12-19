@@ -204,14 +204,16 @@ export type DialProps = {
 }
 
 // Where on the dial a tap landed, as a temperature, or null for its middle
-// and its open bottom.
-export function tempAt(x: number, y: number, D: number, lo: number, hi: number) {
+// and its open bottom. A finger dragged round it (`drag`) is followed
+// anywhere but its very middle, and past either end it holds that end.
+export function tempAt(x: number, y: number, D: number, lo: number, hi: number, drag = false) {
   const c = D / 2
   const dx = x - c
   const dy = y - c
   const distance = Math.sqrt(dx * dx + dy * dy)
-  if (distance < D * 0.3 || distance > D * 0.52) return null
+  if (drag ? distance < D * 0.08 : distance < D * 0.3 || distance > D * 0.52) return null
   const angle = (Math.atan2(dx, -dy) * 180) / Math.PI
+  if (drag && (angle < START || angle > START + SPAN)) return angle > 0 ? hi : lo
   if (angle < START - 8 || angle > START + SPAN + 8) return null
   const f = Math.max(0, Math.min(1, (angle - START) / SPAN))
   return lo + f * (hi - lo)
@@ -336,7 +338,7 @@ export function Chip({ t, icon, text, size, onClick, className }: { t: Theme; ic
   return (
     <div onClick={onClick} className={`flex items-center gap-[${Math.round(size * 0.4)}px] rounded-full px-[${Math.round(size * 0.85)}px] py-[${Math.round(size * 0.4)}px] ${className || t.chip}`}>
       {icon ? <Icon name={icon} size={Math.round(size * 1.15)} /> : null}
-      <span className={`text-[${size}px] font-semibold truncate`}>{text}</span>
+      {text ? <span className={`text-[${size}px] font-semibold truncate`}>{text}</span> : null}
     </div>
   )
 }
