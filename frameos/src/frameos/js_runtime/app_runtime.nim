@@ -53,6 +53,8 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
   import frameos/sound
   import frameos/panel_canvas # isPanelCanvas: a video may be a display plane there
   import frameos/spawn_guard
+when defined(frameosEmbedded):
+  import frameos/sound_embedded # docs/audio.md "ESP32": the firmware's player and recorder
 import frameos/js_runtime/jsx
 import frameos/ui/layout
 import std/hashes
@@ -216,6 +218,9 @@ type
       ## config.json `permissions` asks for "store": `frameos.storeAction`,
       ## installing, updating and removing the frame's scenes and choosing its
       ## layout (docs/scene-store.md).
+    microphoneGrant*: bool
+      ## config.json `permissions` asks for "microphone": `frameos.record`
+      ## (docs/audio.md "Recording").
     js*: QuickJS
     ready*: bool
     initialized*: bool
@@ -3303,6 +3308,10 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
       # the frame's level, and the kind of output each kind of sound goes to.
       when not defined(frameosEmbedded) and not defined(frameosWasm):
         result = jsonToJS(ctx, soundView(e.owner.frameConfig))
+      elif defined(frameosEmbedded):
+        let view = embeddedSoundView()
+        if view.len == 0: undef = true
+        else: result = JS_ParseJSON(ctx, view.cstring, view.len.csize_t, "<sound>")
       else:
         undef = true
     of "status":
@@ -4937,10 +4946,11 @@ proc settingsKeysFromConfig*(config: JsonNode): seq[string] =
       if key.kind == JString and key.getStr().len > 0:
         result.add(key.getStr())
 
-proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store: bool] =
+proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, code, store, microphone: bool] =
   ## config.json `permissions`: exactly what the app asks for. No list, or a
   ## value that is not one, asks for nothing. "frame" is `frameos.frame`,
-  ## "code" `frameos.code`, "store" `frameos.storeAction`.
+  ## "code" `frameos.code`, "store" `frameos.storeAction`, "microphone"
+  ## `frameos.record`.
   ## One pass for them all: a second walk of the list cost 0.5 KB of ESP32 flash.
   result.assets = agOwnFolder
   let declared = config{"permissions"}
@@ -4952,6 +4962,7 @@ proc grantsFromConfig*(config: JsonNode): tuple[assets: JsAssetGrant, frame, cod
       of "frame": result.frame = true
       of "code": result.code = true
       of "store": result.store = true
+      of "microphone": result.microphone = true
       else: discard
 
 template assetGrantFromConfig*(config: JsonNode): JsAssetGrant = grantsFromConfig(config).assets
@@ -4987,6 +4998,7 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
     runtime.filesGrant = filesGrantFromConfig(config)
   runtime.codeGrant = grants.code
   runtime.storeGrant = grants.store
+  runtime.microphoneGrant = grants.microphone
   if config{"jsx"}.getStr() == "tree":
     runtime.tree = true
   runtime.reload = reload
