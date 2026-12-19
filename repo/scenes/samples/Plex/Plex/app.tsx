@@ -17,13 +17,21 @@
 // code) to enter at plex.tv/link, and keeps the sign-in in the scene's
 // settings like a password. Everything else it asks the server itself;
 // posters come from the server's own image transcoder at the size drawn.
-import { connect, findServer, lanBlocked, newClientId, readContinue, readDetails, readLibraries, readLibrary, readPlaying, readRecent, search, checkPin, startPin } from './plex'
+//
+// On a Raspberry Pi with a screen a movie or an episode also plays on the
+// frame, without sound, in a stream the server makes for the panel's size
+// (watch.ts, player.tsx); the server hears where it is, so Continue watching
+// and what was watched follow on every other device.
+import { connect, findServer, lanBlocked, newClientId, pictureUrl, readContinue, readDetails, readLibraries, readLibrary, readPlaying, readRecent, search, checkPin, startPin } from './plex'
 import type { Details, Item, Library, Page, Pin, Playing, Reply, Server } from './plex'
 import { clockOf, lookOf, measures } from './ui'
 import { act, askFor, back, focusTo, keepNav, navNow, topOf, turnPage } from './nav'
 import type { Nav, Screen, Target } from './nav'
 import { DetailsView, GridView, HomeView, LibrariesView, PlayingView, SignInView, TroubleView, gridOf } from './views'
 import type { Model, Problem } from './views'
+import { WATCHED_AT, endStream, episodesOf, following, markWatched, newSession, onHomeNetwork, refusal, streamOf, tell, upNext } from './watch'
+import { CONTROLS_MS, GATHER_MS, PlayerView, TELL_MS, keepWatch, leave, playNext, playPause, seekBy, showControls, tryAgain, watchNow, watching, whyNoPlay } from './player'
+import type { Watch } from './player'
 
 const MINUTE = 60000
 const HOUR = 60 * MINUTE
@@ -48,6 +56,8 @@ type Settings = {
   showPlaying: boolean
   cycle: number
   interval: number
+  play: string
+  stop: boolean
 }
 function settingsOf(app): Settings {
   return {
@@ -58,6 +68,8 @@ function settingsOf(app): Settings {
     showPlaying: app.state.showPlaying !== false && app.state.showPlaying !== 'false',
     cycle: Math.max(0, Number(app.state.cycle) || 0),
     interval: Math.max(30, Number(app.state.readEvery) || 300),
+    play: String(app.state.play ?? '').trim(),
+    stop: String(app.state.stop ?? '') === 'stop',
   }
 }
 
@@ -165,8 +177,45 @@ function press() {
   return act(shown.targets[Math.min(cur, shown.n - 1)], true)
 }
 
+// The player's keys: the knob or next and previous seek, a press pauses (or
+// answers what the screen asks once a video ended or failed), Back stops.
+function playerKey(w: Watch, what: string) {
+  if (what === 'ahead') return seekBy(30)
+  if (what === 'behind') return seekBy(-10)
+  if (what === 'back') return leave()
+  if (what === 'press') {
+    if (w.ended) return w.next ? playNext() : leave()
+    if (w.error) return w.retry ? tryAgain() : leave()
+    return playPause()
+  }
+  return showControls()
+}
+
 export function onEvent(app, context) {
   const p = context.payload || {}
+  const w = watching()
+  if (w) {
+    if (context.event === 'button') {
+      if (p.action && p.action !== 'press') return false
+      const role = String(p.role || '')
+      return playerKey(w, role === 'next' ? 'ahead' : role === 'prev' ? 'behind' : role === 'primary' ? 'press' : role === 'back' ? 'back' : 'show')
+    }
+    if (context.event === 'back') return leave()
+    if (context.event === 'keyDown') {
+      if (p.ctrl || p.alt || p.meta) return false
+      const key = String(p.key || '')
+      if (key === 'ArrowRight') return playerKey(w, 'ahead')
+      if (key === 'ArrowLeft') return playerKey(w, 'behind')
+      if (key === 'Enter' || key === ' ' || key === 'k') return playerKey(w, 'press')
+      if (key === 'Escape' || key === 'Backspace') return leave()
+      return playerKey(w, 'show')
+    }
+    if (context.event === 'wheel') {
+      const delta = Number(p.deltaY) || 0
+      return delta ? playerKey(w, delta > 0 ? 'ahead' : 'behind') : false
+    }
+    return false
+  }
   if (context.event === 'button') {
     if (p.action && p.action !== 'press') return false
     const role = String(p.role || '')
@@ -261,6 +310,7 @@ export function get(app, context) {
   const model: Model = {
     look, m, W, H, round, fast, scale, now,
     server: null, screen: { v: 'home' }, depth: 1, focus: undefined, targets: [], problem: null, note,
+    play: { why: '', next: null },
   }
   const show = (ui: any, shown: Partial<Shown> & { v: string }) => {
     frameos.remember('shown', {
@@ -448,6 +498,233 @@ export function get(app, context) {
   if (!nav.stack.length || nav.seen !== wish || asked === 'reset') nav = { stack: [baseOf(s)], seen: wish, touched: 0 }
   else nav = JSON.parse(navBefore)
   const idle = now - (nav.touched || 0) >= LEFT_ALONE
+
+  // ------------------------------------------------ playing on the frame
+  const noPlay = whyNoPlay(app)
+  model.play = { why: noPlay, next: null }
+  const say = (text: string) => {
+    model.note = text
+    frameos.remember('note', { text, until: now + 2 * MINUTE })
+  }
+  const withoutPlayer = () => {
+    nav.stack = nav.stack.filter((screen) => screen.v !== 'player')
+    if (!nav.stack.length) nav.stack = [baseOf(s)]
+  }
+  // A title from the "Play" setting: a movie or an episode by its name, a
+  // show's next episode by the show's name, or "next episode of" a show.
+  const toPlay = (words: string): { key: string; at: number; title: string } | null => {
+    const asked = /^next episode of\s+(.+)$/i.exec(words)
+    const read = attempt(() => search(client, place, asked ? asked[1] : words))
+    const item = read && read.item
+    if (!item) return null
+    if (item.type === 'show') {
+      const leaves = attempt(() => episodesOf(client, place, item.key))
+      const next = leaves && leaves.episodes ? upNext(leaves.episodes) : null
+      if (!next) return null
+      return { key: next.key, at: next.offset > 0 && !next.watched ? next.offset : 0, title: `${item.title}, ${next.sub.split(' · ').slice(1).join(' · ')}` }
+    }
+    if (asked || !['movie', 'episode', 'clip'].includes(item.type)) return null
+    return { key: item.key, at: item.offset > 0 && !item.watched ? item.offset : 0, title: item.title }
+  }
+  // "Do once": stop, or play.
+  if (s.stop) {
+    keep('stop', '')
+    if (nav.stack.some((screen) => screen.v === 'player') || watchNow()) {
+      withoutPlayer()
+      say('Stopped the video')
+    }
+  }
+  if (s.play) {
+    keep('play', '')
+    // The first half of the reason is the one a header has room for.
+    if (noPlay) say(`${noPlay.split(';')[0].replace(/\.$/, '')}.`)
+    else if (place.uri && !trouble) {
+      const found = toPlay(s.play)
+      if (found) {
+        withoutPlayer()
+        nav.stack.push({ v: 'player', key: found.key, at: found.at })
+        nav.touched = now
+        say(`Playing ${found.title}`)
+      } else say(`Nothing called “${s.play}” to play on ${place.name}`)
+    }
+  }
+
+  // A video the frame no longer shows: stopped, and the server told where.
+  let w = watchNow()
+  const atTop = topOf(nav)
+  if (w && (atTop.v !== 'player' || atTop.key !== w.key)) {
+    if (w.vid) frameos.releaseVideo({ id: w.vid } as any)
+    if (place.uri && w.stream) {
+      if (w.started && !w.ended) tell(client, place, w.session, w.key, 'stopped', w.pos, w.duration)
+      if (!w.marked && w.duration && w.pos >= w.duration * WATCHED_AT) markWatched(client, place, w.key)
+      endStream(client, place, w.stream)
+    }
+    keepWatch(null)
+    w = null
+    // Continue watching and the title's own page moved.
+    frameos.remember('pages', null)
+    if (cache.cont) {
+      cache.cont = { ...cache.cont, at: 0 }
+      cacheChanged = true
+    }
+  }
+  if (atTop.v === 'player' && atTop.key) {
+    const ui = playerTurn(atTop, w)
+    if (ui) {
+      frameos.remember('nav', nav)
+      if (JSON.stringify(nav) !== navBefore) keepNav(nav)
+      if (cacheChanged) keep('cache', cache)
+      if (app.state.fullScreen !== true) keep('fullScreen', true)
+      return show(ui, { v: 'player', single: true })
+    }
+  }
+
+  // One turn of the player; null once it went back to the title's page.
+  function playerTurn(screen: Screen, was: Watch | null): any {
+    const key = String(screen.key)
+    const size = { w: W * scale, h: H * scale }
+    let w = was
+    if (!w) {
+      const read = place.uri ? attempt(() => readDetails(client, place, key, now)) : null
+      const d = read && read.details
+      const episode = d && d.type === 'episode'
+      // Started again (a restart, a reboot): from where the server has it.
+      const from = screen.played && d && d.offset > 0 && !d.watched ? d.offset : Math.max(0, screen.at || 0)
+      w = {
+        key,
+        title: d ? (episode && d.show ? d.show : d.title) : 'This title',
+        line: d ? (episode ? [d.sub.split(' · ').slice(1).join(' · '), d.title].filter(Boolean).join(' · ') : d.year ? String(d.year) : '') : '',
+        type: d ? d.type : '',
+        duration: d ? d.duration : 0,
+        showKey: d ? d.showKey : '',
+        art: d ? d.art || d.thumb : '',
+        session: newSession(),
+        stream: null, opened: 0, pos: from, paused: false, aim: 0, aimAt: 0,
+        controlsUntil: now + CONTROLS_MS, told: 0, started: false, marked: false,
+        ended: false, endedAt: 0, next: null, error: '', retry: false, state: '', vid: 0,
+      }
+      if (noPlay) w.error = noPlay
+      else if (!place.uri) {
+        w.error = unreachable().text
+        w.retry = true
+      } else if (!d) {
+        w.error = problem ? problem.text : 'The server does not have this title any more.'
+        w.retry = !!problem
+      }
+    }
+    // A stream, when there is none: at the start, and after Try again.
+    if (!w.error && !w.ended && !w.stream) {
+      const asked = streamOf(client, place, key, size.w, size.h, w.pos, w.session)
+      if (asked.stream) {
+        w.stream = asked.stream
+        w.opened = asked.stream.direct ? w.pos : 0
+      } else {
+        w.error = refusal(asked, onHomeNetwork(place))
+        w.retry = !asked.reply.status || asked.reply.status >= 500
+      }
+    }
+    // A seek the keys gathered: a file jumps there; a transcode is let go
+    // and the server asked for one that starts there.
+    let jump = -1
+    if (w.aimAt && now - w.aimAt >= GATHER_MS - 50 && w.stream && !w.error && !w.ended) {
+      if (w.stream.direct) jump = w.aim
+      else {
+        endStream(client, place, w.stream)
+        const asked = streamOf(client, place, key, size.w, size.h, w.aim, w.session)
+        if (asked.stream) {
+          w.stream = asked.stream
+          w.opened = asked.stream.direct ? w.aim : 0
+        } else {
+          w.error = refusal(asked, onHomeNetwork(place))
+          w.retry = true
+        }
+      }
+      w.pos = w.aim
+      w.aimAt = 0
+      w.told = 0
+    }
+    let video: any = null
+    if (w.stream && !w.error && !w.ended) {
+      video = frameos.video('plex', { src: w.stream.url, paused: w.paused, start: w.opened / 1000, fit: 'contain', headers: w.stream.headers })
+      if (!video || !video.id) {
+        // No video here at all (an ESP32, a browser's preview), or a stream
+        // this frame may not open.
+        const said = String((video && video.error) || '')
+        if (!said || /raspberry pi/i.test(said)) {
+          w.error = 'Playing needs a Raspberry Pi frame with a screen.'
+          frameos.remember('videoOk', { why: w.error })
+        } else {
+          w.error = lanBlocked(said) ? `${said} Turn on Local network access for this frame in FrameOS Cloud.` : `The frame could not open the stream: ${said}`
+          w.retry = true
+        }
+        endStream(client, place, w.stream)
+        video = null
+      } else {
+        w.vid = video.id
+        if (jump >= 0) frameos.seekVideo(video, jump / 1000)
+        if (video.state === 'error') {
+          w.error = `The stream stopped: ${video.error || 'the server sent nothing more'}`
+          w.retry = true
+        } else if (video.state !== 'loading' && jump < 0) w.pos = (w.stream.direct ? 0 : w.stream.from) + Number(video.time || 0) * 1000
+      }
+    }
+    // The server hears where the frame is: at the start, at a pause or a
+    // resume, and every 10 seconds; watched once 90% is behind.
+    if (video && (video.state === 'playing' || video.state === 'paused') && w.stream) {
+      const state = w.paused ? 'paused' : 'playing'
+      if (!w.started || state !== w.state || now - w.told >= TELL_MS) {
+        tell(client, place, w.session, key, state, w.pos, w.duration)
+        w.told = now
+        w.state = state
+        if (!w.started) {
+          w.started = true
+          screen.played = true
+        }
+      }
+      if (!w.marked && w.duration && w.pos >= w.duration * WATCHED_AT) {
+        markWatched(client, place, key)
+        w.marked = true
+      }
+    }
+    // The end: told, marked, let go, and an episode's next one offered.
+    if (video && video.state === 'ended' && !w.ended) {
+      w.ended = true
+      w.endedAt = now
+      w.pos = w.duration || w.pos
+      if (w.stream) {
+        tell(client, place, w.session, key, 'stopped', w.pos, w.duration)
+        endStream(client, place, w.stream)
+      }
+      if (!w.marked) markWatched(client, place, key)
+      w.marked = true
+      frameos.releaseVideo(video)
+      w.vid = 0
+      video = null
+      if (w.type === 'episode' && w.showKey) {
+        const leaves = attempt(() => episodesOf(client, place, w.showKey))
+        w.next = leaves && leaves.episodes ? following(leaves.episodes, key) : null
+      }
+    }
+    // Left on its last screen, or on what went wrong, it goes back to the
+    // title's page by itself after a while.
+    if ((w.ended || w.error) && now - (w.endedAt || (w.endedAt = now)) >= 2 * MINUTE) {
+      keepWatch(null)
+      nav.stack.pop()
+      if (!nav.stack.length) nav.stack = [baseOf(s)]
+      return null
+    }
+    keepWatch(w)
+    // When to draw again: the video asks for its own frames; this is for
+    // the controls going, a gathered seek, a start, and the server's 10 s.
+    let wake = TELL_MS
+    if (w.aimAt) wake = Math.min(wake, Math.max(100, GATHER_MS - (now - w.aimAt)))
+    if (w.controlsUntil > now) wake = Math.min(wake, w.controlsUntil - now + 50)
+    if (!video || video.state === 'loading') wake = Math.min(wake, 1000)
+    if (w.ended || w.error) wake = 2 * MINUTE - (now - w.endedAt) + 100
+    frameos.setNextSleep(Math.max(0.1, wake / 1000))
+    const still = w.art && !w.error ? pictureUrl(place, w.art, size.w, size.h) : ''
+    return PlayerView(w, { look, m, W, H, now, video, still, round })
+  }
 
   // ------------------------------------------------ reading, as needed
   if (cache.of !== place.id) {
@@ -684,7 +961,15 @@ export function get(app, context) {
     ui = LibrariesView(model, { libraries: (cache.libs && cache.libs.list) || [], serverName, peeks: (cache.peeks && cache.peeks.of) || {} })
   } else if (top.v === 'item') {
     const details = detailsOf(top)
-    if (details && top.focus !== undefined && top.focus >= details.children.length) top.focus = model.focus = details.children.length ? details.children.length - 1 : undefined
+    if (details && !noPlay && (details.type === 'show' || details.type === 'season')) {
+      const showKey = details.type === 'show' ? details.key : details.showKey
+      const season = details.type === 'season' ? ` · S${details.index} · E` : ''
+      const next = fromPages<{ e: Item | null }>(`next:${details.key}`, () => {
+        const read = showKey ? attempt(() => episodesOf(client, place, showKey)) : null
+        return read && read.episodes ? { e: upNext(read.episodes.filter((e) => !season || e.sub.includes(season))) } : null
+      })
+      model.play.next = next ? next.e : null
+    }
     ui = DetailsView(model, details, model.problem && !details ? model.problem.text : loading)
   } else {
     const shelves = [
@@ -694,9 +979,11 @@ export function get(app, context) {
     ui = HomeView(model, { playing, shelves, libraries: (cache.libs && cache.libs.list) || [], serverName })
     shown = round ? { v: 'home', wrap: true, cur: Math.max(0, model.focus || 0) } : { v: 'home', rows: model.targets.map((target) => target.row || 0) }
   }
-  if (model.focus !== undefined && model.focus >= model.targets.length) model.focus = model.targets.length ? model.targets.length - 1 : undefined
+  // Past the last thing on the screen (a page that got shorter): its last one.
+  if (model.focus !== undefined && model.focus >= model.targets.length) model.focus = top.focus = model.targets.length ? model.targets.length - 1 : undefined
 
   // ------------------------------------------------ kept for the next render
+  if (app.state.fullScreen === true || app.state.fullScreen === 'true') keep('fullScreen', false)
   frameos.remember('nav', nav)
   if (JSON.stringify(nav) !== navBefore) keepNav(nav)
   if (cacheChanged) keep('cache', cache)
