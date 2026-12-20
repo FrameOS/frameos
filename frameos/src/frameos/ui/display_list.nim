@@ -686,6 +686,13 @@ proc coversOpaque*(list: DisplayList, width, height: int): bool =
     # A drawing: pixie's own answer for its document.
     let svg = first.parsedSvg(list.rootOf(width, height), first.units[0], first.units[1])
     return not svg.isNil and list.rootOf(width, height) == mat3() and svg.coversOpaque(width, height)
+  if first.kind == dlSvg:
+    # A UI whose first paint is an <svg> (a chess board's background): pixie's
+    # answer for its elements where they land on the target, as it answered
+    # for the UI's whole SVG before the display list. Without it such a UI
+    # was drawn whole at every render (the E1003's Chess puzzle, 1.2 s).
+    let svg = first.parsedSvg(list.rootOf(width, height), first.units[0], first.units[1])
+    return not svg.isNil and svg.coversOpaque(width, height)
   if first.kind != dlRect or first.opacity < 1 or first.color.a < 255 or first.w == 0 or first.h == 0:
     return false
   let

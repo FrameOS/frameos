@@ -599,16 +599,21 @@ suite "ui layout":
         let fill = if i == lit: "#f59e0b" elif (i + i div 8) mod 2 == 0: "#eeeed2" else: "#769656"
         drawing.children.add SvgNode(tag: "rect", attrs: @[("x", $x), ("y", $y), ("width", "30"),
           ("height", "30"), ("fill", fill)])
-      el("div", "flex flex-col items-center p-2 bg-slate-900", el("div", "text-white text-sm", txt("Puzzle")), drawing)
+      # Its background is the <svg>'s first element, not a box's: the list's
+      # first paint covers the target only by pixie's answer for the <svg>.
+      drawing.children.insert(SvgNode(tag: "rect", attrs: @[("width", "240"), ("height", "240"),
+        ("fill", "#1e293b")]), 0)
+      el("div", "w-full h-full", drawing)
     let memo = UiMemo()
     var regions: seq[UiRegion]
     let
-      before = layoutUi(board(-1), 300, 300, UiInput(), regions, memo)
-      changed = layoutUi(board(27), 300, 300, UiInput(), regions, memo)
+      before = layoutUi(board(-1), 240, 240, UiInput(), regions, memo)
+      changed = layoutUi(board(27), 240, 240, UiInput(), regions, memo)
     var placedA, placedB: Placed
-    before.place(300, 300, placedA)
-    changed.place(300, 300, placedB)
+    before.place(240, 240, placedA)
+    changed.place(240, 240, placedB)
     keepingParses:
+      check changed.coversOpaque(240, 240)
       let damage = diffLists(before, placedA, before.versionsOf, changed, placedB)
       check not damage.full
       var area = 0'f32
@@ -617,15 +622,15 @@ suite "ui layout":
       check damage.boxes.len >= 1
       check area < 1600
       # And drawn so, the kept frame is the whole render's.
-      let kept = before.picture(300, 300)
+      let kept = before.picture(240, 240)
       for b in damage.boxes:
         let r = (x: int(floor(b.x)), y: int(floor(b.y)), w: int(ceil(b.x + b.w)) - int(floor(b.x)),
           h: int(ceil(b.y + b.h)) - int(floor(b.y)))
-        changed.renderInto(kept.view(r.x, r.y, r.w, r.h), r.x, r.y, placedB, 300, 300)
-      let whole = layoutUi(board(27), 300, 300).picture(300, 300)
+        changed.renderInto(kept.view(r.x, r.y, r.w, r.h), r.x, r.y, placedB, 240, 240)
+      let whole = layoutUi(board(27), 240, 240).picture(240, 240)
       var same = true
-      for y in 0 ..< 300:
-        for x in 0 ..< 300:
+      for y in 0 ..< 240:
+        for x in 0 ..< 240:
           if kept[x, y] != whole[x, y]: same = false
       check same
 
