@@ -405,3 +405,30 @@ export function get(app) {
     discard plain.render(whole)
     scrollLayersOn = true
     check differing(target, whole, 9) == 0
+
+  test "a ring counts as room for what is kept: interpreters stay where its bytes would let them":
+    # The scene list's ring under a finger took a SenseCAP Indicator's
+    # headroom under the floor the interpreters and a covered scene are kept
+    # to: the scene under the list went, with a 58 ms collection in the drag.
+    # The ring is the first thing the release hook takes: it is room.
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetScrollLayers()
+    let id = "tests/scroll-layer-room"
+    let ui = newUi(list, id)
+    let target = newCanvas(true)
+    discard ui.render(target)
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard dispatchUiEvent(id, "pointerMove", at(80, 80))
+    discard ui.render(target)
+    let ring = scrollLayerBytes()
+    check ring > 0
+    discard keepIdleInterpreters() # settles a decode an earlier test made (its floor is 2 MB)
+    availableRenderBytesOverride = KeepInterpretersBytes - ring div 2
+    check headroomBesideCaches() >= KeepInterpretersBytes
+    check keepIdleInterpreters()
+    forgetScrollLayers()
+    check not keepIdleInterpreters()

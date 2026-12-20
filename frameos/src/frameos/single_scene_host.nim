@@ -285,7 +285,7 @@ proc roomToCover(): bool =
   ## between renders that decode nothing (utils/memory KeepInterpretersBytes;
   ## a host without a ceiling answers 0: room). A decode that finds memory
   ## short releases the interpreters first, as for any kept scene.
-  let headroom = availableRenderHeadroomBytes()
+  let headroom = headroomBesideCaches()
   headroom <= 0 or headroom >= KeepInterpretersBytes
 
 proc runOn(host: SingleSceneHost, scene: FrameScene, event: string, payload: JsonNode) =

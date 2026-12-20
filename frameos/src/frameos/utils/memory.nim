@@ -364,6 +364,20 @@ proc makeRoomForBlock*(bytes: int): bool =
   ## is none: a download is not refused for an idle interpreter's sake.
   roomForBlock(bytes) or (releaseRenderMemory() and roomForBlock(bytes))
 
+var givingWayBytesHook*: proc(): int {.nimcall, raises: [].}
+  ## What caches that give way first hold (utils/svg_frames.nim's scroll
+  ## layers: the release hook takes them before anything else).
+
+proc headroomBesideCaches*(): int =
+  ## The headroom, counting as free what the caches that give way first hold:
+  ## for a decision to keep what costs more to make again (an interpreter, a
+  ## covered scene), which a ring made under a finger must not push out (a
+  ## SenseCAP Indicator's scene list gave up the scene under it and ran a 58
+  ## ms collection in the first frame of a drag).
+  result = availableRenderHeadroomBytes()
+  if result > 0 and not givingWayBytesHook.isNil:
+    result += givingWayBytesHook()
+
 proc keepIdleInterpreters*(holdingPictures = false, answeringPointer = false): bool =
   ## Whether the idle JS interpreters may stay for the next render: while the
   ## headroom holds RenderMemoryShortBytes after a render that decoded
@@ -382,7 +396,7 @@ proc keepIdleInterpreters*(holdingPictures = false, answeringPointer = false): b
   ## Kitchen sink at 1.0 MB of headroom, 2026-11-08). It stays whatever the
   ## headroom, until an allocation that did not fit asks for the room
   ## (releaseRenderMemory).
-  let headroom = availableRenderHeadroomBytes()
+  let headroom = headroomBesideCaches()
   let floor = if decodedSinceSettle and not holdingPictures: RenderMemoryShortBytes
               else: KeepInterpretersBytes
   decodedSinceSettle = false

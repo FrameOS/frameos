@@ -453,6 +453,8 @@ proc scrollLayerBytes*(): int =
   for layer in scrollLayers:
     result += layer.image.byteSize
 
+givingWayBytesHook = proc(): int {.nimcall, raises: [].} = scrollLayerBytes()
+
 proc letGo(layer: ScrollLayer) =
   for picture in layer.pictures:
     unregisterCanvas(picture.image)
