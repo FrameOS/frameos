@@ -2715,6 +2715,20 @@ suite "the Omarchy desktop":
   test "a floating window has a title bar, goes into the dock with Super+M and comes back from it":
     let r = winOf("tests/om-red")
     check not r.isNil
+    # Dragged by its title bar: drawn where the pointer takes it while it is held
+    # (its own signal, no get()), and there once let go. The top bar is 26 px.
+    check not r{"max"}.getBool() and r{"snap"}.getStr() == ""
+    let (rx, ry) = (r{"x"}.getInt(), r{"y"}.getInt())
+    check r{"w"}.getInt() > 100 and r{"h"}.getInt() > 140
+    discard send("pointerDown", at(rx + 40, 26 + ry + 12))
+    discard send("pointerMove", at(rx + 55, 26 + ry + 22))
+    discard send("pointerMove", at(rx + 70, 26 + ry + 32))
+    check winOf("tests/om-red"){"x"}.getInt() == rx # the state takes it at the end
+    check pass().color(rx + 30 + 60, 26 + ry + 20 + 100) == colored("#ff0000")
+    discard send("pointerUp", at(rx + 70, 26 + ry + 32, %*{"buttons": 0}))
+    check winOf("tests/om-red"){"x"}.getInt() == rx + 30
+    check winOf("tests/om-red"){"y"}.getInt() == ry + 20
+    discard pass()
     # The dock: the windows open (no frame's own apps here) and the whole menu.
     let dock = byX(rectsOf(Omarchy).filterIt(abs(it[2] - it[0] - 42) < 0.6 and it[1] > float32(H - 70)))
     check dock.len == 4
