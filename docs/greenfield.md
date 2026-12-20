@@ -13,7 +13,7 @@ finished one in a few lines, an open one in full. "Baselines" at the end has
 the numbers the steps are measured against. A finished step's measurements
 are in the doc it names; this page keeps the result and where it lives.*
 
-## Where it stands (2026-12-19, v2026.12.6)
+## Where it stands (2026-12-20, v2026.12.6 and step 4 after it)
 
 | Step | State | |
 |---|---|---|
@@ -45,9 +45,9 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.1 Typed style | begun | the classes read in C (#1324) |
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
-| 4.4 A display list | not started | paths, fills and opacities are values already |
-| 4.5 Layers | begun | a box that scrolls is a ring of rows while it moves, a scroll a copy (2026-12-19, #1446), made at the press, its copy a DMA where it can be (#1450); windows, transforms and the DVD logo's sprite not yet |
-| 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
+| 4.4 A display list | weighed, not built | about flash-neutral for 5 to 15 ms a UI render; waits for the frame arena (3.8) and a size win of its own (2026-12-20) |
+| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact |
+| 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style) |
 | 4.7 Retire the old path | begun | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the change detectors wait for 4.4 and 4.5 |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
@@ -113,7 +113,7 @@ What that says of the estimates:
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
 | A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: in every app (4.2, 4.3); nothing is dropped (4.4) |
-| What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a move is drawn again, not blitted (4.5) |
+| What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a window dragged moves on a signal of its own and as a copy (4.5); a moved box is drawn again from kept coverage, not blitted |
 | A scene that runs out of memory stops alone, on every board | no (3.6) |
 | The image under the 90 % line with every feature, uncompressed and executed in place | **holds**, by 1,872 B (v2026.12.6) |
 
@@ -778,6 +778,11 @@ switched on per scene until it carries every sample, then the old path goes.
     room four took (a node of a UI is 992 bytes, 960 before; a first version
     that kept its asks apart was 1,240, and Sudoku's peak 60 KB over). Not yet measured on
     a board.
+  - **Refs to nodes, not built (2026-12-20).** React sets `ref.current` at
+    its commit, before the effects run; here effects run once the tree is
+    read and before it is laid out, so a ref could only hold the box of the
+    layout before, which no React author expects. It goes with the commit of
+    4.4 and 3.8, where the boxes are known before the effects.
 - **Begun 2026-12-08 (#1283, in 2026.12.3): 4.2 and the first half of
   4.3**, behind an app's `"jsx": "tree"` (docs/jsx-ui.md "The retained
   tree"). The tree is in C (`js_runtime/jsx_native.nim`: fibers matched by
@@ -850,6 +855,23 @@ switched on per scene until it carries every sample, then the old path goes.
     square box's `<rect>`, gradients, viewports and pictures. The parse, the
     element list's diff and the per-buffer records of `svg_frames.nim` are
     as they were. Not started.
+  - **Weighed (2026-12-20), not built.** In the ESP32-S3 image of this
+    branch: pixie's SVG module is 65.5 KB, of which its parser 30.3 KB
+    (needed for `<svg>` content whatever happens) and the damage machinery
+    this item retires 9.3 KB (`scrollDamage` 3.0, `movedAs` 1.3,
+    `damageRects` 1.2, `align` 1.0, the rest); `svg_frames.nim` 16.9 KB, of
+    which the scroll layers stay and about 7 KB of records and compares go;
+    the layout's emit 18.3 KB, which a display list replaces with an emit of
+    its own of about that size. A display list with direct paths for
+    rectangles, text runs and pictures adds what pixie's path filler already
+    does for them. So the step is near flash-neutral (within 5 KB either
+    way), for what emit, parse and damage cost a UI's render on a SenseCAP:
+    4 ms of a scroll's frame, 10 to 15 ms of a tap's, 6 of the DVD logo's.
+    Its larger gain is a render that can be dropped for a tap, which needs
+    the frame arena (3.8) first. At 93.4 % of the slot (main, 2026-12-20)
+    and with binary size the first objective, it waits for 3.8 and for a
+    design whose list takes more out than it brings (the UI's parse goes, the
+    nodes are the list).
 - [ ] **4.5 Layers**: what moves (windows, a `<Scene>` hole that would fall
   back to a raster picture, a transform) keeps its pixels in a layer within
   the panel copy budget (`SceneRhythm.embedImage`'s); a move is a blit. The
@@ -908,6 +930,62 @@ switched on per scene until it carries every sample, then the old path goes.
     into the handler), the frame's emit, parse and damage (about 7 ms), the
     copy itself (11 to 16 ms; asynchronous only if the present waits on it),
     the rows that come in.
+  - **A move a frame (2026-12-20).** A probe of the input path on the
+    SenseCAP showed every frame of a drag running two moves' handlers before
+    it drew: a move's ask for a frame (SCENE_RENDER_BIT) was read only at the
+    render task's next wait, which returned at once with the finger's next
+    move, and the pass's own look at the input delivered another. A move was
+    9 to 10 ms: the scroll's `onScroll` in JavaScript 2.1, its event objects
+    0.9, the handler's other bookkeeping 1.4, the layout's routing of the
+    pointer to the scene in its window 1.5, the dispatcher around it (the
+    input state, the event maps, the queued `render`) 2.5. Now the ask is
+    read where the input was delivered and the pass does not look again on
+    a fast panel (`fos_client.c` `s_input_served`): one move a frame, +64 B.
+    The rings take two fifths of render memory (the scene list's 332 KB ring
+    was refused by 4 to 8 KB on a first drag, a third of the 985 KB left with
+    the scene under the list kept, and that drag drew the list whole at 120
+    to 140 ms a frame). The scene list in its Windows 98 window, `touch
+    drag`, two runs each, debug 0: the drags after the first 18 to 25 fps on
+    main, 27 to 43 here; the first, into rows never drawn, 7 to 14 on main,
+    12 to 15 here. What is left of a first drag (60 ms a frame): the rows that
+    come in (15), the copy into the panel and the rest of the raster (19), a
+    piece of the list built by a whole `get()` now and then (30 to 46 ms of
+    JavaScript and 24 to 40 of parse when it comes), and its first frame,
+    which draws the rows in sight when the finger moves at once (60 to 75 ms).
+  - **Windows (2026-12-20).** A window dragged across a desktop ran, on
+    every move, the desktop's whole `get()` (150 to 230 ms on the Advance
+    7.0", #1450's finding), every hole's scene again as a repaint (the
+    holes moved, so nothing kept was trusted), and the whole chrome around
+    the holes. Three changes, each for every desktop: a hole that is not due
+    takes its pixels from the canvas the pass before finished on, at the
+    place it had there (another of an LCD's buffers, or the same canvas,
+    moved rows first from the far end: `rhythmHoleSource`, `movePixelsWithin`);
+    the chrome around holes keeps a record per buffer as a whole frame does,
+    and repaints its damage and where the holes were (`renderSvgAround`); and
+    the desktops' title-bar drag moves the window on a signal of its own,
+    so its `Placed` component alone runs (Windows 98, macOS, BeOS, Classic
+    Mac, NeXTSTEP, OS/2 Warp and Omarchy's floating windows, each in its own
+    code; sizing by an edge is as it was). On a host, a move of a 300x200 window
+    over three kept buffers runs no scene and repaints under a third of the
+    800x480 desktop, each buffer the same as a whole render. Not measured on
+    a board: the bench's made-up finger on a title bar at the top of the
+    desktop never moved a window (#1450, still unexplained: such a bar is
+    in the top edge's 24 px that `edgeSwipe` holds back), and the boards'
+    scene sets open every window at the desktop's height.
+  - **The DVD logo (2026-12-20), its placement three ways**, on the
+    SenseCAP Indicator (the sample in its Windows 98 window, 30 fps asked):
+    a quarter pixel (pixie's `snapMoving`, as it was) 28.2 to 29.3 fps, 32
+    to 34 ms a frame, its masks 95 KB of the coverage cache; whole pixels
+    29 fps, 32 ms, 7 KB; exact (every frame filled afresh) 22.4 to 24.1 fps,
+    41 to 44 ms, its fills 12.5 to 13 ms a frame against 2.9 from masks. The
+    quarter pixel stays: as fast as whole pixels (every mask a hit either
+    way), smoother for something slow, and a switch to whole pixels for fast
+    movers changes a path's snap between two fills of one frame, which the
+    repaint must not see (a frame repainted differed from a whole render of
+    it in `test_svg_frames.nim`). The logo is a sprite in the sense that
+    matters: what it draws is kept and blended at its new place, 3 ms of the
+    frame. The rest is `get()` (8.7 ms), the reader (3.7), parse (3.4) and
+    damage (2.6): 4.4's.
 - [x] **4.6 Motion without `get()`.** Transitions and animations declared
   on a node (`transition-*`, `duration-*`, `ease-*`, `animate-*`, a `style`
   transform and opacity) and run by the compositor on a layer at the panel's
@@ -927,9 +1005,14 @@ switched on per scene until it carries every sample, then the old path goes.
     moved box is drawn again where it is: 4.5 would make it a blit. What
     moves of a node is apart from its box (`fos_moves_t`, kept in its
     `Motion`, which only a node with such a class has), so a UI without
-    motion keeps what it kept. Not yet:
-    a `style` transform, the glide and the scroll move as cases of it,
-    `origin-*`.
+    motion keeps what it kept. Not yet: the glide and the scroll move as
+    cases of it.
+  - **`origin-*` (2026-12-20)**: Tailwind's nine, two bytes of
+    `fos_moves_t`, the point `wrapMoved` turns and scales a box about. A
+    transform of a value of its own is a bracketed class (`rotate-[17deg]`):
+    no `style` object, classes being the one way to style (the owner's
+    2026-10-25 decision), and a box a drag moves is its component's to place
+    on a signal (the desktops' windows, 4.5).
 - [ ] **4.7 Retire** the UI's path through `SvgNode`s in `jsx.nim`, the
   change detectors the tree replaces, and the "a new writer calls Y" rules
   that go with them. The panel's own detectors stay: the glass copy and the
@@ -1036,3 +1119,8 @@ switched on per scene until it carries every sample, then the old path goes.
     2 KB more Nim. The ESP32 image: −8,688 B against #1438 (the slots,
     splices and partial in C, Nim and the prelude), −2,016 B against #1413.
     What is left of 4.7 is the change detectors 4.4 and 4.5 replace.
+  - **Left (2026-12-20):** the SVG damage machinery and the per-buffer
+    records go with 4.4's display list (weighed above, waiting for 3.8);
+    the chrome around holes keeps records of its own since 2026-12-20, so
+    the records are one kind for every UI until then. The panel's own
+    detectors stay, as planned.
