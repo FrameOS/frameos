@@ -4,7 +4,7 @@
 ## main/tests/test_fos_mp3.c).
 ##
 ## The MP3 decoder of the sound player (main/fos_audio_player.c, docs/audio.md
-## "ESP32"). 15.7 KB of the S3's image, 19.1 KB before Layer III alone (see
+## "ESP32"). 15.8 KB of the S3's image with fos_mp3_take, 19.1 KB before Layer III alone (see
 ## minimp3.c) and no inlining of what is called once; the two decode the same
 ## samples, bit for bit, in 2.4% fewer instructions under QEMU
 ## (docs/esp32-image-size.md "Sound on the codec boards").

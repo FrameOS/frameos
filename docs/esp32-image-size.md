@@ -1676,6 +1676,76 @@ Then the sound made smaller, against the same tree with #1424 merged
   1,675 instructions under QEMU where `expf` and `log10f` were 16,300 (the
   doubles would have been 67,100).
 
+
+## The sound, audited: −2,864 (2026-12-20)
+
+What sound costs the S3 image in all, the six pull requests that brought it
+(#1424, #1434, #1439, #1431, #1432, #1447) built at both ends here
+(cff114e91 and 9648cf666, nothing else merged between): 3,258,464 to
+3,329,104, **+70,640**. By object (each object's strings counted before the
+linker merges them, so the parts come to 74,698):
+
+| What | Bytes |
+| --- | ---: |
+| minimp3 | 15,686 |
+| the player, its readers and parsers (`fos_audio_player`, `_stream`, `_net`, `_pcm`, `_ring`, `fos_id3`, `fos_wav_read`) | 20,175 |
+| the Nim bridge (`sound_embedded.nim`) | 9,188 |
+| the mixer core (`fos_mix.c`) | 5,617 |
+| the recorder (`fos_record.c`, `fos_wav.c`) | 4,263 |
+| strings merged across objects (the pool) | 3,571 |
+| the runtime's side (`app_runtime.nim`: `jsVideo`'s sound calls, `app.frame.sound`, Mixtape's `pixelated`) | 2,592 |
+| the frame page's Sounds section (the system apps' bytecode) | 2,284 |
+| the client (the sleep held, the recording mark) 1,470, the frame page's host 1,335, `fos_sound` 1,303, the codec's stream 1,131, the mark's drawing 822, the volume keys 1,369, `fos_volume` 712, the rest | 11,322 |
+
+Against main at 4a6221fdf (3,369,328, 93.5 % of the slot), each step built:
+
+| Step | Image | |
+| --- | ---: | ---: |
+| main | 3,369,328 | |
+| the bridge writes its answers from tables of the structs' fields (`sound_embedded.nim` 9,176 to 7,065) | 3,367,008 | −2,320 |
+| the audit's fixes (below; `fos_mp3_take` beside minimp3) | 3,367,584 | +576 |
+| `jsVideo`'s five sound calls one call into the bridge, `noVideoHere`'s answers no host reached | 3,366,464 | −1,120 |
+
+- **The bridge**: its answers were written a call a field, about 40 bytes
+  each (the name as a Nim string, the call, its error check, a temporary's
+  destructor). Each struct's fields are rows (a name, an offset, how it is
+  written), 8 bytes each, written by one loop, as `readNums` reads options.
+  The old and the new module wrote the same bytes for 20,000 sets of random
+  firmware values and options. `jsVideo` took each call apart itself and
+  caught what nothing raises, building a JsonNode for that answer; the
+  compiler now holds `embeddedSound` to `raises: []`.
+- **The fixes** (docs/audio.md "ESP32"): an MP3 decoded as its bytes come
+  had lost the frames minimp3 was handed short (27 % of a stream in pieces
+  of up to 2 KB, all of it in pieces of 300 bytes; a file on the card filled
+  the window and hid it), the player task read NVS from its PSRAM stack (an
+  abort once the frame's signals' level was saved), a resampled sound and a
+  WAV with a chunk after its data never ended, a sound with `background:
+  false` and a paused recording held the frame awake, a frame held awake by
+  a sound rendered every second, and a sound a render started was cut by
+  that pass's sleep.
+
+Measured, not done:
+
+- **minimp3's compile options.** Its object (code, literals and tables) is
+  16,321 bytes at `-Os` with `-fno-inline-functions-called-once`; with
+  `FOS_COLD_OPTIONS` 16,399, `-fno-inline-small-functions` 16,386,
+  `-fno-gcse` 16,373, `-fno-tree-loop-optimize` 16,381, `-fno-ipa-cp`
+  16,341, without scheduling 16,321, at `-O2` 17,750. Nothing is smaller.
+  4,328 bytes of it are its Huffman table.
+- **No float becomes a double** in the sound's C (`-Wdouble-promotion` over
+  every file): minimp3's clip compares against constants a float holds
+  exactly, which GCC folds, and the mixer's `pow` is the double on purpose.
+- **The link order**: #1432 wrote it with the sound's objects in it. Since,
+  other changes left 4,963 calls long; `link_order.py optimize` models 4,556
+  (about −1.2 KB). It is no sound's: written again before the release.
+- **What is left in the bridge** is reading a call's options
+  (`embeddedAudio` 1,212 bytes, `embeddedRecord` 950): each a reader call
+  with a name and three doubles. Some hundreds more as a table; not done.
+- **Small things in the C**: the codecs' tables as pointer pairs (416
+  bytes, packed text would save about 250), the reader's eight error exits
+  (about 120), the stream's URL parser beside the network guard's (they do
+  different work): not worth the churn.
+
 ## Dead ends
 
 - **Jump tables** (`-fjump-tables -ftree-switch-conversion` on the Nim
