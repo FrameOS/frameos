@@ -907,7 +907,9 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   A board with no entry is told what the map says of each key by its label,
   and nothing of a rule by role, since the layout cannot tell which key has
   that role (the help never names a key the board lacks: the Mosaico was told
-  of Up and Down until 2026-12-20). Another pocket reader is an entry there and its
+  of Up and Down until 2026-12-20). Two keys together get a line only for what
+  no other line teaches: the Mosaico's two are back, which the sideways swipe
+  is, and held the scene list, which Boot held is, so they get none. Another pocket reader is an entry there and its
   preset in `settings.devices`, never a copy of the layout. `hidden` is how many
   rows the bar and the home screen leave blank at the top as it is held, for a
   case that covers the first of them (4 on the X4 Pro). The X4 Pro's help

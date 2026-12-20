@@ -342,13 +342,17 @@ function keyLines(map, set, rotate) {
     if (words.length) lines.push({ key: keyName(board, label), text: words.join(' · ') })
   }
   // Two keys together, where the map makes them the Back key (a board this
-  // layout knows has no Back key of its own; of another it cannot tell).
+  // layout knows has no Back key of its own; of another it cannot tell), and
+  // only for what no other line teaches: on the Mosaico they are back, which
+  // the sideways swipe is, and held home, which Boot held is, so nothing.
+  const taught = new Set(lines.flatMap((line) => line.text.split(' · ').map((phrase) => phrase.replace(/^[^:]*: /, ''))))
+  if (swipeRule(map, 'left') || swipeRule(map, 'right')) taught.add('back')
   const both = []
   if (!board.unknown) {
     const bothPressed = bothRule(map, 'press')
-    if (bothPressed) both.push(`press: ${actionSaid(bothPressed, set)}`)
+    if (bothPressed && !taught.has(actionSaid(bothPressed, set))) both.push(`press: ${actionSaid(bothPressed, set)}`)
     const bothHeld = bothRule(map, 'longPress')
-    if (bothHeld) both.push(`hold: ${actionSaid(bothHeld, set)}`)
+    if (bothHeld && !taught.has(actionSaid(bothHeld, set))) both.push(`hold: ${actionSaid(bothHeld, set)}`)
   }
   // The pairs the map names (docs/buttons.md), in the keys' order down the side
   // (the map names a pair in byte order: "DOWN+UP"). The screen lock is one
