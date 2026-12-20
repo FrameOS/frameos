@@ -948,8 +948,12 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   phrase a line), so the list beside it is seven tiles across, one short of
   the glass's eight; its help comes right under the date and the battery and
   the signal at its foot. On glass near square (the Mosaico's 480x480, a
-  watch) the time and the date are one row over the list and the help closer
-  under it: stacked as on a tall one they left the list half the glass. On
+  watch) the list is what the glass is for: over it is the bar every scene
+  has, the time not a tap there (the command that opens the list goes back
+  from it), and under it the help in short words that wrap, centred, none on
+  glass under 400 px. The list has 75 % of the Mosaico's height this way
+  (51 % stacked as on a tall one, 58 % with the time and the date one big row
+  and the help a line a key) and 91 % of a watch's (54 %). On
   rounded corners (`context.cornerRadius`, docs/scene-guide.md "Rounded
   corners") the bar pads its ends by 0.6 of the radius and comes down by a
   tenth of it, and the home screen's words at a corner sit 0.35 of it in from

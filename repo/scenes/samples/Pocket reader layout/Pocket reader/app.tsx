@@ -378,12 +378,12 @@ function keyLines(map, set, rotate) {
 // the arrows, two keys together, the swipes. The home screen is where this is
 // told: nothing on a scene says it (a rail of tabs beside the keys did, and
 // was never used).
-function helpLines(map, set, rotate) {
+function helpLines(map, set, rotate, short = false) {
   const lines = map.some((rule) => rule.event === 'button') ? keyLines(map, set, rotate) : []
   const swipes = []
-  if (swipeRule(map, 'bottom')) swipes.push('up: this list')
+  if (swipeRule(map, 'bottom')) swipes.push(short ? 'up: list' : 'up: this list')
   if (swipeRule(map, 'top')) swipes.push('down: settings')
-  if (swipeRule(map, 'left') || swipeRule(map, 'right')) swipes.push('sideways: back / forward')
+  if (swipeRule(map, 'left') || swipeRule(map, 'right')) swipes.push(short ? 'sideways: back' : 'sideways: back / forward')
   if (swipes.length) lines.push({ key: 'Swipe', text: swipes.join(' · ') })
   return lines
 }
@@ -393,9 +393,12 @@ function helpLines(map, set, rotate) {
 // picture's, the way up it is held:
 // - `tall` (a pocket reader upright): the time big over the list, the help
 //   under it.
-// - `square`, or near it (the Mosaico's 480x480, a watch): the time and the
-//   date one row over the list, the help close under it, so the list keeps
-//   more than half the glass (stacked as on a tall one, it kept half).
+// - `square`, or near it (the Mosaico's 480x480, a watch): the list is what
+//   such small glass is for, so over it is the bar every scene has (the time,
+//   the date, the battery and the signal in one thin row) and under it the
+//   help in a few short words that wrap, none at all on glass under 400 px (a
+//   watch). The list has 75 % of the Mosaico's height (51 % stacked as on a
+//   tall one, 58 % with the time one big row and the help a line a key).
 // - `wide` (landscape, a Sticky at 0 or 180): all of that a column on the left
 //   and the list the whole height: stacked over and under it, they left the
 //   list a single row of tiles of the glass's 480 px (the UX bench,
@@ -408,31 +411,43 @@ function helpLines(map, set, rotate) {
 // `inset` keeps the words out of the glass's rounded corners
 // (docs/scene-guide.md "Rounded corners"): what is at a corner sits that far
 // in from both edges, and on square glass it is 0 and nothing moves.
-function Home({ app, u, set, now, shape, inset }) {
+function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
   const map = eventMap(app.frame)
   const wide = shape === 'wide'
   const square = shape === 'square'
   const time = clock(now, set.clock)
   // How to get around, unless the owner turned that help off; none while the
   // search has the keyboard up, which takes its room.
-  const help = set.swipes && !app.frame.typing ? helpLines(map, set, turnOf(app.frame)) : []
+  const help = set.swipes && !app.frame.typing && !(square && small) ? helpLines(map, set, turnOf(app.frame), square) : []
+  if (square) {
+    return (
+      <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
+        <Strip app={app} u={u} set={set} now={now} ends={ends} lift={lift} home />
+        {/* A list that scrolls: half the corners' inset under it is enough. */}
+        <div className={`flex flex-col flex-1 min-h-0 pb-[${help.length ? 0 : Math.ceil(inset / 2)}px]`}>
+          <yield />
+        </div>
+        {help.length ? (
+          // A key's words after it, the lines wrapped together and centred,
+          // clear of the lower corners by the bar's own ends.
+          <div className={`flex flex-row flex-wrap justify-center gap-x-[${Math.round(u * 3)}px] gap-y-[${Math.round(u * 0.4)}px] px-[${Math.max(Math.round(u * 3), ends)}px] pt-[${Math.round(u * 1.2)}px] pb-[${Math.max(Math.round(u * 1.2), Math.ceil(inset / 2))}px] border-t-2 border-[${INK}] text-[${Math.round(u * 2.6)}px]`}>
+            {help.map((line) => (
+              <div className={`flex items-baseline gap-[${Math.round(u)}px] min-w-0`}>
+                <span className="shrink-0 font-bold whitespace-nowrap">{line.key}</span>
+                <span className={`min-w-0 text-[${GREY}] font-semibold`}>{line.text.replace(/press: /g, '')}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
   const pad = Math.max(Math.round(u * (wide ? 2.5 : 4)), inset)
-  const timeSize = Math.round(u * (wide ? 8.5 : square ? 9 : 13))
+  const timeSize = Math.round(u * (wide ? 8.5 : 13))
   const dateText = wide ? `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}`
     : `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`
-  const dateSize = Math.round(u * (time ? (wide ? 3.3 : square ? 3.4 : 3.6) : 6))
-  const heading = square ? (
-    // One row: the time, the date beside it on its baseline (the foot of the
-    // time's box is a fifth of its letters' size under their baseline, the
-    // date's line a quarter of its own).
-    <div className={`flex flex-1 items-end min-w-0 gap-[${Math.round(u * 2.2)}px]`}>
-      {time ? <span className={`shrink-0 text-[${timeSize}px] font-bold leading-none`}>{time}</span> : null}
-      {set.date ? (
-        <span className={`flex-1 min-w-0 truncate text-[${dateSize}px] ${time ? `text-[${GREY}] pb-[${Math.max(0, Math.round(timeSize * 0.2 - dateSize * 0.25))}px]` : ''} font-semibold`}>{dateText}</span>
-      ) : null}
-      {!time && !set.date ? <span className={`text-[${Math.round(u * 6)}px] font-bold leading-none`}>Scenes</span> : null}
-    </div>
-  ) : (
+  const dateSize = Math.round(u * (time ? (wide ? 3.3 : 3.6) : 6))
+  const heading = (
     <div className="flex flex-col flex-1 min-w-0">
       {time ? <span className={`text-[${timeSize}px] font-bold leading-none`}>{time}</span> : null}
       {set.date ? (
@@ -446,7 +461,7 @@ function Home({ app, u, set, now, shape, inset }) {
   const shown = (set.battery && typeof app.frame.batteryPercent === 'number') ||
     (set.signal && app.frame.wifiRssi !== undefined)
   const status = shown ? (
-    <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] pt-[${Math.round(u * 2)}px] pb-[${Math.max(Math.round(u * 2), inset)}px]` : square ? 'flex-row items-center self-center' : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
+    <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] pt-[${Math.round(u * 2)}px] pb-[${Math.max(Math.round(u * 2), inset)}px]` : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
       {set.battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
       {set.signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
     </div>
@@ -455,10 +470,10 @@ function Home({ app, u, set, now, shape, inset }) {
   // column's width ("press: go", "hold: talk"), close enough together that
   // the lock's phrase leaves the battery its room at the foot. Under it, a key
   // and its words a line, the keys' column as wide as the longest key needs.
-  const helpSize = Math.round(u * (wide ? 3 : square ? 2.8 : 2.9))
+  const helpSize = Math.round(u * (wide ? 3 : 2.9))
   const keyWidth = Math.round(Math.max(...help.map((line) => line.key.length)) * helpSize * 0.62)
   const helpBlock = help.length ? (
-    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : square ? 0.5 : 0.8))}px] px-[${pad}px] pt-[${Math.round(u * (wide || square ? 1.5 : 2))}px] pb-[${wide ? Math.round(u * 1.5) : Math.max(Math.round(u * (square ? 1.5 : 2)), inset)}px] border-t-2 border-[${INK}] text-[${helpSize}px]`}>
+    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : 0.8))}px] px-[${pad}px] pt-[${Math.round(u * (wide ? 1.5 : 2))}px] pb-[${wide ? Math.round(u * 1.5) : Math.max(Math.round(u * 2), inset)}px] border-t-2 border-[${INK}] text-[${helpSize}px]`}>
       {help.map((line) => wide ? (
         <div className="flex flex-col min-w-0">
           <span className="font-bold whitespace-nowrap">{line.key}</span>
@@ -496,7 +511,7 @@ function Home({ app, u, set, now, shape, inset }) {
   const foot = helpBlock ? 0 : inset
   return (
     <div className={`flex flex-col w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex ${square ? 'items-center' : 'items-end'} px-[${pad}px] pt-[${Math.max(Math.round(u * (square ? 2 : 3)), inset) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
+      <div className={`flex items-end px-[${pad}px] pt-[${Math.max(Math.round(u * 3), inset) + hiddenTop(app.frame)}px] pb-[${Math.round(u * 1.5)}px] gap-[${Math.round(u * 2)}px]`}>
         {heading}
         {status}
       </div>
@@ -516,7 +531,7 @@ function Home({ app, u, set, now, shape, inset }) {
 // corners its ends are padded by `ends` (docs/scene-guide.md "Rounded
 // corners": a bar along the top, its background to the edges), and its words
 // come down by `lift` from the top edge, where the corner cuts deepest.
-function Bar({ app, u, set, now, ends, lift, ruled = true }) {
+function Strip({ app, u, set, now, ends, lift, ruled = true, home = false }) {
   const time = clock(now, set.clock)
   const date = set.date ? `${DAYS[now.getDay()].slice(0, 3)} ${now.getDate()} ${MONTHS[now.getMonth()].slice(0, 3)}` : null
   // The signal and the battery where the frame tells them (nothing on one that
@@ -525,24 +540,32 @@ function Bar({ app, u, set, now, ends, lift, ruled = true }) {
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
   const top = hiddenTop(app.frame) + lift
   return (
-    <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>
-      <div className={`flex items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.max(Math.round(u * 3), ends)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
-        <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...tap('time', () => frameos.dispatch('sceneSwitcher'))}>
-          {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
-          {date ? <span className="font-semibold truncate">{date}</span> : null}
-        </div>
-        {signal || battery ? (
-          <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
-            {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
-            {signal ? (
-              <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
-                <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
-              </div>
-            ) : null}
-            {battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
-          </div>
-        ) : null}
+    <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.max(Math.round(u * 3), ends)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
+      {/* Over the list itself (the square home) the time is no tap: the
+          command that opens the list goes back from it. */}
+      <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...(home ? {} : tap('time', () => frameos.dispatch('sceneSwitcher')))}>
+        {time ? <span className="font-bold whitespace-nowrap">{time}</span> : null}
+        {date ? <span className="font-semibold truncate">{date}</span> : null}
       </div>
+      {signal || battery ? (
+        <div className={`flex items-center h-full gap-[${Math.round(u * 2.2)}px]`} {...tap('status', () => frameos.dispatch('sceneSettings', { page: 'frame' }))}>
+          {/* The fan fills its box from the top: down to the middle of the battery and the words. */}
+          {signal ? (
+            <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+              <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+            </div>
+          ) : null}
+          {battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function Bar({ app, u, set, now, ends, lift, ruled = true }) {
+  return (
+    <div className={`flex flex-col w-full h-full bg-[${PAPER}] text-[${INK}]`}>
+      <Strip app={app} u={u} set={set} now={now} ends={ends} lift={lift} ruled={ruled} />
       <div className="flex flex-col flex-1 min-h-0">
         <yield />
       </div>
@@ -585,7 +608,7 @@ export function get(app, context) {
   }
   if (listShows(frame) && set.home) {
     clocked()
-    return <Home app={app} u={u} set={set} now={now} shape={shape} inset={inset} />
+    return <Home app={app} u={u} set={set} now={now} shape={shape} inset={inset} ends={ends} lift={lift} small={Math.min(W, H) < 400} />
   }
   // "Nothing" is the whole glass, and so is a look this layout no longer has
   // (the rail beside the keys, before 2026.11.15).
