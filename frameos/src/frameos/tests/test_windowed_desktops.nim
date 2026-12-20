@@ -1371,6 +1371,9 @@ suite "the BeOS desktop":
     discard send("pointerDown", at(x0 + 40, y0 + 12))
     discard send("pointerMove", at(x0 + 80, y0 + 42))
     discard send("pointerMove", at(x0 + 140, y0 + 62))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/be-green"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 100 + 150, y0 + 50 + 120) == colored("#00ff00")
     discard send("pointerUp", at(x0 + 140, y0 + 62, %*{"buttons": 0}))
     check winOf("tests/be-green"){"x"}.getInt() == x0 + 100
     check winOf("tests/be-green"){"y"}.getInt() == y0 + 50
