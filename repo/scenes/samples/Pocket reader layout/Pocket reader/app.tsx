@@ -13,11 +13,19 @@
 // if they were pulled down out of it. The other look: nothing, the scene on
 // the whole glass. What it shows, and what the Action key does for the
 // layout, are its settings.
-// White on black, or black on white (the "Colors" setting, put in place at
-// the start of each render).
-let INK = '#ffffff'
-let GREY = '#aaaaaa'
-let PAPER = '#000000'
+// Black on white, or white on black (the "Colors" setting, put in place at
+// the start of each render). Like the panel by default: black on white on
+// e-paper, which updates in part, and there a screen mostly black ghosts far
+// more; white on black on glass that lights (the Mosaico, an LCD), as the
+// scene list is there. The rules between the parts are 2 px of ink on paper,
+// which stays crisp in black and white, and on lit glass a thin grey, as the
+// list's own: a bright line there is harsh.
+let INK = '#000000'
+let GREY = '#555555'
+let PAPER = '#ffffff'
+let RULE = '#000000'
+let THICK = true
+const rule = (side) => `border-${side}${THICK ? '-2' : ''} border-[${RULE}]`
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -34,7 +42,7 @@ function settingsOf(state) {
     signal: on(state.signal),
     battery: on(state.battery),
     clock: state.clock === '12' || state.clock === 'off' ? state.clock : '24',
-    dark: state.colors !== 'light',
+    colors: state.colors === 'light' || state.colors === 'dark' ? state.colors : 'panel',
     scale: SIZES[state.size] || 1,
   }
 }
@@ -434,7 +442,7 @@ function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
         {help.length ? (
           // A key's words after it, the lines wrapped together and centred,
           // clear of the lower corners by the bar's own ends.
-          <div className={`flex flex-row flex-wrap justify-center gap-x-[${Math.round(u * 3)}px] gap-y-[${Math.round(u * 0.4)}px] px-[${Math.max(Math.round(u * 3), ends)}px] pt-[${Math.round(u * 1.2)}px] pb-[${Math.max(Math.round(u * 1.2), Math.ceil(inset / 2))}px] border-t-2 border-[${INK}] text-[${Math.round(u * 2.6)}px]`}>
+          <div className={`flex flex-row flex-wrap justify-center gap-x-[${Math.round(u * 3)}px] gap-y-[${Math.round(u * 0.4)}px] px-[${Math.max(Math.round(u * 3), ends)}px] pt-[${Math.round(u * 1.2)}px] pb-[${Math.max(Math.round(u * 1.2), Math.ceil(inset / 2))}px] ${rule('t')} text-[${Math.round(u * 2.6)}px]`}>
             {help.map((line) => (
               <div className={`flex items-baseline gap-[${Math.round(u)}px] min-w-0`}>
                 <span className="shrink-0 font-bold whitespace-nowrap">{line.key}</span>
@@ -477,7 +485,7 @@ function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
   const helpSize = Math.round(u * (wide ? 3 : 2.9))
   const keyWidth = Math.round(Math.max(...help.map((line) => line.key.length)) * helpSize * 0.62)
   const helpBlock = help.length ? (
-    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : 0.8))}px] px-[${pad}px] pt-[${Math.round(u * (wide ? 1.5 : 2))}px] pb-[${wide ? Math.round(u * 1.5) : Math.max(Math.round(u * 2), inset)}px] border-t-2 border-[${INK}] text-[${helpSize}px]`}>
+    <div className={`flex flex-col gap-[${Math.round(u * (wide ? 1 : 0.8))}px] px-[${pad}px] pt-[${Math.round(u * (wide ? 1.5 : 2))}px] pb-[${wide ? Math.round(u * 1.5) : Math.max(Math.round(u * 2), inset)}px] ${rule('t')} text-[${helpSize}px]`}>
       {help.map((line) => wide ? (
         <div className="flex flex-col min-w-0">
           <span className="font-bold whitespace-nowrap">{line.key}</span>
@@ -497,7 +505,7 @@ function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
   if (wide) {
     return (
       <div className={`flex flex-row w-full h-full min-w-0 min-h-0 bg-[${PAPER}] text-[${INK}]`}>
-        <div className={`flex flex-col shrink-0 w-[${Math.round(u * 31)}px] h-full min-h-0 border-r-2 border-[${INK}]`}>
+        <div className={`flex flex-col shrink-0 w-[${Math.round(u * 31)}px] h-full min-h-0 ${rule('r')}`}>
           <div className={`flex flex-col px-[${pad}px] pt-[${Math.max(Math.round(u * 2.5), inset)}px] pb-[${Math.round(u * 1.5)}px]`}>
             {heading}
           </div>
@@ -519,7 +527,7 @@ function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
         {heading}
         {status}
       </div>
-      <div className={`flex flex-col flex-1 min-h-0 border-t-2 border-[${INK}] pb-[${foot}px]`}>
+      <div className={`flex flex-col flex-1 min-h-0 ${rule('t')} pb-[${foot}px]`}>
         <yield />
       </div>
       {helpBlock}
@@ -544,7 +552,7 @@ function Strip({ app, u, set, now, ends, lift, ruled = true, home = false }) {
   const battery = set.battery && typeof app.frame.batteryPercent === 'number'
   const top = hiddenTop(app.frame) + lift
   return (
-    <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.max(Math.round(u * 3), ends)}px] gap-[${Math.round(u * 2)}px] ${ruled ? `border-b-2 border-[${INK}]` : ''} text-[${Math.round(u * 3.4)}px]`}>
+    <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5) + top}px] pt-[${top}px] px-[${Math.max(Math.round(u * 3), ends)}px] gap-[${Math.round(u * 2)}px] ${ruled ? rule('b') : ''} text-[${Math.round(u * 3.4)}px]`}>
       {/* Over the list itself (the square home) the time is no tap: the
           command that opens the list goes back from it. */}
       <div className={`flex flex-1 items-center min-w-0 h-full gap-[${Math.round(u * 1.6)}px]`} {...(home ? {} : tap('time', () => frameos.dispatch('sceneSwitcher')))}>
@@ -585,9 +593,13 @@ export function get(app, context) {
   const W = context.imageWidth ?? (turned ? frame.height : frame.width)
   const H = context.imageHeight ?? (turned ? frame.width : frame.height)
   const set = settingsOf(app.state)
-  INK = set.dark ? '#ffffff' : '#000000'
-  PAPER = set.dark ? '#000000' : '#ffffff'
-  GREY = set.dark ? '#aaaaaa' : '#555555'
+  const paper = !!frame.paper
+  const dark = set.colors === 'dark' || (set.colors === 'panel' && !paper)
+  INK = dark ? '#ffffff' : '#000000'
+  PAPER = dark ? '#000000' : '#ffffff'
+  GREY = dark ? '#aaaaaa' : '#555555'
+  RULE = paper ? INK : dark ? '#333333' : '#cccccc'
+  THICK = paper
   // One unit, a hundredth of the shorter edge (the same look either way
   // round), times the "Text size"; on a glass narrower than 320 (a watch) no
   // less than 3.2 px, which keeps the smallest words at 9.

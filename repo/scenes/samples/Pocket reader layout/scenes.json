@@ -107,10 +107,14 @@
         "name": "colors",
         "type": "select",
         "label": "Colors",
-        "value": "dark",
+        "value": "panel",
         "access": "public",
         "persist": "disk",
         "options": [
+          {
+            "value": "panel",
+            "label": "Like the panel: black on white on e-paper"
+          },
           {
             "value": "light",
             "label": "Black on white"

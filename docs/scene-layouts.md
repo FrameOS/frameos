@@ -930,10 +930,13 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   **One header that shrinks.** Over every scene is a thin bar (6.5 units):
   the time and the short date on the left (a tap: the scene list), the Wi-Fi
   signal and the battery on the right (a tap: the frame's page; nothing there
-  on a frame that tells neither), a 2 px rule
-  under it, one ink and no greys, so it stays crisp on the black-and-white
-  panel. White on black, a band over a white scene ("Colors" has black on
-  white, the default until 2026-12-15). Its two taps are pointer handlers, not `onClick`: an `onClick` is a
+  on a frame that tells neither) and a rule under it, one ink and no greys on
+  e-paper, so it stays crisp on the black-and-white panel. Its colors are the panel's by default (`app.frame.paper`): black on
+  white on e-paper, white on black on glass that lights, as the scene list is
+  there ("Colors" sets either everywhere; white on black was the default
+  everywhere from 2026-12-15 to 2026-12-20, and on a Sticky's partial updates
+  a home screen mostly black ghosted far more). Its rules are 2 px of ink on
+  paper and a thin grey on lit glass, as the list's own. Its two taps are pointer handlers, not `onClick`: an `onClick` is a
   stop of the keys' ring (docs/jsx-ui.md "Keys"), and the bar would take the
   arrows from every scene with nothing to press, whose arrows are its back and
   forward (the keys reach the same places by their holds). When the scene list is open (a swipe up, two keys held), the same
