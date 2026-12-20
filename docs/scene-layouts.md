@@ -899,9 +899,17 @@ on e-paper the chrome never wakes the frame sooner than its scene would
 - **`Pocket reader`** (`layout-reterminal-sticky`: it was the "reTerminal Sticky"
   layout until 2026.12.5, and keeps its id), for the Sticky and the
   XTEINK X4 Pro, the same 800x480 glass held the same way. What differs is the
-  keys, in `BOARDS` at the top of the app (the press key and its name, where
-  the arrows point, a Home key), and the board is the one whose labels the
-  frame's event map names. Another pocket reader is an entry there and its
+  keys, in `BOARDS` at the top of the app (every key's label, the press key and
+  its name, where the arrows point, a Home key), and the board is the first
+  that has every key the frame's event map names. The ESP-Mosaico has an entry
+  too (Action and Boot, the two together Back), so its help names no key it
+  does not have, though the layout is not made for it (no `settings.devices`).
+  A board with no entry is told what the map says of each key by its label,
+  and nothing of a rule by role, since the layout cannot tell which key has
+  that role (the help never names a key the board lacks: the Mosaico was told
+  of Up and Down until 2026-12-20). Two keys together get a line only for what
+  no other line teaches: the Mosaico's two are back, which the sideways swipe
+  is, and held the scene list, which Boot held is, so they get none. Another pocket reader is an entry there and its
   preset in `settings.devices`, never a copy of the layout. `hidden` is how many
   rows the bar and the home screen leave blank at the top as it is held, for a
   case that covers the first of them (4 on the X4 Pro). The X4 Pro's help
@@ -922,10 +930,13 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   **One header that shrinks.** Over every scene is a thin bar (6.5 units):
   the time and the short date on the left (a tap: the scene list), the Wi-Fi
   signal and the battery on the right (a tap: the frame's page; nothing there
-  on a frame that tells neither), a 2 px rule
-  under it, one ink and no greys, so it stays crisp on the black-and-white
-  panel. White on black, a band over a white scene ("Colors" has black on
-  white, the default until 2026-12-15). Its two taps are pointer handlers, not `onClick`: an `onClick` is a
+  on a frame that tells neither) and a rule under it, one ink and no greys on
+  e-paper, so it stays crisp on the black-and-white panel. Its colors are the panel's by default (`app.frame.paper`): black on
+  white on e-paper, white on black on glass that lights, as the scene list is
+  there ("Colors" sets either everywhere; white on black was the default
+  everywhere from 2026-12-15 to 2026-12-20, and on a Sticky's partial updates
+  a home screen mostly black ghosted far more). Its rules are 2 px of ink on
+  paper and a thin grey on lit glass, as the list's own. Its two taps are pointer handlers, not `onClick`: an `onClick` is a
   stop of the keys' ring (docs/jsx-ui.md "Keys"), and the bar would take the
   arrows from every scene with nothing to press, whose arrows are its back and
   forward (the keys reach the same places by their holds). When the scene list is open (a swipe up, two keys held), the same
@@ -936,11 +947,24 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   moves and a hold a page, since the list takes the map's scene back and on as
   a screenful; in a scene that hold changes the scene), two keys together and
   the swipes. Held
-  sideways (landscape) all of that is a column on the left and the list has
-  the whole height: stacked over and under it, they left the list one row of
-  tiles. The column is narrow (31 units, its help a phrase a line), so the
-  list beside it is seven tiles across, one short of the glass's eight; its
-  help comes right under the date and the battery and the signal at its foot. That
+  sideways (landscape, a quarter wider than tall) all of that is a column on
+  the left and the list has the whole height: stacked over and under it, they
+  left the list one row of tiles. The column is narrow (31 units, its help a
+  phrase a line), so the list beside it is seven tiles across, one short of
+  the glass's eight; its help comes right under the date and the battery and
+  the signal at its foot. On glass near square (the Mosaico's 480x480, a
+  watch) the list is what the glass is for: over it is the bar every scene
+  has, the time not a tap there (the command that opens the list goes back
+  from it), and under it the help in short words that wrap, centred, none on
+  glass under 400 px. The list has 75 % of the Mosaico's height this way
+  (51 % stacked as on a tall one, 58 % with the time and the date one big row
+  and the help a line a key) and 91 % of a watch's (54 %). On
+  rounded corners (`context.cornerRadius`, docs/scene-guide.md "Rounded
+  corners") the bar pads its ends by 0.6 of the radius and comes down by a
+  tenth of it, and the home screen's words at a corner sit 0.35 of it in from
+  both edges; a unit is never less than 3.2 px, so a watch's smallest words
+  stay 9 px. A scene under the bar is drawn in a hole, which hears no corners,
+  so its last row can run into the glass's lower corners. That
   is the one place the layout teaches
   the keys: a rail of tabs beside them on every scene was its first look, and
   nobody used it (removed 2026-11-23; an install that chose it gets the whole
