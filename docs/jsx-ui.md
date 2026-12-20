@@ -180,7 +180,7 @@ cheap is that the pictures are reconciled, not the code:
   is room for the decisions that keep what costs more to make again (an
   interpreter, a covered scene: `memory.headroomBesideCaches`), since the
   release hook takes it first, and the covered scene waits for the box to be
-  at rest (`uiMoving`). The rings may take a third of render memory, the
+  at rest (`uiMoving`). The rings may take two fifths of render memory, the
   kept copies a quarter.
   The frame's copy of the rows in sight is one block where they are whole
   rows of the canvas's buffer, and on an ESP32 a block of 64 KB or more
