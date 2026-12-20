@@ -244,8 +244,13 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   wake (no touch, no other key: a frame in a pocket is not booted by what
   brushes it), and locks the next runtime by that rule before a key reaches
   it (`frameos_nim_restore_lock`). A map with a second rule that locks has
-  the keys of the one it was locked by wake it, and no other's. A frame none
-  of whose unlock keys can be armed, both held down as it goes to sleep (a
+  the keys of the one it was locked by wake it, and no other's. The keys
+  that locked it are often still down when the picture is drawn (an XTEINK
+  X4 Pro's partial refresh is 1.4 s), and a key down as the chip sleeps
+  cannot be armed: the sleep waits for them to come up, 10 s at most
+  (`fos_buttons_arm_wake`; without the wait the X4 Pro slept with neither
+  armed and nothing at the frame woke it, 2026-12-20). A frame none
+  of whose unlock keys can be armed, both still held after that (a
   frame squeezed in a bag) or on no pin that wakes the chip, is armed as an
   unlocked one is, glass and all (`fos_wake_locked_keys`): its timer alone
   would end that sleep, a day away.

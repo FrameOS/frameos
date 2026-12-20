@@ -1037,6 +1037,27 @@ esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask)
     button_pins(config, pins, &count);
     const bool keys_high = board_keys_high();
 
+    /* A frame locked by keys held together sleeps as soon as the lock's
+     * picture is drawn, and on a quick glass the finger is still on them
+     * (the XTEINK X4 Pro's partial refresh, 1.4 s: it slept with LEFT and
+     * RIGHT down, so neither was armed, and they alone wake a locked frame;
+     * found 2026-12-20). Wait for them to come up, 10 s at most (a reader in
+     * a pocket), as a key with a press still to deliver is waited for. */
+    int64_t lock_wait_start = esp_timer_get_time();
+    for (;;) {
+        bool down = false;
+        for (size_t i = 0; i < count && !down; i++) {
+            down = pins[i] >= 0 && pins[i] < 64 && lock_wake_key(config->gpio_buttons[i].label) &&
+                   gpio_get_level(pins[i]) == (keys_high ? 1 : 0);
+        }
+        if (!down || esp_timer_get_time() - lock_wait_start >= 10 * 1000000LL) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    if (esp_timer_get_time() - lock_wait_start >= 20000) {
+        ESP_LOGI(TAG, "waited %lld ms for the lock's keys to come up",
+                 (long long)((esp_timer_get_time() - lock_wait_start) / 1000));
+    }
+
     /* A key held down right now would wake the chip the instant it sleeps
      * (any-low, any-high on a board whose keys read high), and keep doing so
      * for as long as the finger stays: a render-sleep-render loop on a
