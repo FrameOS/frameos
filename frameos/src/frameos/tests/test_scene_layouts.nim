@@ -1674,6 +1674,26 @@ suite "<Scene> and <yield /> in JSX":
     discard pass(scene, canvas)
     check canvas.color(15, 15) == colored("#22c55e")
 
+  test "a <Scene> in a box drawn as a layer shows what it draws now":
+    # The box's content is the layer's, its group in the frame holds the
+    # layer's pictures: the scene in it runs all the same (fillSceneImages
+    # walks the layer's content), and what it drew reaches the layer.
+    scrollLayersAtRest = true
+    defer: scrollLayersAtRest = false
+    let scene = newScene("tests/scrolledScene")
+    let canvas = newImage(W, H)
+    discard pass(scene, canvas)
+    runEvent(scene, ExecutionContext(scene: scene, event: "wheel",
+      payload: %*{"x": 15, "y": 15, "deltaY": 1, "pointerId": 0, "pointerType": "mouse"},
+      loopIndex: 0, loopKey: ".", nextSleep: -1))
+    rhythmClockOverride = 1000.02
+    discard pass(scene, canvas)
+    check canvas.color(15, 15) == colored("#ef4444")
+    scene.tapAt(15, 15)
+    rhythmClockOverride = 1000.03
+    discard pass(scene, canvas)
+    check canvas.color(15, 15) == colored("#22c55e")
+
   test "<yield /> in a JSX layout shows the scene it wraps":
     let scene = newScene("tests/inUiLayout")
     let image = pass(scene)

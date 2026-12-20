@@ -77,6 +77,21 @@ type
     # Plain values only: regions are copied by the dozen on every layout
     # and every event (a field's text is `fieldText`).
 
+  UiLayer* = object
+    ## A box that scrolls up and down, drawn as a layer (utils/scroll_layers.nim):
+    ## its content keeps its pixels between renders, rastered once a row, and a
+    ## scroll is a copy of the rows that show. `view` is its content as the
+    ## layout emits it, at scroll 0 (the box's nested <svg>, whose children are
+    ## the same nodes while they do not change); `picture`, the frame's `<image>`
+    ## where it shows, given its picture before the frame is drawn. In the UI's
+    ## pixels: the viewport (vx, vy, vw, vh), how far it is scrolled (`sy`, whole
+    ## pixels), how far it can be (`maxY`), and the flat colour behind its
+    ## content (`backdrop`, opaque).
+    key*: int
+    view*, picture*: SvgNode
+    vx*, vy*, vw*, vh*, sy*, maxY*: int
+    backdrop*: ColorRGBA
+
   UiInput* = object
     ## What the pointer was doing when this layout was asked for: the keys of
     ## the elements it is over and of those it is pressing. And the keyboard:
@@ -305,6 +320,7 @@ type
     # and first gradient number: the same again is the same nodes again.
     emitted: seq[SvgNode]
     emittedRegions: seq[UiRegion]
+    emittedLayers: seq[UiLayer] ## the boxes in it drawn as layers, for a takeback to list again
     when defined(frameosWasm):
       # The text report (textsSeenOn): a text's own record as noteText made
       # it, and a box that clips, where its last emit clipped and scrolled
@@ -1920,7 +1936,25 @@ when defined(frameosWasm):
           clipTexts(first, c.clipNoted, c.clipPages, c.key)
 
 var emitBackdrop {.threadvar.}: ColorRGBA
+var
+  layersOn {.threadvar.}: bool
+    ## A box that scrolls may be a layer (UiLayer) in the next layout
+    ## (offerLayers): the canvas takes one, which has room for it is the
+    ## layer's to say (utils/svg_frames.nim).
+  layersDrawn {.threadvar.}: seq[UiLayer] ## what the last layout drew as layers (takeLayers)
+
+proc offerLayers*(on: bool) =
+  ## For the next layout only (its UiInput is the C one's, field for field).
+  layersOn = on
+
+proc takeLayers*(): seq[UiLayer] =
+  ## The boxes the last layout drew as layers, for utils/svg_frames.nim.
+  move(layersDrawn)
+
 var emitRim {.threadvar.}: array[3, float32]
+var emitClips {.threadvar.}: int
+  ## Boxes that clip around what is being emitted: a box that scrolls inside
+  ## another is no layer (its group's picture would be one of that box's).
   ## A round panel's whole canvas (UiInput.round): its circle's centre and
   ## radius, where a list's scroll bar goes along the rim; radius 0 elsewhere.
 var emitCorners {.threadvar.}: array[3, float32]
@@ -2560,6 +2594,25 @@ proc emitField(n: UiNode, x, y, w, h: float32, sx, sy: var float32, marks: var s
   if result[1] + r.h - sy > bottom: sy = result[1] + r.h - bottom
   if result[1] - sy < top: sy = max(result[1] - top, 0)
 
+proc clearUnder(n, c: UiNode, flat: ColorRGBA): ColorRGBA =
+  ## `flat`, n's background, when it is what lies under its absolute child
+  ## `c`: c is inside n's padding box, square there, and no child of n painted
+  ## before it (every one in flow, the absolute ones before it) overlaps it.
+  ## Else nothing known.
+  template b: untyped = n.box
+  if b.radius != [0'f32, 0, 0, 0] or n.moving or c.x < b.border[3] or c.y < b.border[0] or
+      c.x + c.size.x > n.size.x - b.border[1] or c.y + c.size.y > n.size.y - b.border[2]:
+    return rgba(0, 0, 0, 0)
+  for pass in [false, true]:
+    for d in n.children:
+      if d == c:
+        return flat
+      if d.box.absolute != pass or d.box.display == diNone:
+        continue
+      if d.x < c.x + c.size.x and c.x < d.x + d.size.x and d.y < c.y + c.size.y and c.y < d.y + d.size.y:
+        return rgba(0, 0, 0, 0)
+  rgba(0, 0, 0, 0)
+
 proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradients: var int,
     regions: var seq[UiRegion]) =
   template b: untyped = n.box
@@ -2596,6 +2649,12 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     (sx, sy) = scrollOf(n.key)
     caret: array[4, float32]
     marks: seq[SvgNode] # a focused field's selection, under its text
+  # A box that scrolls only up and down, opaque over one flat colour, on a
+  # canvas that keeps layers: its content is a layer (UiLayer), shown at a
+  # whole pixel of its scroll.
+  let layered = clips and layersOn and n.kind == ukBox and n.field == 0 and n.maxY > 0 and
+    n.maxX <= 0 and b.overflowY == ovScroll and op >= 1 and not n.moving and emitRim[2] <= 0 and
+    emitClips == 0
   if clips:
     sx = clamp(sx, 0, n.maxX)
     sy = clamp(sy, 0, n.maxY)
@@ -2609,17 +2668,24 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       sy = 0
     setScroll(n.key, sx, sy)
     n.scrollAt = (sx, sy)
+    if layered:
+      # Shown at a whole pixel; where it is (a glide's fractions) stays.
+      sy = round(sy)
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
+  # A box whose subtree drew layers is taken back only while there are layers:
+  # its group holds a ring's pictures, which hold the ring.
   if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
-      n.emittedOver == emitBackdrop and not n.moving:
+      n.emittedOver == emitBackdrop and not n.moving and (layersOn or n.emittedLayers.len == 0):
     # Taken back unchanged (build), laid out by the same call and placed
     # where it was: what it emitted then, the same nodes for pixie to keep.
     for node in n.emitted:
       drawn.add node
     for region in n.emittedRegions:
       regions.add region
+    for layer in n.emittedLayers:
+      layersDrawn.add layer
     when defined(frameosWasm):
       if textsSeenOn:
         let first = textsSeen.len
@@ -2631,6 +2697,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   let
     first = drawn.len
     firstRegion = regions.len
+    firstLayer = layersDrawn.len
     firstGradient = gradients
     # A <textarea> scrolls its text like a box with overflow-y-auto.
     scrollsY = b.overflowY == ovScroll or n.field == 2
@@ -2702,24 +2769,33 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       if marks.len > 0:
         view.children.add marks[0] # the selection's band, under the text
     let outer = emitBackdrop
+    # What the children are painted over (overBackdrop): this box's own
+    # background when it leaves one flat opaque colour, the one it was painted
+    # over when it has none, nothing known under absolute ones (but below).
+    let flat =
+      if b.gradient > 0 or b.bg.a == 0 and op < 1: rgba(0, 0, 0, 0)
+      elif b.bg.a == 0: outer
+      else:
+        let (bg, bgOpacity) = overBackdrop(b.bg, op)
+        if bg.a == 255 and bgOpacity >= 1: bg else: rgba(0, 0, 0, 0)
+    # A layer's backdrop is that colour, one flat opaque one, else no layer.
+    var layer = layered and vx == round(vx) and vy == round(vy) and vw == round(vw) and vh == round(vh)
+    let backdrop = flat
+    layer = layer and backdrop.a == 255
     for pass in [false, true]:
-      # What the children are painted over (overBackdrop): this box's own
-      # background when it leaves one flat opaque colour, the one it was
-      # painted over when it has none, nothing known under absolute ones.
-      emitBackdrop =
-        if pass: rgba(0, 0, 0, 0)
-        elif b.gradient > 0 or b.bg.a == 0 and op < 1: rgba(0, 0, 0, 0)
-        elif b.bg.a == 0: outer
-        else:
-          let saved = emitBackdrop
-          emitBackdrop = outer
-          let (bg, bgOpacity) = overBackdrop(b.bg, op)
-          emitBackdrop = saved
-          if bg.a == 255 and bgOpacity >= 1: bg else: rgba(0, 0, 0, 0)
+      emitBackdrop = if pass: rgba(0, 0, 0, 0) else: flat
+      if clips: inc emitClips
       for c in n.children:
         if c.box.absolute == pass:
+          if pass:
+            # Nothing known under an absolute box, but for one that scrolls
+            # (a layer, UiLayer) inside this one's padding box over its flat
+            # opaque background, where nothing painted before it lies.
+            emitBackdrop = if c.box.overflowY == ovScroll and flat.a == 255: n.clearUnder(c, flat)
+                           else: rgba(0, 0, 0, 0)
           if clips: c.emit(x, y, op, view.children, gradients, regions)
           else: c.emit(x, y, op, drawn, gradients, regions)
+      if clips: dec emitClips
     emitBackdrop = outer
     if marks.len > 1:
       # E-paper: the selected text again over its band, in the other ink,
@@ -2742,7 +2818,16 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
           ("width", num(caret[2])), ("height", num(caret[3]))])
         bar.paint(n.text.color, op)
         view.children.add bar
-      drawn.add view
+      if layer:
+        # In a group of its own, which scroll_layers.nim gives the layer's
+        # picture in place of the viewport once what the viewport holds has
+        # its pictures (fillUrlImages and the others walk it first).
+        let wrap = SvgNode(tag: "g", children: @[view])
+        drawn.add wrap
+        layersDrawn.add UiLayer(key: n.key, view: view, picture: wrap, vx: int(vx), vy: int(vy), vw: int(vw),
+          vh: int(vh), sy: int(sy), maxY: int(round(n.maxY)), backdrop: backdrop)
+      else:
+        drawn.add view
       if endsFound and n.field > 0 and n.key == ui.focus - 1:
         # Where the selection ends, as a region a pixel wide that the boxes
         # around scroll and cut off like any: layoutUi takes them back out.
@@ -2798,6 +2883,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     wrapMoved(drawn, first, regions, firstRegion, mv, x, y, w, h)
     n.emitted = drawn[first .. ^1]
     n.emittedRegions = regions[firstRegion .. ^1]
+    n.emittedLayers.setLen(0)
+    for i in firstLayer ..< layersDrawn.len:
+      n.emittedLayers.add layersDrawn[i]
     n.emittedAt = at
     n.emittedOver = emitBackdrop
     n.emittedFor = call
@@ -3343,6 +3431,8 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
   memo = textMemo
   emitCorners = [width.float32, height.float32, max(corners, 0)]
   ui = addr input
+  layersDrawn.setLen(0)
+  emitClips = 0
   when defined(frameosWasm):
     textsSeen.setLen(0)
   if input.pressed.len > 0:

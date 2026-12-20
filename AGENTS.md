@@ -1617,6 +1617,18 @@
   (`deferBackground` + `takeOwedBackground`, as the SVG path does with pixie's
   `coversOpaque`). `test_background_deferral.nim` starts from a canvas holding
   an old frame, so a debt nobody paid shows.
+- **A box that scrolls is a layer while it moves** (`docs/jsx-ui.md` of that
+  name): a ring of its content's rows kept in the canvas's format
+  (`utils/svg_frames.nim` `drawScrollLayer`) while a finger scrolls it or it
+  glides, within the copy budget `scene_rhythm` keeps for its copies and the
+  layers together, refused before allocating (one free block), and let go
+  before a whole `get()` at rest that anything but the box's own `onScroll`
+  asked for (`UiTarget.otherAsked`: a new cause of a whole `get()` sets it),
+  with its app and when render memory is short: a cache never holds memory a
+  scene's next `get()` needs (the UX bench's Browser in a SenseCAP's memory). A new thing the layout fills into its
+  nodes after the layout (a picture, a video, a scene) is filled before the
+  layers draw (`imageFromJsx`), and a new way a layer's content can change
+  without new nodes is a canvas log, or the layer shows the old rows.
 - **Nothing walks the PSRAM heap.** `heap_caps_get_largest_free_block` holds
   the heap's lock for the whole walk (5–10 ms in a fragmented heap, even on
   core 0), and core 1 waits for it with interrupts masked, the RGB LCD's

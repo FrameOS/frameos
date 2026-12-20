@@ -69,6 +69,7 @@ import frameos/events_gen
 import frameos/events
 import frameos/channels
 import frameos/scene_rhythm
+from frameos/refresh_interval import ownRefreshInterval
 import frameos/ui/events
 import frameos/render_scale
 import frameos/panel_shape
@@ -245,6 +246,7 @@ type
     nextImageId*: int
     images*: Table[int, Image]
     jsxMemo*: JsxMemo ## what its tree read (js_runtime/jsx.nim)
+    layerRefused: bool ## a scroll layer had no room: said once until one has (render:layer:refused)
     sceneId: string ## the scene it draws for, to say so when it is discarded
     appKey: int ## its entry in the prelude's `__frameosApps`
     modulePrefix: string
@@ -398,6 +400,14 @@ var motionFramesAsked* = false
   ## interval for it, embedded_runtime.sceneRefreshSeconds, so its animation
   ## mode paces the frames). The render's to set; the host's to clear first.
 
+var scrollLayersOn* = true
+when defined(testing):
+  var scrollLayersAtRest* = false ## the layer tests: a box is a layer at rest too
+  template moving(t: UiTarget): bool = scrollLayersAtRest or t.inMotion
+else:
+  template moving(t: UiTarget): bool = t.inMotion
+  ## Boxes that scroll drawn as layers (utils/svg_frames.nim drawScrollLayer);
+  ## a test turns them off for the picture to compare with.
 var handlerRunning = false
   ## A UI's handler is running: the render that follows it comes anyway.
 
@@ -709,11 +719,16 @@ when defined(frameosEmbedded) or defined(frameosWasm) or defined(testing):
     ## every render used to guarantee. The preview's too, while it runs as an
     ## ESP32 under a simulated limit and keeps them as an awake one does.
     ## One holding a UI's handlers goes only for an allocation that failed.
+    ## The scroll layers (utils/svg_frames.nim) go first, and always: drawn
+    ## again where there is room.
+    if scrollLayerBytes() > 0:
+      forgetScrollLayers()
+      result = true
     if not runsAsEmbedded() or not hasIdleJsAppRuntimes():
-      return false
+      return result
     try:
       result = releaseIdleJsAppRuntimes(
-        if refused: "alloc failed" else: "picture", keepAnswering = not refused)
+        if refused: "alloc failed" else: "picture", keepAnswering = not refused) or result
     except CatchableError:
       discard
 
@@ -5082,6 +5097,10 @@ proc releaseJsAppRuntime*(app: AppRoot) =
   ## (~148 KB of PSRAM each, measured with -d:memProbe), so a frame cycling
   ## between two JS scenes used to shed a few hundred KB per switch and reboot
   ## itself after about seven.
+  if not app.isNil and not app.scene.isNil:
+    # Its scroll layers (utils/svg_frames.nim) with it: a scene list closed
+    # kept 800 KB the scene after it needed.
+    forgetScrollLayersOf(app.scene.id.string & ":" & $app.nodeId.int)
   if not (app of DynamicJsApp):
     return
   when not defined(frameosEmbedded):
@@ -6037,6 +6056,8 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
           target.partial = true
         elif not (refused and name == "scroll"):
           target.full = true
+          if name != "scroll":
+            target.otherAsked = true
         # A pointer handler that returns false asks for no render: what it
         # changed shows with the next one (docs/jsx-ui.md "Events").
         target.declined = refused and (name.startsWith("pointer") or
@@ -6079,6 +6100,10 @@ var embeddedYieldReady*: proc(owner: FrameScene): bool {.nimcall.}
   ## Set by the interpreter: whether `owner` is a layout with a scene to wrap.
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
+
+var fillLayers {.threadvar.}: seq[UiLayer]
+  ## The boxes this render draws as layers (imageFromJsx): their content is
+  ## walked where their group in the frame holds their pictures.
 
 proc fillSceneImages(owner: AppRoot, context: ExecutionContext, node: SvgNode, scale: float32,
     index: var int, ox, oy: float32, clip: array[4, float32], holes: var UiHoles): bool {.discardable.} =
@@ -6140,7 +6165,13 @@ proc fillSceneImages(owner: AppRoot, context: ExecutionContext, node: SvgNode, s
     if view.len == 4:
       nx -= parseFloat(view[0]).float32
       ny -= parseFloat(view[1]).float32
-  for child in node.children:
+  var kids = node.children
+  for layer in fillLayers:
+    if layer.picture == node:
+      # A box drawn as a layer: its content, which its group held before its
+      # pictures did (utils/svg_frames.nim drawScrollLayer).
+      kids = @[layer.view]
+  for child in kids:
     if fillSceneImages(owner, context, child, scale, index, nx, ny, inner, holes):
       result = true
   if result:
@@ -6214,7 +6245,13 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
   var
     svg = root
     regions: seq[UiRegion]
+    layers: seq[UiLayer]
     keptTree: SvgNode
+  # The canvas the UI is drawn into, whose format a scroll layer takes.
+  let layerCanvas =
+    if not context.decodeTargetImage.isNil: context.decodeTargetImage
+    elif context.hasImage: context.image
+    else: nil
   # Put in `lastJsx` only as this returns. The callers hand over `lastJsx`
   # itself as `root`, which ORC borrows: replaced there mid-way, `root` was
   # its last owner's and was freed, and every later `root.tag` read freed
@@ -6240,12 +6277,21 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     target.input.round = whole and panelIsRound(device)
     let corners = if whole: cornerRadiusAt(glassCorners(device, requestedWidth, requestedHeight), scale).float32
       else: 0'f32
+    # A box that scrolls keeps its content's pixels as a layer once it moves
+    # (a finger on it, a glide) where a scroll shows at once (a fast panel)
+    # and the canvas takes a copy of them (utils/svg_frames.nim
+    # drawScrollLayer), within the copy budget, until a whole get() at rest:
+    # memory is the scene's for what it does next. A box never moved has none.
+    offerLayers(scrollLayersOn and (target.moving or hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
+      not target.input.slow and not layerCanvas.isNil and layerCanvas.format in {pfRgbx, pfRgb565})
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
       motionNow = motionClock()
       svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
         regionScale, target.offsetX, target.offsetY, corners)
+      layers = takeLayers()
+      offerLayers(false)
       if layoutMotionLive() and not target.input.slow:
         # A transition under way, an animation: the next frame is due, drawn
         # from this tree (gets), on a fast panel only (a slow one drew the end).
@@ -6289,8 +6335,28 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     if not owner.scene.isNil:
       noteHoles(owner.scene, holes)
     var index = 0
+    fillLayers = layers
     fillSceneImages(owner, context, svg, regionScale, index, 0, 0,
       [0'f32, 0, layoutWidth.float32, layoutHeight.float32], holes)
+    fillLayers.setLen(0)
+  if not target.isNil and root.tag != "svg":
+    # Its boxes that scroll as layers, now that what they hold has its
+    # pictures: each drawn where it changed, its picture in the frame.
+    let layersOf = sceneId & ":" & $owner.nodeId.int
+    beginScrollLayers(layersOf)
+    for layer in layers:
+      var wanted = 0
+      probe(phLayer):
+        wanted = drawScrollLayer(layersOf, layer.key, layer.view, layer.picture, layer.vx, layer.vy, layer.vw,
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft())
+      if wanted > 0 and not runtime.layerRefused:
+        # No room for its ring: drawn as before, and said once.
+        runtime.layerRefused = true
+        frameos_apps.log(owner, "render:layer:refused " & $wanted & " bytes, room " & $layerBytesLeft() &
+          ", largest block " & $availableRenderBytes())
+      elif wanted == 0:
+        runtime.layerRefused = false
+    endScrollLayers(layersOf)
   var intoTarget: Image
   if not aroundHolesOf.isNil:
     # The chrome around the holes, the scenes straight into them: no picture of
@@ -6879,6 +6945,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
   ## The app's `get()`, as a picture or as a `Value` (`gotten`).
   probe(phInit):
     runtime.init(owner, configJson)
+  var scrollAsked = false ## the whole get() below was asked by a box's onScroll alone
   if not owner.scene.isNil:
     let target = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
     # A handler ran since the last render and changed what get() reads: no
@@ -6891,12 +6958,13 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # Handlers ran since the last render: when every one set signals and
       # nothing else asks for a new tree (the same config, a render sooner
       # than the scene's own interval), the components that read them alone.
+      scrollAsked = target.full and not target.otherAsked
       let partial = target.partial and not target.full
       target.partial = false
       target.full = false
       if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
           runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
+          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
           runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
         if not image.isNil:
@@ -6911,7 +6979,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
       if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < owner.scene.refreshInterval * 1000 and
+          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
           runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
   try:
@@ -6923,8 +6991,18 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # The tree of the render before goes before the next is made: only the
       # pointer's render above reads it, and get() and its drawing want the
       # memory (a map's tree held a third of a megabyte while the next map
-      # was fetched and parsed).
+      # was fetched and parsed). So do its scroll layers, unless a box is
+      # moving (a Browser's page opened by a tap ran out beside one).
       runtime.lastJsx = nil
+      if not owner.scene.isNil:
+        # Kept through a get() only a box's own scroll asked for (a list
+        # building the rows it scrolled to, as it came to rest), or while a
+        # box moves: drawn again whole, the scene list's worst frame was 250 ms.
+        let target = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
+        if target.isNil or not (target.moving or scrollAsked):
+          forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
+        if not target.isNil:
+          target.otherAsked = false
       # What get() itself asks of the sleep, for the renders that run no get()
       # (keepOwnSleep); the render's own as before, the last word winning.
       let before = context.nextSleep

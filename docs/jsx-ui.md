@@ -132,6 +132,47 @@ cheap is that the pictures are reconciled, not the code:
   list for every row out of sight (the look 11 ms); a flick's steps are
   mostly too large to gain (`docs/perf-todo.md` "A box that scrolled
   moves").
+- **A box that scrolls is a layer while it moves** (greenfield step 4.5): on
+  a fast panel's RGBX or 565 canvas, while a finger scrolls it or it glides
+  (`UiTarget.inMotion`), a box that scrolls only up and down, at full
+  opacity over one flat opaque colour (its own background, or its parent's
+  where it is in flow, or absolute inside its parent's padding box with
+  nothing painted under it), inside no other box that clips and with no
+  motion of its own, keeps its content's pixels (`ui/layout.nim` `UiLayer`,
+  `utils/svg_frames.nim` `drawScrollLayer`). A box never moved has none.
+  Its ring goes at the end of a render that did not draw it, before a whole
+  `get()` at rest that anything but a box's own `onScroll` asked for (a
+  tap's handler, a state change, the scene's interval: `UiTarget.otherAsked`),
+  with its app, and whenever render memory is short: the Browser's next page,
+  in a SenseCAP's memory, did not fit beside one. A list that builds the rows
+  it scrolled to keeps it through that `get()` as it comes to rest (drawn
+  again whole, the scene list's worst frame was 250 ms), and a box whose
+  subtree drew layers is never taken back unchanged while layers are off
+  (its group holds the ring's pictures, which hold the ring). The layer is a ring of rows in the canvas's format, a
+  content row at its row modulo the ring's height, the box's rows and a
+  quarter more where the copy budget has room (`scene_rhythm` counts it with
+  the kept copies) and at least the box: a scroll moves no pixels, only the
+  rows that come into sight are drawn, once, not once a panel buffer, and
+  the content is parsed and compared again only when its nodes are not the
+  ones it was drawn from (a scroll on the tree it has changes none); then
+  what changed is boxes where it lies (the content sits in no viewport of
+  its own, whose elements, many of them new, would be damage whole: a piece
+  of the scene list built redrew every row the ring held). The frame
+  shows it as one picture of the rows in sight, or two where they wrap,
+  copied row for row (pixie copies a picture in the target's own format at
+  its own size on whole pixels, and bounds it by its box, so it hides what
+  is under it in a repaint box); what the layer redraws in sight reaches the
+  frame's records through the pictures' canvas logs. The scroll shows at a
+  whole pixel (a glide keeps its fractions). With no room, the ring is
+  refused before it is allocated and said once (`render:layer:refused`), and
+  the box is drawn as before; an allocation refused later lets the layers
+  go. A pixel of a shape a strip's edge cuts can be a few levels off a whole
+  render (`test_scroll_layers.nim`). On the SenseCAP Indicator a finger
+  dragging the scene list into new rows went from 7.0 to 7.3 fps to 8.6, and
+  at the list's end from 25 to 30 to 29 to 34; what is left of a frame is the
+  rows that come in (16 to 31 ms), the copy of the rows in sight into the
+  panel (a 480x427 copy shares PSRAM with the LCD's refresh: 20 to 37 ms),
+  and the list's own pieces built again (a whole `get()`).
 - **A box draws only what can touch it.** Each box is repainted alone, and
   pixie skips every element whose bounds miss it: a card's box costs that
   card's paths, not the other cards' flattening and strokes.

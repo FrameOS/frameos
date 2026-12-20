@@ -678,6 +678,21 @@ block nobody_there_goes_back:
   doAssert sent.len == 1 and sent[0][0] == evSceneSwitcher, $sent
 
 lcdBoard = false
+block a_press_keeps_it_open_and_its_state_as_it_was:
+  # A press anywhere is somebody there, kept out of the state: a state that
+  # changed made the press's render a whole get() (50 to 80 ms on an
+  # ESP32-S3 at the start of every drag of the list).
+  listed = entries(3)
+  sent.setLen(0)
+  let scene = newSwitcher(config(800, 480, "framebuffer"), opener = "scene-2")
+  scene.state["touchedAt"] = %(epochTime() * 1000 - 61_000)
+  let before = $scene.state
+  scene.send("pointerDown", touchAt(400, 300))
+  doAssert $scene.state == before, $scene.state
+  discard scene.draw(newImage(800, 480))
+  doAssert sent.len == 0, $sent
+
+lcdBoard = false
 block no_scenes_says_so:
   listed = @[]
   frameSettingsRead = nil

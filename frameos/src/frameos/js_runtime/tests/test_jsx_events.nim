@@ -457,6 +457,16 @@ suite "jsx events":
     sleep(5)
     check ui.render()[50, 50] == green
     check ui.scene.state{"gets"}.getInt() == 4
+    # Drawn in a layout that ticks (a clock bar): the scene renders at the
+    # layout's interval, but its own is an hour, and a pointer's render is
+    # still the pointer's (every drag of the scene list in such a layout ran
+    # its whole get(), 60 to 90 ms on an ESP32-S3).
+    ui.scene.layoutPaced = true
+    ui.scene.refreshIntervalDefault = 3600
+    check dispatchUiEvent("tests/jsx-input-only", "pointerMove", at(5, 5))
+    sleep(5)
+    check ui.render()[50, 50] == red
+    check ui.scene.state{"gets"}.getInt() == 4
 
   test "the handler hears where, and can change the scene's state":
     let ui = newUi("""

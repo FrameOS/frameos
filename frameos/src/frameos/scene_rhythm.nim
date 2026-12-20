@@ -31,7 +31,7 @@ import frameos/panel_shape
 import frameos/refresh_interval
 import frameos/layout_choice
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox
+from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes
 from frameos/loading_mark import LoadingMarkMinIntervalSeconds
 from frameos/utils/memory import availableRenderBytes, availableRenderHeadroomBytes, runsAsEmbedded
 
@@ -283,18 +283,24 @@ proc walkCopies(scene: FrameScene, dropDueBy: float): int =
       result += walkCopies(child, dropDueBy)
 
 proc copyBudgetBytes(): int =
+  ## The kept copies' and the scroll layers' (utils/svg_frames.nim) together.
   let headroom = availableRenderHeadroomBytes()
   if headroom <= 0 and not runsAsEmbedded():
     return UnknownHeadroomCopyCapBytes
-  result = (headroom + heldBytes) div CopyBudgetShare
+  result = (headroom + heldBytes + scrollLayerBytes()) div CopyBudgetShare
   if runsAsEmbedded():
     result = min(result, EmbeddedCopyCapBytes)
+
+proc layerBytesLeft*(): int =
+  ## What a scroll layer may still take of the copy budget, beside the
+  ## copies (a layer drawn again gives its own back first: svg_frames.nim).
+  max(copyBudgetBytes() - heldBytes - scrollLayerBytes(), 0)
 
 proc keepCopy(scene: FrameScene, image: Image, c: RhythmCell) =
   ## Cell `c` (the rectangle of `image`) as the scene just left it.
   let r = scene.rhythm
   let bytes = image.byteSize
-  let others = heldBytes - (if c.copy.isNil: 0 else: bytes)
+  let others = heldBytes + scrollLayerBytes() - (if c.copy.isNil: 0 else: bytes)
   let budget = copyBudgetBytes()
   # A new copy needs one contiguous block, which fragmented PSRAM may not
   # have even with the budget to spare.
@@ -314,7 +320,7 @@ proc keepCopy(scene: FrameScene, image: Image, c: RhythmCell) =
 
 proc embedBytesAllowed*(bytes: int): bool =
   ## May a `<Scene>` keep a picture this big between renders?
-  heldBytes + bytes <= copyBudgetBytes()
+  heldBytes + scrollLayerBytes() + bytes <= copyBudgetBytes()
 
 proc noteEmbedImage*(delta: int) =
   heldBytes += delta

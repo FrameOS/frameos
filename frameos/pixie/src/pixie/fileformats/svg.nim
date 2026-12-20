@@ -68,6 +68,10 @@ type
                   ## is filled: a caller that has the colour as a value (a
                   ## UI's every box and glyph) writes no "#rrggbb" for the
                   ## parse to read back.
+    opaque*: bool ## an `<image>` whose every pixel is opaque, as its caller
+                  ## knows (a picture with no alpha is so by its format): at
+                  ## its own size on whole pixels it is copied, not blended,
+                  ## and hides what is under it.
     # What parseSvg made of this node as a child of the document, and under
     # which inherited properties: a caller that hands the same node over
     # again (a UI's unchanged card) gets the same elements back unparsed.
@@ -129,6 +133,7 @@ type
     imageBox: Rect
     imageClip: bool
     imagePixelated: bool # image-rendering="pixelated"
+    imageOpaque: bool # SvgNode.opaque, or a picture with no alpha
     # The viewport of a nested `<svg>` it is inside (and of every one around
     # that), in the parsed image's pixels: nothing is drawn outside it. An
     # axis-aligned box; w < 0: none. Inherited.
@@ -496,6 +501,7 @@ proc parseSvgProperties(node: SvgNode, inherited: SvgProperties): SvgProperties 
   result.image = nil
   result.imageClip = false
   result.imagePixelated = false
+  result.imageOpaque = false
 
   var a: array[SvgAttr, string]
   for k in SvgAttr:
@@ -866,6 +872,7 @@ proc addColorGlyphs(
     p.image = image
     p.imageClip = false
     p.imagePixelated = false
+    p.imageOpaque = false
     p.imageBox = rect(round(at.x), round(at.y), image.width.float32, image.height.float32)
     let box = newPath()
     box.rect(p.imageBox) # its bounds (damage); never filled
@@ -1073,6 +1080,11 @@ proc parseSvgGradient(node: SvgNode, svg: Svg) =
   gradient.stops = node.parseSvgGradientStops()
   svg.gradients[id] = gradient
 
+proc parseKept*(node: SvgNode): bool =
+  ## Whether the node still has the parse it was last given: nothing under it
+  ## changed since (forgetParse), as far as its caller said.
+  not node.parsedUnder.isNil
+
 proc forgetParse*(node: SvgNode) =
   ## The caller changed what the node draws (its picture): the next parse
   ## reads it again instead of bringing its elements back.
@@ -1112,6 +1124,7 @@ proc parseSvgImage(node: SvgNode, props: SvgProperties): (Path, SvgProperties) =
     result[1].imageClip = slice
   result[1].image = image
   result[1].imagePixelated = node.attr("image-rendering") == "pixelated"
+  result[1].imageOpaque = node.opaque or image.format == pfRgb565
   result[1].imageBox = box
   result[1].rectX = x
   result[1].rectY = y
@@ -2136,6 +2149,9 @@ proc drawNearest565(target, image: Image, transform: Mat3): bool {.raises: [].} 
       lastRow = row
     lastOut = at
 
+when defined(testing):
+  var svgCopiedForTest* = 0 ## pixels drawSvgImage copied row for row (FrameOS's tests)
+
 proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} =
   ## An `<image>` element: its picture stretched into `imageBox`, and with
   ## `imageClip` only where it falls inside the element's box, which an axis
@@ -2175,7 +2191,24 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
     if x1 <= x0 or y1 <= y0:
       return
     area = target.view(x0, y0, x1 - x0, y1 - y0)
-  if resampled:
+  if not resampled and opacity >= 1 and props.imageOpaque and image.format == target.format and axisAligned and
+      m[0, 0] == 1 and m[1, 1] == 1 and hi.x - lo.x == image.width.float32 and
+      hi.y - lo.y == image.height.float32 and lo.x == round(lo.x) and lo.y == round(lo.y):
+    # A picture in the target's own format at its own size on whole pixels,
+    # opaque: its rows copied, what it holds exactly (a scrolled box's layer,
+    # frameos/utils/scroll_layers.nim). Blended, a 565 picture's every pixel
+    # was widened and dithered again by its new place.
+    let
+      dx = lo.x.int - x0
+      dy = lo.y.int - y0
+      left = max(dx, 0)
+      right = min(dx + image.width, area.width)
+    if right > left:
+      when defined(testing):
+        svgCopiedForTest += (right - left) * (min(dy + image.height, area.height) - max(dy, 0))
+      for y in max(dy, 0) ..< min(dy + image.height, area.height):
+        area.copyPixelRow(area.dataIndex(left, y), image, image.dataIndex(left - dx, y - dy), right - left)
+  elif resampled:
     area.drawResampled(image, lo.x - x0.float32, lo.y - y0.float32, hi.x - lo.x, hi.y - lo.y, opacity)
   elif area != target:
     area.draw(image, translate(vec2(-x0.float32, -y0.float32)) * transform)
@@ -2267,7 +2300,21 @@ proc paintBounds(element: SvgElement): Rect {.raises: [PixieError].} =
   ## share it: a frame's repaint boxes each look at every element, and
   ## damageRects at the changed ones of the frame before as well.
   if element.bounds.w < 0:
-    element.bounds = paintBounds(element.pathOf(), element.props)
+    let
+      props = element.props
+      m = props.transform
+    if not props.image.isNil and props.stroke.a == 0 and m[0, 0] == 1 and m[1, 1] == 1 and
+        m[0, 1] == 0 and m[1, 0] == 0 and props.imageBox.w == props.image.width.float32 and
+        props.imageBox.h == props.image.height.float32 and
+        m[2, 0] + props.imageBox.x == round(m[2, 0] + props.imageBox.x) and
+        m[2, 1] + props.imageBox.y == round(m[2, 1] + props.imageBox.y):
+      # A picture at its own size on whole pixels touches its box and no
+      # pixel around it (no edge to blend): its box, so that a picture that
+      # covers its repaint box hides what is under it there (hidesWindow).
+      element.bounds = rect(m[2, 0] + props.imageBox.x, m[2, 1] + props.imageBox.y,
+        props.imageBox.w, props.imageBox.h)
+    else:
+      element.bounds = paintBounds(element.pathOf(), element.props)
     if element.props.clip.w >= 0:
       element.bounds = element.bounds.intersect(element.props.clip)
   element.bounds
@@ -2304,7 +2351,7 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     lo, hi: Vec2
     edge = 0'f32
   if not props.image.isNil:
-    if props.image.format != pfRgb565:
+    if not props.imageOpaque:
       return false
     let box = props.imageBox
     lo = vec2(box.x, box.y)
