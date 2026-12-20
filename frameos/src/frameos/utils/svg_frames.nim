@@ -50,6 +50,12 @@ import frameos/utils/image
 import frameos/utils/memory
 import frameos/render_probe
 
+# A display list's items are read by their kind (a `case`, or a test of it
+# first): on the device, without Nim's check of each variant field read
+# (ui/display_list.nim). Host tests and wasm keep it.
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.}
+
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
 const
@@ -81,8 +87,7 @@ type
     generation: uint32
     isRegion: bool ## a rectangle of the buffer (a view), not the whole of it
     origin, width, height: int
-    svg: Svg ## a drawing's frame (an app's `<svg>`), parsed ...
-    list: DisplayList ## ... or a UI's (ui/display_list.nim), and what its pictures and layers were at
+    list: DisplayList ## the frame: a UI's list or a drawing's (ui/display_list.nim), and what its pictures and layers were at
     versions: seq[(DlItem, int32)]
     canvases: seq[tuple[image: Image, version: int]]
       ## the version of each canvas the frame showed (utils/canvas_log.nim)
@@ -365,34 +370,44 @@ proc pictureArea(p: SvgPicture, box: Rect, width, height: int): tuple[x, y, w, h
     py1 = clamp(ceil(hi.y).int + 1, 0, height)
   (px0, py0, px1 - px0, py1 - py0)
 
-proc canvasRects(canvases: seq[tuple[image: Image, version: int]], parsed: Svg,
-    width, height: int): seq[tuple[x, y, w, h: int]] =
-  ## What changed in the canvases `parsed` shows since a frame showed them
-  ## (`canvases`), where `parsed` draws it into a `width` x `height` picture. A canvas it did not
-  ## show is a new element to damageRects already; one drawn into more often
-  ## than its log keeps repaints whole.
-  for p in parsed.pictures:
-    let log = canvasLogOf(p.image)
-    if log.isNil:
-      continue
-    var shown = -1
-    for (image, version) in canvases:
-      if image == p.image:
-        shown = version
-    if shown < 0 or shown == log.version:
-      continue
-    let (known, boxes) = log.changedSince(shown)
-    let areas = if known: boxes else: @[rect(0, 0, p.image.width.float32, p.image.height.float32)]
-    for area in areas:
-      let r = pictureArea(p, area, width, height)
-      if r.w > 0 and r.h > 0:
-        result.add r
+proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], p: SvgPicture, clip: Rect,
+    width, height: int, into: var seq[tuple[x, y, w, h: int]]) =
+  ## What changed in the canvas picture `p` shows since a frame showed it
+  ## (`canvases`), where it is drawn into a `width` x `height` picture, inside
+  ## `clip` (w < 0: anywhere). A canvas it did not show is a new element or
+  ## item to the compare already; one drawn into more often than its log
+  ## keeps repaints whole.
+  let log = canvasLogOf(p.image)
+  if log.isNil:
+    return
+  var shown = -1
+  for (image, version) in canvases:
+    if image == p.image:
+      shown = version
+  if shown < 0 or shown == log.version:
+    return
+  let (known, boxes) = log.changedSince(shown)
+  let areas = if known: boxes else: @[rect(0, 0, p.image.width.float32, p.image.height.float32)]
+  for area in areas:
+    var r = pictureArea(p, area, width, height)
+    if clip.w >= 0 and r.w > 0:
+      let
+        x0 = max(r.x, floor(clip.x).int)
+        y0 = max(r.y, floor(clip.y).int)
+        x1 = min(r.x + r.w, ceil(clip.x + clip.w).int)
+        y1 = min(r.y + r.h, ceil(clip.y + clip.h).int)
+      r = if x1 > x0 and y1 > y0: (x0, y0, x1 - x0, y1 - y0) else: (0, 0, 0, 0)
+    if r.w > 0 and r.h > 0:
+      into.add r
 
 var
   placedNow {.threadvar.}: Placed  ## this render's list on its target
   placedHeld {.threadvar.}: Placed ## a kept frame's list, for a compare
 
 proc canvasesShown(list: DisplayList, placed: Placed): seq[tuple[image: Image, version: int]] =
+  let drawing = list.drawingOf
+  if not drawing.isNil:
+    return drawing.canvasesShown
   for p in list.pictures(placed):
     if p.item.image.isNil:
       continue
@@ -410,32 +425,15 @@ proc canvasRects(canvases: seq[tuple[image: Image, version: int]], list: Display
     width, height: int): seq[tuple[x, y, w, h: int]] =
   ## canvasRects for a list: what changed in the canvases it shows since a
   ## frame showed them, where it draws it.
+  let drawing = list.drawingOf
+  if not drawing.isNil:
+    for p in drawing.pictures:
+      canvasRectsOf(canvases, p, rect(0, 0, -1, -1), width, height, result)
+    return
   for p in list.pictures(placed):
     if p.item.image.isNil or p.item.image.width <= 0 or p.item.w <= 0 or p.item.h <= 0:
       continue
-    let log = canvasLogOf(p.item.image)
-    if log.isNil:
-      continue
-    var shown = -1
-    for (image, version) in canvases:
-      if image == p.item.image:
-        shown = version
-    if shown < 0 or shown == log.version:
-      continue
-    let (known, boxes) = log.changedSince(shown)
-    let areas = if known: boxes else: @[rect(0, 0, p.item.image.width.float32, p.item.image.height.float32)]
-    let picture = p.item.pictureOf(p.m)
-    for area in areas:
-      var r = pictureArea(picture, area, width, height)
-      if p.clip.w >= 0 and r.w > 0:
-        let
-          x0 = max(r.x, floor(p.clip.x).int)
-          y0 = max(r.y, floor(p.clip.y).int)
-          x1 = min(r.x + r.w, ceil(p.clip.x + p.clip.w).int)
-          y1 = min(r.y + r.h, ceil(p.clip.y + p.clip.h).int)
-        r = if x1 > x0 and y1 > y0: (x0, y0, x1 - x0, y1 - y0) else: (0, 0, 0, 0)
-      if r.w > 0 and r.h > 0:
-        result.add r
+    canvasRectsOf(canvases, p.item.pictureOf(p.m), p.clip, width, height, result)
 
 proc listDamage(held: HeldFrame, list: DisplayList, placed: Placed,
     width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
@@ -494,10 +492,7 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
   result.rects = after.pixelBoxes(MaxRepaints, width, height)
 
 proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
-  ## Where two kept frames of a rectangle differ: both drawings or both lists.
-  if not a.svg.isNil and not b.svg.isNil:
-    let found = damageRects(a.svg, b.svg, width, height, MaxRepaints)
-    return (found.full, found.rects)
+  ## Where two kept frames of a rectangle differ.
   if not a.list.isNil and not b.list.isNil:
     a.list.place(width, height, placedHeld)
     b.list.place(width, height, placedNow)
@@ -510,8 +505,6 @@ proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: s
 
 proc heldCanvasRects(held: HeldFrame, other: HeldFrame, width, height: int): seq[tuple[x, y, w, h: int]] =
   ## What changed in the canvases `other` shows since `held` showed them.
-  if not other.svg.isNil:
-    return canvasRects(held.canvases, other.svg, width, height)
   if not other.list.isNil:
     other.list.place(width, height, placedNow)
     return canvasRects(held.canvases, other.list, placedNow, width, height)
@@ -568,7 +561,7 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
   if heldFrames.len >= MaxHeldFrames:
     heldFrames.delete(0)
   heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: true,
-    origin: view.origin, width: view.width, height: view.height, svg: theirs.svg, list: theirs.list,
+    origin: view.origin, width: view.width, height: view.height, list: theirs.list,
     versions: theirs.versions, canvases: shown))
   true
 
@@ -1099,48 +1092,27 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
   except CatchableError:
     result = false
 
-# A kept frame's source, a drawing's parse or a UI's display list: the few
-# things renderKept asks of either.
-
-proc damageOf(held: HeldFrame, parsed: Svg, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
-  if held.svg.isNil:
-    return (true, @[(0, 0, width, height)])
-  let found = damageRects(held.svg, parsed, width, height, MaxRepaints)
-  (found.full, found.rects)
+# What renderKept asks of a kept frame's list.
 
 proc damageOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
   listDamage(held, list, placedNow, width, height)
 
-proc rasterWhole(parsed: Svg, target: Image) {.raises: [PixieError].} =
-  parsed.renderInto(target)
-
 proc rasterWhole(list: DisplayList, target: Image) {.raises: [PixieError].} =
   list.renderInto(target, placedNow)
-
-proc rasterWindow(parsed: Svg, target: Image, r: tuple[x, y, w, h: int]) {.raises: [PixieError].} =
-  parsed.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
 
 proc rasterWindow(list: DisplayList, target: Image, r: tuple[x, y, w, h: int]) {.raises: [PixieError].} =
   list.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y, placedNow, target.width, target.height)
 
-proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], parsed: Svg,
-    width, height: int): seq[tuple[x, y, w, h: int]] =
-  canvasRects(canvases, parsed, width, height)
-
 proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], list: DisplayList,
     width, height: int): seq[tuple[x, y, w, h: int]] =
   canvasRects(canvases, list, placedNow, width, height)
-
-proc recordOf(parsed: Svg, frame: var HeldFrame) =
-  frame.svg = parsed
-  frame.canvases = parsed.canvasesShown
 
 proc recordOf(list: DisplayList, frame: var HeldFrame) =
   frame.list = list
   frame.versions = list.versionsOf
   frame.canvases = list.canvasesShown(placedNow)
 
-proc renderKept[T: Svg | DisplayList](source: T, target: Image, owed: var Option[Color]): bool =
+proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bool =
   ## `source` drawn into the panel buffer this render began on (`target`, or
   ## a rectangle of it), repainting only the damage against what a render
   ## left there, when it covers it opaquely. `owed`: the scene background the
@@ -1175,27 +1147,26 @@ proc renderKept[T: Svg | DisplayList](source: T, target: Image, owed: var Option
     if held.isSome and held.get().generation == panelGeneration and
         held.get().width == target.width and held.get().height == target.height:
       var looked = held.get().dirty.len > 0 # part of it drawn over: no move
-      when T is DisplayList:
-        # A box that scrolled: its pixels moved where the content went, and
-        # only what scrolled in and what else changed drawn. Pixel for pixel
-        # what the repaint would draw, or not done (scrollMove).
-        let (s, after, still) =
-          if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
-          else: held.get().scrollOf(source, target)
-        scrolled = s.found or s.leap
-        if s.leap and 2 * s.w * s.h >= whole:
-          leapt = true
-          looked = true
-        elif s.found:
-          looked = true
-          if target.movesExactly(s.dx, s.dy) and
-              after.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < still.area:
-            probe(phCopy):
-              target.moveRect(s)
-            rects = after
-            moved = (s.x, s.y, s.w, s.h)
-          else:
-            rects = still
+      # A box that scrolled: its pixels moved where the content went, and
+      # only what scrolled in and what else changed drawn. Pixel for pixel
+      # what the repaint would draw, or not done (scrollMove).
+      let (s, after, still) =
+        if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
+        else: held.get().scrollOf(source, target)
+      scrolled = s.found or s.leap
+      if s.leap and 2 * s.w * s.h >= whole:
+        leapt = true
+        looked = true
+      elif s.found:
+        looked = true
+        if target.movesExactly(s.dx, s.dy) and
+            after.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < still.area:
+          probe(phCopy):
+            target.moveRect(s)
+          rects = after
+          moved = (s.x, s.y, s.w, s.h)
+        else:
+          rects = still
       if not looked or held.get().dirty.len > 0:
         let found = held.get().damageOf(source, target.width, target.height)
         if not found.full:
@@ -1327,13 +1298,14 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       result = renderSvgIntoTarget(root, target, owed)
     return result
   refreshDecodeBudgetInto(forDecode = false) # a frame decodes nothing: kept interpreters stay
-  var parsed: Svg
-  try:
+  # A kept frame of a drawing is a list too: one item, compared element by
+  # element with the frame before (ui/display_list.nim drawingList).
+  let list = drawingList(root, target.width, target.height)
+  list.place(target.width, target.height, placedNow)
+  keepingParses:
     probe(phParse):
-      parsed = parseSvg(root, target.width, target.height)
-  except CatchableError:
-    return false
-  parsed.renderKept(target, owed)
+      discard list.drawingOf
+    result = list.renderKept(target, owed)
 
 proc renderListFrame*(list: DisplayList, target: Image, owed: var Option[Color], wholeFrame: bool): bool =
   ## A UI's display list into `target`, repainting only where its items
@@ -1356,3 +1328,6 @@ proc renderSvgFrame*(svg: string, target: Image, owed: var Option[Color], wholeF
   renderSvgFrame(svgRoot(svg), target, owed, wholeFrame)
 
 {.pop.}
+
+when defined(frameosEmbedded):
+  {.pop.}

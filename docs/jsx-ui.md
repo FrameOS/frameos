@@ -64,6 +64,10 @@ with their numbers and colours as strings and pixie parsed them again every
 render. Every number an item keeps is the one that SVG said (`q4`), and every
 fill is the fill pixie made of it, so a list draws pixel for pixel what its
 SVG drew (`test_svg_frames.nim`, `test_ui_layout.nim`, the e2e snapshots).
+A drawing (an app that returns an `<svg>`) is a list too where a frame is
+kept: one item, its document parsed as pixie parses it, two frames of it
+compared element by element by pixie's `damageRects` (`drawingList`), so a
+kept frame is one kind for every app.
 
 Damage has one source, the items. The layout hands back the same item
 objects for what did not change: a box taken back hands back its items, a

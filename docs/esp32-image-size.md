@@ -3051,3 +3051,25 @@ ESP-IDF's included, and left 4,798 calls between functions in flash long
 (3,982 of them FrameOS's). `link_order.py optimize` on a build of main
 fb6bd765b, then the image built again: 4,018 long (3,246), and the S3
 generic image 3,244,192 → 3,241,296, 89.9 % of the 3520 KB slot.
+
+## The display list (greenfield 4.4), and its cost cut: +41,488 → +26,976 (2026-12-20)
+
+The display list (#1458, `ui/display_list.nim`) took the UI's SVG emit and
+pixie's kept parses and scroll compare out (pixie's SVG reader −8.9 KB) and
+added 31.6 KB of its own: the image +41,488 over main (3,369,328 →
+3,410,816), built with binary size set aside. Then, each built and read off
+the map against main 4a6221fdf:
+
+| What (each a build, read off the map) | Bytes |
+|---|---:|
+| no check of each variant field read on a list's items, on the device only (`{.push fieldChecks: off.}` in display_list, svg_frames, layout and the three procs of app_runtime that walk items: 295 sites and their 58 message strings; host tests and wasm keep them), and the keyed pairing's `Table[int32, int32]` as one array with open addressing (−436 of tables.nim) | −7,232 |
+| a drawing's kept frame a list of one item (`drawingList`, compared by pixie's `damageRects` as before: `renderKept` built once, the drawing's raster, record and damage overloads gone), and one degrade ladder for a list and a drawing (`degradeRungs`, `stretchedInto`) | −2,864 |
+| one canvas-change body for both, and `link_order.txt` written again from the branch's build (the display list had no line: 4,982 of FrameOS's calls long against main's 4,137; after, 4,110) | −4,416 |
+
+3,410,816 → 3,396,304, +26,976 over main (94.2 % of the slot). What is left
+is the list's own code (29.2 KB): its compare, scroll move, occlusion, glyph
+compare and keyed pairing, each of which buys speed a frame (`docs/jsx-ui.md`
+"The display list"). Not done: index checks (2,191 sites in the image, about
+the size of the list again) and the field checks outside the list (255): both
+are what keeps a reader of bytes the frame did not make safe, the owner's
+call (`docs/greenfield.md` decision 0.1).

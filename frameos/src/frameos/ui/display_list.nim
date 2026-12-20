@@ -19,9 +19,15 @@
 ## fill pixie made of that SVG, so a list draws pixel for pixel what its SVG
 ## drew.
 
-import std/[math, monotimes, tables]
+import std/[math, monotimes]
 import pixie
 import pixie/fileformats/svg
+# A display list's items are read by their kind (a `case`, or a test of it
+# first): on the device, without Nim's check of each variant field read (295
+# of them in these modules, ~10 KB of the image). Host tests and wasm keep it.
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.}
+
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
@@ -87,6 +93,10 @@ type
       parsed: Svg
       parsedFor: array[6, float32]
       units*: (float32, float32) ## the UI's size, what its lengths in percent are of
+      whole*: bool
+        ## A drawing (an app's `<svg>`, `drawingList`): `src` is the document's
+        ## root, parsed as pixie parses a document of `units`, and two frames
+        ## of it are compared element by element (pixie's damageRects).
     of dlOpen:
       m*: Mat3     ## its content's units onto its parent's
       clip*: Rect  ## in its parent's units; w < 0: none
@@ -121,7 +131,9 @@ type
 var
   dlEpoch {.threadvar.}: uint32
   scratchMatched {.threadvar.}: seq[bool]
-  scratchByKey {.threadvar.}: Table[int32, int32]
+  keySlots {.threadvar.}: seq[int32]
+    ## The frame before's keyed leaves by key (diffLists): an index + 1 a
+    ## slot, open addressing over a power of two at least twice their count.
 
 when defined(testing):
   var dlItemsDrawnForTest* = 0 ## leaves the last renders drew (the tests)
@@ -142,6 +154,15 @@ proc isLeaf*(item: DlItem): bool {.inline.} =
 
 proc newDisplayList*(width, height: float32): DisplayList =
   DisplayList(width: width, height: height)
+
+proc drawingOf*(list: DisplayList): Svg
+
+proc drawingList*(root: SvgNode, width, height: int): DisplayList =
+  ## A drawing (an app's `<svg>`) as a list of one item, for a frame kept the
+  ## way a UI's is (utils/svg_frames.nim).
+  result = newDisplayList(width.float32, height.float32)
+  result.items.add DlItem(kind: dlSvg, src: root, whole: true, units: (width.float32, height.float32),
+    w: width.float32, h: height.float32, opacity: 1)
 
 proc rootOf(list: DisplayList, width, height: int): Mat3 {.inline.} =
   ## The root's scale, as pixie scaled an SVG of the list's size onto the
@@ -228,17 +249,26 @@ proc parsedSvg(item: DlItem, m: Mat3, width, height: float32): Svg =
   ## target's pixels): its elements where the target has them, as pixie had
   ## them in the SVG of the whole UI. Parsed again where `m` moved (a box
   ## that scrolls, drawn without a layer).
-  let k = [m[0, 0], m[0, 1], m[1, 0], m[1, 1], m[2, 0], m[2, 1]]
+  # A drawing is parsed as its document, wherever it is placed (drawLeaf).
+  let k = if item.whole: [0'f32, 0, 0, 0, 0, 0] else: [m[0, 0], m[0, 1], m[1, 0], m[1, 1], m[2, 0], m[2, 1]]
   if not item.parsed.isNil and item.parsedFor == k:
     return item.parsed
   item.parsed = nil
   try:
-    result = parseSvgUnder(item.src, m, width, height, lateData = not keptParses)
+    result =
+      if item.whole: parseSvg(item.src, int(width), int(height), lateData = not keptParses)
+      else: parseSvgUnder(item.src, m, width, height, lateData = not keptParses)
   except CatchableError:
     result = nil
   if keptParses:
     item.parsedFor = k
     item.parsed = result
+
+proc drawingOf*(list: DisplayList): Svg =
+  ## A drawing's parse (`drawingList`), its pictures for the canvases it shows;
+  ## nil for a UI's list.
+  if not list.isNil and list.items.len == 1 and list.items[0].kind == dlSvg and list.items[0].whole:
+    result = list.items[0].parsedSvg(mat3(), list.items[0].units[0], list.items[0].units[1])
 
 template keyOf(m: Mat3): array[6, float32] =
   [m[0, 0], m[0, 1], m[1, 0], m[1, 1], m[2, 0], m[2, 1]]
@@ -325,7 +355,9 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
         b = squareBounds(item.x, item.y, item.w, item.h, m)
   of dlSvg:
     let svg = item.parsedSvg(m, item.units[0], item.units[1])
-    b = if svg.isNil: rect(0, 0, 0, 0) else: svg.paintedBounds()
+    b = if svg.isNil: rect(0, 0, 0, 0)
+        elif item.whole: transformedBounds(svg.paintedBounds(), m)
+        else: svg.paintedBounds()
   of dlOpen, dlClose:
     b = rect(0, 0, 0, 0)
   item.bounds = b
@@ -433,7 +465,7 @@ proc drawLeaf(target: Image, item: DlItem, m, shift: Mat3) {.raises: [PixieError
   of dlSvg:
     let svg = item.parsedSvg(m, item.units[0], item.units[1])
     if not svg.isNil:
-      svg.renderOffset(target, shift)
+      svg.renderOffset(target, if item.whole: shift * m else: shift)
   of dlOpen, dlClose:
     discard
 
@@ -650,6 +682,10 @@ proc coversOpaque*(list: DisplayList, width, height: int): bool =
   if list.isNil or list.items.len == 0 or width <= 0 or height <= 0:
     return false
   let first = list.items[0]
+  if first.kind == dlSvg and first.whole:
+    # A drawing: pixie's own answer for its document.
+    let svg = first.parsedSvg(list.rootOf(width, height), first.units[0], first.units[1])
+    return not svg.isNil and list.rootOf(width, height) == mat3() and svg.coversOpaque(width, height)
   if first.kind != dlRect or first.opacity < 1 or first.color.a < 255 or first.w == 0 or first.h == 0:
     return false
   let
@@ -815,7 +851,7 @@ proc sameItem*(a, b: DlItem): bool =
     (a.image == b.image or b.image.isNil and (b.url.len > 0 or b.scene.len > 0 or b.video > 0)) and
       a.fit == b.fit and a.pixelated == b.pixelated and a.opaque == b.opaque and a.url == b.url and
       a.scene == b.scene and a.sceneProps == b.sceneProps and a.video == b.video
-  of dlSvg: a.src == b.src
+  of dlSvg: a.src == b.src and a.whole == b.whole
   of dlOpen: a.m == b.m and a.clip == b.clip and a.span == b.span and a.scroller == b.scroller
   of dlClose: true
 
@@ -905,6 +941,24 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   ## boxes, each joined with those it meets).
   if previous.isNil or next.isNil:
     return DlDamage(full: true)
+  if previous.items.len == 1 and next.items.len == 1 and previous.items[0].kind == dlSvg and
+      previous.items[0].whole and next.items[0].kind == dlSvg and next.items[0].whole:
+    # Two frames of a drawing: element by element, as pixie compares two
+    # parses of a document (its kept parse, this frame's).
+    let (was, now) = (previous.items[0], next.items[0])
+    if placedA.groups[0].m != mat3() or placedB.groups[0].m != mat3() or was.units != now.units:
+      return DlDamage(full: true)
+    if was == now:
+      return DlDamage()
+    let parsedNow = now.parsedSvg(mat3(), now.units[0], now.units[1])
+    if was.parsed.isNil or parsedNow.isNil:
+      return DlDamage(full: true)
+    let found = damageRects(was.parsed, parsedNow, int(now.units[0]), int(now.units[1]), maxBoxes)
+    if found.full:
+      return DlDamage(full: true)
+    for r in found.rects:
+      result.boxes.add rect(r.x.float32, r.y.float32, r.w.float32, r.h.float32)
+    return
   inc dlEpoch
   if dlEpoch == 0:
     inc dlEpoch
@@ -935,11 +989,25 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   scratchMatched.setLen(0)
   scratchMatched.setLen(a.len)
   # The leaves of the frame before by their keys, for a pairing by content.
-  template byKey: untyped = scratchByKey
-  byKey.clear()
+  var slots = 64
+  while slots < 2 * a.len:
+    slots *= 2
+  keySlots.setLen(0)
+  keySlots.setLen(slots)
+  let mask = slots - 1
   for k in 0 ..< a.len:
     if a[k].key != 0 and a[k].mark == epoch and a[k].markAt.int == k:
-      byKey[a[k].key] = int32(k)
+      var h = int(cast[uint32](a[k].key) * 2654435761'u32) and mask
+      while keySlots[h] != 0 and a[keySlots[h] - 1].key != a[k].key:
+        h = (h + 1) and mask
+      keySlots[h] = int32(k + 1) # a later one of the same key replaces it
+  proc keyed(key: int32): int =
+    var h = int(cast[uint32](key) * 2654435761'u32) and mask
+    while keySlots[h] != 0:
+      if a[keySlots[h] - 1].key == key:
+        return keySlots[h] - 1
+      h = (h + 1) and mask
+    -1
   var
     boxes: seq[Rect]
     last = -1
@@ -979,7 +1047,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       if not same and item.key != 0 and item.kind != dlPicture:
         # Another item of the same element and place that draws the same (a
         # card put out again since a frame from further back), in order.
-        let at = byKey.getOrDefault(item.key, -1).int
+        let at = keyed(item.key)
         if at > last and not scratchMatched[at] and a[at].kind == item.kind and
             samePlace(placedA.groups[placedA.groupOf[at]], gb) and sameItem(a[at], item):
           same = true
@@ -1449,3 +1517,6 @@ when defined(testing):
     list.renderInto(result)
 
 {.pop.}
+
+when defined(frameosEmbedded):
+  {.pop.}

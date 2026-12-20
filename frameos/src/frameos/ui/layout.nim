@@ -34,6 +34,12 @@ from frameos/cursor_shape import csPointer, cursorCode
 export keyboard.KeyboardPage
 export display_list
 
+# A display list's items are read by their kind (a `case`, or a test of it
+# first): on the device, without Nim's check of each variant field read
+# (ui/display_list.nim). Host tests and wasm keep it.
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.}
+
 const MaxHoles* = 8
 const KeptAnswers = 5
   ## The layout answers a node keeps (UiNode.answers): a key of a keypad, a
@@ -3893,3 +3899,6 @@ proc indexAt*(holes: UiHoles, x, y: float32): int =
   -1
 
 {.pop.}
+
+when defined(frameosEmbedded):
+  {.pop.}

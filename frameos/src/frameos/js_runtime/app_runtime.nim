@@ -6152,6 +6152,9 @@ var embeddedYieldReady*: proc(owner: FrameScene): bool {.nimcall.}
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.} # a display list's items read by their kind (ui/display_list.nim)
+
 proc fillSceneImages(owner: AppRoot, context: ExecutionContext, list: DisplayList, scale: float32,
     holes: var UiHoles) =
   ## The layout left each `<Scene>` a picture to fill (it could not know the
@@ -6184,6 +6187,9 @@ proc fillSceneImages(owner: AppRoot, context: ExecutionContext, list: DisplayLis
     inc index
     # What it draws changed: its version moves on, which a kept frame compares.
     item.setPicture(image)
+
+when defined(frameosEmbedded):
+  {.pop.}
 
 proc placed(v, scale: float32, limit: int): int =
   clamp(round(v * scale).int, 0, limit)
