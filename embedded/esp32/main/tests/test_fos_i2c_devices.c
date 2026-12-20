@@ -169,6 +169,29 @@ static void test_gauge_decode(void)
     /* Unplugged, the frame awake on the cell. */
     fos_gauge_decode(3900, 61, -120, FOS_GAUGE_STATUS_BATTPRES | FOS_GAUGE_STATUS_DSG, &g);
     CHECK(g.discharging && !g.charging && g.current_ma == -120, "discharging %d mA", g.current_ma);
+    /* On the cell and idle, or just woken from a deep sleep: the gauge has
+     * relaxed and DSG is clear, but the current comes out of the cell. The
+     * Sticky took this for USB and stayed up all night (2026-12-19). */
+    fos_gauge_decode(3850, 55, -22, FOS_GAUGE_STATUS_BATTPRES, &g);
+    CHECK(g.discharging && !g.charging, "relaxed on the cell, 22 mA out: discharging");
+    /* Within the dead band: the cell gives nothing, as on USB. */
+    fos_gauge_decode(4190, 100, -2, FOS_GAUGE_STATUS_BATTPRES, &g);
+    CHECK(!g.discharging, "2 mA out is noise, not the cell running the board");
+    /* On input or not. */
+    fos_gauge_decode(3850, 55, -22, FOS_GAUGE_STATUS_BATTPRES, &g);
+    CHECK(!fos_gauge_on_input(&g, false), "22 mA out of a relaxed gauge is the cell");
+    fos_gauge_decode(3900, 61, -120, FOS_GAUGE_STATUS_BATTPRES | FOS_GAUGE_STATUS_DSG, &g);
+    CHECK(!fos_gauge_on_input(&g, false), "DISCHARGE mode is the cell");
+    fos_gauge_decode(4050, 82, 180, FOS_GAUGE_STATUS_BATTPRES, &g);
+    CHECK(fos_gauge_on_input(&g, true), "charging is the input, just woken or not");
+    fos_gauge_decode(4190, 100, 0, FOS_GAUGE_STATUS_BATTPRES | FOS_GAUGE_STATUS_FC, &g);
+    CHECK(fos_gauge_on_input(&g, false), "full and quiet, awake a while: USB");
+    /* Just woken from a sleep on the cell, the gauge still reporting the
+     * sleep's microamps: the cell, or the wake check stays up. */
+    CHECK(!fos_gauge_on_input(&g, true), "quiet just after a sleep on the cell: still the cell");
+    fos_gauge_decode(3850, 55, 1, FOS_GAUGE_STATUS_BATTPRES, &g);
+    CHECK(!fos_gauge_on_input(&g, true), "1 mA in is noise");
+    CHECK(!g.charging, "1 mA in is not charging");
     /* Full on USB: neither charging nor discharging, and not "on battery". */
     fos_gauge_decode(4190, 100, 0, FOS_GAUGE_STATUS_BATTPRES | FOS_GAUGE_STATUS_FC, &g);
     CHECK(!g.discharging && !g.charging && g.full, "full on USB");
@@ -193,6 +216,7 @@ static void test_gauge_decode_cw2017(void)
     /* The top two bits of the high byte are not the voltage's. */
     fos_gauge_decode_cw2017(0xF2, 0xF8, 40, false, &g);
     CHECK(g.mv == 4078 && g.discharging && !g.charging, "on battery %d mV", g.mv);
+    CHECK(!fos_gauge_on_input(&g, false), "its pin low is the cell, as it always was");
     /* No reading yet, and a soc past 100. */
     fos_gauge_decode_cw2017(0x00, 0x00, 0, false, &g);
     CHECK(!g.present && g.pct == -1 && !g.discharging, "0 V is no cell");
@@ -218,6 +242,8 @@ static void test_gauge_decode_axp2101(void)
     /* Full on USB: standby, charge done; neither charging nor on battery. */
     fos_gauge_decode_axp2101(batt | vbus, 0x04, 0x10, 0x5E, 100, &g);
     CHECK(!g.discharging && !g.charging && g.full && g.pct == 100, "full on USB");
+    /* It sees VBUS itself: on USB even just after a sleep on the cell. */
+    CHECK(fos_gauge_on_input(&g, true), "VBUS seen is the input, just woken or not");
     /* USB in but topping up from the cell under load: still not on battery. */
     fos_gauge_decode_axp2101(batt | vbus, (2u << 5) | 0x03, 0x0F, 0xA0, 80, &g);
     CHECK(!g.discharging && !g.charging, "USB in is not on battery");

@@ -458,9 +458,14 @@ for the two Spectra boards most of the bench work runs on:
   USB-Serial/JTAG channel and says so on the wire. The
   cell has no divider: the BQ27220 fuel gauge (0x55 on the sensor bus)
   answers `fos_battery_read` with its own voltage and state of charge, and
-  its discharge flag is the power decision's "on battery" (`fos_gauge.c`),
+  its current is the power decision's "on battery" (`fos_gauge_on_input`),
   so the frame deep-sleeps on the cell and stays awake on USB like the
-  E-series with their charger. The charger is a BQ25616 with no bus, strapped
+  E-series with their charger. Not its discharge flag alone: DSG is the
+  gauge's DISCHARGE mode, which a frame idling on its radio (under the
+  gauge's 60 mA) never enters, and such a frame took itself for plugged in
+  and stayed up overnight (2026-12-19). Just after a wake from a sleep on
+  the cell, a reading with no current either way is still the cell: the
+  gauge may still report the sleep. The charger is a BQ25616 with no bus, strapped
   for 4.2 V and 555 mA, and it charges only while EN_BAT_CHGn (GPIO39) is
   low. Left alone the pin reads high (it is the S3's MTCK, with a pull-up out
   of reset per the datasheet, against the board's 100 kΩ to ground) and the

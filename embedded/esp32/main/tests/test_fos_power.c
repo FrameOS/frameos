@@ -200,6 +200,41 @@ static void test_big_drop_is_believed_on_repeat(void)
     CHECK(!d.suspect, "20 mV between passes is ordinary");
 }
 
+static void test_a_locked_screen_sleeps_on_the_cell(void)
+{
+    /* The XTEINK X4 Pro set to stay connected (both settings off), locked
+     * for the night on its cell: it stayed up, radio on, and was flat by
+     * morning (2026-12-19). Locked, it sleeps; on USB the settings decide. */
+    fos_power_state_t state;
+    memset(&state, 0, sizeof(state));
+    fos_power_input_t in = {.mv = 3900, .usb_power = 0, .locked = true};
+    fos_power_decision_t d;
+    fos_power_decide(&in, &state, &d);
+    CHECK(d.on_battery && d.deep_sleep, "locked on the cell: sleeps whatever the settings say");
+    in.locked = false;
+    fos_power_decide(&in, &state, &d);
+    CHECK(!d.deep_sleep, "unlocked, set to stay connected: awake");
+    in.locked = true;
+    in.usb_power = 1;
+    fos_power_decide(&in, &state, &d);
+    CHECK(!d.on_battery && !d.deep_sleep, "locked on USB, set to stay connected: awake");
+    in.deep_sleep = true;
+    fos_power_decide(&in, &state, &d);
+    CHECK(d.deep_sleep, "locked on USB, set to always sleep: sleeps");
+    /* A board with no charger to ask, a cell read: on battery by the cell test. */
+    fos_power_state_t plain;
+    memset(&plain, 0, sizeof(plain));
+    fos_power_input_t bare = {.mv = 3900, .usb_power = -1, .locked = true};
+    fos_power_decide(&bare, &plain, &d);
+    CHECK(d.deep_sleep, "locked, no charger, a cell: sleeps");
+    /* No cell and no charger: nothing says it runs on a battery. */
+    fos_power_state_t mains;
+    memset(&mains, 0, sizeof(mains));
+    fos_power_input_t wall = {.mv = 0, .usb_power = -1, .locked = true};
+    fos_power_decide(&wall, &mains, &d);
+    CHECK(!d.deep_sleep, "locked, nothing on a battery: the settings decide");
+}
+
 static void test_idle_dims_the_glass(void)
 {
     CHECK(fos_power_brightness(80, 0, 10, 999999999LL) == 80, "dim_after 0 never dims");
@@ -219,6 +254,7 @@ int main(void)
     test_critical_needs_two_passes_and_still_sleeps();
     test_big_drop_is_believed_on_repeat();
     test_charger_decides_the_power_source();
+    test_a_locked_screen_sleeps_on_the_cell();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok",
            g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

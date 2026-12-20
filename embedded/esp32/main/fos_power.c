@@ -84,9 +84,10 @@ void fos_power_decide(const fos_power_input_t *in, fos_power_state_t *state,
 
     /* A critical cell is a battery by definition, so deep_sleep_on_battery
      * sleeps on it even when the presence test above was lost — the whole
-     * point of the critical branch is to stop spending the cell. */
-    out->deep_sleep = in->deep_sleep ||
-                      (in->deep_sleep_on_battery && (out->on_battery || out->critical));
+     * point of the critical branch is to stop spending the cell. A locked
+     * screen sleeps on the cell as that setting does, whatever it says. */
+    out->deep_sleep = in->deep_sleep || ((in->deep_sleep_on_battery || in->locked) &&
+                                         (out->on_battery || out->critical));
 }
 
 int fos_power_brightness(int bright, uint32_t dim_after_s, int dim, int64_t idle_us)

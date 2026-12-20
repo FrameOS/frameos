@@ -230,10 +230,14 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   everything, so a kept canvas is never faded twice.
 - **An ESP32 that deep-sleeps does so the moment the lock's picture is
   drawn** (`fos_client.c`): no key or touch at a locked frame keeps it up
-  (`awake_after_input_seconds` is for a frame somebody uses), its animation
-  and fast loop stop, and only the frame's power settings decide the rest (a
-  frame on USB with deep sleep off stays up, idle; a wake check still asks
-  the plane what waited). The lock outlives that sleep: the firmware keeps,
+  (`awake_after_input_seconds` is for a frame somebody uses), and its
+  animation and fast loop stop. **On its cell a locked frame deep-sleeps
+  whatever its power settings say** (`fos_power_decide`, the power line's
+  `"deepSleep": "locked"`): one set to stay connected, locked for the night,
+  ran its cell flat by morning (an XTEINK X4 Pro, 2026-12-19). On USB the
+  settings decide (deep sleep off stays up, idle), and a cable pulled from a
+  locked frame sends it to sleep within five seconds. A wake check still
+  asks the plane what waited. The lock outlives that sleep: the firmware keeps,
   in RTC memory, which rule of the frame's map locked it and the labels of
   that rule's keys (`fos_screen_lock`, the dispatcher's `lockRule`, noted as
   the map emits the lock, and `lockWakes`), arms those keys alone for the

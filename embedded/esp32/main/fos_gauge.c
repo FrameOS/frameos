@@ -12,11 +12,21 @@ void fos_gauge_decode(uint16_t voltage_mv, uint16_t soc, int16_t current_ma, uin
      * reports no charge: the caller's "no battery" path, not 0 %. */
     out->pct = out->present && voltage_mv > 0 && soc <= 100 ? (int)soc : -1;
     out->current_ma = current_ma;
-    out->discharging = out->present && (status & FOS_GAUGE_STATUS_DSG) != 0;
+    /* DSG is the gauge's DISCHARGE mode, not every current out of the cell
+     * (FOS_GAUGE_DEAD_BAND_MA): the current says the rest. */
+    out->discharging = out->present &&
+                       ((status & FOS_GAUGE_STATUS_DSG) != 0 || current_ma <= -FOS_GAUGE_DEAD_BAND_MA);
     out->full = out->present && (status & FOS_GAUGE_STATUS_FC) != 0;
     /* Charging is current flowing into the cell. The DSG flag alone is not
      * the inverse: a full cell on USB neither charges nor discharges. */
-    out->charging = out->present && current_ma > 0;
+    out->charging = out->present && current_ma >= FOS_GAUGE_DEAD_BAND_MA;
+}
+
+bool fos_gauge_on_input(const fos_gauge_status_t *g, bool may_be_asleep_on_cell)
+{
+    if (g->discharging) return false;
+    if (g->charging || g->input_seen) return true;
+    return !may_be_asleep_on_cell;
 }
 
 /* REG01: [6:5] 0 standby, 1 charging, 2 discharging; [2:0] 0 trickle,
@@ -41,6 +51,7 @@ void fos_gauge_decode_axp2101(uint8_t status1, uint8_t status2, uint8_t vbat_h, 
      * limit tops up from the cell and reads "discharging" for a moment, and
      * that frame is still on its desk, not on battery. */
     out->discharging = out->present && !vbus_good;
+    out->input_seen = out->present && vbus_good;
     out->charging = out->present && vbus_good &&
                     AXP2101_STATUS2_DIRECTION(status2) == AXP2101_DIRECTION_CHARGING;
     out->full = out->present && vbus_good && AXP2101_STATUS2_CHARGE_STATE(status2) == AXP2101_CHARGE_DONE;

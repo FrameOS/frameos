@@ -231,6 +231,20 @@ RTC_DATA_ATTR static time_t s_next_render_due;
  * cell reading and the confirmation streaks that keep one bad ADC burst
  * from switching deep sleep off or parking the frame for six hours. */
 RTC_DATA_ATTR static fos_power_state_t s_power_state;
+/* The gauge's last word on the input (fos_gauge_on_input): -1 none since a
+ * cold boot, 0 the cell, 1 USB. Kept through a deep sleep, so the first
+ * reading after it knows the sleep began on the cell. */
+RTC_DATA_ATTR static int8_t s_gauge_input = -1;
+
+/* USB in or not, by the fuel gauge (a board with no charger to ask). */
+static bool gauge_on_input(const fos_gauge_status_t *gauge)
+{
+    bool asleep = s_gauge_input == 0 && esp_reset_reason() == ESP_RST_DEEPSLEEP &&
+                  esp_timer_get_time() < (int64_t)FOS_GAUGE_STALE_AFTER_WAKE_MS * 1000;
+    bool on_input = fos_gauge_on_input(gauge, asleep);
+    s_gauge_input = on_input ? 1 : 0;
+    return on_input;
+}
 
 /* Rendering on the server (docs/server-rendering.md, fos_render_pull.h). The
  * picture the last pull put on the panel, so a wake asks for it with
@@ -571,7 +585,7 @@ static void log_metrics_sample(void)
     fos_gauge_status_t gauge;
     if (!charger_known && fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
         memset(&charger, 0, sizeof(charger));
-        charger.usb_power = !gauge.discharging;
+        charger.usb_power = gauge_on_input(&gauge);
         charger.charging = gauge.charging;
         charger.charge_done = gauge.full;
         charger_known = true;
@@ -4598,7 +4612,7 @@ static bool s_pass_sleep_held_by_input = false;
 static int s_pass_usb_power = -1;
 
 /* The charger, where the board has one (fos_charger.c), else the fuel gauge's
- * discharge flag (the reTerminal Sticky): USB in means not on battery,
+ * current (the reTerminal Sticky, fos_gauge_on_input): USB in means not on battery,
  * whatever the divider reads of a charging cell. False when neither says. */
 static int s_gauge_ma = 0; /* the last reading's: negative is out of the cell */
 static bool power_source_read(fos_charger_status_t *charger)
@@ -4611,7 +4625,7 @@ static bool power_source_read(fos_charger_status_t *charger)
     fos_gauge_status_t gauge;
     if (fos_gauge_present() && fos_gauge_read(&gauge) == ESP_OK && gauge.present) {
         memset(charger, 0, sizeof(*charger));
-        charger->usb_power = !gauge.discharging;
+        charger->usb_power = gauge_on_input(&gauge);
         charger->charging = gauge.charging;
         charger->charge_done = gauge.full;
         s_gauge_ma = gauge.current_ma;
@@ -4640,7 +4654,9 @@ static bool usb_left_while_waiting(const fos_config_t *config)
     s_idle_draw_ma = !charger.usb_power && s_gauge_ma < 0 ? -s_gauge_ma : 0;
     fos_wifi_set_on_battery(!charger.usb_power);
     if (s_charging_told != FOS_CHARGING_NOT_ASKED && s_charging_told != s_battery_charging) fos_client_render_now();
-    return config->deep_sleep_on_battery && s_pass_usb_power == 1 && !charger.usb_power;
+    /* A locked screen sleeps on the cell whatever the setting says
+     * (fos_power_decide). */
+    return (config->deep_sleep_on_battery || fos_screen_locked) && s_pass_usb_power == 1 && !charger.usb_power;
 }
 static int s_pass_battery_pct = -1;
 
@@ -5243,6 +5259,7 @@ static void client_task(void *arg)
                 .deep_sleep = config->deep_sleep,
                 .deep_sleep_on_battery = config->deep_sleep_on_battery,
                 .usb_power = charger_known ? (charger.usb_power ? 1 : 0) : -1,
+                .locked = fos_screen_locked,
             };
             fos_power_decision_t power;
             fos_power_decide(&power_in, &s_power_state, &power);
@@ -5285,14 +5302,18 @@ static void client_task(void *arg)
              * it decided changes, not every second with a reading a few
              * millivolts off the last one. */
             static int s_power_logged_decision = -1;
-            int power_decision = (!deep_sleep_now ? 0 : config->deep_sleep ? 1 : battery_critical ? 2 : 3) |
+            /* Asleep for the lock alone: a frame set to stay connected
+             * that was put away (fos_power_decide). */
+            bool lock_sleeps = deep_sleep_now && !config->deep_sleep && !battery_critical &&
+                               !config->deep_sleep_on_battery;
+            int power_decision = (!deep_sleep_now ? 0 : config->deep_sleep ? 1 : battery_critical ? 2 : lock_sleeps ? 128 : 3) |
                                  (power.on_battery ? 4 : 0) | (power.suspect ? 8 : 0) |
                                  (charger_known ? 16 : 0) | (charger_known && charger.usb_power ? 32 : 0) |
                                  (charger_known && charger.charging ? 64 : 0);
             bool power_line_due = !fos_animation_steady(&s_anim, power_now_us) ||
                                   power_decision != s_power_logged_decision;
             if (power_line_due && (config->deep_sleep || config->deep_sleep_on_battery || power.suspect ||
-                                   power.critical)) {
+                                   power.critical || fos_screen_locked)) {
                 s_power_logged_decision = power_decision;
                 char line[256];
                 size_t used = (size_t)snprintf(
@@ -5300,7 +5321,7 @@ static void client_task(void *arg)
                     "{\"event\":\"power\",\"source\":\"esp32\",\"deepSleep\":\"%s\","
                     "\"onBattery\":%s,\"wakeCheckSeconds\":%lu",
                     !deep_sleep_now ? "off" : config->deep_sleep ? "always"
-                                      : battery_critical ? "critical" : "battery",
+                                      : battery_critical ? "critical" : lock_sleeps ? "locked" : "battery",
                     power.on_battery ? "true" : "false",
                     (unsigned long)config->wake_check_sec);
                 if (fos_battery_present() && used < sizeof(line) - 96) {
