@@ -14,7 +14,7 @@
 ## The Linux runner holds many scenes on a thread of its own and is its own
 ## host (frameos/runner.nim).
 
-import std/[json, monotimes, options, tables, times]
+import std/[json, monotimes, options, sequtils, tables, times]
 import pixie
 import ./event_loop
 import ./interpreter
@@ -1065,7 +1065,8 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
     # in the first frame of a drag the scene list's ring made short), done
     # once the box is at rest; an allocation that does not fit still takes
     # the idle interpreters at once (renderMemoryReleaseHook).
-    if not host.covered.isNil and (not host.keepJsRuntimes or not roomToCover() and not uiMoving()):
+    if not host.covered.isNil and (not host.keepJsRuntimes or not roomToCover() and
+        not uiMoving(host.residentScenes().mapIt(it.id.string))):
       host.dropCovered()
     host.reportInterpreterDiscards(context, result)
   if probeOn:

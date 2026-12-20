@@ -474,12 +474,13 @@ proc uiSceneEvent*(sceneId: string) =
     t.inputOnly = false
     t.otherAsked = true
 
-proc uiMoving*(): bool =
-  ## Whether a finger is on a box that scrolls, or one glides: what a frame
-  ## shows next is the box moving, and work that can wait for it to stop
-  ## waits (single_scene_host's covered scene, a collection).
+proc uiMoving*(sceneIds: openArray[string]): bool =
+  ## Whether a finger is on a box that scrolls in these scenes, or one glides:
+  ## what a frame shows next is the box moving, and work that can wait for it
+  ## to stop waits (single_scene_host's covered scene). A scene no longer
+  ## showing may keep a UI whose finger never lifted: it is not asked.
   for target in targets:
-    if target.inMotion or target.pressingScroller:
+    if target.sceneId in sceneIds and (target.inMotion or target.pressingScroller):
       return true
 
 proc uiTimersPending*(): bool =

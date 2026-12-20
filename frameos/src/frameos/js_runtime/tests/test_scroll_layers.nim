@@ -436,21 +436,19 @@ export function get(app) {
   test "uiMoving: a finger on a box that scrolls, a drag, a glide; not a box at rest":
     scrollLayersAtRest = false
     defer: scrollLayersAtRest = true
-    # Earlier tests left their fingers on their lists.
-    for other in ["tests/scroll-layer-press", "tests/scroll-layer-room"]:
-      forgetUiTarget(other, 1)
     let id = "tests/scroll-layer-moving"
     let ui = newUi(list, id)
     let target = newCanvas(true)
     discard ui.render(target)
-    check not uiMoving()
+    check not uiMoving([id])
     proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
     discard dispatchUiEvent(id, "pointerDown", at(80, 100))
-    check uiMoving()
+    check uiMoving([id])
+    check not uiMoving(["another scene"]) # another scene's UI is not asked
     discard dispatchUiEvent(id, "pointerMove", at(80, 70))
-    check uiMoving()
+    check uiMoving([id])
     discard dispatchUiEvent(id, "pointerUp", at(80, 70)) # no time stamps: no glide
-    check not uiMoving()
+    check not uiMoving([id])
 
   test "a ring is aligned, and a frame hands its rows to the block copier whole":
     # An ESP32 copies a frame's rows of a ring by DMA (fos_dma_copy.c), which
