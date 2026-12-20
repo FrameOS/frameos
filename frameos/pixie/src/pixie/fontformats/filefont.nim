@@ -284,14 +284,28 @@ template tag(s: static string): uint32 =
   t
 
 proc readPairTables(font: FileFont, list: int) =
-  ## The pair positioning subtables (lookup type 2, as opentype.nim reads
-  ## them; an extension lookup is not) that adjust the x advance.
+  ## The pair positioning subtables (lookup type 2, or 9 for one behind an
+  ## extension, as opentype.nim reads them) that adjust the x advance.
   for i in 0 ..< font.u16(list):
-    let lookup = list + font.u16(list + 2 + i * 2)
-    if font.u16(lookup) != 2:
+    let
+      lookup = list + font.u16(list + 2 + i * 2)
+      kind = font.u16(lookup)
+    if kind != 2 and kind != 9:
       continue
     for s in 0 ..< font.u16(lookup + 4):
-      let at = lookup + font.u16(lookup + 6 + s * 2)
+      var at = lookup + font.u16(lookup + 6 + s * 2)
+      if kind == 9:
+        # An extension: format 1, the type it stands for, and a 32-bit
+        # offset from itself to that subtable. A broken one refuses the
+        # font, as opentype.nim's parse does.
+        if at + 8 > font.fileSize or font.u16(at) != 1:
+          fail("a positioning extension of an unknown format")
+        if font.u16(at + 2) != 2:
+          continue
+        let offset = font.u32(at + 4)
+        if offset < 8 or offset > font.fileSize - at:
+          fail("a positioning extension out of bounds")
+        at += offset
       if font.u16(at) notin [1, 2] or (font.u16(at + 4) and 0b100) == 0:
         continue
       let

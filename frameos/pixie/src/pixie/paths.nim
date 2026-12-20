@@ -1591,9 +1591,12 @@ template fillCoverageNarrowBody(
           blendNormal(rgb565ToRgbx(data16[idx]), rgbx * coverage))
       inc idx
   of MaskBlend:
+    # A full pixel of an opaque mask leaves the pixel; a translucent mask
+    # scales it there too (upstream pixie 5348cdb).
+    let opaque = rgbx.a == 255
     for i in 0 ..< coverages.len:
       let coverage = coverages[i]
-      if coverage != 255:
+      if coverage != 255 or not opaque:
         data16[idx] = rgbxToRgb565(
           blendMask(rgb565ToRgbx(data16[idx]), rgbx * coverage))
       inc idx
@@ -1625,10 +1628,12 @@ proc fillCoverageGrey(
     masking = blendMode == MaskBlend
     normal = blendMode == NormalBlend
     solid = blendMode == OverwriteBlend or (normal and rgbx.a == 255)
+    # Only an opaque mask leaves a fully covered pixel as it is.
+    keeps = masking and rgbx.a == 255
   image.greyRowStore(image.dataIndex(startX, y)):
     for i in 0 ..< coverages.len:
       let coverage = coverages[i]
-      if coverage == 255 and (solid or masking):
+      if coverage == 255 and (solid or keeps):
         if solid: store(luma) # a full mask leaves the pixel as it is
       elif coverage != 0 and normal:
         store(rgbxToGray8(blendNormal(backdrop(), rgbx * coverage)))
@@ -1671,7 +1676,7 @@ proc blendLineCoverageMask(
 ) {.hasSimd.} =
   for i in 0 ..< len:
     let coverage = coverages[i]
-    if coverage == 255:
+    if coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
@@ -1953,22 +1958,39 @@ proc fillShapes(
   windingRule: WindingRule,
   blendMode: BlendMode
 ) =
+  template hasCoverage(area: float32): bool =
+    # Whether an edge pixel is covered at all, apart from the paint's alpha
+    # (a transparent overwrite, `clearRect`, still clears what it covers),
+    # rounded as the source's conversion rounds on this backend. From
+    # upstream pixie (a70a34b).
+    when allowSimd and defined(amd64):
+      mm_cvtss_si32(mm_set_ss(area * 255)) != 0
+    else:
+      round(area * 255) != 0
+
   # Figure out the total bounds of all the shapes,
   # rasterize only within the total bounds
   let
     rgbx = color.asRgbx()
+    # A mask clears what it does not cover; every other blend leaves it.
+    clearsUncovered = blendMode == MaskBlend
     segments = shapes.shapesToSegments()
     bounds = computeBounds(segments).snapToPixels()
     startX = max(0, bounds.x.int)
-    startY = max(0, bounds.y.int)
+    startY = clamp(bounds.y.int, 0, image.height)
     pathWidth =
       if startX < image.width:
         min(bounds.w.int, image.width - startX)
       else:
         0
-    pathHeight = min(image.height, (bounds.y + bounds.h).int)
+    pathHeight = clamp((bounds.y + bounds.h).int, 0, image.height)
 
   if pathWidth == 0:
+    if blendMode == MaskBlend:
+      # A mask wholly beside the image still masks: without this the mask
+      # before it survived and a clip off the canvas clipped nothing
+      # (upstream pixie bb0d51d).
+      image.clearUnsafe(0, 0, 0, image.height)
     return
 
   if pathWidth < 0:
@@ -2184,7 +2206,10 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.storeEdge(dataIndex, blender(backdrop, source))
+                # An edge pixel the shape does not reach is not written: an
+                # overwrite wrote it transparent (upstream pixie ad3bffd).
+                if hasCoverage(area) or clearsUncovered:
+                  image.storeEdge(dataIndex, blender(backdrop, source))
 
             block: # Right-side partial coverage
               let
@@ -2222,7 +2247,10 @@ proc fillShapes(
                       applyOpacity(vecRgbx, area)
                     else:
                       rgbx * area
-                image.storeEdge(dataIndex, blender(backdrop, source))
+                # An edge pixel the shape does not reach is not written: an
+                # overwrite wrote it transparent (upstream pixie ad3bffd).
+                if hasCoverage(area) or clearsUncovered:
+                  image.storeEdge(dataIndex, blender(backdrop, source))
 
             let
               fillBegin = leftCoverEnd.clamp(0, image.width)

@@ -100,6 +100,19 @@ whole instead of clamped to 255: an encoder writes SOF1 when a table needs an
 entry over 255 or a scan uses Huffman tables 2 and 3 (Immich's previews,
 FrameOS #1448).
 
+**From upstream since the fork.** The fork left treeform/pixie at `d557b42`
+(2026-05-25) and took its WebP decoder after. Ported by hand on 2026-12-20,
+with upstream's tests, through `335ef4d`: kerning behind a GPOS extension
+lookup (`2911810`, in `filefont.nim` too: every FiraGO face kerns now), a PNG
+IDAT stream and a GIF's LZW codes bounded by the image they declare
+(`1c7581f`), tiled sampling at negative coordinates (`418c455`, `6fc2781`), a
+mask clip wholly off the image (`bb0d51d`), overwrite fills that leave the
+pixels they do not cover (`ad3bffd`, `a70a34b`, `89064a7`), translucent masks
+at full coverage (`5348cdb`) and the AVX2 mask loop's bound (`2221cfc`,
+`8f06f1b`). Not taken: skipping SVG tags pixie cannot draw (`665f360`: FrameOS
+reports them, `svgDecodeError`), the bindings and the docs; the SIMD coverage
+rounding (`df40c3e`) was here already.
+
 👏 👏 👏 Check out video about the library: [A full-featured 2D graphics library for Nim (NimConf 2021)](https://www.youtube.com/watch?v=8acDfUIwLnk) 👏 👏 👏
 
 # Pixie - A full-featured 2D graphics library for Nim.

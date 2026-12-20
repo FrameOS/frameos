@@ -604,10 +604,26 @@ proc blendLineCoverageOverwriteSse2*(
         mm_store_si128(line[i].addr, rgbxVec)
         i += 4
     else:
-      var coverage = coverage
+      # A pixel with no coverage keeps what it was, as the scalar loop
+      # leaves it (upstream pixie 89064a7).
+      var
+        coverage = coverage
+        eqZero = eqZero
       for _ in 0 ..< 4:
-        mm_store_si128(line[i].addr, rgbxVec.applyCoverage(coverage))
+        var preserve = mm_unpacklo_epi8(eqZero, eqZero)
+        preserve = mm_unpacklo_epi16(preserve, preserve)
+        let
+          source = rgbxVec.applyCoverage(coverage)
+          backdrop = mm_load_si128(line[i].addr)
+        mm_store_si128(
+          line[i].addr,
+          mm_or_si128(
+            mm_and_si128(preserve, backdrop),
+            mm_andnot_si128(preserve, source)
+          )
+        )
         coverage = mm_srli_si128(coverage, 4)
+        eqZero = mm_srli_si128(eqZero, 4)
         i += 4
 
   for i in i ..< len:
@@ -775,7 +791,7 @@ proc blendLineCoverageMaskSse2*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
@@ -813,7 +829,7 @@ proc blendLineCoverageMaskSse2*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)

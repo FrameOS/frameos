@@ -522,7 +522,21 @@ proc blendLineCoverageOverwriteAvx2*(
           mm_srli_si128(coverageHi, 8),
         ]
       for j in 0 ..< 4:
-        mm256_store_si256(line[i].addr, rgbxVec.applyCoverage(coverages[j]))
+        # A pixel with no coverage keeps what it was, as the scalar loop
+        # leaves it (upstream pixie 89064a7).
+        let
+          preserve = mm256_cmpeq_epi32(
+            mm256_cvtepu8_epi32(coverages[j]), vecZero
+          )
+          source = rgbxVec.applyCoverage(coverages[j])
+          backdrop = mm256_load_si256(line[i].addr)
+        mm256_store_si256(
+          line[i].addr,
+          mm256_or_si256(
+            mm256_and_si256(preserve, backdrop),
+            mm256_andnot_si256(preserve, source)
+          )
+        )
         i += 8
 
   for i in i ..< len:
@@ -720,7 +734,7 @@ proc blendLineCoverageMaskAvx2*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
@@ -740,7 +754,9 @@ proc blendLineCoverageMaskAvx2*(
       15, -1, 15, -1, 11, -1, 11, -1, 7, -1, 7, -1, 3, -1, 3, -1,
       15, -1, 15, -1, 11, -1, 11, -1, 7, -1, 7, -1, 3, -1, 3, -1
     )
-  while i < len - 16:
+  # 32 coverages a pass, so 32 must be left: `len - 16` read and wrote up to
+  # 15 pixels past the row (upstream pixie 2221cfc, 8f06f1b).
+  while i <= len - 32:
     let
       coverage = mm256_loadu_si256(coverages[i].addr)
       eqZero = mm256_cmpeq_epi8(coverage, vecZero)
@@ -772,7 +788,7 @@ proc blendLineCoverageMaskAvx2*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
