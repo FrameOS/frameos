@@ -5,7 +5,7 @@ from frameos/apps as frameos_apps import spoolDir, renderWidth, renderHeight
 from frameos/utils/image import renderError, renderErrorInto, scaleAndDrawImage, renderListIntoTarget,
   renderSvgIntoTarget
 from frameos/utils/memory import renderMemoryInUse, availableRenderBytes,
-  availableRenderHeadroomBytes, runsAsEmbedded, roomForImage, imageBytes
+  availableRenderHeadroomBytes, runsAsEmbedded, roomForImage, roomForImageAsIs, imageBytes
 when defined(testing):
   from frameos/utils/memory import availableRenderBytesOverride
 when defined(memProbe): import frameos/utils/memory
@@ -341,10 +341,12 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
   if hole:
     # A hole whose holes moved (a window dragged) and that is not due: its
     # pixels from where the pass before showed it, not a run of its scene.
-    let moved = decision == rdRepaint and rhythmMoveHole(child, given)
+    var recordCame = false
+    let moved = decision == rdRepaint and rhythmMoveHole(child, given, recordCame)
     rhythmHoleShown(child, given)
     if moved:
-      takePanelRegion(given)
+      if not recordCame:
+        takePanelRegion(given)
       return
   if decision == rdKeep:
     return
@@ -867,11 +869,18 @@ proc renderEmbeddedScene(owner: FrameScene, nodeId: NodeId, index: int, sceneId,
     # without the room the window shows nothing this pass, and the scene in
     # front, the chrome and the frame go on.
     let bytes = imageBytes(format, width, height)
-    if not roomForImage(bytes):
+    # Refused at this size before: asked again as memory is, the caches kept.
+    # Each pass let go of the glyph and coverage caches for it again, and a
+    # window dragged half off an Advance 7.0"'s desk drew its text anew at
+    # every move (2026-12-20).
+    let room = if r.embedRefused and r.embedRefusedBytes == bytes: roomForImageAsIs(bytes)
+               else: roomForImage(bytes)
+    if not room:
       if not r.embedRefused:
         r.embedRefused = true
         owner.logger.log(%*{"event": "scene:embed:noMemory", "sceneId": owner.id.string,
           "embedded": sceneId, "bytes": bytes})
+      r.embedRefusedBytes = bytes
       return nil
     r.embedRefused = false
     try:

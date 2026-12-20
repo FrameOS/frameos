@@ -989,7 +989,12 @@ one only by the smallest scenes. Two things made it every render:
   path does not), so a scene that only draws an SVG met the 2 MB floor too.
   Left as it is: with the rule below it no longer decides anything for the
   scene showing, and the same flag clears pixie's caches before the raster
-  on a board that is short.
+  on a board that is short. A UI's display list does not ask it
+  (`renderListIntoTarget`, 2026-12-20): it decodes nothing, and on the
+  Advance 7.0" around an 800x480 desktop with a window, short at every
+  render, the glyph cache went every frame and a window drag drew its text
+  again in 98 ms of 27 glyphs. A fill a list cannot have still lets go and
+  tries again (`imageFromJsx`).
 
 `settleIdleJsAppRuntimes` is now given the scene showing and the layout it
 wears (`single_scene_host.residentScenes`), and keeps their interpreters
