@@ -177,14 +177,16 @@ type
                         ## fraction of one step before rounding, so smooth
                         ## gradients survive quantisation for a later
                         ## error-diffusion pass. See rgbxToRgb565Dithered.
+    scratchColumns*: bool ## an owner whose columns outside the views made of
+                          ## it are nobody's (FrameOS's scroll layer rings): a
+                          ## block copy may write them (`copyPixelRows`).
+                          ## Beside the format and ditherStores, in what was
+                          ## padding: there are many images.
     storage: seq[ColorRGBX] ## owned pixels; empty for a view or a 565 image
     storage16: seq[uint16]  ## owned 565 pixels; empty for a view, an RGBX
                             ## image, or a 565 image over a borrowed buffer
     storage8: seq[uint8]    ## owned luma pixels, like storage16 for pfGray8
     root: Image             ## the owner whose buffer this views; nil if owner
-    scratchColumns*: bool   ## an owner whose columns outside the views made of
-                            ## it are nobody's (FrameOS's scroll layer rings):
-                            ## a block copy may write them (`copyPixelRows`)
     pixels: ptr UncheckedArray[ColorRGBX] ## the RGBX buffer, owned or borrowed
     pixels16: ptr UncheckedArray[uint16]  ## the 565 buffer, owned or borrowed
     pixels8: ptr UncheckedArray[uint8]    ## the luma or 4-bit buffer, owned or borrowed
