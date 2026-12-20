@@ -308,6 +308,26 @@ uint8_t fos_ssd2677_grey_code(int kind, int pass)
     return 0;
 }
 
+unsigned fos_ssd2677_halftone(unsigned level, size_t x, size_t y)
+{
+    /* A 2x2 ordered pattern: the dark grey is one pixel in four white, the
+     * light grey three. */
+    static const uint8_t rank[2][2] = {{0, 2}, {3, 1}};
+    if (level == 0 || level >= 3) return level;
+    return rank[y & 1][x & 1] < (level == 1 ? 1u : 3u) ? 3u : 0u;
+}
+
+uint8_t fos_ssd2677_grey_drawn(uint8_t was, uint8_t now, size_t byte, size_t y)
+{
+    if (was == now) return now;
+    uint8_t out = 0;
+    for (unsigned k = 0; k < 4; k++) {
+        unsigned shift = 6 - 2 * k, w = (was >> shift) & 3u, n = (now >> shift) & 3u;
+        out |= (uint8_t)((n == w ? n : fos_ssd2677_halftone(n, byte * 4 + k, y)) << shift);
+    }
+    return out;
+}
+
 /* A pixel's level (0 black to 3 white) in a row of `bits` a pixel. */
 static unsigned level_at(const uint8_t *row, int bits, size_t x)
 {
@@ -316,7 +336,7 @@ static unsigned level_at(const uint8_t *row, int bits, size_t x)
 }
 
 bool fos_ssd2677_grey_scan(const uint8_t *glass, const uint8_t *image, int bits, size_t width, size_t height,
-                           fos_ssd2677_grey_box_t *box)
+                           bool halftone, fos_ssd2677_grey_box_t *box)
 {
     const size_t row_bytes = width * (size_t)bits / 8, per_byte = 8u / (size_t)bits;
     size_t x0 = width, x1 = 0, y0 = height, y1 = 0;
@@ -327,7 +347,9 @@ bool fos_ssd2677_grey_scan(const uint8_t *glass, const uint8_t *image, int bits,
         for (size_t i = 0; i < row_bytes; i++) {
             if (a[i] == b[i]) continue;
             for (size_t x = i * per_byte; x < (i + 1) * per_byte; x++) {
-                int kind = fos_ssd2677_grey_kind(level_at(a, bits, x), level_at(b, bits, x));
+                unsigned was = level_at(a, bits, x), now = level_at(b, bits, x);
+                if (halftone && now != was) now = fos_ssd2677_halftone(now, x, y);
+                int kind = fos_ssd2677_grey_kind(was, now);
                 if (kind == FOS_GREY_NONE) continue;
                 kinds |= 1u << kind;
                 if (x < x0) x0 = x;
@@ -349,7 +371,7 @@ bool fos_ssd2677_grey_scan(const uint8_t *glass, const uint8_t *image, int bits,
 }
 
 void fos_ssd2677_grey_row(const uint8_t *glass_row, const uint8_t *image_row, int bits, size_t x0, size_t x1, int pass,
-                          uint8_t *out)
+                          size_t y, bool halftone, uint8_t *out)
 {
     /* The codes of the sixteen (was, now) pairs. */
     uint8_t code[16];
@@ -366,6 +388,7 @@ void fos_ssd2677_grey_row(const uint8_t *glass_row, const uint8_t *image_row, in
         }
         for (size_t k = 0; k < 4; k++) {
             unsigned was = level_at(glass_row, bits, x + k), now = level_at(image_row, bits, x + k);
+            if (halftone && now != was) now = fos_ssd2677_halftone(now, x + k, y);
             o = (uint8_t)((o << 2) | code[(was << 2) | now]);
         }
         *out++ = o;

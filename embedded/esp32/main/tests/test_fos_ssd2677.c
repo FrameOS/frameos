@@ -297,21 +297,21 @@ static void test_the_grey_scan_and_rows(void)
     glass[2 * 4 + 2] = 0xF7; /* pixel 20 black on the glass */
     memcpy(image, glass, sizeof(image));
     fos_ssd2677_grey_box_t box;
-    CHECK(!fos_ssd2677_grey_scan(glass, image, 1, 32, 3, &box));
+    CHECK(!fos_ssd2677_grey_scan(glass, image, 1, 32, 3, false, &box));
     image[2 * 4 + 1] = 0xFB; /* pixel 13 */
     image[2 * 4 + 2] = 0xFF; /* pixel 20 */
-    CHECK(fos_ssd2677_grey_scan(glass, image, 1, 32, 3, &box));
+    CHECK(fos_ssd2677_grey_scan(glass, image, 1, 32, 3, false, &box));
     CHECK(box.x0 == 8 && box.x1 == 24 && box.y0 == 2 && box.y1 == 3);
     CHECK(box.kinds == ((1u << FOS_GREY_K) | (1u << FOS_GREY_W)));
     uint8_t out[4];
-    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 1, out);
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 1, 2, false, out);
     /* Pixels 8..23, four a byte: 13 (the second of 12..15) black, 01; 20
      * (the first of 20..23) white, 10; the rest nothing. */
     CHECK(out[0] == 0x00 && out[1] == 0x10 && out[2] == 0x00 && out[3] == 0x80);
     uint8_t part[2];
-    fos_ssd2677_grey_row(glass + 8, image + 8, 1, 16, 24, 1, part);
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, 16, 24, 1, 2, false, part);
     CHECK(part[0] == 0x00 && part[1] == 0x80);
-    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 2, out);
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 2, 2, false, out);
     CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0);
 
     /* Two bits a pixel, 16 x 2: white glass; the second row's pixel 5 light
@@ -320,15 +320,68 @@ static void test_the_grey_scan_and_rows(void)
     memset(g2, 0xFF, sizeof(g2));
     memcpy(i2, g2, sizeof(i2));
     i2[4 + 1] = (uint8_t)((3 << 6) | (2 << 4) | (1 << 2) | 0); /* pixels 4..7: white, light, dark, black */
-    CHECK(fos_ssd2677_grey_scan(g2, i2, 2, 16, 2, &box));
+    CHECK(fos_ssd2677_grey_scan(g2, i2, 2, 16, 2, false, &box));
     CHECK(box.x0 == 0 && box.x1 == 8 && box.y0 == 1 && box.y1 == 2);
     CHECK(box.kinds == ((1u << FOS_GREY_S_L) | (1u << FOS_GREY_S_D) | (1u << FOS_GREY_K)));
     CHECK((box.kinds & FOS_GREY_ENDS) && (box.kinds & FOS_GREY_GREYS));
     uint8_t o2[2];
-    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 1, o2);
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 1, 1, false, o2);
     CHECK(o2[0] == 0x00 && o2[1] == 0x01); /* only the black */
-    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 2, o2);
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 2, 1, false, o2);
     CHECK(o2[0] == 0x00 && o2[1] == ((0 << 6) | (1 << 4) | (2 << 2) | 0)); /* light 01, dark 10 */
+}
+
+static void test_the_halftone(void)
+{
+    /* The ends stay; in each 2x2 block the dark grey is one white pixel of
+     * four, the light grey three. */
+    for (unsigned y = 0; y < 4; y++) {
+        for (unsigned x = 0; x < 4; x++) {
+            CHECK(fos_ssd2677_halftone(0, x, y) == 0 && fos_ssd2677_halftone(3, x, y) == 3);
+            CHECK(fos_ssd2677_halftone(1, x, y) == 0 || fos_ssd2677_halftone(1, x, y) == 3);
+        }
+    }
+    for (unsigned by = 0; by < 4; by += 2) {
+        for (unsigned bx = 0; bx < 4; bx += 2) {
+            unsigned dark = 0, light = 0;
+            for (unsigned i = 0; i < 4; i++) {
+                dark += fos_ssd2677_halftone(1, bx + (i & 1), by + (i >> 1)) == 3;
+                light += fos_ssd2677_halftone(2, bx + (i & 1), by + (i >> 1)) == 3;
+            }
+            CHECK(dark == 1 && light == 3);
+        }
+    }
+
+    /* The two-bit case above, halftoned: on row 1, pixel 5's light grey is
+     * white (no change, it was white), pixel 6's dark grey black; one pass. */
+    uint8_t g2[8], i2[8];
+    memset(g2, 0xFF, sizeof(g2));
+    memcpy(i2, g2, sizeof(i2));
+    i2[4 + 1] = (uint8_t)((3 << 6) | (2 << 4) | (1 << 2) | 0);
+    CHECK(fos_ssd2677_halftone(2, 5, 1) == 3 && fos_ssd2677_halftone(1, 6, 1) == 0);
+    fos_ssd2677_grey_box_t box;
+    CHECK(fos_ssd2677_grey_scan(g2, i2, 2, 16, 2, true, &box));
+    CHECK(box.x0 == 0 && box.x1 == 8 && box.y0 == 1 && box.y1 == 2);
+    CHECK(box.kinds == (1u << FOS_GREY_K));
+    CHECK(!(box.kinds & FOS_GREY_GREYS));
+    uint8_t o2[2];
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 1, 1, true, o2);
+    CHECK(o2[0] == 0x00 && o2[1] == 0x05); /* pixels 6 and 7 to black */
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 2, 1, true, o2);
+    CHECK(o2[0] == 0x00 && o2[1] == 0x00);
+    /* What the glass holds after it, byte for byte. */
+    CHECK(fos_ssd2677_grey_drawn(g2[5], i2[5], 1, 1) == 0xF0);
+    CHECK(fos_ssd2677_grey_drawn(g2[4], i2[4], 0, 1) == 0xFF);
+    /* A grey already on the glass that does not change stays a grey; the
+     * pixels beside it that do are halftoned. */
+    uint8_t was = (uint8_t)((2 << 6) | (3 << 4) | (3 << 2) | 3), now = (uint8_t)((2 << 6) | (1 << 4) | (2 << 2) | 3);
+    CHECK(fos_ssd2677_grey_drawn(was, now, 0, 0) ==
+          (uint8_t)((2 << 6) | (fos_ssd2677_halftone(1, 1, 0) << 4) | (fos_ssd2677_halftone(2, 2, 0) << 2) | 3));
+    /* An update with nothing grey in it draws what it would have. */
+    CHECK(fos_ssd2677_grey_drawn(0xFF, 0x0F, 3, 7) == 0x0F);
+    /* Halftoned again, the same picture is no change. */
+    uint8_t glass_after = fos_ssd2677_grey_drawn(g2[5], i2[5], 1, 1);
+    CHECK(fos_ssd2677_grey_drawn(glass_after, i2[5], 1, 1) == glass_after);
 }
 
 static void test_the_vcom(void)
@@ -516,6 +569,7 @@ int main(void)
     test_the_grey_tables();
     test_the_grey_kinds();
     test_the_grey_scan_and_rows();
+    test_the_halftone();
     test_the_vcom();
     test_the_pulses();
     test_the_stream_stays();

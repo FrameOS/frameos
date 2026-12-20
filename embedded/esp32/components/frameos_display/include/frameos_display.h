@@ -88,6 +88,13 @@ bool fos_display_is_rgb(void);
  * the picture at a reset. The pacing asks this (frameos/panel_shape.nim
  * `boardPanelFast`, `app.frame.fast`); the frame buffers ask is_lcd. */
 bool fos_display_fast(void);
+/* True when a scene that asks for frames faster than once a second is paced
+ * by them (fos_animation_wanted): a fast panel, and an e-paper on the grey
+ * partial waveform within its temperatures, whose update is a few hundred ms
+ * and waited for only at the next one (docs/epaper-waveforms.md "Grey
+ * partial"). Such an e-paper stays paper and slow to a scene (`app.frame.fast`
+ * false): only the pace is the glass's, not the whole second's. */
+bool fos_display_animates(void);
 /* True for a panel that is paper whatever its format: a USB disk's display
  * (USB_DISK), drawn in RGB565 and shown on e-paper (frameos/panel_shape.nim
  * `boardPanelPaper`, `app.frame.paper`). */

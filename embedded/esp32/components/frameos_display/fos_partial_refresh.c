@@ -26,6 +26,12 @@ void fos_ghost_clear(fos_ghost_t *ghost)
 
 size_t fos_ghost_add(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next)
 {
+    return fos_ghost_add_drawn(ghost, glass, next, NULL);
+}
+
+size_t fos_ghost_add_drawn(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next,
+                           uint8_t (*drawn)(uint8_t was, uint8_t now, size_t byte, size_t row))
+{
     size_t changed = 0;
     for (size_t y = 0; y < ghost->rows; y++) {
         const uint8_t *a = glass + y * ghost->row_bytes;
@@ -33,7 +39,8 @@ size_t fos_ghost_add(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *ne
         if (memcmp(a, b, ghost->row_bytes) == 0) continue;
         uint16_t *tiles = ghost->flips ? ghost->flips + (y / FOS_GHOST_TILE) * ghost->cols : NULL;
         for (size_t x = 0; x < ghost->row_bytes; x++) {
-            unsigned moved = (unsigned)(a[x] ^ b[x]);
+            if (a[x] == b[x]) continue;
+            unsigned moved = (unsigned)(a[x] ^ (drawn ? drawn(a[x], b[x], x, y) : b[x]));
             if (!moved) continue;
             changed++;
             if (!tiles) continue;

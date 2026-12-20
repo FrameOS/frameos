@@ -161,6 +161,14 @@ EPAPER_WAVEFORM_OPTIONS: list[dict[str, Any]] = [
         "summary": "Frames towards black, from white, that make the dark grey. At least the light grey's.",
         "min": 1,
         "max": 15
+    },
+    {
+        "name": "grey_quick",
+        "title": "Black and white while it moves",
+        "unit": "(1 on, 0 off)",
+        "summary": "On a panel of four greys, while pictures come quickly (an animation, someone tapping) a pixel that changes to a grey is drawn black or white in a pattern, in one pass instead of two, and the greys come once the pictures have stopped for a few seconds. 0: every update draws its greys.",
+        "min": 0,
+        "max": 1
     }
 ]
 
@@ -285,9 +293,10 @@ EPAPER_WAVEFORMS: list[dict[str, Any]] = [
             "grey_white": 14,
             "grey_whiten": 7,
             "grey_light": 2,
-            "grey_dark": 4
+            "grey_dark": 4,
+            "grey_quick": 1
         },
-        "optionsText": "temp_min=18 temp_max=32 vcom_offset=9 grey_black=12 grey_white=14 grey_whiten=7 grey_light=2 grey_dark=4",
+        "optionsText": "temp_min=18 temp_max=32 vcom_offset=9 grey_black=12 grey_white=14 grey_whiten=7 grey_light=2 grey_dark=4 grey_quick=1",
         "warning": "Experimental. Tuned with a camera on one reTerminal Sticky between 18 and 32 °C, not by the glass's maker; outside that, partial updates are the panel's own. It may leave ghosts or stains, and fast updates wear the glass.",
         "credit": {
             "work": "Grey partial refresh on the reTerminal Sticky",

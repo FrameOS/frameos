@@ -53,6 +53,17 @@ static const fos_panel_partial_t *s_partial = NULL;
  * (a scene below a second animates), and the pulses that settle a picture
  * run between renders (fos_display_pulse_step). */
 static bool s_pulses = false;
+/* The frame picked the grey partial (docs/epaper-waveforms.md "Grey
+ * partial") on a panel with partial updates: a scene below a second is paced
+ * by the glass (fos_display_animates). */
+static bool s_grey = false;
+/* ... on the Sticky's four greys (FOS_SSD2677_4G_PANEL): while pictures come
+ * quickly a change to a grey is drawn black or white (`grey_quick`,
+ * fos_ssd2677_halftone), and the glass copy holds what was drawn. The greys
+ * are then owed: drawn by the settle once the pictures stop
+ * (fos_display_settle_due), or by any update that is not quick. */
+static bool s_grey4 = false;
+static bool s_greys_owed = false;
 /* The waveforms the panel offers, a bit per code (fos_display_waveforms). */
 static unsigned s_waveforms = 1u << EPD_WAVEFORM_STOCK;
 static void partial_shutdown(void);
@@ -257,6 +268,7 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     EPD_SetWaveform(waveform);
     EPD_SetWaveformOptions(config->epaper_waveform_options);
     s_pulses = waveform == EPD_WAVEFORM_PULSE;
+    s_grey = waveform == EPD_WAVEFORM_GREY_PARTIAL;
     if (s_pulses) fos_ssd2677_pulse_profile_from_options();
     if (waveform == EPD_WAVEFORM_GREY_PARTIAL) fos_ssd2677_grey_profile_from_options();
     if (waveform != EPD_WAVEFORM_STOCK) {
@@ -288,6 +300,8 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     /* The Sticky's four greys have partial updates only on the grey partial
      * waveform: the OTP's partial waveform is one bit a pixel. */
     if (strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0 && waveform != EPD_WAVEFORM_GREY_PARTIAL) s_partial = NULL;
+    if (!s_partial) s_grey = false;
+    s_grey4 = s_grey && strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0;
     const int8_t panel_pins[] = {config->rst, config->dc, config->cs, config->cs2,
                                  config->busy, config->sck, config->mosi};
     memcpy(s_panel_pins, panel_pins, sizeof(s_panel_pins));
@@ -397,6 +411,11 @@ bool fos_display_is_rgb(void)
 bool fos_display_fast(void)
 {
     return fos_display_is_lcd() || (s_panel && strncmp(s_panel->name, "RLCD_", 5) == 0) || s_pulses;
+}
+
+bool fos_display_animates(void)
+{
+    return fos_display_fast() || (s_grey && fos_ssd2677_grey_quick());
 }
 
 /* The QSPI AMOLED's driver (lcd_qspi_amoled.c) rather than the RGB LCD's:
@@ -696,6 +715,7 @@ static void note_full_refresh(const uint8_t *buf, size_t len)
         if (!s_glass) s_glass = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (s_glass && s_glass != buf) memcpy(s_glass, buf, len);
         s_glass_known = s_glass != NULL;
+        s_greys_owed = false;
         size_t row_bytes = len / (size_t)fos_display_height();
         if (!s_ghost_flips) {
             s_ghost_flips = heap_caps_malloc(fos_ghost_tiles(row_bytes, (size_t)fos_display_height()) * sizeof(uint16_t),
@@ -1354,10 +1374,29 @@ bool fos_display_keeps_picture(void)
 static void log_wear(const char *kind, size_t changed, const fos_ghost_wear_t *wear)
 {
     /* A pulse a frame: a line each would cost frames on the 115200 console. */
-    if (s_pulses && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
+    if ((s_pulses || s_grey) && kind == k_refresh_kind[FOS_REFRESH_PARTIAL]) return;
     printf("display: %s, %u bytes changed, ghosts %lu.%lu deep, %lu of %lu tiles worn\n", kind, (unsigned)changed,
            (unsigned long)wear->deepest / 10, (unsigned long)wear->deepest % 10, (unsigned long)wear->worn,
            (unsigned long)wear->tiles);
+}
+
+/* The glass copy after a halftoned grey partial: each byte as it was drawn
+ * (fos_ssd2677_grey_drawn). True when a grey is owed somewhere. */
+static bool glass_take_drawn(const uint8_t *buf)
+{
+    bool owed = false;
+    size_t row_bytes = s_ghost.row_bytes;
+    for (size_t y = 0; y < s_ghost.rows; y++) {
+        uint8_t *g = s_glass + y * row_bytes;
+        const uint8_t *b = buf + y * row_bytes;
+        if (memcmp(g, b, row_bytes) == 0) continue;
+        for (size_t x = 0; x < row_bytes; x++) {
+            if (g[x] == b[x]) continue;
+            g[x] = fos_ssd2677_grey_drawn(g[x], b[x], x, y);
+            owed = owed || g[x] != b[x];
+        }
+    }
+    return owed;
 }
 
 esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bool input_recent,
@@ -1384,6 +1423,11 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
         fos_it8951_10in3_hint(hint_usable ? &hint_box : NULL);
     }
     long controller_changed = controller_keeps ? s_partial->changed(buf) : -1;
+    /* The grey partial on four greys while pictures come quickly: a change to
+     * a grey goes up black or white, one pass (the option `grey_quick`). */
+    bool halftone = s_grey4 && input_recent && EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_QUICK) &&
+                    fos_ssd2677_grey_quick();
+    if (s_grey4) fos_ssd2677_grey_set_halftone(halftone);
     bool known = controller_keeps ? controller_changed >= 0 : s_glass_known;
     fos_ghost_wear_t wear = s_wear;
     size_t changed = len;
@@ -1391,7 +1435,8 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
         changed = (size_t)controller_changed;
     } else if (known) {
         /* Counted before it is decided: a full refresh clears the count. */
-        changed = fos_ghost_add(&s_ghost, s_glass, buf);
+        changed = halftone ? fos_ghost_add_drawn(&s_ghost, s_glass, buf, fos_ssd2677_grey_drawn)
+                           : fos_ghost_add(&s_ghost, s_glass, buf);
         fos_ghost_wear(&s_ghost, &wear);
     }
     fos_partial_refresh_input_t input = {
@@ -1410,6 +1455,7 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     };
     fos_refresh_kind_t kind = fos_partial_refresh_kind(&input);
     if (kind != FOS_REFRESH_PARTIAL) {
+        s_greys_owed = false;
         if (input.supported && !controller_keeps) log_wear(k_refresh_kind[kind], changed, &wear);
         esp_err_t blitted = fos_display_blit(buf, len);
         s_chain_ok = from_render && blitted == ESP_OK;
@@ -1428,7 +1474,12 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     s_panel_awake = true;
     s_panel_rested = false;
     if (!controller_keeps) {
-        memcpy(s_glass, buf, len);
+        if (halftone) {
+            s_greys_owed = glass_take_drawn(buf) || s_greys_owed;
+        } else {
+            memcpy(s_glass, buf, len);
+            s_greys_owed = false;
+        }
         s_wear = wear;
         log_wear(k_refresh_kind[FOS_REFRESH_PARTIAL], changed, &wear);
     }
@@ -1457,6 +1508,7 @@ esp_err_t fos_display_quick_update(const uint8_t *buf, const uint8_t *previous, 
         fos_it8951_10in3_set_interactive(true); /* DU */
         if (s_partial->changed(buf) < 0) return ESP_ERR_NOT_SUPPORTED;
     }
+    if (s_grey4) fos_ssd2677_grey_set_halftone(false);
     esp_err_t err = ensure_module();
     if (err != ESP_OK) return err;
     DEV_SPI_Acquire();
@@ -1509,7 +1561,8 @@ int64_t fos_display_glass_free_at(void)
 
 bool fos_display_settle_due(int64_t now_us)
 {
-    if (!s_partial || !s_partial->owed || !s_partial->owed()) return false;
+    bool owed = (s_greys_owed && s_glass_known) || (s_partial && s_partial->owed && s_partial->owed());
+    if (!owed) return false;
     if (now_us - s_last_partial_us < FOS_PANEL_SETTLE_US) return false;
     /* Whether or not it works out, not again for a while. */
     s_last_partial_us = now_us;

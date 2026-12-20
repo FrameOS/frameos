@@ -157,19 +157,28 @@ uint8_t fos_ssd2677_grey_code(int kind, int pass);
 const char *const *fos_ssd2677_grey_levels(int pass);
 /* A pass's phases, from `frames` (FOS_GREY_BLACK ...) and the temperature. */
 void fos_ssd2677_grey_times(int pass, int celsius, const unsigned frames[5], uint8_t t[5]);
+/* While pictures come quickly (the option `grey_quick`), a pixel that changes
+ * to a grey is drawn black or white where it stands, a 2x2 pattern: one pass,
+ * and the greys once the pictures stop (frameos_display.c). The level drawn
+ * for `level` at (x, y). */
+unsigned fos_ssd2677_halftone(unsigned level, size_t x, size_t y);
+/* What such an update leaves on the glass for a byte of a frame of two bits a
+ * pixel (byte `byte` of row `y`): its pixels that changed, halftoned. */
+uint8_t fos_ssd2677_grey_drawn(uint8_t was, uint8_t now, size_t byte, size_t y);
 /* What changed between two frames of `bits` (1 or 2) a pixel, in the frame's
  * pixels: columns x0..x1 on whole eights, rows y0..y1 (ends excluded), and
- * the kinds there, a bit each. False when nothing did. */
+ * the kinds there, a bit each, a changed pixel halftoned with `halftone`.
+ * False when nothing did. */
 typedef struct {
     size_t x0, x1, y0, y1;
     unsigned kinds;
 } fos_ssd2677_grey_box_t;
 bool fos_ssd2677_grey_scan(const uint8_t *glass, const uint8_t *image, int bits, size_t width, size_t height,
-                           fos_ssd2677_grey_box_t *box);
-/* Pass `pass`'s codes for one row, pixels x0..x1 (multiples of 4), four a
+                           bool halftone, fos_ssd2677_grey_box_t *box);
+/* Pass `pass`'s codes for row `y`, pixels x0..x1 (multiples of 4), four a
  * byte, the leftmost in the high bits. */
 void fos_ssd2677_grey_row(const uint8_t *glass_row, const uint8_t *image_row, int bits, size_t x0, size_t x1, int pass,
-                          uint8_t *out);
+                          size_t y, bool halftone, uint8_t *out);
 bool fos_ssd2677_vcom_believed(unsigned code);
 /* VCOM's register (0x82) from what was measured (0: none) and the offset. */
 uint8_t fos_ssd2677_vcom_setting(unsigned measured, unsigned offset);
@@ -235,6 +244,15 @@ void fos_ssd2677_pulse_drain(void);
  * `grey` writes them for the bench, until the next boot, and the next update
  * runs them. */
 bool fos_ssd2677_grey_on(void);
+/* The grey partial picked and the board within its temperatures: its next
+ * partial update is a grey partial, not the panel's own. */
+bool fos_ssd2677_grey_quick(void);
+/* The next grey partial halftones what changes to a grey (frameos_display.c,
+ * from the option `grey_quick` while pictures come quickly). */
+void fos_ssd2677_grey_set_halftone(bool on);
+/* The last grey partial's times in ms: sent, the pass to black and white, the
+ * greys' pass (0: none), in all; and whether it was halftoned. */
+void fos_ssd2677_grey_last(int out[5]);
 extern volatile uint8_t fos_ssd2677_grey_profile[5];
 void fos_ssd2677_grey_profile_from_options(void);
 /* VCOM as the controller measured it, 0 when it has not. */

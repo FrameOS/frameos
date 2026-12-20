@@ -143,6 +143,14 @@ static uint32_t s_table_sig = 0;   /* which table it holds, 0: none */
 static bool s_grey_running = false; /* the partial running is a grey partial, logged when it ends */
 static int64_t s_grey_started_us = 0;
 static int s_grey_setup_ms = 0;
+static bool s_halftone = false; /* the next grey partial halftones its greys (fos_ssd2677_grey_set_halftone) */
+/* The grey partial's pass running (1 or 2), when it began (BUSY fell) and
+ * how long each pass ran last: its end is slept towards in ticks and polled
+ * for at the last (grey_pass_wait). */
+static int s_grey_pass = 0;
+static int64_t s_grey_pass_started_us = 0;
+static int64_t s_grey_pass_us[3] = {0, 0, 0};
+static int s_grey_last[5] = {0, 0, 0, 0, 0}; /* fos_ssd2677_grey_last */
 static bool s_band_said = false;   /* out of the waveform's temperatures, said once */
 /* VCOM as measured (0: none yet) and whether this power-up tried, kept
  * through deep sleep; the measurement itself in NVS. */
@@ -221,6 +229,36 @@ static bool pulse_wait(void)
     return true;
 }
 
+/* After a refresh is asked for (DRF), BUSY falls within a few ms, and a
+ * command before that is lost: polled for, not slept in ticks of 10 ms. When
+ * the refresh began. */
+static int64_t busy_fell(void)
+{
+    int64_t asked = esp_timer_get_time();
+    while (DEV_Digital_Read(EPD_BUSY_PIN) && esp_timer_get_time() - asked < 50000) esp_rom_delay_us(100);
+    return esp_timer_get_time();
+}
+
+/* The grey pass running, to its end: asleep in ticks until about as long as
+ * it ran last, then a short poll (a tick is 10 ms, a frame at 85 Hz 12). */
+#define GREY_PASS_END_US 3000000
+static void grey_pass_wait(void)
+{
+    int pass = s_grey_pass;
+    int64_t started = s_grey_pass_started_us, expect = s_grey_pass_us[pass];
+    while (!DEV_Digital_Read(EPD_BUSY_PIN)) {
+        int64_t now = esp_timer_get_time();
+        if (now - started > GREY_PASS_END_US) {
+            ESP_LOGW(TAG, "grey partial: pass %d did not end", pass);
+            break;
+        }
+        if (started + expect - now > 12000) DEV_Delay_ms(10);
+        else esp_rom_delay_us(200);
+    }
+    s_grey_pass_us[pass] = esp_timer_get_time() - started;
+    s_grey_last[pass] = (int)(s_grey_pass_us[pass] / 1000);
+}
+
 /* The partial update started last, waited for before the panel's next use:
  * the render task takes taps while the glass changes. A pulse that ran is
  * counted (one fewer for every pixel it drove), and a pixel it finished goes
@@ -230,12 +268,14 @@ static void ssd_finish(void)
     if (!s_pending) return;
     s_pending = false;
     if (!s_pulse_running) {
-        ssd_wait();
         if (s_grey_running) {
+            grey_pass_wait();
             s_grey_running = false;
-            ESP_LOGI(TAG, "grey partial: %d ms (%d ms to send)", (int)((esp_timer_get_time() - s_grey_started_us) / 1000),
-                     s_grey_setup_ms);
+            s_grey_last[3] = (int)((esp_timer_get_time() - s_grey_started_us) / 1000);
+            ESP_LOGI(TAG, "grey partial: %d ms (%d ms to send)", s_grey_last[3], s_grey_setup_ms);
+            return;
         }
+        ssd_wait();
         return;
     }
     s_pulse_running = false;
@@ -364,6 +404,21 @@ static bool grey_on(void)
 bool fos_ssd2677_grey_on(void)
 {
     return grey_on();
+}
+
+bool fos_ssd2677_grey_quick(void)
+{
+    return grey_on() && in_band();
+}
+
+void fos_ssd2677_grey_set_halftone(bool on)
+{
+    s_halftone = on;
+}
+
+void fos_ssd2677_grey_last(int out[5])
+{
+    memcpy(out, s_grey_last, sizeof(s_grey_last));
 }
 
 /* VCOM as this controller measured it, from NVS the first time. */
@@ -728,7 +783,8 @@ static void grey_show(const uint8_t *image, const uint8_t *glass, int bits)
 {
     int64_t started = esp_timer_get_time();
     fos_ssd2677_grey_box_t box;
-    if (!fos_ssd2677_grey_scan(glass, image, bits, SSD2677_WIDTH, SSD2677_HEIGHT, &box)) return;
+    bool halftone = s_halftone && bits == 2;
+    if (!fos_ssd2677_grey_scan(glass, image, bits, SSD2677_WIDTH, SSD2677_HEIGHT, halftone, &box)) return;
     bool passes[3] = {false, (box.kinds & FOS_GREY_ENDS) != 0, (box.kinds & FOS_GREY_GREYS) != 0};
     int celsius = panel_celsius();
     ssd_power_on();
@@ -741,16 +797,19 @@ static void grey_show(const uint8_t *image, const uint8_t *glass, int bits)
     const size_t row_bytes = SSD2677_WIDTH * (size_t)bits / 8, row_out = (box.x1 - box.x0) / 4;
     static uint8_t out[SSD2677_CHUNK_ROWS * SSD2677_ROW_BYTES * 2];
     bool ran = false;
+    s_grey_last[2] = 0;
+    s_grey_last[4] = halftone;
     for (int pass = 1; pass <= 2; pass++) {
         if (!passes[pass]) continue;
-        if (ran) ssd_wait();
+        if (ran) grey_pass_wait();
         grey_table(pass, celsius);
         ssd_command(SSD2677_DTM1);
         DEV_Digital_Write(EPD_DC_PIN, 1);
         DEV_Digital_Write(EPD_CS_PIN, 0);
         size_t at = 0;
         for (size_t y = box.y1; y-- > box.y0;) {
-            fos_ssd2677_grey_row(glass + y * row_bytes, image + y * row_bytes, bits, box.x0, box.x1, pass, out + at);
+            fos_ssd2677_grey_row(glass + y * row_bytes, image + y * row_bytes, bits, box.x0, box.x1, pass, y, halftone,
+                                 out + at);
             at += row_out;
             if (at + row_out > sizeof(out) || y == box.y0) {
                 DEV_SPI_Write_nByte(out, (uint32_t)at);
@@ -758,12 +817,13 @@ static void grey_show(const uint8_t *image, const uint8_t *glass, int bits)
             }
         }
         DEV_Digital_Write(EPD_CS_PIN, 1);
-        if (!ran) s_grey_setup_ms = (int)((esp_timer_get_time() - started) / 1000);
+        if (!ran) s_grey_last[0] = s_grey_setup_ms = (int)((esp_timer_get_time() - started) / 1000);
         ssd_byte(SSD2677_DRF, 0x00);
+        /* Under way once BUSY falls: the next pass, or the next command, after. */
+        s_grey_pass_started_us = busy_fell();
+        s_grey_pass = pass;
         ran = true;
     }
-    /* Under way once BUSY falls (a few ms): a command before that is lost. */
-    for (int waited = 0; waited < 50 && DEV_Digital_Read(EPD_BUSY_PIN); waited += 10) DEV_Delay_ms(10);
     s_pending = true;
     s_grey_running = true;
     s_grey_started_us = started;

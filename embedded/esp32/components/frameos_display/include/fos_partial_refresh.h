@@ -75,6 +75,12 @@ void fos_ghost_clear(fos_ghost_t *ghost);
 /* Counts what a partial update from `glass` to `next` flips; returns how many
  * bytes differ. */
 size_t fos_ghost_add(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next);
+/* The same where the update does not put `next` on the glass as it is:
+ * `drawn` says what it leaves there for a byte that changes (its byte `byte`
+ * of row `row`), as the SSD2677's grey partial halftones its greys while
+ * pictures come quickly (fos_ssd2677_grey_drawn). */
+size_t fos_ghost_add_drawn(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next,
+                           uint8_t (*drawn)(uint8_t was, uint8_t now, size_t byte, size_t row));
 void fos_ghost_wear(const fos_ghost_t *ghost, fos_ghost_wear_t *wear);
 /* Worn enough for a full refresh. */
 bool fos_ghost_due(const fos_ghost_wear_t *wear);

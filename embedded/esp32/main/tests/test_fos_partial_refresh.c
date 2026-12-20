@@ -153,6 +153,28 @@ static void test_flips_are_counted_per_tile(void)
     CHECK(s_flips[1] == 0 && s_flips[51] == 0);
 }
 
+/* An update that leaves its own byte on the glass: here the high half of a
+ * changed byte as it was. */
+static uint8_t keeps_high_half(uint8_t was, uint8_t now, size_t byte, size_t row)
+{
+    (void)byte;
+    (void)row;
+    return (uint8_t)((was & 0xF0) | (now & 0x0F));
+}
+
+static void test_flips_are_counted_as_drawn(void)
+{
+    fos_ghost_t ghost;
+    a_clean_glass(&ghost);
+    /* Every bit of a byte asked; four of them drawn. */
+    s_next[5 * W_BYTES + 2] = 0x00;
+    /* A byte asked that the drawing leaves as it is: not counted. */
+    s_next[20 * W_BYTES + 3] = 0x0F;
+    CHECK(fos_ghost_add_drawn(&ghost, s_glass, s_next, keeps_high_half) == 1);
+    CHECK(s_flips[1] == 4);
+    CHECK(s_flips[50 + 1] == 0);
+}
+
 static void test_a_tile_flipped_whole_is_one_deeper_each_time(void)
 {
     fos_ghost_t ghost;
@@ -316,6 +338,7 @@ static void test_a_tile_count_saturates(void)
 
 int main(void)
 {
+    test_flips_are_counted_as_drawn();
     test_a_small_change_to_the_same_scene_is_partial();
     test_a_panel_without_the_waveform_is_never_partial();
     test_an_unknown_picture_on_the_glass_is_a_full_refresh();

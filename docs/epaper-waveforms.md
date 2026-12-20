@@ -113,6 +113,7 @@ checks the pairs: to them it is text of 128 characters at most (the freeze's
 | `grey_black`, `grey_white` | frames that drive a pixel to black, and from black to white | 12, 14 | 1 to 31 |
 | `grey_whiten` | frames that whiten a grey before it is driven again | 7 | 1 to 15 |
 | `grey_light`, `grey_dark` | frames from white to light grey, and to dark grey | 2, 4 | 1 to 15 |
+| `grey_quick` | on four greys, while pictures come quickly, a change to a grey goes up black or white in one pass and the greys come once the pictures stop; 0: every update draws its greys | 1 | 0 to 1 |
 
 What is not an option stays the author's: the rails, VCOM, the frame rate and
 the tables' shape. A longer drive, a `stock_every` of hundreds and a deeper
@@ -314,8 +315,34 @@ changed pixel to black or white (a grey whitened first, so it lands where it
 should), the second takes the greys from white to their level. A frame of
 black and white only (`EPD_3in97_SSD2677`, one bit a pixel) is the first
 pass alone. The first pass is waited for, the second runs while the next
-picture is made (`ssd_finish`), and the log says what both took (`grey
-partial: N ms`).
+picture is made (`ssd_finish`). Each pass starts once BUSY has fallen after
+its refresh was asked for (`busy_fell`: a command before that is lost), and
+its end is slept towards in ticks and polled for at the last, by how long it
+ran the time before (`grey_pass_wait`): a tick is 10 ms and a frame at 85 Hz
+12. The console's `grey` says what the last update took: sending, each pass,
+in all.
+
+**It animates.** With Grey partial picked and the board in its temperatures,
+a scene that asks for frames faster than once a second is paced by them
+(`fos_display_animates`, the LCDs' pacing in `fos_animation.c`), not by the
+whole-second loop every other e-paper has: each frame is made while the
+last one's waveform runs, and waits for it at the glass. The panel stays
+paper and slow to a scene (`app.frame.fast` false: the DVD logo moves at its
+e-paper speed). On a Sticky at 21 °C the DVD logo bounce went from 1 frame a
+second to 3.3 on four greys, and to 4.4 with `grey_quick` (2026-12-20).
+
+**While it moves, black and white** (`grey_quick`, on by default): on four
+greys, while pictures come quickly (`fos_pictures_fast`: an animation, a
+clock's seconds, somebody tapping), a pixel that changes to a grey goes up
+black or white where it stands, a 2x2 pattern (the dark grey one pixel in
+four white, the light grey three: `fos_ssd2677_halftone`), so an update is
+the first pass alone and its table stays in the controller. The glass copy
+holds what was drawn (`fos_ssd2677_grey_drawn`, which the ghost count reads
+too), the picture the scene drew stays as it was, and the greys are owed:
+the settle draws them once the pictures have stopped for 4.5 s
+(`fos_display_settle_due`, `settle_panel`), as an update that is not quick
+does. The pass to black and white is then the frame: 189 ms at the default
+drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
 
 What a pass's frames do on the glass is the demo's measurement, by webcam, on
 one unit of each controller between 18 and 32 °C: those are the waveform's

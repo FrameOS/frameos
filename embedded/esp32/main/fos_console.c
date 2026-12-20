@@ -2763,6 +2763,10 @@ static int cmd_grey(int argc, char **argv)
     printf("grey: %u frames to black, %u to white, %u to lighten a grey; light grey %u, dark grey %u; VCOM measured "
            "0x%02x%s\n",
            profile[0], profile[1], profile[2], profile[3], profile[4], vcom, vcom ? "" : " (none: 0x24 stands in)");
+    int last[5];
+    fos_ssd2677_grey_last(last);
+    printf("grey: last update sent in %d ms, black and white %d ms, greys %d ms, %d ms in all%s\n", last[0], last[1],
+           last[2], last[3], last[4] ? " (halftoned)" : "");
     return 0;
 }
 
