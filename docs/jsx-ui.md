@@ -167,12 +167,39 @@ cheap is that the pictures are reconciled, not the code:
   refused before it is allocated and said once (`render:layer:refused`), and
   the box is drawn as before; an allocation refused later lets the layers
   go. A pixel of a shape a strip's edge cuts can be a few levels off a whole
-  render (`test_scroll_layers.nim`). On the SenseCAP Indicator a finger
-  dragging the scene list into new rows went from 7.0 to 7.3 fps to 8.6, and
-  at the list's end from 25 to 30 to 29 to 34; what is left of a frame is the
-  rows that come in (16 to 31 ms), the copy of the rows in sight into the
-  panel (a 480x427 copy shares PSRAM with the LCD's refresh: 20 to 37 ms),
-  and the list's own pieces built again (a whole `get()`).
+  render (`test_scroll_layers.nim`).
+  A finger's press on such a box makes its ring before the box moves (one
+  render of the last tree, no `get()`: `UiTarget.pressingScroller`), and its
+  rows are drawn between frames, a slice at a time
+  (`svg_frames.nim` `scrollLayersIdle`, from an ESP32's idle wait); after a
+  frame that moved, so are the rows ahead the way it moved. A move inside a
+  tap's slop keeps the ring. What a list's nodes changed is read node by
+  node, off the parse each kept (pixie's `parsedRows`: a piece of the list
+  built is that piece, not a compare of every element), and rows that
+  changed out of sight are no longer held, drawn when they come in. A ring
+  is room for the decisions that keep what costs more to make again (an
+  interpreter, a covered scene: `memory.headroomBesideCaches`), since the
+  release hook takes it first, and the covered scene waits for the box to be
+  at rest (`uiMoving`). The rings may take a third of render memory, the
+  kept copies a quarter.
+  The frame's copy of the rows in sight is one block where they are whole
+  rows of the canvas's buffer, and on an ESP32 a block of 64 KB or more
+  between two 64-byte aligned PSRAM buffers is a DMA copy (pixie's
+  `blockCopier`, `fos_dma_copy.c`). A box a little narrower than the canvas
+  (a layout's window, at most an eighth) gets a ring as wide as the canvas
+  with the box at its column: its columns around the box are scratch
+  (`Image.scratchColumns`), given the canvas's own pixels before the block
+  goes, so the whole rows are one block and put back what was there; with no
+  room for that width it is the box's own. Rows that are no block are shared
+  with the other core (`rowsRunner`). Two pictures of a ring that wraps hide
+  what is under them together: pixie joins the opaque bands that cross a
+  repaint window whole as it goes down (`hiddenUnder`), and draws nothing
+  they cover. On the SenseCAP Indicator a finger dragging the scene list
+  (in the Windows 98 window) into new rows went from 7.0 to 7.3 fps to 12 to
+  14, a second drag from 7 to 26; what is left of a frame is the copy into
+  the panel (11 to 16 ms), the rows that come in (7 to 9 ms), the emit,
+  parse and damage of the frame (about 7 ms), and the finger's move itself,
+  its `onScroll` in JavaScript (about 7 ms).
 - **A box draws only what can touch it.** Each box is repainted alone, and
   pixie skips every element whose bounds miss it: a card's box costs that
   card's paths, not the other cards' flattening and strokes.
