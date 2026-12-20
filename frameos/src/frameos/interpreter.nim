@@ -338,6 +338,14 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
     parent.slots.add(SceneSlot(child: child, x: x, y: y,
       visible: [x, y, x + given.width.float32, y + given.height.float32], hole: hole))
   let decision = rhythmVisit(child, given)
+  if hole:
+    # A hole whose holes moved (a window dragged) and that is not due: its
+    # pixels from where the pass before showed it, not a run of its scene.
+    let moved = decision == rdRepaint and rhythmMoveHole(child, given)
+    rhythmHoleShown(child, given)
+    if moved:
+      takePanelRegion(given)
+      return
   if decision == rdKeep:
     return
   if decision == rdRestore:

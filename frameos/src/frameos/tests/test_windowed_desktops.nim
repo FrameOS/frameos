@@ -14,6 +14,7 @@ import ../js_runtime/app_runtime
 import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
+from ../utils/svg_frames import svgFramePixelsForTest, beginPanelFrame, endPanelFrame
 import ../events_gen
 import ./repo_scenes
 
@@ -167,7 +168,7 @@ var allScenes = %*[layout, tiling, macos, beos, classicMac, nextstep, os2, omarc
   panel("tests/er-red", "Red", "#ff0000", EReader), panel("tests/er-green", "Green", "#00ff00", EReader),
   panel("tests/er-blue", "Blue", "#0000ff", EReader),
   panel("tests/tl-red", "Red", "#ff0000", TerminalLayout),
-  countingPanel("tests/fast", "Fast", 0.05)]
+  countingPanel("tests/fast", "Fast", 0.05), countingPanel("tests/slow", "Slow", 600.0)]
 # Enough BeOS scenes for a Deskbar longer than the panel.
 for i in 0 ..< 16: allScenes.add panel("tests/be-" & $i, "Scene " & $i, "#808080", BeOS)
 setUploadedInterpretedScenes(parseInterpretedScenes($allScenes))
@@ -1162,6 +1163,9 @@ suite "the macOS desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
     discard send("pointerMove", at(grabX + 100, grabY + 50))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/lime"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 100 + 30, MenuH + y0 + 50 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 100, grabY + 50, %*{"buttons": 0}))
     check winOf("tests/lime"){"x"}.getInt() == x0 + 100
     check winOf("tests/lime"){"y"}.getInt() == y0 + 50
@@ -1367,6 +1371,9 @@ suite "the BeOS desktop":
     discard send("pointerDown", at(x0 + 40, y0 + 12))
     discard send("pointerMove", at(x0 + 80, y0 + 42))
     discard send("pointerMove", at(x0 + 140, y0 + 62))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/be-green"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 100 + 150, y0 + 50 + 120) == colored("#00ff00")
     discard send("pointerUp", at(x0 + 140, y0 + 62, %*{"buttons": 0}))
     check winOf("tests/be-green"){"x"}.getInt() == x0 + 100
     check winOf("tests/be-green"){"y"}.getInt() == y0 + 50
@@ -1600,6 +1607,9 @@ suite "the Classic Mac desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
     discard send("pointerMove", at(grabX + 100, grabY + 50))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/cm-green"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 100 + 30, CMenuH + y0 + 50 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 100, grabY + 50, %*{"buttons": 0}))
     check winOf("tests/cm-green"){"x"}.getInt() == x0 + 100
     check winOf("tests/cm-green"){"y"}.getInt() == y0 + 50
@@ -1980,6 +1990,9 @@ suite "the NeXTSTEP desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
     discard send("pointerMove", at(grabX + 100, grabY + 50))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/next-b"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(NextMenuW + x0 + 100 + 30, y0 + 50 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 100, grabY + 50, %*{"buttons": 0}))
     check winOf("tests/next-b"){"x"}.getInt() == x0 + 100
     check winOf("tests/next-b"){"y"}.getInt() == y0 + 50
@@ -2277,6 +2290,9 @@ suite "the OS/2 Warp desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 20, grabY + 10))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/os2-green"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 40 + 30, Os2BarH + y0 + 30 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 40, grabY + 30, %*{"buttons": 0}))
     check winOf("tests/os2-green"){"x"}.getInt() == x0 + 40
     check winOf("tests/os2-green"){"y"}.getInt() == y0 + 30
@@ -2699,6 +2715,20 @@ suite "the Omarchy desktop":
   test "a floating window has a title bar, goes into the dock with Super+M and comes back from it":
     let r = winOf("tests/om-red")
     check not r.isNil
+    # Dragged by its title bar: drawn where the pointer takes it while it is held
+    # (its own signal, no get()), and there once let go. The top bar is 26 px.
+    check not r{"max"}.getBool() and r{"snap"}.getStr() == ""
+    let (rx, ry) = (r{"x"}.getInt(), r{"y"}.getInt())
+    check r{"w"}.getInt() > 100 and r{"h"}.getInt() > 140
+    discard send("pointerDown", at(rx + 40, 26 + ry + 12))
+    discard send("pointerMove", at(rx + 55, 26 + ry + 22))
+    discard send("pointerMove", at(rx + 70, 26 + ry + 32))
+    check winOf("tests/om-red"){"x"}.getInt() == rx # the state takes it at the end
+    check pass().color(rx + 30 + 60, 26 + ry + 20 + 100) == colored("#ff0000")
+    discard send("pointerUp", at(rx + 70, 26 + ry + 32, %*{"buttons": 0}))
+    check winOf("tests/om-red"){"x"}.getInt() == rx + 30
+    check winOf("tests/om-red"){"y"}.getInt() == ry + 20
+    discard pass()
     # The dock: the windows open (no frame's own apps here) and the whole menu.
     let dock = byX(rectsOf(Omarchy).filterIt(abs(it[2] - it[0] - 42) < 0.6 and it[1] > float32(H - 70)))
     check dock.len == 4
@@ -4198,7 +4228,6 @@ suite "a slideshow in a window (the SD card image sample)":
     for (dx, dy) in [(10, 5), (40, 30), (70, 40), (100, 50)]:
       discard send("pointerMove", at(x0 + 60 + dx, y0 + 14 + dy))
       let image = pass()
-      check winOf("tests/photo"){"x"}.getInt() == x0 + dx
       check image.color(x0 + dx + ww div 2, y0 + dy + wh div 2) == shown
       check photo.state{"counter"}.getInt() == counter
       check photo.rhythm.scheduledPass == scheduled
@@ -4213,6 +4242,75 @@ suite "a slideshow in a window (the SD card image sample)":
     discard pass()
     check photo.rhythm.scheduledPass != scheduled
     check problems.len == 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout("")
+    discard pass()
+
+suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
+  # Each pass of a drag ran the dragged window's scene again, and every other
+  # window's, though none was due: the chrome had painted where they were. Its
+  # pixels come from the buffer that showed the pass before now, where it was.
+  setup:
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      %*[{"id": "tests/blue", "name": "Blue", "windowSize": "300x200"},
+        {"id": "tests/slow", "name": "Slow", "windowSize": "300x200"}]
+
+  test "moves its picture, and no scene runs, as each buffer comes round":
+    var buffers: array[3, Image]
+    for i in 0 .. 2: buffers[i] = newImage(W, H)
+    var turn = 0
+    proc kept(): Image =
+      clock += 0.01
+      rhythmClockOverride = clock
+      let image = buffers[turn mod 3]
+      inc turn
+      beginPanelFrame(image.bufferPointer, 0)
+      let context = ExecutionContext(scene: current, event: "render", payload: %*{},
+        image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      result = render(current, context)
+      endPanelFrame()
+    rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout(Layout)
+    discard focusOn("tests/blue")
+    discard kept()
+    discard focusOn("tests/slow")
+    for i in 0 .. 3: discard kept()
+    let slow = hosted["tests/slow"]
+    let blue = hosted["tests/blue"]
+    check isHole(slow)
+    let w = winOf("tests/slow")
+    let (x0, y0, ww, wh) = (w{"x"}.getInt(), w{"y"}.getInt(), w{"w"}.getInt(), w{"h"}.getInt())
+    let (runs, blueRuns) = (slow.state{"runs"}.getInt(), blue.state{"runs"}.getInt())
+    discard send("pointerDown", at(x0 + 60, y0 + 14))
+    discard kept()
+    for i in 1 .. 7:
+      discard send("pointerMove", at(x0 + 60 + i * 9, y0 + 14 + i * 5))
+      let image = kept()
+      let (x, y) = (x0 + i * 9, y0 + i * 5)
+      # Its own colour all over where it is now, the desktop's where it left.
+      check image.color(x + ww div 2, y + wh div 2) == colored("#ff00ff")
+      check image.color(x + ww - 12, y + wh - 12) == colored("#ff00ff")
+      check image.color(x0 + 2, y0 + wh - 3) != colored("#ff00ff")
+      check slow.state{"runs"}.getInt() == runs
+      check blue.state{"runs"}.getInt() == blueRuns
+      # The desktop around them drew where the window was and is, not all of it.
+      if i >= 3:
+        check svgFramePixelsForTest > 0
+        check svgFramePixelsForTest < W * H div 3
+    discard send("pointerUp", at(x0 + 60 + 63, y0 + 14 + 35, %*{"buttons": 0}))
+    var last: Image
+    for i in 0 .. 2: last = kept()
+    check slow.state{"runs"}.getInt() == runs
+    # Each buffer as a whole render draws it: nothing left where the window was.
+    let whole = pass()
+    var differ = 0
+    for y in 0 ..< H:
+      for x in 0 ..< W:
+        if whole.color(x, y) != last.color(x, y): inc differ
+    check differ == 0
+    check problems.len == 0
+    rhythmCanvasGeneration = nil
     desk().state["openScenes"] = %*[]
     chooseLayout("")
     discard pass()

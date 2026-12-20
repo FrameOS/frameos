@@ -215,6 +215,25 @@ proc copyPixels*(dst, src: Image) =
   for y in 0 ..< src.height:
     dst.copyPixelRow(dst.dataIndex(0, y), src, src.dataIndex(0, y), src.width)
 
+proc movePixelsWithin(canvas, dst: Image, fromX, fromY: int): bool =
+  ## `dst`, a view onto `canvas`, gets what the canvas holds at (fromX,
+  ## fromY), its size of it: rows taken before they are written over, and
+  ## a row moved as one block. False for half-byte greys, whose rows do not
+  ## move in place.
+  if canvas.format == pfGray4:
+    return false
+  let
+    stride = max(canvas.stride, 1)
+    toX = dst.origin mod stride
+    toY = dst.origin div stride
+    bytes = dst.width * canvas.bytesPerPixel
+    down = toY > fromY
+  for i in 0 ..< dst.height:
+    let r = if down: dst.height - 1 - i else: i
+    moveMem(canvas.pixelAddr(canvas.dataIndex(toX, toY + r)), canvas.pixelAddr(canvas.dataIndex(fromX, fromY + r)),
+      bytes)
+  true
+
 proc cellOf(r: SceneRhythm, image: Image): RhythmCell =
   ## The cell of `image`'s rectangle, or nil. A rectangle is its place on the
   ## canvas (origin and stride) and its size: one scene drawn into several
@@ -293,14 +312,16 @@ proc copyBudgetBytes(): int =
 
 proc layerBytesLeft*(): int =
   ## What a scroll layer may still take, beside the copies (a layer drawn
-  ## again gives its own back first: svg_frames.nim): a third of what render
-  ## memory leaves, where the copies keep their quarter. A layer goes before
-  ## a get() at rest and whenever memory is short; the scene list's ring (332
-  ## KB) did not fit a quarter of a SenseCAP Indicator's 1.26 MB.
+  ## again gives its own back first: svg_frames.nim): two fifths of what
+  ## render memory leaves, where the copies keep their quarter. A layer goes
+  ## before a get() at rest and whenever memory is short. The scene list's
+  ## ring (332 KB) did not fit a quarter of a SenseCAP Indicator's 1.26 MB,
+  ## nor a third of the 985 KB it had with the scene under the list kept on
+  ## a first drag (2026-12-20): that drag drew the list whole every frame.
   let headroom = availableRenderHeadroomBytes()
   if headroom <= 0 and not runsAsEmbedded():
     return UnknownHeadroomCopyCapBytes
-  var budget = (headroom + heldBytes + scrollLayerBytes()) div 3
+  var budget = (headroom + heldBytes + scrollLayerBytes()) * 2 div 5
   if runsAsEmbedded():
     budget = min(budget, EmbeddedCopyCapBytes)
   max(budget - heldBytes - scrollLayerBytes(), 0)
@@ -411,6 +432,54 @@ proc rhythmHoleMoved*(scene: FrameScene, width, height: int) =
   r.chromePass = high(int)
   if sized:
     rhythmMarkDue(scene)
+
+proc rhythmHoleShown*(scene: FrameScene, image: Image) =
+  ## This pass shows `scene` as a hole of `image`'s rectangle: run there,
+  ## kept or put back.
+  let r = scene.rhythm
+  if r.isNil or image.isNil:
+    return
+  r.holePass = passId
+  (r.holeOrigin, r.holeStride, r.holeWidth, r.holeHeight) = (image.origin, image.stride, image.width, image.height)
+
+proc rhythmMoveHole*(scene: FrameScene, image: Image): bool =
+  ## A hole whose holes moved (a window dragged) and that is not due: its
+  ## pixels from the canvas the pass before finished on, if nothing but
+  ## renders wrote into it since, at the place it had there, at its size (the
+  ## buffer on the glass on an LCD, or this canvas where it keeps its picture
+  ## from pass to pass). True when they came, and the canvas holds its picture
+  ## there from this pass on, as if it had run; false: none, and it runs.
+  ## Before, a window dragged across a desktop ran its scene on every frame of
+  ## the drag, and every other window's beside it.
+  let r = scene.rhythm
+  if r.isNil or image.isNil or passCanvas.isNil or r.holePass != passId - 1 or
+      r.holeWidth != image.width or r.holeHeight != image.height or r.holeStride != image.stride or
+      image.format != passCanvas.format or image.bufferPointer != passCanvas.bufferPointer:
+    return false
+  let
+    stride = max(r.holeStride, 1)
+    x = r.holeOrigin mod stride
+    y = r.holeOrigin div stride
+  for i in 0 ..< MaxCanvasMarks:
+    template m: untyped = canvasMarks[i]
+    if not m.canvas.isNil and m.finishedPass == passId - 1 and m.markHolds(passId - 1) and
+        m.canvas.width == passCanvas.width and m.canvas.height == passCanvas.height and
+        m.canvas.format == passCanvas.format:
+      if m.canvas.bufferPointer == image.bufferPointer:
+        if not movePixelsWithin(m.canvas, image, x, y):
+          return false
+      elif image.format == pfGray4 and (x - image.origin mod stride) mod 2 != 0:
+        return false # half-byte greys move by whole bytes only
+      else:
+        copyPixels(image, m.canvas.view(x, y, image.width, image.height))
+      var c = r.cellOf(image)
+      if c.isNil:
+        c = RhythmCell(origin: image.origin, stride: image.stride, width: image.width,
+          height: image.height, format: image.format, next: r.cells)
+        r.cells = c
+      c.drawnPass = passId
+      inc passReused
+      return true
 
 proc rhythmAwaited*(scene: FrameScene): bool =
   ## May the next pass show the loading mark? Not when the frame's own clock

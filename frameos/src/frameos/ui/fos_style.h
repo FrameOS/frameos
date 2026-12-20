@@ -65,6 +65,7 @@ typedef struct {
     uint8_t animate;          /* FOS_ANIMATE_* */
     uint8_t any;              /* a transform, transition or animate class set something */
     uint16_t duration, delay; /* ms */
+    uint8_t origin[2];        /* where the transform turns and scales about: x, y, % of its size */
 } fos_moves_t;
 enum { FOS_TRANSITION_OPACITY = 1, FOS_TRANSITION_TRANSFORM = 2, FOS_TRANSITION_COLORS = 4 };
 enum { FOS_EASE_DEFAULT, FOS_EASE_LINEAR, FOS_EASE_IN, FOS_EASE_OUT, FOS_EASE_IN_OUT };

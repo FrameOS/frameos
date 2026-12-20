@@ -6223,7 +6223,9 @@ proc noteHoles(scene: FrameScene, holes: UiHoles) =
   scene.holesMoved = key != scene.holesKey
   if scene.holesMoved:
     scene.holesKey = key
-    forgetPanelRegions()
+    # The chrome's own records stay: its next render repaints where the holes
+    # were (svg_frames.nim renderSvgAround).
+    forgetPanelRegions(keepChrome = true)
 
 proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, root: SvgNode): Image =
   ## A JSX tree an app returned: an `<svg>` drawn as it is, anything else a

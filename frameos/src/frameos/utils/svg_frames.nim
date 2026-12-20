@@ -72,14 +72,20 @@ const
     ## Pixels moved for the cost of one rastered, about (a row move is a
     ## memmove; a raster blends every element over the pixel).
 
-type HeldFrame = object
-  buffer: pointer
-  generation: uint32
-  isRegion: bool ## a rectangle of the buffer (a view), not the whole of it
-  origin, width, height: int
-  svg: Svg
-  canvases: seq[tuple[image: Image, version: int]]
-    ## the version of each canvas the frame showed (utils/canvas_log.nim)
+type
+  PixelBox* = tuple[x, y, w, h: int]
+
+  HeldFrame = object
+    buffer: pointer
+    generation: uint32
+    isRegion: bool ## a rectangle of the buffer (a view), not the whole of it
+    origin, width, height: int
+    svg: Svg
+    canvases: seq[tuple[image: Image, version: int]]
+      ## the version of each canvas the frame showed (utils/canvas_log.nim)
+    holes: seq[PixelBox]
+      ## A UI's chrome around its holes (renderSvgAround): where the chrome
+      ## did not draw, the scenes' pixels are. None: a whole frame.
 
 var
   heldFrames: seq[HeldFrame] ## oldest first
@@ -226,7 +232,7 @@ proc newestHeldFrame(target: Image): int =
     return -1
   for i in countdown(heldFrames.high, 0):
     template frame: untyped = heldFrames[i] # not a copy: it holds a seq
-    if frame.buffer != panelBuffer and frame.width == target.width and
+    if frame.buffer != panelBuffer and frame.width == target.width and frame.holes.len == 0 and
         frame.height == target.height and frame.isRegion == target.isView and
         (not target.isView or frame.origin == target.origin) and
         panelBufferGeneration(frame.buffer) == frame.generation.int64:
@@ -851,7 +857,7 @@ proc forgetPanelFrames*() =
   forgetScrollLayers()
   endPanelFrame()
 
-proc forgetPanelRegions*(wholeFrames = true) =
+proc forgetPanelRegions*(wholeFrames = true, keepChrome = false) =
   ## What the rectangles of the panel's buffers held is not known any more (a
   ## scene switch, a hole that moved, something drawn over the canvas). Whole
   ## frames' records go too: the next frame is drawn whole anyway. The frame
@@ -862,18 +868,16 @@ proc forgetPanelRegions*(wholeFrames = true) =
   ## buffer's record is what its next render there repaints the damage of.
   ## A record is only ever of the latest render into its buffer
   ## (beginPanelFrame takes it off), so it is still true.
-  if wholeFrames:
-    heldFrames.setLen(0)
-  else:
-    var i = 0
-    while i < heldFrames.len:
-      if heldFrames[i].isRegion:
-        heldFrames.delete(i)
-      else:
-        inc i
+  ##
+  ## `keepChrome` keeps the records of a UI's chrome around its holes (holes
+  ## that moved: the chrome's next render repaints where they were as well).
+  var i = 0
+  while i < heldFrames.len:
+    if heldFrames[i].isRegion or wholeFrames and not (keepChrome and heldFrames[i].holes.len > 0):
+      heldFrames.delete(i)
+    else:
+      inc i
   regionHeld = none(HeldFrame)
-
-type PixelBox* = tuple[x, y, w, h: int]
 
 proc aroundHoles*(width, height: int, holes: openArray[PixelBox]): seq[PixelBox] =
   ## A rectangle less `holes`, which do not overlap, as boxes: a band for each
@@ -900,30 +904,84 @@ proc aroundHoles*(width, height: int, holes: openArray[PixelBox]): seq[PixelBox]
       result.add((x, top, width - x, bottom - top))
     top = bottom
 
+proc minus(r: PixelBox, holes: openArray[PixelBox]): seq[PixelBox] =
+  ## The rectangle `r` less the holes, as boxes in the canvas's pixels.
+  var cut: seq[PixelBox]
+  for h in holes:
+    let
+      x0 = max(h.x, r.x)
+      y0 = max(h.y, r.y)
+      x1 = min(h.x + h.w, r.x + r.w)
+      y1 = min(h.y + h.h, r.y + r.h)
+    if x1 > x0 and y1 > y0:
+      cut.add((x0 - r.x, y0 - r.y, x1 - x0, y1 - y0))
+  for b in aroundHoles(r.w, r.h, cut):
+    if b.w > 0 and b.h > 0:
+      result.add((b.x + r.x, b.y + r.y, b.w, b.h))
+
 proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], owed: var Option[Color],
     reuse = false): bool =
   ## A UI's chrome: `root` drawn everywhere on `target` but its holes, whose
   ## pixels are the embedded scenes' (docs/scene-layouts.md). The scene
   ## background still owed is settled the same way, around them.
   ##
-  ## No damage boxes: the chrome is a strip of the panel, drawn when it is due,
-  ## and most of what a damage record would save is its own parse.
+  ## On the panel buffer this render began on, the chrome keeps a record per
+  ## buffer, as a whole frame does (renderSvgFrame): its next render into that
+  ## buffer repaints the damage against it and where the holes were, less
+  ## where they are. A window dragged across a desktop drew the whole desktop
+  ## around it again on every frame of the drag.
   if root.isNil or target.isNil:
     return false
   refreshDecodeBudgetInto(forDecode = false)
+  inc panelPaint.paints
+  panelPaint.known = false
+  let own = not panelBuffer.isNil and not target.isView and target.bufferPointer == panelBuffer
+  let held =
+    if own and panelHeld.isSome and panelHeld.get().holes.len > 0 and
+        panelHeld.get().generation == panelGeneration and panelHeld.get().width == target.width and
+        panelHeld.get().height == target.height:
+      panelHeld
+    else:
+      none(HeldFrame)
+  if own:
+    panelHeld = none(HeldFrame)
   try:
     var parsed: Svg
     probe(phParse):
       parsed = parseSvg(root, target.width, target.height, reuse)
+    var boxes = @[(x: 0, y: 0, w: target.width, h: target.height)]
+    let whole = target.width * target.height
+    if held.isSome:
+      probe(phDamage):
+        let found = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints)
+        if not found.full and found.rects.area < whole:
+          boxes = found.rects
+          # Where the holes were the chrome never drew: what is there now is
+          # its, or a hole's again.
+          for h in held.get().holes:
+            boxes.add h
+          boxes.add canvasRects(held.get().canvases, parsed, target.width, target.height)
     let pay = owed.isSome and not parsed.coversOpaque(target.width, target.height)
+    when defined(testing):
+      svgFramePixelsForTest = 0
     probe(phRaster):
-      for r in aroundHoles(target.width, target.height, holes):
-        if r.w > 0 and r.h > 0:
+      for box in boxes:
+        for r in box.minus(holes):
           let window = target.view(r.x, r.y, r.w, r.h)
           if pay:
             payBackground(window, owed.get())
           parsed.renderInto(window, r.x, r.y)
+          when defined(testing):
+            svgFramePixelsForTest += r.w * r.h
     owed = none(Color)
+    if own:
+      if heldFrames.len >= MaxHeldFrames:
+        heldFrames.delete(0)
+      heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, width: target.width,
+        height: target.height, svg: parsed, canvases: parsed.canvasesShown, holes: @holes))
+      if holes.len == 0:
+        # Never a whole frame's record: one with no holes says it has some.
+        heldFrames[^1].holes = @[(x: 0, y: 0, w: 0, h: 0)]
     result = true
   except CatchableError:
     result = false
@@ -949,8 +1007,8 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       result = renderSvgIntoTarget(root, target, owed)
     return result
   let held =
-    if not target.isView: panelHeld
-    elif regionHeld.isSome and regionHeld.get().origin == target.origin: regionHeld
+    if not target.isView and (panelHeld.isNone or panelHeld.get().holes.len == 0): panelHeld
+    elif target.isView and regionHeld.isSome and regionHeld.get().origin == target.origin: regionHeld
     else: none(HeldFrame)
   panelHeld = none(HeldFrame)
   regionHeld = none(HeldFrame)

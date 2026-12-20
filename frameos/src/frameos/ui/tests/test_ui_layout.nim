@@ -1964,6 +1964,18 @@ suite "motion":
     let g = firstGroup(turned)
     check not g.isNil and g.attr("transform").startsWith("matrix(0 1 -1 0 ")
 
+  test "origin-* is the point a box turns and scales about":
+    let red = rgbx(0xef, 0x44, 0x44, 255)
+    let white = rgbx(255, 255, 255, 255)
+    let fromCorner = picture("scale-150 origin-top-left") # 40..100 about 40
+    check fromCorner[95, 95] == red and fromCorner[35, 35] == white
+    let fromOther = picture("scale-150 origin-bottom-right") # 20..80 about 80
+    check fromOther[25, 25] == red and fromOther[85, 85] == white
+    let fromTop = picture("scale-150 origin-top") # x 30..90 about 60, y 40..100 about 40
+    check fromTop[32, 95] == red and fromTop[60, 35] == white
+    let fromCenter = picture("scale-150 origin-center")
+    check fromCenter[32, 32] == red
+
   test "a transition eases from what was shown to its new value, without another tree":
     let memo = UiMemo()
     var regions: seq[UiRegion]

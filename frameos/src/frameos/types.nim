@@ -535,6 +535,8 @@ type
     chromePass*: int      ## a UI with holes: the pass that last drew around them
     chromeDueAt*: float   ## and its own schedule, which its embedded scenes do not move
     chromeInterval*: float
+    holePass*: int        ## the pass that last showed it as a hole (a layout's window) ...
+    holeOrigin*, holeStride*, holeWidth*, holeHeight*: int ## ... and where on the canvas
 
   FontStyle* = ref object
     typeface*: Typeface

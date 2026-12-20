@@ -575,8 +575,8 @@ export function get(app) {
     const
       vw = W - 8
       vh = H - 16
-    # Room (a third of the headroom) between the two rings at the box's height.
-    availableRenderBytesOverride = 3 * ((vw * vh * 2 + W * vh * 2) div 2)
+    # Room (two fifths of the headroom) between the two rings at the box's height.
+    availableRenderBytesOverride = 5 * ((vw * vh * 2 + W * vh * 2) div 2) div 2
     let id = "tests/scroll-layer-fallback"
     let ui = newUi(narrow, id)
     let plain = newUi(narrow, "tests/scroll-layer-fallback-plain")
