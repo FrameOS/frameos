@@ -4577,6 +4577,12 @@ static bool s_loud_next = false;
 /* The pass about to start renders because the scene asked (SCENE_RENDER_BIT)
  * and nothing else did: a frame of a burst (fos_animation.h). */
 static bool s_scene_render = false;
+/* The wait that ended just now delivered what was queued on a fast panel:
+ * the pass it starts does not look again. Moves that came meanwhile (a finger
+ * reports every 10 ms, a move's handler takes ~9 ms on an ESP32-S3) wait,
+ * folded into one, for the next frame: delivered at the pass's start as
+ * well, every frame of a drag ran two moves' handlers. */
+static bool s_input_served = false;
 /* Right before esp_deep_sleep: the chips the firmware powered up at boot and
  * the PMIC keeps powered through the ESP32's sleep go dark — the
  * PhotoPainter's panel supply, its audio codec and microphone ADC (bias and
@@ -4847,12 +4853,18 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
             process_input_events();
             deliver_deferred_events();
             fos_schedule_tick();
+            /* A frame asked for by what was just delivered: now, not after
+             * the next wait, which would deliver the next move first. */
+            bits |= xEventGroupClearBits(s_events, SCENE_RENDER_BIT) & SCENE_RENDER_BIT;
         }
         if (bits & RENDER_NOW_BIT) s_loud_next = true;
         bool due = !armed || (bits & (FRAME_DUE_BIT | RENDER_NOW_BIT | SCENE_RENDER_BIT)) != 0 ||
                    (nim && frameos_nim_render_requested()) ||
                    fos_animation_wait_us(&s_anim, esp_timer_get_time()) == 0;
-        if (due && !render_held()) break;
+        if (due && !render_held()) {
+            s_input_served = nim && fos_display_fast();
+            break;
+        }
     }
     if (armed) esp_timer_stop(s_frame_timer);
 }
@@ -5148,7 +5160,8 @@ static void client_task(void *arg)
                 s_scene_render = true;
             }
             fos_scenes_apply_pending_selection();
-            process_input_events();
+            if (!s_input_served) process_input_events();
+            s_input_served = false;
             /* A press that dispatched `setCurrentScene` (a scene's next/prev
              * button) only queued the switch. Apply it now, so this pass
              * renders the scene it asked for: after a button wake the frame
@@ -6094,6 +6107,13 @@ static void client_task(void *arg)
                  * evaluated on the render task, like every Nim call. */
                 if (fos_schedule_tick()) want_render = true;
                 if (frameos_nim_render_requested()) scene_asked = true;
+                /* What that input asked for (fos_events.c turns the runtime's
+                 * ask into SCENE_RENDER_BIT) is this pass's, not the next
+                 * wait's: that wait returned at once with the finger's next
+                 * move, delivered it too, and only then drew. Two moves'
+                 * handlers a frame, ~9 ms each, were half of a drag's frame
+                 * on a SenseCAP Indicator (2026-12-20). */
+                if ((xEventGroupClearBits(s_events, SCENE_RENDER_BIT) & SCENE_RENDER_BIT) != 0) scene_asked = true;
                 /* Input handled, and nothing to draw: its loading mark, begun
                  * in case the handler took long, goes. */
                 if (s_input_mark_open && !scene_asked && !want_render) {
@@ -6177,6 +6197,7 @@ static void client_task(void *arg)
                     s_render_owed = false;
                     s_scene_render = !want_render;
                     if (scene_asked && !want_render && nim) glass_slot_wait();
+                    s_input_served = nim && fos_display_fast();
                     force_render = true;
                     break;
                 }
