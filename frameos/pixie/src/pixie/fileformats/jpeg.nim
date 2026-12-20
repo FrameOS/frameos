@@ -8,6 +8,8 @@ import chroma, flatty/binny, ../common, ../decodebudget, ../images, ../simd,
 # * gray scale format
 # * 4:4:4, 4:2:2, 4:1:1, 4:2:0 resampling modes
 # * progressive
+# * extended sequential (SOF1) at 8 bits: up to four Huffman tables a kind
+#   and 16-bit quantization tables
 # * restart markers
 # * Exif orientation
 
@@ -119,7 +121,10 @@ type
     foundSOS: bool
     imageHeight, imageWidth: int
     progressive: bool
-    quantizationTables: array[4, array[64, uint8]]
+    # Up to four tables of 16-bit entries (an extended sequential JPEG's may
+    # need more than 8 bits). On the heap for the same reason as the Huffman
+    # tables below: inline they would be 512 bytes of the caller's stack.
+    quantizationTables: ref array[4, array[64, uint16]]
     ## 0 = DC, 1 = AC. On the heap: eight tables are ~14.5 KB, and a value
     ## DecoderState lives on the caller's stack — on an ESP32 render task
     ## with 40 KB that left ~1.4 KB free after every streamed JPEG.
@@ -523,15 +528,19 @@ proc decodeDQT(state: var DecoderState) =
         state.pos = min(chunkEnd, state.len)
         return
       failInvalid()
+    if state.quantizationTables.isNil:
+      new(state.quantizationTables)
     case precision:
     of 0:
       for i in 0 ..< 64:
-        state.quantizationTables[tableId][deZigZag[i]] = state.readUint8()
+        state.quantizationTables[][tableId][deZigZag[i]] =
+          state.readUint8().uint16
       len -= 65
     of 1:
+      # 16-bit entries, kept whole: an entry over 255 is what makes libjpeg
+      # write an otherwise baseline JPEG as SOF1.
       for i in 0 ..< 64:
-        let value = state.readUint16be().int
-        state.quantizationTables[tableId][deZigZag[i]] = min(value, 255).uint8
+        state.quantizationTables[][tableId][deZigZag[i]] = state.readUint16be()
       len -= 129
     else:
       if state.foundSOS:
@@ -662,6 +671,10 @@ proc decodeSOF0(state: var DecoderState) =
   if state.foundSOF:
     failInvalid()
   state.foundSOF = true
+  # A frame with no DQT before its scans dequantizes by zeros, as it did
+  # when the tables were inline.
+  if state.quantizationTables.isNil:
+    new(state.quantizationTables)
 
   var len = state.readUint16be().int - 2
 
@@ -1085,7 +1098,11 @@ proc decodeSOF0(state: var DecoderState) =
     state.sinkStart()
 
 proc decodeSOF1(state: var DecoderState) =
-  failInvalid("unsupported extended sequential DCT format")
+  ## Decode Start of Frame (Extended sequential DCT format)
+  # At 8 bits an extended sequential JPEG is a baseline one that may use
+  # Huffman tables 2 and 3 and 16-bit quantization tables, both of which
+  # the baseline path reads; SOF0 refuses 12 bits.
+  state.decodeSOF0()
 
 proc decodeSOF2(state: var DecoderState) =
   ## Decode Start of Image (Progressive DCT format)
@@ -1886,19 +1903,19 @@ proc dequantizeBlock(
   state: var DecoderState, comp: int, data: var array[64, int16]
 ) =
   let qTableId = state.components[comp].quantizationTableId
-  if qTableId.int notin 0 ..< state.quantizationTables.len:
+  if state.quantizationTables.isNil or
+      qTableId.int notin 0 ..< state.quantizationTables[].len:
     failInvalid()
 
   when defined(amd64) and allowSimd:
     for i in 0 ..< 8: # 8 per pass
-      var q = mm_loadu_si128(state.quantizationTables[qTableId][i * 8].addr)
-      q = mm_unpacklo_epi8(q, mm_setzero_si128())
+      let q = mm_loadu_si128(state.quantizationTables[][qTableId][i * 8].addr)
       var v = mm_loadu_si128(data[i * 8].addr)
       mm_storeu_si128(data[i * 8].addr, mm_mullo_epi16(v, q))
   else:
     for i in 0 ..< 64:
       data[i] = cast[int16](
-        data[i] * state.quantizationTables[qTableId][i].int32
+        data[i] * state.quantizationTables[][qTableId][i].int32
       )
 
 proc dequantizeAndIDCTBlock(
@@ -2073,8 +2090,9 @@ proc idctStrip(state: var DecoderState) =
 
   let lastStrip = (state.strip + 1) * state.stripMcuRows >= state.numMcuHigh
   for comp in 0 ..< state.components.len:
-    if state.components[comp].quantizationTableId.int notin
-        0 ..< state.quantizationTables.len:
+    if state.quantizationTables.isNil or
+        state.components[comp].quantizationTableId.int notin
+          0 ..< state.quantizationTables[].len:
       failInvalid()
   # MCU row by MCU row, every component's blocks of it: per component that
   # is still raster order, and after each row the sink has a complete band
@@ -2752,7 +2770,7 @@ proc decodeSegments(state: var DecoderState) =
         if firstPass: state.decodeSOF0() else: state.skipChunk()
       of 0xC1:
         # Start Of Frame (Extended sequential DCT)
-        state.decodeSOF1()
+        if firstPass: state.decodeSOF1() else: state.skipChunk()
       of 0xC2:
         # Start Of Frame (Progressive DCT)
         if firstPass: state.decodeSOF2() else: state.skipChunk()
@@ -2956,15 +2974,13 @@ proc decodeJpegDimensions*(
       of 0xD8:
         # SOI - Start of Image
         discard
-      of 0xC0, 0xC2:
-        # Start Of Frame (Baseline DCT or Progressive DCT)
+      of 0xC0, 0xC1, 0xC2:
+        # Start Of Frame (Baseline, Extended sequential or Progressive DCT)
         discard state.readUint16be().int # Chunk len
         discard state.readUint8() # Precision
         state.imageHeight = state.readUint16be().int
         state.imageWidth = state.readUint16be().int
         break
-      of 0xC1:
-        failInvalid("unsupported extended sequential DCT format")
       of 0xC4:
         # Define Huffman Table
         state.decodeDHT()
@@ -3034,7 +3050,7 @@ proc decodeJpegInfo*(
     case chunkId:
       of 0xD8, 0xD0 .. 0xD7:
         discard
-      of 0xC0, 0xC2:
+      of 0xC0, 0xC1, 0xC2:
         result.progressive = chunkId == 0xC2
         discard state.readUint16be().int # Chunk len
         discard state.readUint8() # Precision
@@ -3055,8 +3071,6 @@ proc decodeJpegInfo*(
           result.maxXScale = max(result.maxXScale, xScale)
           result.maxYScale = max(result.maxYScale, yScale)
         break
-      of 0xC1:
-        failInvalid("unsupported extended sequential DCT format")
       of 0xC4:
         state.decodeDHT()
       of 0xE1:
