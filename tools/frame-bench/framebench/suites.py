@@ -775,7 +775,13 @@ def edge_swipes(con, frame, issues):
                 state['open'] = True
             if x.startswith('render #') and ' started: scene ' in x:
                 named = x.split(' started: scene ', 1)[1].strip()
-                if state['n'] is None and (sid in named or f'"{title}"' in named):
+                # The newest render of the scene: one that ended would have
+                # ended the wait, so a later one means it drew nothing (a
+                # render dropped for a press, here the swipe's own release
+                # behind its first render: docs/jsx-ui.md "A render dropped
+                # for a tap"), and its picture is this one's (five boards
+                # "opened, never drawn", 2026-12-20).
+                if sid in named or f'"{title}"' in named:
                     state['n'] = x.split()[1]
                 return False
             if state['n'] is not None:
@@ -918,6 +924,10 @@ def key_presses(con, frame, issues, walkable=True):
                 named = x.split(' started: scene ', 1)[1].strip()
                 state['last'] = x.split()[1]
                 if state['n'] is None and (state['open'] if sid is None else (sid in named or f'"{title}"' in named)):
+                    state['n'] = state['last']
+                elif sid is not None and (sid in named or f'"{title}"' in named):
+                    # A later render of it: the one before drew nothing (dropped
+                    # for a press), as with the swipes above.
                     state['n'] = state['last']
                 return False
             if state['n'] is not None:
