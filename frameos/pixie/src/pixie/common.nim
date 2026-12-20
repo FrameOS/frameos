@@ -594,21 +594,38 @@ proc copyPixelRow*(dst: Image, dstIndex: int, src: Image, srcIndex, count: int) 
   elif count > 0:
     copyMem(dst.pixelAddr(dstIndex), src.pixelAddr(srcIndex), count * dst.bytesPerPixel)
 
+type RowCopy = object
+  dst, src: ptr UncheckedArray[uint8]
+  dstStride, srcStride, rowBytes: int
+
+proc copyRows(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [].} =
+  let job = cast[ptr RowCopy](ctx)
+  for r in first ..< last:
+    copyMem(job.dst[r * job.dstStride].addr, job.src[r * job.srcStride].addr, job.rowBytes)
+
 proc copyPixelRows*(dst: Image, x, y: int, src: Image, sx, sy, width, rows: int) {.raises: [].} =
   ## `rows` rows of `width` pixels from (`sx`, `sy`) of `src` to (`x`, `y`) of
   ## `dst`, the same format. Where the rows are whole rows of both buffers,
-  ## back to back, they are one block, which a host's `blockCopier` may take.
+  ## back to back, they are one block, which a host's `blockCopier` may take;
+  ## other rows enough to matter are shared between the host's workers
+  ## (`rowsRunner`: an ESP32's second core, where the first shares its time
+  ## with an RGB panel's refills).
   if width <= 0 or rows <= 0:
     return
-  if dst.format != pfGray4 and width == dst.stride and width == src.stride and rows > 1:
+  if dst.format == pfGray4:
+    for r in 0 ..< rows:
+      dst.copyPixelRow(dst.dataIndex(x, y + r), src, src.dataIndex(sx, sy + r), width)
+    return
+  let bpp = dst.bytesPerPixel
+  if width == dst.stride and width == src.stride and rows > 1:
     let copier = blockCopier
     if not copier.isNil and copier(dst.pixelAddr(dst.dataIndex(x, y)), src.pixelAddr(src.dataIndex(sx, sy)),
-        csize_t(width * rows * dst.bytesPerPixel)):
+        csize_t(width * rows * bpp)):
       return
-    copyMem(dst.pixelAddr(dst.dataIndex(x, y)), src.pixelAddr(src.dataIndex(sx, sy)), width * rows * dst.bytesPerPixel)
-    return
-  for r in 0 ..< rows:
-    dst.copyPixelRow(dst.dataIndex(x, y + r), src, src.dataIndex(sx, sy + r), width)
+  var job = RowCopy(dst: cast[ptr UncheckedArray[uint8]](dst.pixelAddr(dst.dataIndex(x, y))),
+    src: cast[ptr UncheckedArray[uint8]](src.pixelAddr(src.dataIndex(sx, sy))),
+    dstStride: dst.stride * bpp, srcStride: src.stride * bpp, rowBytes: width * bpp)
+  runRows(copyRows, job.addr, rows, 16, shared = rows * width * bpp >= 64 * 1024)
 
 proc fillGray4*(image: Image, luma: uint8, start, len: int) {.raises: [].}
 
