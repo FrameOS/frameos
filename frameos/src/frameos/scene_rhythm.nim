@@ -215,7 +215,7 @@ proc copyPixels*(dst, src: Image) =
   for y in 0 ..< src.height:
     dst.copyPixelRow(dst.dataIndex(0, y), src, src.dataIndex(0, y), src.width)
 
-proc movePixelsWithin*(canvas, dst: Image, fromX, fromY: int): bool =
+proc movePixelsWithin(canvas, dst: Image, fromX, fromY: int): bool =
   ## `dst`, a view onto `canvas`, gets what the canvas holds at (fromX,
   ## fromY), its size of it: rows taken before they are written over, and
   ## a row moved as one block. False for half-byte greys, whose rows do not
@@ -227,13 +227,11 @@ proc movePixelsWithin*(canvas, dst: Image, fromX, fromY: int): bool =
     toX = dst.origin mod stride
     toY = dst.origin div stride
     bytes = dst.width * canvas.bytesPerPixel
-  template row(r: int) =
+    down = toY > fromY
+  for i in 0 ..< dst.height:
+    let r = if down: dst.height - 1 - i else: i
     moveMem(canvas.pixelAddr(canvas.dataIndex(toX, toY + r)), canvas.pixelAddr(canvas.dataIndex(fromX, fromY + r)),
       bytes)
-  if toY > fromY:
-    for r in countdown(dst.height - 1, 0): row(r)
-  elif toY < fromY or toX != fromX:
-    for r in 0 ..< dst.height: row(r)
   true
 
 proc cellOf(r: SceneRhythm, image: Image): RhythmCell =
@@ -444,40 +442,44 @@ proc rhythmHoleShown*(scene: FrameScene, image: Image) =
   r.holePass = passId
   (r.holeOrigin, r.holeStride, r.holeWidth, r.holeHeight) = (image.origin, image.stride, image.width, image.height)
 
-proc rhythmHoleSource*(scene: FrameScene, image: Image): tuple[canvas: Image, x, y: int] =
-  ## Where a hole that is not due finds its pixels when its holes moved (a
-  ## window dragged): the canvas the pass before finished on, if nothing but
-  ## renders wrote into it since, at the place it had there, at its size. The
-  ## buffer that is on the glass on an LCD, or this canvas where it keeps its
-  ## picture from pass to pass. Nil: none, and it runs as before.
+proc rhythmMoveHole*(scene: FrameScene, image: Image): bool =
+  ## A hole whose holes moved (a window dragged) and that is not due: its
+  ## pixels from the canvas the pass before finished on, if nothing but
+  ## renders wrote into it since, at the place it had there, at its size (the
+  ## buffer on the glass on an LCD, or this canvas where it keeps its picture
+  ## from pass to pass). True when they came, and the canvas holds its picture
+  ## there from this pass on, as if it had run; false: none, and it runs.
+  ## Before, a window dragged across a desktop ran its scene on every frame of
+  ## the drag, and every other window's beside it.
   let r = scene.rhythm
   if r.isNil or image.isNil or passCanvas.isNil or r.holePass != passId - 1 or
-      r.holeWidth != image.width or r.holeHeight != image.height or r.holeStride != image.stride:
-    return
+      r.holeWidth != image.width or r.holeHeight != image.height or r.holeStride != image.stride or
+      image.format != passCanvas.format or image.bufferPointer != passCanvas.bufferPointer:
+    return false
+  let
+    stride = max(r.holeStride, 1)
+    x = r.holeOrigin mod stride
+    y = r.holeOrigin div stride
   for i in 0 ..< MaxCanvasMarks:
     template m: untyped = canvasMarks[i]
     if not m.canvas.isNil and m.finishedPass == passId - 1 and m.markHolds(passId - 1) and
         m.canvas.width == passCanvas.width and m.canvas.height == passCanvas.height and
-        m.canvas.format == passCanvas.format and image.format == passCanvas.format and
-        image.bufferPointer == passCanvas.bufferPointer:
-      let stride = max(r.holeStride, 1)
-      let x = r.holeOrigin mod stride
-      # Half-byte greys move by whole bytes only.
-      if image.format == pfGray4 and (x - image.origin mod stride) mod 2 != 0:
-        return
-      return (m.canvas, x, r.holeOrigin div stride)
-
-proc rhythmHoleMovedIn*(scene: FrameScene, image: Image) =
-  ## Its pixels came into `image` from where the hole was: the canvas holds
-  ## its picture there from this pass on, as if it had run.
-  let r = scene.rhythm
-  var c = r.cellOf(image)
-  if c.isNil:
-    c = RhythmCell(origin: image.origin, stride: image.stride, width: image.width,
-      height: image.height, format: image.format, next: r.cells)
-    r.cells = c
-  c.drawnPass = passId
-  inc passReused
+        m.canvas.format == passCanvas.format:
+      if m.canvas.bufferPointer == image.bufferPointer:
+        if not movePixelsWithin(m.canvas, image, x, y):
+          return false
+      elif image.format == pfGray4 and (x - image.origin mod stride) mod 2 != 0:
+        return false # half-byte greys move by whole bytes only
+      else:
+        copyPixels(image, m.canvas.view(x, y, image.width, image.height))
+      var c = r.cellOf(image)
+      if c.isNil:
+        c = RhythmCell(origin: image.origin, stride: image.stride, width: image.width,
+          height: image.height, format: image.format, next: r.cells)
+        r.cells = c
+      c.drawnPass = passId
+      inc passReused
+      return true
 
 proc rhythmAwaited*(scene: FrameScene): bool =
   ## May the next pass show the loading mark? Not when the frame's own clock

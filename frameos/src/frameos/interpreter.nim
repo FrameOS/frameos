@@ -338,14 +338,14 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
     parent.slots.add(SceneSlot(child: child, x: x, y: y,
       visible: [x, y, x + given.width.float32, y + given.height.float32], hole: hole))
   let decision = rhythmVisit(child, given)
-  # A hole whose holes moved (a window dragged) and that is not due: its
-  # pixels from where the pass before showed it, not a run of its scene. A
-  # window dragged across a desktop ran its scene on every frame of the
-  # drag, and every other window's beside it.
-  let (source, sourceX, sourceY) =
-    if hole and decision == rdRepaint: rhythmHoleSource(child, given) else: (Image(nil), 0, 0)
   if hole:
+    # A hole whose holes moved (a window dragged) and that is not due: its
+    # pixels from where the pass before showed it, not a run of its scene.
+    let moved = decision == rdRepaint and rhythmMoveHole(child, given)
     rhythmHoleShown(child, given)
+    if moved:
+      takePanelRegion(given)
+      return
   if decision == rdKeep:
     return
   if decision == rdRestore:
@@ -356,13 +356,6 @@ proc runSceneNodeRender(parent: FrameScene, child: FrameScene,
     if other.isNil or not restorePanelRegion(given, other.bufferPointer):
       takePanelRegion(given)
       rhythmRestore(child, given)
-    return
-  if not source.isNil and (source.bufferPointer != given.bufferPointer or
-      movePixelsWithin(source, given, sourceX, sourceY)):
-    takePanelRegion(given)
-    if source.bufferPointer != given.bufferPointer:
-      copyPixels(given, source.view(sourceX, sourceY, given.width, given.height))
-    rhythmHoleMovedIn(child, given)
     return
   takePanelRegion(given)
   let parentSleep = context.nextSleep
