@@ -1228,7 +1228,10 @@ a small change cost what it should:
   deep (a digit rewritten in place: about 27 times, the Sticky's tap
   counter). The one deep tile waits for the idle frame while someone taps or
   pictures come quickly, up to 32 deep; a worn quarter does not wait, as a
-  page turn does not. Nothing else flashes the glass: no count of updates,
+  page turn does not. An experimental waveform that drives a pixel all the
+  way may stand more: its `wear` option multiplies both depths
+  (`fos_ghost_set_tolerance`; Grey partial's is 3, docs/epaper-waveforms.md). Nothing else
+  flashes the glass: no count of updates,
   no timer on a glass with no ghosts. What it replaced flashed every 20th
   update (120 while someone tapped) and once the updates since the last full
   refresh had moved a panel and a half of bytes, and the idle frame flashed

@@ -1434,7 +1434,9 @@ esp_err_t fos_display_update(const uint8_t *buf, size_t len, bool same_scene, bo
     if (known && controller_keeps) {
         changed = (size_t)controller_changed;
     } else if (known) {
-        /* Counted before it is decided: a full refresh clears the count. */
+        /* Counted before it is decided: a full refresh clears the count. A
+         * waveform's `wear` says how much wear it stands (1: the rule's). */
+        fos_ghost_set_tolerance(&s_ghost, EPD_WaveformOption(EPD_WAVEFORM_OPT_WEAR));
         changed = halftone ? fos_ghost_add_drawn(&s_ghost, s_glass, buf, fos_ssd2677_grey_drawn)
                            : fos_ghost_add(&s_ghost, s_glass, buf);
         fos_ghost_wear(&s_ghost, &wear);

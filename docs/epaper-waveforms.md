@@ -114,6 +114,7 @@ checks the pairs: to them it is text of 128 characters at most (the freeze's
 | `grey_whiten` | frames that whiten a grey before it is driven again | 7 | 1 to 15 |
 | `grey_light`, `grey_dark` | frames from white to light grey, and to dark grey | 2, 4 | 1 to 15 |
 | `grey_quick` | on four greys, while pictures come quickly, a change to a grey goes up black or white in one pass and the greys come once the pictures stop; 0: every update draws its greys | 1 | 0 to 1 |
+| `wear` | how much wear the glass stands before a full refresh, in changes a pixel: a quarter of its tiles changed this many times each, or one tile sixteen times as many (`fos_partial_refresh.h`, `ghostRule` waveforms only) | 1 (Pulse), 3 (Grey partial) | 1 to 8 |
 
 What is not an option stays the author's: the rails, VCOM, the frame rate and
 the tables' shape. A longer drive, a `stock_every` of hundreds and a deeper
@@ -326,10 +327,21 @@ in all.
 a scene that asks for frames faster than once a second is paced by them
 (`fos_display_animates`, the LCDs' pacing in `fos_animation.c`), not by the
 whole-second loop every other e-paper has: each frame is made while the
-last one's waveform runs, and waits for it at the glass. The panel stays
-paper and slow to a scene (`app.frame.fast` false: the DVD logo moves at its
-e-paper speed). On a Sticky at 21 °C the DVD logo bounce went from 1 frame a
-second to 3.3 on four greys, and to 4.4 with `grey_quick` (2026-12-20).
+last one's waveform runs, and waits for it at the glass. The panel is fast
+to a scene then (`app.frame.fast`, asked again at every render, since it
+follows the temperature): a drag scrolls a list as the finger goes, a press
+shows and a list let go glides, as on an LCD, and it stays paper by its
+look. The rest of the firmware still takes it for e-paper
+(`fos_display_fast`: the picture's hash is kept over a reboot, so a wake
+draws nothing that did not change). On a Sticky at 21 °C the DVD logo
+bounce went from 1 frame a second to 3.3 on four greys, and to 4.4 with
+`grey_quick` (2026-12-20).
+
+**It stands more wear** (`wear` 3): a changed pixel is driven all the way
+to black or white, not part of the way as the panel's own partial update
+does, so the glass takes three times the changes FrameOS allows a partial
+update before the full refresh that clears them. The DVD logo bounce on
+four greys flashed every 10 s at 1 (2026-12-20).
 
 **While it moves, black and white** (`grey_quick`, on by default): on four
 greys, while pictures come quickly (`fos_pictures_fast`: an animation, a

@@ -148,6 +148,8 @@ def load() -> tuple[str, Table]:
             if wave.get("ghostRule") is True:
                 if "stock_every" in own:
                     raise SystemExit(f"{where}: ghostRule or options.stock_every, not both")
+            elif "wear" in own:
+                raise SystemExit(f"{where}: wear is the frame's count of the wear: ghostRule only")
             elif "stock_every" not in own:
                 raise SystemExit(f"{where}: options.stock_every (or ghostRule: true): something clears the ghosts")
             worst = options_text({name: bounds[name]["max"] for name in own})

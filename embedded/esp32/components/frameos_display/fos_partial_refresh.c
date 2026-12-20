@@ -16,12 +16,20 @@ void fos_ghost_init(fos_ghost_t *ghost, uint16_t *flips, size_t row_bytes, size_
     ghost->rows = rows;
     ghost->cols = (row_bytes + TILE_BYTES - 1) / TILE_BYTES;
     ghost->tile_rows = (rows + FOS_GHOST_TILE - 1) / FOS_GHOST_TILE;
+    ghost->tolerance = 1;
     fos_ghost_clear(ghost);
 }
 
 void fos_ghost_clear(fos_ghost_t *ghost)
 {
     if (ghost->flips) memset(ghost->flips, 0, ghost->cols * ghost->tile_rows * sizeof(ghost->flips[0]));
+}
+
+void fos_ghost_set_tolerance(fos_ghost_t *ghost, int tolerance)
+{
+    ghost->tolerance = tolerance < 1 ? 1u
+                       : tolerance > FOS_GHOST_TOLERANCE_MOST ? FOS_GHOST_TOLERANCE_MOST
+                                                              : (unsigned)tolerance;
 }
 
 size_t fos_ghost_add(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next)
@@ -55,7 +63,8 @@ size_t fos_ghost_add_drawn(fos_ghost_t *ghost, const uint8_t *glass, const uint8
 void fos_ghost_wear(const fos_ghost_t *ghost, fos_ghost_wear_t *wear)
 {
     /* In flips: a tile's depth in tenths times its pixels. */
-    const uint32_t worn_flips = FOS_GHOST_WORN * FOS_GHOST_TILE_PIXELS / 10;
+    const uint32_t tolerance = ghost->tolerance ? ghost->tolerance : 1;
+    const uint32_t worn_flips = FOS_GHOST_WORN * FOS_GHOST_TILE_PIXELS / 10 * tolerance;
     uint32_t deepest = 0;
     uint32_t worn = 0;
     size_t tiles = ghost->cols * ghost->tile_rows;
@@ -67,11 +76,13 @@ void fos_ghost_wear(const fos_ghost_t *ghost, fos_ghost_wear_t *wear)
     wear->deepest = deepest * 10 / FOS_GHOST_TILE_PIXELS;
     wear->worn = worn;
     wear->tiles = (uint32_t)tiles;
+    wear->deep = FOS_GHOST_DEEP * tolerance < FOS_GHOST_DEEP_MOST ? FOS_GHOST_DEEP * tolerance : FOS_GHOST_DEEP_MOST;
 }
 
 bool fos_ghost_due(const fos_ghost_wear_t *wear)
 {
-    return wear->deepest >= FOS_GHOST_DEEP || (wear->tiles && wear->worn * FOS_GHOST_WORN_SHARE >= wear->tiles);
+    uint32_t deep = wear->deep ? wear->deep : FOS_GHOST_DEEP;
+    return wear->deepest >= deep || (wear->tiles && wear->worn * FOS_GHOST_WORN_SHARE >= wear->tiles);
 }
 
 fos_refresh_kind_t fos_partial_refresh_kind(const fos_partial_refresh_input_t *input)
@@ -91,7 +102,8 @@ fos_refresh_kind_t fos_partial_refresh_kind(const fos_partial_refresh_input_t *i
         const fos_ghost_wear_t *wear = &input->wear;
         if (!input->input_recent) return fos_ghost_due(wear) ? FOS_REFRESH_FULL_GHOSTS : FOS_REFRESH_PARTIAL;
         bool worn_quarter = wear->tiles && wear->worn * FOS_GHOST_WORN_SHARE >= wear->tiles;
-        return worn_quarter || wear->deepest >= 2 * FOS_GHOST_DEEP ? FOS_REFRESH_FULL_GHOSTS : FOS_REFRESH_PARTIAL;
+        uint32_t deep = wear->deep ? wear->deep : FOS_GHOST_DEEP;
+        return worn_quarter || wear->deepest >= 2 * deep ? FOS_REFRESH_FULL_GHOSTS : FOS_REFRESH_PARTIAL;
     }
     uint32_t most = input->input_recent ? FOS_PARTIAL_MAX_WHILE_INPUT : FOS_PARTIAL_MAX_BEFORE_FULL;
     return input->partials_since_full >= most ? FOS_REFRESH_FULL_GHOSTS : FOS_REFRESH_PARTIAL;

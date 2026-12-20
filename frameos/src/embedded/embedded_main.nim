@@ -486,7 +486,12 @@ proc inkUsbDiskCanvas(image: Image) =
     words[image.dataIndex(x, y)] = usbDiskInkWords[min(index.int, usbDiskInkWords.high)]
   rhythmForgetCanvases()
 
+proc displayAnimates(): bool {.importc: "fos_display_animates", cdecl.}
+
 proc renderFrameImage(): tuple[image: Image, source: string] =
+  # Whether the panel is fast moves with the board's temperature on the grey
+  # partial (fos_display_animates): `app.frame.fast` and a UI's drags follow.
+  boardPanelFast = displayAnimates()
   if portalScreenOn():
     # The setup hotspot's screen, for the one render the portal asks for
     # (fos_nim_set_portal_screen_impl): never a scene's. The status screen's
@@ -691,7 +696,6 @@ proc displayPresent(): bool {.importc: "fos_display_present", cdecl.}
 proc displayFormat(): cint {.importc: "fos_display_format", cdecl.}
 proc displayRound(): bool {.importc: "fos_display_round", cdecl.}
 proc displayCorners(): cint {.importc: "fos_display_corners", cdecl.}
-proc displayFast(): bool {.importc: "fos_display_fast", cdecl.}
 proc displayPaper(): bool {.importc: "fos_display_paper", cdecl.}
 proc displayName(): cstring {.importc: "fos_display_name", cdecl.}
 
@@ -714,8 +718,10 @@ proc fos_nim_init_impl(width, height: cint; name: cstring; maxHttpResponseBytes:
   # watch): scenes are told, and what the frame draws keeps out of them.
   boardPanelCorners = if displayPresent(): displayCorners().int else: 0
   # A picture shows as it is written on every LCD, the RLCD's 1-bit
-  # reflective glass among them, which is paper by its format.
-  boardPanelFast = displayPresent() and displayFast()
+  # reflective glass among them, which is paper by its format, and soon enough
+  # on an e-paper's grey partial in its temperatures (fos_display_animates,
+  # asked again at every render).
+  boardPanelFast = displayPresent() and displayAnimates()
   # A USB stick for a display (USB_DISK): an RGB565 picture, shown on paper.
   boardPanelPaper = displayPresent() and displayPaper()
   try:

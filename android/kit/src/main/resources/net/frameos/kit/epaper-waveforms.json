@@ -162,6 +162,14 @@
       "summary": "On a panel of four greys, while pictures come quickly (an animation, someone tapping) a pixel that changes to a grey is drawn black or white in a pattern, in one pass instead of two, and the greys come once the pictures have stopped for a few seconds. 0: every update draws its greys.",
       "min": 0,
       "max": 1
+    },
+    {
+      "name": "wear",
+      "title": "Wear before a full refresh",
+      "unit": "changes a pixel",
+      "summary": "A full refresh clears the ghosts once a quarter of the glass has had each of its pixels changed this many times since the last one, or one small patch sixteen times as many (a digit drawn again in place). 1 is FrameOS's rule for any partial update; more is fewer full refreshes and more ghosts between them.",
+      "min": 1,
+      "max": 8
     }
   ],
   "waveforms": [
@@ -255,9 +263,10 @@
         "pulse_frames": 4,
         "pulse_rest": 0,
         "temp_min": 10,
-        "temp_max": 40
+        "temp_max": 40,
+        "wear": 1
       },
-      "optionsText": "pulse_white=12 pulse_black=12 pulse_first=24 pulse_frames=4 pulse_rest=0 temp_min=10 temp_max=40",
+      "optionsText": "pulse_white=12 pulse_black=12 pulse_first=24 pulse_frames=4 pulse_rest=0 temp_min=10 temp_max=40 wear=1",
       "warning": "Experimental. A waveform tuned by its author on one reTerminal Sticky, not by the glass's maker, and not adjusted for temperature: it may leave ghosts or stains, and fast updates wear the glass.",
       "credit": {
         "work": "SolarOS",
@@ -286,9 +295,10 @@
         "grey_whiten": 7,
         "grey_light": 2,
         "grey_dark": 4,
-        "grey_quick": 1
+        "grey_quick": 1,
+        "wear": 3
       },
-      "optionsText": "temp_min=18 temp_max=32 vcom_offset=9 grey_black=12 grey_white=14 grey_whiten=7 grey_light=2 grey_dark=4 grey_quick=1",
+      "optionsText": "temp_min=18 temp_max=32 vcom_offset=9 grey_black=12 grey_white=14 grey_whiten=7 grey_light=2 grey_dark=4 grey_quick=1 wear=3",
       "warning": "Experimental. Tuned with a camera on one reTerminal Sticky between 18 and 32 °C, not by the glass's maker; outside that, partial updates are the panel's own. It may leave ghosts or stains, and fast updates wear the glass.",
       "credit": {
         "work": "Grey partial refresh on the reTerminal Sticky",

@@ -33,7 +33,8 @@
 #define EPD_WAVEFORM_OPT_GREY_LIGHT 17
 #define EPD_WAVEFORM_OPT_GREY_DARK 18
 #define EPD_WAVEFORM_OPT_GREY_QUICK 19
-#define EPD_WAVEFORM_OPT_COUNT 20
+#define EPD_WAVEFORM_OPT_WEAR 20
+#define EPD_WAVEFORM_OPT_COUNT 21
 #define EPD_WAVEFORM_OPTIONS_MAX 128 /* the text's longest */
 
 /* For EPD_Waveform.c's two tables alone: each option's name and the
@@ -59,13 +60,14 @@
     {"grey_whiten", 1, 15}, \
     {"grey_light", 1, 15}, \
     {"grey_dark", 1, 15}, \
-    {"grey_quick", 0, 1},
+    {"grey_quick", 0, 1}, \
+    {"wear", 1, 8},
 #define EPD_WAVEFORM_OPTION_OWN \
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
-    {10, 1000, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
-    {10, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
-    {0, 0, 0, 0, 0, 0, 12, 12, 24, 4, 0, 10, 40, 0, 0, 0, 0, 0, 0, 0}, \
-    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 32, 9, 12, 14, 7, 2, 4, 1},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {10, 1000, 20, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {10, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, \
+    {0, 0, 0, 0, 0, 0, 12, 12, 24, 4, 0, 10, 40, 0, 0, 0, 0, 0, 0, 0, 1}, \
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 32, 9, 12, 14, 7, 2, 4, 1, 3},
 
 /* The id a code is known by (NULL for none). */
 static inline const char *EPD_WaveformId(int code)

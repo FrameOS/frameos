@@ -92,8 +92,11 @@ bool fos_display_fast(void);
  * by them (fos_animation_wanted): a fast panel, and an e-paper on the grey
  * partial waveform within its temperatures, whose update is a few hundred ms
  * and waited for only at the next one (docs/epaper-waveforms.md "Grey
- * partial"). Such an e-paper stays paper and slow to a scene (`app.frame.fast`
- * false): only the pace is the glass's, not the whole second's. */
+ * partial"). Such an e-paper is fast to a scene too, while it animates
+ * (`app.frame.fast`, which embedded_main.nim reads at every render: a drag
+ * scrolls as the finger goes, a press shows), and stays paper; the rest of
+ * the firmware (the picture's hash kept over a reboot, the LCD's buffers)
+ * still asks fos_display_fast. */
 bool fos_display_animates(void);
 /* True for a panel that is paper whatever its format: a USB disk's display
  * (USB_DISK), drawn in RGB565 and shown on e-paper (frameos/panel_shape.nim
