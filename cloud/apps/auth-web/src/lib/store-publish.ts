@@ -501,7 +501,7 @@ export async function publishStoreScene(
     target: { sceneId: updated.id },
   });
   if (updated.visibility === "public" && existing?.visibility !== "public") {
-    void notifyScenePublished({
+    void notifyScenePublished(db, {
       accountId,
       name: updated.name,
       sceneId: updated.id,

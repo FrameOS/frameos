@@ -14,7 +14,7 @@ export const metadata = { title: "Privacy Policy" };
 // actually requires ("concise, transparent, intelligible... clear and plain
 // language", art. 12(1)) — the dense version is not the compliant one.
 
-const lastUpdated = "19 December 2026";
+const lastUpdated = "21 December 2026";
 
 export default function PrivacyPage() {
   const entity = getLegalEntity();
@@ -194,7 +194,9 @@ export default function PrivacyPage() {
         public (see “Public by your choice”). A record names a frame or a scene by the name you
         gave it and a plan by its price, and the report of a scene carries the
         reason you typed; the report of an AI reply says only that there is
-        one. It never carries your name or your email address. For each AI
+        one. It never carries your email address, and your name only where the
+        store shows it already: a published scene is announced under the
+        display name you publish it with. For each AI
         chat turn PostHog also
         gets a count: how long it took, which model answered and whether it
         failed, never what was said. The legal basis is our{" "}
@@ -353,10 +355,10 @@ export default function PrivacyPage() {
       </p>
       <p className="copy">
         When a scene first goes public, we announce it in the #new-scenes
-        channel of the FrameOS Discord: its name and a link to its page in the
-        store, which Discord shows with the scene's description and preview
-        image. The announcement does not name you. Unpublishing does not take
-        it back; ask us and we remove it.
+        channel of the FrameOS Discord: its name, your display name as its
+        publisher (as the store shows it) and a link to its page in the store,
+        which Discord shows with the scene's description and preview image.
+        Unpublishing does not take it back; ask us and we remove it.
       </p>
 
       <h2>How long we keep things</h2>

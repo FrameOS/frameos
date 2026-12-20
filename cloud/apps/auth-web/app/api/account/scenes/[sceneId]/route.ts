@@ -347,7 +347,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       target: { sceneId: scene.id },
     });
     if (visibility === "public") {
-      void notifyScenePublished({
+      void notifyScenePublished(db, {
         accountId: updated.accountId,
         name: updated.name,
         sceneId: updated.id,

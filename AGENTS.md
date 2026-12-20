@@ -2312,6 +2312,9 @@
   Discord, which is no processor: no name and no email address goes into
   one, whatever the cookie banner was answered (`signup-notifications.ts`,
   the scene report route). `admin_url` is how an operator finds out who.
+  The one exception is public already: #new-scenes names a public scene's
+  publisher as its store page does, escaped for Discord
+  (`activity-notifications.ts` `scenePublishedSummary`).
 - What a deleted account leaves behind is listed on the privacy page and
   nothing else may stay: a new table that keeps a person's address or IP
   past `ON DELETE SET NULL` gets a retention in `scripts/db-cleanup.sh` and

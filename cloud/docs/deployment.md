@@ -1162,8 +1162,10 @@ NEXT_PUBLIC_POSTHOG_HOST=…                   # optional; defaults to
 **A notice names nobody.** Every one of these travels under the account's id
 and reaches Discord, which is no processor of ours and keeps its messages, so
 no event carries a name or an email address, whatever the person answered on
-the cookie banner. Until 2026-12 the signup notice carried both for someone
-who had accepted analytics, and the scene report the reporter's address for
+the cookie banner. The one exception is public already: a scene that goes
+public is announced with the name the store shows its publisher under
+(below). Until 2026-12 the signup notice carried both for someone who had
+accepted analytics, and the scene report the reporter's address for
 everyone. The privacy page's "Notices to us" and the Discord row of
 `src/lib/legal.ts` promise exactly that, so a new event property that
 identifies a person is left out; `admin_url` (`reports_url` on a report) is
@@ -1189,14 +1191,19 @@ workflow's trigger.
 
 One of them posts in public: "New store scenes" sends every
 `cloud scene published` to the FrameOS Discord's **#new-scenes**, which
-anyone on the server reads: the scene's name and its store link, which
-Discord unfurls with the cover and description. It fires only for a
-`scene_url` on `https://scenes.frameos.net/s/` (a local or staging auth-web
-with the production key posts nothing) and once per `scene_id` (trigger
-masking, three years), so a scene switched private and back is not
-announced twice. Its message prints `scene_name` and `scene_url` alone:
-keep it so, whatever the event grows. The webhook lives in the workflow, not
-in any env file; a new channel is a new webhook pasted there.
+anyone on the server reads: the scene's name, its publisher and its store
+link, which Discord unfurls with the cover and description. It fires only
+for a `scene_url` on `https://scenes.frameos.net/s/` (a local or staging
+auth-web with the production key posts nothing) and once per `scene_id`
+(trigger masking, three years), so a scene switched private and back is not
+announced twice. Its message is the event's `summary` alone, written by
+`scenePublishedSummary` (`activity-notifications.ts`): the publisher is
+named as the scene's page names them (their display name, else "FrameOS
+user"), and both names are escaped so that what someone typed cannot be a
+link, a mention or a second unfurl in a public channel. A change to what it
+says is a change there, never a property added to the workflow's template.
+The webhook lives in the workflow, not in any env file; a new channel is a
+new webhook pasted there.
 
 **The browser SDK does not read this from the server's env file.**
 `NEXT_PUBLIC_*` values are inlined into the client bundle when `next build`
