@@ -563,3 +563,55 @@ export function get(app) {
     scrollLayersOn = true
     check differing(target, whole, 9) == 0
     forgetUiTarget(id, 1)
+
+  test "no room for a ring as wide as the canvas: the box's own width, not none":
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetPanelFrames()
+    forgetScrollLayers()
+    # The box: 8 px narrower than the canvas, under a 16 px header.
+    const
+      vw = W - 8
+      vh = H - 16
+    # Room (a third of the headroom) between the two rings at the box's height.
+    availableRenderBytesOverride = 3 * ((vw * vh * 2 + W * vh * 2) div 2)
+    let id = "tests/scroll-layer-fallback"
+    let ui = newUi(narrow, id)
+    let plain = newUi(narrow, "tests/scroll-layer-fallback-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    checkpoint "ring bytes " & $scrollLayerBytes()
+    # The box's own width (rows of 152 pixels), not the canvas's (160).
+    check scrollLayerBytes() > 0
+    check scrollLayerBytes() mod (vw * 2) == 0 and scrollLayerBytes() mod (W * 2) != 0
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)
