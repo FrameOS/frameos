@@ -14,6 +14,7 @@ import ../js_runtime/app_runtime
 import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
+from ../utils/svg_frames import svgFramePixelsForTest, beginPanelFrame, endPanelFrame
 import ../events_gen
 import ./repo_scenes
 
@@ -4235,9 +4236,11 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
       rhythmClockOverride = clock
       let image = buffers[turn mod 3]
       inc turn
+      beginPanelFrame(image.bufferPointer, 0)
       let context = ExecutionContext(scene: current, event: "render", payload: %*{},
         image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
-      render(current, context)
+      result = render(current, context)
+      endPanelFrame()
     rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
     desk().state["openScenes"] = %*[]
     chooseLayout(Layout)
@@ -4264,9 +4267,21 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
       check image.color(x0 + 2, y0 + wh - 3) != colored("#ff00ff")
       check slow.state{"runs"}.getInt() == runs
       check blue.state{"runs"}.getInt() == blueRuns
+      # The desktop around them drew where the window was and is, not all of it.
+      if i >= 3:
+        check svgFramePixelsForTest > 0
+        check svgFramePixelsForTest < W * H div 3
     discard send("pointerUp", at(x0 + 60 + 63, y0 + 14 + 35, %*{"buttons": 0}))
-    discard kept()
+    var last: Image
+    for i in 0 .. 2: last = kept()
     check slow.state{"runs"}.getInt() == runs
+    # Each buffer as a whole render draws it: nothing left where the window was.
+    let whole = pass()
+    var differ = 0
+    for y in 0 ..< H:
+      for x in 0 ..< W:
+        if whole.color(x, y) != last.color(x, y): inc differ
+    check differ == 0
     check problems.len == 0
     rhythmCanvasGeneration = nil
     desk().state["openScenes"] = %*[]
