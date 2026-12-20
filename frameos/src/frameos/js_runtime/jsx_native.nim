@@ -839,8 +839,8 @@ void frameos_tree_set_handlers(JSContext *ctx, JSValueConst tree, FosFiber *f, J
 }
 
 /* What an element (its tag and props) says, hashed, as jsx.nim's element()
-   reads it (own enumerable names in their order; not children, key or ref;
-   null and undefined say nothing), its handlers (on + a capital) numbered
+   reads it (own enumerable names in their order; not children or key;
+   null and undefined say nothing), its handlers (on + a capital) and its ref numbered
    into the output's list of the component at f as element() numbers them:
    in *fns at *nfns on, each taking its block (frameos_tree_block). Odd; its
    bit 2 says the element has a look (a theme dresses it). 0 when the props
@@ -872,7 +872,27 @@ uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSVa
     /* A name by its atom: one name is one atom while it is in use, and
        the elements' names are the app's code's. */
     JSAtom atom = tab[i].atom;
-    if (atom == t->children || atom == t->key || atom == t->ref) continue;
+    if (atom == t->children || atom == t->key) continue;
+    if (atom == t->ref) {
+      /* ref={r} (useRef's object, or a function): numbered with the handlers,
+         as element() numbers it, and the box the layout gives the node is set
+         on it (jsx.nim treeRefs). Anything else is no ref. */
+      JSValue v = JS_GetProperty(ctx, props, atom);
+      if (JS_IsException(v)) {
+        h = 0;
+      } else if (JS_IsObject(v)) {
+        int32_t nth = *nfns;
+        if (frameos_tree_block(ctx, tree, f, nth) >= 0) {
+          if (JS_IsUndefined(*fns)) *fns = JS_NewArray(ctx);
+          if (JS_IsObject(*fns) && JS_SetPropertyUint32(ctx, *fns, (uint32_t)nth, JS_DupValue(ctx, v)) >= 0) {
+            (*nfns)++;
+            h = fos_mix(h, 0x60000ull + (uint64_t)nth);
+          }
+        }
+      }
+      JS_FreeValue(ctx, v);
+      continue;
+    }
     if (atom == t->look) dressed = 1;
     h = fos_mix(h, 0x50000ull + atom);
     JSValue v = JS_GetProperty(ctx, props, atom);

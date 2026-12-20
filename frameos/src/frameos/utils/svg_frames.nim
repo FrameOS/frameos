@@ -44,6 +44,7 @@
 import std/options
 import pixie
 import pixie/fileformats/svg
+import frameos/ui/display_list
 import frameos/utils/canvas_log
 import frameos/utils/image
 import frameos/utils/memory
@@ -65,7 +66,7 @@ const
   LeapShare = 0.5'f32
     ## A step of this share of a box that scrolled, or more, in a box that is
     ## half the panel or more: the frame drawn whole, nothing compared. The
-    ## look at a scroll (pixie's scrollDamage: its every element matched,
+    ## look at a scroll (scrollMove: its every item matched,
     ## ~20 ms of an ESP-Mosaico's 480x480 scene switcher) costs about what
     ## moving the half that stays saves.
   MoveCost = 4
@@ -80,12 +81,17 @@ type
     generation: uint32
     isRegion: bool ## a rectangle of the buffer (a view), not the whole of it
     origin, width, height: int
-    svg: Svg
+    svg: Svg ## a drawing's frame (an app's `<svg>`), parsed ...
+    list: DisplayList ## ... or a UI's (ui/display_list.nim), and what its pictures and layers were at
+    versions: seq[(DlItem, int32)]
     canvases: seq[tuple[image: Image, version: int]]
       ## the version of each canvas the frame showed (utils/canvas_log.nim)
     holes: seq[PixelBox]
-      ## A UI's chrome around its holes (renderSvgAround): where the chrome
+      ## A UI's chrome around its holes (renderListAround): where the chrome
       ## did not draw, the scenes' pixels are. None: a whole frame.
+    dirty: seq[tuple[x, y, w, h: int]]
+      ## Boxes that hold neither this frame nor the next: a draw given up
+      ## there for a press (DrawDropped), drawn again by the next render.
 
 var
   heldFrames: seq[HeldFrame] ## oldest first
@@ -169,6 +175,25 @@ proc endPanelFrame*() =
   panelHasPixelFrame = false
   panelPixelFrame = PixelFrame()
 
+proc panelFrameActive*(): bool =
+  ## Whether a render into the panel's own buffer is under way (beginPanelFrame).
+  not panelBuffer.isNil
+
+proc dropPanelFrame*() =
+  ## The render under way draws nothing after all (a press came: app_runtime's
+  ## renderDropped): the buffer holds what it held, so its records go back.
+  if panelHeld.isSome:
+    heldFrames.add panelHeld.get()
+    panelHeld = none(HeldFrame)
+  if regionHeld.isSome:
+    heldFrames.add regionHeld.get()
+    regionHeld = none(HeldFrame)
+  while heldFrames.len > MaxHeldFrames:
+    heldFrames.delete(0)
+  if panelHasPixelFrame:
+    heldPixelFrames.add move(panelPixelFrame)
+    panelHasPixelFrame = false
+
 proc regionRecord(view: Image): int =
   ## This rectangle's record for the panel's current buffer, -1 for none.
   for i in 0 ..< heldFrames.len:
@@ -233,7 +258,7 @@ proc newestHeldFrame(target: Image): int =
   for i in countdown(heldFrames.high, 0):
     template frame: untyped = heldFrames[i] # not a copy: it holds a seq
     if frame.buffer != panelBuffer and frame.width == target.width and frame.holes.len == 0 and
-        frame.height == target.height and frame.isRegion == target.isView and
+        frame.dirty.len == 0 and frame.height == target.height and frame.isRegion == target.isView and
         (not target.isView or frame.origin == target.origin) and
         panelBufferGeneration(frame.buffer) == frame.generation.int64:
       return i
@@ -268,13 +293,13 @@ proc movesExactly(target: Image, dx, dy: int): bool =
   ## Whether a picture moved by (dx, dy) in `target` holds what drawing it
   ## there would store. A dithered 565 canvas stores by the pixel's place
   ## only what a picture or a gradient paints and the edge of a shape filled
-  ## afresh, which scrollDamage never moves; a sixteen-grey one dithers
+  ## afresh, which scrollMove never moves; a sixteen-grey one dithers
   ## every store through a 4x4 matrix by the pixel's place, so only a move
   ## by whole cells of it keeps the pattern (and only up or down: two
   ## pixels share a byte).
   target.format != pfGray4 or (dx == 0 and dy mod 4 == 0)
 
-proc moveRect(target: Image, s: ScrollDamage) =
+proc moveRect(target: Image, s: DlScroll) =
   ## The pixels of the box (s.x, s.y, s.w, s.h) moved by (s.dx, s.dy) inside
   ## it: what was at (x - dx, y - dy) is at (x, y) wherever both are in the
   ## box. What scrolls in keeps what it held, for the repaint.
@@ -363,6 +388,134 @@ proc canvasRects(canvases: seq[tuple[image: Image, version: int]], parsed: Svg,
       if r.w > 0 and r.h > 0:
         result.add r
 
+var
+  placedNow {.threadvar.}: Placed  ## this render's list on its target
+  placedHeld {.threadvar.}: Placed ## a kept frame's list, for a compare
+
+proc canvasesShown(list: DisplayList, placed: Placed): seq[tuple[image: Image, version: int]] =
+  for p in list.pictures(placed):
+    if p.item.image.isNil:
+      continue
+    let log = canvasLogOf(p.item.image)
+    if not log.isNil:
+      result.add((p.item.image, log.version))
+
+proc pictureOf(item: DlItem, m: Mat3): SvgPicture =
+  ## A picture item as pixie's picture of an `<image>` (pictureArea's).
+  const aspects = ["none", "xMidYMid meet", "xMidYMid slice"]
+  let (box, clips) = pictureBox(item.image, item.x, item.y, item.w, item.h, aspects[min(item.fit.int, 2)])
+  (item.image, box, (if clips: rect(item.x, item.y, item.w, item.h) else: rect(0, 0, -1, -1)), m)
+
+proc canvasRects(canvases: seq[tuple[image: Image, version: int]], list: DisplayList, placed: Placed,
+    width, height: int): seq[tuple[x, y, w, h: int]] =
+  ## canvasRects for a list: what changed in the canvases it shows since a
+  ## frame showed them, where it draws it.
+  for p in list.pictures(placed):
+    if p.item.image.isNil or p.item.image.width <= 0 or p.item.w <= 0 or p.item.h <= 0:
+      continue
+    let log = canvasLogOf(p.item.image)
+    if log.isNil:
+      continue
+    var shown = -1
+    for (image, version) in canvases:
+      if image == p.item.image:
+        shown = version
+    if shown < 0 or shown == log.version:
+      continue
+    let (known, boxes) = log.changedSince(shown)
+    let areas = if known: boxes else: @[rect(0, 0, p.item.image.width.float32, p.item.image.height.float32)]
+    let picture = p.item.pictureOf(p.m)
+    for area in areas:
+      var r = pictureArea(picture, area, width, height)
+      if p.clip.w >= 0 and r.w > 0:
+        let
+          x0 = max(r.x, floor(p.clip.x).int)
+          y0 = max(r.y, floor(p.clip.y).int)
+          x1 = min(r.x + r.w, ceil(p.clip.x + p.clip.w).int)
+          y1 = min(r.y + r.h, ceil(p.clip.y + p.clip.h).int)
+        r = if x1 > x0 and y1 > y0: (x0, y0, x1 - x0, y1 - y0) else: (0, 0, 0, 0)
+      if r.w > 0 and r.h > 0:
+        result.add r
+
+proc listDamage(held: HeldFrame, list: DisplayList, placed: Placed,
+    width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+  ## Where `list` (placed on a `width` x `height` target) differs from what
+  ## a kept frame left there: its own items that changed (ui/display_list.nim
+  ## diffLists), as at most MaxRepaints boxes. Full for a kept drawing.
+  if held.list.isNil:
+    return (true, @[(0, 0, width, height)])
+  held.list.place(width, height, placedHeld)
+  let found = diffLists(held.list, placedHeld, held.versions, list, placed)
+  if found.full:
+    return (true, @[(0, 0, width, height)])
+  var boxes = found.boxes
+  (false, boxes.pixelBoxes(MaxRepaints, width, height))
+
+proc minusWindow(boxes: seq[Rect], window: Rect): seq[Rect] =
+  ## `boxes` less what of them is in `window`.
+  for b in boxes:
+    if b.x >= window.x + window.w or b.x + b.w <= window.x or b.y >= window.y + window.h or
+        b.y + b.h <= window.y:
+      result.add b
+      continue
+    if b.y < window.y:
+      result.add rect(b.x, b.y, b.w, window.y - b.y)
+    if b.y + b.h > window.y + window.h:
+      result.add rect(b.x, window.y + window.h, b.w, b.y + b.h - window.y - window.h)
+    let
+      top = max(b.y, window.y)
+      bottom = min(b.y + b.h, window.y + window.h)
+    if b.x < window.x:
+      result.add rect(b.x, top, window.x - b.x, bottom - top)
+    if b.x + b.w > window.x + window.w:
+      result.add rect(window.x + window.w, top, b.x + b.w - window.x - window.w, bottom - top)
+
+proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScroll,
+    rects, still: seq[tuple[x, y, w, h: int]]] =
+  ## A box of `list` that scrolled since `held` (ui/display_list.nim
+  ## scrollMove): the move, the boxes to repaint after it, and those without it.
+  if held.list.isNil:
+    return
+  let (width, height) = (target.width, target.height)
+  held.list.place(width, height, placedHeld)
+  result.s = scrollMove(held.list, placedHeld, held.versions, list, placedNow, width, height, LeapShare)
+  if not result.s.found:
+    return
+  let found = diffLists(held.list, placedHeld, held.versions, list, placedNow)
+  if found.full:
+    result.s.found = false
+    return
+  var still = found.boxes
+  result.still = still.pixelBoxes(MaxRepaints, width, height)
+  let window = rect(result.s.x.float32, result.s.y.float32, result.s.w.float32, result.s.h.float32)
+  var after = found.boxes.minusWindow(window)
+  for r in result.s.rects:
+    after.add r
+  result.rects = after.pixelBoxes(MaxRepaints, width, height)
+
+proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+  ## Where two kept frames of a rectangle differ: both drawings or both lists.
+  if not a.svg.isNil and not b.svg.isNil:
+    let found = damageRects(a.svg, b.svg, width, height, MaxRepaints)
+    return (found.full, found.rects)
+  if not a.list.isNil and not b.list.isNil:
+    a.list.place(width, height, placedHeld)
+    b.list.place(width, height, placedNow)
+    let found = diffLists(a.list, placedHeld, a.versions, b.list, placedNow, b.versions, kept = true)
+    if found.full:
+      return (true, @[(0, 0, width, height)])
+    var boxes = found.boxes
+    return (false, boxes.pixelBoxes(MaxRepaints, width, height))
+  (true, @[(0, 0, width, height)])
+
+proc heldCanvasRects(held: HeldFrame, other: HeldFrame, width, height: int): seq[tuple[x, y, w, h: int]] =
+  ## What changed in the canvases `other` shows since `held` showed them.
+  if not other.svg.isNil:
+    return canvasRects(held.canvases, other.svg, width, height)
+  if not other.list.isNil:
+    other.list.place(width, height, placedNow)
+    return canvasRects(held.canvases, other.list, placedNow, width, height)
+
 proc restorePanelRegion*(view: Image, source: pointer): bool =
   ## `view`, a rectangle of the buffer this render began on, is to show what
   ## the panel's buffer `source` holds there: a scene that is not due this
@@ -392,17 +545,17 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
   if at < 0 or panelBufferGeneration(source) != heldFrames[at].generation.int64:
     return false
   let
-    theirs = heldFrames[at].svg
+    theirs = heldFrames[at]
     shown = heldFrames[at].canvases
     generation = heldFrames[at].generation
     own = view.regionRecord
   var rects = @[(x: 0, y: 0, w: view.width, h: view.height)]
   if own >= 0:
     if heldFrames[own].generation == panelGeneration:
-      let found = damageRects(heldFrames[own].svg, theirs, view.width, view.height, MaxRepaints)
+      let found = heldDamage(heldFrames[own], theirs, view.width, view.height)
       if not found.full:
         rects = found.rects
-        rects.add canvasRects(heldFrames[own].canvases, theirs, view.width, view.height)
+        rects.add heldCanvasRects(heldFrames[own], theirs, view.width, view.height)
     heldFrames.delete(own)
   for r in rects:
     if r.w > 0 and r.h > 0:
@@ -415,7 +568,8 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
   if heldFrames.len >= MaxHeldFrames:
     heldFrames.delete(0)
   heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: true,
-    origin: view.origin, width: view.width, height: view.height, svg: theirs, canvases: shown))
+    origin: view.origin, width: view.width, height: view.height, svg: theirs.svg, list: theirs.list,
+    versions: theirs.versions, canvases: shown))
   true
 
 # A box that scrolls, drawn as a layer (ui/layout.nim UiLayer): its content
@@ -434,22 +588,21 @@ type ScrollLayer = ref object
   image: Image    ## the ring, in the canvas's format (a view of a wider one: `col`)
   col: int        ## the canvas column the ring's rows are as wide as the canvas's for, -1: its own width
   lo, hi: int     ## the content rows it holds, drawn
-  held: Svg       ## its content, parsed: its records
-  nodes: seq[SvgNode] ## the content's nodes it was drawn from
+  held: DisplayList ## its content, as drawn into the ring: its record
+  versions: seq[(DlItem, int32)]
+  placed: Placed
   canvases: seq[tuple[image: Image, version: int]]
-  back: SvgNode   ## its backdrop, one flat colour
+  back: DlItem    ## its backdrop, one flat colour
   backdrop: ColorRGBA
   total: int      ## the content's height
-  pictures: seq[SvgNode] ## the frame's pictures of it: views of the ring, canvases (canvas_log)
-                         ## whose redrawn rows the frame repaints
+  pictures: seq[DlItem] ## the frame's pictures of it: views of the ring, canvases (canvas_log)
+                        ## whose redrawn rows the frame repaints
   shownSy: int
   used: bool
-  # Work between frames (scrollLayersIdle): a content to parse, made at a
-  # finger's press before the box moves, and the rows wanted held (those in
-  # sight and those ahead of the way it last moved).
-  pending: SvgNode
-  pendingNodes: seq[SvgNode]
-  pendingTotal: int
+  # Work between frames (scrollLayersIdle): a content made at a finger's
+  # press before the box moves, and the rows wanted held (those in sight and
+  # those ahead of the way it last moved).
+  pending: DisplayList
   wantLo, wantHi: int
   dir: int
 
@@ -508,7 +661,7 @@ proc endScrollLayers*(owner: string) =
 when defined(testing):
   var layerRowsDrawnForTest* = 0 ## content rows the layers drew (the tests)
 
-proc drawRows(layer: ScrollLayer, parsed: Svg, y0, y1: int) {.raises: [PixieError].} =
+proc drawRows(layer: ScrollLayer, y0, y1: int) {.raises: [PixieError].} =
   ## Content rows [y0, y1) drawn into the ring, where they lie in it.
   when defined(testing):
     layerRowsDrawnForTest += y1 - y0
@@ -518,70 +671,35 @@ proc drawRows(layer: ScrollLayer, parsed: Svg, y0, y1: int) {.raises: [PixieErro
     let
       at = y mod r
       n = min(y1 - y, r - at)
-    parsed.renderInto(layer.image.view(0, at, layer.image.width, n), 0, y)
+    layer.held.renderInto(layer.image.view(0, at, layer.image.width, n), 0, y, layer.placed,
+      layer.image.width, layer.total)
     y += n
 
-proc foundFrom(nodes: seq[SvgNode], node: SvgNode, at: var int): int =
-  ## `node`'s place in `nodes` (-1: none), looked for from `at` on and round:
-  ## in a list kept in order, one step.
-  let n = nodes.len
-  for k in 0 ..< n:
-    let i = (at + k) mod n
-    if nodes[i] == node:
-      at = i + 1
-      return i
-  -1
+proc contentOf(list: DisplayList, group: DlItem): tuple[first, last: int] =
+  ## Where a group's content is in `list`: items [first, last).
+  let at = list.items.find(group)
+  if at < 0:
+    return (0, 0)
+  (at + 1, min(at + 1 + group.span.int, list.items.len))
 
-proc rowsOf(r: tuple[y0, y1: float32], width: int): tuple[x, y, w, h: int] =
-  ## Whole rows around `r`: content rows are never above 0.
-  let y0 = max(int(r.y0), 0)
-  let y1 = int(r.y1) + (if r.y1 > float32(int(r.y1)): 1 else: 0)
-  (0, y0, width, max(y1 - y0, 0))
-
-proc changedRows(layer: ScrollLayer, nodes: seq[SvgNode], kept: seq[bool],
-    rows: var seq[tuple[x, y, w, h: int]]): bool =
-  ## The rows of the content its nodes changed: the rows of each node that is
-  ## new or was parsed again, and of each that went, read off the parse each
-  ## kept (pixie's, per node). A list building its next piece is that piece,
-  ## not a compare of every element (86 ms of a frame on an ESP32-S3). False
-  ## when a node changed in place, its old rows gone with its parse.
-  var found = newSeq[bool](layer.nodes.len)
-  var at = 0
-  for i, node in nodes:
-    let was = layer.nodes.foundFrom(node, at)
-    if was >= 0:
-      found[was] = true
-      if kept[i]:
-        continue
-      return false
-    var r: tuple[y0, y1: float32]
-    if not node.parsedRows(r):
-      return false
-    if r.y1 > r.y0:
-      rows.add rowsOf(r, layer.image.width)
-  for i, node in layer.nodes:
-    if found[i]:
-      continue
-    var r: tuple[y0, y1: float32]
-    if not node.parsedRows(r):
-      return false
-    if r.y1 > r.y0:
-      rows.add rowsOf(r, layer.image.width)
-  true
-
-proc docOf(layer: ScrollLayer, view: SvgNode, vx, vy, vw, total: int, backdrop: ColorRGBA): SvgNode =
-  ## The layer's document: its backdrop, and the content where the layout put
-  ## it, the document's viewBox taking it to the layer's origin: in no
-  ## viewport of its own, whose elements, many of them new (a piece of a list
-  ## built), would be damage whole.
+proc docOf(layer: ScrollLayer, list: DisplayList, group: DlItem, vx, vy, vw, total: int,
+    backdrop: ColorRGBA): DisplayList =
+  ## The layer's content as a list of its own: its backdrop, and what the box
+  ## holds where the layout put it, the list's corner the box's: in no group
+  ## of its own, whose items, many of them new (a piece of a list built),
+  ## would be damage whole.
   if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
-    layer.back = SvgNode(tag: "rect", attrs: @[("x", $vx), ("y", $vy), ("width", $vw), ("height", $total)])
-    layer.back.filled = true
-    layer.back.fill = backdrop
-    layer.back.opacity = 1
+    layer.back = DlItem(kind: dlRect, x: vx.float32, y: vy.float32, w: vw.float32, h: total.float32,
+      color: backdrop, opacity: 1)
     layer.backdrop = backdrop
-  SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
-    ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+  result = newDisplayList(vw.float32, total.float32)
+  result.minX = vx.float32
+  result.minY = vy.float32
+  let (first, last) = list.contentOf(group)
+  result.items = newSeqOfCap[DlItem](last - first + 1)
+  result.items.add layer.back
+  for k in first ..< last:
+    result.items.add list.items[k]
 
 proc scrollLayersIdlePending*(): bool =
   ## Whether a layer has work to do between frames (scrollLayersIdle).
@@ -592,21 +710,20 @@ proc scrollLayersIdlePending*(): bool =
 
 proc scrollLayersIdle*(budget: int): bool =
   ## A layer's work between frames, `budget` rows of it: the content a press
-  ## kept parsed, then the rows wanted drawn, next to those held (a finger
+  ## kept taken on, then the rows wanted drawn, next to those held (a finger
   ## landed on the box: the rows in sight; it moved: the rows ahead of it), so
   ## the next frame copies what it would have drawn. True when more is left.
+  let wasKept = keptParses
+  keptParses = true # a ring keeps what it holds for its next compare
+  defer: keptParses = wasKept
   for layer in scrollLayers:
     if not layer.pending.isNil:
-      try:
-        let parsed = parseSvg(layer.pending, layer.image.width, layer.pendingTotal, true)
-        layer.held = parsed
-        layer.nodes = layer.pendingNodes
-        layer.total = layer.pendingTotal
-        layer.canvases = parsed.canvasesShown
-        layer.lo = 0
-        layer.hi = 0
-      except CatchableError:
-        layer.held = nil
+      layer.held = layer.pending
+      layer.versions = layer.held.versionsOf
+      layer.held.place(layer.image.width, layer.total, layer.placed)
+      layer.canvases = layer.held.canvasesShown(layer.placed)
+      layer.lo = 0
+      layer.hi = 0
       layer.pending = nil
       return true
     if layer.held.isNil or layer.wantHi <= layer.wantLo:
@@ -615,16 +732,16 @@ proc scrollLayersIdle*(budget: int): bool =
     try:
       if layer.hi <= layer.lo or layer.hi <= layer.wantLo or layer.lo >= layer.wantHi:
         let y1 = min(layer.wantLo + budget, layer.wantHi)
-        layer.drawRows(layer.held, layer.wantLo, y1)
+        layer.drawRows(layer.wantLo, y1)
         (layer.lo, layer.hi) = (layer.wantLo, y1)
       elif layer.hi < layer.wantHi:
         let y1 = min(layer.hi + budget, layer.wantHi)
-        layer.drawRows(layer.held, layer.hi, y1)
+        layer.drawRows(layer.hi, y1)
         layer.hi = y1
         layer.lo = max(layer.lo, layer.hi - height)
       elif layer.lo > layer.wantLo:
         let y0 = max(layer.lo - budget, layer.wantLo)
-        layer.drawRows(layer.held, y0, layer.lo)
+        layer.drawRows(y0, layer.lo)
         layer.lo = y0
         layer.hi = min(layer.hi, layer.lo + height)
       else:
@@ -635,19 +752,22 @@ proc scrollLayersIdle*(budget: int): bool =
     return scrollLayersIdlePending()
   false
 
-proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, vh, sy, maxY: int,
+proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem, vx, vy, vw, vh, sy, maxY: int,
     backdrop: ColorRGBA, like: Image, room: int, prebuild = false): int =
-  ## The box at `key` of `owner`'s UI as a layer: its content (`view`, the
-  ## layout's viewport at scroll 0) drawn into its ring where it changed and
-  ## where it comes into sight, and `wrap`, its group in the frame, holding
-  ## the pictures of the rows in sight. `like`: the canvas whose format and
+  ## The box at `key` of `owner`'s UI as a layer: its content (what `group`,
+  ## its group in the frame's `list`, holds, at scroll 0) drawn into its ring
+  ## where it changed and where it comes into sight, and the pictures of the
+  ## rows in sight given to `group` to draw in its place. `like`: the canvas whose format and
   ## stores the layer takes; `room`: the bytes a new ring may take, and one
   ## free block must hold it. 0 when drawn; else the viewport is left where it
   ## is, drawn as before: the bytes a ring wanted and had no room for, or -1.
   ## `prebuild`: a finger on the box that has not moved it: the ring made and
-  ## its content kept, to parse and draw between frames (scrollLayersIdle).
+  ## its content kept, to draw between frames (scrollLayersIdle).
   if vw <= 0 or vh <= 0 or like.isNil or like.format notin {pfRgbx, pfRgb565}:
     return -1
+  let wasKept = keptParses
+  keptParses = true # a ring keeps what it holds for its next compare
+  defer: keptParses = wasKept
   let
     total = vh + maxY
     pixel = like.bytesPerPixel
@@ -717,49 +837,40 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
   let height = layer.image.height
   layer.used = true
   if prebuild:
-    layer.pending = layer.docOf(view, vx, vy, vw, total, backdrop)
-    layer.pendingNodes = view.children
-    layer.pendingTotal = total
+    layer.pending = layer.docOf(list, group, vx, vy, vw, total, backdrop)
+    layer.total = total
     layer.held = nil
     (layer.lo, layer.hi) = (0, 0)
     (layer.wantLo, layer.wantHi) = (sy, min(sy + vh, total))
     layer.shownSy = sy
     return -1
-  # A press's content not parsed yet: this frame parses the content it has.
+  # A press's content not taken on yet: this frame takes the content it has.
   layer.pending = nil
   var drew: seq[tuple[y0, y1: int]] # content rows drawn
   try:
-    # What it shows, again where its nodes are others (or its canvases drew).
-    var parsed = layer.held
-    var same = not parsed.isNil and layer.total == total and layer.backdrop == backdrop and
-      layer.nodes.len == view.children.len
-    if same:
-      # The same nodes, each with its parse: a picture filled in after the
-      # layout (a <Scene>, fillSceneImages) forgets the parse of its node and
-      # of every node around it when it changes.
-      for i in 0 ..< layer.nodes.len:
-        if layer.nodes[i] != view.children[i] or not view.children[i].parseKept:
-          same = false
-          break
+    # What it shows, compared with what it holds: the rows its items changed.
+    let doc = layer.docOf(list, group, vx, vy, vw, total, backdrop)
     var rects: seq[tuple[x, y, w, h: int]]
-    if not same:
-      let doc = layer.docOf(view, vx, vy, vw, total, backdrop)
-      # Which nodes come with their parse, before this one gives the others theirs.
-      var kept = newSeq[bool](view.children.len)
-      for i, node in view.children:
-        kept[i] = node.parseKept
-      parsed = parseSvg(doc, vw, total, true)
-      if layer.held.isNil or layer.total != total:
-        layer.lo = 0
-        layer.hi = 0
-      elif not layer.changedRows(view.children, kept, rects):
-        rects.setLen(0)
-        rects = damageRects(layer.held, parsed, vw, total, MaxRepaints).rects
-      layer.held = parsed
-      layer.nodes = view.children
-      layer.total = total
-    rects.add canvasRects(layer.canvases, parsed, vw, total)
-    layer.canvases = parsed.canvasesShown
+    var placed: Placed
+    doc.place(vw, total, placed)
+    if layer.held.isNil or layer.total != total:
+      layer.lo = 0
+      layer.hi = 0
+    else:
+      layer.held.place(vw, total, layer.placed)
+      let found = diffLists(layer.held, layer.placed, layer.versions, doc, placed)
+      if found.full:
+        rects = @[(0, 0, vw, total)]
+      else:
+        var boxes = found.boxes
+        for r in boxes.pixelBoxes(64, vw, total):
+          rects.add (0, r.y, vw, r.h)
+    rects.add canvasRects(layer.canvases, doc, placed, vw, total)
+    layer.held = doc
+    layer.placed = placed
+    layer.versions = doc.versionsOf
+    layer.total = total
+    layer.canvases = doc.canvasesShown(placed)
     # What changed, where it is held: drawn where it shows; elsewhere no longer
     # held, drawn when it comes into sight (a list building its next piece a
     # row ahead draws nothing for it now).
@@ -772,7 +883,7 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
         continue
       let (s0, s1) = (max(y0, a), min(y1, b))
       if s1 > s0:
-        layer.drawRows(parsed, s0, s1)
+        layer.drawRows(s0, s1)
         drew.add (s0, s1)
       if y0 < a:
         layer.lo = max(layer.lo, min(y1, a))
@@ -783,15 +894,15 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
       var lo, hi: int
       if layer.hi > layer.lo and b > layer.hi and a < layer.hi:
         (lo, hi) = (max(layer.lo, b - height), b)       # down: kept above
-        layer.drawRows(parsed, layer.hi, b)
+        layer.drawRows(layer.hi, b)
         drew.add (layer.hi, b)
       elif layer.hi > layer.lo and a < layer.lo and b > layer.lo:
         (lo, hi) = (a, min(layer.hi, a + height))       # up: kept below
-        layer.drawRows(parsed, a, layer.lo)
+        layer.drawRows(a, layer.lo)
         drew.add (a, layer.lo)
       else:
         (lo, hi) = (a, b)
-        layer.drawRows(parsed, a, b)
+        layer.drawRows(a, b)
         drew.add (a, b)
       (layer.lo, layer.hi) = (lo, hi)
   except CatchableError:
@@ -810,16 +921,17 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
         n = min(sy + vh - y, r - at)
       try:
         # Opaque: the ring is its backdrop filled first.
-        let picture = SvgNode(tag: "image", image: layer.image.view(0, at, vw, n),
-          offset: vec2(vx.float32, float32(vy + y - sy)), opaque: true)
-        discard registerCanvas(picture.image)
+        let view = layer.image.view(0, at, vw, n)
+        let picture = DlItem(kind: dlPicture, image: view, x: vx.float32, y: float32(vy + y - sy),
+          w: vw.float32, h: n.float32, fit: 1, opaque: true, opacity: 1)
+        discard registerCanvas(view)
         layer.pictures.add picture
       except PixieError:
         layer.letGo()
         return -1
       y += n
-    wrap.children = layer.pictures
-    wrap.forgetParse()
+    group.layer = layer.pictures
+    inc group.layerVersion
   else:
     var y = sy
     for picture in layer.pictures:
@@ -831,9 +943,9 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
         if not log.isNil and bottom > top:
           log.drew(rect(0, float32(top - y), vw.float32, float32(bottom - top)))
       y += picture.image.height
-    if wrap.children.len != layer.pictures.len or wrap.children[0] != layer.pictures[0]:
-      wrap.children = layer.pictures
-      wrap.forgetParse()
+    if group.layer != layer.pictures:
+      group.layer = layer.pictures
+      inc group.layerVersion
   # The rows to hold next, drawn between frames: those in sight and, the way
   # it last moved, those ahead, as many as the ring holds beyond its box.
   if sy != layer.shownSy:
@@ -919,18 +1031,17 @@ proc minus(r: PixelBox, holes: openArray[PixelBox]): seq[PixelBox] =
     if b.w > 0 and b.h > 0:
       result.add((b.x + r.x, b.y + r.y, b.w, b.h))
 
-proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], owed: var Option[Color],
-    reuse = false): bool =
-  ## A UI's chrome: `root` drawn everywhere on `target` but its holes, whose
+proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelBox], owed: var Option[Color]): bool =
+  ## A UI's chrome: `list` drawn everywhere on `target` but its holes, whose
   ## pixels are the embedded scenes' (docs/scene-layouts.md). The scene
   ## background still owed is settled the same way, around them.
   ##
   ## On the panel buffer this render began on, the chrome keeps a record per
-  ## buffer, as a whole frame does (renderSvgFrame): its next render into that
+  ## buffer, as a whole frame does (renderListFrame): its next render into that
   ## buffer repaints the damage against it and where the holes were, less
   ## where they are. A window dragged across a desktop drew the whole desktop
   ## around it again on every frame of the drag.
-  if root.isNil or target.isNil:
+  if list.isNil or target.isNil:
     return false
   refreshDecodeBudgetInto(forDecode = false)
   inc panelPaint.paints
@@ -945,23 +1056,24 @@ proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], 
       none(HeldFrame)
   if own:
     panelHeld = none(HeldFrame)
+  let wasKept = keptParses
+  keptParses = keptParses or own
+  defer: keptParses = wasKept
   try:
-    var parsed: Svg
-    probe(phParse):
-      parsed = parseSvg(root, target.width, target.height, reuse)
+    list.place(target.width, target.height, placedNow)
     var boxes = @[(x: 0, y: 0, w: target.width, h: target.height)]
     let whole = target.width * target.height
     if held.isSome:
       probe(phDamage):
-        let found = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints)
+        let found = listDamage(held.get(), list, placedNow, target.width, target.height)
         if not found.full and found.rects.area < whole:
           boxes = found.rects
           # Where the holes were the chrome never drew: what is there now is
           # its, or a hole's again.
           for h in held.get().holes:
             boxes.add h
-          boxes.add canvasRects(held.get().canvases, parsed, target.width, target.height)
-    let pay = owed.isSome and not parsed.coversOpaque(target.width, target.height)
+          boxes.add canvasRects(held.get().canvases, list, placedNow, target.width, target.height)
+    let pay = owed.isSome and not list.coversOpaque(target.width, target.height)
     when defined(testing):
       svgFramePixelsForTest = 0
     probe(phRaster):
@@ -970,7 +1082,7 @@ proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], 
           let window = target.view(r.x, r.y, r.w, r.h)
           if pay:
             payBackground(window, owed.get())
-          parsed.renderInto(window, r.x, r.y)
+          list.renderInto(window, r.x, r.y, placedNow, target.width, target.height)
           when defined(testing):
             svgFramePixelsForTest += r.w * r.h
     owed = none(Color)
@@ -978,7 +1090,8 @@ proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], 
       if heldFrames.len >= MaxHeldFrames:
         heldFrames.delete(0)
       heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, width: target.width,
-        height: target.height, svg: parsed, canvases: parsed.canvasesShown, holes: @holes))
+        height: target.height, list: list, versions: list.versionsOf,
+        canvases: list.canvasesShown(placedNow), holes: @holes))
       if holes.len == 0:
         # Never a whole frame's record: one with no holes says it has some.
         heldFrames[^1].holes = @[(x: 0, y: 0, w: 0, h: 0)]
@@ -986,51 +1099,70 @@ proc renderSvgAround*(root: SvgNode, target: Image, holes: openArray[PixelBox], 
   except CatchableError:
     result = false
 
-proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool,
-    reuse = false): bool =
-  ## renderSvgIntoTarget, repainting only the damage when `target` is the
-  ## panel buffer this render began on (beginPanelFrame), the render draws
-  ## nothing else (`wholeFrame`), the SVG covers it opaquely, and the buffer
-  ## still holds the SVG a render left there. `owed`: the scene background
-  ## the target still owes, settled as renderSvgIntoTarget settles it.
-  ## `reuse`: the caller hands back nodes it handed over before (a UI's
-  ## layout), for pixie to keep their parse (parseSvg's `reuse`).
-  if root.isNil:
-    return false
-  # Any paint but the one damage repaint below leaves the render's box unknown.
-  inc panelPaint.paints
-  panelPaint.known = false
-  if panelBuffer.isNil or target.isNil or not wholeFrame or target.bufferPointer != panelBuffer:
-    # Not the panel's own buffer (or not the whole frame): parsed and drawn
-    # in one go, so the probe's raster carries its parse too.
-    probe(phRaster):
-      result = renderSvgIntoTarget(root, target, owed)
-    return result
+# A kept frame's source, a drawing's parse or a UI's display list: the few
+# things renderKept asks of either.
+
+proc damageOf(held: HeldFrame, parsed: Svg, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+  if held.svg.isNil:
+    return (true, @[(0, 0, width, height)])
+  let found = damageRects(held.svg, parsed, width, height, MaxRepaints)
+  (found.full, found.rects)
+
+proc damageOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
+  listDamage(held, list, placedNow, width, height)
+
+proc rasterWhole(parsed: Svg, target: Image) {.raises: [PixieError].} =
+  parsed.renderInto(target)
+
+proc rasterWhole(list: DisplayList, target: Image) {.raises: [PixieError].} =
+  list.renderInto(target, placedNow)
+
+proc rasterWindow(parsed: Svg, target: Image, r: tuple[x, y, w, h: int]) {.raises: [PixieError].} =
+  parsed.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
+
+proc rasterWindow(list: DisplayList, target: Image, r: tuple[x, y, w, h: int]) {.raises: [PixieError].} =
+  list.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y, placedNow, target.width, target.height)
+
+proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], parsed: Svg,
+    width, height: int): seq[tuple[x, y, w, h: int]] =
+  canvasRects(canvases, parsed, width, height)
+
+proc canvasRectsOf(canvases: seq[tuple[image: Image, version: int]], list: DisplayList,
+    width, height: int): seq[tuple[x, y, w, h: int]] =
+  canvasRects(canvases, list, placedNow, width, height)
+
+proc recordOf(parsed: Svg, frame: var HeldFrame) =
+  frame.svg = parsed
+  frame.canvases = parsed.canvasesShown
+
+proc recordOf(list: DisplayList, frame: var HeldFrame) =
+  frame.list = list
+  frame.versions = list.versionsOf
+  frame.canvases = list.canvasesShown(placedNow)
+
+proc renderKept[T: Svg | DisplayList](source: T, target: Image, owed: var Option[Color]): bool =
+  ## `source` drawn into the panel buffer this render began on (`target`, or
+  ## a rectangle of it), repainting only the damage against what a render
+  ## left there, when it covers it opaquely. `owed`: the scene background the
+  ## target still owes.
   let held =
     if not target.isView and (panelHeld.isNone or panelHeld.get().holes.len == 0): panelHeld
     elif target.isView and regionHeld.isSome and regionHeld.get().origin == target.origin: regionHeld
     else: none(HeldFrame)
   panelHeld = none(HeldFrame)
   regionHeld = none(HeldFrame)
-  refreshDecodeBudgetInto(forDecode = false) # a frame decodes nothing: kept interpreters stay
-  var parsed: Svg
-  try:
-    probe(phParse):
-      parsed = parseSvg(root, target.width, target.height, reuse)
-  except CatchableError:
-    return false
-  if not parsed.coversOpaque(target.width, target.height):
+  if not source.coversOpaque(target.width, target.height):
     # Pixels from before can show through: draw it whole, keep nothing.
     try:
       if owed.isSome:
         payBackground(target, owed.get())
         owed = none(Color)
       probe(phRaster):
-        parsed.renderInto(target)
+        source.rasterWhole(target)
     except CatchableError:
       return false
     return true
-  owed = none(Color) # waived: the SVG's first paint covers every pixel
+  owed = none(Color) # waived: the first paint covers every pixel
   let whole = target.width * target.height
   var
     rects = @[(x: 0, y: 0, w: target.width, h: target.height)]
@@ -1042,24 +1174,33 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
   probe(phDamage):
     if held.isSome and held.get().generation == panelGeneration and
         held.get().width == target.width and held.get().height == target.height:
-      # A box that scrolled: its pixels moved where the content went, and only
-      # what scrolled in and what else changed drawn. Pixel for pixel what the
-      # repaint would draw, or not done (pixie's scrollDamage), and when not,
-      # its damage without a damageRects.
-      let s = scrollDamage(held.get().svg, parsed, target.width, target.height, MaxRepaints, LeapShare)
-      scrolled = s.found or s.leap or s.still.len > 0
-      if s.leap and 2 * s.w * s.h >= whole:
-        leapt = true
-      elif s.found and target.movesExactly(s.dx, s.dy) and
-          s.rects.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < s.still.area:
-        probe(phCopy):
-          target.moveRect(s)
-        rects = s.rects
-        moved = (s.x, s.y, s.w, s.h)
-      elif s.still.len > 0:
-        rects = s.still
-      else:
-        rects = damageRects(held.get().svg, parsed, target.width, target.height, MaxRepaints).rects
+      var looked = held.get().dirty.len > 0 # part of it drawn over: no move
+      when T is DisplayList:
+        # A box that scrolled: its pixels moved where the content went, and
+        # only what scrolled in and what else changed drawn. Pixel for pixel
+        # what the repaint would draw, or not done (scrollMove).
+        let (s, after, still) =
+          if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
+          else: held.get().scrollOf(source, target)
+        scrolled = s.found or s.leap
+        if s.leap and 2 * s.w * s.h >= whole:
+          leapt = true
+          looked = true
+        elif s.found:
+          looked = true
+          if target.movesExactly(s.dx, s.dy) and
+              after.area + (s.w - abs(s.dx)) * (s.h - abs(s.dy)) div MoveCost < still.area:
+            probe(phCopy):
+              target.moveRect(s)
+            rects = after
+            moved = (s.x, s.y, s.w, s.h)
+          else:
+            rects = still
+      if not looked or held.get().dirty.len > 0:
+        let found = held.get().damageOf(source, target.width, target.height)
+        if not found.full:
+          rects = found.rects
+          rects.add held.get().dirty
       # Its own frame is the base only when it saves a repaint. Assigned
       # here unconditionally, the copy below assigned `base` a second time,
       # and Nim 2.2.4 builds that `base = some(...)` into `base` without
@@ -1074,45 +1215,45 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       # Its own frame is no help (none, written over, another scene's): the
       # newest frame another buffer holds, copied in, unless the damage
       # against that is the whole frame too.
-      let source = newestHeldFrame(target)
-      if source >= 0:
-        let found = damageRects(heldFrames[source].svg, parsed, target.width, target.height, MaxRepaints)
+      let other = newestHeldFrame(target)
+      if other >= 0:
+        let found = heldFrames[other].damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < whole:
-          copyFrameIn(target, heldFrames[source].buffer)
+          copyFrameIn(target, heldFrames[other].buffer)
           copied = true
           # Written while it was copied (the source is usually the buffer on
           # the glass, where the loading mark and a press lit at once are
           # drawn, lcd_press.h): the copy may hold them, so this frame is
           # drawn whole after all.
-          if panelBufferGeneration(heldFrames[source].buffer) == heldFrames[source].generation.int64:
+          if panelBufferGeneration(heldFrames[other].buffer) == heldFrames[other].generation.int64:
             rects = found.rects
-            base = some(heldFrames[source])
+            base = some(heldFrames[other])
     elif rects.area >= CatchUpArea and base.isSome and not scrolled:
       # Most of what this buffer is behind on (it was last drawn two or
       # three renders ago on an LCD's three) the newest frame of another
       # buffer already shows: copied in, and only what is new since that
       # frame drawn. A tap's change was rastered once per buffer before, the
       # Home sample's card 17 ms each time on a SenseCAP Indicator.
-      let source = newestHeldFrame(target)
-      if source >= 0:
-        let found = damageRects(heldFrames[source].svg, parsed, target.width, target.height, MaxRepaints)
+      let other = newestHeldFrame(target)
+      if other >= 0:
+        let found = heldFrames[other].damageOf(source, target.width, target.height)
         if not found.full and found.rects.area < rects.area:
           for r in rects:
-            target.copyRectIn(heldFrames[source].buffer, r)
+            target.copyRectIn(heldFrames[other].buffer, r)
           copied = true
           # The source is usually the buffer on the glass, the only one the
           # firmware's loading mark is drawn into, and drawing it counts a
           # write there: written while it was copied, the copies may hold the
           # mark, and this buffer's own damage is drawn after all.
-          if panelBufferGeneration(heldFrames[source].buffer) == heldFrames[source].generation.int64:
+          if panelBufferGeneration(heldFrames[other].buffer) == heldFrames[other].generation.int64:
             # Outside the copies the pixels are still this buffer's own.
-            let own = canvasRects(base.get().canvases, parsed, target.width, target.height)
+            let own = canvasRectsOf(base.get().canvases, source, target.width, target.height)
             rects = found.rects
             rects.add own
-            base = some(heldFrames[source])
+            base = some(heldFrames[other])
     if base.isSome and rects.area < whole:
-      # Canvases drawn into since: pixie sees the same picture in them.
-      rects.add canvasRects(base.get().canvases, parsed, target.width, target.height)
+      # Canvases drawn into since: the same picture, drawn into again.
+      rects.add canvasRectsOf(base.get().canvases, source, target.width, target.height)
   when defined(testing):
     svgFramePixelsForTest = 0
     svgFrameMovedForTest = moved.w > 0
@@ -1120,12 +1261,24 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
     probe(phRaster):
       for r in rects:
         if r.w == target.width and r.h == target.height:
-          parsed.renderInto(target)
+          source.rasterWhole(target)
         else:
-          parsed.renderInto(target.view(r.x, r.y, r.w, r.h), r.x, r.y)
+          source.rasterWindow(target, r)
         when defined(testing):
           svgFramePixelsForTest += r.w * r.h
   except CatchableError:
+    if drawDropped and not target.isView and not copied and base.isSome and rects.area < whole:
+      # Given up for a press (DrawDropped): the buffer holds its last frame
+      # but in these boxes and the box that moved, which the next render into
+      # it draws again with what changed. Drawn whole after any other give-up.
+      var frame = base.get()
+      frame.dirty.add rects
+      if moved.w > 0:
+        frame.dirty.add moved
+      if frame.dirty.len <= 64:
+        heldFrames.add frame
+        while heldFrames.len > MaxHeldFrames:
+          heldFrames.delete(0)
     return false
   if not target.isView and not copied and base.isSome and rects.area < whole:
     # The buffer's own last frame plus these boxes, and the box whose pixels
@@ -1150,10 +1303,54 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
       heldFrames.delete(stale)
   if heldFrames.len >= MaxHeldFrames:
     heldFrames.delete(0)
-  heldFrames.add(HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: target.isView,
-    origin: target.origin, width: target.width, height: target.height, svg: parsed,
-    canvases: parsed.canvasesShown))
+  var frame = HeldFrame(buffer: panelBuffer, generation: panelGeneration, isRegion: target.isView,
+    origin: target.origin, width: target.width, height: target.height)
+  source.recordOf(frame)
+  heldFrames.add frame
   true
+
+proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool): bool =
+  ## renderSvgIntoTarget, repainting only the damage when `target` is the
+  ## panel buffer this render began on (beginPanelFrame), the render draws
+  ## nothing else (`wholeFrame`), the SVG covers it opaquely, and the buffer
+  ## still holds the SVG a render left there. `owed`: the scene background
+  ## the target still owes, settled as renderSvgIntoTarget settles it.
+  if root.isNil:
+    return false
+  # Any paint but the one damage repaint below leaves the render's box unknown.
+  inc panelPaint.paints
+  panelPaint.known = false
+  if panelBuffer.isNil or target.isNil or not wholeFrame or target.bufferPointer != panelBuffer:
+    # Not the panel's own buffer (or not the whole frame): parsed and drawn
+    # in one go, so the probe's raster carries its parse too.
+    probe(phRaster):
+      result = renderSvgIntoTarget(root, target, owed)
+    return result
+  refreshDecodeBudgetInto(forDecode = false) # a frame decodes nothing: kept interpreters stay
+  var parsed: Svg
+  try:
+    probe(phParse):
+      parsed = parseSvg(root, target.width, target.height)
+  except CatchableError:
+    return false
+  parsed.renderKept(target, owed)
+
+proc renderListFrame*(list: DisplayList, target: Image, owed: var Option[Color], wholeFrame: bool): bool =
+  ## A UI's display list into `target`, repainting only where its items
+  ## changed (ui/display_list.nim diffLists) when `target` is the panel buffer
+  ## this render began on, as renderSvgFrame does a drawing.
+  if list.isNil:
+    return false
+  inc panelPaint.paints
+  panelPaint.known = false
+  if panelBuffer.isNil or target.isNil or not wholeFrame or target.bufferPointer != panelBuffer:
+    probe(phRaster):
+      result = renderListIntoTarget(list, target, owed)
+    return result
+  refreshDecodeBudgetInto(forDecode = false) # a frame decodes nothing: kept interpreters stay
+  list.place(target.width, target.height, placedNow)
+  keepingParses:
+    result = list.renderKept(target, owed)
 
 proc renderSvgFrame*(svg: string, target: Image, owed: var Option[Color], wholeFrame: bool): bool =
   renderSvgFrame(svgRoot(svg), target, owed, wholeFrame)

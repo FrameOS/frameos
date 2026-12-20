@@ -17,7 +17,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 
 | Step | State | |
 |---|---|---|
-| 0.1 The decisions | taken | C, gradually and only for space or speed; the Defect for now; the retained tree. "A UI is an SVG" waits for 4.4 |
+| 0.1 The decisions | taken | C, gradually and only for space or speed; the Defect for now; the retained tree. "A UI is an SVG" revised by 4.4: a UI is a display list |
 | 0.2 The freeze | done | AGENTS.md, "Where the runtime is going" |
 | 0.3 Baselines | done | "Baselines", at the end |
 | 0.4 Compiled scenes deleted | done | 2026.12.0, #1239 |
@@ -41,14 +41,14 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.5 The status screen | done | #1386, −15,056 B |
 | 3.6 Per-scene heaps | not started | |
 | 3.7 Native allocations that can fail | not started | |
-| 3.8 A frame arena | not started | |
-| 4.1 Typed style | begun | the classes read in C (#1324) |
+| 3.8 A frame arena | measured, in part | the heap calls a frame counted: a tap 374 → 367, a scroll 1,240 → 411 (the display list, kept scratch); no arena |
+| 4.1 Typed style | done | the classes read in C (#1324), kept by content (99 % hits, 2 % of a fresh layout); the layout's output carries numbers (4.4) |
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
-| 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
-| 4.4 A display list | weighed, not built | about flash-neutral for 5 to 15 ms a UI render; waits for the frame arena (3.8) and a size win of its own (2026-12-20) |
-| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact |
-| 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style) |
-| 4.7 Retire the old path | begun | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the change detectors wait for 4.4 and 4.5 |
+| 4.3 The retained node tree | done | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7); refs to nodes, set from the layout before the effects (2026-12-20) |
+| 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press (2026-12-20) |
+| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules (host, 2026-12-20), a board's measurement owed |
+| 4.6 Motion without `get()` | done | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style); the glide stays on the UI's timer (no frame to gain) |
+| 4.7 Retire the old path | done | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the UI's SVG emit, pixie's kept parses, `scrollDamage` and the SVG node's UI fields gone (2026-12-20) |
 | 5.1 One host | not started | |
 | 5.2 The Pi's system agent in its own process | not started | |
 | 5.3 Settings as one table | done | `embedded/esp32/settings-store.json`, −5,312 B |
@@ -112,7 +112,7 @@ What that says of the estimates:
 | No JSON inside the device | input is values (2.4, 2.5); events, state and the C shell's 1,255 cJSON calls are JSON |
 | The system UI is JavaScript bytecode in its own runtime | **holds** (3.2 to 3.5) |
 | A scene is a module with a manifest, sharing packages; the device keeps the bytecode it compiled | in part: a scene can be one app (1.1); no packages (1.4), no cache (1.5) |
-| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | in part: in every app (4.2, 4.3); nothing is dropped (4.4) |
+| A tap re-runs the components whose state changed and repaints the nodes that changed; a render under way is dropped for it | **holds** on an ESP32: every app (4.2, 4.3), the items that changed (4.4), a render dropped for a press before it draws (4.4); a Pi's runner does not drop |
 | What moves between two states moves without JavaScript | **holds** for what classes declare (4.6): a transition, an animation; a window dragged moves on a signal of its own and as a copy (4.5); a moved box is drawn again from kept coverage, not blitted |
 | A scene that runs out of memory stops alone, on every board | no (3.6) |
 | The image under the 90 % line with every feature, uncompressed and executed in place | **holds**, by 1,872 B (v2026.12.6) |
@@ -731,15 +731,34 @@ field is a migration behind a required upgrade stop.
   display list of 4.4, text runs) comes from one block taken once and reset
   at each commit. Measure the heap calls a frame and the largest free block
   after a soak: per-frame code then neither allocates nor fragments.
+  - **Measured (2026-12-20), with 4.4:** the heap calls of a frame on a host
+    (malloc wrapped at link time, `-d:useMalloc`; a 480x480 home panel of nine
+    cards, one lit at each tap, and a list of 60 rows scrolled, the layout and
+    the repaint into three RGB565 buffers with kept frames): a tap 374 → 367,
+    a scroll 1,240 → 411. What a frame keeps as scratch stays allocated between
+    frames (the placements of a list, the compare's marks and keys, one paint
+    for every solid fill, a list's room made as large as the last one's); the
+    items that did not change are the objects they were. A square box keeping
+    its outline made a tap 313, and was taken out: a path a box for as long as
+    the box lives, which a chart of a box a column pays in memory. No arena:
+    the items outlive a frame by design (a kept frame is a list of them), and
+    what is left is the layout's nodes and the texts set again. The largest
+    free block after a soak is still to measure on a board.
 
 ## Step 4: the retained tree (decision 4)
 
 The largest step. Each item is new code behind the existing JSX entry,
 switched on per scene until it carries every sample, then the old path goes.
 
-- [ ] **4.1 Typed style.** A class string is interned and parsed once into a
+- [x] **4.1 Typed style.** A class string is interned and parsed once into a
   packed style struct; the layout reads structs; what it emits carries
   numbers, not attribute strings (`docs/ui-todo.md` item 6).
+  - **Done as far as it pays (2026-12-20).** The layout emits items with
+    numbers (4.4). A class string's read is kept by its content
+    (`readClasses`, 128 slots): a fresh layout of a list of 120 rows read
+    classes 363 times, 361 of them from the cache, 42 µs of 2,144 (2 %) on a
+    host. A program of the parsed classes, applied to what a node inherits,
+    would save part of that 2 %: not built.
   - **Begun (#1324, 2026-12-16):** the struct is there and read in C
     (`ui/fos_style.c` into `fos_box_t` / `fos_text_t`, the layout's `Box` and
     `Text`; a class that sets one field is a row of a table). A class string
@@ -778,11 +797,16 @@ switched on per scene until it carries every sample, then the old path goes.
     room four took (a node of a UI is 992 bytes, 960 before; a first version
     that kept its asks apart was 1,240, and Sudoku's peak 60 KB over). Not yet measured on
     a board.
-  - **Refs to nodes, not built (2026-12-20).** React sets `ref.current` at
-    its commit, before the effects run; here effects run once the tree is
-    read and before it is laid out, so a ref could only hold the box of the
-    layout before, which no React author expects. It goes with the commit of
-    4.4 and 3.8, where the boxes are known before the effects.
+  - **Refs to nodes (2026-12-20).** `ref={r}` on an element (useRef's object,
+    or a function) is numbered with its handlers (jsx.nim `refAttr`, C's
+    `frameos_tree_props`), and a tree that has one runs its effects after
+    the layout (`treeAfterLayout`): the layout gives each such element its
+    box, `r.current` is `{x, y, width, height}` in the UI's pixels (a
+    function ref is called with it), then the effects run, and what they set
+    is laid out again before anything is drawn, as React renders again
+    before the paint after a layout effect. A tree with no ref runs its
+    effects before the layout, as it did. `test_jsx_tree.nim` "a ref has its
+    element's box". Not yet in the scene guide (its evals first).
 - **Begun 2026-12-08 (#1283, in 2026.12.3): 4.2 and the first half of
   4.3**, behind an app's `"jsx": "tree"` (docs/jsx-ui.md "The retained
   tree"). The tree is in C (`js_runtime/jsx_native.nim`: fibers matched by
@@ -838,7 +862,7 @@ switched on per scene until it carries every sample, then the old path goes.
   A UI's render is a tenth quicker and its first render 6 % slower (reading
   every component into the tree); the rest is level, the free memory too.
   What every app on the tree did to the samples is in 4.7.
-- [ ] **4.4 A display list between layout and rasterizer**: rectangles,
+- [x] **4.4 A display list between layout and rasterizer**: rectangles,
   rounded rectangles, borders, text runs and images drawn by direct paths;
   `<svg>` content parsed into the same list and filled by pixie's path code.
   Damage is the old and new bounds of the nodes that changed;
@@ -872,6 +896,27 @@ switched on per scene until it carries every sample, then the old path goes.
     and with binary size the first objective, it waits for 3.8 and for a
     design whose list takes more out than it brings (the UI's parse goes, the
     nodes are the list).
+  - **Built (2026-12-20)**, the owner having put the image's size aside for
+    it: `ui/display_list.nim` (docs/jsx-ui.md "The display list"). The layout
+    emits items (a square box, a box's shape at a place, its border ring, a
+    run of glyphs, a picture, a gradient, the focus ring, an app's `<svg>` as
+    pixie parses it) between groups that clip and move them; nothing is
+    written as text and read back, and every number and fill is the one the
+    SVG it replaces said, so it draws pixel for pixel what that drew. Damage
+    is the items: the same item objects for what did not change (a box taken
+    back, a text set as before, a paint that says the same: `Owned`), compared
+    by identity in order and where they sit, a text glyph by glyph, an item
+    keyed by its element and place paired by content with one a frame from
+    further back drew (a card put out again); a box that scrolled moves by its
+    group (`scrollMove`, pixie's `scrollDamage` retired). A kept frame is a
+    list of item references, not a parse. A render is dropped for a press:
+    on an ESP32, a press, a release or a key waiting when a UI's render is
+    about to draw into the panel's buffer (`fos_client_press_waiting`), it
+    draws nothing, its kept frame goes back, the firmware shows nothing new
+    and its next pass answers the press with the tree and layout this one
+    made (never two in a row). Host numbers, the same UI and buffers as 3.8's:
+    a tap repaints 45,534 pixels against 44,304, a scroll 16,041 against
+    21,714; on a board, in the PR.
 - [ ] **4.5 Layers**: what moves (windows, a `<Scene>` hole that would fall
   back to a raster picture, a transform) keeps its pixels in a layer within
   the panel copy budget (`SceneRhythm.embedImage`'s); a move is a blit. The
@@ -961,7 +1006,7 @@ switched on per scene until it carries every sample, then the old path goes.
     place it had there (another of an LCD's buffers, or the same canvas,
     moved rows first from the far end: `rhythmHoleSource`, `movePixelsWithin`);
     the chrome around holes keeps a record per buffer as a whole frame does,
-    and repaints its damage and where the holes were (`renderSvgAround`); and
+    and repaints its damage and where the holes were (`renderListAround`); and
     the desktops' title-bar drag moves the window on a signal of its own,
     so its `Placed` component alone runs (Windows 98, macOS, BeOS, Classic
     Mac, NeXTSTEP, OS/2 Warp and Omarchy's floating windows, each in its own
@@ -969,9 +1014,15 @@ switched on per scene until it carries every sample, then the old path goes.
     over three kept buffers runs no scene and repaints under a third of the
     800x480 desktop, each buffer the same as a whole render. Not measured on
     a board: the bench's made-up finger on a title bar at the top of the
-    desktop never moved a window (#1450, still unexplained: such a bar is
-    in the top edge's 24 px that `edgeSwipe` holds back), and the boards'
-    scene sets open every window at the desktop's height.
+    desktop never moved a window (#1450). Explained (2026-12-20): the top
+    edge's 24 px are not in the way (a press held there is the scene's as
+    soon as it moves along the edge: a drag through the input rules, the
+    C's, from a title bar at y 14 of the 800x480 Windows 98 desktop moves
+    the window on a host), and the Advance 7.0" the bench dragged on had no
+    desktop around its scene (its stored Tap counter names no layout). Put
+    on there with one, the board ran out of room for the window on the
+    release (`scene:embed:noMemory`): a measurement on a board with room is
+    still owed.
   - **The DVD logo (2026-12-20), its placement three ways**, on the
     SenseCAP Indicator (the sample in its Windows 98 window, 30 fps asked):
     a quarter pixel (pixie's `snapMoving`, as it was) 28.2 to 29.3 fps, 32
@@ -1007,6 +1058,13 @@ switched on per scene until it carries every sample, then the old path goes.
     `Motion`, which only a node with such a class has), so a UI without
     motion keeps what it kept. Not yet: the glide and the scroll move as
     cases of it.
+  - **The glide stays on the UI's timer (2026-12-20).** A box let go is paced
+    by its UI's timer (`ui/fos_ui_events.c`), one picture after the last was
+    laid out, as a motion frame is; under motion's loop it would be laid out
+    from the clock instead, the same frames and no fewer, and its state
+    would move from the C that keeps a UI's events into the layout. Nothing
+    to gain on any panel: not done. The scroll move is the display list's
+    (4.4).
   - **`origin-*` (2026-12-20)**: Tailwind's nine, two bytes of
     `fos_moves_t`, the point `wrapMoved` turns and scales a box about. A
     transform of a value of its own is a bracketed class (`rotate-[17deg]`):
@@ -1123,4 +1181,14 @@ switched on per scene until it carries every sample, then the old path goes.
     records go with 4.4's display list (weighed above, waiting for 3.8);
     the chrome around holes keeps records of its own since 2026-12-20, so
     the records are one kind for every UI until then. The panel's own
+    detectors stay, as planned.
+  - **Retired with 4.4 (2026-12-20).** The UI's SVG emit (attribute text,
+    gradient ids), pixie's kept parses of a node (`reuse`, `parseKept`,
+    `forgetParse`, `parsedRows`, a moved viewport's children brought back),
+    its scroll compare (`scrollDamage`, `movedAs`, `align`) and the SVG
+    node's fields only the layout's output had (a path, an offset, a fill by
+    value, an outline's stamp, `opaque`): 32 bytes less in every node of an
+    app's JSX tree on a 32-bit board. A kept frame of a UI is its list,
+    compared by its items; an app's own `<svg>` still has pixie's
+    `damageRects`, its elements compared by what they draw. The panel's own
     detectors stay, as planned.

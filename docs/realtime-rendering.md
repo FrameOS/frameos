@@ -535,8 +535,9 @@ canvas was filled twice per render, by the background and by the SVG's own
 full-canvas rect, and a fill ahead of it would wipe what the damage repaint
 keeps.
 
-A box that scrolled is moved rather than drawn when that is exact (pixie's
-`scrollDamage`, asked first, `docs/jsx-ui.md` "A box that scrolled moves"):
+A box that scrolled is moved rather than drawn when that is exact (the
+display list's `scrollMove`, asked first, `docs/jsx-ui.md` "A box that
+scrolled moves"):
 the rows of the buffer inside the box move by the step (`moveRect`, timed
 as the render line's `copy`), and the strip that scrolled in plus anything
 else that changed are the boxes repainted. The moved box is part of what

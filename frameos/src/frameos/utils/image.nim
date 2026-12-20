@@ -1,6 +1,7 @@
 import pixie
 import pixie/fileformats/svg
 import pixie/fileformats/jpeg as pixie_jpeg
+import frameos/ui/display_list
 from frameos/panel_shape import RoundInset
 import base64
 import json
@@ -374,6 +375,79 @@ proc renderSvgIntoTargetWithDegrade*(root: SvgNode, target: Image, owed: var Opt
 
 proc renderSvgIntoTargetWithDegrade*(svg: string, target: Image, owed: var Option[Color]): bool =
   renderSvgIntoTargetWithDegrade(svgRoot(svg), target, owed)
+
+proc renderListIntoTarget*(list: DisplayList, target: Image, owed: var Option[Color]): bool =
+  ## A UI's display list (ui/display_list.nim) drawn straight into a buffer the
+  ## caller already owns, composited onto what is there, as an SVG is
+  ## (renderSvgIntoTarget): the scene background still owed paid first unless
+  ## the list's first paint covers the target opaquely. False when a fill was
+  ## refused (the render budget).
+  if list.isNil or target.isNil or target.width <= 0 or target.height <= 0:
+    return false
+  refreshDecodeBudgetInto()
+  try:
+    if owed.isSome:
+      if not list.coversOpaque(target.width, target.height):
+        payBackground(target, owed.get())
+      owed = none(Color)
+    list.renderInto(target)
+    true
+  except CatchableError:
+    false
+
+proc renderListIntoTarget*(list: DisplayList, target: Image): bool =
+  var owed = none(Color)
+  renderListIntoTarget(list, target, owed)
+
+proc decodeListWithFallback*(list: DisplayList, width, height: int): Option[Image] =
+  ## A UI's display list drawn into a new image of the given size.
+  refreshDecodeBudget(forDecode = false)
+  if list.isNil or width <= 0 or height <= 0:
+    return none(Image)
+  try:
+    let image = newImage(width, height)
+    list.renderInto(image)
+    some(image)
+  except CatchableError:
+    none(Image)
+
+proc renderListIntoTargetWithDegrade*(list: DisplayList, target: Image, owed: var Option[Color]): bool =
+  ## renderListIntoTarget, and when a fill is refused down the degrade ladder
+  ## as an SVG goes (renderSvgIntoTargetWithDegrade): drawn at a size the
+  ## budget allows and stretched onto the target.
+  if list.isNil:
+    return false
+  if renderListIntoTarget(list, target, owed):
+    return true
+  if owed.isSome:
+    payBackground(target, owed.get())
+    owed = none(Color)
+  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
+  var rungs: seq[tuple[width, height: int]] = @[]
+  for divisor in [1, 2, 4]:
+    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
+    if rung notin rungs and (rung.width < target.width or rung.height < target.height):
+      rungs.add(rung)
+  for rung in rungs:
+    let raster = decodeListWithFallback(list, rung.width, rung.height)
+    if raster.isNone:
+      continue
+    try:
+      target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
+    except PixieError:
+      continue
+    log(%*{
+      "event": "render:degraded",
+      "source": "ui",
+      "width": rung.width,
+      "height": rung.height,
+      "targetWidth": target.width,
+      "targetHeight": target.height,
+      "headroomBytes": availableRenderHeadroomBytes(),
+      "reason": "UI raster capped by the render budget",
+    })
+    return true
+  false
 
 proc renderSvgIntoTargetWithDegrade*(svg: string, target: Image): bool =
   var owed = none(Color)

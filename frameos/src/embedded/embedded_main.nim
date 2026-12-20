@@ -24,7 +24,7 @@ from frameos/panel_shape import boardPanelCorners, boardPanelFast, boardPanelFor
 import frameos/utils/asset_colors
 import frameos/utils/dither
 from frameos/utils/http_client import releaseStrandedHttp
-from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs
+from frameos/js_runtime/app_runtime import pumpJsAsync, nextJsAsyncMs, renderDropAsked, takeRenderDropped
 from frameos/ui/events import uiTimersPending, uiGlideDue
 import frameos/utils/image as frameos_image
 import frameos/utils/memory
@@ -938,8 +938,16 @@ proc fos_nim_render_impl(
     newGlyphCachePass() # what this render draws stays over what it would put out
     let cacheAtStart = probeBegin()
     let start = getMonoTime()
+    discard takeRenderDropped()
     let rendered = renderFrameImage()
     releaseFontFiles() # no file on the card held open between renders
+    if takeRenderDropped():
+      # A press came while it ran (fos_nim_render_panel_impl's renderDropAsked):
+      # nothing drawn, nothing to pack or show; frameos_nim_render_panel's 2,
+      # and the next pass answers it.
+      probeKeepQuiet()
+      discard takeRenderRequested()
+      return 2
     var image = rendered.image
     let source = rendered.source
     let renderedAt = getMonoTime()
@@ -1180,6 +1188,11 @@ proc fos_nim_render_alloc_impl(
     result = renderErrorFallbackAlloc(outBuf, outLen, pixelFormat.int, "Render failed: " & e.msg)
     recoverEmergencyReserve("render failure")
 
+proc fos_client_press_waiting(): bool {.importc, cdecl, raises: [].}
+
+proc pressWaiting(): bool {.nimcall, gcsafe, raises: [].} =
+  fos_client_press_waiting()
+
 proc fos_nim_render_panel_impl(
     buf: ptr UncheckedArray[uint8];
     bufLen: csize_t;
@@ -1192,9 +1205,11 @@ proc fos_nim_render_panel_impl(
   ## straight into it and nothing is packed; otherwise the canvas is packed
   ## into it as fos_nim_render_impl always does.
   setPanelTarget(buf, bufLen.int, generation)
+  renderDropAsked = pressWaiting
   try:
     result = fos_nim_render_impl(buf, bufLen, pixelFormat)
   finally:
+    renderDropAsked = nil
     setPanelTarget(nil, 0)
 
 proc fos_nim_render_1bpp_impl(buf: ptr UncheckedArray[uint8]; bufLen: csize_t): cint {.exportc, cdecl.} =

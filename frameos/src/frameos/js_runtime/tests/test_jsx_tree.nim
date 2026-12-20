@@ -819,6 +819,38 @@ suite "effects and context":
     check ui.render()[5, 5] == green
     check ui.report() == %*{"runs": 2}
 
+  test "a ref has its element's box before the effects run, and what they set is drawn in the same render":
+    let ui = newUi("""
+      const log = []
+      globalThis.report = () => JSON.stringify(log)
+      function Measured() {
+        const box = useRef(null)
+        const [wide, setWide] = useState(false)
+        useEffect(() => {
+          log.push(box.current && [box.current.x, box.current.y, box.current.width, box.current.height])
+          setWide(box.current !== null && box.current.width > 50)
+        })
+        return (
+          <div className="flex bg-white">
+            <div className="w-5 h-10" />
+            <div ref={box} className={`w-20 h-10 ${wide ? 'bg-green-500' : 'bg-red-500'}`} />
+          </div>
+        )
+      }
+      let called = null
+      export function get(app) {
+        return <div className="flex flex-col bg-white"><Measured /><div className="h-2" ref={(b) => { called = b }} /></div>
+      }
+      globalThis.report = () => JSON.stringify({ log, called })
+    """, "tests/tree-ref")
+    # The effect saw the box laid out, and set what the same render drew.
+    let first = ui.render()
+    check first[30, 5] == green
+    let r = ui.report()
+    check r["log"][0] == %*[20, 0, 80, 40]
+    # A function ref is called with its box.
+    check r["called"] == %*{"x": 0, "y": 40, "width": 200, "height": 8}
+
   test "useContext reads the nearest Provider, and a new value runs what read it, memo() or not":
     let ui = newUi("""
       const Theme = createContext('red')

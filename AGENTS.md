@@ -1343,11 +1343,11 @@
   `app.frame.fullScreen` and decides (a bare `<yield />`). Never a host's.
 - `<Scene id>` and `<yield />` are holes in the canvas wherever they can be
   (`seekHoles` in `ui/layout.nim`, `holesOf` in `app_runtime.nim`; a slot with
-  `hole` set): `renderSvgAround` draws the chrome, each scene goes through
+  `hole` set): `renderListAround` draws the chrome, each scene goes through
   `runSceneNodeRender` into a view of the canvas, and a pass the UI has nothing
   to do in never enters it (`renderChrome`, `rhythmVisitChrome`, its own
   `chromeDueAt`). One that cannot be a hole (opacity, something painted over it,
-  a scroller) is a raster image in the UI's SVG tree (`ukImage` +
+  a scroller) is a picture in the UI's display list (`ukImage` +
   `fillSceneImages`), its picture under the panel copy budget
   (`SceneRhythm.embedImage`). A scene's `<Scene>` children live in `sceneNodes`
   under negative keys. Off the ESP32 an `on*` handler on a `<Scene>` is the layout's
@@ -1407,10 +1407,19 @@
   reads the tree straight off the JS objects into pixie's `SvgNode`s (no
   JSON, no markup); an `<svg>` is drawn as it is, anything else is a UI that
   `ui/layout.nim` lays out (block, flex, grid, absolute; Tailwind classes read
-  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as SVG
-  nodes**. There is one rasterizer: never paint a UI some other way, or it
-  loses the damage repaint and the background waiver (`utils/svg_frames.nim`).
-  pixie's SVG input is the `SvgNode` tree, markup included (`parseSvgNodes`).
+  by `ui/fos_style.c`, whose Nim side is `ui/tailwind.nim`) and **emits as a
+  display list** (`ui/display_list.nim`, docs/jsx-ui.md "The display list":
+  boxes, glyph runs, pictures, an app's `<svg>` as pixie parses it, between
+  groups that clip and move them; greenfield 4.4). There is one rasterizer:
+  never paint a UI some other way, or it loses the damage repaint and the
+  background waiver (`utils/svg_frames.nim`). **Damage is the items'
+  identity**: what did not change is the same item object (a box taken back,
+  a text set as before, a paint of the same values: `Owned`), so a new item
+  kind or a new way to emit one takes back the last emit's item where it
+  says the same, or every frame repaints it; an item changed in place (a
+  picture a filler gives, a layer's pictures) moves its version on
+  (`setPicture`, `layerVersion`). pixie's SVG input is the `SvgNode` tree,
+  markup included (`parseSvgNodes`), for an `<svg>` an app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
   "The glyph cache", `pixie/paths.nim`): a glyph is kept as its coverage at
   its size and quarter pixel, four bits a pixel, and nothing of its outline
@@ -1540,7 +1549,19 @@
   picture by its ref, a theme's look) runs its component again
   (`CompOut.volatile`, `JsxMemo.themed`): a new one of those gets a mark,
   or a kept node shows the old one. A handler is found through its
-  component at the call (`treeHandler`). Scene code runs wherever the tree
+  component at the call (`treeHandler`), and so is a `ref={...}`, numbered
+  with the handlers in C and in Nim alike (`frameos_tree_props`, `refAttr`):
+  a tree with a ref runs its effects after the layout, its refs given the
+  boxes laid out first, and lays out again what they set before anything is
+  drawn (`treeAfterLayout`, `setRefs`; docs/jsx-ui.md "Refs to elements").
+  A render is a transaction: nothing on the panel or in the kept frames
+  changes until it draws, so one under way is dropped for a press waiting
+  (`renderDropAsked`, an ESP32's `fos_client_press_waiting`; the firmware's
+  `frameos_nim_render_panel` 2), its draw given up mid-way into a buffer not
+  on the glass (`DrawDropped`, the boxes it was drawing kept as the record's
+  `dirty`): a new step between the
+  layout and the draw that writes the panel or a record breaks that, and a
+  new host that can answer the question sets the hook. Scene code runs wherever the tree
   reads props and components: the C holds what it walks, and
   `test_jsx_tree.nim` has the hostile cases, run under ASan when the C
   changes (`-d:useMalloc --passC:-fsanitize=address
@@ -1651,14 +1672,16 @@
 - A frame that stays awake keeps its scene's JS interpreters between renders
   (`settleIdleJsAppRuntimes`; one holding a UI's handlers goes only when an
   allocation failed, and any discard is logged and, if it cost taps, shown on
-  the panel: `reportInterpreterDiscards`), and a whole-frame SVG on an LCD repaints only
-  pixie's damage box (`utils/svg_frames.nim`, keyed on the firmware's write
-  count per buffer): a new writer into an LCD buffer that is not a render in
-  place calls `fos_display_mark_written`. A box that scrolled has its pixels
-  moved instead where that is exactly what drawing gives (pixie's
-  `scrollDamage`, `movedAs`; docs/jsx-ui.md "A box that scrolled moves"):
-  a new kind of element, or a store that depends on the pixel's place (a
-  dither), is one `movedAs` refuses until a test shows it moves exactly.
+  the panel: `reportInterpreterDiscards`), and a whole-frame UI or SVG on an
+  LCD repaints only its damage (`utils/svg_frames.nim`, keyed on the
+  firmware's write count per buffer; a UI's from its display list's items, an
+  app's `<svg>` from pixie's `damageRects`): a new writer into an LCD buffer
+  that is not a render in place calls `fos_display_mark_written`. A box that
+  scrolled has its pixels moved instead where that is exactly what drawing
+  gives (`display_list.nim` `scrollMove`, `movable`; docs/jsx-ui.md "A box
+  that scrolled moves"): a new kind of item, or a store that depends on the
+  pixel's place (a dither), is one `movable` refuses until a test shows it
+  moves exactly.
   Something that draws whole frames from an SVG of its own and forgets what
   the rectangles held keeps the buffers' records
   (`forgetPanelRegions(wholeFrames = false)`, as `drawUi` does): forgotten
@@ -1940,7 +1963,8 @@
 - An SVG that is drawn once and let go is parsed with pixie's `lateData`
   (`renderSvgIntoTarget`, `decodeSvgWithFallback`, `frameos.draw`): a long
   path's commands exist only while it is drawn. A parse kept for its damage
-  (`svg_frames.nim`, `reuse`) is not.
+  (`svg_frames.nim`: an app's `<svg>` drawn whole, a UI's list item of one)
+  is not.
 - **A loaded scene keeps none of its apps' files** (the doc's "What a loaded
   scene keeps"): the scene reader takes a `SceneFiles` (where the scene's
   JSON lives: a file on disk, an ESP32's slot or the preview's payload by id

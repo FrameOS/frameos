@@ -605,7 +605,9 @@ totals; base 15e15db98):
   not the default until a soak under Wi-Fi traffic says it holds.
 - **Refs with setters and a native `frameos.animate`** (a drag or an
   animation without `get()`): new API, needs a design.
-- **A cheaper look at a scroll**: `scrollDamage` still tests every element
+- **A cheaper look at a scroll** (done with the display list, 2026-12-20:
+  `scrollMove` compares the box's items by identity, and a kept subtree's
+  are the same objects): `scrollDamage` tested every element
   of the box that scrolled (~11 ms of the switcher's ~460 on an
   ESP-Mosaico, 21 ms of the Browser's thousand glyphs). Elements parsed
   from the same nodes as last time (the layout's kept subtrees, a nested

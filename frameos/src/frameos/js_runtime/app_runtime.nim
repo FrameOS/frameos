@@ -4452,9 +4452,23 @@ proc paintDraw(e: JsAppEvalEnv, ctx: ptr JSContext, a1, content, o: JSValueConst
         # A UI (a photo's caption): laid out over the whole picture as the
         # app's own UI is over the canvas, in the app's pixels (the render
         # scale's share of a picture of its own, which is in the panel's),
-        # and drawn as the SVG that makes.
-        let scale = if target.own: e.runtime.jsxScale(e.owner) else: 1.0
-        node = layoutUi(node, scaledLength(image.width, scale), scaledLength(image.height, scale))
+        # and drawn as the display list that makes, where it paints.
+        let
+          scale = if target.own: e.runtime.jsxScale(e.owner) else: 1.0
+          list = layoutUi(node, scaledLength(image.width, scale), scaledLength(image.height, scale))
+          painted = list.paintedBounds(image.width, image.height)
+          x0 = clamp(floor(painted.x).int, 0, image.width)
+          y0 = clamp(floor(painted.y).int, 0, image.height)
+          x1 = clamp(ceil(painted.x + painted.w).int, 0, image.width)
+          y1 = clamp(ceil(painted.y + painted.h).int, 0, image.height)
+        if x1 <= x0 or y1 <= y0:
+          return nimBoolToJS(ctx, true)
+        var placed: Placed
+        list.renderInto(image.view(x0, y0, x1 - x0, y1 - y0), x0, y0, placed, image.width, image.height)
+        target.drewIn(x0, y0, x1 - x0, y1 - y0)
+        if target.own and optFlag(ctx, o, "autoFit", false):
+          e.fitPlaced(image)
+        return nimBoolToJS(ctx, true)
       elif node.tag != "svg":
         node = SvgNode(tag: "svg", attrs: @size, children: @[node])
     if node.attr("viewBox").len == 0 and node.attr("width").len == 0:
@@ -5798,11 +5812,35 @@ proc svgStretchesOnto*(fit: string, requestedWidth, requestedHeight, offeredWidt
     requestedWidth.int64 * offeredHeight.int64 == offeredWidth.int64 * requestedHeight.int64
   else: false
 
-proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNode,
-    requestedWidth, requestedHeight: int, reuse = false): Image =
-  ## Rasterizes an SVG into the target the scene offered this node, when
-  ## there is one of the size the scene asked for; nil when the caller should
-  ## rasterize standalone.
+proc drawInto(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
+  renderSvgIntoTarget(svg, target, owed)
+
+proc drawInto(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
+  renderListIntoTarget(list, target, owed)
+
+proc drawInto(svg: SvgNode, target: Image): bool {.inline.} =
+  renderSvgIntoTarget(svg, target)
+
+proc drawInto(list: DisplayList, target: Image): bool {.inline.} =
+  renderListIntoTarget(list, target)
+
+proc drawIntoWithDegrade(svg: SvgNode, target: Image, owed: var Option[Color]): bool {.inline.} =
+  renderSvgIntoTargetWithDegrade(svg, target, owed)
+
+proc drawIntoWithDegrade(list: DisplayList, target: Image, owed: var Option[Color]): bool {.inline.} =
+  renderListIntoTargetWithDegrade(list, target, owed)
+
+proc drawFrame(svg: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
+  renderSvgFrame(svg, target, owed, wholeFrame)
+
+proc drawFrame(list: DisplayList, target: Image, owed: var Option[Color], wholeFrame: bool): bool {.inline.} =
+  renderListFrame(list, target, owed, wholeFrame)
+
+proc svgIntoOfferedTarget[T: SvgNode | DisplayList](owner: AppRoot, context: ExecutionContext, svg: T,
+    requestedWidth, requestedHeight: int): Image =
+  ## Rasterizes an SVG, or a UI's display list, into the target the scene
+  ## offered this node, when there is one of the size the scene asked for;
+  ## nil when the caller should rasterize standalone.
   ##
   ## Paint the cell directly first. The target is the cell of the live
   ## canvas or the chain's scratch — it exists already, so rendering into it
@@ -5836,11 +5874,13 @@ proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNod
     if target.isNil:
       return nil
     var owed = takeOwedBackground(context, target)
-    var rendered = renderSvgIntoTarget(svg, target, owed)
+    var rendered = svg.drawInto(target, owed)
+    if drawDropped:
+      return target
     if not rendered and releaseRenderMemory():
-      rendered = renderSvgIntoTarget(svg, target, owed)
+      rendered = svg.drawInto(target, owed)
     if not rendered:
-      rendered = renderSvgIntoTargetWithDegrade(svg, target, owed)
+      rendered = svg.drawIntoWithDegrade(target, owed)
     if owed.isSome:
       payBackground(target, owed.get())
     return if rendered: target else: nil
@@ -5853,7 +5893,7 @@ proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNod
     let (rasterWidth, rasterHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
     if offeredWidth == rasterWidth and offeredHeight == rasterHeight:
       let (target, _) = owner.takeDecodeTarget(context)
-      if not target.isNil and renderSvgIntoTarget(svg, target):
+      if not target.isNil and svg.drawInto(target):
         return target
     return nil
   # The live canvas may still owe the scene's background: an SVG that begins
@@ -5865,12 +5905,15 @@ proc svgIntoOfferedTarget(owner: AppRoot, context: ExecutionContext, svg: SvgNod
   var owed = takeOwedBackground(context, target)
   # An LCD's buffer that only this SVG draws repaints just what changed
   # (utils/svg_frames.nim); anything else, and a refusal there, as before.
-  var rendered = renderSvgFrame(svg, target, owed, context.wholeFrame, reuse)
+  var rendered = svg.drawFrame(target, owed, context.wholeFrame)
+  if drawDropped:
+    # Given up for a press (imageFromJsx): nothing to draw again.
+    return target
   if not rendered and releaseRenderMemory():
     # A kept interpreter held what the fill needed: it goes, the frame stays.
-    rendered = renderSvgFrame(svg, target, owed, context.wholeFrame, reuse)
+    rendered = svg.drawFrame(target, owed, context.wholeFrame)
   if not rendered:
-    rendered = renderSvgIntoTargetWithDegrade(svg, target, owed)
+    rendered = svg.drawIntoWithDegrade(target, owed)
   if owed.isSome:
     # Nothing could be drawn: the consumer paints over a background.
     payBackground(target, owed.get())
@@ -6109,81 +6152,38 @@ var embeddedYieldReady*: proc(owner: FrameScene): bool {.nimcall.}
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
-var fillLayers {.threadvar.}: seq[UiLayer]
-  ## The boxes this render draws as layers (imageFromJsx): their content is
-  ## walked where their group in the frame holds their pictures.
-
-proc fillSceneImages(owner: AppRoot, context: ExecutionContext, node: SvgNode, scale: float32,
-    index: var int, ox, oy: float32, clip: array[4, float32], holes: var UiHoles): bool {.discardable.} =
-  ## The layout emitted a `<Scene>` as an `<image>` waiting for its picture
-  ## (it could not know the size before): the scenes run here, each at the
-  ## size it got, a hole straight into the canvas. Walks the UI's tree, nested
-  ## viewports included; only for a UI whose JSX held a scene. (`ox`, `oy`):
-  ## where this level's coordinates start on the UI; `clip`: left, top, right
-  ## and bottom of what shows there.
-  let id = node.attr("scene-id")
-  if id.len > 0:
+proc fillSceneImages(owner: AppRoot, context: ExecutionContext, list: DisplayList, scale: float32,
+    holes: var UiHoles) =
+  ## The layout left each `<Scene>` a picture to fill (it could not know the
+  ## size before): the scenes run here, each at the size it got, a hole
+  ## straight into the canvas. In paint order, a box that scrolls included
+  ## (ui/display_list.nim `slots`); only for a UI whose JSX held a scene.
+  var index = 0
+  for (item, x, y, clip) in list.slots:
+    if item.scene.len == 0:
+      continue
     # A hole, a layout seen on its own, a scene that is gone: nothing to show,
-    # an empty group, not a picture pixie would stretch across the bounds of
-    # every window around it.
+    # not a picture stretched across the bounds of every window around it.
     var image: Image
     if not embeddedSceneRenderer.isNil:
       let
-        x = ox + node.attrFloat("x")
-        y = oy + node.attrFloat("y")
-        w = node.attrFloat("width")
-        h = node.attrFloat("height")
+        w = item.w
+        h = item.h
         at = holes.indexAt(x, y)
-        props = node.attr("scene-props")
       if at >= 0:
         template hole: untyped = holes.items[at]
         let box = [hole.left.float32, hole.top.float32, hole.right.float32, hole.bottom.float32]
         # Nothing to put there: the chrome paints where it would have been.
-        hole.clean = not embeddedSceneRenderer(owner.scene, owner.nodeId, index, id, props, box[0], box[1], box,
-          int(hole.right - hole.left), int(hole.bottom - hole.top), true, context).isNil
+        hole.clean = not embeddedSceneRenderer(owner.scene, owner.nodeId, index, item.scene, item.sceneProps,
+          box[0], box[1], box, int(hole.right - hole.left), int(hole.bottom - hole.top), true, context).isNil
       else:
-        image = embeddedSceneRenderer(owner.scene, owner.nodeId, index, id, props, x * scale, y * scale,
+        image = embeddedSceneRenderer(owner.scene, owner.nodeId, index, item.scene, item.sceneProps,
+          x * scale, y * scale,
           [max(x, clip[0]) * scale, max(y, clip[1]) * scale, min(x + w, clip[2]) * scale, min(y + h, clip[3]) * scale],
           round(w * scale).int, round(h * scale).int, false, context)
     inc index
-    let tag = if image.isNil: "g" else: "image"
-    # What it draws changed: its parse goes, and its ancestors' (true), which
-    # hold its elements in theirs (pixie's parseSvg keeps a parse per node at
-    # any depth).
-    result = node.image != image or node.tag != tag
-    node.image = image
-    node.tag = tag
-    if result:
-      node.forgetParse()
-    return
-  var nx = ox
-  var ny = oy
-  var inner = clip
-  if node.tag == "svg" and node.attr("x").len > 0:
-    # A box that clips (ui/layout.nim): a viewport at x, y whose viewBox starts
-    # where its children's coordinates do, moved on by how far it is scrolled.
-    let
-      left = ox + node.attrFloat("x")
-      top = oy + node.attrFloat("y")
-      view = node.attr("viewBox").splitWhitespace()
-    inner = [max(clip[0], left), max(clip[1], top),
-      min(clip[2], left + node.attrFloat("width")), min(clip[3], top + node.attrFloat("height"))]
-    nx = left
-    ny = top
-    if view.len == 4:
-      nx -= parseFloat(view[0]).float32
-      ny -= parseFloat(view[1]).float32
-  var kids = node.children
-  for layer in fillLayers:
-    if layer.picture == node:
-      # A box drawn as a layer: its content, which its group held before its
-      # pictures did (utils/svg_frames.nim drawScrollLayer).
-      kids = @[layer.view]
-  for child in kids:
-    if fillSceneImages(owner, context, child, scale, index, nx, ny, inner, holes):
-      result = true
-  if result:
-    node.forgetParse()
+    # What it draws changed: its version moves on, which a kept frame compares.
+    item.setPicture(image)
 
 proc placed(v, scale: float32, limit: int): int =
   clamp(round(v * scale).int, 0, limit)
@@ -6224,8 +6224,45 @@ proc noteHoles(scene: FrameScene, holes: UiHoles) =
   if scene.holesMoved:
     scene.holesKey = key
     # The chrome's own records stay: its next render repaints where the holes
-    # were (svg_frames.nim renderSvgAround).
+    # were (svg_frames.nim renderListAround).
     forgetPanelRegions(keepChrome = true)
+
+var renderDropAsked*: proc(): bool {.nimcall, gcsafe, raises: [].}
+  ## The host's, while it renders into its panel's own buffer: a press, a
+  ## release or a key is waiting (an ESP32's touch and button queues). A UI's
+  ## render that is about to draw then draws nothing (`renderDropped`): the
+  ## host shows nothing new and its next pass answers the press, with what
+  ## this one laid out kept (docs/jsx-ui.md "A render dropped for a tap").
+var
+  renderDropped* {.threadvar.}: bool ## this render was dropped (takeRenderDropped)
+  lastRenderDropped {.threadvar.}: bool ## ... and the one before: never two in a row
+
+proc takeRenderDropped*(): bool =
+  ## Whether the render that just ran was dropped for a press, once.
+  result = renderDropped
+  renderDropped = false
+
+proc setRefs(runtime: JsAppRuntime, ctx: ptr JSContext, tree: JSValueConst, target: UiTarget) =
+  ## The boxes the layout gave the elements with a `ref` (jsx.nim refAttr),
+  ## set on their refs before the effects run, as React sets `ref.current`
+  ## at its commit: `{x, y, width, height}` in the UI's pixels, where its
+  ## scrolling boxes show the element. A function ref is called with it.
+  for (id, box) in refBoxes(target.memo):
+    let r = treeHandler(ctx, tree, id)
+    if jsIsObject(r):
+      var o = JS_NewObject(ctx)
+      const names = ["x", "y", "width", "height"]
+      for i in 0 .. 3:
+        discard JS_SetPropertyStr(ctx, o, names[i].cstring, nimFloatToJS(ctx, box[i]))
+      if JS_IsFunction(ctx, r) != 0:
+        let returned = JS_Call(ctx, r, jsUndefined(ctx), 1, addr o)
+        if JS_IsException(returned) != 0:
+          JS_FreeValue(ctx, JS_GetException(ctx))
+        JS_FreeValue(ctx, returned)
+        JS_FreeValue(ctx, o)
+      else:
+        discard JS_SetPropertyStr(ctx, r, "current", o)
+    JS_FreeValue(ctx, r)
 
 proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, root: SvgNode): Image =
   ## A JSX tree an app returned: an `<svg>` drawn as it is, anything else a
@@ -6253,7 +6290,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     regionScale = requestedWidth.float32 / max(layoutWidth, 1).float32
     sceneId = if owner.scene.isNil: "" else: owner.scene.id.string
   var
-    svg = root
+    svg = root # an app's own <svg>, drawn as it is
+    list: DisplayList # a UI, as its layout's display list
     regions: seq[UiRegion]
     layers: seq[UiLayer]
     keptTree: SvgNode
@@ -6295,17 +6333,51 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # A finger on one that has not moved it yet: its ring made now and drawn
     # between frames (svg_frames.nim scrollLayersIdle), so the first move
     # copies rows rather than drawing them all.
-    offerLayers(scrollLayersOn and (target.moving or target.pressingScroller or
+    let layersOffered = scrollLayersOn and (target.moving or target.pressingScroller or
       hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
-      not target.input.slow and not layerCanvas.isNil and layerCanvas.format in {pfRgbx, pfRgb565})
+      not target.input.slow and not layerCanvas.isNil and layerCanvas.format in {pfRgbx, pfRgb565}
+    var laidOut = root
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
       # corner here is where the last render put this UI in the scene's canvas.
       motionNow = motionClock()
-      svg = layoutUiDocked(root, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
-        regionScale, target.offsetX, target.offsetY, corners)
-      layers = takeLayers()
-      offerLayers(false)
+      for pass in 0 .. 2:
+        offerLayers(layersOffered)
+        regions.setLen(0)
+        list = layoutUiDocked(laidOut, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
+          regionScale, target.offsetX, target.offsetY, corners)
+        layers = takeLayers()
+        offerLayers(false)
+        if not runtime.jsxMemo.refs:
+          break
+        # A tree with refs: its refs get the boxes just laid out, then its
+        # effects run (jsx.nim treeAfterLayout); what they set is laid out
+        # again before anything is drawn, as React renders again before the
+        # paint after a layout effect.
+        let
+          ctx = runtime.js.context
+          entry = runtime.appEntry()
+          tree = treeValue(ctx, entry)
+        JS_FreeValue(ctx, entry)
+        var state = 0
+        var fresh = laidOut
+        withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: runtime.liveConfig,
+            context: context)):
+          runtime.setRefs(ctx, tree, target)
+          state = treeAfterLayout(ctx, tree, addr runtime.images, addr runtime.jsxMemo, fresh)
+        JS_FreeValue(ctx, tree)
+        if state < 0:
+          JS_FreeValue(ctx, JS_GetException(ctx))
+          frameos_apps.logError(owner, "JS app: an effect failed after the layout")
+          break
+        if state == 2:
+          # An effect set get()'s own state: the next render runs it.
+          runtime.motionDue = true
+          break
+        if state != 3:
+          break
+        laidOut = fresh
+        keptTree = fresh
       if layoutMotionLive() and not target.input.slow:
         # A transition under way, an animation: the next frame is due, drawn
         # from this tree (gets), on a fast panel only (a slow one drew the end).
@@ -6321,23 +6393,26 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # (ui/layout.nim build): that one is the tree to keep for the pointer's
     # render, and this equal copy goes.
     let kept = target.memo.source
-    if not kept.isNil and kept != root and runtime.lastJsx == root:
+    if laidOut != root:
+      # Its effects changed it after the layout: the tree laid out is the one.
+      keptTree = if kept.isNil: laidOut else: kept
+    elif not kept.isNil and kept != root and runtime.lastJsx == root:
       keptTree = kept
   # `<img src="https://…">`: each picture at the size it got, here or on its
   # way (a slow panel fetches it now: one refresh with every picture).
-  if runtime.jsxMemo.sawUrl and root.tag != "svg":
-    runtime.fillUrlImages(owner, context, svg, regionScale, target.input.slow)
+  if runtime.jsxMemo.sawUrl and not list.isNil:
+    runtime.fillUrlImages(owner, context, list, regionScale, target.input.slow)
   # Its videos: the frame due now, at the size each `<img>` got (js_video.nim).
   when not defined(frameosEmbedded) and not defined(frameosWasm):
-    if runtime.videos.len > 0 and root.tag != "svg":
-      runtime.fillVideos(owner, context, svg, regionScale,
+    if runtime.videos.len > 0 and not list.isNil:
+      runtime.fillVideos(owner, context, list, regionScale,
         runtime.videoSpots(owner, context, target, requestedWidth, requestedHeight, regionScale))
   # The scenes it embeds, each drawn now that its size is known. The offered
   # target comes after: its corner moves the slots only when it is a cell.
   let firstSlot = if owner.scene.isNil: 0 else: owner.scene.slots.len
   var holes: UiHoles
   var aroundHolesOf: Image
-  if runtime.jsxMemo.sawScene and root.tag != "svg":
+  if runtime.jsxMemo.sawScene and not list.isNil:
     holes = holesOf(owner, context, target, requestedWidth, requestedHeight, regionScale)
     for i in 0 ..< holes.count:
       if holes.items[i].clean:
@@ -6348,12 +6423,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       holes = UiHoles()
     if not owner.scene.isNil:
       noteHoles(owner.scene, holes)
-    var index = 0
-    fillLayers = layers
-    fillSceneImages(owner, context, svg, regionScale, index, 0, 0,
-      [0'f32, 0, layoutWidth.float32, layoutHeight.float32], holes)
-    fillLayers.setLen(0)
-  if not target.isNil and root.tag != "svg":
+    fillSceneImages(owner, context, list, regionScale, holes)
+  if not target.isNil and not list.isNil:
     # Its boxes that scroll as layers, now that what they hold has its
     # pictures: each drawn where it changed, its picture in the frame.
     let layersOf = sceneId & ":" & $owner.nodeId.int
@@ -6362,7 +6433,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     for layer in layers:
       var wanted = 0
       probe(phLayer):
-        wanted = drawScrollLayer(layersOf, layer.key, layer.view, layer.picture, layer.vx, layer.vy, layer.vw,
+        wanted = drawScrollLayer(layersOf, layer.key, list, layer.group, layer.vx, layer.vy, layer.vw,
           layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
@@ -6373,7 +6444,23 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
         runtime.layerRefused = false
     endScrollLayers(layersOf)
   var intoTarget: Image
-  if not aroundHolesOf.isNil:
+  if aroundHolesOf.isNil and context.wholeFrame and not renderDropAsked.isNil and not lastRenderDropped and
+      panelFrameActive() and renderDropAsked():
+    # A press, a release or a key came while this ran: nothing is drawn, and
+    # the host's next pass answers it. What it read and laid out stays, its
+    # regions included, as a render that drew would leave them (the handlers
+    # are this tree's): the panel and its kept frame are what change only
+    # once a render draws. Never two in a row, so a stream of taps still
+    # shows a picture.
+    renderDropped = true
+    lastRenderDropped = true
+    dropPanelFrame()
+    let (dropTarget, _) = owner.takeDecodeTarget(context, deferBackground = true)
+    if not dropTarget.isNil:
+      discard takeOwedBackground(context, dropTarget) # it holds the last frame, whole
+    intoTarget = dropTarget
+  elif not aroundHolesOf.isNil:
+    lastRenderDropped = false
     # The chrome around the holes, the scenes straight into them: no picture of
     # them to make, none to composite, and what is not due stays.
     var boxes: seq[PixelBox]
@@ -6383,15 +6470,32 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
         boxes.add((h.left.int, h.top.int, int(h.right - h.left), int(h.bottom - h.top)))
     var owed = takeOwedBackground(context, aroundHolesOf)
     probe(phDraw):
-      if not renderSvgAround(svg, aroundHolesOf, boxes, owed, reuse = true) and
-          not (releaseRenderMemory() and renderSvgAround(svg, aroundHolesOf, boxes, owed, reuse = true)):
+      if not renderListAround(list, aroundHolesOf, boxes, owed) and
+          not (releaseRenderMemory() and renderListAround(list, aroundHolesOf, boxes, owed)):
         frameos_apps.logError(owner, "JS app: JSX failed to render around its scenes")
     intoTarget = aroundHolesOf
   else:
-    # A UI's nodes come back from the layout where they did not change.
-    probe(phDraw):
-      intoTarget = svgIntoOfferedTarget(owner, context, svg, requestedWidth, requestedHeight,
-        reuse = root.tag != "svg")
+    # A UI's items come back from the layout where they did not change. The
+    # draw too is given up for a press that comes while it runs, into a
+    # buffer nobody sees yet: its record goes (renderKept keeps none of a
+    # draw that failed), so the next render into it draws it whole.
+    let droppable = not list.isNil and context.wholeFrame and not renderDropAsked.isNil and
+      not lastRenderDropped and panelFrameActive()
+    lastRenderDropped = false
+    drawDropped = false
+    if droppable:
+      drawDropAsked = renderDropAsked
+    try:
+      probe(phDraw):
+        intoTarget =
+          if list.isNil: svgIntoOfferedTarget(owner, context, svg, requestedWidth, requestedHeight)
+          else: svgIntoOfferedTarget(owner, context, list, requestedWidth, requestedHeight)
+    finally:
+      drawDropAsked = nil
+    if drawDropped:
+      drawDropped = false
+      renderDropped = true
+      lastRenderDropped = true
   if not intoTarget.isNil:
     if intoTarget.width == requestedWidth and intoTarget.height == requestedHeight:
       let
@@ -6408,7 +6512,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
           runtime.keepUiRegions(owner, sceneId, regions, localX, localY, regionScale)
     return intoTarget
   let (svgWidth, svgHeight) = boundedRequestedDimensions(requestedWidth, requestedHeight)
-  let image = decodeSvgWithFallback(svg, svgWidth, svgHeight)
+  let image = if list.isNil: decodeSvgWithFallback(svg, svgWidth, svgHeight)
+              else: decodeListWithFallback(list, svgWidth, svgHeight)
   if image.isSome:
     let (canvasWidth, canvasHeight) =
       if context.hasImage and not context.image.isNil: (context.image.width, context.image.height)
@@ -6417,7 +6522,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       runtime.keepUiRegions(owner, sceneId, regions, 0, 0, regionScale)
     return image.get()
   frameos_apps.logError(owner, "JS app returned JSX that failed to render: " &
-    svgDecodeError(svg, svgWidth, svgHeight))
+    (if list.isNil: svgDecodeError(svg, svgWidth, svgHeight) else: "no room to draw its UI"))
   nil
 
 {.pop.}

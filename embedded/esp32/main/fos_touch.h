@@ -227,6 +227,8 @@ esp_err_t fos_touch_start(void);
 bool fos_touch_process_events(void);
 /* A report sits in the queue unprocessed. */
 bool fos_touch_pending(void);
+/* A press or a release sits in the queue (a move does not count). */
+bool fos_touch_press_pending(void);
 /* A finger is on the glass now (the touch task's last report). */
 bool fos_touch_finger_down(void);
 /* The controller's own key is pressed (fos_touch_key_t, as its last ready

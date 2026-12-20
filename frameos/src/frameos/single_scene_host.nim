@@ -28,7 +28,7 @@ import ./js_runtime/run_budget
 import ./render_probe
 import ./ui/layout
 import ./ui/tree
-from ./utils/image import renderSvgIntoTarget
+from ./utils/image import renderListIntoTarget
 from ./utils/svg_frames import forgetPanelFrames
 from ./ui/events import uiMoving
 import pixie/fileformats/svg
@@ -914,7 +914,7 @@ proc drawDiscardNotice(image: Image) =
   classes.px("text", height div 2 - 2)
   try:
     let strip = image.view(0, image.height - height, image.width, height)
-    discard renderSvgIntoTarget(layoutUi(el("div", classes, SvgNode(text: DiscardNoticeText)), image.width, height), strip)
+    discard renderListIntoTarget(layoutUi(el("div", classes, SvgNode(text: DiscardNoticeText)), image.width, height), strip)
   except CatchableError:
     discard # a notice is not worth a render
   # Nothing about what these buffers hold can be trusted now: the next pass

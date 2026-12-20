@@ -447,6 +447,20 @@ bool fos_touch_pending(void)
     return s_count > 0;
 }
 
+/* A press or a release queued, not a move: what a render under way is
+ * dropped for (frameos_nim_render's `renderDropAsked`, docs/jsx-ui.md "A
+ * render dropped for a tap"). */
+bool fos_touch_press_pending(void)
+{
+    bool found = false;
+    portENTER_CRITICAL(&s_queue_lock);
+    for (uint8_t i = 0; i < s_count && !found; i++) {
+        found = s_queue[(s_head + i) % TOUCH_QUEUE_LEN].kind != FOS_TOUCH_MOVE;
+    }
+    portEXIT_CRITICAL(&s_queue_lock);
+    return found;
+}
+
 bool fos_touch_key_down(void)
 {
     return s_key_down;
