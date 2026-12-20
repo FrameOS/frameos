@@ -412,6 +412,63 @@ The preview lists names only.
   five on e-paper, counted from the last tap or key. An ESP32 that deep-sleeps
   stays awake that long when the switcher opens, so its keys are heard.
 
+## A tile's menu
+
+*Written 2026-12-20.*
+
+Hold a tile (a long press, the dispatcher's `longPress`: half a second on a
+touch screen; the menu key on a keyboard, `ContextMenu`) and a small menu
+opens under it, or over it, or beside it, wherever the list has the room:
+
+- **Open**, as a tap.
+- **Add to favourites** / **Remove from favourites** (below).
+- **Update**, where the frame's control plane lists a newer version of a
+  scene that came from the store (`frameos.store().updates`, a row the frame
+  may take: not one only the owner may): the store's `update`, the same as
+  the Scene store's Update. The menu stays open and says how it goes
+  (Updating…, Updated., the host's refusal in words).
+- **Show in store**, for a scene that came from the store, where the frame
+  has the Scene store (docs/scene-store.md "Opened on a scene"): the store
+  opens on that scene's page.
+- **Edit code**, where the frame has the Code editor: it opens on the scene
+  (its public field `open`, docs/code-editor.md).
+- **Remove from frame**, tapped twice (the second tap says so first): the
+  store's `remove`, for a scene that came from the store, or any scene on a
+  frame no plane holds (`removeAny`). A removal that went closes the menu, and
+  the scene leaves the favourites.
+
+The store's items are there only where the frame has a store host and its
+settings on the screen are on (`frameos.store()` is not null): never in the
+browser preview, on a board its plane renders, or where the owner turned the
+settings off. Its config.json asks for `frame` and `store` (docs/system-apps.md),
+as the scene settings' does.
+
+A tap outside the menu, Back, the list scrolled under it, or the switcher
+opened again closes it. While it is open the keys walk it, not the tiles: a
+frame's `next` / `down` and `prev` / `up` (a keyboard's arrows and Tab) light
+an item, `primary` picks it, `back` and `menu` close it. On e-paper a hold on a
+tile is its menu too (an element with an `onLongPress` keeps its long press,
+docs/jsx-ui.md), and a board of keys alone (`takesNoTaps`) has none.
+
+### Favourites
+
+A favourite is in a group of its own at the top of the list, **Favourites**,
+in the order the scenes were made favourites, and stays in its own group too:
+the list's other groups and colors are as they were (a favourite's icon keeps
+its own group's color). A search lists each scene once. Where no scene has a
+category, the rest go under **All scenes** while there are favourites.
+
+The list is the frame's own, like its layout choice and its Wi-Fi network: no
+plane is told, and a push of scenes leaves it as it is. It is kept as the
+state of `frame-favourites` (`{"ids": [...]}`, at most 256), where the hosts
+keep the frame's layout choice (`frame-layout`, layout_choice.nim): the Pi's
+`state/scene-frame-favourites.json`, an ESP32's scene state store. The
+switcher reads and writes it through `frameos.frame("favourites", ids)`
+(`frame_page.nim`: a list given is kept, the list kept is the answer), an
+operation of the system apps' door, not a native of its own. A favourite the
+frame no longer has is left out of the list and kept: a scene that comes back
+is a favourite again.
+
 ### Why not "press the key N times for the Nth scene"
 
 The button layer (`frameos/input_state.nim`) makes one event of each press,

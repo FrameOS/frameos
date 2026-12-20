@@ -110,6 +110,25 @@ across a switch for its life, as a frame keeps them on disk. A plane's renders
 never turn it on: each is a fresh runtime, where a preview would be gone at the
 next one.
 
+### Opened on a scene
+
+The Scene store has a public field, `open`: a store scene's id. Set (by
+`setCurrentScene {sceneId, state: {open}}`, the scene list's Show in store,
+docs/scene-switcher.md "A tile's menu"), the store clears it and opens on that
+scene's page, asking the store for the scene alone
+(`GET /api/store/device/scenes/{id}?version=…`, as a listing has it) and saying
+Loading… meanwhile; a scene the store does not offer says so, and Back goes to
+where the store was. The same pattern as the Code editor's `open` and the
+Files app's `file`.
+
+### What the frame holds, on a tile
+
+A tile's corner says what the frame holds of the scene: a green check for one
+it has, a yellow arrow for one with a newer version (the listing's `version`
+over the installed `v`, or the plane's `updates` naming it), the play mark for
+the one being previewed. A scene's page says the same beside its name (On this
+frame, An update is ready). E-paper draws the marks in ink.
+
 ### Browsing
 
 The store this frame knows (its cloud provider, else `https://cloud.frameos.net`)

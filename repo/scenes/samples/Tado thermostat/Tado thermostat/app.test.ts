@@ -31,6 +31,13 @@ function textOf(node: any): string {
   if (typeof node.type === 'function') return textOf(node.type(node.props || {}))
   return textOf(node.props?.children)
 }
+// Whether a drawn tree has an element of this type anywhere.
+function hasTag(node: any, tag: string): boolean {
+  if (node === null || node === undefined || typeof node !== 'object') return false
+  if (Array.isArray(node)) return node.some((each) => hasTag(each, tag))
+  if (typeof node.type === 'function') return hasTag(node.type(node.props || {}), tag)
+  return node.type === tag || hasTag(node.props?.children, tag)
+}
 const form = (body: string) => {
   const out: Record<string, string> = {}
   for (const part of String(body || '').split('&')) {
@@ -348,6 +355,55 @@ describe('the knob', () => {
     frameos.remember('dragging', null)
     at(NOW + 5100, () => get(app, makeContext()))
     expect(JSON.parse(http.calls[0][1].body).setting.temperature).toEqual({ celsius: 23 })
+  })
+
+  it('asks tado° nothing while the ring is dragged, though a read is due, and reads once the change has gone', () => {
+    const http = tado()
+    const stale = NOW - 2 * 3600 * 1000
+    const app = makeApp({
+      state: ready({ last: { rooms: { '1': { t: 20.4, h: 48, set: 21, heat: 0, win: false, away: false, offline: false, manual: null, next: null, at: stale } } } }),
+    })
+    // A finger down on the ring: every render of the drag draws the dial alone.
+    frameos.remember('pending', { room: '1', set: 22, at: NOW })
+    frameos.remember('dragging', NOW)
+    for (let ms = 0; ms <= 3000; ms += 250) {
+      frameos.remember('pending', { room: '1', set: 22 + ms / 1000, at: NOW + ms })
+      frameos.remember('dragging', NOW + ms)
+      const tree = at(NOW + ms, () => get(app, makeContext()))
+      // No glow under the dial while the finger is on it: the steps draw less.
+      expect(hasTag(tree, 'radialGradient')).toBe(false)
+    }
+    expect(http.calls.length).toBe(0)
+    // Lifted: still nothing until the dial has been still for a while.
+    frameos.remember('dragging', null)
+    const lifted = at(NOW + 3100, () => get(app, makeContext()))
+    expect(hasTag(lifted, 'radialGradient')).toBe(true)
+    expect(http.calls.length).toBe(0)
+    // Then the change, as one request, and no read beside it.
+    at(NOW + 7100, () => get(app, makeContext()))
+    expect(urls(http)).toEqual(['PUT https://my.tado.com/api/v2/homes/1234/zones/1/overlay'])
+    expect(JSON.parse(http.calls[0][1].body).setting.temperature).toEqual({ celsius: 25 })
+  })
+
+  it('tries a read that failed again after a while, not on every render', () => {
+    let down = true
+    const http = tado({ 'zones/1/state': () => (down ? mock.response(503, 'Service Unavailable') : mock.response(200, zoneState(), { headers: LIMITS })) })
+    const stale = NOW - 2 * 3600 * 1000
+    const app = makeApp({
+      state: ready({ last: { rooms: { '1': { t: 20.4, h: 48, set: 21, heat: 0, win: false, away: false, offline: false, manual: null, next: null, at: stale } } } }),
+    })
+    at(NOW, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(1)
+    // A tap's renders meanwhile ask nothing.
+    at(NOW + 1000, () => onEvent(app, button('next')))
+    at(NOW + 1000, () => onEvent(app, makeContext({ event: 'back' })))
+    at(NOW + 2000, () => get(app, makeContext()))
+    at(NOW + 9000, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(1)
+    down = false
+    at(NOW + 31000, () => get(app, makeContext()))
+    expect(http.calls.length).toBe(2)
+    expect(app.state.last.rooms['1'].at).toBe(NOW + 31000)
   })
 
   it('goes back to the schedule on a press of the knob when set by hand', () => {

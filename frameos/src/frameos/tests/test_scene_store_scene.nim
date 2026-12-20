@@ -116,10 +116,14 @@ proc storeAnswer(url: string): string =
         else: %*{"slug": slug, "title": title})
   $answer
 
+var oneScene = "" ## the store's answer for one scene by its id ("": 404)
+
 jsIoHook = proc(request: JsIoRequest): JsIoResult {.gcsafe, nimcall.} =
   {.cast(gcsafe).}:
     withLock requestsLock:
       requests.add request.url
+    if "/api/store/device/scenes/" in request.url:
+      return JsIoResult(code: if oneScene.len > 0: 200 else: 404, body: if oneScene.len > 0: oneScene else: "{}")
     if "/api/store/device/scenes?" in request.url:
       return JsIoResult(code: 200, body: if realStore: storeAnswer(request.url) else: page)
     if request.url.startsWith("https://thumbs.test/"):
@@ -852,5 +856,76 @@ suite "the Scene store scene":
     let scene = opened(config, "updates-no-plane", %*{"cat": "updates"})[0]
     check scene.state{"spot"}{"cat"}.getStr() == "featured"
     facts["removeAny"] = %false
+    check problems.len == 0
+    if problems.len > 0: echo problems
+
+  proc near(image: Image, color: string): int =
+    ## How many pixels are this color, or nearly.
+    let c = parseHtmlColor(color).rgbx
+    for y in 0 ..< image.height:
+      for x in 0 ..< image.width:
+        let p = image[x, y]
+        if abs(p.r.int - c.r.int) + abs(p.g.int - c.g.int) + abs(p.b.int - c.b.int) < 12: inc result
+
+  test "a tile says what the frame holds: a green check, a yellow arrow for an update":
+    problems = @[]
+    realStore = false
+    page = $listing(sixScenes, more = true)
+    let first = "00000000-0000-4000-8000-000000000000" # Bouncing logo, version 3
+    defer: facts["installed"] = %*[]
+    facts["installed"] = %*[]
+    let (scene, plain) = opened(frame(800, 480), "marks-none", %*{})
+    facts["installed"] = %*[{"id": "bounce", "store": first, "v": 3}]
+    let held = draw(scene, frame(800, 480), "marks-installed")
+    facts["installed"] = %*[{"id": "bounce", "store": first, "v": 2}]
+    let older = draw(scene, frame(800, 480), "marks-update")
+    checkpoint $(plain.near("#16a34a"), held.near("#16a34a"), plain.near("#facc15"), older.near("#facc15"))
+    check held.near("#16a34a") > plain.near("#16a34a") + 50
+    check older.near("#facc15") > plain.near("#facc15") + 50
+    check problems.len == 0
+
+  test "another scene opens it on a scene's page with its field `open`":
+    problems = @[]
+    asked = @[]
+    realStore = false
+    page = $listing(sixScenes, more = true)
+    let id = "00000007-0000-4000-8000-000000000007"
+    oneScene = $(%*{"id": id, "name": "Tides", "category": "weather", "version": 4, "by": "FrameOS",
+      "about": "The tides where you are.", "image": nil, "thumb": nil})
+    defer:
+      oneScene = ""
+      facts["installed"] = %*[]
+    facts["installed"] = %*[{"id": "tides", "store": id, "v": 3}]
+    let config = frame(800, 480)
+    let (scene, _) = opened(config, "open-field", %*{})
+    # As setCurrentScene {sceneId, state: {open}} sets a public field.
+    scene.state["open"] = %id
+    discard draw(scene, config, "open-field-loading")
+    check scene.state{"spot"}{"detail"}{"pending"}.getBool()
+    discard settle()
+    discard draw(scene, config, "open-field-page")
+    check scene.state{"spot"}{"detail"}{"name"}.getStr() == "Tides"
+    check scene.state{"open"}.getStr() == ""
+    check requested("/api/store/device/scenes/" & id).len == 1
+    # Its page offers the update the frame can take.
+    var updated = false
+    for x in countup(420, 780, 20):
+      for y in countup(BelowHeader, 470, 10):
+        scene.tap(x, y)
+        if asked.len > 0 and asked[^1][1] == "update":
+          updated = true
+          break
+      if updated: break
+    check updated
+    # A scene the store does not offer: its words, and Back to where it was.
+    oneScene = ""
+    scene.state["open"] = %"00000008-0000-4000-8000-000000000008"
+    discard draw(scene, config, "open-field-missing-loading")
+    discard settle()
+    discard draw(scene, config, "open-field-missing")
+    check scene.state{"spot"}{"detail"}{"pending"}.getBool()
+    runEvent(scene, ExecutionContext(scene: scene, event: "back", payload: %*{}, loopIndex: 0, loopKey: ".", nextSleep: -1))
+    discard draw(scene, config, "open-field-back")
+    check scene.state{"spot"}{"detail"}.kind == JNull
     check problems.len == 0
     if problems.len > 0: echo problems

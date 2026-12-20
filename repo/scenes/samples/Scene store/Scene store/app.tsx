@@ -25,7 +25,13 @@
 // each was scrolled) is the private `spot` field, kept on disk: preview a
 // scene, come back to the store, and it opens on the same spot, drawn from
 // what it showed before any answer comes back. Pages already seen are kept
-// with frameos.remember. Only the rows near what shows are built.
+// with frameos.remember. Only the rows near what shows are built. Another
+// scene opens it on one store scene's page with the public field `open` (that
+// scene's store id, read once and cleared): the scene list's Show in store.
+//
+// A tile's corner says what the frame holds of the scene: a green check for
+// one it has, a yellow arrow for one with an update, the play mark for the
+// one being previewed.
 //
 // The scenes on the frame that have a newer version in the store are the
 // frame's control plane's to say (frameos.store().updates): an Updates entry
@@ -268,6 +274,52 @@ const failedRecently = (key) => {
 
 const answered = (answer) => answer && Array.isArray(answer.scenes)
 
+// One store scene's own row ({id, name, category, version, ...}, as a listing
+// has it), for a page opened by its id (the public field `open`): kept while
+// this interpreter lives, asked in the render where `env.sync`, else off it.
+// {scene} once it is in, {error} when the store said no.
+const rows = new Map()
+const STORE_ID = /^[0-9a-f-]{36}$/i
+function sceneRow(id, env) {
+  const key = 's:' + id
+  if (rows.has(id)) return { scene: rows.get(id) }
+  const error = failedRecently(key)
+  if (error) return { error }
+  if (asking.has(key)) return {}
+  const url = `${env.base}/api/store/device/scenes/${id}${env.facts && env.facts.version ? '?version=' + encode(env.facts.version) : ''}`
+  const take = (answer) => {
+    if (!answer || answer.id !== id || typeof answer.name !== 'string') return false
+    rows.set(id, answer)
+    return true
+  }
+  const codeOf = (status) => (status === 404 ? 'invalid_scene' : status === 429 ? 'rate_limited' : 'store_unavailable')
+  if (env.sync) {
+    let code = 'store_unavailable'
+    try {
+      const response = frameos.httpRequest(url, { timeoutMs: 15000 })
+      code = codeOf(response.status)
+      if (response.status === 200 && response.body && take(JSON.parse(response.body))) return { scene: rows.get(id) }
+    } catch (e) {
+      // the words below
+    }
+    failures.set(key, { at: Date.now(), code })
+    return { error: code }
+  }
+  asking.add(key)
+  fetch(url, { timeoutMs: 15000 })
+    .then((r) => (r.ok ? r.json() : Promise.reject(codeOf(r.status))))
+    .then((answer) => {
+      if (!take(answer)) throw 'store_unavailable'
+      failures.delete(key)
+    })
+    .catch((e) => failures.set(key, { at: Date.now(), code: typeof e === 'string' ? e : 'store_unavailable' }))
+    .finally(() => {
+      asking.delete(key)
+      frameos.dispatch('render')
+    })
+  return {}
+}
+
 // A page of the store, off the render; the scene draws again when it is in.
 function fetchListing(url, key, look) {
   asking.add(key)
@@ -492,12 +544,22 @@ function updatesOf(facts) {
   )
 }
 
-// What the frame holds of a store scene: installed (and how old), previewed.
+// What the frame holds of a store scene: installed (and how old: the listing
+// has a newer version, or the plane says it has one), previewed.
 function standing(scene, facts) {
   if (!facts) return {}
   const mine = (facts.installed || []).find((row) => row.store === scene.id)
   const preview = facts.preview && facts.preview.store === scene.id ? facts.preview : null
-  return { mine, preview, newer: !!mine && mine.v < scene.version }
+  const listed = !!mine && (mine.v < scene.version || (updatesOf(facts) || []).some((row) => row.store === scene.id))
+  return { mine, preview, newer: listed }
+}
+
+// A tile's mark at its corner, in the colors a phone's app store says the same
+// with: green for a scene the frame holds, yellow for one with an update, the
+// accent for one being previewed; ink alone on e-paper.
+function markTone(look, mark) {
+  if (look.ink || !mark || mark === PLAY) return look.accent
+  return mark === UP ? 'bg-[#facc15] text-[#1c1917]' : 'bg-[#16a34a] text-white'
 }
 
 const letterOf = (name) => (name || '?').trim().charAt(0).toUpperCase()
@@ -526,6 +588,7 @@ function Tile({ look, scene, base, facts, shape }) {
       scene={scene}
       thumb={shape.pictures ? coverFor(base, scene, coverPixels(look, shape.box)) : ''}
       mark={preview ? PLAY : newer ? UP : mine ? CHECK : ''}
+      tone={markTone(look, preview ? PLAY : newer ? UP : mine ? CHECK : '')}
       w={shape.w}
       h={shape.h}
       box={shape.box}
@@ -533,7 +596,6 @@ function Tile({ look, scene, base, facts, shape }) {
       pictures={shape.pictures}
       hue={hueOf(look, scene.category)}
       press={look.press}
-      accent={look.accent}
       pageColor={look.pageColor}
       z={zoom}
     />
@@ -542,7 +604,7 @@ function Tile({ look, scene, base, facts, shape }) {
 
 // The tile itself, from plain values only, so that memo() finds it the same
 // render after render (its tap made inside, as memo() wants).
-const TileView = remembered(({ scene, thumb, mark, w, h, box, boxH, pictures, hue, press, accent, pageColor }) => {
+const TileView = remembered(({ scene, thumb, mark, tone, w, h, box, boxH, pictures, hue, press, pageColor }) => {
   const icon = iconOf(scene)
   // Pictures nearly square in the corners, icons as an app's.
   const r = pictures ? 4 : 12
@@ -568,8 +630,8 @@ const TileView = remembered(({ scene, thumb, mark, w, h, box, boxH, pictures, hu
           </div>
         ) : null}
         {mark ? (
-          <div className={`absolute -right-1 -top-1 flex items-center justify-center w-[${px(20)}] h-[${px(20)}] rounded-full ${accent}`}>
-            <Glyph d={mark} size={13} stroke={mark === PLAY ? 0 : 3} />
+          <div className={`absolute -right-1 -top-1 flex items-center justify-center w-[${px(22)}] h-[${px(22)}] rounded-full ${tone}`}>
+            <Glyph d={mark} size={14} stroke={mark === PLAY ? 0 : 3} />
           </div>
         ) : null}
       </div>
@@ -880,6 +942,14 @@ function Detail({ look, spot, facts, base, hasHost, room, save }) {
       <span look="muted" className={`text-[${px(14)}] ${look.muted} truncate`}>
         {[scene.by || 'FrameOS', shelfTitle(spot, scene.category), `version ${scene.version}`].filter(Boolean).join(' · ')}
       </span>
+      {mine && !preview ? (
+        <div className={`flex items-center gap-[${px(6)}] text-[${px(14)}] font-bold`}>
+          <div className={`flex items-center justify-center w-[${px(20)}] h-[${px(20)}] rounded-full shrink-0 ${markTone(look, newer ? UP : CHECK)}`}>
+            <Glyph d={newer ? UP : CHECK} size={13} stroke={3} />
+          </div>
+          <span>{newer ? 'An update is ready' : 'On this frame'}</span>
+        </div>
+      ) : null}
       {scene.about ? <span className={`text-[${px(15)}] leading-snug line-clamp-5`}>{scene.about}</span> : null}
       {isLayout ? <span look="muted" className={`text-[${px(13)}] ${look.muted}`}>{layoutLine(facts, spot, scene, mine, preview)}</span> : null}
       {mine && newer ? (
@@ -950,6 +1020,22 @@ function getInRoom(app, frame, context) {
   const updates = updatesOf(facts)
   if (spot.cat === 'updates' && !planeLists(facts)) spot.cat = ''
   if (side && !spot.cat && !spot.q) spot.cat = shelvesOf(spot)[0].slug
+  // Opened on one scene's page: the public field `open`, a store scene's id
+  // (the scene list's "Show in store"), read once and cleared. Its page shows
+  // once the store has said what the scene is.
+  const wanted = typeof app.state.open === 'string' ? app.state.open.trim() : ''
+  if (wanted) {
+    frameos.setState('open', '')
+    if (STORE_ID.test(wanted) && !(spot.detail && spot.detail.id === wanted)) {
+      confirmDelete = ''
+      spot.detail = { id: wanted, pending: true }
+    }
+  }
+  let opening = null
+  if (spot.detail && spot.detail.pending) {
+    opening = sceneRow(spot.detail.id, env)
+    if (opening.scene) spot.detail = opening.scene
+  }
   // A layout being tried: once the frame holds it (the preview is in), every
   // scene wears it, this store too; the host shows the store again in it.
   const tried = spot.tried
@@ -1213,6 +1299,15 @@ function getInRoom(app, frame, context) {
 
   if (level === 2) {
     saveSpot(app, spot)
+    if (spot.detail.pending) {
+      return page(
+        opening && opening.error ? (
+          trouble(opening.error, retry('s:' + spot.detail.id))
+        ) : (
+          <div className={`flex items-center justify-center flex-1 text-[${px(15)}] ${look.muted}`}>Loading…</div>
+        )
+      )
+    }
     // Beside the side panel, laid out for the pane's width.
     const paneLook = side ? { ...look, width: paneWidth * zoom, wide: paneWidth >= 560 } : look
     return page(<Detail look={paneLook} spot={spot} facts={facts} base={base} hasHost={hasHost} room={bodyHeight} save={save} />)

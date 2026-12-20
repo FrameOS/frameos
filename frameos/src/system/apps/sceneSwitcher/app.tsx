@@ -17,9 +17,18 @@
 // takes taps and the panel is not round) keeps the scenes whose name or
 // category holds what is typed (`query`, cleared each time it opens).
 //
+// A tile held (a long press; the menu key on a keyboard) opens its menu: Open,
+// Add to (or Remove from) favourites, and where the frame has them Update,
+// Show in store, Edit code and Remove from frame (pressed twice). The
+// favourites are the list's first group, in the order they were picked: the
+// frame's own list, on its disk beside its layout choice and told to no plane
+// (`frameos.frame('favourites')`, frame_page.nim).
+//
 // What it keeps is the scene's state (an ESP32 that sleeps lets its
 // interpreter go between renders): the highlight, the search, when it was last
-// touched, where the list is scrolled and the room it was laid out in.
+// touched, where the list is scrolled and the room it was laid out in, and the
+// menu open (`menu`, the key on it `menuLit`, a remove to confirm `confirm`,
+// what it asked of the store `asked`).
 
 const GEAR =
   'M20 9L21 3L27 3L28 9L32 11L36 7L41 12L37 16L39 20L45 21L45 27L39 28L37 32L41 36L36 41L32 37' +
@@ -39,6 +48,14 @@ const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel'
 const IDLE_FAST = 60
 const IDLE_SLOW = 300
 const IDLE_HOME = 3600 // the frame's home never goes back: how often it draws again unwatched
+const FAVOURITES = 'Favourites' // the first group's heading
+// What the host says of an update or a removal asked from a tile's menu.
+const SAID = {
+  last_scene: 'A frame keeps at least one scene.',
+  panel_locked: 'Changes from the frame are turned off by its owner.',
+  needs_owner: 'It asks for more access: update it from the control plane.',
+  offline: 'The frame is offline.',
+}
 
 const div = (a, b) => Math.trunc(a / b)
 const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
@@ -198,29 +215,71 @@ const pillClear = (r, top, h) => {
 // anew, which with 256 scenes is most of a render on an ESP32.
 let listed = null
 
+// The favourites first, each a copy of its scene (`fav`, `hue`: its own
+// group's color), then every scene in its group. Where no scene has a category
+// the rest are All scenes under them.
 function listedScenes(app) {
   if (listed === null) {
     listed = []
-    for (const group of grouped(Array.isArray(app.frame.scenes) ? app.frame.scenes : [])) {
-      const category = group.title === null || group.title === 'Other' ? '' : group.title
+    const groups = grouped(Array.isArray(app.frame.scenes) ? app.frame.scenes : [])
+    const loved = favourites()
+    const hues = {}
+    groups.forEach((group, hue) => {
+      const category = group.title === null ? (loved.length ? 'All scenes' : '') : group.title === 'Other' ? '' : group.title
       for (const scene of group.scenes) {
         scene.category = category
         if (!scene.name) scene.name = scene.id
+        hues[scene.id] = hue
         listed.push(scene)
       }
+    })
+    const lead = []
+    for (const id of loved) {
+      const scene = listed.find((each) => each.id === id)
+      if (scene) lead.push({ ...scene, category: FAVOURITES, fav: true, hue: hues[id] })
     }
+    if (!lead.length) for (const scene of listed) if (scene.category === 'All scenes') scene.category = ''
+    listed = lead.concat(listed)
   }
   return listed
 }
 
 let keptGrid = ['', null]
 
+// The scenes picked as favourites, in the order they were picked: read from
+// the frame when the list opens, written at once.
+let favs = null
+
+function favourites() {
+  if (favs === null) {
+    favs = []
+    try {
+      const ids = frameos.frame('favourites', '')
+      if (Array.isArray(ids)) favs = ids.filter((id) => typeof id === 'string')
+    } catch (e) {
+      // the page's door shut, or a runtime from before it: none
+    }
+  }
+  return favs
+}
+
+function setFavourite(id, on) {
+  favs = favourites().filter((each) => each !== id)
+  if (on) favs.push(id)
+  try {
+    frameos.frame('favourites', JSON.stringify(favs))
+  } catch (e) {
+    // kept for this opening alone
+  }
+  listed = null
+}
+
 function model(app) {
   const query = typeof app.state.query === 'string' ? app.state.query : ''
   const needle = query.toLowerCase()
   const holds = (text) => String(text || '').toLowerCase().includes(needle)
   const all = listedScenes(app)
-  const entries = needle ? all.filter((s) => holds(s.name) || holds(s.category) || holds(s.id)) : all
+  const entries = needle ? all.filter((s) => !s.fav && (holds(s.name) || holds(s.category) || holds(s.id))) : all
   const paper = !!app.frame.paper
   const slow = !(app.frame.fast ?? !paper)
   // Nothing on this frame takes a tap: e-paper whose event map binds its keys
@@ -246,6 +305,7 @@ function model(app) {
     opener: typeof app.state.from === 'string' ? app.state.from : '',
   }
   spots(m)
+  m.menu = menuAt(m)
   return m
 }
 
@@ -257,7 +317,10 @@ function unitOf(app) {
   return Math.min(edge, app.frame.inWindow ? 400 : 480)
 }
 
-const heads = (m, i) => m.headed && (i === 0 || m.entries[i].category !== m.entries[i - 1].category)
+// Where a group starts: the favourites are one whatever their categories.
+const starts = (m, i) =>
+  i === 0 || m.entries[i].category !== m.entries[i - 1].category || !m.entries[i].fav !== !m.entries[i - 1].fav
+const heads = (m, i) => m.headed && starts(m, i)
 const rowH = (m) => m.g.tileH + m.g.gap + (m.headed ? m.g.headingH : 0)
 
 // Every cell's place in the list, its column and its top (`m.cols`, `m.tops`:
@@ -402,14 +465,184 @@ function row(m, down) {
 // page, whose first row is the settings of the scene this was opened from.
 function choose(m, index) {
   if (index >= 0 && index < m.entries.length) {
-    if (m.home) frameos.setState('home', null)
-    // On a desktop it is a launcher: the scene picked opens beside it and the
-    // list stays open in its window until it is closed.
-    frameos.setState('wentBack', !Array.isArray(m.app.frame.keptOpen))
-    frameos.dispatch('setCurrentScene', { sceneId: m.entries[index].id })
+    goTo(m, m.entries[index].id)
   } else if (index === m.entries.length && m.gear) {
     frameos.dispatch('sceneSettings', { page: 'frame' })
   }
+}
+
+// A scene shown, with what it is to open on (`state`: a store scene's page, a
+// scene's code). On a desktop it is a launcher: the scene picked opens beside
+// it and the list stays open in its window until it is closed.
+function goTo(m, sceneId, state) {
+  if (m.home) frameos.setState('home', null)
+  if (m.menu >= 0) closeMenu()
+  frameos.setState('wentBack', !Array.isArray(m.app.frame.keptOpen))
+  frameos.dispatch('setCurrentScene', state ? { sceneId, state } : { sceneId })
+}
+
+// ------------------------------------------------------------------ the menu
+
+// The tile whose menu is open, by its scene and whether it is the favourites'
+// copy: its index in what shows, -1 for none or gone.
+function menuAt(m) {
+  const menu = m.app.state.menu
+  if (!menu || typeof menu !== 'object') return -1
+  return m.entries.findIndex((e) => e.id === menu.id && !e.fav === !menu.fav)
+}
+
+function openMenu(m, index) {
+  const entry = m.entries[index]
+  if (!entry || m.keysOnly) return
+  frameos.setState('menu', { id: entry.id, fav: !!entry.fav })
+  frameos.setState('menuLit', null)
+  frameos.setState('confirm', null)
+  frameos.setState('asked', null)
+  // Lit for the keys, where the highlight names this tile (a favourite's
+  // other copy is lit by its first).
+  if (m.entries.findIndex((e) => e.id === entry.id) === index) frameos.setState('highlight', entry.id)
+  touch()
+}
+
+function closeMenu() {
+  for (const key of ['menu', 'menuLit', 'confirm', 'asked']) frameos.setState(key, null)
+}
+
+// The frame's store as its host knows it, while a menu is open: null where
+// there is none (the browser preview, a plane's render, the settings on the
+// screen turned off).
+function storeFacts() {
+  try {
+    const facts = frameos.store()
+    return facts && typeof facts === 'object' && !facts.previewOnly ? facts : null
+  } catch (e) {
+    return null
+  }
+}
+
+const isApp = (scene, id, name) => !scene.fav && (scene.id === id || String(scene.name || '').trim().toLowerCase() === name)
+
+// What the menu of the tile at `index` offers: [words, what it does].
+function menuItems(m, index, facts) {
+  const entry = m.entries[index]
+  const loved = favourites().includes(entry.id)
+  const items = [
+    ['Open', () => goTo(m, entry.id)],
+    [
+      loved ? 'Remove from favourites' : 'Add to favourites',
+      () => {
+        setFavourite(entry.id, !loved)
+        closeMenu()
+      },
+    ],
+  ]
+  const row = facts && Array.isArray(facts.installed) ? facts.installed.find((r) => r && r.id === entry.id) : null
+  // Kept while its update runs, so the keys' place in the menu stays.
+  const asked = m.app.state.asked
+  const update =
+    row &&
+    ((asked && asked.action === 'update' && asked.id === entry.id) ||
+      (Array.isArray(facts.updates) && facts.updates.some((u) => u && u.store === row.store && u.to > u.from && !u.owner)))
+  if (update) items.push(['Update', () => ask('update', entry.id, { store: row.store, name: entry.name })])
+  const all = listedScenes(m.app)
+  const store = all.find((s) => isApp(s, 'scene-store', 'scene store'))
+  if (row && store && store.id !== entry.id) items.push(['Show in store', () => goTo(m, store.id, { open: row.store })])
+  const editor = all.find((s) => isApp(s, 'code-editor', 'code editor'))
+  if (editor && editor.id !== entry.id) items.push(['Edit code', () => goTo(m, editor.id, { open: entry.id })])
+  if (facts && (row || facts.removeAny)) {
+    const sure = m.app.state.confirm === entry.id
+    items.push([
+      sure ? 'Tap again to remove' : 'Remove from frame',
+      () => (sure ? ask('remove', entry.id, row ? { store: row.store } : { id: entry.id }) : frameos.setState('confirm', entry.id)),
+    ])
+  }
+  return items
+}
+
+// An update or a removal, asked of the frame's store: the menu stays open,
+// saying how it goes, until it is closed (a removal that went closes it).
+function ask(action, id, args) {
+  frameos.setState('confirm', null)
+  frameos.setState('asked', { action, id })
+  frameos.storeAction(action, args)
+  touch()
+}
+
+function menuStatus(m, facts) {
+  const asked = m.app.state.asked
+  if (!asked || !facts) return ''
+  if (facts.busy) return facts.busy === 'remove' ? 'Removing…' : 'Updating…'
+  if (facts.error) return SAID[facts.error] || `That did not work (${facts.error}).`
+  if (facts.done === 'uptodate') return 'It is the newest version already.'
+  return facts.done === 'update' ? 'Updated.' : ''
+}
+
+// The keys in an open menu: a step down (1) or up (-1) its items, `pick` the
+// one lit, `close`.
+function menuKey(m, how) {
+  const items = menuItems(m, m.menu, storeFacts())
+  const n = items.length
+  const lit = typeof m.app.state.menuLit === 'number' ? m.app.state.menuLit : -1
+  if (how === 'pick') {
+    if (lit >= 0 && lit < n) items[lit][1]()
+  } else if (how === 'close') closeMenu()
+  else frameos.setState('menuLit', lit < 0 ? (how > 0 ? 0 : n - 1) : (lit + how + n) % n)
+  touch()
+  return true
+}
+
+// The menu over the list: under its tile where there is room, else over it,
+// else beside it, inside the room the list has; tapped outside, it closes.
+function menuView(m, width, height, small, facts) {
+  const g = m.g
+  const items = menuItems(m, m.menu, facts)
+  const status = menuStatus(m, facts)
+  const itemH = clamp(div(g.headerH * 3, 4), 24, 48)
+  const lit = typeof m.app.state.menuLit === 'number' ? m.app.state.menuLit : -1
+  const minX = g.round ? g.listX : g.pad
+  const maxX = g.round ? g.listX + g.side : width - g.pad
+  const minY = g.round ? g.listY : g.headerH
+  const maxY = g.round ? g.listY + g.side : height - g.pad
+  const w = Math.min(Math.max(small * 15, 160), maxX - minX)
+  const h = (items.length + (status ? 1 : 0)) * itemH + 2 * g.inner
+  const left = g.x0 + m.cols[m.menu] * (g.tileW + g.gap)
+  const top = g.listY + m.tops[m.menu] - scrolled(m)
+  const below = top + g.tileH + g.gap
+  let x = clamp(left, minX, Math.max(maxX - w, minX))
+  let y = below
+  if (below + h > maxY) {
+    y = top - g.gap - h
+    if (y < minY) {
+      y = clamp(top, minY, Math.max(maxY - h, minY))
+      if (left + g.tileW + g.gap + w <= maxX) x = left + g.tileW + g.gap
+      else if (left - g.gap - w >= minX) x = left - g.gap - w
+    }
+  }
+  let box = `${at(x, y, w, h)} flex flex-col${px('py', g.inner)}${px('rounded', g.inner * 2)}`
+  box += m.paper ? ' bg-white text-black border-2 border-black' : ' bg-zinc-800 border border-zinc-600'
+  const rows = items.map(([words, act], i) => {
+    let c = `shrink-0 flex items-center truncate${px('h', itemH)}${px('px', g.pad)}${px('text', small)}`
+    if (i === lit) c += m.paper ? ' bg-black text-white' : ' bg-sky-600 text-white'
+    else if (!m.paper) c += ' active:bg-zinc-600'
+    return (
+      <div className={c} look={i === lit ? 'picked' : 'option'} onClick={() => { act(); touch() }}>
+        {words}
+      </div>
+    )
+  })
+  if (status) {
+    rows.push(
+      <div className={`shrink-0 flex items-center truncate${px('h', itemH)}${px('px', g.pad)}${px('text', Math.max(small - 2, 10))}${m.paper ? '' : ' text-sky-300'}`} look="muted">
+        {status}
+      </div>,
+    )
+  }
+  return [
+    <div className={at(0, 0, width, height)} onClick={() => { closeMenu(); touch() }} />,
+    <div className={box} look="card">
+      {rows}
+    </div>,
+  ]
 }
 
 // Back to the scene it was opened from: the dispatcher knows which. The frame's
@@ -507,11 +740,49 @@ function keyed(m, payload) {
     case 'Backspace':
       leave(m)
       break
+    case 'ContextMenu':
+      openMenu(m, highlighted(m))
+      break
     default:
       return false
   }
   touch()
   return true
+}
+
+// A key while a tile's menu is open walks the menu: a frame's buttons by their
+// role, a keyboard's arrows and Tab; it picks, or closes it.
+function menuPressed(m, payload) {
+  const action = payload.action
+  if (action !== 'press' && action !== 'doublePress' && action !== 'triplePress') return true
+  const role = payload.role
+  if (role === 'next' || role === 'down') return menuKey(m, 1)
+  if (role === 'prev' || role === 'up') return menuKey(m, -1)
+  if (role === 'primary' || role === 'refresh') return menuKey(m, 'pick')
+  if (role === 'back' || role === 'menu') return menuKey(m, 'close')
+  return false
+}
+
+function menuKeyed(m, payload) {
+  switch (payload.code) {
+    case 'ArrowDown':
+    case 'ArrowRight':
+      return menuKey(m, 1)
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      return menuKey(m, -1)
+    case 'Tab':
+      return menuKey(m, payload.shift ? -1 : 1)
+    case 'Enter':
+    case 'NumpadEnter':
+    case 'Space':
+      return menuKey(m, 'pick')
+    case 'Escape':
+    case 'Backspace':
+    case 'ContextMenu':
+      return menuKey(m, 'close')
+  }
+  return false
 }
 
 let fieldKey = false // the search field heard this key first (its onKeyDown)
@@ -530,6 +801,8 @@ export function onEvent(app, context) {
     }
     case 'open':
       listed = null // the frame's scenes as they are now
+      favs = null
+      if (app.state.menu) closeMenu()
       frameos.setState('wentBack', null)
       if (app.state.away) {
         // Brought forward from its window: where it was, scrolled and
@@ -556,16 +829,21 @@ export function onEvent(app, context) {
       // 50 to 80 ms on an ESP32-S3 at the start of every drag of the list.
       pressedAt = Date.now()
       return false
-    case 'button':
-      pressed(model(app), payload)
+    case 'button': {
+      const m = model(app)
+      if (m.menu >= 0) menuPressed(m, payload)
+      else pressed(m, payload)
       return false
+    }
     case 'back':
     case 'forward': {
       // The frame's back leaves, as on a phone; forward and a scene direction
       // while it shows (a held arrow, said with its `direction`) move a
       // screenful of tiles on or back.
       const m = model(app)
-      if (context.event === 'back' && !payload.direction) leave(m)
+      if (m.menu >= 0) {
+        if (context.event === 'back') closeMenu()
+      } else if (context.event === 'back' && !payload.direction) leave(m)
       else screenful(m, context.event === 'forward' ? 1 : -1)
       touch()
       return false
@@ -574,7 +852,8 @@ export function onEvent(app, context) {
       const inField = fieldKey
       fieldKey = false
       const m = model(app)
-      if (!inField) keyed(m, payload)
+      if (!inField && m.menu >= 0) menuKeyed(m, payload)
+      else if (!inField) keyed(m, payload)
       else if ((payload.code === 'Enter' || payload.code === 'NumpadEnter') && m.entries.length) {
         // Enter in the search shows the scene it found (the first, or the one lit).
         choose(m, Math.max(highlighted(m), 0))
@@ -710,7 +989,7 @@ function tile(paper, entry, index, col, top, g, hue, lit, showing) {
   if (paper) n += ' font-bold'
   else if (lit) n += ' bg-sky-600 text-white'
   return (
-    <div className={c} onClick={() => tapped(current, index)}>
+    <div className={c} onClick={() => tapped(current, index)} onLongPress={() => openMenu(current, index)}>
       {cellIcon(paper, entry, g, hue, lit, showing)}
       <span className={n} look={lit && !paper ? 'picked' : undefined}>
         {entry.name}
@@ -869,8 +1148,18 @@ export function get(app, context) {
   const room = app.state.room
   if (!Array.isArray(room) || room[0] !== width || room[1] !== height || room[2] !== unit || (room[3] || 0) !== corners)
     frameos.setState('room', [width, height, unit, corners])
+  // A tile's menu reads the frame's store while it is open; a removal it asked
+  // for that went closes it, and the list is read again without the scene.
+  const asked = app.state.menu ? app.state.asked : null
+  const facts = app.state.menu ? storeFacts() : null
+  const removed = !!asked && asked.action === 'remove' && !!facts && !facts.busy && !facts.error && facts.done === 'remove'
+  if (removed) {
+    setFavourite(asked.id, false)
+    closeMenu()
+  }
   const m = model(app)
   current = m
+  if (removed) m.menu = -1 // the state says so from the next run
   if (m.opener && !m.entries.some((e) => e.id === m.opener)) {
     // Gone from the list since it opened: Close goes to the list's first.
     frameos.setState('from', '')
@@ -918,14 +1207,18 @@ export function get(app, context) {
     const shows = built[p] === '1'
     const children = []
     for (let i = first; i <= last; i++) {
-      if (i === 0 || m.entries[i].category !== m.entries[i - 1].category) group++
+      const entry = m.entries[i]
+      if (!entry.fav && starts(m, i)) group++
       if (!shows) continue
       const col = m.cols[i]
       const tileTop = m.tops[i]
-      if (heads(m, i)) children.push(heading(m, col, tileTop - top, m.entries[i].category))
+      if (heads(m, i)) children.push(heading(m, col, tileTop - top, entry.category))
+      // A favourite in the color of its own group, with a key of its own: its
+      // copy and the scene itself may be in one piece.
       children.push(
-        <Tile key={m.entries[i].id} paper={m.paper} entry={m.entries[i]} index={i} col={col} top={tileTop - top}
-          g={g.round ? lens(g, tileTop, scroll) : g} hue={group} lit={i === lit} showing={m.entries[i].id === m.opener} />
+        <Tile key={entry.fav ? '*' + entry.id : entry.id} paper={m.paper} entry={entry} index={i} col={col} top={tileTop - top}
+          g={g.round ? lens(g, tileTop, scroll) : g} hue={entry.fav ? entry.hue || 0 : group} lit={i === lit}
+          showing={entry.id === m.opener} />
       )
     }
     pieces.push(<div className={at(0, top, g.listW, bottom - top)}>{children}</div>)
@@ -934,6 +1227,8 @@ export function get(app, context) {
     const y = e.scrollTop ?? e.target?.scrollTop ?? 0
     frameos.setState('scroll', y)
     touch()
+    // The list moved under a tile's menu: it closes, as a phone's does.
+    if (m.menu >= 0) return closeMenu()
     // The pieces built still cover what shows: nothing to build again (a round
     // panel's lens changes with every step).
     if (!g.round && shownPieces(m, y) === built) return false
@@ -961,6 +1256,7 @@ export function get(app, context) {
       </div>
       {g.round ? roundChrome(m, size, small, button, lit) : header(m, width, size, small, button, lit)}
       {empty}
+      {m.menu >= 0 ? menuView(m, width, height, small, facts) : null}
     </div>
   )
 }

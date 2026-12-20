@@ -13,6 +13,7 @@
     "forward",
     "pointerDown"
   ],
+  "permissions": ["frame", "store"],
   "fields": [],
   "output": [
     {

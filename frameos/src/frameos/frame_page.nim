@@ -2,7 +2,8 @@
 ## read and do that is the runtime's own and no host's: where a built-in scene
 ## stays open, the layouts on the frame and the one chosen, a layout's own
 ## settings (or another scene's, picked on the scene's form), the service
-## keys typed on the frame, a scene's settings set from its window. A system app's alone, through the door the frame page's facts
+## keys typed on the frame, a scene's settings set from its window, and the
+## scene list's favourites (system/apps/sceneSwitcher). A system app's alone, through the door the frame page's facts
 ## come through (`frameos.frame`, app_runtime.nim `jsFrame`): operations of
 ## that call, no native of their own. Facts and powers only: every word is
 ## the app's.
@@ -21,6 +22,10 @@ from ./ui/events import uiTarget
 from ./event_loop import settingsOf
 when not defined(frameosEmbedded):
   import ./app_settings
+
+const FavouritesStateId = "frame-favourites"
+  ## Where the scene list's favourites are kept: the frame's own state of that
+  ## id, beside its layout choice's (layout_choice.nim).
 
 proc put(node: JsonNode, key: string, value: JsonNode) =
   node.fields[key] = value
@@ -194,6 +199,22 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
       # The settings of the app around the runtime (an Android frame's).
       when not defined(frameosEmbedded):
         discard openAppSettings()
+    of "favourites":
+      # The scene list's favourites (docs/scene-switcher.md "Favourites"): the
+      # frame's own, kept where its layout choice is and told to no plane.
+      # A list given is kept (ids, each once); the list kept is the answer.
+      if text.len > 0:
+        let ids = newJArray()
+        let asked = parseJson(text)
+        if asked.kind == JArray:
+          for id in asked.elems:
+            if id.kind == JString and id.getStr().len in 1 .. 256 and ids.len < 256 and id notin ids.elems:
+              ids.elems.add id
+        let state = newJObject()
+        state.put("ids", ids)
+        saveLayoutState(FavouritesStateId, state)
+      let ids = savedLayoutState(FavouritesStateId){"ids"}
+      answer = if ids.isNil or ids.kind != JArray: "[]" else: $ids
     else:
       result = false
   except CatchableError:
