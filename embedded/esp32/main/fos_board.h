@@ -109,7 +109,8 @@ typedef struct {
 size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out, size_t max);
 /* What a board has that no shared table says, NULL for a board with none of
  * it: the XTEINK X4 Pro's Home pad, gauge, charger line, frontlight and TF
- * slot's power, the ESP32-133C02's keys. One lookup for them all, where a
+ * slot's power, the ESP32-133C02's keys, the ESP-Mosaico's gauge profile
+ * (on the S31's image alone, the one chip it comes on). One lookup for them all, where a
  * function each cost flash for one board. */
 typedef struct {
     /* A key the touch controller reports beside its glass (fos_buttons.c
@@ -121,6 +122,16 @@ typedef struct {
      * has one, and its numbers are this cell's alone. The X4 Pro's, as its
      * stock firmware loads it. */
     const uint8_t *cw2017_profile;
+    /* The battery profile a TI BQ27220 fuel gauge keeps in RAM and forgets
+     * whenever its cell runs flat, NULL for none: blocks of its data memory,
+     * each its address (low byte first), its length (13 at most) and that
+     * many bytes, ended by a length of 0, the block with Design Capacity
+     * last. fos_gauge_load_profile writes it at start when the gauge's
+     * DesignCapacity() is another. Without it the gauge counts the cell
+     * against TI's defaults, and a full charge of a small cell moves its
+     * percentage by two. The ESP-Mosaico's, as Espressif's firmware loads it
+     * (the Sticky's gauge was set up for good by Seeed: none). */
+    const uint8_t *bq27220_profile;
     /* The charger's status line, high while it charges, -1 for none: the X4
      * Pro's GPIO21, all its CW2017 cannot say. */
     int8_t charge_pin;

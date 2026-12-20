@@ -701,6 +701,97 @@ static void test_default_maps(void)
     CHECK(!fos_board_event_map_is_default("elecrow_crowpanel_rotary_1in46", NULL), "no map at all is not");
 }
 
+/* A big-endian word of a BQ27220 profile's data memory at `address`, -1
+ * where no block writes both its bytes; a byte where `bytes` is 1. */
+static int bq27220_at(const uint8_t *profile, unsigned address, unsigned bytes)
+{
+    for (const uint8_t *b = profile; b[2]; b += 3 + b[2]) {
+        unsigned at = b[0] | (unsigned)b[1] << 8;
+        if (address < at || address + bytes > at + b[2]) continue;
+        const uint8_t *v = b + 3 + (address - at);
+        return bytes == 1 ? v[0] : v[0] << 8 | v[1];
+    }
+    return -1;
+}
+
+/* The ESP-Mosaico's BQ27220 profile: Espressif's (esp-mosaico-claw,
+ * setup_battery_monitor.c, a 65 mAh cell) field by field at the addresses
+ * of esp-iot-solution's data memory table, in blocks fos_i2c_write can send
+ * (13 bytes each), none written twice, Design Capacity last. */
+static void test_esp_mosaico_gauge(void)
+{
+    const fos_board_extras_t *extras = fos_board_extras("espressif_esp_mosaico");
+    CHECK(extras && extras->bq27220_profile, "its gauge's profile");
+    CHECK(extras && !extras->touch_key && !extras->cw2017_profile && extras->charge_pin == -1 &&
+              extras->light[0] == -1 && extras->light[1] == -1 && !extras->sd_power_low && !extras->keys_high,
+          "and nothing else of the extras");
+    if (!extras || !extras->bq27220_profile) return;
+    const uint8_t *p = extras->bq27220_profile;
+    static const struct {
+        unsigned address, bytes;
+        int value;
+        const char *name;
+    } fields[] = {
+        {0x9268, 1, 20, "Self Discharge Rate"},
+        {0x926B, 2, 5, "Near Full"},
+        {0x926D, 2, 0, "Reserve Capacity"},
+        {0x929B, 2, 0x0d13, "Gauging Configuration (CCT CSYNC SC FCC_LIM FC_FOR_VDQ IGNORE_SD)"},
+        {0x929D, 2, 65, "Full Charge Capacity"},
+        {0x929F, 2, 65, "Design Capacity"},
+        {0x92A7, 2, 3670, "EMF"},
+        {0x92A9, 2, 115, "C0"},
+        {0x92AB, 2, 968, "R0"},
+        {0x92AD, 2, 4547, "T0"},
+        {0x92AF, 2, 4764, "R1"},
+        {0x92B1, 1, 11, "TC"},
+        {0x92B2, 1, 0, "C1"},
+        {0x92B4, 2, 3000, "Fixed EDV0"},
+        {0x92B7, 2, 3410, "Fixed EDV1"},
+        {0x92BA, 2, 3530, "Fixed EDV2"},
+        {0x92BD, 2, 4147, "Voltage 0% DOD"},
+        {0x92BF, 2, 4002, "10%"},
+        {0x92C1, 2, 3969, "20%"},
+        {0x92C3, 2, 3938, "30%"},
+        {0x92C5, 2, 3880, "40%"},
+        {0x92C7, 2, 3824, "50%"},
+        {0x92C9, 2, 3794, "60%"},
+        {0x92CB, 2, 3753, "70%"},
+        {0x92CD, 2, 3677, "80%"},
+        {0x92CF, 2, 3574, "90%"},
+        {0x92D1, 2, 3490, "100%"},
+    };
+    unsigned written = 0;
+    for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+        int got = bq27220_at(p, fields[i].address, fields[i].bytes);
+        CHECK(got == fields[i].value, "%s at 0x%04X: %d, not %d", fields[i].name, fields[i].address, got,
+              fields[i].value);
+        written += fields[i].bytes;
+    }
+    /* Every byte a block writes is one of those fields, and once. */
+    uint8_t times[0x92D3 - 0x9268] = {0};
+    unsigned bytes = 0, blocks = 0;
+    const uint8_t *last = NULL;
+    bool fits = true, inside = true;
+    for (const uint8_t *b = p; b[2]; b += 3 + b[2]) {
+        unsigned at = b[0] | (unsigned)b[1] << 8;
+        fits = fits && b[2] <= 13;
+        inside = inside && at >= 0x9268 && at + b[2] <= 0x92D3;
+        for (unsigned k = 0; inside && k < b[2]; k++) times[at - 0x9268 + k]++;
+        bytes += b[2];
+        blocks++;
+        last = b;
+    }
+    CHECK(fits, "13 bytes a block at most: the address and they fit fos_i2c_write's 15");
+    CHECK(inside, "the CEDV configuration and profile 1, nothing else");
+    bool once = true;
+    for (size_t i = 0; i < sizeof(times); i++) once = once && times[i] <= 1;
+    CHECK(once && bytes == written, "every field written once and nothing else (%u bytes, %u fields' %u)", bytes,
+          written, written);
+    CHECK(blocks == 9, "nine blocks, %u", blocks);
+    CHECK(last && (last[0] | (unsigned)last[1] << 8) == 0x929B && last[2] == 6,
+          "Gauging Configuration to Design Capacity last: a write that stops early never looks done");
+}
+
 /* The Espressif ESP-Mosaico (ESP32-S31): its 3.3 V switch opened over
  * 50 ms and its power chip's line let go, its bus and glass, its codec, its
  * two keys. */
@@ -736,6 +827,7 @@ int main(void)
     test_crowpanel_advance_7();
     test_crowpanel_boards();
     test_esp_mosaico();
+    test_esp_mosaico_gauge();
     test_amoled_1_75();
     test_rlcd_4_2();
     test_gooddisplay_133c02();

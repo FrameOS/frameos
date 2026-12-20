@@ -2505,6 +2505,13 @@ static int cmd_i2c(int argc, char **argv)
                fos_gauge_chip_name(), gauge.mv, gauge.pct, gauge.current_ma, (int)gauge.present,
                (int)gauge.discharging, (int)gauge.charging, (int)gauge.full);
     }
+    /* The capacity the gauge counts against: one that is not the cell's is a
+     * gauge on TI's defaults, which never had its cell's profile or lost it
+     * with the cell's power. */
+    uint16_t design = 0, full = 0;
+    if (fos_gauge_bq27220_capacity(&design, &full) == ESP_OK) {
+        printf("bq27220: design capacity %u, full charge capacity %u\n", design, full);
+    }
     uint8_t axp[8];
     if (fos_gauge_axp2101_raw(axp) == ESP_OK) {
         printf("axp2101: reg00=%02x reg01=%02x reg18=%02x reg30=%02x reg34=%02x reg35=%02x reg68=%02x regA4=%02x\n",
