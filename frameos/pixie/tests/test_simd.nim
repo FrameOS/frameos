@@ -1,6 +1,8 @@
 import pixie/simd
 
-when allowSimd and defined(amd64):
+# The vector coverage blenders held to the scalar pixels: SSE2 and AVX2 on
+# x86, NEON on arm64 (a Pi; run it under qemu-aarch64 where there is none).
+when allowSimd and (defined(amd64) or defined(arm64)):
   import chroma, pixie/blends, pixie/common
 
   proc coveragePixel(
@@ -105,10 +107,16 @@ when allowSimd and defined(amd64):
     testCoverage(name, blender, mode)
     testCoverageSpans(name, blender, mode)
 
-  testCoverageBlender("SSE2 normal", blendLineCoverageNormalSse2, NormalBlend)
-  testCoverageBlender("SSE2 overwrite", blendLineCoverageOverwriteSse2, OverwriteBlend)
-  testCoverageBlender("SSE2 mask", blendLineCoverageMaskSse2, MaskBlend)
-  when not defined(pixieNoAvx):
+  when defined(arm64):
+    testCoverageBlender("NEON overwrite", blendLineCoverageOverwriteNeon, OverwriteBlend)
+    # NEON's normal and mask blends round (`vraddhn_u16`) where the scalar
+    # `blendNormal` and `blendMask` truncate, so a Pi can land a level off what
+    # an ESP32 draws: not matched yet, so not held here.
+  else:
+    testCoverageBlender("SSE2 normal", blendLineCoverageNormalSse2, NormalBlend)
+    testCoverageBlender("SSE2 overwrite", blendLineCoverageOverwriteSse2, OverwriteBlend)
+    testCoverageBlender("SSE2 mask", blendLineCoverageMaskSse2, MaskBlend)
+  when defined(amd64) and not defined(pixieNoAvx):
     if cpuHasAvx2:
       testCoverageBlender("AVX2 normal", blendLineCoverageNormalAvx2, NormalBlend)
       testCoverageBlender("AVX2 overwrite", blendLineCoverageOverwriteAvx2, OverwriteBlend)
