@@ -94,7 +94,11 @@ positions text by its baseline needs.
 
 **Fixes carried here.** EXIF orientation was silently dropped for little-endian
 (`II`) JPEGs, which is what most Sony and Canon bodies write, so those photos
-decoded sideways. JPEG streaming resync tolerates a window slide.
+decoded sideways. JPEG streaming resync tolerates a window slide. Extended
+sequential JPEGs (SOF1, 8 bits) decode, their 16-bit quantization tables kept
+whole instead of clamped to 255: an encoder writes SOF1 when a table needs an
+entry over 255 or a scan uses Huffman tables 2 and 3 (Immich's previews,
+FrameOS #1448).
 
 👏 👏 👏 Check out video about the library: [A full-featured 2D graphics library for Nim (NimConf 2021)](https://www.youtube.com/watch?v=8acDfUIwLnk) 👏 👏 👏
 
