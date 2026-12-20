@@ -64,6 +64,20 @@ void fos_charger_latch_power(const char *hardware_preset)
      * before anything probes them. */
     for (const fos_board_rail_t *rail = fos_board_rails(hardware_preset); rail && rail->pin >= 0; rail++) {
         gpio_num_t pin = (gpio_num_t)rail->pin;
+        if (rail->keep) {
+            /* Held through the sleep or the restart this boot came from: the
+             * pin is set to the same level before the hold lets go, so the
+             * board's power never dips, then held again for the next one. */
+            gpio_set_level(pin, rail->level);
+            gpio_set_direction(pin, rail->open_drain ? GPIO_MODE_OUTPUT_OD : GPIO_MODE_OUTPUT);
+            gpio_hold_dis(pin);
+            gpio_set_level(pin, rail->level);
+            gpio_hold_en(pin);
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+            gpio_deep_sleep_hold_en();
+#endif
+            continue;
+        }
         /* A level a deep sleep held goes back to the pin's to set. */
         gpio_hold_dis(pin);
         /* The level first, so the pin never drives the other one: a ramped

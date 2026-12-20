@@ -359,10 +359,10 @@ static const struct {
  * (Elecrow's config.h and lessons): GPIO47 high for the touch controller,
  * the microphone and the sensors, GPIO40 low for the LCD, its backlight and
  * the touch panel. -1 ends the list. */
-static const fos_board_rail_t k_watch_rails[] = {{47, 1, 0, false}, {40, 0, 0, false}, {-1, 0, 0, false}};
+static const fos_board_rail_t k_watch_rails[] = {{47, 1, 0, false, false}, {40, 0, 0, false, false}, {-1, 0, 0, false, false}};
 /* The CrowPanel 1.46" rotary's LCD supply (VDD and VDDIO): GPIO1 high
  * (Elecrow's schematic, Q11 to Q10). */
-static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1, 0, false}, {-1, 0, 0, false}};
+static const fos_board_rail_t k_rotary_1in46_rails[] = {{1, 1, 0, false, false}, {-1, 0, 0, false, false}};
 
 /* The boards with a crown or a knob: its two phases, pulled up, A the one
  * that leads for NEXT. The watch's GPIO19 leads (Elecrow's B; GPIO20 first
@@ -395,8 +395,9 @@ static bool is_x4_pro(const char *hardware_preset)
 
 /* The XTEINK X4 Pro's touch supply: GPIO1 high (the OEM's first write at
  * board init) and GPIO2 low, without which its GT911 never answers
- * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). */
-static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false}, {2, 0, 0, false}, {-1, 0, 0, false}};
+ * (FreeInk's docs/xteink-x4pro-support.md, "Power rails"). GPIO1 is kept
+ * through a sleep: let go, the board powered itself off on its cell. */
+static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false, true}, {2, 0, 0, false, false}, {-1, 0, 0, false, false}};
 
 /* The Espressif ESP-Mosaico V1.2 (Espressif's BSP, esp_mosaico.c): its 3.3 V
  * switch, on when GPIO60 is low, feeds the display and the expansion modules,
@@ -404,9 +405,9 @@ static const fos_board_rail_t k_x4_pro_rails[] = {{1, 1, 0, false}, {2, 0, 0, fa
  * chip's (SAM8108) shutdown request, open-drain, low to ask, let go to stay
  * on. */
 static const fos_board_rail_t k_mosaico_rails[] = {
-    {60, 0, 50, false},
-    {57, 1, 0, true},
-    {-1, 0, 0, false},
+    {60, 0, 50, false, false},
+    {57, 1, 0, true, false},
+    {-1, 0, 0, false, false},
 };
 
 static bool is_mosaico(const char *hardware_preset)
