@@ -6035,6 +6035,14 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       discard JS_SetPropertyStr(ctx, e, "target", eventObject())
     var returned: JSValue
     let marks = signalMarks()
+    # A handler may want memory (a link's page fetched): a box at rest lets
+    # its rings go before any handler but its own scroll's, as before a get()
+    # anything else asked for. A tap on a list made one at its press: the
+    # Browser's next page did not fit beside it on an 800x480 board.
+    if name != "scroll" and not owner.scene.isNil:
+      let at = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
+      if at.isNil or not at.inMotion:
+        forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson,
         context: ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1))):
       handlerRunning = true

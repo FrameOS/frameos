@@ -284,6 +284,11 @@ type
     askGen, lastGen: uint32
     askN: int8
     moving: bool          ## it, or a node in it, has motion: its emit is never taken back whole
+    # Beside them, in what was padding before a pointer (a page of text is
+    # thousands of nodes): whether layers were offered (offerLayers) when it
+    # emitted, and whether its subtree has a box that may be a layer, emitted
+    # again when they turn on or off.
+    emittedLayersOn, emittedScrollers: bool
     motion: Motion        ## what its classes of motion say and what moves of it, nil when it has none
     # An item's margins and sizes while its container lays it out.
     margins: array[4, float32]
@@ -321,8 +326,6 @@ type
     emitted: seq[SvgNode]
     emittedRegions: seq[UiRegion]
     emittedLayers: seq[UiLayer] ## the boxes in it drawn as layers, for a takeback to list again
-    emittedLayersOn: bool       ## whether layers were offered (offerLayers) when it emitted
-    emittedScrollers: bool      ## its subtree has a box that may be a layer: emitted again when they turn on or off
     when defined(frameosWasm):
       # The text report (textsSeenOn): a text's own record as noteText made
       # it, and a box that clips, where its last emit clipped and scrolled
