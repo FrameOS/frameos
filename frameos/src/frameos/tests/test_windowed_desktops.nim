@@ -167,7 +167,7 @@ var allScenes = %*[layout, tiling, macos, beos, classicMac, nextstep, os2, omarc
   panel("tests/er-red", "Red", "#ff0000", EReader), panel("tests/er-green", "Green", "#00ff00", EReader),
   panel("tests/er-blue", "Blue", "#0000ff", EReader),
   panel("tests/tl-red", "Red", "#ff0000", TerminalLayout),
-  countingPanel("tests/fast", "Fast", 0.05)]
+  countingPanel("tests/fast", "Fast", 0.05), countingPanel("tests/slow", "Slow", 600.0)]
 # Enough BeOS scenes for a Deskbar longer than the panel.
 for i in 0 ..< 16: allScenes.add panel("tests/be-" & $i, "Scene " & $i, "#808080", BeOS)
 setUploadedInterpretedScenes(parseInterpretedScenes($allScenes))
@@ -4213,6 +4213,62 @@ suite "a slideshow in a window (the SD card image sample)":
     discard pass()
     check photo.rhythm.scheduledPass != scheduled
     check problems.len == 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout("")
+    discard pass()
+
+suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
+  # Each pass of a drag ran the dragged window's scene again, and every other
+  # window's, though none was due: the chrome had painted where they were. Its
+  # pixels come from the buffer that showed the pass before now, where it was.
+  setup:
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      %*[{"id": "tests/blue", "name": "Blue", "windowSize": "300x200"},
+        {"id": "tests/slow", "name": "Slow", "windowSize": "300x200"}]
+
+  test "moves its picture, and no scene runs, as each buffer comes round":
+    var buffers: array[3, Image]
+    for i in 0 .. 2: buffers[i] = newImage(W, H)
+    var turn = 0
+    proc kept(): Image =
+      clock += 0.01
+      rhythmClockOverride = clock
+      let image = buffers[turn mod 3]
+      inc turn
+      let context = ExecutionContext(scene: current, event: "render", payload: %*{},
+        image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      render(current, context)
+    rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout(Layout)
+    discard focusOn("tests/blue")
+    discard kept()
+    discard focusOn("tests/slow")
+    for i in 0 .. 3: discard kept()
+    let slow = hosted["tests/slow"]
+    let blue = hosted["tests/blue"]
+    check isHole(slow)
+    let w = winOf("tests/slow")
+    let (x0, y0, ww, wh) = (w{"x"}.getInt(), w{"y"}.getInt(), w{"w"}.getInt(), w{"h"}.getInt())
+    let (runs, blueRuns) = (slow.state{"runs"}.getInt(), blue.state{"runs"}.getInt())
+    discard send("pointerDown", at(x0 + 60, y0 + 14))
+    discard kept()
+    for i in 1 .. 7:
+      discard send("pointerMove", at(x0 + 60 + i * 9, y0 + 14 + i * 5))
+      let image = kept()
+      let (x, y) = (x0 + i * 9, y0 + i * 5)
+      check winOf("tests/slow"){"x"}.getInt() == x
+      # Its own colour all over where it is now, the desktop's where it left.
+      check image.color(x + ww div 2, y + wh div 2) == colored("#ff00ff")
+      check image.color(x + ww - 12, y + wh - 12) == colored("#ff00ff")
+      check image.color(x0 + 2, y0 + wh - 3) != colored("#ff00ff")
+      check slow.state{"runs"}.getInt() == runs
+      check blue.state{"runs"}.getInt() == blueRuns
+    discard send("pointerUp", at(x0 + 60 + 63, y0 + 14 + 35, %*{"buttons": 0}))
+    discard kept()
+    check slow.state{"runs"}.getInt() == runs
+    check problems.len == 0
+    rhythmCanvasGeneration = nil
     desk().state["openScenes"] = %*[]
     chooseLayout("")
     discard pass()
