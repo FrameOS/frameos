@@ -1990,6 +1990,9 @@ suite "the NeXTSTEP desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
     discard send("pointerMove", at(grabX + 100, grabY + 50))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/next-b"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(NextMenuW + x0 + 100 + 30, y0 + 50 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 100, grabY + 50, %*{"buttons": 0}))
     check winOf("tests/next-b"){"x"}.getInt() == x0 + 100
     check winOf("tests/next-b"){"y"}.getInt() == y0 + 50
