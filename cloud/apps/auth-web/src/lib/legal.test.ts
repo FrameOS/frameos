@@ -117,11 +117,14 @@ describe("processor list", () => {
     // Notifications" there; never a name or an address
     // (signup-notifications.ts, the scene report route).
     const discord = row("Discord");
-    expect(discord.data).toMatch(/never your name or your email address/i);
+    expect(discord.data).toMatch(/never your email address/i);
     expect(row("PostHog").data).toMatch(/notices/i);
     // The "New store scenes" workflow announces a scene that goes public in
-    // the public #new-scenes channel: the row says so.
+    // the public #new-scenes channel, with the name its publisher is shown
+    // under in the store (activity-notifications.ts): the rows say so.
     expect(discord.purpose).toMatch(/public #new-scenes channel/);
+    expect(discord.data).toMatch(/display name you published it under/i);
+    expect(row("PostHog").data).toMatch(/display name a scene you made public/i);
   });
 
   it("lists Microsoft exactly when PhotoDNA scans the uploads", () => {

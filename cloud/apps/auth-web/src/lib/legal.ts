@@ -131,7 +131,9 @@ export type Processor = {
 // so no event names a person: no name, no email address
 // (signup-notifications.ts is the rule; the scene report follows it). One
 // workflow posts in public: a scene that goes public is announced in the
-// FrameOS Discord's #new-scenes by its name and store link alone.
+// FrameOS Discord's #new-scenes by its name, its store link and the display
+// name it is published under, which its store page shows anyway
+// (activity-notifications.ts).
 export const processors: Processor[] = [
   {
     data: "Everything you store: account, frames, scenes, uploaded files, backups. In the server's memory alone: files on their way to a frame through upload.frameos.net.",
@@ -149,7 +151,7 @@ export const processors: Processor[] = [
       "The network in front of the service: every request reaches our servers through it, which keeps attacks off them. It also stores the service's files, delivers the public ones, and runs the anti-abuse check on the signup and password-reset forms.",
   },
   {
-    data: "If you accepted analytics: pages visited, clicks, and error reports from your browser. Never page URLs that contain a token, and never element attributes. Whatever you answered: error reports from our servers and the notices described under “Notices to us”, under an identifier for your account and without your name or email address.",
+    data: "If you accepted analytics: pages visited, clicks, and error reports from your browser. Never page URLs that contain a token, and never element attributes. Whatever you answered: error reports from our servers and the notices described under “Notices to us”, under an identifier for your account and without your name or email address, but for the display name a scene you made public is announced under.",
     location: "EU region (eu.i.posthog.com)",
     name: "PostHog",
     privacyUrl: "https://posthog.com/privacy",
@@ -157,7 +159,7 @@ export const processors: Processor[] = [
       "Product analytics and error tracking (how the service is used and what breaks), and passing on the notices we get about events in the service.",
   },
   {
-    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. For a scene you made public, its name and the link to its store page, in a public channel. Never your name or your email address.",
+    data: "What a notice holds: an identifier for your account, the name of a frame or a scene, a plan and what was paid for it. Never your email address, and your name only where the store shows it already: a scene you made public is announced in a public channel by its name, the link to its store page and the display name you published it under.",
     location: "United States",
     name: "Discord",
     privacyUrl: "https://discord.com/privacy",
