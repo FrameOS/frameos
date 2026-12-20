@@ -441,3 +441,40 @@ block: # Long path data read when its element is drawn draws the same picture
   let kept = drawing()
   doAssert same(whole, newImage(parseSvg(kept, 200, 200, reuse = true, lateData = true)))
   doAssert same(whole, newImage(parseSvg(kept, 200, 200, reuse = true, lateData = true)))
+
+block:
+  # Two opaque pictures stacked (a box that scrolls drawn as its ring's two
+  # pictures) hide what is under them in a window they cover together, so a
+  # repaint of it draws neither the page nor the box under them; one that
+  # reaches past them still does.
+  let
+    top = newImage565(100, 40)
+    bottom = newImage565(100, 60)
+  top.fill(rgba(0, 0, 255, 255))
+  bottom.fill(rgba(0, 255, 0, 255))
+  let root = SvgNode(tag: "svg", attrs: @[("width", "100"), ("height", "120"), ("viewBox", "0 0 100 120")],
+    children: @[
+      SvgNode(tag: "rect", attrs: @[("width", "100"), ("height", "120"), ("fill", "#ff0000")]),
+      SvgNode(tag: "rect", attrs: @[("y", "4"), ("width", "100"), ("height", "100"), ("fill", "#ffff00"), ("rx", "3")]),
+      SvgNode(tag: "image", attrs: @[("x", "0"), ("y", "0"), ("width", "100"), ("height", "40")], image: top),
+      SvgNode(tag: "image", attrs: @[("x", "0"), ("y", "40"), ("width", "100"), ("height", "60")], image: bottom)])
+  let svg = parseSvg(root, 100, 120)
+  proc fillsIn(y, h: int): int =
+    let target = newImage565(100, 120)
+    pathProbeOn = true
+    defer: pathProbeOn = false
+    for kind in PathProbeKind:
+      pathProbeCount[kind] = 0
+    svg.renderInto(target.view(0, y, 100, h), 0, y)
+    pathProbeCount[ppFill] + pathProbeCount[ppFillMask]
+  doAssert fillsIn(0, 100) == 0
+  doAssert fillsIn(10, 60) == 0
+  doAssert fillsIn(0, 110) > 0 # past the pictures: the page shows
+  # And what it draws is what a whole render draws there.
+  let whole = newImage565(100, 120)
+  svg.renderInto(whole)
+  let window = newImage565(100, 120)
+  svg.renderInto(window.view(0, 0, 100, 100), 0, 0)
+  for y in 0 ..< 100:
+    for x in 0 ..< 100:
+      doAssert window[x, y] == whole[x, y]

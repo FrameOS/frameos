@@ -425,7 +425,8 @@ proc restorePanelRegion*(view: Image, source: pointer): bool =
 type ScrollLayer = ref object
   owner: string   ## the UI it is of (scene and node)
   key: int        ## its box's
-  image: Image    ## the ring, in the canvas's format
+  image: Image    ## the ring, in the canvas's format (a view of a wider one: `col`)
+  col: int        ## the canvas column the ring's rows are as wide as the canvas's for, -1: its own width
   lo, hi: int     ## the content rows it holds, drawn
   held: Svg       ## its content, parsed: its records
   nodes: seq[SvgNode] ## the content's nodes it was drawn from
@@ -437,13 +438,23 @@ type ScrollLayer = ref object
                          ## whose redrawn rows the frame repaints
   shownSy: int
   used: bool
+  # Work between frames (scrollLayersIdle): a content to parse, made at a
+  # finger's press before the box moves, and the rows wanted held (those in
+  # sight and those ahead of the way it last moved).
+  pending: SvgNode
+  pendingNodes: seq[SvgNode]
+  pendingTotal: int
+  wantLo, wantHi: int
+  dir: int
 
 var scrollLayers {.threadvar.}: seq[ScrollLayer]
 
 proc scrollLayerBytes*(): int =
   ## What the layers hold, for the caller's copy budget.
   for layer in scrollLayers:
-    result += layer.image.byteSize
+    result += layer.image.bufferBytes
+
+givingWayBytesHook = proc(): int {.nimcall, raises: [].} = scrollLayerBytes()
 
 proc letGo(layer: ScrollLayer) =
   for picture in layer.pictures:
@@ -504,8 +515,122 @@ proc drawRows(layer: ScrollLayer, parsed: Svg, y0, y1: int) {.raises: [PixieErro
     parsed.renderInto(layer.image.view(0, at, layer.image.width, n), 0, y)
     y += n
 
+proc foundFrom(nodes: seq[SvgNode], node: SvgNode, at: var int): int =
+  ## `node`'s place in `nodes` (-1: none), looked for from `at` on and round:
+  ## in a list kept in order, one step.
+  let n = nodes.len
+  for k in 0 ..< n:
+    let i = (at + k) mod n
+    if nodes[i] == node:
+      at = i + 1
+      return i
+  -1
+
+proc rowsOf(r: tuple[y0, y1: float32], width: int): tuple[x, y, w, h: int] =
+  ## Whole rows around `r`: content rows are never above 0.
+  let y0 = max(int(r.y0), 0)
+  let y1 = int(r.y1) + (if r.y1 > float32(int(r.y1)): 1 else: 0)
+  (0, y0, width, max(y1 - y0, 0))
+
+proc changedRows(layer: ScrollLayer, nodes: seq[SvgNode], kept: seq[bool],
+    rows: var seq[tuple[x, y, w, h: int]]): bool =
+  ## The rows of the content its nodes changed: the rows of each node that is
+  ## new or was parsed again, and of each that went, read off the parse each
+  ## kept (pixie's, per node). A list building its next piece is that piece,
+  ## not a compare of every element (86 ms of a frame on an ESP32-S3). False
+  ## when a node changed in place, its old rows gone with its parse.
+  var found = newSeq[bool](layer.nodes.len)
+  var at = 0
+  for i, node in nodes:
+    let was = layer.nodes.foundFrom(node, at)
+    if was >= 0:
+      found[was] = true
+      if kept[i]:
+        continue
+      return false
+    var r: tuple[y0, y1: float32]
+    if not node.parsedRows(r):
+      return false
+    if r.y1 > r.y0:
+      rows.add rowsOf(r, layer.image.width)
+  for i, node in layer.nodes:
+    if found[i]:
+      continue
+    var r: tuple[y0, y1: float32]
+    if not node.parsedRows(r):
+      return false
+    if r.y1 > r.y0:
+      rows.add rowsOf(r, layer.image.width)
+  true
+
+proc docOf(layer: ScrollLayer, view: SvgNode, vx, vy, vw, total: int, backdrop: ColorRGBA): SvgNode =
+  ## The layer's document: its backdrop, and the content where the layout put
+  ## it, the document's viewBox taking it to the layer's origin: in no
+  ## viewport of its own, whose elements, many of them new (a piece of a list
+  ## built), would be damage whole.
+  if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
+    layer.back = SvgNode(tag: "rect", attrs: @[("x", $vx), ("y", $vy), ("width", $vw), ("height", $total)])
+    layer.back.filled = true
+    layer.back.fill = backdrop
+    layer.back.opacity = 1
+    layer.backdrop = backdrop
+  SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
+    ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+
+proc scrollLayersIdlePending*(): bool =
+  ## Whether a layer has work to do between frames (scrollLayersIdle).
+  for layer in scrollLayers:
+    if not layer.pending.isNil or not layer.held.isNil and layer.wantHi > layer.wantLo and
+        (layer.lo > layer.wantLo or layer.hi < layer.wantHi):
+      return true
+
+proc scrollLayersIdle*(budget: int): bool =
+  ## A layer's work between frames, `budget` rows of it: the content a press
+  ## kept parsed, then the rows wanted drawn, next to those held (a finger
+  ## landed on the box: the rows in sight; it moved: the rows ahead of it), so
+  ## the next frame copies what it would have drawn. True when more is left.
+  for layer in scrollLayers:
+    if not layer.pending.isNil:
+      try:
+        let parsed = parseSvg(layer.pending, layer.image.width, layer.pendingTotal, true)
+        layer.held = parsed
+        layer.nodes = layer.pendingNodes
+        layer.total = layer.pendingTotal
+        layer.canvases = parsed.canvasesShown
+        layer.lo = 0
+        layer.hi = 0
+      except CatchableError:
+        layer.held = nil
+      layer.pending = nil
+      return true
+    if layer.held.isNil or layer.wantHi <= layer.wantLo:
+      continue
+    let height = layer.image.height
+    try:
+      if layer.hi <= layer.lo or layer.hi <= layer.wantLo or layer.lo >= layer.wantHi:
+        let y1 = min(layer.wantLo + budget, layer.wantHi)
+        layer.drawRows(layer.held, layer.wantLo, y1)
+        (layer.lo, layer.hi) = (layer.wantLo, y1)
+      elif layer.hi < layer.wantHi:
+        let y1 = min(layer.hi + budget, layer.wantHi)
+        layer.drawRows(layer.held, layer.hi, y1)
+        layer.hi = y1
+        layer.lo = max(layer.lo, layer.hi - height)
+      elif layer.lo > layer.wantLo:
+        let y0 = max(layer.lo - budget, layer.wantLo)
+        layer.drawRows(layer.held, y0, layer.lo)
+        layer.lo = y0
+        layer.hi = min(layer.hi, layer.lo + height)
+      else:
+        continue
+    except CatchableError:
+      layer.held = nil
+      continue
+    return scrollLayersIdlePending()
+  false
+
 proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, vh, sy, maxY: int,
-    backdrop: ColorRGBA, like: Image, room: int): int =
+    backdrop: ColorRGBA, like: Image, room: int, prebuild = false): int =
   ## The box at `key` of `owner`'s UI as a layer: its content (`view`, the
   ## layout's viewport at scroll 0) drawn into its ring where it changed and
   ## where it comes into sight, and `wrap`, its group in the frame, holding
@@ -513,42 +638,89 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
   ## stores the layer takes; `room`: the bytes a new ring may take, and one
   ## free block must hold it. 0 when drawn; else the viewport is left where it
   ## is, drawn as before: the bytes a ring wanted and had no room for, or -1.
-  let
-    total = vh + maxY
-    pixel = if like.isNil: 4 else: like.bytesPerPixel
-    largest = availableRenderBytes()
-    fits = if largest > 0 or runsAsEmbedded(): min(room, largest) else: room
-  # The box and a quarter more: the rows that come in drawn once, a little
-  # back and forth drawn not at all, and memory kept for what the scene does.
-  var height = min(min(total, vh + vh div 4), fits div max(vw * pixel, 1))
+  ## `prebuild`: a finger on the box that has not moved it: the ring made and
+  ## its content kept, to parse and draw between frames (scrollLayersIdle).
   if vw <= 0 or vh <= 0 or like.isNil or like.format notin {pfRgbx, pfRgb565}:
     return -1
+  let
+    total = vh + maxY
+    pixel = like.bytesPerPixel
+    largest = availableRenderBytes()
+    fits = if largest > 0 or runsAsEmbedded(): min(room, largest) else: room
+    # The box and a quarter more: the rows that come in drawn once, a little
+    # back and forth drawn not at all, and memory kept for what the scene does.
+    want = min(total, vh + vh div 4)
+    least = min(vh, total)
+    # As wide as the canvas's rows with the box at its column where that is a
+    # little wider than the box (a layout's window): the frame's rows of it
+    # are then one block for a DMA (copyPixelRows), its columns around the
+    # box scratch.
+    at = like.origin mod max(like.stride, 1) + vx
+    wideCol = if at >= 0 and at + vw <= like.stride and like.stride > vw and (like.stride - vw) * 8 <= like.stride: at
+              else: -1
   var layer: ScrollLayer
   for l in scrollLayers:
     if l.owner == owner and l.key == key:
       layer = l
-  # A ring that still fits is kept (its own bytes are room for it), not made
-  # again bigger when there is more.
-  if not layer.isNil and layer.image.width == vw and layer.image.format == like.format and
-      layer.image.height >= min(vh, total) and layer.image.height <= min(total, height + layer.image.height):
-    height = layer.image.height
-  if height < min(vh, total):
-    return vw * min(vh, total) * pixel
-  if layer.isNil or layer.image.width != vw or layer.image.height != height or
-      layer.image.format != like.format or layer.image.ditherStores != like.ditherStores:
+  if layer.isNil or layer.image.width != vw or (layer.col != -1 and layer.col != wideCol) or
+      layer.image.format != like.format or layer.image.ditherStores != like.ditherStores or
+      layer.image.height < least or layer.image.height > want:
+    # A new ring (a ring that still serves is kept as it is, not made again
+    # bigger when there is more). It may take the old one's bytes, let go
+    # first: a block as big as the old one, or the largest free one.
+    let
+      own = if layer.isNil: 0 else: layer.image.bufferBytes
+      capacity = if own == 0: fits
+                 elif largest > 0 or runsAsEmbedded(): min(room + own, max(largest, own))
+                 else: room + own
+    var
+      col = wideCol
+      height = if col >= 0: min(want, capacity div (like.stride * pixel)) else: 0
+    if height < least:
+      # No room for the canvas's width: the box's own (a SenseCAP Indicator
+      # right after boot had room for 472 of 480).
+      col = -1
+      height = min(want, capacity div max(vw * pixel, 1))
+    if height < least:
+      return vw * least * pixel
+    if not layer.isNil:
+      layer.letGo()
+      layer.image = nil
+      layer.held = nil
     var image: Image
     try:
-      image = if like.format == pfRgb565: newImage565(vw, height) else: newImage(vw, height)
+      # Aligned for a DMA copy (pixie's blockCopier: an ESP32's frames copy
+      # the ring's rows that way, fos_dma_copy.c).
+      if col >= 0:
+        let wide = newImageAligned(like.format, like.stride, height, 64)
+        wide.scratchColumns = true
+        image = wide.view(col, 0, vw, height)
+      else:
+        image = newImageAligned(like.format, vw, height, 64)
     except PixieError, OutOfMemDefect:
-      return vw * height * pixel
+      if not layer.isNil:
+        scrollLayers.delete(scrollLayers.find(layer))
+      return (if col >= 0: like.stride else: vw) * height * pixel
     image.ditherStores = like.ditherStores
     if layer.isNil:
       layer = ScrollLayer(owner: owner, key: key)
       scrollLayers.add layer
-    layer.letGo()
     layer.image = image
+    layer.col = col
     layer.held = nil
+  let height = layer.image.height
   layer.used = true
+  if prebuild:
+    layer.pending = layer.docOf(view, vx, vy, vw, total, backdrop)
+    layer.pendingNodes = view.children
+    layer.pendingTotal = total
+    layer.held = nil
+    (layer.lo, layer.hi) = (0, 0)
+    (layer.wantLo, layer.wantHi) = (sy, min(sy + vh, total))
+    layer.shownSy = sy
+    return -1
+  # A press's content not parsed yet: this frame parses the content it has.
+  layer.pending = nil
   var drew: seq[tuple[y0, y1: int]] # content rows drawn
   try:
     # What it shows, again where its nodes are others (or its canvases drew).
@@ -565,38 +737,42 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
           break
     var rects: seq[tuple[x, y, w, h: int]]
     if not same:
-      if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
-        layer.back = SvgNode(tag: "rect", attrs: @[("x", $vx), ("y", $vy), ("width", $vw), ("height", $total)])
-        layer.back.filled = true
-        layer.back.fill = backdrop
-        layer.back.opacity = 1
-        layer.backdrop = backdrop
-      # The content where the layout put it, the document's viewBox taking it
-      # to the layer's origin: in no viewport of its own, whose elements, many
-      # of them new (a piece of a list built), would be damage whole.
-      let doc = SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
-        ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+      let doc = layer.docOf(view, vx, vy, vw, total, backdrop)
+      # Which nodes come with their parse, before this one gives the others theirs.
+      var kept = newSeq[bool](view.children.len)
+      for i, node in view.children:
+        kept[i] = node.parseKept
       parsed = parseSvg(doc, vw, total, true)
       if layer.held.isNil or layer.total != total:
         layer.lo = 0
         layer.hi = 0
-      else:
+      elif not layer.changedRows(view.children, kept, rects):
+        rects.setLen(0)
         rects = damageRects(layer.held, parsed, vw, total, MaxRepaints).rects
       layer.held = parsed
       layer.nodes = view.children
       layer.total = total
     rects.add canvasRects(layer.canvases, parsed, vw, total)
     layer.canvases = parsed.canvasesShown
-    # What changed, where it is held.
+    # What changed, where it is held: drawn where it shows; elsewhere no longer
+    # held, drawn when it comes into sight (a list building its next piece a
+    # row ahead draws nothing for it now).
+    let (a, b) = (sy, sy + vh)
     for r in rects:
       let
         y0 = max(r.y, layer.lo)
         y1 = min(r.y + r.h, layer.hi)
-      if y1 > y0:
-        layer.drawRows(parsed, y0, y1)
-        drew.add (y0, y1)
+      if y1 <= y0:
+        continue
+      let (s0, s1) = (max(y0, a), min(y1, b))
+      if s1 > s0:
+        layer.drawRows(parsed, s0, s1)
+        drew.add (s0, s1)
+      if y0 < a:
+        layer.lo = max(layer.lo, min(y1, a))
+      if y1 > b:
+        layer.hi = min(layer.hi, max(y0, b))
     # The rows in sight, and those it holds about them.
-    let (a, b) = (sy, sy + vh)
     if a < layer.lo or b > layer.hi:
       var lo, hi: int
       if layer.hi > layer.lo and b > layer.hi and a < layer.hi:
@@ -652,6 +828,15 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
     if wrap.children.len != layer.pictures.len or wrap.children[0] != layer.pictures[0]:
       wrap.children = layer.pictures
       wrap.forgetParse()
+  # The rows to hold next, drawn between frames: those in sight and, the way
+  # it last moved, those ahead, as many as the ring holds beyond its box.
+  if sy != layer.shownSy:
+    layer.dir = if sy > layer.shownSy: 1 else: -1
+  let ahead = max(r - vh, 0)
+  (layer.wantLo, layer.wantHi) =
+    if layer.dir > 0: (sy, min(sy + vh + ahead, total))
+    elif layer.dir < 0: (max(sy - ahead, 0), min(sy + vh, total))
+    else: (sy, min(sy + vh, total))
   layer.shownSy = sy
   0
 

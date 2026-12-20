@@ -46,7 +46,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | every app's | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7) |
 | 4.4 A display list | not started | paths, fills and opacities are values already |
-| 4.5 Layers | begun | a box that scrolls is a ring of rows while it moves, a scroll a copy (2026-12-19, #1446); windows, transforms and the DVD logo's sprite not yet |
+| 4.5 Layers | begun | a box that scrolls is a ring of rows while it moves, a scroll a copy (2026-12-19, #1446), made at the press, its copy a DMA where it can be (#1450); windows, transforms and the DVD logo's sprite not yet |
 | 4.6 Motion without `get()` | first form | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413) |
 | 4.7 Retire the old path | begun | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the change detectors wait for 4.4 and 4.5 |
 | 5.1 One host | not started | |
@@ -889,6 +889,25 @@ switched on per scene until it carries every sample, then the old path goes.
     ways: a scroll is whole pixels anyway, so a scroll's ring needs neither
     quarter-pixel copies nor more; the DVD logo's sprite (fractional moves)
     is still to measure.
+  - **The scroll, next (2026-12-20, #1450).** Measured a frame at a time on
+    the board (a probe that never ships): a steady frame of the first drag
+    was 58 ms, of which the rows in sight copied into the panel 16, three
+    fills of the page and the box under the ring's opaque pictures 16 (pixie
+    hid a window only by one element, and a ring that wraps is two
+    pictures), new rows 7 to 9; the first frame of a session also closed
+    the scene under the list (58 ms of collection), the ring taking its
+    room. Now: what opaque bands hide together is not drawn, a ring is room
+    for what is kept, the press makes the ring and the idle wait draws it,
+    a list's changes are read node by node, and the copy is one block, by
+    DMA on an ESP32 (400 KB 13.6 ms, the CPU 22.7, the RGB panel's refills
+    on time), a window's list included (the ring as wide as the panel, its
+    columns around the box scratch). The scene list in the Windows 98
+    window: into new rows 12 to 14 fps (the release 7.0 to 7.3), a second
+    drag 26 (7.0 to 7.2). Left between it and 30: the finger's move (its
+    `onScroll` in JavaScript, about 7 ms: 22 of 30 µs on a host is the call
+    into the handler), the frame's emit, parse and damage (about 7 ms), the
+    copy itself (11 to 16 ms; asynchronous only if the present waits on it),
+    the rows that come in.
 - [x] **4.6 Motion without `get()`.** Transitions and animations declared
   on a node (`transition-*`, `duration-*`, `ease-*`, `animate-*`, a `style`
   transform and opacity) and run by the compositor on a layer at the panel's

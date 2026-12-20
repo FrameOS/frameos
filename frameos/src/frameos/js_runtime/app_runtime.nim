@@ -6035,6 +6035,14 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       discard JS_SetPropertyStr(ctx, e, "target", eventObject())
     var returned: JSValue
     let marks = signalMarks()
+    # A handler may want memory (a link's page fetched): a box at rest lets
+    # its rings go before any handler but its own scroll's, as before a get()
+    # anything else asked for. A tap on a list made one at its press: the
+    # Browser's next page did not fit beside it on an 800x480 board.
+    if name != "scroll" and not owner.scene.isNil:
+      let at = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
+      if at.isNil or not at.inMotion:
+        forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
     withAppEnv(ctx, JsAppEvalEnv(runtime: runtime, owner: owner, configJson: configJson,
         context: ExecutionContext(scene: owner.scene, event: name, payload: event, loopKey: ".", nextSleep: -1))):
       handlerRunning = true
@@ -6282,7 +6290,11 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # and the canvas takes a copy of them (utils/svg_frames.nim
     # drawScrollLayer), within the copy budget, until a whole get() at rest:
     # memory is the scene's for what it does next. A box never moved has none.
-    offerLayers(scrollLayersOn and (target.moving or hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
+    # A finger on one that has not moved it yet: its ring made now and drawn
+    # between frames (svg_frames.nim scrollLayersIdle), so the first move
+    # copies rows rather than drawing them all.
+    offerLayers(scrollLayersOn and (target.moving or target.pressingScroller or
+      hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
       not target.input.slow and not layerCanvas.isNil and layerCanvas.format in {pfRgbx, pfRgb565})
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
@@ -6343,12 +6355,13 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # Its boxes that scroll as layers, now that what they hold has its
     # pictures: each drawn where it changed, its picture in the frame.
     let layersOf = sceneId & ":" & $owner.nodeId.int
+    let prebuild = not target.moving and target.pressingScroller and not hasScrollLayers(layersOf)
     beginScrollLayers(layersOf)
     for layer in layers:
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, layer.view, layer.picture, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft())
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true
@@ -6999,7 +7012,9 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
         # building the rows it scrolled to, as it came to rest), or while a
         # box moves: drawn again whole, the scene list's worst frame was 250 ms.
         let target = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
-        if target.isNil or not (target.moving or scrollAsked):
+        # A finger on the box that has not moved it yet (inside a tap's slop)
+        # keeps the ring its press made.
+        if target.isNil or not (target.moving or target.pressingScroller or scrollAsked):
           forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
         if not target.isNil:
           target.otherAsked = false

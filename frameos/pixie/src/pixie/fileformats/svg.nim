@@ -2204,10 +2204,10 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
       left = max(dx, 0)
       right = min(dx + image.width, area.width)
     if right > left:
+      let (top, bottom) = (max(dy, 0), min(dy + image.height, area.height))
       when defined(testing):
-        svgCopiedForTest += (right - left) * (min(dy + image.height, area.height) - max(dy, 0))
-      for y in max(dy, 0) ..< min(dy + image.height, area.height):
-        area.copyPixelRow(area.dataIndex(left, y), image, image.dataIndex(left - dx, y - dy), right - left)
+        svgCopiedForTest += (right - left) * (bottom - top)
+      area.copyPixelRows(left, top, image, left - dx, top - dy, right - left, bottom - top)
   elif resampled:
     area.drawResampled(image, lo.x - x0.float32, lo.y - y0.float32, hi.x - lo.x, hi.y - lo.y, opacity)
   elif area != target:
@@ -2319,6 +2319,27 @@ proc paintBounds(element: SvgElement): Rect {.raises: [PixieError].} =
       element.bounds = element.bounds.intersect(element.props.clip)
   element.bounds
 
+proc parsedRows*(node: SvgNode, rows: var tuple[y0, y1: float32]): bool =
+  ## The rows what the node's last parse draws can touch, into `rows`
+  ## (empty: none); false when that is not known (no parse kept, an element
+  ## not measured).
+  if node.parsedUnder.isNil:
+    return false
+  rows = (0'f32, 0'f32)
+  for element in node.parsed:
+    var b: Rect
+    try:
+      b = element.paintBounds()
+    except PixieError:
+      return false
+    if b.w <= 0 or b.h <= 0:
+      continue
+    if rows.y1 <= rows.y0:
+      rows = (b.y, b.y + b.h)
+    else:
+      rows = (min(rows.y0, b.y), max(rows.y1, b.y + b.h))
+  true
+
 proc join(a, b: Rect): Rect =
   let
     x = min(a.x, b.x)
@@ -2330,11 +2351,11 @@ proc meets(a, b: Rect): bool =
   ## nothing a second pass over the overlap would not.
   a.x <= b.x + b.w and b.x <= a.x + a.w and a.y <= b.y + b.h and b.y <= a.y + a.h
 
-proc hidesWindow(element: SvgElement, window: Rect): bool =
-  ## Whether the element paints every pixel of `window` opaquely, so nothing
-  ## drawn before it shows there: a solid square-cornered rect, or a 565
-  ## picture (which has no alpha), at full opacity, axis-aligned, around the
-  ## whole window. False whenever it cannot be sure.
+proc hiddenBand(element: SvgElement, window: Rect, top, bottom: var float32): bool =
+  ## Whether the element paints a band of `window` opaquely, the window's whole
+  ## width from `top` to `bottom`, so nothing drawn before it shows there: a
+  ## solid square-cornered rect, or an opaque picture (a 565 one has no
+  ## alpha), at full opacity, axis-aligned. False whenever it cannot be sure.
   # Read in place: a copy of the properties is two strings and a seq
   # allocated for every element looked at, at every render.
   template props: untyped = element.props
@@ -2342,10 +2363,6 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     return false
   let m = props.transform
   if m[0, 1] != 0 or m[1, 0] != 0:
-    return false
-  if props.clip.w >= 0 and (props.clip.x > window.x or props.clip.y > window.y or
-      props.clip.x + props.clip.w < window.x + window.w or
-      props.clip.y + props.clip.h < window.y + window.h):
     return false
   var
     lo, hi: Vec2
@@ -2359,7 +2376,14 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     if props.imageClip:
       lo = vec2(max(lo.x, props.rectX), max(lo.y, props.rectY))
       hi = vec2(min(hi.x, props.rectX + props.rectW), min(hi.y, props.rectY + props.rectH))
-    edge = 1 # a scaled picture blends its edge pixels with nothing
+    # A scaled picture blends its edge pixels with nothing; one at its own
+    # size on whole pixels is copied (a scroll layer's), exactly its box.
+    let
+      a = m * vec2(box.x, box.y)
+      b = m * vec2(box.x + box.w, box.y + box.h)
+    if not (m[0, 0] == 1 and m[1, 1] == 1 and box.w == props.image.width.float32 and
+        box.h == props.image.height.float32 and a.x == round(a.x) and a.y == round(a.y)):
+      edge = 1
   elif props.isRect:
     lo = vec2(props.rectX, props.rectY)
     hi = vec2(props.rectX + props.rectW, props.rectY + props.rectH)
@@ -2368,9 +2392,21 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
   let
     a = m * lo
     b = m * hi
-  if min(a.x, b.x) + edge > window.x or min(a.y, b.y) + edge > window.y or
-      max(a.x, b.x) - edge < window.x + window.w or
-      max(a.y, b.y) - edge < window.y + window.h:
+  var
+    x0 = min(a.x, b.x) + edge
+    x1 = max(a.x, b.x) - edge
+    y0 = min(a.y, b.y) + edge
+    y1 = max(a.y, b.y) - edge
+  if props.clip.w >= 0:
+    x0 = max(x0, props.clip.x)
+    x1 = min(x1, props.clip.x + props.clip.w)
+    y0 = max(y0, props.clip.y)
+    y1 = min(y1, props.clip.y + props.clip.h)
+  if x0 > window.x or x1 < window.x + window.w:
+    return false
+  top = max(y0, window.y)
+  bottom = min(y1, window.y + window.h)
+  if bottom <= top:
     return false
   if not props.image.isNil:
     return true
@@ -2382,6 +2418,44 @@ proc hidesWindow(element: SvgElement, window: Rect): bool =
     parseHtmlColor(props.fill).a >= 1
   except:
     false
+
+proc hidesWindow(element: SvgElement, window: Rect): bool =
+  ## Whether the element paints every pixel of `window` opaquely (hiddenBand,
+  ## the window's whole height).
+  var top, bottom: float32
+  element.hiddenBand(window, top, bottom) and top <= window.y and bottom >= window.y + window.h
+
+proc hiddenUnder(svg: Svg, window: Rect): int =
+  ## The topmost element under which nothing shows in `window` (0: none): the
+  ## lowest of the elements whose opaque bands, together, cover it (one that
+  ## hides it alone, or a box that scrolls drawn as the two pictures of its
+  ## ring, utils/svg_frames.nim in FrameOS).
+  const MaxBands = 8
+  var
+    bands: array[MaxBands, tuple[top, bottom: float32]]
+    count = 0
+  for i in countdown(svg.elements.high, 0):
+    var top, bottom: float32
+    if not svg.elements[i].hiddenBand(window, top, bottom):
+      continue
+    if top <= window.y and bottom >= window.y + window.h:
+      return i
+    if count == MaxBands:
+      continue
+    bands[count] = (top, bottom)
+    inc count
+    # Covered when the bands, end to end from the window's top, reach its bottom.
+    var reach = window.y
+    var moved = true
+    while moved:
+      moved = false
+      for k in 0 ..< count:
+        if bands[k].top <= reach and bands[k].bottom > reach:
+          reach = bands[k].bottom
+          moved = true
+    if reach >= window.y + window.h:
+      return i
+  0
 
 proc renderSvg(
   svg: Svg, target: Image, firstBlendMode: BlendMode, offset = mat3(),
@@ -2399,10 +2473,7 @@ proc renderSvg(
       blendMode = firstBlendMode
       first = 0
     if window.w > 0:
-      for i in countdown(svg.elements.high, 0):
-        if svg.elements[i].hidesWindow(window):
-          first = i
-          break
+      first = svg.hiddenUnder(window)
     for i in first ..< svg.elements.len:
       let element = svg.elements[i]
       template elementProps: untyped = element.props

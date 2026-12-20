@@ -292,9 +292,18 @@ proc copyBudgetBytes(): int =
     result = min(result, EmbeddedCopyCapBytes)
 
 proc layerBytesLeft*(): int =
-  ## What a scroll layer may still take of the copy budget, beside the
-  ## copies (a layer drawn again gives its own back first: svg_frames.nim).
-  max(copyBudgetBytes() - heldBytes - scrollLayerBytes(), 0)
+  ## What a scroll layer may still take, beside the copies (a layer drawn
+  ## again gives its own back first: svg_frames.nim): a third of what render
+  ## memory leaves, where the copies keep their quarter. A layer goes before
+  ## a get() at rest and whenever memory is short; the scene list's ring (332
+  ## KB) did not fit a quarter of a SenseCAP Indicator's 1.26 MB.
+  let headroom = availableRenderHeadroomBytes()
+  if headroom <= 0 and not runsAsEmbedded():
+    return UnknownHeadroomCopyCapBytes
+  var budget = (headroom + heldBytes + scrollLayerBytes()) div 3
+  if runsAsEmbedded():
+    budget = min(budget, EmbeddedCopyCapBytes)
+  max(budget - heldBytes - scrollLayerBytes(), 0)
 
 proc keepCopy(scene: FrameScene, image: Image, c: RhythmCell) =
   ## Cell `c` (the rectangle of `image`) as the scene just left it.

@@ -1125,6 +1125,13 @@ scriptBreathe = embeddedBreathe
 proc fosRowsRun(fn: RowsProc, ctx: pointer, rows, blockRows: int32)
   {.importc: "fos_rows_run", cdecl, gcsafe, raises: [].}
 rowsRunner = fosRowsRun
+
+# A block of pixel rows between two pictures in PSRAM copied by DMA
+# (components/frameos_nim/fos_dma_copy.c): a frame's copy of a scroll layer's
+# rows, 13.6 ms for 400 KB where the CPU took 22.7.
+proc fosDmaCopy(dst, src: pointer, bytes: csize_t): bool
+  {.importc: "fos_dma_copy", cdecl, gcsafe, raises: [].}
+blockCopier = fosDmaCopy
 rowsWorkers = 2
 
 # The settings panel's frame page, behind its gear (docs/scene-settings.md

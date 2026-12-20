@@ -1634,6 +1634,12 @@
   nodes after the layout (a picture, a video, a scene) is filled before the
   layers draw (`imageFromJsx`), and a new way a layer's content can change
   without new nodes is a canvas log, or the layer shows the old rows.
+  A frame's copy of a ring is one block where its rows are whole rows of the
+  panel's buffer, and an ESP32 copies such a block by DMA (pixie's
+  `blockCopier`, `fos_dma_copy.c`: PSRAM to PSRAM, 64-byte aligned, 64 KB
+  and up, the render task waiting for it). An image whose columns outside
+  its views may be written over says so (`Image.scratchColumns`, a ring as
+  wide as the panel): never set it on a picture something else shows.
 - **Nothing walks the PSRAM heap.** `heap_caps_get_largest_free_block` holds
   the heap's lock for the whole walk (5–10 ms in a fragmented heap, even on
   core 0), and core 1 waits for it with interrupts masked, the RGB LCD's

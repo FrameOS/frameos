@@ -321,6 +321,11 @@ bool frameos_nim_tick(void);
  * answer is ready now, -1 when nothing waits. The render task's idle wait
  * sleeps no longer; frameos_nim_tick runs them. */
 int frameos_nim_next_async_ms(void);
+/* Work a box that scrolls has between frames (its rows drawn before they
+ * come into sight): whether there is any, and one slice of it (about 10 ms),
+ * true when more is left. The idle wait polls while there is. */
+bool frameos_nim_idle_pending(void);
+bool frameos_nim_idle_work(void);
 /* Hand one event to the Nim dispatcher (frameos/event_loop.nim), which queues
  * it and drains the queue before this returns. `origin` is who said it: ONE
  * FOS_ORIGIN_* bit of main/fos_events_gen.h (this component cannot include

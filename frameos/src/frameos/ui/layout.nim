@@ -284,6 +284,11 @@ type
     askGen, lastGen: uint32
     askN: int8
     moving: bool          ## it, or a node in it, has motion: its emit is never taken back whole
+    # Beside them, in what was padding before a pointer (a page of text is
+    # thousands of nodes): whether layers were offered (offerLayers) when it
+    # emitted, and whether its subtree has a box that may be a layer, emitted
+    # again when they turn on or off.
+    emittedLayersOn, emittedScrollers: bool
     motion: Motion        ## what its classes of motion say and what moves of it, nil when it has none
     # An item's margins and sizes while its container lays it out.
     margins: array[4, float32]
@@ -1956,6 +1961,7 @@ var
     ## (offerLayers): the canvas takes one, which has room for it is the
     ## layer's to say (utils/svg_frames.nim).
   layersDrawn {.threadvar.}: seq[UiLayer] ## what the last layout drew as layers (takeLayers)
+  scrollersEmitted {.threadvar.}: int ## the boxes this layout emitted that may be layers, so far
 
 proc offerLayers*(on: bool) =
   ## For the next layout only (its UiInput is the C one's, field for field).
@@ -2666,9 +2672,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   # A box that scrolls only up and down, opaque over one flat colour, on a
   # canvas that keeps layers: its content is a layer (UiLayer), shown at a
   # whole pixel of its scroll.
-  let layered = clips and layersOn and n.kind == ukBox and n.field == 0 and n.maxY > 0 and
-    n.maxX <= 0 and b.overflowY == ovScroll and op >= 1 and not n.moving and emitRim[2] <= 0 and
-    emitClips == 0
+  let scroller = clips and n.kind == ukBox and n.field == 0 and n.maxY > 0 and n.maxX <= 0 and
+    b.overflowY == ovScroll
+  let layered = scroller and layersOn and op >= 1 and not n.moving and emitRim[2] <= 0 and emitClips == 0
   if clips:
     sx = clamp(sx, 0, n.maxX)
     sy = clamp(sy, 0, n.maxY)
@@ -2688,10 +2694,12 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
-  # A box whose subtree drew layers is taken back only while there are layers:
-  # its group holds a ring's pictures, which hold the ring.
+  # Taken back only as it was emitted, layers offered or not: a box whose
+  # subtree drew layers holds a ring's pictures, which hold the ring, and one
+  # emitted without them lists none to draw (a finger's press, which offers
+  # them to make a ring before the box moves).
   if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
-      n.emittedOver == emitBackdrop and not n.moving and (layersOn or n.emittedLayers.len == 0):
+      n.emittedOver == emitBackdrop and not n.moving and (n.emittedLayersOn == layersOn or not n.emittedScrollers):
     # Taken back unchanged (build), laid out by the same call and placed
     # where it was: what it emitted then, the same nodes for pixie to keep.
     for node in n.emitted:
@@ -2700,6 +2708,8 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
       regions.add region
     for layer in n.emittedLayers:
       layersDrawn.add layer
+    if n.emittedScrollers:
+      inc scrollersEmitted
     when defined(frameosWasm):
       if textsSeenOn:
         let first = textsSeen.len
@@ -2712,10 +2722,13 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     first = drawn.len
     firstRegion = regions.len
     firstLayer = layersDrawn.len
+    firstScroller = scrollersEmitted
     firstGradient = gradients
     # A <textarea> scrolls its text like a box with overflow-y-auto.
     scrollsY = b.overflowY == ovScroll or n.field == 2
     scrolls = b.overflowX == ovScroll and n.maxX > 0 or scrollsY and n.maxY > 0
+  if scroller:
+    inc scrollersEmitted
   when defined(frameosWasm):
     let firstText = textsSeen.len
   n.emitPaint(x, y, w, h, op, drawn, gradients)
@@ -2900,6 +2913,8 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     n.emittedLayers.setLen(0)
     for i in firstLayer ..< layersDrawn.len:
       n.emittedLayers.add layersDrawn[i]
+    n.emittedLayersOn = layersOn
+    n.emittedScrollers = scrollersEmitted > firstScroller
     n.emittedAt = at
     n.emittedOver = emitBackdrop
     n.emittedFor = call
@@ -3446,6 +3461,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
   emitCorners = [width.float32, height.float32, max(corners, 0)]
   ui = addr input
   layersDrawn.setLen(0)
+  scrollersEmitted = 0
   emitClips = 0
   when defined(frameosWasm):
     textsSeen.setLen(0)

@@ -1,4 +1,4 @@
-import std/[json, unittest]
+import std/[json, strutils, unittest]
 import pixie
 
 import frameos/js_runtime/app_runtime
@@ -353,3 +353,313 @@ export function get(app) {
     frame()
     check ui.scene.state{"picked"}.getInt(-1) >= 0
     check scrollLayerBytes() == 0
+
+  test "a finger on a list makes its ring, drawn between frames; the first move copies":
+    # The press's frame draws the list as before and keeps its content; the
+    # time before the finger moves parses it and draws the rows in sight
+    # (scrollLayersIdle); the first move then draws only the rows it scrolls
+    # in, where the whole ring at once was 110 ms of a SenseCAP's first frame.
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    let id = "tests/scroll-layer-press"
+    let ui = newUi(list, id)
+    let plain = newUi(list, "tests/scroll-layer-press-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    check uiTarget(id, 1, create = false).pressingScroller
+    discard frame()
+    check scrollLayerBytes() > 0
+    check scrollLayersIdlePending()
+    var slices = 0
+    while scrollLayersIdle(48) and slices < 100:
+      inc slices
+    check not scrollLayersIdlePending()
+    check slices > 0
+    layerRowsDrawnForTest = 0
+    discard dispatchUiEvent(id, "pointerMove", at(80, 90))
+    discard dispatchUiEvent(id, "pointerMove", at(80, 80))
+    let target = frame()
+    check uiTarget(id, 1, create = false).inMotion
+    checkpoint "rows drawn by the first move: " & $layerRowsDrawnForTest
+    check layerRowsDrawnForTest < 40
+    # And it is what a whole render of the same scroll draws.
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+
+  test "a ring counts as room for what is kept: interpreters stay where its bytes would let them":
+    # The scene list's ring under a finger took a SenseCAP Indicator's
+    # headroom under the floor the interpreters and a covered scene are kept
+    # to: the scene under the list went, with a 58 ms collection in the drag.
+    # The ring is the first thing the release hook takes: it is room.
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetScrollLayers()
+    let id = "tests/scroll-layer-room"
+    let ui = newUi(list, id)
+    let target = newCanvas(true)
+    discard ui.render(target)
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard dispatchUiEvent(id, "pointerMove", at(80, 80))
+    discard ui.render(target)
+    let ring = scrollLayerBytes()
+    check ring > 0
+    discard keepIdleInterpreters() # settles a decode an earlier test made (its floor is 2 MB)
+    availableRenderBytesOverride = KeepInterpretersBytes - ring div 2
+    check headroomBesideCaches() >= KeepInterpretersBytes
+    check keepIdleInterpreters()
+    forgetScrollLayers()
+    check not keepIdleInterpreters()
+
+  test "uiMoving: a finger on a box that scrolls, a drag, a glide; not a box at rest":
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    let id = "tests/scroll-layer-moving"
+    let ui = newUi(list, id)
+    let target = newCanvas(true)
+    discard ui.render(target)
+    check not uiMoving([id])
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    check uiMoving([id])
+    check not uiMoving(["another scene"]) # another scene's UI is not asked
+    discard dispatchUiEvent(id, "pointerMove", at(80, 70))
+    check uiMoving([id])
+    discard dispatchUiEvent(id, "pointerUp", at(80, 70)) # no time stamps: no glide
+    check not uiMoving([id])
+
+  test "a ring is aligned, and a frame hands its rows to the block copier whole":
+    # An ESP32 copies a frame's rows of a ring by DMA (fos_dma_copy.c), which
+    # wants a 64-byte aligned block: the ring is made so, and a box as wide as
+    # the canvas is one block a picture.
+    let ring = newImageAligned(pfRgb565, 200, 30, 64)
+    check (cast[uint](ring.pixelAddr(ring.dataIndex(0, 0))) and 63) == 0
+    let ringX = newImageAligned(pfRgbx, 200, 30, 64)
+    check (cast[uint](ringX.pixelAddr(ringX.dataIndex(0, 0))) and 63) == 0
+    var blocks {.global.}: seq[int]
+    blocks.setLen(0)
+    let saved = blockCopier
+    blockCopier = proc(dst, src: pointer, bytes: csize_t): bool {.cdecl, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        blocks.add bytes.int
+      false # copied by pixie after all
+    defer: blockCopier = saved
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    let id = "tests/scroll-layer-blocks"
+    let ui = newUi(list, id)
+    let plain = newUi(list, "tests/scroll-layer-blocks-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    check blocks.len > 0
+    for bytes in blocks:
+      check bytes mod (W * 2) == 0 # whole rows of the canvas
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)
+
+  test "a box a little narrower than the canvas: its ring is as wide as the canvas, its rows one block":
+    # A list in a layout's window (the scene list in the Windows 98 one: 472 of
+    # a 480 panel) has no rows that are whole rows of the panel; its ring is
+    # as wide as the canvas with the box at its column, the columns around it
+    # scratch, given the canvas's own pixels before the block goes.
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    doAssert narrow != list
+    var blocks {.global.}: seq[int]
+    blocks.setLen(0)
+    let saved = blockCopier
+    blockCopier = proc(dst, src: pointer, bytes: csize_t): bool {.cdecl, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        blocks.add bytes.int
+      copyMem(dst, src, bytes.int) # taken, as a DMA would
+      true
+    defer: blockCopier = saved
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    forgetScrollLayers()
+    let id = "tests/scroll-layer-narrow"
+    let ui = newUi(narrow, id)
+    let plain = newUi(narrow, "tests/scroll-layer-narrow-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60, 45]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    check blocks.len > 0
+    for bytes in blocks:
+      check bytes mod (W * 2) == 0 # whole rows of the canvas, its edges with them
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)
+
+  test "no room for a ring as wide as the canvas: the box's own width, not none":
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetPanelFrames()
+    forgetScrollLayers()
+    # The box: 8 px narrower than the canvas, under a 16 px header.
+    const
+      vw = W - 8
+      vh = H - 16
+    # Room (a third of the headroom) between the two rings at the box's height.
+    availableRenderBytesOverride = 3 * ((vw * vh * 2 + W * vh * 2) div 2)
+    let id = "tests/scroll-layer-fallback"
+    let ui = newUi(narrow, id)
+    let plain = newUi(narrow, "tests/scroll-layer-fallback-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    checkpoint "ring bytes " & $scrollLayerBytes()
+    # The box's own width (rows of 152 pixels), not the canvas's (160).
+    check scrollLayerBytes() > 0
+    check scrollLayerBytes() mod (vw * 2) == 0 and scrollLayerBytes() mod (W * 2) != 0
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)
+
+  test "a wide ring kept while the room is short of another: no ring made again every frame":
+    # A SenseCAP Indicator's ring, 480 wide in its 472 window, took the room a
+    # ring of either width would need next: frame after frame it was let go,
+    # made again or refused, and the list was drawn whole.
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetPanelFrames()
+    forgetScrollLayers()
+    const
+      vw = W - 8
+      vh = H - 14
+    # Room for the wide ring and not much more.
+    availableRenderBytesOverride = 3 * (W * (vh + 4) * 2)
+    let id = "tests/scroll-layer-kept-wide"
+    let ui = newUi(narrow, id)
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    # The time before the finger moves draws the ring (the board's idle wait).
+    var slices = 0
+    while scrollLayersIdle(48) and slices < 100:
+      inc slices
+    let first = scrollLayerBytes()
+    checkpoint "ring bytes " & $first
+    check first > 0 and first mod (W * 2) == 0 # the canvas's width
+    layerRowsDrawnForTest = 0
+    for y in [90, 86, 82, 78, 74, 70]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      discard frame()
+      checkpoint "rows so far " & $layerRowsDrawnForTest
+      check scrollLayerBytes() == first
+    # Rows scrolled in, never the ring whole again.
+    check layerRowsDrawnForTest < vh
+    forgetUiTarget(id, 1)

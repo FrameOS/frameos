@@ -320,6 +320,11 @@ template eachUi(sceneId: string, t, body: untyped) =
       break
     body
 
+proc pressingScroller*(t: UiTarget): bool =
+  ## A finger on a box that scrolls, not yet moving it (a tap, or a drag about
+  ## to begin).
+  not t.isNil and t.dragKey >= 0 and not t.dragging
+
 proc inMotion*(t: UiTarget): bool =
   ## A finger scrolling one of its boxes, or a box gliding after one let go.
   not t.isNil and (t.dragging or t.coasting != 0)
@@ -470,6 +475,15 @@ proc uiSceneEvent*(sceneId: string) =
   eachUi(sceneId, t):
     t.inputOnly = false
     t.otherAsked = true
+
+proc uiMoving*(sceneIds: openArray[string]): bool =
+  ## Whether a finger is on a box that scrolls in these scenes, or one glides:
+  ## what a frame shows next is the box moving, and work that can wait for it
+  ## to stop waits (single_scene_host's covered scene). A scene no longer
+  ## showing may keep a UI whose finger never lifted: it is not asked.
+  for target in targets:
+    if target.sceneId in sceneIds and (target.inMotion or target.pressingScroller):
+      return true
 
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
@@ -1081,6 +1095,12 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
       result = true
   for target in targets:
     if target.sceneId == sceneId and fos_ui_event(target.c, addr e):
+      result = true
+    elif target.sceneId == sceneId and kind == ord(uePointerDown) and target.pressingScroller and not target.input.slow:
+      # A finger on a box that scrolls, on a fast panel: one render of the
+      # last tree (no get()), whose layout makes the box's ring, drawn before
+      # the finger moves (svg_frames.nim scrollLayersIdle).
+      target.inputOnly = true
       result = true
 
 {.pop.}
