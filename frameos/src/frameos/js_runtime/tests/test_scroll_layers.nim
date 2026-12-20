@@ -353,3 +353,55 @@ export function get(app) {
     frame()
     check ui.scene.state{"picked"}.getInt(-1) >= 0
     check scrollLayerBytes() == 0
+
+  test "a finger on a list makes its ring, drawn between frames; the first move copies":
+    # The press's frame draws the list as before and keeps its content; the
+    # time before the finger moves parses it and draws the rows in sight
+    # (scrollLayersIdle); the first move then draws only the rows it scrolls
+    # in, where the whole ring at once was 110 ms of a SenseCAP's first frame.
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    let id = "tests/scroll-layer-press"
+    let ui = newUi(list, id)
+    let plain = newUi(list, "tests/scroll-layer-press-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    check uiTarget(id, 1, create = false).pressingScroller
+    discard frame()
+    check scrollLayerBytes() > 0
+    check scrollLayersIdlePending()
+    var slices = 0
+    while scrollLayersIdle(48) and slices < 100:
+      inc slices
+    check not scrollLayersIdlePending()
+    check slices > 0
+    layerRowsDrawnForTest = 0
+    discard dispatchUiEvent(id, "pointerMove", at(80, 90))
+    discard dispatchUiEvent(id, "pointerMove", at(80, 80))
+    let target = frame()
+    check uiTarget(id, 1, create = false).inMotion
+    checkpoint "rows drawn by the first move: " & $layerRowsDrawnForTest
+    check layerRowsDrawnForTest < 40
+    # And it is what a whole render of the same scroll draws.
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0

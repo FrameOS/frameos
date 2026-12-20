@@ -320,6 +320,11 @@ template eachUi(sceneId: string, t, body: untyped) =
       break
     body
 
+proc pressingScroller*(t: UiTarget): bool =
+  ## A finger on a box that scrolls, not yet moving it (a tap, or a drag about
+  ## to begin).
+  not t.isNil and t.dragKey >= 0 and not t.dragging
+
 proc inMotion*(t: UiTarget): bool =
   ## A finger scrolling one of its boxes, or a box gliding after one let go.
   not t.isNil and (t.dragging or t.coasting != 0)

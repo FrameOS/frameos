@@ -6282,7 +6282,11 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # and the canvas takes a copy of them (utils/svg_frames.nim
     # drawScrollLayer), within the copy budget, until a whole get() at rest:
     # memory is the scene's for what it does next. A box never moved has none.
-    offerLayers(scrollLayersOn and (target.moving or hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
+    # A finger on one that has not moved it yet: its ring made now and drawn
+    # between frames (svg_frames.nim scrollLayersIdle), so the first move
+    # copies rows rather than drawing them all.
+    offerLayers(scrollLayersOn and (target.moving or target.pressingScroller or
+      hasScrollLayers(sceneId & ":" & $owner.nodeId.int)) and
       not target.input.slow and not layerCanvas.isNil and layerCanvas.format in {pfRgbx, pfRgb565})
     try:
       # Inside a layout a field's keyboard is the frame's (KeyboardDock): its
@@ -6343,12 +6347,13 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # Its boxes that scroll as layers, now that what they hold has its
     # pictures: each drawn where it changed, its picture in the frame.
     let layersOf = sceneId & ":" & $owner.nodeId.int
+    let prebuild = not target.moving and target.pressingScroller and not hasScrollLayers(layersOf)
     beginScrollLayers(layersOf)
     for layer in layers:
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, layer.view, layer.picture, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft())
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true

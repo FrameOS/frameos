@@ -6008,11 +6008,16 @@ static void client_task(void *arg)
             }
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
             fos_client_apply_brightness();
+            /* A box that scrolls has rows to draw before they come into sight
+             * (a finger on it, or the way it moved): the wait polls, and each
+             * empty poll draws a slice, so a tap still goes first. */
+            bool idle_work = renders_locally(config) && frameos_nim_idle_pending();
             EventBits_t bits = xEventGroupWaitBits(
                 s_events, RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT | SCENE_RENDER_BIT |
                     LINK_BIT | RESTART_NOTICE_BIT,
                 pdTRUE, pdFALSE,
-                fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS));
+                idle_work ? 0 : fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS));
+            if (idle_work && bits == 0 && !input_queued()) frameos_nim_idle_work();
             if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
             /* A cloud check-in through its queue (or out of time) closes
              * here, so the socket is down well before the next pull. */

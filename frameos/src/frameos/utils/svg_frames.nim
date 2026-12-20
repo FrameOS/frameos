@@ -437,6 +437,14 @@ type ScrollLayer = ref object
                          ## whose redrawn rows the frame repaints
   shownSy: int
   used: bool
+  # Work between frames (scrollLayersIdle): a content to parse, made at a
+  # finger's press before the box moves, and the rows wanted held (those in
+  # sight and those ahead of the way it last moved).
+  pending: SvgNode
+  pendingNodes: seq[SvgNode]
+  pendingTotal: int
+  wantLo, wantHi: int
+  dir: int
 
 var scrollLayers {.threadvar.}: seq[ScrollLayer]
 
@@ -552,8 +560,74 @@ proc changedRows(layer: ScrollLayer, nodes: seq[SvgNode], kept: seq[bool],
       rows.add rowsOf(r, layer.image.width)
   true
 
+proc docOf(layer: ScrollLayer, view: SvgNode, vx, vy, vw, total: int, backdrop: ColorRGBA): SvgNode =
+  ## The layer's document: its backdrop, and the content where the layout put
+  ## it, the document's viewBox taking it to the layer's origin: in no
+  ## viewport of its own, whose elements, many of them new (a piece of a list
+  ## built), would be damage whole.
+  if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
+    layer.back = SvgNode(tag: "rect", attrs: @[("x", $vx), ("y", $vy), ("width", $vw), ("height", $total)])
+    layer.back.filled = true
+    layer.back.fill = backdrop
+    layer.back.opacity = 1
+    layer.backdrop = backdrop
+  SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
+    ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+
+proc scrollLayersIdlePending*(): bool =
+  ## Whether a layer has work to do between frames (scrollLayersIdle).
+  for layer in scrollLayers:
+    if not layer.pending.isNil or not layer.held.isNil and layer.wantHi > layer.wantLo and
+        (layer.lo > layer.wantLo or layer.hi < layer.wantHi):
+      return true
+
+proc scrollLayersIdle*(budget: int): bool =
+  ## A layer's work between frames, `budget` rows of it: the content a press
+  ## kept parsed, then the rows wanted drawn, next to those held (a finger
+  ## landed on the box: the rows in sight; it moved: the rows ahead of it), so
+  ## the next frame copies what it would have drawn. True when more is left.
+  for layer in scrollLayers:
+    if not layer.pending.isNil:
+      try:
+        let parsed = parseSvg(layer.pending, layer.image.width, layer.pendingTotal, true)
+        layer.held = parsed
+        layer.nodes = layer.pendingNodes
+        layer.total = layer.pendingTotal
+        layer.canvases = parsed.canvasesShown
+        layer.lo = 0
+        layer.hi = 0
+      except CatchableError:
+        layer.held = nil
+      layer.pending = nil
+      return true
+    if layer.held.isNil or layer.wantHi <= layer.wantLo:
+      continue
+    let height = layer.image.height
+    try:
+      if layer.hi <= layer.lo or layer.hi <= layer.wantLo or layer.lo >= layer.wantHi:
+        let y1 = min(layer.wantLo + budget, layer.wantHi)
+        layer.drawRows(layer.held, layer.wantLo, y1)
+        (layer.lo, layer.hi) = (layer.wantLo, y1)
+      elif layer.hi < layer.wantHi:
+        let y1 = min(layer.hi + budget, layer.wantHi)
+        layer.drawRows(layer.held, layer.hi, y1)
+        layer.hi = y1
+        layer.lo = max(layer.lo, layer.hi - height)
+      elif layer.lo > layer.wantLo:
+        let y0 = max(layer.lo - budget, layer.wantLo)
+        layer.drawRows(layer.held, y0, layer.lo)
+        layer.lo = y0
+        layer.hi = min(layer.hi, layer.lo + height)
+      else:
+        continue
+    except CatchableError:
+      layer.held = nil
+      continue
+    return scrollLayersIdlePending()
+  false
+
 proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, vh, sy, maxY: int,
-    backdrop: ColorRGBA, like: Image, room: int): int =
+    backdrop: ColorRGBA, like: Image, room: int, prebuild = false): int =
   ## The box at `key` of `owner`'s UI as a layer: its content (`view`, the
   ## layout's viewport at scroll 0) drawn into its ring where it changed and
   ## where it comes into sight, and `wrap`, its group in the frame, holding
@@ -561,6 +635,8 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
   ## stores the layer takes; `room`: the bytes a new ring may take, and one
   ## free block must hold it. 0 when drawn; else the viewport is left where it
   ## is, drawn as before: the bytes a ring wanted and had no room for, or -1.
+  ## `prebuild`: a finger on the box that has not moved it: the ring made and
+  ## its content kept, to parse and draw between frames (scrollLayersIdle).
   let
     total = vh + maxY
     pixel = if like.isNil: 4 else: like.bytesPerPixel
@@ -597,6 +673,17 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
     layer.image = image
     layer.held = nil
   layer.used = true
+  if prebuild:
+    layer.pending = layer.docOf(view, vx, vy, vw, total, backdrop)
+    layer.pendingNodes = view.children
+    layer.pendingTotal = total
+    layer.held = nil
+    (layer.lo, layer.hi) = (0, 0)
+    (layer.wantLo, layer.wantHi) = (sy, min(sy + vh, total))
+    layer.shownSy = sy
+    return -1
+  # A press's content not parsed yet: this frame parses the content it has.
+  layer.pending = nil
   var drew: seq[tuple[y0, y1: int]] # content rows drawn
   try:
     # What it shows, again where its nodes are others (or its canvases drew).
@@ -613,17 +700,7 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
           break
     var rects: seq[tuple[x, y, w, h: int]]
     if not same:
-      if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
-        layer.back = SvgNode(tag: "rect", attrs: @[("x", $vx), ("y", $vy), ("width", $vw), ("height", $total)])
-        layer.back.filled = true
-        layer.back.fill = backdrop
-        layer.back.opacity = 1
-        layer.backdrop = backdrop
-      # The content where the layout put it, the document's viewBox taking it
-      # to the layer's origin: in no viewport of its own, whose elements, many
-      # of them new (a piece of a list built), would be damage whole.
-      let doc = SvgNode(tag: "svg", attrs: @[("width", $vw), ("height", $total),
-        ("viewBox", $vx & " " & $vy & " " & $vw & " " & $total)], children: @[layer.back] & view.children)
+      let doc = layer.docOf(view, vx, vy, vw, total, backdrop)
       # Which nodes come with their parse, before this one gives the others theirs.
       var kept = newSeq[bool](view.children.len)
       for i, node in view.children:
@@ -714,6 +791,15 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
     if wrap.children.len != layer.pictures.len or wrap.children[0] != layer.pictures[0]:
       wrap.children = layer.pictures
       wrap.forgetParse()
+  # The rows to hold next, drawn between frames: those in sight and, the way
+  # it last moved, those ahead, as many as the ring holds beyond its box.
+  if sy != layer.shownSy:
+    layer.dir = if sy > layer.shownSy: 1 else: -1
+  let ahead = max(r - vh, 0)
+  (layer.wantLo, layer.wantHi) =
+    if layer.dir > 0: (sy, min(sy + vh + ahead, total))
+    elif layer.dir < 0: (max(sy - ahead, 0), min(sy + vh, total))
+    else: (sy, min(sy + vh, total))
   layer.shownSy = sy
   0
 

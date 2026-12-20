@@ -321,6 +321,7 @@ type
     emitted: seq[SvgNode]
     emittedRegions: seq[UiRegion]
     emittedLayers: seq[UiLayer] ## the boxes in it drawn as layers, for a takeback to list again
+    emittedLayersOn: bool       ## whether layers were offered (offerLayers) when it emitted
     when defined(frameosWasm):
       # The text report (textsSeenOn): a text's own record as noteText made
       # it, and a box that clips, where its last emit clipped and scrolled
@@ -2674,10 +2675,12 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
-  # A box whose subtree drew layers is taken back only while there are layers:
-  # its group holds a ring's pictures, which hold the ring.
+  # Taken back only as it was emitted, layers offered or not: a box whose
+  # subtree drew layers holds a ring's pictures, which hold the ring, and one
+  # emitted without them lists none to draw (a finger's press, which offers
+  # them to make a ring before the box moves).
   if n.kind == ukBox and n.emittedAt == at and n.emittedFor == call and n.emittedGradients[0] == gradients and
-      n.emittedOver == emitBackdrop and not n.moving and (layersOn or n.emittedLayers.len == 0):
+      n.emittedOver == emitBackdrop and not n.moving and n.emittedLayersOn == layersOn:
     # Taken back unchanged (build), laid out by the same call and placed
     # where it was: what it emitted then, the same nodes for pixie to keep.
     for node in n.emitted:
@@ -2886,6 +2889,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[SvgNode], gradient
     n.emittedLayers.setLen(0)
     for i in firstLayer ..< layersDrawn.len:
       n.emittedLayers.add layersDrawn[i]
+    n.emittedLayersOn = layersOn
     n.emittedAt = at
     n.emittedOver = emitBackdrop
     n.emittedFor = call

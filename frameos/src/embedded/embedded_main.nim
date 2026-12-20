@@ -30,7 +30,7 @@ import frameos/utils/image as frameos_image
 import frameos/utils/memory
 import frameos/utils/panel_damage
 import frameos/utils/palette_pack
-from frameos/utils/svg_frames import takePanelPaint
+from frameos/utils/svg_frames import takePanelPaint, scrollLayersIdle, scrollLayersIdlePending
 import frameos/render_probe
 from frameos/render_scale import panelInches
 
@@ -1272,6 +1272,19 @@ proc fos_nim_press_map_impl(boxes: ptr UncheckedArray[uint16]; taken: ptr Unchec
     count.cint
   except Exception:
     -1
+
+proc fos_nim_idle_pending_impl(): bool {.exportc, cdecl.} =
+  ## Whether a box that scrolls has rows to draw between frames
+  ## (svg_frames.nim scrollLayersIdle).
+  scrollLayersIdlePending()
+
+proc fos_nim_idle_work_impl(): bool {.exportc, cdecl.} =
+  ## One slice of that work, about 10 ms on an ESP32-S3 (48 rows of a
+  ## 480-wide list); true when more is left.
+  try:
+    result = scrollLayersIdle(48)
+  except Exception as e:
+    log("idle work failed: " & e.msg)
 
 proc fos_nim_tick_impl(): bool {.exportc, cdecl.} =
   ## Time passing for the dispatcher's input state (frameos/input_state.nim):
