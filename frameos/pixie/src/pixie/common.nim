@@ -182,6 +182,9 @@ type
                             ## image, or a 565 image over a borrowed buffer
     storage8: seq[uint8]    ## owned luma pixels, like storage16 for pfGray8
     root: Image             ## the owner whose buffer this views; nil if owner
+    scratchColumns*: bool   ## an owner whose columns outside the views made of
+                            ## it are nobody's (FrameOS's scroll layer rings):
+                            ## a block copy may write them (`copyPixelRows`)
     pixels: ptr UncheckedArray[ColorRGBX] ## the RGBX buffer, owned or borrowed
     pixels16: ptr UncheckedArray[uint16]  ## the 565 buffer, owned or borrowed
     pixels8: ptr UncheckedArray[uint8]    ## the luma or 4-bit buffer, owned or borrowed
@@ -519,6 +522,10 @@ template byteSize*(image: Image): int =
   (if image.format == pfGray4: ((image.width + 1) div 2) * image.height
    else: image.width * image.height * image.bytesPerPixel)
 
+proc bufferBytes*(image: Image): int =
+  ## The bytes of the buffer the image owns, or of the owner it views.
+  if image.root.isNil: image.byteSize else: image.root.byteSize
+
 template requireRgbx*(image: Image, what: string) =
   ## Guard for operations that are only defined on an RGBA image — the ones
   ## whose meaning is the alpha channel. Raising is the honest answer: a 565
@@ -617,11 +624,39 @@ proc copyPixelRows*(dst: Image, x, y: int, src: Image, sx, sy, width, rows: int)
       dst.copyPixelRow(dst.dataIndex(x, y + r), src, src.dataIndex(sx, sy + r), width)
     return
   let bpp = dst.bytesPerPixel
+  let copier = blockCopier
   if width == dst.stride and width == src.stride and rows > 1:
-    let copier = blockCopier
     if not copier.isNil and copier(dst.pixelAddr(dst.dataIndex(x, y)), src.pixelAddr(src.dataIndex(sx, sy)),
         csize_t(width * rows * bpp)):
       return
+  elif rows > 1 and not copier.isNil and dst.stride == src.stride and (dst.stride - width) * 8 <= dst.stride:
+    # Rows a little narrower than the buffers', at the same column of both
+    # (a box that scrolls in a layout's window, its ring as wide as the
+    # panel): the whole rows are one block if the source's columns around
+    # them are scratch, given the destination's own pixels there first, so
+    # the block puts back what was there.
+    let
+      owner = if src.root.isNil: src else: src.root
+      stride = dst.stride
+      di = dst.dataIndex(x, y)
+      si = src.dataIndex(sx, sy)
+      col = di mod stride
+    if owner.scratchColumns and si mod stride == col and si - col >= 0 and
+        si - col + rows * stride <= owner.width * owner.height and di - col >= 0:
+      let
+        d = cast[ptr UncheckedArray[uint8]](dst.pixelAddr(di - col))
+        s = cast[ptr UncheckedArray[uint8]](src.pixelAddr(si - col))
+        rowBytes = stride * bpp
+        left = col * bpp
+        right = (col + width) * bpp
+      for r in 0 ..< rows:
+        let at = r * rowBytes
+        if left > 0:
+          copyMem(s[at].addr, d[at].addr, left)
+        if right < rowBytes:
+          copyMem(s[at + right].addr, d[at + right].addr, rowBytes - right)
+      if copier(d, s, csize_t(rows * rowBytes)):
+        return
   var job = RowCopy(dst: cast[ptr UncheckedArray[uint8]](dst.pixelAddr(dst.dataIndex(x, y))),
     src: cast[ptr UncheckedArray[uint8]](src.pixelAddr(src.dataIndex(sx, sy))),
     dstStride: dst.stride * bpp, srcStride: src.stride * bpp, rowBytes: width * bpp)

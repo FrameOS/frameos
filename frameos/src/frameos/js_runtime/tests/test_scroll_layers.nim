@@ -1,4 +1,4 @@
-import std/[json, unittest]
+import std/[json, strutils, unittest]
 import pixie
 
 import frameos/js_runtime/app_runtime
@@ -495,6 +495,63 @@ export function get(app) {
     check blocks.len > 0
     for bytes in blocks:
       check bytes mod (W * 2) == 0 # whole rows of the canvas
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)
+
+  test "a box a little narrower than the canvas: its ring is as wide as the canvas, its rows one block":
+    # A list in a layout's window (the scene list in the Windows 98 one: 472 of
+    # a 480 panel) has no rows that are whole rows of the panel; its ring is
+    # as wide as the canvas with the box at its column, the columns around it
+    # scratch, given the canvas's own pixels before the block goes.
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    doAssert narrow != list
+    var blocks {.global.}: seq[int]
+    blocks.setLen(0)
+    let saved = blockCopier
+    blockCopier = proc(dst, src: pointer, bytes: csize_t): bool {.cdecl, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        blocks.add bytes.int
+      copyMem(dst, src, bytes.int) # taken, as a DMA would
+      true
+    defer: blockCopier = saved
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    forgetScrollLayers()
+    let id = "tests/scroll-layer-narrow"
+    let ui = newUi(narrow, id)
+    let plain = newUi(narrow, "tests/scroll-layer-narrow-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60, 45]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    check blocks.len > 0
+    for bytes in blocks:
+      check bytes mod (W * 2) == 0 # whole rows of the canvas, its edges with them
     let scrolled = uiTarget(id, 1, create = false).input.scrolls
     var y = 0'f32
     for (_, _, sy) in scrolled:
