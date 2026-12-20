@@ -432,3 +432,22 @@ export function get(app) {
     check keepIdleInterpreters()
     forgetScrollLayers()
     check not keepIdleInterpreters()
+
+  test "uiMoving: a finger on a box that scrolls, a drag, a glide; not a box at rest":
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    # Earlier tests left their fingers on their lists.
+    for other in ["tests/scroll-layer-press", "tests/scroll-layer-room"]:
+      forgetUiTarget(other, 1)
+    let id = "tests/scroll-layer-moving"
+    let ui = newUi(list, id)
+    let target = newCanvas(true)
+    discard ui.render(target)
+    check not uiMoving()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    check uiMoving()
+    discard dispatchUiEvent(id, "pointerMove", at(80, 70))
+    check uiMoving()
+    discard dispatchUiEvent(id, "pointerUp", at(80, 70)) # no time stamps: no glide
+    check not uiMoving()

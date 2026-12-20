@@ -474,6 +474,14 @@ proc uiSceneEvent*(sceneId: string) =
     t.inputOnly = false
     t.otherAsked = true
 
+proc uiMoving*(): bool =
+  ## Whether a finger is on a box that scrolls, or one glides: what a frame
+  ## shows next is the box moving, and work that can wait for it to stop
+  ## waits (single_scene_host's covered scene, a collection).
+  for target in targets:
+    if target.inMotion or target.pressingScroller:
+      return true
+
 proc uiTimersPending*(): bool =
   ## Whether a UI is timing something (a key's light, a key held): a host
   ## that ticks only while input is held keeps ticking.

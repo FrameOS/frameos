@@ -30,6 +30,7 @@ import ./ui/layout
 import ./ui/tree
 from ./utils/image import renderSvgIntoTarget
 from ./utils/svg_frames import forgetPanelFrames
+from ./ui/events import uiMoving
 import pixie/fileformats/svg
 import ./js_runtime/runtime as jsRuntime
 import frameos/scene_listing
@@ -1059,7 +1060,12 @@ proc renderScene*(host: SingleSceneHost, context: ExecutionContext): Image =
     discard settleIdleJsAppRuntimes(host.keepJsRuntimes, host.residentScenes())
     # A covered scene holds more than its interpreters (its nodes' images):
     # it goes when render memory is short, or on a frame that keeps nothing.
-    if not host.covered.isNil and (not host.keepJsRuntimes or not roomToCover()):
+    # Not while a box moves under a finger or glides: closing its context is
+    # a collection of the runtime it shares (58 ms on a SenseCAP Indicator,
+    # in the first frame of a drag the scene list's ring made short), done
+    # once the box is at rest; an allocation that does not fit still takes
+    # the idle interpreters at once (renderMemoryReleaseHook).
+    if not host.covered.isNil and (not host.keepJsRuntimes or not roomToCover() and not uiMoving()):
       host.dropCovered()
     host.reportInterpreterDiscards(context, result)
   if probeOn:
