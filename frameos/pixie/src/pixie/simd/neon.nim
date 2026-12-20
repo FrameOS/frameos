@@ -507,11 +507,14 @@ proc blendLineCoverageOverwriteNeon*(
     elif mask255 == uint64.high:
       vst4q_u8(line[i].addr, vecRgbx)
     else:
+      # A pixel with no coverage keeps what it was, as the scalar loop
+      # leaves it (upstream pixie 89064a7).
+      let backdrop = vld4q_u8(line[i].addr)
       var source: uint8x16x4
-      source.val[0] = multiplyDiv255(vecRgbx.val[0], coverage)
-      source.val[1] = multiplyDiv255(vecRgbx.val[1], coverage)
-      source.val[2] = multiplyDiv255(vecRgbx.val[2], coverage)
-      source.val[3] = multiplyDiv255(vecRgbx.val[3], coverage)
+      for c in 0 ..< 4:
+        source.val[c] = vbslq_u8(
+          eqZero, backdrop.val[c], multiplyDiv255(vecRgbx.val[c], coverage)
+        )
       vst4q_u8(line[i].addr, source)
 
     i += 16
@@ -694,7 +697,7 @@ proc blendLineCoverageMaskNeon*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)
@@ -739,7 +742,7 @@ proc blendLineCoverageMaskNeon*(
     let coverage = coverages[i]
     if coverage == 0:
       line[i] = rgbx(0, 0, 0, 0)
-    elif coverage == 255:
+    elif coverage == 255 and rgbx.a == 255:
       discard
     else:
       line[i] = blendMask(line[i], rgbx * coverage)

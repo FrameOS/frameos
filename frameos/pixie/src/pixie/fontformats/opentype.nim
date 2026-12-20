@@ -2326,10 +2326,30 @@ proc parseLookup(
     result.markFilteringSet = buf.readUint16(i).swap()
 
   for subTableOffset in result.subTableOffsets:
-    if result.lookupType == 2:
-      let pairPos = parsePairPos(buf, offset + subTableOffset.int)
-      if pairPos.pairKeys.len > 0:
-        pairPosTables.add(pairPos)
+    # Pair positioning directly (type 2) or through an extension lookup
+    # (type 9), which is where a big font keeps it: every FiraGO face's
+    # kerning is there (upstream pixie 2911810; filefont.nim's
+    # `readPairTables` and the indexed font's generator read it alike).
+    var subTablePosition = offset + subTableOffset.int
+    case result.lookupType:
+    of 2:
+      discard
+    of 9:
+      buf.eofCheck(subTablePosition + 8)
+      if buf.readUint16(subTablePosition).swap() != 1:
+        failUnsupported("positioning extension format")
+      if buf.readUint16(subTablePosition + 2).swap() != 2:
+        continue
+      let extensionOffset = buf.readUint32(subTablePosition + 4).swap()
+      if extensionOffset < 8 or
+          extensionOffset.uint64 > (buf.len - subTablePosition).uint64:
+        failUnsupported("positioning extension offset")
+      subTablePosition += extensionOffset.int
+    else:
+      continue
+    let pairPos = parsePairPos(buf, subTablePosition)
+    if pairPos.pairKeys.len > 0:
+      pairPosTables.add(pairPos)
 
 proc parseLookupList(buf: string, offset: int): LookupList =
   var i = offset

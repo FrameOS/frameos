@@ -476,13 +476,36 @@ type InflateRunProc = proc (
   ## bytes through onData. Abstracts over where the compressed bytes live
   ## (in-memory segments or a pull source).
 
+proc interlacedBytes(header: PngHeader): int =
+  ## What an interlaced image's seven passes of filtered scanlines take, all
+  ## told: the most its IDAT stream may inflate to.
+  const
+    startXs = [0, 4, 0, 2, 0, 1, 0]
+    startYs = [0, 0, 4, 0, 2, 0, 1]
+    stepXs = [8, 8, 4, 4, 2, 2, 1]
+    stepYs = [8, 8, 8, 4, 4, 2, 2]
+  var total: int64
+  for pass in 0 ..< 7:
+    let
+      passWidth = adam7Size(header.width, startXs[pass], stepXs[pass])
+      passHeight = adam7Size(header.height, startYs[pass], stepYs[pass])
+    if passWidth == 0 or passHeight == 0:
+      continue
+    total += (scanlineBytes(passWidth, header) + 1).int64 * passHeight.int64
+    if total > int32.high:
+      failInvalid()
+  total.int
+
 proc uncompressIdats(
-  data: ptr UncheckedArray[uint8], idats: seq[(int, int)]
+  data: ptr UncheckedArray[uint8], idats: seq[(int, int)], limit: int
 ): string =
   ## The IDAT chunks' zlib stream read where they lie, through the same
-  ## inflater the streamed decode uses (one inflater in the image, not two).
+  ## inflater the streamed decode uses (one inflater in the image, not two),
+  ## and no longer than `limit`: a stream that inflates past the image it
+  ## declares is refused as it inflates, not after it filled memory (upstream
+  ## pixie 1c7581f; the streamed decode stops at its last row already).
   try:
-    uncompressZlib(idatSlices(data, idats))
+    uncompressZlib(idatSlices(data, idats), limit = limit)
   except PixieError:
     failInvalid()
 
@@ -569,7 +592,7 @@ proc decodeImageData(
     )
     return move(image)
 
-  var uncompressed = uncompressIdats(data, idats)
+  var uncompressed = uncompressIdats(data, idats, header.interlacedBytes)
 
   block:
     result.setLen(header.width * header.height)
@@ -635,7 +658,7 @@ proc decodeImageData16(
     )
     return move(image)
 
-  var uncompressed = uncompressIdats(data, idats)
+  var uncompressed = uncompressIdats(data, idats, header.interlacedBytes)
 
   block:
     result.setLen(header.width * header.height)
