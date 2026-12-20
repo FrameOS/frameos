@@ -40,13 +40,10 @@ elif defined(frameosWasm):
 when defined(frameosEmbedded) or defined(frameosWasm):
   proc noVideoHere(what: string): string =
     ## No ffmpeg here: every answer says so, and a video draws nothing.
-    ## Constant text, no JSON built: bytes of an ESP32's image.
-    if what == "seek" or what == "release": "false"
-    elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
+    ## Constant text, no JSON built: bytes of an ESP32's image. The sound
+    ## calls never come here: each host's jsVideo answers them.
+    if what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
       NoVideoHere & """"}"""
-    elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
-    elif what == "record" or what == "stopRecord":
-      """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
     elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
     else: """{"error":"""" & NoVideoHere & """"}"""
 
