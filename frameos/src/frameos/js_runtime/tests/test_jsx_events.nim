@@ -1023,7 +1023,10 @@ suite "jsx fields":
     discard ui.render()
     check uiListens(id, "pointerDown") and uiListens(id, "pointerMove")
     # The rows start at y 40, 40 px each: a press on row 1, dragged up 60 px.
-    check not dispatchUiEvent(id, "pointerDown", at(160, 100, "touch"))
+    # The press asks for one render of the last tree (no get()): its layout
+    # makes the list's ring, drawn before the finger moves (scroll layers).
+    check dispatchUiEvent(id, "pointerDown", at(160, 100, "touch"))
+    check uiTarget(id, 1, create = false).inputOnly
     check not dispatchUiEvent(id, "pointerMove", at(160, 92, "touch")) # within the tap slop
     check dispatchUiEvent(id, "pointerMove", at(160, 40, "touch"))
     check dispatchUiEvent(id, "pointerUp", at(160, 40, "touch"))

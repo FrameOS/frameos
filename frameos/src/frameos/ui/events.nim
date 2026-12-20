@@ -1085,5 +1085,11 @@ proc dispatchUiEvent*(sceneId, event: string, payload: JsonNode, keysOnly = fals
   for target in targets:
     if target.sceneId == sceneId and fos_ui_event(target.c, addr e):
       result = true
+    elif target.sceneId == sceneId and kind == ord(uePointerDown) and target.pressingScroller and not target.input.slow:
+      # A finger on a box that scrolls, on a fast panel: one render of the
+      # last tree (no get()), whose layout makes the box's ring, drawn before
+      # the finger moves (svg_frames.nim scrollLayersIdle).
+      target.inputOnly = true
+      result = true
 
 {.pop.}
