@@ -472,10 +472,16 @@ function Home({ app, u, set, now, shape, inset, ends, lift, small }) {
   )
   const shown = (set.battery && typeof app.frame.batteryPercent === 'number') ||
     (set.signal && app.frame.wifiRssi !== undefined)
+  // The signal and the battery side by side, as in the bar: at the foot of
+  // the wide column, and beside the date under a tall one's time.
   const status = shown ? (
-    <div className={`flex ${wide ? `flex-row items-center px-[${pad}px] pt-[${Math.round(u * 2)}px] pb-[${Math.max(Math.round(u * 2), inset)}px]` : `flex-col items-end pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 1.5)}px]`}>
-      {set.battery ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
-      {set.signal ? <Signal rssi={app.frame.wifiRssi} u={u} color={INK} /> : null}
+    <div className={`flex flex-row items-center ${wide ? `px-[${pad}px] pt-[${Math.round(u * 2)}px] pb-[${Math.max(Math.round(u * 2), inset)}px]` : `pb-[${Math.round(u * 0.5)}px]`} gap-[${Math.round(u * 2.2)}px]`}>
+      {set.signal && app.frame.wifiRssi !== undefined ? (
+        <div className={`flex pt-[${Math.round(u * 0.4) * 2}px]`}>
+          <Signal rssi={app.frame.wifiRssi} u={u} color={INK} />
+        </div>
+      ) : null}
+      {set.battery && typeof app.frame.batteryPercent === 'number' ? <Battery percent={app.frame.batteryPercent} charging={app.frame.batteryCharging} u={u} color={INK} /> : null}
     </div>
   ) : null
   // Beside the list a line's key goes over its words, a phrase a line in the
