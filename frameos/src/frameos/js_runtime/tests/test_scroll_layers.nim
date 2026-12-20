@@ -8,6 +8,7 @@ import frameos/utils/font # the typeface resolver the layout's text uses
 import frameos/utils/svg_frames
 import frameos/utils/memory
 import frameos/ui/events
+import frameos/ui/layout
 from pixie/fileformats/svg import svgCopiedForTest
 
 # A box that scrolls up and down is drawn as a layer (ui/layout.nim UiLayer,
@@ -663,3 +664,117 @@ export function get(app) {
     # Rows scrolled in, never the ring whole again.
     check layerRowsDrawnForTest < vh
     forgetUiTarget(id, 1)
+
+suite "a render dropped for a tap":
+  test "a press waiting when a render is about to draw: nothing drawn, its kept frame kept, the next one draws":
+    # docs/jsx-ui.md "A render dropped for a tap": the host says a press is
+    # waiting (an ESP32's touch queue); the render lays out and draws nothing,
+    # and the buffer's kept frame goes back on the shelf, so the next render
+    # into it still repaints only what changed. Never two in a row.
+    forgetPanelFrames()
+    let ui = newUi("""
+      let n = 0
+      export function get(app) {
+        n++
+        return <div className="w-full h-full bg-white flex"><div onClick={() => n++} className={`w-20 h-20 ${app.state.on ? 'mt-10 bg-red-500' : 'bg-blue-500'}`} /></div>
+      }
+    """, "tests/drop")
+    let target = newImage(W, H)
+    proc frame(): Image =
+      beginPanelFrame(target.bufferPointer, 0)
+      result = ui.render(target)
+      endPanelFrame()
+    discard frame()
+    check target[5, 5] == rgbx(0x3b, 0x82, 0xf6, 255)
+    proc buttonY(): float32 =
+      for r in uiTarget("tests/drop", 1).regions:
+        if r.handlers[ueClick] > 0: return r.y
+      -1
+    check buttonY() == 0
+    var asked = 0
+    renderDropAsked = proc(): bool {.nimcall, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        inc asked
+      true
+    defer: renderDropAsked = nil
+    ui.scene.state["on"] = %*true
+    discard frame()
+    check takeRenderDropped()
+    check asked == 1
+    check target[5, 5] == rgbx(0x3b, 0x82, 0xf6, 255) # nothing drawn
+    # Its regions are kept as a render that drew would keep them: the
+    # button where this layout put it, with this tree's handler.
+    check buttonY() == 40
+    # The next one draws, whatever is waiting: never two in a row. Its kept
+    # frame was put back: only the box repainted, not the page.
+    target[150, 100] = rgbx(1, 2, 3, 255) # outside the box: a repaint of the damage leaves it
+    discard frame()
+    check not takeRenderDropped()
+    check target[5, 45] == rgbx(0xef, 0x44, 0x44, 255)
+    check target[150, 100] == rgbx(1, 2, 3, 255)
+
+  test "a press that comes while the frame is drawn: the draw is given up, the next one is a whole render's":
+    # Into a buffer nobody sees yet (an LCD's back buffer) the draw stops at
+    # the next check (every 16 items) once the host says a press waits; the
+    # buffer holds its last frame but where the draw was, and the next render
+    # into it draws there again with what changed.
+    forgetPanelFrames()
+    let ui = newUi(list, "tests/drop-mid")
+    let plain = newUi(list, "tests/drop-mid-plain")
+    let target = newImage(W, H)
+    proc frame(): Image =
+      beginPanelFrame(target.bufferPointer, 0)
+      result = ui.render(target)
+      endPanelFrame()
+    discard frame()
+    var asks {.global.} = 0
+    asks = 0
+    renderDropAsked = proc(): bool {.nimcall, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        inc asks
+        result = asks > 1 # not yet at the check before the draw; then it has come
+    defer: renderDropAsked = nil
+    ui.scene.state["lit"] = %*2
+    ui.scene.state["y"] = %*30
+    discard frame()
+    check takeRenderDropped()
+    check asks >= 2
+    renderDropAsked = nil
+    discard frame()
+    check not takeRenderDropped()
+    plain.scene.state["lit"] = %*2
+    plain.scene.state["y"] = %*30
+    let whole = newImage(W, H)
+    discard plain.render(whole)
+    check differing(target, whole, 1) == 0
+
+  test "a draw given up keeps the buffer's frame with the boxes it was drawing: the next one repaints those":
+    forgetPanelFrames()
+    let ui = newUi(list, "tests/drop-dirty")
+    let plain = newUi(list, "tests/drop-dirty-plain")
+    let target = newImage(W, H)
+    proc frame(): Image =
+      beginPanelFrame(target.bufferPointer, 0)
+      result = ui.render(target)
+      endPanelFrame()
+    discard frame()
+    var asks {.global.} = 0
+    asks = 0
+    renderDropAsked = proc(): bool {.nimcall, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        inc asks
+        result = asks > 1
+    defer: renderDropAsked = nil
+    ui.scene.state["lit"] = %*3 # one row lit: a small box drawn, given up
+    discard frame()
+    check takeRenderDropped()
+    renderDropAsked = nil
+    ui.scene.state["lit"] = %*4 # and another changed before the next render
+    discard frame()
+    check not takeRenderDropped()
+    checkpoint "repainted " & $svgFramePixelsForTest
+    check svgFramePixelsForTest > 0 and svgFramePixelsForTest < W * H # not the whole frame
+    plain.scene.state["lit"] = %*4
+    let whole = newImage(W, H)
+    discard plain.render(whole)
+    check differing(target, whole, 1) == 0

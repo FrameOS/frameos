@@ -2,7 +2,7 @@ import frameos/types
 import frameos/values
 import frameos/spool
 from frameos/apps as frameos_apps import spoolDir, renderWidth, renderHeight
-from frameos/utils/image import renderError, renderErrorInto, scaleAndDrawImage,
+from frameos/utils/image import renderError, renderErrorInto, scaleAndDrawImage, renderListIntoTarget,
   renderSvgIntoTarget
 from frameos/utils/memory import renderMemoryInUse, availableRenderBytes,
   availableRenderHeadroomBytes, runsAsEmbedded, roomForImage, imageBytes
@@ -1732,7 +1732,7 @@ proc placeKeys(self, layout: FrameScene, canvas: Image): int =
     else: ""
   if owner.len == 0:
     k.sceneId = ""
-    k.svg = nil
+    k.keys = nil
     keysPointer = 0 # a press on it that outlived it is nobody's
     gripPointer = 0
   else:
@@ -1741,7 +1741,7 @@ proc placeKeys(self, layout: FrameScene, canvas: Image): int =
       h = canvas.height.float32
       opening = k.sceneId != owner or (k.grip > 0) != floating
     if opening:
-      k.svg = nil
+      k.keys = nil
     k.sceneId = owner
     k.frameW = w
     k.frameH = h
@@ -1796,10 +1796,10 @@ proc drawKeys(canvas: Image) =
   ## field's UI laid it out.
   template k: untyped = frameKeyboard
   keysShown = default(array[2, array[4, float32]])
-  if k.sceneId.len > 0 and not k.svg.isNil and not canvas.isNil:
+  if k.sceneId.len > 0 and not k.keys.isNil and not canvas.isNil:
     keysShown[0] = [k.x, k.y, k.w, k.h]
     keysShown[1] = k.accents
-    discard renderSvgIntoTarget(k.svg, canvas)
+    discard renderListIntoTarget(k.keys, canvas)
 
 proc keysTake(self, layout: FrameScene, context: ExecutionContext): bool =
   ## A pointer event on the frame's keyboard is the keyboard's: a window of it

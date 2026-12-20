@@ -50,6 +50,10 @@ void fos_client_hearing_changed(void);
 bool fos_client_input_held(void);
 /* A tap or a key queued, or one in the last 250 ms (async JS answers wait). */
 bool fos_client_input_pending(void);
+/* A press, a release or a key queued now (a finger's move does not count):
+ * a render under way is dropped for it, the next one answers it
+ * (frameos_nim_render's code 2, docs/jsx-ui.md "A render dropped for a tap"). */
+bool fos_client_press_waiting(void);
 /* Render now because somebody asked (a render verb, the console, a button,
  * the schedule): unlike fos_client_render_now, the scenes inside a split all
  * run, also those whose own interval has not come round. */

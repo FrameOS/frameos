@@ -979,6 +979,11 @@ bool fos_client_input_pending(void)
            (s_last_input_us != 0 && esp_timer_get_time() - s_last_input_us < 250000);
 }
 
+bool fos_client_press_waiting(void)
+{
+    return !s_render_parked && (fos_touch_press_pending() || fos_buttons_pending() || fos_bt_pending());
+}
+
 /* An event from HTTP, the cloud or the console is somebody using the frame as
  * much as a tap is (a remote, the editor, Home Assistant): the next one is
  * usually close behind, so it holds the slow chores back the same way. */
@@ -3872,6 +3877,18 @@ static void show_portal_screen(void)
     if (!shown) fos_status_screen_show_portal(ssid, psk, ip);
 }
 
+static uint32_t s_renders_dropped = 0; /* renders a press came during (render_once's code 2) */
+static uint32_t s_renders_dropped_told = 0; /* ... as the last summary line said */
+
+/* The renders dropped for a press since the last summary line (`render:burst`,
+ * `render:animation`), which says them: a quiet frame logs none of its own. */
+static unsigned long renders_dropped_since(void)
+{
+    uint32_t n = s_renders_dropped - s_renders_dropped_told;
+    s_renders_dropped_told = s_renders_dropped;
+    return (unsigned long)n;
+}
+
 static esp_err_t render_once(bool quiet)
 {
     fos_config_t *config = fos_config();
@@ -4024,7 +4041,19 @@ static esp_err_t render_once(bool quiet)
         if (target && target_len == buf_len) {
             buf = target;
             in_panel = true;
-            err = frameos_nim_render_panel(buf, buf_len, format, generation) == 0 ? ESP_OK : ESP_FAIL;
+            int code = frameos_nim_render_panel(buf, buf_len, format, generation);
+            if (code == 2) {
+                /* A press, a release or a key came while it ran (fos_client_press_waiting):
+                 * the runtime drew nothing, so nothing is shown and the next pass, at
+                 * once, answers it (docs/jsx-ui.md "A render dropped for a tap"). */
+                fos_display_release_render_target();
+                if (render_mhz > wait_mhz) fos_cpu_set_mhz(wait_mhz);
+                s_renders_dropped++;
+                if (s_events) xEventGroupSetBits(s_events, SCENE_RENDER_BIT);
+                if (!quiet) ESP_LOGI(TAG, "render dropped for a press (%u so far)", (unsigned)s_renders_dropped);
+                return ESP_OK;
+            }
+            err = code == 0 ? ESP_OK : ESP_FAIL;
         } else {
             if (target) fos_display_release_render_target();
             /* The picture packed in the canvas (main.c canvas_holds_panel_picture)
@@ -4700,11 +4729,11 @@ static void log_animation(const char *status, bool logged_frame)
         snprintf(line, sizeof(line),
                  "{\"event\":\"render:animation\",\"source\":\"esp32\",\"status\":\"%s\","
                  "\"frames\":%lu,\"seconds\":%.1f,\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,"
-                 "\"periodMs\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u}",
+                 "\"periodMs\":%lu,\"dropped\":%lu,\"jsKB\":%u,\"freePsramKB\":%u,\"largestPsramKB\":%u}",
                  status, (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
                  (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
                  (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms,
-                 (unsigned long)stats.period_ms,
+                 (unsigned long)stats.period_ms, renders_dropped_since(),
                  (unsigned)(frameos_nim_js_runtime_bytes() / 1024),
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) / 1024),
                  psram_largest_kb_for_log());
@@ -4728,10 +4757,10 @@ static void finish_burst(void)
     char line[256];
     snprintf(line, sizeof(line),
              "{\"event\":\"render:burst\",\"source\":\"esp32\",\"frames\":%lu,\"seconds\":%.1f,"
-             "\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu}",
+             "\"fps\":%lu.%lu,\"avgMs\":%lu,\"maxMs\":%lu,\"dropped\":%lu}",
              (unsigned long)stats.frames, (double)stats.window_us / 1000000.0,
              (unsigned long)(stats.fps_x10 / 10), (unsigned long)(stats.fps_x10 % 10),
-             (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms);
+             (unsigned long)stats.avg_ms, (unsigned long)stats.max_ms, renders_dropped_since());
     frameos_nim_log_hook(line);
     if (owed) {
         char scene_id[128];

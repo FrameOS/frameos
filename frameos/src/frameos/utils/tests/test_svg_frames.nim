@@ -240,11 +240,11 @@ block:
       root = layoutUi(ui(i), W, H, input, regions, memo)
     beginPanelFrame(target.bufferPointer, 0)
     var owed = some(color(0, 0, 0, 1))
-    doAssert renderSvgFrame(root, target, owed, true, reuse = true)
+    doAssert renderListFrame(root, target, owed, true)
     endPanelFrame()
     let expected = newImage565(W, H)
     expected.ditherStores = true
-    parseSvg(layoutUi(ui(i), W, H), W, H).renderInto(expected)
+    layoutUi(ui(i), W, H).renderInto(expected)
     doAssert closeTo(target, expected), &"UI frame {i} differs from a whole render"
 
 block:
@@ -553,9 +553,11 @@ block the_chrome_around_a_hole:
     HH = 100
   let target = newImage565(W, H)
   target.fill(rgba(255, 0, 255, 255))
-  let page = svgRoot(&"""<svg width="{W}" height="{H}"><rect x="10" y="10" width="{W - 20}" height="{H - 20}" fill="#ffffff"/></svg>""")
+  let page = newDisplayList(W.float32, H.float32)
+  page.items.add DlItem(kind: dlRect, x: 10, y: 10, w: float32(W - 20), h: float32(H - 20),
+    color: rgba(255, 255, 255, 255), opacity: 1)
   var owed = some(color(0, 0, 0, 1))
-  doAssert renderSvgAround(page, target, [(x: HX, y: HY, w: HW, h: HH)], owed)
+  doAssert renderListAround(page, target, [(x: HX, y: HY, w: HW, h: HH)], owed)
   doAssert owed.isNone
   doAssert target[2, 2] == rgbx(0, 0, 0, 255), "the background owed around the hole"
   doAssert target[15, 15] == rgbx(255, 255, 255, 255)
@@ -567,7 +569,7 @@ block the_chrome_around_a_hole:
   # A hole in a corner leaves no empty strips to draw.
   let corner = newImage565(W, H)
   var nothingOwed = none(Color)
-  doAssert renderSvgAround(page, corner, [(x: 0, y: 0, w: W, h: 30)], nothingOwed)
+  doAssert renderListAround(page, corner, [(x: 0, y: 0, w: W, h: 30)], nothingOwed)
   doAssert corner[20, 40] == rgbx(255, 255, 255, 255)
 
 echo "svg frames in rectangles ok"
@@ -670,7 +672,7 @@ block a_moving_logo_through_three_buffers:
 block a_list_that_scrolls:
   # A list scrolled by whole pixels (a finger's drag, a glide, a wheel): the
   # pixels the buffer already holds move with it and only what scrolled in,
-  # the bar and what else changed are drawn (pixie's scrollDamage). Every
+  # the bar and what else changed are drawn (display_list's scrollMove). Every
   # frame is byte for byte a whole render of a fresh layout, in every format
   # a panel's canvas has: RGBX, a dithered RGB565 (an ESP32 LCD's, a Pi
   # HyperPixel's), 8-bit grey and the sixteen greys, which move only by
@@ -720,7 +722,7 @@ block a_list_that_scrolls:
         of pfGray8: newImageGray8Over(SW, SH, at)
         of pfGray4: newImageGray4Over(SW, SH, at)
       bufs[b].ditherStores = format == pfRgb565
-    proc laidOut(memo: UiMemo, y: float, i: int): SvgNode =
+    proc laidOut(memo: UiMemo, y: float, i: int): DisplayList =
       var
         regions: seq[UiRegion]
         input: UiInput
@@ -733,24 +735,19 @@ block a_list_that_scrolls:
     # Every shape drawn once before (a whole render draws a shape's very first
     # fill afresh and blends it from its kept coverage after, a coverage
     # level apart at a curve: pixie's, as in any render).
-    parseSvg(laidOut(UiMemo(), 0, 0), SW, SH).renderInto(newImageLike(bufs[0], SW, SH))
+    laidOut(UiMemo(), 0, 0).renderInto(newImageLike(bufs[0], SW, SH))
     doAssert key >= 0
     for i, y in steps:
       let expected = newImageLike(bufs[0], SW, SH)
       expected.ditherStores = format == pfRgb565
-      parseSvg(laidOut(UiMemo(), y, i), SW, SH).renderInto(expected)
+      laidOut(UiMemo(), y, i).renderInto(expected)
       let target = bufs[i mod 2]
       beginPanelFrame(target.bufferPointer, 0)
       var owed = some(color(0, 0, 0, 1))
-      doAssert renderSvgFrame(laidOut(memo, y, i), target, owed, true, reuse = true)
+      doAssert renderListFrame(laidOut(memo, y, i), target, owed, true)
       endPanelFrame()
       if svgFrameMovedForTest:
         inc result
-        # About one look at each element: a pair that differs where it is
-        # (a row out of sight is filled afresh, so it never moves) is passed
-        # over, not looked for to the end of both lists.
-        doAssert scrollLooksForTest.calls <= scrollLooksForTest.elements,
-          &"{format} frame {i}: {scrollLooksForTest.calls} looks for {scrollLooksForTest.elements} elements"
       for py in 0 ..< SH:
         for px in 0 ..< SW:
           let (p, q) = (target[px, py], expected[px, py])

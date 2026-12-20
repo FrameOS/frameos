@@ -1120,61 +1120,56 @@ when not defined(frameosEmbedded) and not defined(frameosWasm):
       result.add (hole.image, VideoPlaneSpot(ok: true, x: r.x, y: r.y, clipX: at.x, clipY: at.y,
         clipW: requestedWidth, clipH: requestedHeight))
 
-  proc fillVideosIn(runtime: JsAppRuntime, owner: AppRoot, node: SvgNode, scale: float32, like: Image,
+  proc fillVideo(runtime: JsAppRuntime, owner: AppRoot, item: DlItem, scale: float32, like: Image,
       spots: seq[(Image, VideoPlaneSpot)], wait: var float, taken: var seq[VideoPlayer]) =
-    if node.tag == "image" and not node.image.isNil:
-      for i in 0 ..< runtime.videos.len:
-        let player = runtime.videos[i].player
-        if player.isNil or (node.image != player.placeholder and node.image != player.image):
-          continue
-        if player in taken:
-          # A second <img> of it: the first one's size is the decode's (two
-          # sizes would start ffmpeg again every frame), this one scales it.
-          if node.image != player.shownImage():
-            node.image = player.shownImage()
-            node.forgetParse()
-          return
-        taken.add player
-        let
-          width = max(1, round(attrFloat(node, "width") * scale).int)
-          height = max(1, round(attrFloat(node, "height") * scale).int)
-          fit =
-            if runtime.videos[i].fit.len > 0: parseFit(runtime.videos[i].fit)
-            else:
-              case node.attr("preserveAspectRatio")
-              of "none": vfFill
-              of "xMidYMid slice": vfCover
-              else: vfContain
-        var spot: VideoPlaneSpot
-        for (image, at) in spots:
-          if image == node.image:
-            spot = at
-        discard player.take(width, height, fit, like, spot)
-        followSound(owner, runtime.videos[i])
-        if player.onPlane and not owner.scene.isNil and owner.scene notin planeScenes:
-          planeScenes.add owner.scene
-        logFallback(owner, runtime.videos[i])
-        logPlayback(owner, runtime.videos[i])
-        let shown = player.shownImage()
-        if node.image != shown:
-          node.image = shown
-          node.forgetParse()
-        runtime.images[runtime.videos[i].id] = shown
-        let next = player.nextFrameIn()
-        if next >= 0:
-          wait = if wait < 0: next else: min(wait, next)
+    for i in 0 ..< runtime.videos.len:
+      let player = runtime.videos[i].player
+      if player.isNil or (item.image != player.placeholder and item.image != player.image):
+        continue
+      if player in taken:
+        # A second <img> of it: the first one's size is the decode's (two
+        # sizes would start ffmpeg again every frame), this one scales it.
+        item.setPicture(player.shownImage())
         return
+      taken.add player
+      let
+        width = max(1, round(item.w * scale).int)
+        height = max(1, round(item.h * scale).int)
+        fit =
+          if runtime.videos[i].fit.len > 0: parseFit(runtime.videos[i].fit)
+          else:
+            case item.fit
+            of 0: vfFill
+            of 2: vfCover
+            else: vfContain
+      var spot: VideoPlaneSpot
+      for (image, at) in spots:
+        if image == item.image:
+          spot = at
+      discard player.take(width, height, fit, like, spot)
+      followSound(owner, runtime.videos[i])
+      if player.onPlane and not owner.scene.isNil and owner.scene notin planeScenes:
+        planeScenes.add owner.scene
+      logFallback(owner, runtime.videos[i])
+      logPlayback(owner, runtime.videos[i])
+      let shown = player.shownImage()
+      item.setPicture(shown)
+      runtime.images[runtime.videos[i].id] = shown
+      let next = player.nextFrameIn()
+      if next >= 0:
+        wait = if wait < 0: next else: min(wait, next)
       return
-    for child in node.children:
-      runtime.fillVideosIn(owner, child, scale, like, spots, wait, taken)
 
-  proc fillVideos(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, svg: SvgNode,
+  proc fillVideos(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext, list: DisplayList,
       scale: float32, spots: seq[(Image, VideoPlaneSpot)] = @[]) =
     ## The layout's `<img>`s of this app's videos: each given the frame that
     ## is due at the size it was laid out at, in panel pixels. The scene
     ## renders again when the next frame is due.
     var wait = -1.0
     var taken: seq[VideoPlayer]
-    runtime.fillVideosIn(owner, svg, scale, pictureFormatLike(context), spots, wait, taken)
+    let like = pictureFormatLike(context)
+    for item in list.items:
+      if item.kind == dlPicture and not item.image.isNil:
+        runtime.fillVideo(owner, item, scale, like, spots, wait, taken)
     if wait >= 0:
       context.nextSleep = if context.nextSleep < 0: wait else: min(context.nextSleep, wait)

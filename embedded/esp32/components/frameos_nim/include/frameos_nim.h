@@ -69,9 +69,11 @@ int frameos_nim_repack_alloc(uint8_t **buf, size_t *len, int pixel_format);
  * unrotated) the scene draws straight into it and nothing is packed;
  * otherwise this packs into it like frameos_nim_render. `generation` counts
  * the writes the firmware made into this buffer: unchanged since the last
- * render into it, a scene drawn whole from one SVG repaints only what
- * changed (frameos/utils/svg_frames.nim). Returns 0 on success; on an
- * out-of-memory abort the buffer holds a part-drawn frame. */
+ * render into it, a scene drawn whole from one SVG or UI repaints only what
+ * changed (frameos/utils/svg_frames.nim). Returns 0 on success; 2 when a
+ * press, a release or a key came while it ran (fos_client_press_waiting) and
+ * it drew nothing (the buffer is as it was: show nothing, render again); on
+ * an out-of-memory abort the buffer holds a part-drawn frame. */
 int frameos_nim_render_panel(uint8_t *buf, size_t len, int pixel_format, uint32_t generation);
 /* An animation's quiet frames (main/fos_animation.h): no per-render line and
  * no scene log lines while on. */

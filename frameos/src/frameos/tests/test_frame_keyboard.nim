@@ -780,7 +780,7 @@ suite "the frame's keyboard on a desktop":
     shot(open, "desk-10-canvasless")
     let k = frameKeyboard
     check k.sceneId == "tests/windowForm"
-    check k.grip > 0 and not k.svg.isNil
+    check k.grip > 0 and not k.keys.isNil
     check rowsMatch("tests/windowForm")
     # Over the desktop, not in the window: the window's field still shows,
     # and where the keyboard is, none of the window's green.

@@ -25,7 +25,7 @@ proc on(node: SvgNode, attr, value: string): SvgNode =
 
 var calls: seq[(int, string)] ## (handler, event) of every handler run
 
-proc draw(target: UiTarget, root: SvgNode): SvgNode =
+proc draw(target: UiTarget, root: SvgNode): DisplayList =
   ## A render of `root` into the target, as an app's would be.
   target.regions.setLen(0)
   target.call = proc(handler: int, name: string, event: JsonNode, hit: UiHit) =
@@ -103,11 +103,11 @@ suite "the keys":
     discard target.draw(page())
     discard uiKeys(["keys"], "Tab")
     var svg = target.draw(page())
-    check svg.children.anyIt(it.tag == "rect" and it.attrs.anyIt(it[0] == "stroke"))
+    check svg.svgOf.children.anyIt(it.tag == "rect" and it.attrs.anyIt(it[0] == "stroke"))
     let styled = el("div", "w-full h-full", el("div", "h-[30px] focus:bg-sky-500", txt("A")).on("on-click", "0"))
     svg = target.draw(styled)
     check target.ringed == 0
-    check not svg.children.anyIt(it.tag == "rect" and it.attrs.anyIt(it[0] == "stroke"))
+    check not svg.svgOf.children.anyIt(it.tag == "rect" and it.attrs.anyIt(it[0] == "stroke"))
     # Gone from the next render: the keys start over.
     discard target.draw(el("div", "w-full h-full", txt("Nothing")))
     check target.input.ring == 0
