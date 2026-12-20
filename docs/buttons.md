@@ -230,18 +230,27 @@ it does nothing on the Sticky, and on the X4 Pro it is the light (below).
   everything, so a kept canvas is never faded twice.
 - **An ESP32 that deep-sleeps does so the moment the lock's picture is
   drawn** (`fos_client.c`): no key or touch at a locked frame keeps it up
-  (`awake_after_input_seconds` is for a frame somebody uses), its animation
-  and fast loop stop, and only the frame's power settings decide the rest (a
-  frame on USB with deep sleep off stays up, idle; a wake check still asks
-  the plane what waited). The lock outlives that sleep: the firmware keeps,
+  (`awake_after_input_seconds` is for a frame somebody uses), and its
+  animation and fast loop stop. **On its cell a locked frame deep-sleeps
+  whatever its power settings say** (`fos_power_decide`, the power line's
+  `"deepSleep": "locked"`): one set to stay connected, locked for the night,
+  ran its cell flat by morning (an XTEINK X4 Pro, 2026-12-19). On USB the
+  settings decide (deep sleep off stays up, idle), and a cable pulled from a
+  locked frame sends it to sleep within five seconds. A wake check still
+  asks the plane what waited. The lock outlives that sleep: the firmware keeps,
   in RTC memory, which rule of the frame's map locked it and the labels of
   that rule's keys (`fos_screen_lock`, the dispatcher's `lockRule`, noted as
   the map emits the lock, and `lockWakes`), arms those keys alone for the
   wake (no touch, no other key: a frame in a pocket is not booted by what
   brushes it), and locks the next runtime by that rule before a key reaches
   it (`frameos_nim_restore_lock`). A map with a second rule that locks has
-  the keys of the one it was locked by wake it, and no other's. A frame none
-  of whose unlock keys can be armed, both held down as it goes to sleep (a
+  the keys of the one it was locked by wake it, and no other's. The keys
+  that locked it are often still down when the picture is drawn (an XTEINK
+  X4 Pro's partial refresh is 1.4 s), and a key down as the chip sleeps
+  cannot be armed: the sleep waits for them to come up, 10 s at most
+  (`fos_buttons_arm_wake`; without the wait the X4 Pro slept with neither
+  armed and nothing at the frame woke it, 2026-12-20). A frame none
+  of whose unlock keys can be armed, both still held after that (a
   frame squeezed in a bag) or on no pin that wakes the chip, is armed as an
   unlocked one is, glass and all (`fos_wake_locked_keys`): its timer alone
   would end that sleep, a day away.

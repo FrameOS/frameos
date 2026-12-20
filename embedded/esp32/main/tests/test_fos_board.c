@@ -517,6 +517,13 @@ static void test_gooddisplay_133c02(void)
           "and nothing else of the X4 Pro's");
     CHECK(fos_board_extras("xteink_x4_pro") && !fos_board_extras("xteink_x4_pro")->keys_high,
           "the X4 Pro's keys connect to ground");
+    const fos_board_rail_t *x4 = fos_board_rails("xteink_x4_pro");
+    CHECK(x4 && x4[0].pin == 1 && x4[0].level == 1 && x4[0].keep,
+          "the X4 Pro's GPIO1 is held high through a sleep: its power");
+    CHECK(x4 && x4[1].pin == 2 && x4[1].level == 0 && !x4[1].keep, "its touch rail is not");
+    CHECK(x4 && x4[2].pin == -1, "two rails");
+    const fos_board_rail_t *mosaico = fos_board_rails("espressif_esp_mosaico");
+    CHECK(mosaico && !mosaico[0].keep && !mosaico[1].keep, "no other board's rail is kept");
     CHECK(strcmp(fos_board_sd_pins(preset), "cs=15,sck=8,miso=5,mosi=3") == 0, "the slot on its own bus");
     CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: GPIO45 is the panel's power");
     CHECK(fos_board_rails(preset) == NULL, "no rails");

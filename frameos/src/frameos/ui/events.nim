@@ -344,14 +344,16 @@ proc forgetUiTarget*(sceneId: string, nodeId: int, owner: pointer = nil, keepLay
   ## if that app is the one that last drew here: another instance of the scene
   ## may have, and its taps are not this one's to take away. With
   ## `keepLayout` (a system app, whose scene id is the same at every opening:
-  ## docs/system-apps.md) the last layout stays for the next opening, so the
-  ## text it laid out is not laid out again; nothing else does.
+  ## docs/system-apps.md) the text the last layout set in type stays for the
+  ## next opening, so it is not set again; nothing else does, the tree it laid
+  ## out included (`forNextOpening`).
   for i in countdown(targets.high, 0):
     if targets[i].sceneId == sceneId and targets[i].nodeId == nodeId and
         (owner.isNil or targets[i].owner.isNil or targets[i].owner == owner):
       let memo = targets[i].memo
       targets.delete(i)
       if keepLayout:
+        memo.forNextOpening()
         uiTarget(sceneId, nodeId).memo = memo
 
 when not defined(frameosEmbedded):

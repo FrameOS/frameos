@@ -444,6 +444,20 @@ proc selected*(input: UiInput): (int, int) =
     let other = clamp(input.sel - 1, 0, input.text.len)
     result = (min(other, caret), max(other, caret))
 
+proc forNextOpening*(memo: UiMemo) =
+  ## What a UI keeps for its scene's next opening (ui/events.nim
+  ## forgetUiTarget's `keepLayout`): the text it set in type, and none of the
+  ## trees laid out with it. Those were laid out for the input that goes with
+  ## the scene, and a box's `scrollTop` is compared with the last tree's: the
+  ## same place asked again at the next opening, as the scene list asks for
+  ## the scene it was opened from, left its box at the top, under tiles built
+  ## further down (2026-12-20).
+  memo.root = nil
+  memo.keyboard = nil
+  memo.popup = nil
+  memo.accents = nil
+  memo.menu = nil
+
 proc scrolled*(input: UiInput, key: int): (float32, float32) =
   ## How far the box at `key` is scrolled: (0, 0) until something scrolls it.
   for (k, x, y) in input.scrolls:

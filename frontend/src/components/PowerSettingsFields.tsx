@@ -391,7 +391,8 @@ export function PowerSettingsFields({
             Deep sleep powers the frame almost completely off between renders — best for battery frames. While asleep it
             is offline: queued actions land on the next wake. A press on any configured GPIO button wakes it early
             (firmware 2026.8.42+): the scene gets the button event and the panel refreshes. "On battery" relies on the
-            battery sense GPIO below; without one the frame cannot tell and stays connected.
+            battery sense GPIO below; without one the frame cannot tell and stays connected. A locked screen deep-sleeps
+            on battery whatever this says (firmware 2026.12.7+).
           </>
         }
       >

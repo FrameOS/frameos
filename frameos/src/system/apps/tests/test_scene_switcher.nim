@@ -74,13 +74,19 @@ var lcdBoard = false
   ## The next switcher is on an ESP32 with an LCD: the board says its panel's
   ## format at init (panel_shape.boardPanelFormat), as embedded_main does.
 
-proc newSwitcher(frameConfig: FrameConfig, opener = "", home = false): FrameScene =
+proc newSwitcher(frameConfig: FrameConfig, opener = "", home = false, keepUi = false): FrameScene =
   ## The switcher as a host opens it: its export's init, the dispatcher's
   ## `setCurrentScene` with what it was opened from, then "open". One at a
-  ## time, as on a frame: the one before goes.
+  ## time, as on a frame: the one before goes. `keepUi`: what a frame keeps
+  ## of the one before (its last layout, forgetUiTarget's `keepLayout`), else
+  ## nothing of it.
   if not current.isNil:
-    cleanupSceneJs(InterpretedFrameScene(current))
-    forgetUiTarget(SceneSwitcherId, appNode)
+    if keepUi:
+      # As single_scene_host's cleanupScene lets it go.
+      forgetSceneGraph(InterpretedFrameScene(current))
+    else:
+      cleanupSceneJs(InterpretedFrameScene(current))
+      forgetUiTarget(SceneSwitcherId, appNode)
   logger.frameConfig = frameConfig
   boardPanelFormat = if lcdBoard: PanelFormatRgb565 else: 0
   result = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, frameConfig, logger, %*{})
@@ -491,6 +497,24 @@ block the_keys_scroll_the_list_to_the_highlight:
   doAssert listScroll() > 0 and shownWhole(47, grid), $listScroll()
   for (event, _) in sent:
     doAssert event != evSetCurrentScene and event != evSceneSwitcher, event
+
+lcdBoard = false
+block opened_again_where_it_was_asked_to_be:
+  # A system app's last layout outlives its scene, so the next opening sets no
+  # text in type again; where its list was scrolled does not. Opened again from
+  # the same scene, the app asks for the place it asked for last time, and the
+  # list goes there, as at the first opening. On the reTerminal Sticky it stayed
+  # at the top under tiles built further down: an empty list until a finger
+  # scrolled it (2026-12-20).
+  listed = entries(50)
+  let grid = switcherGrid(800, 480)
+  let first = newSwitcher(config(800, 480, "waveshare.EPD_7in5_V2"), opener = "scene-48")
+  discard first.draw(newImage(800, 480))
+  let asked = listScroll()
+  doAssert asked > 0 and shownWhole(47, grid), $asked
+  let again = newSwitcher(config(800, 480, "waveshare.EPD_7in5_V2"), opener = "scene-48", keepUi = true)
+  discard again.draw(newImage(800, 480))
+  doAssert listScroll() == asked and shownWhole(47, grid), "opened again: " & $listScroll() & ", asked " & $asked
 
 lcdBoard = false
 block a_finger_and_then_the_keys:

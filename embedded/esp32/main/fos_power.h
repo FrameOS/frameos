@@ -17,7 +17,9 @@
  *    reading (two consecutive sub-threshold reads clear it);
  *  - "critical" needs two consecutive passes of critical readings;
  *  - a critical cell IS a battery, so deep_sleep_on_battery sleeps on it
- *    whatever the presence test said.
+ *    whatever the presence test said;
+ *  - a locked screen on the cell sleeps as deep_sleep_on_battery would, set
+ *    or not.
  */
 #pragma once
 
@@ -61,6 +63,11 @@ typedef struct {
      * without a battery reading), 1 = powered from the input (never "on
      * battery", never critical: the cell is charging). */
     int usb_power;
+    /* The screen is locked (docs/buttons.md "The screen lock"): put away, so
+     * on the cell it sleeps whatever the two settings say. A frame left to
+     * stay connected that was locked ran its cell flat overnight (the XTEINK
+     * X4 Pro, 2026-12-19). On USB the settings decide, as before. */
+    bool locked;
 } fos_power_input_t;
 
 typedef struct {

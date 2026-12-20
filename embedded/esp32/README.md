@@ -338,7 +338,7 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
-| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). No deep sleep: the rails are not held through it |
+| `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). GPIO1 is held high through a deep sleep and a restart (`fos_board_rail_t.keep`): let go, the board powers itself off on its cell, and only USB brings it back (a locked X4 Pro, 2026-12-20) |
 
 Board facts worth knowing before reading a schematic (from the Waveshare docs),
 for the two Spectra boards most of the bench work runs on:
@@ -458,9 +458,14 @@ for the two Spectra boards most of the bench work runs on:
   USB-Serial/JTAG channel and says so on the wire. The
   cell has no divider: the BQ27220 fuel gauge (0x55 on the sensor bus)
   answers `fos_battery_read` with its own voltage and state of charge, and
-  its discharge flag is the power decision's "on battery" (`fos_gauge.c`),
+  its current is the power decision's "on battery" (`fos_gauge_on_input`),
   so the frame deep-sleeps on the cell and stays awake on USB like the
-  E-series with their charger. The charger is a BQ25616 with no bus, strapped
+  E-series with their charger. Not its discharge flag alone: DSG is the
+  gauge's DISCHARGE mode, which a frame idling on its radio (under the
+  gauge's 60 mA) never enters, and such a frame took itself for plugged in
+  and stayed up overnight (2026-12-19). Just after a wake from a sleep on
+  the cell, a reading with no current either way is still the cell: the
+  gauge may still report the sleep. The charger is a BQ25616 with no bus, strapped
   for 4.2 V and 555 mA, and it charges only while EN_BAT_CHGn (GPIO39) is
   low. Left alone the pin reads high (it is the S3's MTCK, with a pull-up out
   of reset per the datasheet, against the board's 100 kΩ to ground) and the

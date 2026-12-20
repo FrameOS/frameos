@@ -156,6 +156,13 @@ typedef struct {
     /* An open-drain line: `level` 1 lets it go (the board pulls it up), 0
      * pulls it low. */
     bool open_drain;
+    /* Held at `level` through a deep sleep and a restart, not only driven
+     * while the chip runs: a pin let go there takes the board's power with
+     * it. The XTEINK X4 Pro's GPIO1, which the OEM drives high before
+     * anything else (FreeInk's `power.latch0`): with it let go, a locked X4
+     * Pro slept on its cell and came back only on USB, by a power-on reset
+     * (2026-12-20). */
+    bool keep;
 } fos_board_rail_t;
 const fos_board_rail_t *fos_board_rails(const char *hardware_preset);
 /* One-byte commands sent to I2C devices when the board's first bus comes up
