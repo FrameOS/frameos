@@ -22,8 +22,10 @@ void fos_audio_net_close(fos_audio_conn_t *conn)
 }
 
 /* One hop: checked, connected, asked, its head read. 1 answered, 0 failed
- * (`error` said). */
-static int hop(fos_audio_conn_t *conn, const char *url, long long range_from, char *error, size_t error_len)
+ * (`error` said). A sound stopped meanwhile stops it between two reads: a
+ * server that sends its head a byte at a time would hold its reader. */
+static int hop(fos_audio_conn_t *conn, const char *url, long long range_from, volatile bool *cancel, char *error,
+               size_t error_len)
 {
     fos_audio_url_t parts;
     if (!fos_audio_url_parse(url, &parts)) {
@@ -78,7 +80,7 @@ static int hop(fos_audio_conn_t *conn, const char *url, long long range_from, ch
     conn->body_len = conn->body_at = 0;
     while (!conn->head.done && !conn->head.bad) {
         ssize_t got = esp_tls_conn_read(tls, conn->body, sizeof(conn->body));
-        if (got <= 0) {
+        if (got <= 0 || (cancel && *cancel)) {
             snprintf(error, error_len, "%s did not answer", parts.host);
             return 0;
         }
@@ -105,7 +107,7 @@ bool fos_audio_net_open(fos_audio_conn_t *conn, const char *url, long long range
             snprintf(error, error_len, "stopped");
             return false;
         }
-        if (!hop(conn, conn->url, range_from, error, error_len)) {
+        if (!hop(conn, conn->url, range_from, cancel, error, error_len)) {
             fos_audio_net_close(conn);
             return false;
         }

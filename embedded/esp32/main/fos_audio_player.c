@@ -31,7 +31,7 @@
 #include "fos_netguard.h"
 #include "fos_scenes.h"
 #include "fos_wav_read.h"
-#include "minimp3.h"
+#include "fos_mp3.h"
 
 #define OUTPUT 0                 /* the speaker: the one output an ESP32 has */
 #define COMPRESSED_BYTES 65536   /* a sound's bytes read ahead: 4 s of a 128 kbps radio */
@@ -130,6 +130,11 @@ static uint32_t s_late = 0;           /* buffers the speaker played before the p
 static int64_t s_heard_at = 0;        /* the last time anything sounded */
 static int s_feedback = -1;
 static int16_t *s_feedback_ring = NULL;
+/* The frame's own signals' level, read from NVS on the task that starts the
+ * player (ensure_started): the player's stack is in PSRAM, and a read of the
+ * flash, which turns the cache off, aborts on such a stack. */
+static uint8_t s_feedback_level = 100;
+static bool s_feedback_muted = false;
 static volatile uint32_t s_tone_hz = 0;
 static uint32_t s_tone_phase = 0;
 static int64_t s_decode_us = 0, s_decode_frames = 0;
@@ -293,6 +298,9 @@ static bool open_url(reader_t *r, char *error, size_t error_len, facts_t *facts)
         fos_audio_codec_t codec = fos_audio_codec_of_type(head->content_type);
         if (codec == FOS_AUDIO_CODEC_UNKNOWN) codec = fos_audio_codec_of_path(url);
         if (codec != FOS_AUDIO_CODEC_PLAYLIST && codec != FOS_AUDIO_CODEC_HLS) {
+            /* A radio that drops is opened again at its stream: its
+             * playlist is read into the ring, which holds sound by then. */
+            if (hops > 0) snprintf(r->url, sizeof(r->url), "%s", url);
             fos_audio_icy_init(r->icy, head->metaint);
             facts->codec = codec;
             facts->bitrate = head->bitrate_kbps;
@@ -303,7 +311,7 @@ static bool open_url(reader_t *r, char *error, size_t error_len, facts_t *facts)
         }
         /* The playlist's text, 8 KB at most, read into the ring's buffer. */
         size_t len = 0;
-        while (len < 8192) {
+        while (len < 8192 && !r->cancel) {
             int got = fos_audio_net_read(r->conn, r->ring_buf + len, 8192 - len);
             if (got <= 0) break;
             len += (size_t)got;
@@ -401,13 +409,13 @@ static void reader_task(void *arg)
                 }
                 if (facts.length > 0) facts.length -= tag;
                 size_t skip = tag;
-                while (skip >= len) {
+                while (skip >= len && !r->cancel) {
                     skip -= len;
                     got = next_bytes(io);
                     if (got <= 0) break;
                     len = (size_t)got;
                 }
-                if (got > 0) {
+                if (got > 0 && skip < len) {
                     memmove(io->buf, io->buf + skip, len - skip);
                     len -= skip;
                 } else {
@@ -755,20 +763,12 @@ static bool decode_step(source_t *s)
     if (s->codec == FOS_AUDIO_CODEC_MP3) {
         if (room < MINIMP3_MAX_SAMPLES_PER_FRAME / 2) return false;
         s->in_len += fos_audio_ring_read(&r->ring, s->in + s->in_len, (uint32_t)(MP3_IN_BYTES - s->in_len));
-        if (s->in_len == 0) return false;
         mp3dec_frame_info_t info;
         int64_t t0 = esp_timer_get_time();
-        int samples = mp3dec_decode_frame(s->mp3, s->in, (int)s->in_len, s_pcmbuf, &info);
+        int samples = fos_mp3_take(s->mp3, s->in, &s->in_len, !r->done && s->in_len < MP3_IN_BYTES, s_pcmbuf, &info);
         s_decode_us += esp_timer_get_time() - t0;
-        if (info.frame_bytes > 0) {
-            memmove(s->in, s->in + info.frame_bytes, s->in_len - (size_t)info.frame_bytes);
-            s->in_len -= (size_t)info.frame_bytes;
-        } else if (s->in_len < MP3_IN_BYTES && !r->done) {
-            return false; /* a frame not all here yet */
-        } else {
-            s->in_len = 0; /* no frame in a whole window: nothing of it is sound */
-            return true;
-        }
+        if (samples < 0) return false; /* a frame not all here yet */
+        if (info.layer == 0) return true; /* no frame: dropped */
         if (info.layer != 3) {
             /* MP1 or MP2: the decoder has Layer III alone (components/minimp3). */
             snprintf(s->error, sizeof(s->error), "an MP%d stream: this frame plays MP3 and WAV", info.layer);
@@ -786,8 +786,17 @@ static bool decode_step(source_t *s)
     if (s->codec == FOS_AUDIO_CODEC_WAV && s->wav.rate) {
         if (!open_slot(s, s->wav.rate, s->wav.channels)) return false;
         uint32_t block = s->wav.block_align;
+        uint32_t waiting = fos_audio_ring_used(&r->ring);
+        bool adpcm = s->wav.format == FOS_WAV_FORMAT_IMA_ADPCM;
+        if (adpcm ? s->data_left == 0 : s->data_left < block || (r->done && waiting < block)) {
+            /* What follows its data (another chunk, a pad byte) and a last
+             * frame cut short are no sound: read past, so the sound ends. */
+            if (waiting == 0) return false;
+            fos_audio_ring_read(&r->ring, s->in, waiting < MP3_IN_BYTES ? waiting : MP3_IN_BYTES);
+            return true;
+        }
         uint32_t want;
-        if (s->wav.format == FOS_WAV_FORMAT_IMA_ADPCM) {
+        if (adpcm) {
             if (room < s->wav.samples_per_block) return false;
             want = block;
         } else {
@@ -796,7 +805,6 @@ static bool decode_step(source_t *s)
             if (frames < 256) return false;
             want = frames * block;
         }
-        uint32_t waiting = fos_audio_ring_used(&r->ring);
         if (want > s->data_left) want = s->data_left;
         if (waiting < want) {
             if (!r->done || waiting == 0) return false;
@@ -887,16 +895,21 @@ static void settle(source_t *s)
         bool away = s->away_looks >= 2;
         bool wanted = !s->paused && !away;
         if (s->slot >= 0) fos_mix_pause(s_mix, s->slot, !(plays && wanted));
-        if (s->paused) {
+        /* Away from its scene it is paused, as on a Pi: it lets the frame
+         * sleep and the speaker go. */
+        if (!wanted) {
             s->state = FOS_PLAY_PAUSED;
         } else if (s->slot >= 0 && plays && fos_mix_taken(s_mix, s->slot) > 0) {
             s->state = FOS_PLAY_PLAYING;
         } else if (s->state == FOS_PLAY_PAUSED) {
             s->state = FOS_PLAY_LOADING;
         }
-        /* Its end: the reader done, every byte decoded, every frame heard. */
-        bool drained = done && compressed_waiting(s) == 0 && (s->codec != FOS_AUDIO_CODEC_MP3 || s->in_len == 0) &&
-                       (s->slot < 0 || fos_mix_buffered(s_mix, s->slot) == 0);
+        /* Its end: the reader done and every byte decoded (the mixer told,
+         * or a source it resamples keeps its last frame for the next), then
+         * every frame heard. */
+        bool fed = done && compressed_waiting(s) == 0 && (s->codec != FOS_AUDIO_CODEC_MP3 || s->in_len == 0);
+        if (fed && s->slot >= 0) fos_mix_end(s_mix, s->slot);
+        bool drained = fed && (s->slot < 0 || fos_mix_buffered(s_mix, s->slot) == 0);
         if (drained && r && r->failed && !s->live) {
             halt(s, s->slot >= 0 ? FOS_PLAY_ENDED : FOS_PLAY_ERROR);
         } else if (drained) {
@@ -956,13 +969,10 @@ static void stream_start(void)
     s_mix->rate = rate;
     s_filled = 0;
     s_heard_at = esp_timer_get_time();
-    uint8_t level;
-    bool muted;
-    level_load(FOS_MIX_FEEDBACK_KEY, &level, &muted);
     s_feedback = fos_mix_open(s_mix, FOS_MIX_FEEDBACK_KEY, FOS_SOURCE_FEEDBACK, rate, s_feedback_ring, FEEDBACK_FRAMES, NULL, 0);
     if (s_feedback >= 0) {
         fos_mix_route(s_mix, s_feedback, OUTPUT);
-        fos_mix_level(s_mix, s_feedback, level, muted);
+        fos_mix_level(s_mix, s_feedback, s_feedback_level, s_feedback_muted);
     }
     printf("sound: speaker on at %lu Hz\n", (unsigned long)rate);
 }
@@ -1066,6 +1076,7 @@ static bool ensure_started(void)
 #if CONFIG_PM_ENABLE
     if (!s_pm && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "fos_audio", &s_pm) != ESP_OK) s_pm = NULL;
 #endif
+    level_load(FOS_MIX_FEEDBACK_KEY, &s_feedback_level, &s_feedback_muted);
     /* A stack in PSRAM: an MP3 frame's scratch is 16 KB of it and the
      * mixer's 4 KB. It never touches the flash (a reader does). Above the
      * render task (5), which may run a scene's JavaScript for seconds, and
@@ -1221,7 +1232,11 @@ bool fos_player_set_level(const char *source, int level, bool muted, bool save)
             apply_options(s);
         }
     }
-    if (strcmp(source, FOS_MIX_FEEDBACK_KEY) == 0 && s_feedback >= 0) fos_mix_level(s_mix, s_feedback, (uint8_t)level, muted);
+    if (strcmp(source, FOS_MIX_FEEDBACK_KEY) == 0) {
+        s_feedback_level = (uint8_t)level;
+        s_feedback_muted = muted;
+        if (s_feedback >= 0) fos_mix_level(s_mix, s_feedback, (uint8_t)level, muted);
+    }
     unlock();
     return true;
 }

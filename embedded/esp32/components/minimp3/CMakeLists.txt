@@ -1,5 +1,7 @@
 ## minimp3 (vendored, unmodified) — https://github.com/lieff/minimp3 at
-## 1e6bba12c4. CC0 1.0, see LICENSE.
+## 1e6bba12c4. CC0 1.0, see LICENSE. minimp3.c compiles it, and beside it
+## FrameOS's window of a stream (fos_mp3.h, host-tested by
+## main/tests/test_fos_mp3.c).
 ##
 ## The MP3 decoder of the sound player (main/fos_audio_player.c, docs/audio.md
 ## "ESP32"). 15.7 KB of the S3's image, 19.1 KB before Layer III alone (see

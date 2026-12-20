@@ -9,7 +9,8 @@ import pytest
 # Runs the host tests of the ESP32's sound player's pure parts (docs/audio.md
 # "ESP32"): the byte ring between its tasks (two threads), what a stream's
 # bytes are (codecs, URLs, the request, an HTTP or ICY head, ICY metadata,
-# playlists), an MP3's ID3 tag, a WAV played (IMA ADPCM decoded) and the
+# playlists), an MP3's ID3 tag, an MP3 decoded as its bytes come (the
+# window, components/minimp3/fos_mp3.h), a WAV played (IMA ADPCM decoded) and the
 # player's arithmetic (samples, the codec's buffers owed, the pace). Pure C:
 # a laptop compiler is all they need, and each runs again under
 # AddressSanitizer where the compiler has it, because every one of them reads
@@ -17,6 +18,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 MAIN_DIR = REPO_ROOT / "embedded" / "esp32" / "main"
+MINIMP3_DIR = REPO_ROOT / "embedded" / "esp32" / "components" / "minimp3"
 
 SUITES = {
     "test_fos_audio_ring": (["fos_audio_ring.c"], ["-pthread"]),
@@ -24,6 +26,7 @@ SUITES = {
     "test_fos_id3": (["fos_id3.c", "fos_audio_stream.c"], []),
     "test_fos_wav_read": (["fos_wav_read.c"], ["-lm"]),
     "test_fos_audio_pcm": (["fos_audio_pcm.c"], []),
+    "test_fos_mp3": ([str(MINIMP3_DIR / "minimp3.c")], ["-I", str(MINIMP3_DIR)]),
 }
 
 PURE = ["fos_audio_ring.c", "fos_audio_stream.c", "fos_id3.c", "fos_wav_read.c", "fos_audio_pcm.c"]
