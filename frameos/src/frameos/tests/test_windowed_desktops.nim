@@ -2290,6 +2290,9 @@ suite "the OS/2 Warp desktop":
     discard send("pointerDown", at(grabX, grabY))
     discard send("pointerMove", at(grabX + 20, grabY + 10))
     discard send("pointerMove", at(grabX + 40, grabY + 30))
+    # Drawn where the pointer took it while it is held (its own signal, no get()).
+    check winOf("tests/os2-green"){"x"}.getInt() == x0 # the state takes it at the end
+    check pass().color(x0 + 40 + 30, Os2BarH + y0 + 30 + 80) == colored("#00ff00")
     discard send("pointerUp", at(grabX + 40, grabY + 30, %*{"buttons": 0}))
     check winOf("tests/os2-green"){"x"}.getInt() == x0 + 40
     check winOf("tests/os2-green"){"y"}.getInt() == y0 + 30
