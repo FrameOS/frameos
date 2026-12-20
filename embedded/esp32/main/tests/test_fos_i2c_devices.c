@@ -312,6 +312,34 @@ static void test_imu_decode(void)
     CHECK(strcmp(fos_imu_board_axes(NULL), "x=x,y=y,z=z") == 0, "nor does no board");
 }
 
+/* A BQ27220 profile's blocks: the checksum MACDataSum() takes (0xFF less the
+ * address's and the bytes' sum, as Espressif's driver and the TRM write it)
+ * and the Design Capacity a profile writes. */
+static void test_bq27220_profile(void)
+{
+    static const uint8_t design[] = {0x9f, 0x92, 2, 0x00, 0x41};
+    CHECK(fos_bq27220_block_sum(design) == 0x8d, "Design Capacity 65: sum %02x", fos_bq27220_block_sum(design));
+    static const uint8_t wraps[] = {0xbd, 0x92, 4, 0x10, 0x33, 0x0f, 0xa2};
+    CHECK(fos_bq27220_block_sum(wraps) == (uint8_t)(0xff - (0xbd + 0x92 + 0x10 + 0x33 + 0x0f + 0xa2)),
+          "the sum wraps at a byte");
+    static const uint8_t one[] = {0x68, 0x92, 1, 20};
+    CHECK(fos_bq27220_block_sum(one) == (uint8_t)(0xff - (0x68 + 0x92 + 20)), "one byte");
+
+    static const uint8_t profile[] = {
+        0x68, 0x92, 1, 20,
+        0x9b, 0x92, 6, 0x0d, 0x13, 0x00, 0x41, 0x01, 0x2c,
+        0, 0, 0,
+    };
+    CHECK(fos_bq27220_profile_design(profile) == 300, "design %d", fos_bq27220_profile_design(profile));
+    static const uint8_t alone[] = {0x9f, 0x92, 2, 0x0b, 0xb8, 0, 0, 0};
+    CHECK(fos_bq27220_profile_design(alone) == 3000, "a block of Design Capacity alone");
+    static const uint8_t half[] = {0x9b, 0x92, 5, 0x0d, 0x13, 0x00, 0x41, 0x01, 0, 0, 0};
+    CHECK(fos_bq27220_profile_design(half) == -1, "half of it is none");
+    static const uint8_t without[] = {0x68, 0x92, 1, 20, 0, 0, 0};
+    CHECK(fos_bq27220_profile_design(without) == -1, "a profile without it");
+    CHECK(fos_bq27220_profile_design(NULL) == -1, "no profile");
+}
+
 int main(void)
 {
     test_imu_decode();
@@ -321,6 +349,7 @@ int main(void)
     test_gauge_decode();
     test_gauge_decode_axp2101();
     test_gauge_decode_cw2017();
+    test_bq27220_profile();
     test_climate_decode();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

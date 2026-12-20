@@ -15,8 +15,11 @@
  * commands. Whichever of the two answered is "the gauge" to the callers.
  *
  * The decodes are pure (main/tests/test_fos_i2c_devices.c argues with them);
- * the reads go through fos_i2c.c. The BQ27220 is read-only: its
- * configuration is the board maker's, and FrameOS does not touch it. The
+ * the reads go through fos_i2c.c. The BQ27220's configuration is the board
+ * maker's: FrameOS reads it, and writes only the battery profile of a board
+ * whose maker's firmware loads one at every start (the ESP-Mosaico's,
+ * fos_board_extras' `bq27220_profile`), because the gauge keeps it in RAM
+ * and is back on TI's defaults whenever its cell has run flat. The
  * AXP2101 can boot with its gauge, battery detection and battery-voltage ADC
  * off, so the first read switches the three on (REG18 bit 3, REG68 bit 0,
  * REG30 bit 0) and touches nothing else.
@@ -122,9 +125,17 @@ void fos_gauge_decode_cw2017(uint8_t vcell_h, uint8_t vcell_l, uint8_t soc, bool
                              fos_gauge_status_t *out);
 /* The version register says its calculation runs (not 0xA0, starting). */
 bool fos_gauge_cw2017_running(uint8_t version);
+/* A BQ27220 profile's block (fos_board.h `bq27220_profile`: its address low
+ * byte first, its length, its bytes): the checksum MACDataSum() takes for it,
+ * 0xFF less the sum of the address and the bytes. Pure. */
+uint8_t fos_bq27220_block_sum(const uint8_t *block);
+/* The Design Capacity (data memory 0x929F, mAh) a profile writes, -1 for a
+ * profile without it. Pure. */
+int fos_bq27220_profile_design(const uint8_t *profile);
 
 #ifdef ESP_PLATFORM
 #include "esp_err.h"
+#include "sdkconfig.h"
 /* Whether a gauge answered on an I2C bus (fos_i2c_init ran): a BQ27220, or
  * an AXP2101 that gave its chip id. */
 bool fos_gauge_present(void);
@@ -135,4 +146,17 @@ const char *fos_gauge_chip_name(void);
 esp_err_t fos_gauge_axp2101_raw(uint8_t out[8]);
 /* Read and decode. ESP_ERR_NOT_FOUND without a gauge. */
 esp_err_t fos_gauge_read(fos_gauge_status_t *out);
+/* A BQ27220's DesignCapacity() and FullChargeCapacity(), as the gauge
+ * counts them (mAh on the Mosaico), for the console. */
+esp_err_t fos_gauge_bq27220_capacity(uint16_t *design, uint16_t *full);
+/* At start, after fos_i2c_init: a board with a BQ27220 profile whose gauge
+ * reports another Design Capacity gets the profile written (unsealed, in
+ * CONFIG UPDATE, read back, the gauge started again on it, sealed). One read
+ * when it is there already; a few seconds when it is written, which is once
+ * after the cell ran flat. Only the S31's image has a board with one. */
+#if CONFIG_IDF_TARGET_ESP32S31
+void fos_gauge_load_profile(void);
+#else
+static inline void fos_gauge_load_profile(void) {}
+#endif
 #endif

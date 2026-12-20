@@ -488,10 +488,50 @@ static const fos_board_extras_t k_133c02_extras = {
     .keys_high = true,
 };
 
+/* The ESP-Mosaico's BQ27220 profile, as Espressif's firmware for the board
+ * loads it at every start (esp-mosaico-claw, boards/esp_mosaico/
+ * setup_battery_monitor.c and board_devices.yaml, Apache-2.0): the fixed-EDV
+ * CEDV profile Espressif characterized on the board's cells, for the 65 mAh
+ * cell it ships with. Its data memory is big-endian; the addresses are CEDV
+ * Profile 1's and the CEDV Configuration's (the BQ27220 TRM, SLUUBD4A, table
+ * 3-2). Only the S31's image carries it: the Mosaico is that chip's board. */
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
+#define BQ_WORD(v) (uint8_t)((v) >> 8), (uint8_t)((v) & 0xff)
+static const uint8_t k_mosaico_bq27220_profile[] = {
+    0x68, 0x92, 1, 20,                                  /* Self Discharge Rate */
+    0x6b, 0x92, 4, BQ_WORD(5), BQ_WORD(0),              /* Near Full, Reserve Capacity (mAh) */
+    0xa7, 0x92, 12, BQ_WORD(3670), BQ_WORD(115),        /* EMF, C0 */
+    BQ_WORD(968), BQ_WORD(4547), BQ_WORD(4764), 11, 0,  /* R0, T0, R1, TC, C1 */
+    0xb4, 0x92, 2, BQ_WORD(3000),                       /* Fixed EDV0 (mV) */
+    0xb7, 0x92, 2, BQ_WORD(3410),                       /* Fixed EDV1 */
+    0xba, 0x92, 2, BQ_WORD(3530),                       /* Fixed EDV2 */
+    0xbd, 0x92, 12, BQ_WORD(4147), BQ_WORD(4002),       /* the cell's voltage at 0 and 10 % discharged */
+    BQ_WORD(3969), BQ_WORD(3938), BQ_WORD(3880), BQ_WORD(3824), /* 20 to 50 % */
+    0xc9, 0x92, 10, BQ_WORD(3794), BQ_WORD(3753),       /* 60, 70 % */
+    BQ_WORD(3677), BQ_WORD(3574), BQ_WORD(3490),        /* 80 to 100 % */
+    /* Gauging Configuration: CCT, CSYNC (the remaining capacity set to the
+     * full charge capacity at a charge's end), SC, FCC_LIM, FC_FOR_VDQ,
+     * IGNORE_SD. Then Full Charge Capacity and Design Capacity (mAh): last,
+     * so a write that stops before the end never looks done. */
+    0x9b, 0x92, 6, BQ_WORD(0x0d13), BQ_WORD(65), BQ_WORD(65),
+    0, 0, 0,
+};
+#undef BQ_WORD
+
+static const fos_board_extras_t k_mosaico_extras = {
+    .bq27220_profile = k_mosaico_bq27220_profile,
+    .charge_pin = -1,
+    .light = {-1, -1},
+};
+#endif
+
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
     if (is_x4_pro(hardware_preset)) return &k_x4_pro_extras;
     if (hardware_preset && strcmp(hardware_preset, "gooddisplay_esp32_133c02") == 0) return &k_133c02_extras;
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
+    if (is_mosaico(hardware_preset)) return &k_mosaico_extras;
+#endif
     return NULL;
 }
 

@@ -36,6 +36,7 @@
 
 #include "fos_assets.h"
 #include "fos_frontlight.h"
+#include "fos_gauge.h"
 #include "fos_assets_flash.h"
 #include "fos_assets_sd.h"
 #include "fos_battery.h"
@@ -613,6 +614,9 @@ void app_main(void)
     fos_codec_init();
     /* The accelerometer, where the board has one (fos_imu.c). */
     fos_imu_init();
+    /* A fuel gauge that forgot its cell's profile when the cell ran flat
+     * (the ESP-Mosaico's) gets it back before the battery is first read. */
+    fos_gauge_load_profile();
 
     fos_battery_init(config->battery_pin, config->battery_divider, config->battery_enable_pin);
     if (fos_battery_present()) {
