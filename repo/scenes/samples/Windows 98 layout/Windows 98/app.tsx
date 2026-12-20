@@ -439,6 +439,24 @@ const Frame = ({ className = '', frame = {}, children }) => (
   </div>
 )
 
+// A window of the desktop where its state puts it, or where the drag of it under
+// way (`drag`, its press's time) has it now: a move sets the window's own signal
+// (`liveOf`), and only this runs again, not get(), which on an ESP32-S3 is a
+// desktop's whole JavaScript (150 to 230 ms a move on an 800x480 board). The
+// drag's end puts the box in the state, and a signal left from a drag before is
+// no box of this one's.
+const live = {}
+const liveOf = (id) => live[id] || (live[id] = signal(null))
+const Placed = ({ id, box, drag = 0, resize = '', frame, children }) => {
+  const moved = liveOf(id).value
+  const at = drag && moved && moved.drag === drag ? moved.box : box
+  return (
+    <Frame className={`absolute left-[${at.x}px] top-[${at.y}px] w-[${at.w}px] h-[${at.h}px]${resize}`} frame={frame}>
+      {children}
+    </Frame>
+  )
+}
+
 // A window around the scene: its borders, and a title bar with the scene's name.
 const Window = ({ title, icon, onSettings, onMinimize, onClose, children }) => (
   <Frame className="flex-1 min-h-0">
@@ -1246,6 +1264,7 @@ function desktop(app, now, width, height) {
     frameos.setState('drag', {
       id: win.id,
       mode,
+      t: Date.now(),
       x: e.x,
       y: e.y,
       from: box,
@@ -1274,32 +1293,36 @@ function desktop(app, now, width, height) {
         update(drag.id, () => ({ ...clamp({ ...from, x: from.x + dx, y: from.y + dy }, deskW, deskH), max: false, snap: null }))
         return
       }
-      if (at !== drag.at) frameos.setState('drag', { ...drag, at })
+      // Into a side or out of it: its outline is get()'s to draw, so this move
+      // is the state's (a whole get()), and the window follows at the next.
+      if (at !== drag.at) return frameos.setState('drag', { ...drag, at })
+      // The window's own signal: it alone draws again (Placed).
+      const f = drag.from
+      liveOf(drag.id).value = { drag: drag.t, box: clamp({ ...f, x: f.x + dx, y: f.y + dy }, deskW, deskH) }
+      return
     }
     const f = drag.from
     update(drag.id, () => {
       const box = { ...f }
-      if (drag.mode === 'move') {
-        box.x = f.x + dx
-        box.y = f.y + dy
-      } else {
-        if (drag.mode.includes('l')) {
-          box.x = Math.min(f.x + dx, f.x + f.w - 80 * zoom)
-          box.w = f.w - (box.x - f.x)
-        }
-        if (drag.mode.includes('r')) box.w = f.w + dx
-        if (drag.mode.includes('t')) {
-          box.y = Math.max(0, Math.min(f.y + dy, f.y + f.h - 60 * zoom))
-          box.h = f.h - (box.y - f.y)
-        }
-        if (drag.mode.includes('b')) box.h = f.h + dy
+      if (drag.mode.includes('l')) {
+        box.x = Math.min(f.x + dx, f.x + f.w - 80 * zoom)
+        box.w = f.w - (box.x - f.x)
       }
+      if (drag.mode.includes('r')) box.w = f.w + dx
+      if (drag.mode.includes('t')) {
+        box.y = Math.max(0, Math.min(f.y + dy, f.y + f.h - 60 * zoom))
+        box.h = f.h - (box.y - f.y)
+      }
+      if (drag.mode.includes('b')) box.h = f.h + dy
       return clamp(box, deskW, deskH)
     })
   }
   const endDrag = () => {
     const drag = app.state.drag
     frameos.setState('drag', null)
+    // Where the drag left it, into the state: a whole get() (no signal set).
+    const moved = drag ? liveOf(drag.id).peek() : null
+    if (moved && moved.drag === drag.t) update(drag.id, () => ({ x: moved.box.x, y: moved.box.y }))
     if (drag && drag.mode === 'move' && drag.at && !drag.docked) {
       update(drag.id, () => (drag.at === 'max' ? { max: true, snap: null } : { max: false, snap: drag.at }))
     }
@@ -1333,12 +1356,16 @@ function desktop(app, now, width, height) {
     onDoubleClick: () => toggleMax(win.id),
   })
 
+  const drags = app.state.drag && app.state.drag.mode === 'move' ? app.state.drag.id : null
   const windowOf = (win) => {
     const active = win.id === current
     const box = boxOf(win, deskW, deskH)
     return (
-      <Frame
-        className={`absolute left-[${box.x}px] top-[${box.y}px] w-[${box.w}px] h-[${box.h}px]${win.max ? '' : ` cursor-resize-[${corner}px]`}`}
+      <Placed
+        id={win.id}
+        box={box}
+        drag={drags === win.id ? app.state.drag.t || 0 : 0}
+        resize={win.max ? '' : ` cursor-resize-[${corner}px]`}
         frame={win.max && bars ? { onPointerDown: () => false } : sizing(win)}
       >
         {bars ? (
@@ -1359,7 +1386,7 @@ function desktop(app, now, width, height) {
           {/* A press on a window behind brings it forward, and is only that. */}
           {active ? null : <div className="absolute inset-0" onPointerDown={() => focus(win.id)} />}
         </div>
-      </Frame>
+      </Placed>
     )
   }
 

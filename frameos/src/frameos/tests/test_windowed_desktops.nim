@@ -4199,7 +4199,6 @@ suite "a slideshow in a window (the SD card image sample)":
     for (dx, dy) in [(10, 5), (40, 30), (70, 40), (100, 50)]:
       discard send("pointerMove", at(x0 + 60 + dx, y0 + 14 + dy))
       let image = pass()
-      check winOf("tests/photo"){"x"}.getInt() == x0 + dx
       check image.color(x0 + dx + ww div 2, y0 + dy + wh div 2) == shown
       check photo.state{"counter"}.getInt() == counter
       check photo.rhythm.scheduledPass == scheduled
@@ -4260,7 +4259,6 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
       discard send("pointerMove", at(x0 + 60 + i * 9, y0 + 14 + i * 5))
       let image = kept()
       let (x, y) = (x0 + i * 9, y0 + i * 5)
-      check winOf("tests/slow"){"x"}.getInt() == x
       # Its own colour all over where it is now, the desktop's where it left.
       check image.color(x + ww div 2, y + wh div 2) == colored("#ff00ff")
       check image.color(x + ww - 12, y + wh - 12) == colored("#ff00ff")
