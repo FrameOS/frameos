@@ -467,6 +467,21 @@ proc embeddedRecord*(sceneId: string, stop: bool, granted, writesAnywhere: bool,
     discard (sceneId, stop, granted, writesAnywhere)
     result.refused(NoMicrophoneHere)
 
+proc isSoundCall*(op: string): bool =
+  ## What `embeddedSound` answers of the video bridge's calls.
+  op in ["audio", "record", "stopRecord", "seek", "release"]
+
+proc embeddedSound*(op, sceneId: string, microphone, writesAnywhere: bool, arg: JsonNode): string {.raises: [].} =
+  ## The video bridge's sound calls (js_video.nim `jsVideo`): `frameos.audio`,
+  ## `frameos.record`, `frameos.stopRecord`, and seek and release on a
+  ## sound's ref, as JSON text. Nothing in them raises: a value of the wrong
+  ## kind is its default.
+  case op
+  of "audio": embeddedAudio(sceneId, arg)
+  of "record", "stopRecord": embeddedRecord(sceneId, op == "stopRecord", microphone, writesAnywhere, arg)
+  of "seek": $embeddedSeek(arg{"id"}.getInt(0), arg{"at"}.getFloat(0))
+  else: $embeddedRelease(arg{"id"}.getInt(0))
+
 when defined(freertos):
   proc sourcesText(o: var string, media: openArray[char]) =
     ## The mixer's sources as app.frame.sound.sources and the frame page
