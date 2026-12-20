@@ -368,11 +368,14 @@ static esp_err_t stream_setup(void)
     return ESP_OK;
 }
 
-/* Back to the tone ring at 16 kHz, running if a tone or the microphone
- * wants the clocks. */
+/* Back to the tone ring at 16 kHz, running if the microphone wants the
+ * clocks. A note that sounded in the mix is not carried over into the ring:
+ * the ring still holds the one that sounded when the stream began, whose
+ * end went to the mix, and the microphone would have it under the capture. */
 static void stream_stop_locked(void)
 {
     if (!s_streaming) return;
+    s_tone_on = false;
     tx_run_locked(false);
     s_streaming = false;
     s_feeder = NULL;
@@ -599,8 +602,6 @@ void fos_codec_stream_end(void)
 #if FOS_CODEC_I2S
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    /* A note that sounded in the mix is not carried over into the ring. */
-    s_tone_on = false;
     stream_stop_locked();
     stream_free_locked();
     xSemaphoreGive(s_lock);

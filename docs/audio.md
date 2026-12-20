@@ -861,7 +861,12 @@ PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
 - **What it costs**: see "What it costs an S3" below.
 - **The frame stays awake while a sound plays or a recording runs**: a deep
   sleep would end them (`fos_client.c`, a `sound:awake` line when that holds
-  the frame and when it lets go). A sound that is paused lets it sleep.
+  the frame and when it lets go). A sound that is paused lets it sleep, and
+  so does one with `background: false` while its scene does not show (it is
+  paused then, as on a Pi). Held awake by a sound alone, the frame renders
+  on its scene's own interval, never a render a second as after a tap, and
+  sleeps the moment the sound ends; a sound that a render started holds that
+  pass's sleep as well.
 - **What is heard** (`bars`, `wave`, `peak`) is worked out on the scene's own
   task, the render task, when the scene asks, never on the player's: the
   FFT and its `logf` are the scene's time, and a scene that asks nothing

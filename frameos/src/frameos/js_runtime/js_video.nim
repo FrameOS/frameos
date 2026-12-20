@@ -40,13 +40,10 @@ elif defined(frameosWasm):
 when defined(frameosEmbedded) or defined(frameosWasm):
   proc noVideoHere(what: string): string =
     ## No ffmpeg here: every answer says so, and a video draws nothing.
-    ## Constant text, no JSON built: bytes of an ESP32's image.
-    if what == "seek" or what == "release": "false"
-    elif what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
+    ## Constant text, no JSON built: bytes of an ESP32's image. The sound
+    ## calls never come here: each host's jsVideo answers them.
+    if what == "play": """{"__frameosType":"imageRef","id":0,"width":0,"height":0,"state":"error","error":"""" &
       NoVideoHere & """"}"""
-    elif what == "audio": """{"__frameosType":"audio","id":0,"state":"error","error":"No sound here"}"""
-    elif what == "record" or what == "stopRecord":
-      """{"__frameosType":"recording","id":0,"state":"error","error":"No microphone here"}"""
     elif what == "frame": """{"image":null,"error":"""" & NoVideoHere & """"}"""
     else: """{"error":"""" & NoVideoHere & """"}"""
 
@@ -57,27 +54,13 @@ when defined(frameosEmbedded):
     ## An ESP32's sound is its firmware's (frameos/sound_embedded.nim):
     ## frameos.audio, frameos.record and seek and release on a sound's ref.
     let what = toNimString(ctx, op)
-    if what in ["audio", "record", "stopRecord", "seek", "release"]:
-      let e = env(ctx)
-      if e == nil:
-        return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
-      let arg = optionsArg(ctx, argJson)
-      try:
-        case what
-        of "audio":
-          return nimStringToJS(ctx, embeddedAudio(e.runtime.sceneId, arg))
-        of "record", "stopRecord":
-          return nimStringToJS(ctx, embeddedRecord(e.runtime.sceneId, what == "stopRecord",
-                                                    e.runtime.microphoneGrant,
-                                                    e.runtime.assetGrant == agReadWrite, arg))
-        of "seek":
-          return nimStringToJS(ctx, if embeddedSeek(arg{"id"}.getInt(0), arg{"at"}.getFloat(0)): "true" else: "false")
-        else:
-          return nimStringToJS(ctx, if embeddedRelease(arg{"id"}.getInt(0)): "true" else: "false")
-      except CatchableError as err:
-        frameos_apps.logError(e.owner, "frameos." & what & " failed: " & err.msg)
-        return nimStringToJS(ctx, $(%*{"error": err.msg}))
-    nimStringToJS(ctx, noVideoHere(what))
+    if not isSoundCall(what):
+      return nimStringToJS(ctx, noVideoHere(what))
+    let e = env(ctx)
+    if e == nil:
+      return nimStringToJS(ctx, if what in ["seek", "release"]: "false" else: "null")
+    nimStringToJS(ctx, embeddedSound(what, e.runtime.sceneId, e.runtime.microphoneGrant,
+                                     e.runtime.assetGrant == agReadWrite, optionsArg(ctx, argJson)))
 
   proc pauseSceneSounds*(sceneId: string, paused: bool) = discard
 

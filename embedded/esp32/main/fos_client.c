@@ -4614,6 +4614,9 @@ static bool s_pass_deep_sleep = false;
 /* The pass would deep-sleep but for a press or tap in the last
  * `awake_input` seconds: its wait ends when that window does. */
 static bool s_pass_sleep_held_by_input = false;
+/* The pass would deep-sleep but for a sound playing or a recording: it waits
+ * the scene's own interval, and its wait ends when the sound does. */
+static bool s_pass_sleep_held_by_sound = false;
 /* What the last pass knew of the power source: 1 USB, 0 the cell, -1 not known. */
 static int s_pass_usb_power = -1;
 
@@ -5361,7 +5364,9 @@ static void client_task(void *arg)
             }
             s_pass_battery_critical = battery_critical;
             s_pass_deep_sleep = deep_sleep_now;
-            s_pass_sleep_held_by_input = power.deep_sleep && !deep_sleep_now;
+            s_pass_sleep_held_by_sound =
+                power.deep_sleep && !power.critical && sounding && !input_keeps_awake() && !mark_owed;
+            s_pass_sleep_held_by_input = power.deep_sleep && !deep_sleep_now && !s_pass_sleep_held_by_sound;
             s_pass_usb_power = power_in.usb_power;
             /* On USB the IT8951 is never put in standby between taps: its
              * first waveform after one is 300 ms longer. */
@@ -5739,6 +5744,14 @@ static void client_task(void *arg)
                 force_render = true;
                 continue;
             }
+        }
+        /* A sound or a recording this pass's render started (an alarm in a
+         * scene's get()) holds the sleep as one already playing does: the
+         * pass decided before its render. */
+        if (deep_sleep_now && !battery_critical && (fos_player_keeps_awake() || fos_record_active())) {
+            deep_sleep_now = false;
+            s_pass_deep_sleep = false;
+            s_pass_sleep_held_by_sound = true;
         }
         uint32_t keep_awake_s = keep_awake_remaining_seconds();
         bool local = renders_locally(config);
@@ -6156,6 +6169,12 @@ static void client_task(void *arg)
             if (lan_access_panel_changed()) want_render = true;
             /* Unplugged: the next pass now, which reads the cell and sleeps. */
             if (usb_left_while_waiting(config)) wait_until_us = esp_timer_get_time();
+            /* Awake for a sound alone, and it ended: the next pass now, which
+             * sleeps. */
+            if (s_pass_sleep_held_by_sound && !fos_player_keeps_awake() && !fos_record_active()) {
+                s_pass_sleep_held_by_sound = false;
+                wait_until_us = esp_timer_get_time();
+            }
             if (render_held() && esp_timer_get_time() >= wait_until_us) {
                 /* The interval ran out under the hold: that render is owed
                  * to the release too. */
