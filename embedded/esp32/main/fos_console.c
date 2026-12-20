@@ -2731,13 +2731,38 @@ static int cmd_pulse(int argc, char **argv)
         return 1;
     }
     volatile uint8_t *profile = fos_ssd2677_pulse_profile;
-    for (int i = 1; i < argc && i <= 4; i++) {
+    for (int i = 1; i < argc && i <= 5; i++) {
         int value = atoi(argv[i]);
-        int most = i == 4 ? FOS_SSD2677_PULSE_MAX_FRAMES : FOS_SSD2677_PULSE_MAX_DRIVES;
-        if (value >= 1 && value <= most) profile[i - 1] = (uint8_t)value;
+        int least = i == 5 ? 0 : 1;
+        int most = i == 5   ? FOS_SSD2677_PULSE_MAX_REST
+                   : i == 4 ? FOS_SSD2677_PULSE_MAX_FRAMES
+                            : FOS_SSD2677_PULSE_MAX_DRIVES;
+        if (value >= least && value <= most) profile[i - 1] = (uint8_t)value;
     }
-    printf("pulse: %u to white, %u to black, %u first after a full refresh; %u frames\n", profile[0], profile[1],
-           profile[2], profile[3]);
+    printf("pulse: %u to white, %u to black, %u first after a full refresh; %u frames, %u at rest\n", profile[0],
+           profile[1], profile[2], profile[3], profile[4]);
+    return 0;
+}
+
+/* The grey partial's frames on the reTerminal Sticky's SSD2677 glass
+ * (docs/epaper-waveforms.md "Grey partial"), for the bench: until the next
+ * boot, from the next update. */
+static int cmd_grey(int argc, char **argv)
+{
+    if (!fos_ssd2677_grey_on()) {
+        printf("grey: not on the grey partial waveform\n");
+        return 1;
+    }
+    volatile uint8_t *profile = fos_ssd2677_grey_profile;
+    static const uint8_t most[5] = {31, 31, 15, 15, 15};
+    for (int i = 1; i < argc && i <= 5; i++) {
+        int value = atoi(argv[i]);
+        if (value >= 1 && value <= most[i - 1]) profile[i - 1] = (uint8_t)value;
+    }
+    uint8_t vcom = fos_ssd2677_vcom();
+    printf("grey: %u frames to black, %u to white, %u to lighten a grey; light grey %u, dark grey %u; VCOM measured "
+           "0x%02x%s\n",
+           profile[0], profile[1], profile[2], profile[3], profile[4], vcom, vcom ? "" : " (none: 0x24 stands in)");
     return 0;
 }
 
@@ -2766,7 +2791,8 @@ static const fos_console_cmd_t s_commands[] = {
         {.command = "imu", .help = "imu — the accelerometer's reading, in thousandths of g", .func = cmd_imu},
         {.command = "i2c", .help = "i2c [sync] — probe the I2C buses again; the clock, the charger, the gauge; sync writes the clock", .func = cmd_i2c},
         {.command = "touch", .help = "touch [tap <x> <y> [ms] | drag <x0> <y0> <x1> <y1> [ms] [amp] [waves]] — the touch panel's controller and its last point; a finger made up", .func = cmd_touch},
-        {.command = "pulse", .help = "pulse [white [black [first [frames]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
+        {.command = "pulse", .help = "pulse [white [black [first [frames [rest]]]]] — the pulse waveform's profile, until the next boot", .func = cmd_pulse},
+        {.command = "grey", .help = "grey [black [white [whiten [light [dark]]]]] — the grey partial's frames (until the next boot)", .func = cmd_grey},
         {.command = "lcd", .help = "lcd [reset|pclk <MHz>] — an RGB LCD's scan-out (frames off schedule, the pixel clock), a QSPI AMOLED's pushes", .func = cmd_lcd},
         {.command = "audio", .help = "audio [play <url|path>|stop|level <source> <0..100>] — the sound player", .func = cmd_audio},
         {.command = "mic", .help = "mic [seconds] — record from the microphone and print the level", .func = cmd_mic},

@@ -394,7 +394,7 @@ const CloudContractSettings* = @[
     ProfileSpec(profile: "linux", since: "2026.11.15"),
     ProfileSpec(profile: "esp32", since: "2026.11.7", restart: true)]),
   SettingSpec(key: "epaper_waveform", rule:
-    Rule(kind: rkString, strEnum: @["stock", "fastwave", "spectra6-fast", "pulse"]),
+    Rule(kind: rkString, strEnum: @["stock", "fastwave", "spectra6-fast", "pulse", "grey-partial"]),
   profiles: @[
     ProfileSpec(profile: "linux", since: "2026.12.6", restart: true),
     ProfileSpec(profile: "esp32", since: "2026.12.6", restart: true)]),

@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
 
 #include "DEV_Config.h"
 #include "EPD_Waveform.h"
@@ -36,6 +37,15 @@ static const char *TAG = "ssd2677";
 #define SSD2677_CCSET 0xE0
 #define SSD2677_TSSET 0xE6
 #define SSD2677_LOAD 0xA5
+#define SSD2677_PSR 0x00
+#define SSD2677_PWR 0x01
+#define SSD2677_RES 0x61
+#define SSD2677_AUTO_VCOM 0x80
+#define SSD2677_VCOM_VALUE 0x81
+#define SSD2677_VCOM_DC 0x82
+/* The OTP's four-grey waveform, at every temperature: dmellok found 0xF1 (a
+ * full refresh's in the warm) two-tone, 0xFA four greys in the cold too. */
+#define SSD2677_FOUR_GREY 0xFA
 
 /* ---- The probe ---------------------------------------------------------- */
 
@@ -127,6 +137,20 @@ static uint8_t s_pulse_fails = 0;
 static int64_t s_pulse_started_us = 0;
 static int64_t s_pulse_us = 60000; /* the last pulse's length */
 
+/* The grey partial (epd_3in97_ssd2677.h). */
+static bool s_custom = false;      /* the controller runs a table of ours from its registers */
+static uint32_t s_table_sig = 0;   /* which table it holds, 0: none */
+static bool s_grey_running = false; /* the partial running is a grey partial, logged when it ends */
+static int64_t s_grey_started_us = 0;
+static int s_grey_setup_ms = 0;
+static bool s_band_said = false;   /* out of the waveform's temperatures, said once */
+/* VCOM as measured (0: none yet) and whether this power-up tried, kept
+ * through deep sleep; the measurement itself in NVS. */
+RTC_DATA_ATTR static uint8_t s_vcom_rtc = 0;
+RTC_DATA_ATTR static bool s_vcom_tried = false;
+#define VCOM_NVS_NAMESPACE "epd_ssd2677"
+#define VCOM_NVS_KEY "vcom"
+
 void fos_ssd2677_set_temperature_source(bool (*read_celsius)(int *celsius))
 {
     s_read_temperature = read_celsius;
@@ -207,6 +231,11 @@ static void ssd_finish(void)
     s_pending = false;
     if (!s_pulse_running) {
         ssd_wait();
+        if (s_grey_running) {
+            s_grey_running = false;
+            ESP_LOGI(TAG, "grey partial: %d ms (%d ms to send)", (int)((esp_timer_get_time() - s_grey_started_us) / 1000),
+                     s_grey_setup_ms);
+        }
         return;
     }
     s_pulse_running = false;
@@ -262,6 +291,9 @@ int fos_ssd2677_init(void)
     s_mask_sent = false;
     s_pulses_known = false;
     s_pulses.x0 = s_pulses.x1 = s_pulses.y0 = s_pulses.y1 = 0;
+    /* And the registers of the grey partial. */
+    s_custom = false;
+    s_table_sig = 0;
     DEV_Digital_Write(EPD_RST_PIN, 0);
     DEV_Delay_ms(20);
     DEV_Digital_Write(EPD_RST_PIN, 1);
@@ -275,16 +307,142 @@ int fos_ssd2677_init(void)
     return 0;
 }
 
+/* An OTP waveform for what comes next, by the code of its temperature. */
+static void ssd_latch(uint8_t code)
+{
+    ssd_byte(SSD2677_CCSET, 0x12); /* the temperature is ours */
+    ssd_byte(SSD2677_TSSET, code);
+    ssd_command(SSD2677_LOAD);
+    ssd_wait();
+    DEV_Delay_ms(10);
+}
+
 /* The OTP waveform for what comes next, by the board's temperature. */
 static void ssd_load_waveform(bool partial)
 {
     int celsius = 25;
     if (s_read_temperature && !s_read_temperature(&celsius)) celsius = 25;
-    ssd_byte(SSD2677_CCSET, 0x12); /* the temperature is ours */
-    ssd_byte(SSD2677_TSSET, fos_ssd2677_waveform(celsius, partial));
-    ssd_command(SSD2677_LOAD);
+    ssd_latch(fos_ssd2677_waveform(celsius, partial));
+}
+
+/* The board's temperature for the waveforms' band, read at most every 30 s
+ * (the SHT40 takes ~10 ms). 25 without a sensor. */
+static int panel_celsius(void)
+{
+    static int celsius = 25;
+    static int64_t read_at = -1;
+    int64_t now = esp_timer_get_time();
+    if (read_at < 0 || now - read_at > 30000000) {
+        int c = 25;
+        celsius = s_read_temperature && s_read_temperature(&c) ? c : 25;
+        read_at = now;
+    }
+    return celsius;
+}
+
+/* Whether the experimental waveform may run at the board's temperature
+ * (its options `temp_min`, `temp_max`): outside, the panel's own. */
+static bool in_band(void)
+{
+    int celsius = panel_celsius();
+    int least = EPD_WaveformOption(EPD_WAVEFORM_OPT_TEMP_MIN), most = EPD_WaveformOption(EPD_WAVEFORM_OPT_TEMP_MAX);
+    bool in = celsius >= least && celsius <= most;
+    if (!in && !s_band_said) {
+        ESP_LOGW(TAG, "%s: %d C is outside %d..%d C; the panel's own until it is back", EPD_WaveformId(EPD_Waveform()),
+                 celsius, least, most);
+    }
+    if (in && s_band_said) ESP_LOGI(TAG, "%s: %d C, back in %d..%d C", EPD_WaveformId(EPD_Waveform()), celsius, least, most);
+    s_band_said = !in;
+    return in;
+}
+
+static bool grey_on(void)
+{
+    return EPD_Waveform() == EPD_WAVEFORM_GREY_PARTIAL;
+}
+
+bool fos_ssd2677_grey_on(void)
+{
+    return grey_on();
+}
+
+/* VCOM as this controller measured it, from NVS the first time. */
+static uint8_t vcom_measured(void)
+{
+    if (s_vcom_rtc) return s_vcom_rtc;
+    nvs_handle_t nvs;
+    uint8_t value = 0;
+    if (nvs_open(VCOM_NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+        nvs_get_u8(nvs, VCOM_NVS_KEY, &value);
+        nvs_close(nvs);
+    }
+    if (fos_ssd2677_vcom_believed(value)) s_vcom_rtc = value;
+    return s_vcom_rtc;
+}
+
+uint8_t fos_ssd2677_vcom(void)
+{
+    return vcom_measured();
+}
+
+/* The grey partial's register mode takes no VCOM from the OTP, and without
+ * one the blacks lift at every update. The controller measures it (0x80),
+ * which takes a few seconds and disturbs the picture: once a device, before
+ * a full refresh, which paints over it (dmellok's s26_vcom_before_paint).
+ * Leaves the controller freshly initialised. */
+static void vcom_before_paint(void)
+{
+    if (!grey_on() || s_vcom_tried || vcom_measured()) return;
+    s_vcom_tried = true;
+    int64_t started = esp_timer_get_time();
+    if (s_custom) fos_ssd2677_init();
+    ssd_latch(SSD2677_FOUR_GREY);
+    ssd_power_on();
+    ssd_byte(SSD2677_AUTO_VCOM, 0x01);
+    DEV_Delay_ms(20);
     ssd_wait();
-    DEV_Delay_ms(10);
+    uint8_t value = 0;
+    int read = DEV_SPI_ReadRegister(SSD2677_VCOM_VALUE, &value, 1);
+    value &= 0x7F;
+    ssd_power_off();
+    /* It paints with the measured value where it used its own now, and its
+     * greys come out darker: back to how a reset leaves it. */
+    fos_ssd2677_init();
+    if (read != 1 || !fos_ssd2677_vcom_believed(value)) {
+        ESP_LOGW(TAG, "grey partial: VCOM measured 0x%02x (read %d), not believed; 0x%02x stands in", value, read,
+                 FOS_SSD2677_VCOM_FALLBACK);
+        return;
+    }
+    s_vcom_rtc = value;
+    nvs_handle_t nvs;
+    if (nvs_open(VCOM_NVS_NAMESPACE, NVS_READWRITE, &nvs) == ESP_OK) {
+        nvs_set_u8(nvs, VCOM_NVS_KEY, value);
+        nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    ESP_LOGW(TAG, "grey partial: VCOM measured 0x%02x (-%d.%02d V) in %d ms", value, value / 20, (value % 20) * 5,
+             (int)((esp_timer_get_time() - started) / 1000));
+}
+
+/* From a fresh init into the register mode (dmellok's s26_enter_custom): the
+ * panel setting with LUT_EN puts the resolution back to the controller's own,
+ * so that goes again after it, and without the power setting a refresh never
+ * ends. */
+static void enter_custom(void)
+{
+    static const UBYTE psr[] = {0x2F, 0x8E};
+    static const UBYTE res[] = {0x03, 0x20, 0x02, 0xA8};
+    static const UBYTE pwr[] = {0x07, 0xF0, 0x2D, 0x50, 0x78, 0x2D}; /* the rails of the stock partial */
+    uint8_t vcom = fos_ssd2677_vcom_setting(vcom_measured(), (unsigned)EPD_WaveformOption(EPD_WAVEFORM_OPT_VCOM_OFFSET));
+    ssd_latch(0x19);
+    ssd_send(SSD2677_PSR, psr, sizeof(psr));
+    ssd_wait();
+    ssd_send(SSD2677_RES, res, sizeof(res));
+    ssd_byte(SSD2677_PLL, 0x05); /* 85 Hz */
+    ssd_send(SSD2677_PWR, pwr, sizeof(pwr));
+    ssd_byte(SSD2677_VCOM_DC, vcom);
+    s_custom = true;
+    s_table_sig = 0;
 }
 
 /* The picture as the controller's stream, its bottom row first (the glass
@@ -331,6 +489,9 @@ static bool pulses_on(void);
 
 void fos_ssd2677_display(uint8_t *image)
 {
+    ssd_finish();
+    vcom_before_paint();
+    if (s_custom) fos_ssd2677_init();
     ssd_full(image, 0xFF);
     /* With the pulse waveform, pulses go on at once (frameos_display.c keeps
      * the panel up). Every pixel is deep now; and the stream above left the
@@ -377,16 +538,18 @@ static bool pulses_ready(void)
  * that takes pulses (pulse_fail). */
 static bool pulses_on(void)
 {
-    return s_pulse_fails < PULSE_FAILS && EPD_Waveform() == EPD_WAVEFORM_PULSE && pulses_ready();
+    return s_pulse_fails < PULSE_FAILS && EPD_Waveform() == EPD_WAVEFORM_PULSE && pulses_ready() && in_band();
 }
 
-volatile uint8_t fos_ssd2677_pulse_profile[4] = {
+volatile uint8_t fos_ssd2677_pulse_profile[5] = {
     [FOS_PULSE_WHITE] = FOS_SSD2677_PULSE_DRIVES,
     [FOS_PULSE_BLACK] = FOS_SSD2677_PULSE_DRIVES,
     [FOS_PULSE_FIRST] = FOS_SSD2677_PULSE_FIRST,
     [FOS_PULSE_FRAMES] = FOS_SSD2677_PULSE_FRAMES,
+    [FOS_PULSE_REST] = 0,
 };
-static uint8_t s_lut_frames = 0; /* the frames of the waveform in the controller */
+/* The frames and rest of the waveform in the controller. */
+static uint8_t s_lut_frames = 0, s_lut_rest = 0;
 
 void fos_ssd2677_pulse_profile_from_options(void)
 {
@@ -394,12 +557,29 @@ void fos_ssd2677_pulse_profile_from_options(void)
     fos_ssd2677_pulse_profile[FOS_PULSE_BLACK] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_BLACK);
     fos_ssd2677_pulse_profile[FOS_PULSE_FIRST] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_FIRST);
     fos_ssd2677_pulse_profile[FOS_PULSE_FRAMES] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_FRAMES);
+    fos_ssd2677_pulse_profile[FOS_PULSE_REST] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_PULSE_REST);
+}
+
+volatile uint8_t fos_ssd2677_grey_profile[5] = {12, 14, 7, 2, 4};
+
+void fos_ssd2677_grey_profile_from_options(void)
+{
+    fos_ssd2677_grey_profile[FOS_GREY_BLACK] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_BLACK);
+    fos_ssd2677_grey_profile[FOS_GREY_WHITE] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_WHITE);
+    fos_ssd2677_grey_profile[FOS_GREY_WHITEN] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_WHITEN);
+    fos_ssd2677_grey_profile[FOS_GREY_LIGHT] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_LIGHT);
+    fos_ssd2677_grey_profile[FOS_GREY_DARK] = (uint8_t)EPD_WaveformOption(EPD_WAVEFORM_OPT_GREY_DARK);
 }
 
 void fos_ssd2677_partial_init(void)
 {
     fos_ssd2677_init();
     s_pulse_running = false;
+    if (grey_on()) {
+        if (in_band()) enter_custom();
+        else ssd_load_waveform(true);
+        return;
+    }
     s_pulse = pulses_on();
     if (!s_pulse) {
         ssd_load_waveform(true);
@@ -408,9 +588,10 @@ void fos_ssd2677_partial_init(void)
     /* The reset above let go of the factory waveform; the panel setting
      * keeps the OTP's voltages (SolarOS: PSR's LUT_EN stays 0). */
     uint8_t lut[FOS_SSD2677_PULSE_LUT_BYTES];
-    uint8_t frames = fos_ssd2677_pulse_profile[FOS_PULSE_FRAMES];
-    fos_ssd2677_pulse_lut(lut, frames);
+    uint8_t frames = fos_ssd2677_pulse_profile[FOS_PULSE_FRAMES], rest = fos_ssd2677_pulse_profile[FOS_PULSE_REST];
+    fos_ssd2677_pulse_lut(lut, frames, rest);
     s_lut_frames = frames;
+    s_lut_rest = rest;
     ssd_send(SSD2677_LUT, lut, sizeof(lut));
     ssd_byte(SSD2677_PLL, fos_ssd2677_frame_rate(true));
     s_window_valid = false;
@@ -523,6 +704,143 @@ void fos_ssd2677_pulse_drain(void)
     ssd_finish();
 }
 
+/* The grey partial's table for a pass, sent unless the controller holds it. */
+static void grey_table(int pass, int celsius)
+{
+    volatile uint8_t *profile = fos_ssd2677_grey_profile;
+    const unsigned frames[5] = {profile[0], profile[1], profile[2], profile[3], profile[4]};
+    uint8_t t[5];
+    fos_ssd2677_grey_times(pass, celsius, frames, t);
+    uint32_t sig = 2166136261u ^ (uint32_t)pass;
+    for (int i = 0; i < 5; i++) sig = (sig ^ t[i]) * 16777619u;
+    if (sig == s_table_sig) return;
+    static uint8_t table[FOS_SSD2677_GREY_LUT_BYTES];
+    fos_ssd2677_grey_table(table, t, fos_ssd2677_grey_levels(pass));
+    ssd_send(SSD2677_LUT, table, sizeof(table));
+    s_table_sig = sig;
+}
+
+/* dmellok's grey partial (epd_3in97_ssd2677.h), the controller in its
+ * register mode: the window of what changed, then to black or white and the
+ * greys from white, each pass only where it has pixels. The first pass is
+ * waited for, the last is not (ssd_finish): taps go on while it runs. */
+static void grey_show(const uint8_t *image, const uint8_t *glass, int bits)
+{
+    int64_t started = esp_timer_get_time();
+    fos_ssd2677_grey_box_t box;
+    if (!fos_ssd2677_grey_scan(glass, image, bits, SSD2677_WIDTH, SSD2677_HEIGHT, &box)) return;
+    bool passes[3] = {false, (box.kinds & FOS_GREY_ENDS) != 0, (box.kinds & FOS_GREY_GREYS) != 0};
+    int celsius = panel_celsius();
+    ssd_power_on();
+    /* The window in the controller's terms: sources in pixels, gates counted
+     * from the frame's bottom row (ssd_stream), exact rows. */
+    uint16_t xs = (uint16_t)box.x0, xe = (uint16_t)(box.x1 - 1);
+    uint16_t ys = (uint16_t)(SSD2677_HEIGHT - box.y1), ye = (uint16_t)(SSD2677_HEIGHT - 1 - box.y0);
+    const UBYTE ptlw[] = {xs >> 8, xs & 0xFF, xe >> 8, xe & 0xFF, ys >> 8, ys & 0xFF, ye >> 8, ye & 0xFF, 0x01};
+    ssd_send(SSD2677_PTLW, ptlw, sizeof(ptlw));
+    const size_t row_bytes = SSD2677_WIDTH * (size_t)bits / 8, row_out = (box.x1 - box.x0) / 4;
+    static uint8_t out[SSD2677_CHUNK_ROWS * SSD2677_ROW_BYTES * 2];
+    bool ran = false;
+    for (int pass = 1; pass <= 2; pass++) {
+        if (!passes[pass]) continue;
+        if (ran) ssd_wait();
+        grey_table(pass, celsius);
+        ssd_command(SSD2677_DTM1);
+        DEV_Digital_Write(EPD_DC_PIN, 1);
+        DEV_Digital_Write(EPD_CS_PIN, 0);
+        size_t at = 0;
+        for (size_t y = box.y1; y-- > box.y0;) {
+            fos_ssd2677_grey_row(glass + y * row_bytes, image + y * row_bytes, bits, box.x0, box.x1, pass, out + at);
+            at += row_out;
+            if (at + row_out > sizeof(out) || y == box.y0) {
+                DEV_SPI_Write_nByte(out, (uint32_t)at);
+                at = 0;
+            }
+        }
+        DEV_Digital_Write(EPD_CS_PIN, 1);
+        if (!ran) s_grey_setup_ms = (int)((esp_timer_get_time() - started) / 1000);
+        ssd_byte(SSD2677_DRF, 0x00);
+        ran = true;
+    }
+    /* Under way once BUSY falls (a few ms): a command before that is lost. */
+    for (int waited = 0; waited < 50 && DEV_Digital_Read(EPD_BUSY_PIN); waited += 10) DEV_Delay_ms(10);
+    s_pending = true;
+    s_grey_running = true;
+    s_grey_started_us = started;
+}
+
+/* ---- The four-grey panel (FOS_SSD2677_4G_PANEL) ------------------------- */
+
+/* The frame as the controller's stream, its bottom row first: a frame of two
+ * bits a pixel is the stream's own encoding, row for row. */
+static void ssd_stream_2bpp(const uint8_t *image, uint8_t fill)
+{
+    static uint8_t blank[SSD2677_ROW_BYTES * 2];
+    if (!image) memset(blank, fill, sizeof(blank));
+    ssd_command(SSD2677_DTM1);
+    DEV_Digital_Write(EPD_DC_PIN, 1);
+    DEV_Digital_Write(EPD_CS_PIN, 0);
+    for (int y = SSD2677_HEIGHT - 1; y >= 0; y--) {
+        DEV_SPI_Write_nByte(image ? (UBYTE *)image + (size_t)y * sizeof(blank) : blank, sizeof(blank));
+    }
+    DEV_Digital_Write(EPD_CS_PIN, 1);
+}
+
+int fos_ssd2677_4g_init(void)
+{
+    return fos_ssd2677_init();
+}
+
+/* The OTP's four-grey refresh, waited for (dmellok's ssd2677_display): 1.4 s. */
+static void four_grey_full(const uint8_t *image, uint8_t fill)
+{
+    ssd_finish();
+    vcom_before_paint();
+    if (s_custom) fos_ssd2677_init();
+    s_pulse_failed = false;
+    ssd_latch(SSD2677_FOUR_GREY);
+    ssd_stream_2bpp(image, fill);
+    ssd_power_on();
+    ssd_byte(SSD2677_PLL, fos_ssd2677_frame_rate(false));
+    ssd_byte(SSD2677_DRF, 0x00);
+    ssd_wait();
+    ssd_power_off();
+}
+
+void fos_ssd2677_4g_display(uint8_t *image)
+{
+    four_grey_full(image, 0xFF);
+}
+
+void fos_ssd2677_4g_clear(void)
+{
+    four_grey_full(NULL, 0xFF);
+}
+
+void fos_ssd2677_4g_partial_init(void)
+{
+    fos_ssd2677_init();
+    s_pulse_running = false;
+    if (grey_on() && in_band()) enter_custom();
+}
+
+/* Only with the grey partial (frameos_display.c offers none else): the OTP's
+ * partial waveform is one bit a pixel. Out of its temperatures, or with no
+ * picture known on the glass, the four-grey refresh, waited for. */
+void fos_ssd2677_4g_partial_show(uint8_t *image, uint8_t *previous)
+{
+    ssd_finish();
+    if (!grey_on() || !previous || !in_band()) {
+        four_grey_full(image, 0xFF);
+        return;
+    }
+    if (!s_custom) {
+        fos_ssd2677_init();
+        enter_custom();
+    }
+    grey_show(image, previous, 2);
+}
+
 /* A partial update against the picture on the glass, not waited for: with
  * the pulse waveform, the new picture's targets and the next pulse. */
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
@@ -530,9 +848,25 @@ void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous)
     ssd_finish();
     /* A pulse failed: the display layer's stock refresh draws this picture. */
     if (s_pulse_failed) return;
+    if (grey_on()) {
+        /* The board warmed into the band or cooled out of it since the
+         * controller was set up: the other mode, from a reset. */
+        bool band = in_band();
+        if (band != s_custom) {
+            fos_ssd2677_init();
+            if (band) enter_custom();
+            else ssd_load_waveform(true);
+        }
+        if (s_custom && previous) {
+            grey_show(image, previous, 1);
+            return;
+        }
+    }
     volatile uint8_t *profile = fos_ssd2677_pulse_profile;
     /* A new frame count from the console: the waveform again (a reset). */
-    if (s_pulse && s_lut_frames != profile[FOS_PULSE_FRAMES]) fos_ssd2677_partial_init();
+    if (s_pulse && (s_lut_frames != profile[FOS_PULSE_FRAMES] || s_lut_rest != profile[FOS_PULSE_REST])) {
+        fos_ssd2677_partial_init();
+    }
     if (s_pulse) {
         if (!s_pulses_known) {
             fos_ssd2677_pulses_reset(&s_pulses, previous ? previous : image);

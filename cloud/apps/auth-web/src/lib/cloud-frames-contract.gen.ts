@@ -1219,7 +1219,8 @@ export const cloudFramesContract = {
           "stock",
           "fastwave",
           "spectra6-fast",
-          "pulse"
+          "pulse",
+          "grey-partial"
         ]
       },
       "profiles": {

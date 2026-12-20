@@ -258,6 +258,7 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     EPD_SetWaveformOptions(config->epaper_waveform_options);
     s_pulses = waveform == EPD_WAVEFORM_PULSE;
     if (s_pulses) fos_ssd2677_pulse_profile_from_options();
+    if (waveform == EPD_WAVEFORM_GREY_PARTIAL) fos_ssd2677_grey_profile_from_options();
     if (waveform != EPD_WAVEFORM_STOCK) {
         ESP_LOGI(TAG, "waveform %s (experimental), options \"%s\"", EPD_WaveformId(waveform),
                  config->epaper_waveform_options ? config->epaper_waveform_options : "");
@@ -284,6 +285,9 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
     for (size_t i = 0; i < FOS_PANEL_PARTIAL_COUNT; i++) {
         if (strcmp(fos_panel_partial_table[i].name, entry->name) == 0) s_partial = &fos_panel_partial_table[i];
     }
+    /* The Sticky's four greys have partial updates only on the grey partial
+     * waveform: the OTP's partial waveform is one bit a pixel. */
+    if (strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0 && waveform != EPD_WAVEFORM_GREY_PARTIAL) s_partial = NULL;
     const int8_t panel_pins[] = {config->rst, config->dc, config->cs, config->cs2,
                                  config->busy, config->sck, config->mosi};
     memcpy(s_panel_pins, panel_pins, sizeof(s_panel_pins));
@@ -291,10 +295,11 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         DEV_SetReadPin(config->dc);
         DEV_SetSpiClock(FOS_IT8951_SPI_HZ);
     } else {
-        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0  ? FOS_SSD2677_SPI_HZ
+        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0 || strcmp(entry->name, FOS_SSD2677_4G_PANEL) == 0
+                            ? FOS_SSD2677_SPI_HZ
                         : strcmp(entry->name, FOS_PICPAK_PANEL) == 0 ? FOS_PICPAK_SPI_HZ
-                        : s_partial                                   ? FOS_PARTIAL_SPI_HZ
-                                                                      : 0);
+                        : s_partial                                  ? FOS_PARTIAL_SPI_HZ
+                                                                     : 0);
     }
     s_panel = entry;
     s_picture_width = s_picture_height = 0;

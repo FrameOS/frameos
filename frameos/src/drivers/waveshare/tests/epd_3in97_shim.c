@@ -38,6 +38,10 @@ static int s_activations = 0;
 static int s_partial_activations = 0;
 static int s_full_activations = 0;
 static unsigned long s_bytes = 0;
+static int s_lut_loads = 0;          /* 0x32: a waveform table written to RAM */
+static int s_rails_down = 0;         /* 0x22 0x03 activated */
+static UBYTE s_controls[64];         /* 0x22's value at each activation */
+static int s_control_count = 0;
 static char s_error[256] = "";
 
 static int fake_busy_now(void) { return s_now_ms < s_busy_until_ms; }
@@ -78,15 +82,18 @@ static void fake_byte(UBYTE value)
         return;
     }
     s_last_command = value;
+    if (value == 0x32) s_lut_loads++;
     if (value == 0x12) {
         s_busy_until_ms = s_now_ms + FAKE_SWRESET_MS;
     } else if (value == 0x20) {
         s_activations++;
+        if (s_control_count < (int)sizeof(s_controls)) s_controls[s_control_count++] = s_update_control;
+        if (s_update_control == 0x03) s_rails_down++;
         UDOUBLE ms = FAKE_OTHER_MS;
         if (s_update_control == 0xF7) {
             ms = FAKE_FULL_MS;
             s_full_activations++;
-        } else if (s_update_control == 0x0C || s_update_control == 0xFC) {
+        } else if (s_update_control == 0x0C || s_update_control == 0xFC || s_update_control == 0xCC) {
             ms = FAKE_PARTIAL_MS;
             s_partial_activations++;
         }
@@ -135,6 +142,9 @@ void fake_reset(void)
     s_partial_activations = 0;
     s_full_activations = 0;
     s_bytes = 0;
+    s_lut_loads = 0;
+    s_rails_down = 0;
+    s_control_count = 0;
     s_error[0] = '\0';
     DEV_Busy_Budget_End();
 }
@@ -150,6 +160,19 @@ int fake_partial_activations(void) { return s_partial_activations; }
 int fake_full_activations(void) { return s_full_activations; }
 unsigned long fake_bytes(void) { return s_bytes; }
 const char *fake_last_error(void) { return s_error; }
+
+int fake_lut_loads(void) { return s_lut_loads; }
+int fake_rails_down(void) { return s_rails_down; }
+/* The 0x22 values of the activations, as text ("FC 0C ..."). */
+const char *fake_controls(void)
+{
+    static char text[64 * 3 + 1];
+    text[0] = '\0';
+    for (int i = 0; i < s_control_count; i++) {
+        snprintf(text + 3 * i, 4, i + 1 < s_control_count ? "%02X " : "%02X", s_controls[i]);
+    }
+    return text;
+}
 
 UDOUBLE fake_full_ms(void) { return FAKE_FULL_MS; }
 UDOUBLE fake_partial_ms(void) { return FAKE_PARTIAL_MS; }

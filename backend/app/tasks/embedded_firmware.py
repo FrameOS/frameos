@@ -1934,6 +1934,9 @@ EMBEDDED_EXTRA_PANELS = {
     # frameos_display/epd_3in97_ssd2677.c), which EPD_3in97 runs where the
     # glass answers as one.
     "EPD_3in97_SSD2677": FOS_PIXEL_1BPP,
+    # The same glass in four greys: picked with `set panel`, never detected;
+    # partial updates only on the grey partial waveform.
+    "EPD_3in97_SSD2677_4G": FOS_PIXEL_2BPP_GRAY,
     # The XTEINK X4 Pro's 4.26" glass by batch (components/frameos_display/
     # xteink_x4pro.c): the panel that asks the controller which it is, and
     # the two UltraChip ones to name (the SSD1677 batches are EPD_4in26).

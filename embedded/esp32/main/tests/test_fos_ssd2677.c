@@ -1,8 +1,8 @@
 /*
  * Host tests for the reTerminal Sticky's SSD2677 glass: which answer is the
- * SSD2677, the waveform a temperature picks and its frame rate, and the
- * two-bit stream a row of the frame becomes
- * (components/frameos_display/epd_3in97_ssd2677_pack.c).
+ * SSD2677, the waveform a temperature picks and its frame rate, the
+ * two-bit stream a row of the frame becomes, the pulse waveform and the grey
+ * partial (components/frameos_display/epd_3in97_ssd2677_pack.c).
  *
  * Build and run (from embedded/esp32/):
  *
@@ -129,9 +129,10 @@ static void test_a_partial_row(void)
 static void test_the_pulse_table(void)
 {
     uint8_t lut[FOS_SSD2677_PULSE_LUT_BYTES];
-    CHECK(!fos_ssd2677_pulse_lut(lut, 0));
-    CHECK(!fos_ssd2677_pulse_lut(lut, 33));
-    CHECK(fos_ssd2677_pulse_lut(lut, FOS_SSD2677_PULSE_FRAMES));
+    CHECK(!fos_ssd2677_pulse_lut(lut, 0, 0));
+    CHECK(!fos_ssd2677_pulse_lut(lut, 33, 0));
+    CHECK(!fos_ssd2677_pulse_lut(lut, 4, FOS_SSD2677_PULSE_MAX_REST + 1));
+    CHECK(fos_ssd2677_pulse_lut(lut, FOS_SSD2677_PULSE_FRAMES, 0));
     const uint8_t header[7] = {0x00, 0x78, 0x78, 0x78, 0x78, 0x2C, 0x08};
     CHECK(memcmp(lut, header, sizeof(header)) == 0);
     for (int table = 0; table < 6; table++) {
@@ -153,9 +154,191 @@ static void test_the_pulse_table(void)
     /* The counter's calibrated bit order: 1, 2, 4, 8, 16 and 32 frames. */
     const uint8_t counts[6] = {0xEF, 0x7F, 0xBF, 0xFD, 0xFE, 0xF7};
     for (int i = 0; i < 6; i++) {
-        CHECK(fos_ssd2677_pulse_lut(lut, 1u << i));
+        CHECK(fos_ssd2677_pulse_lut(lut, 1u << i, 0));
         CHECK(lut[7] == counts[i]);
+        CHECK(fos_ssd2677_count(1u << i) == counts[i]);
     }
+    /* The top two bits, the demo's: 64 and 128. */
+    CHECK(fos_ssd2677_count(64) == 0xFB && fos_ssd2677_count(128) == 0xDF);
+    CHECK(fos_ssd2677_count(0) == 0xFF && fos_ssd2677_count(255) == 0x00 && fos_ssd2677_count(999) == 0x00);
+}
+
+/* The pulse with a rest: one group, the frames driven in the second phase of
+ * its second half and the rest in the third with nothing driven; everything
+ * else as FreeInk's. */
+static void test_the_pulse_rest(void)
+{
+    uint8_t plain[FOS_SSD2677_PULSE_LUT_BYTES], rested[FOS_SSD2677_PULSE_LUT_BYTES];
+    CHECK(fos_ssd2677_pulse_lut(plain, 4, 0));
+    CHECK(fos_ssd2677_pulse_lut(rested, 4, 1));
+    for (int table = 0; table < 6; table++) {
+        const uint8_t *group = rested + 7 + table * 88;
+        CHECK(group[0] == fos_ssd2677_count(1));
+        CHECK(group[7] == 0xFF); /* the first phase: none */
+        CHECK(group[8] == fos_ssd2677_count(4));
+        CHECK(group[9] == fos_ssd2677_count(1));
+        CHECK(group[10] == fos_ssd2677_count(1));
+        CHECK(group[1] == plain[7 + table * 88 + 1]);
+    }
+    /* White and black drive in the second phase and not in the third. */
+    CHECK(rested[7 + 2 * 88 + 2] == 0xD7 && rested[7 + 3 * 88 + 2] == 0xFA);
+    /* The rest of the table is FreeInk's. */
+    int other = 0;
+    for (int i = 0; i < FOS_SSD2677_PULSE_LUT_BYTES; i++) {
+        int in_group = i >= 7 && (i - 7) % 88 < 11;
+        if (!in_group && rested[i] != plain[i]) other++;
+    }
+    CHECK(other == 0);
+    CHECK(fos_ssd2677_pulse_lut(rested, 32, FOS_SSD2677_PULSE_MAX_REST));
+    CHECK(rested[7 + 8] == fos_ssd2677_count(32) && rested[7 + 9] == fos_ssd2677_count(4));
+}
+
+/* dmellok's s26_build_table as the demo has it (src/sticky_epd.c, AGPL-3.0):
+ * the port is held to it byte for byte. */
+static uint8_t demo_count(int n)
+{
+    static const uint8_t BIT[8] = {5, 2, 3, 0, 1, 6, 7, 4};
+    static const uint8_t WEIGHT[8] = {128, 64, 32, 16, 8, 4, 2, 1};
+    uint8_t x = 0xff;
+    for (int i = 0; i < 8; i++)
+        if (n >= WEIGHT[i]) {
+            n -= WEIGHT[i];
+            x &= (uint8_t)~(1 << BIT[i]);
+        }
+    return x;
+}
+
+static void demo_build_table(uint8_t out[536], const uint8_t t[5], const char *const codes[4])
+{
+    static const uint8_t HEADER[7] = {0xff, 0xa5, 0xfa, 0xf0, 0xa5, 0xff, 0xbf};
+    static const uint8_t WBIT[3] = {5, 3, 1}, KBIT[3] = {2, 0, 6};
+    memset(out, 0xff, 536);
+    memcpy(out, HEADER, sizeof HEADER);
+    out[7] = demo_count(1);
+    for (int blk = 0; blk < 6; blk++) {
+        uint8_t *r = out + 8 + blk * 88;
+        const char *lv = (blk >= 1 && blk <= 4) ? codes[blk - 1] : ".....";
+        for (int i = 0; i < 5; i++) {
+            const int half = i < 3 ? 0 : 1, ph = i < 3 ? i : i - 3;
+            r[(half ? 6 : 2) + ph] = demo_count(t[i]);
+            if (lv[i] == 'W' || lv[i] == 'k') r[half] &= (uint8_t)~(1 << WBIT[ph]);
+            if (lv[i] == 'K' || lv[i] == 'k') r[half] &= (uint8_t)~(1 << KBIT[ph]);
+        }
+        r[5] = demo_count(1);
+        r[9] = demo_count((t[3] || t[4]) ? 1 : 0);
+        if (blk < 5) r[7 * 11 + 10] = demo_count(1);
+    }
+    for (int row = 1; row < 8; row++) out[8 + 11 * row] = 0x7f;
+    out[535] = 0xb7;
+}
+
+static void test_the_grey_tables(void)
+{
+    uint8_t ours[FOS_SSD2677_GREY_LUT_BYTES], theirs[536];
+    for (int c = 0; c <= 255; c++) CHECK(fos_ssd2677_count((unsigned)c) == demo_count(c));
+    const unsigned frames[5] = {12, 14, 7, 2, 4};
+    for (int pass = 1; pass <= 2; pass++) {
+        uint8_t t[5];
+        fos_ssd2677_grey_times(pass, 25, frames, t);
+        fos_ssd2677_grey_table(ours, t, fos_ssd2677_grey_levels(pass));
+        demo_build_table(theirs, t, fos_ssd2677_grey_levels(pass));
+        CHECK(memcmp(ours, theirs, sizeof(ours)) == 0);
+    }
+    /* The demo's timings at 27 C: to the ends 7, 5, 2; the greys 1, 2, 2. */
+    uint8_t t[5];
+    fos_ssd2677_grey_times(1, 27, frames, t);
+    CHECK(t[0] == 7 && t[1] == 5 && t[2] == 2 && t[3] == 0 && t[4] == 0);
+    fos_ssd2677_grey_times(2, 27, frames, t);
+    CHECK(t[0] == 1 && t[1] == 2 && t[2] == 2);
+    /* Its cold bands: below 14 C light 3, dark 6, black 14, white 16, whiten
+     * 8; to 18 C dark 5. */
+    fos_ssd2677_grey_times(1, 12, frames, t);
+    CHECK(t[0] == 8 && t[1] == 6 && t[2] == 2);
+    fos_ssd2677_grey_times(2, 12, frames, t);
+    CHECK(t[1] == 3 && t[2] == 3);
+    fos_ssd2677_grey_times(2, 16, frames, t);
+    CHECK(t[1] == 2 && t[2] == 3);
+    /* Options out of order are put in order: whiten at most black, white at
+     * least black, dark at least light. */
+    const unsigned odd[5] = {10, 4, 15, 9, 3};
+    fos_ssd2677_grey_times(1, 25, odd, t);
+    CHECK(t[0] == 10 && t[1] == 0 && t[2] == 0);
+    fos_ssd2677_grey_times(2, 25, odd, t);
+    CHECK(t[1] == 9 && t[2] == 0);
+}
+
+static void test_the_grey_kinds(void)
+{
+    CHECK(fos_ssd2677_grey_kind(2, 2) == FOS_GREY_NONE);
+    CHECK(fos_ssd2677_grey_kind(3, 0) == FOS_GREY_K && fos_ssd2677_grey_kind(2, 0) == FOS_GREY_K);
+    CHECK(fos_ssd2677_grey_kind(0, 3) == FOS_GREY_W && fos_ssd2677_grey_kind(1, 3) == FOS_GREY_W);
+    CHECK(fos_ssd2677_grey_kind(0, 2) == FOS_GREY_W_L && fos_ssd2677_grey_kind(0, 1) == FOS_GREY_W_D);
+    CHECK(fos_ssd2677_grey_kind(1, 2) == FOS_GREY_G_L && fos_ssd2677_grey_kind(2, 1) == FOS_GREY_G_D);
+    CHECK(fos_ssd2677_grey_kind(3, 2) == FOS_GREY_S_L && fos_ssd2677_grey_kind(3, 1) == FOS_GREY_S_D);
+    /* Pass 1: black 1, white 2 (and a black on its way to a grey), a grey
+     * to the other grey 3; pass 2: the light grey 1, the dark 2. */
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_K, 1) == 1 && fos_ssd2677_grey_code(FOS_GREY_K, 2) == 0);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_W, 1) == 2 && fos_ssd2677_grey_code(FOS_GREY_W, 2) == 0);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_W_L, 1) == 2 && fos_ssd2677_grey_code(FOS_GREY_W_L, 2) == 1);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_W_D, 1) == 2 && fos_ssd2677_grey_code(FOS_GREY_W_D, 2) == 2);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_G_L, 1) == 3 && fos_ssd2677_grey_code(FOS_GREY_G_L, 2) == 1);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_G_D, 1) == 3 && fos_ssd2677_grey_code(FOS_GREY_G_D, 2) == 2);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_S_L, 1) == 0 && fos_ssd2677_grey_code(FOS_GREY_S_L, 2) == 1);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_S_D, 1) == 0 && fos_ssd2677_grey_code(FOS_GREY_S_D, 2) == 2);
+    CHECK(fos_ssd2677_grey_code(FOS_GREY_NONE, 1) == 0 && fos_ssd2677_grey_code(FOS_GREY_NONE, 2) == 0);
+}
+
+static void test_the_grey_scan_and_rows(void)
+{
+    /* One bit a pixel, 32 x 3: the third row's pixel 13 turns black, pixel
+     * 20 white. */
+    uint8_t glass[12], image[12];
+    memset(glass, 0xFF, sizeof(glass));
+    glass[2 * 4 + 2] = 0xF7; /* pixel 20 black on the glass */
+    memcpy(image, glass, sizeof(image));
+    fos_ssd2677_grey_box_t box;
+    CHECK(!fos_ssd2677_grey_scan(glass, image, 1, 32, 3, &box));
+    image[2 * 4 + 1] = 0xFB; /* pixel 13 */
+    image[2 * 4 + 2] = 0xFF; /* pixel 20 */
+    CHECK(fos_ssd2677_grey_scan(glass, image, 1, 32, 3, &box));
+    CHECK(box.x0 == 8 && box.x1 == 24 && box.y0 == 2 && box.y1 == 3);
+    CHECK(box.kinds == ((1u << FOS_GREY_K) | (1u << FOS_GREY_W)));
+    uint8_t out[4];
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 1, out);
+    /* Pixels 8..23, four a byte: 13 (the second of 12..15) black, 01; 20
+     * (the first of 20..23) white, 10; the rest nothing. */
+    CHECK(out[0] == 0x00 && out[1] == 0x10 && out[2] == 0x00 && out[3] == 0x80);
+    uint8_t part[2];
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, 16, 24, 1, part);
+    CHECK(part[0] == 0x00 && part[1] == 0x80);
+    fos_ssd2677_grey_row(glass + 8, image + 8, 1, box.x0, box.x1, 2, out);
+    CHECK(out[0] == 0 && out[1] == 0 && out[2] == 0 && out[3] == 0);
+
+    /* Two bits a pixel, 16 x 2: white glass; the second row's pixel 5 light
+     * grey, pixel 6 dark grey, pixel 7 black. */
+    uint8_t g2[8], i2[8];
+    memset(g2, 0xFF, sizeof(g2));
+    memcpy(i2, g2, sizeof(i2));
+    i2[4 + 1] = (uint8_t)((3 << 6) | (2 << 4) | (1 << 2) | 0); /* pixels 4..7: white, light, dark, black */
+    CHECK(fos_ssd2677_grey_scan(g2, i2, 2, 16, 2, &box));
+    CHECK(box.x0 == 0 && box.x1 == 8 && box.y0 == 1 && box.y1 == 2);
+    CHECK(box.kinds == ((1u << FOS_GREY_S_L) | (1u << FOS_GREY_S_D) | (1u << FOS_GREY_K)));
+    CHECK((box.kinds & FOS_GREY_ENDS) && (box.kinds & FOS_GREY_GREYS));
+    uint8_t o2[2];
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 1, o2);
+    CHECK(o2[0] == 0x00 && o2[1] == 0x01); /* only the black */
+    fos_ssd2677_grey_row(g2 + 4, i2 + 4, 2, 0, 8, 2, o2);
+    CHECK(o2[0] == 0x00 && o2[1] == ((0 << 6) | (1 << 4) | (2 << 2) | 0)); /* light 01, dark 10 */
+}
+
+static void test_the_vcom(void)
+{
+    CHECK(!fos_ssd2677_vcom_believed(0) && !fos_ssd2677_vcom_believed(7) && !fos_ssd2677_vcom_believed(61));
+    CHECK(fos_ssd2677_vcom_believed(8) && fos_ssd2677_vcom_believed(60));
+    CHECK(fos_ssd2677_vcom_setting(0x20, 9) == (0x80 | 0x29));
+    /* None measured: the demo's own, as it is. */
+    CHECK(fos_ssd2677_vcom_setting(0, 9) == (0x80 | FOS_SSD2677_VCOM_FALLBACK));
+    CHECK(fos_ssd2677_vcom_setting(60, 200) == 0xFF);
 }
 
 static void test_the_pulses(void)
@@ -329,6 +512,11 @@ int main(void)
     test_a_full_row();
     test_a_partial_row();
     test_the_pulse_table();
+    test_the_pulse_rest();
+    test_the_grey_tables();
+    test_the_grey_kinds();
+    test_the_grey_scan_and_rows();
+    test_the_vcom();
     test_the_pulses();
     test_the_stream_stays();
     printf("%d checks, %d failures\n", checks, failures);

@@ -29,6 +29,12 @@
 #include <stdint.h>
 
 #define FOS_SSD2677_PANEL "EPD_3in97_SSD2677"
+/* The same glass in four greys (two bits a pixel, 0 black to 3 white, the
+ * leftmost pixel in the high bits: the controller's own stream): its full
+ * refresh is the OTP's four-grey waveform, and its partial updates exist only
+ * with the grey partial waveform (docs/epaper-waveforms.md "Grey partial").
+ * Never detected: `set panel EPD_3in97_SSD2677_4G` picks it. */
+#define FOS_SSD2677_4G_PANEL "EPD_3in97_SSD2677_4G"
 #define FOS_SSD2677_ID 0x07
 
 /* Pure (main/tests/test_fos_ssd2677.c). */
@@ -70,8 +76,13 @@ void fos_ssd2677_pack_row(const uint8_t *now, const uint8_t *before, uint8_t *ou
 #define FOS_SSD2677_PULSE_MAX_DRIVES ((1u << FOS_SSD2677_PULSE_PLANES) - 1u)
 #define FOS_SSD2677_PULSE_MAX_FRAMES 32
 
-/* The 535 bytes for 0x20, a pulse of `frames` (1 to 32) frames. */
-bool fos_ssd2677_pulse_lut(uint8_t *out, unsigned frames);
+#define FOS_SSD2677_PULSE_MAX_REST 4
+
+/* A count of frames or repeats as the controller's tables write it (0 to 255). */
+uint8_t fos_ssd2677_count(unsigned value);
+/* The 535 bytes for 0x20, a pulse of `frames` (1 to 32) driven frames and
+ * then `rest` (0 to 4) with nothing driven; 0 is FreeInk's table as it was. */
+bool fos_ssd2677_pulse_lut(uint8_t *out, unsigned frames, unsigned rest);
 
 /* Where each pixel is driven to and how many pulses it has left, in five bit
  * planes of the frame's layout (a byte is eight pixels, the leftmost in the
@@ -106,6 +117,63 @@ unsigned fos_ssd2677_pulses_left(const fos_ssd2677_pulses_t *p, size_t x, size_t
  * 2 * (x1 - x0) bytes. */
 void fos_ssd2677_pulses_row(const fos_ssd2677_pulses_t *p, size_t y, size_t x0, size_t x1, uint8_t *out);
 
+/* ---- The grey partial (experimental: docs/epaper-waveforms.md "Grey
+ * partial") ----------------------------------------------------------------
+ *
+ * dmellok's (sticky-grey-partial-demo, AGPL-3.0): the controller in its
+ * register mode (PSR's LUT_EN) with a table of ours in which code 00 drives
+ * nothing at all, so a pixel that does not change is left alone, greys
+ * included (the OTP's partial waveform drives all four of its codes). Two
+ * passes over the window of what changed (0x83): to black or white first,
+ * then a grey by a short pulse towards black from white. */
+#define FOS_SSD2677_GREY_LUT_BYTES 536
+/* VCOM: the register mode takes none from the OTP. Measured once a device
+ * (0x80, read at 0x81, in 0.05 V steps) and set this many steps below; one
+ * outside MIN..MAX is not believed, and FALLBACK (as it is) stands in. */
+#define FOS_SSD2677_VCOM_MIN 8
+#define FOS_SSD2677_VCOM_MAX 60
+#define FOS_SSD2677_VCOM_FALLBACK 0x24
+
+enum { FOS_GREY_NONE, FOS_GREY_K, FOS_GREY_W, FOS_GREY_W_L, FOS_GREY_W_D, FOS_GREY_G_L, FOS_GREY_G_D,
+       FOS_GREY_S_L, FOS_GREY_S_D, FOS_GREY_KINDS };
+/* The kinds the first pass (to the ends) and the second (the greys) runs for. */
+#define FOS_GREY_ENDS ((1u << FOS_GREY_K) | (1u << FOS_GREY_W) | (1u << FOS_GREY_W_L) | (1u << FOS_GREY_W_D) | \
+                       (1u << FOS_GREY_G_L) | (1u << FOS_GREY_G_D))
+#define FOS_GREY_GREYS ((1u << FOS_GREY_W_L) | (1u << FOS_GREY_W_D) | (1u << FOS_GREY_G_L) | (1u << FOS_GREY_G_D) | \
+                        (1u << FOS_GREY_S_L) | (1u << FOS_GREY_S_D))
+/* The frames the passes take, from the waveform's options. */
+enum { FOS_GREY_BLACK, FOS_GREY_WHITE, FOS_GREY_WHITEN, FOS_GREY_LIGHT, FOS_GREY_DARK };
+
+/* The 536 bytes for 0x20: five phases of t[i] frames, and for each code its
+ * level in each phase ('W' white, 'K' black, 'k' a weaker black, '.' none). */
+void fos_ssd2677_grey_table(uint8_t *out, const uint8_t t[5], const char *const codes[4]);
+/* What a pixel needs, from its level on the glass to its new one (0 black,
+ * 1 dark grey, 2 light grey, 3 white): to black, to white, or a grey from
+ * black (W_), from the other grey (G_) or from white (S_). */
+int fos_ssd2677_grey_kind(unsigned was, unsigned now);
+/* Its code in pass 1 (to the ends) or 2 (the greys). */
+uint8_t fos_ssd2677_grey_code(int kind, int pass);
+/* The levels of a pass's four codes, for fos_ssd2677_grey_table. */
+const char *const *fos_ssd2677_grey_levels(int pass);
+/* A pass's phases, from `frames` (FOS_GREY_BLACK ...) and the temperature. */
+void fos_ssd2677_grey_times(int pass, int celsius, const unsigned frames[5], uint8_t t[5]);
+/* What changed between two frames of `bits` (1 or 2) a pixel, in the frame's
+ * pixels: columns x0..x1 on whole eights, rows y0..y1 (ends excluded), and
+ * the kinds there, a bit each. False when nothing did. */
+typedef struct {
+    size_t x0, x1, y0, y1;
+    unsigned kinds;
+} fos_ssd2677_grey_box_t;
+bool fos_ssd2677_grey_scan(const uint8_t *glass, const uint8_t *image, int bits, size_t width, size_t height,
+                           fos_ssd2677_grey_box_t *box);
+/* Pass `pass`'s codes for one row, pixels x0..x1 (multiples of 4), four a
+ * byte, the leftmost in the high bits. */
+void fos_ssd2677_grey_row(const uint8_t *glass_row, const uint8_t *image_row, int bits, size_t x0, size_t x1, int pass,
+                          uint8_t *out);
+bool fos_ssd2677_vcom_believed(unsigned code);
+/* VCOM's register (0x82) from what was measured (0: none) and the offset. */
+uint8_t fos_ssd2677_vcom_setting(unsigned measured, unsigned offset);
+
 #ifdef ESP_PLATFORM
 /* Power the panel (`pwr`, the Sticky's EP_PWR_EN), reset it and ask on
  * these pins (before the SPI bus owns them) whether it is an SSD2677; the
@@ -125,6 +193,12 @@ void fos_ssd2677_sleep(void);
 void fos_ssd2677_partial_init(void);
 void fos_ssd2677_partial_show(uint8_t *image, uint8_t *previous);
 void fos_ssd2677_rest(void);
+/* The four-grey panel's (FOS_SSD2677_4G_PANEL). */
+int fos_ssd2677_4g_init(void);
+void fos_ssd2677_4g_clear(void);
+void fos_ssd2677_4g_display(uint8_t *image);
+void fos_ssd2677_4g_partial_init(void);
+void fos_ssd2677_4g_partial_show(uint8_t *image, uint8_t *previous);
 
 /* The pulse waveform, where the frame picked it (EPD_Waveform(), read at
  * the partial init): whether partial updates pulse, whether pulses are owed
@@ -140,17 +214,29 @@ bool fos_ssd2677_pulse_failed(void);
 /* The pulse profile: pulses a change gets towards white, towards black and
  * as a pixel's first after a full refresh (each 1 to
  * FOS_SSD2677_PULSE_MAX_DRIVES), and frames a pulse (1 to
- * FOS_SSD2677_PULSE_MAX_FRAMES: the waveform is loaded again at the next
- * update). The frame's waveform options at the display's init
- * (`pulse_white`, `pulse_black`, `pulse_first`, `pulse_frames`,
+ * FOS_SSD2677_PULSE_MAX_FRAMES) and rest frames after it (0 to
+ * FOS_SSD2677_PULSE_MAX_REST; the waveform is loaded again at the next
+ * update for either). The frame's waveform options at the display's init
+ * (`pulse_white`, `pulse_black`, `pulse_first`, `pulse_frames`, `pulse_rest`,
  * docs/epaper-waveforms.md "Options"); the console's `pulse` writes it for
  * the bench, until the next boot. */
-enum { FOS_PULSE_WHITE, FOS_PULSE_BLACK, FOS_PULSE_FIRST, FOS_PULSE_FRAMES };
-extern volatile uint8_t fos_ssd2677_pulse_profile[4];
+enum { FOS_PULSE_WHITE, FOS_PULSE_BLACK, FOS_PULSE_FIRST, FOS_PULSE_FRAMES, FOS_PULSE_REST };
+extern volatile uint8_t fos_ssd2677_pulse_profile[5];
 /* The profile from EPD_WaveformOption, after EPD_SetWaveformOptions. */
 void fos_ssd2677_pulse_profile_from_options(void);
 bool fos_ssd2677_pulses_due(void);
 void fos_ssd2677_pulse_step(void);
 /* Every pulse owed, waited for: before the panel is put away. */
 void fos_ssd2677_pulse_drain(void);
+
+/* The grey partial, where the frame picked it: its frames (FOS_GREY_BLACK
+ * ...), the waveform's options at the display's init (`grey_black`,
+ * `grey_white`, `grey_whiten`, `grey_light`, `grey_dark`); the console's
+ * `grey` writes them for the bench, until the next boot, and the next update
+ * runs them. */
+bool fos_ssd2677_grey_on(void);
+extern volatile uint8_t fos_ssd2677_grey_profile[5];
+void fos_ssd2677_grey_profile_from_options(void);
+/* VCOM as the controller measured it, 0 when it has not. */
+uint8_t fos_ssd2677_vcom(void);
 #endif

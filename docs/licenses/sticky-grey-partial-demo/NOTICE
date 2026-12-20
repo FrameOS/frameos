@@ -1,0 +1,26 @@
+sticky-grey-partial-demo
+by dmellok, from the Tesserae firmware
+
+Licensed under the GNU Affero General Public License, version 3. See the
+LICENSE file. FrameOS is under the same licence.
+
+Source: https://github.com/dmellok/sticky-grey-partial-demo (commit 5ea0cff)
+
+FrameOS's "Grey partial" waveform for the reTerminal Sticky's SSD2677 glass
+(embedded/esp32/components/frameos_display/epd_3in97_ssd2677_pack.c and
+epd_3in97_ssd2677.c) ports the demo's src/sticky_epd.c: the register table
+(s26_build_table, s26_count), the register mode (s26_enter_custom), what a
+pixel needs (s26_kind), the two passes of ssd2677_partial_grey with their
+frames and cold bands, the VCOM measurement (s26_vcom_before_paint) and the
+four-grey full refresh on the OTP's waveform 0xFA (ssd2677_display). What
+FrameOS changed: the frame is the controller's own way round; a pixel's codes
+are made a row at a time as they are sent; a frame may be one bit a pixel
+(black and white, one pass); the frames, the temperatures and the VCOM offset
+are the waveform's options; the last pass is not waited for; and outside its
+temperatures a black and white panel runs its own partial waveform.
+
+The Pulse waveform's optional rest frame (`pulse_rest`) and the old Sticky's
+Fastwave keeping its rails up between updates follow the demo's findings on
+the SSD1677: a level driven in a register waveform's last frame goes on being
+driven while the rails stay up, and raising and lowering the rails is about
+230 ms of a short update.

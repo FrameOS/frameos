@@ -108,7 +108,7 @@ idf_component_register(
         "include"
         "${FRAMEOS_GENERATED_DIR}"
         "${FRAMEOS_VENDOR_DIR}"
-    PRIV_REQUIRES driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc
+    PRIV_REQUIRES driver esp_timer esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc nvs_flash
                   ${FRAMEOS_USB_DISK_REQUIRES}
 )
 
