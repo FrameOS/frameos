@@ -50,8 +50,10 @@ def test_the_components_give_it_only_to_files_without_iram_code():
         for file in files:
             source = (components / name / file).read_text()
             assert "IRAM_ATTR" not in source and "ESP_INTR_FLAG_IRAM" not in source, f"{name}/{file}"
-    # The raster loops' helper on the other core keeps its direct calls.
+    # The raster loops' helper on the other core keeps its direct calls, and
+    # so does the DMA copy, whose callback is IRAM code.
     assert "fos_rows.c" not in given["frameos_nim"]
+    assert "fos_dma_copy.c" not in given["frameos_nim"]
 
 
 def test_the_header_is_forced_into_main_on_the_s3_only():

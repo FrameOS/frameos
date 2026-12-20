@@ -10,7 +10,7 @@ set(runtime_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../frameos/src/frameos")
 
 if(NIM_GENERATED_SRCS)
     idf_component_register(
-        SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_js_io.c"
+        SRCS ${NIM_GENERATED_SRCS} "frameos_nim_glue.c" "fos_log_backoff.c" "fos_oom_policy.c" "fos_netguard.c" "fos_version.c" "fos_rows.c" "fos_dma_copy.c" "fos_js_io.c"
              "fos_heap_walk.c" "fos_log_ring.c"
              "fos_veneer_island_a.c" "fos_veneer_island_b.c" "fos_veneer_island_c.c" "fos_veneer_island_d.c"
              # The runtime's own C, one file for every host (the Pi and the
@@ -129,7 +129,8 @@ if(NIM_GENERATED_SRCS)
     # The hand-written C that stands among the shell's objects (link_order.txt)
     # calls ROM and IRAM through the shell's veneers (main/fos_veneers.h,
     # test_esp32_veneers.py). None of it is IRAM code; fos_rows.c, whose
-    # helper runs on the other core beside the raster loops, stays out.
+    # helper runs on the other core beside the raster loops, and
+    # fos_dma_copy.c, whose callback runs in the DMA's IRAM interrupt, stay out.
     if(CONFIG_IDF_TARGET_ARCH_XTENSA)
         set_property(SOURCE "frameos_nim_glue.c" "fos_netguard.c" "fos_js_io.c" "fos_log_ring.c"
             APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/../../main/fos_veneers.h")
@@ -141,7 +142,7 @@ if(NIM_GENERATED_SRCS)
         # calls.
         target_link_libraries(${COMPONENT_LIB} INTERFACE
             "-u fos_veneer_island_a" "-u fos_veneer_island_b" "-u fos_veneer_island_c")
-        set(veneer_keep "fos_rows.c" "quickjs_hot.c")
+        set(veneer_keep "fos_rows.c" "fos_dma_copy.c" "quickjs_hot.c")
         foreach(hot ${FRAMEOS_NIM_HOT_MODULES})
             list(APPEND veneer_keep "${hot}")
         endforeach()

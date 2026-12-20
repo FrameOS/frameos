@@ -664,7 +664,9 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
       layer.image.format != like.format or layer.image.ditherStores != like.ditherStores:
     var image: Image
     try:
-      image = if like.format == pfRgb565: newImage565(vw, height) else: newImage(vw, height)
+      # Aligned for a DMA copy (pixie's blockCopier: an ESP32's frames copy
+      # the ring's rows that way, fos_dma_copy.c).
+      image = newImageAligned(like.format, vw, height, 64)
     except PixieError, OutOfMemDefect:
       return vw * height * pixel
     image.ditherStores = like.ditherStores

@@ -451,3 +451,58 @@ export function get(app) {
     check uiMoving()
     discard dispatchUiEvent(id, "pointerUp", at(80, 70)) # no time stamps: no glide
     check not uiMoving()
+
+  test "a ring is aligned, and a frame hands its rows to the block copier whole":
+    # An ESP32 copies a frame's rows of a ring by DMA (fos_dma_copy.c), which
+    # wants a 64-byte aligned block: the ring is made so, and a box as wide as
+    # the canvas is one block a picture.
+    let ring = newImageAligned(pfRgb565, 200, 30, 64)
+    check (cast[uint](ring.pixelAddr(ring.dataIndex(0, 0))) and 63) == 0
+    let ringX = newImageAligned(pfRgbx, 200, 30, 64)
+    check (cast[uint](ringX.pixelAddr(ringX.dataIndex(0, 0))) and 63) == 0
+    var blocks {.global.}: seq[int]
+    blocks.setLen(0)
+    let saved = blockCopier
+    blockCopier = proc(dst, src: pointer, bytes: csize_t): bool {.cdecl, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        blocks.add bytes.int
+      false # copied by pixie after all
+    defer: blockCopier = saved
+    scrollLayersAtRest = false
+    defer: scrollLayersAtRest = true
+    forgetPanelFrames()
+    let id = "tests/scroll-layer-blocks"
+    let ui = newUi(list, id)
+    let plain = newUi(list, "tests/scroll-layer-blocks-plain")
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    var target: Image
+    for y in [90, 75, 60]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      target = frame()
+    check blocks.len > 0
+    for bytes in blocks:
+      check bytes mod (W * 2) == 0 # whole rows of the canvas
+    let scrolled = uiTarget(id, 1, create = false).input.scrolls
+    var y = 0'f32
+    for (_, _, sy) in scrolled:
+      y = max(y, sy)
+    plain.scene.state["y"] = %*int(y)
+    scrollLayersOn = false
+    let whole = newCanvas(true)
+    discard plain.render(whole)
+    scrollLayersOn = true
+    check differing(target, whole, 9) == 0
+    forgetUiTarget(id, 1)

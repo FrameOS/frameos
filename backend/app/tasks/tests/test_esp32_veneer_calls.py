@@ -58,8 +58,9 @@ def test_the_build_runs_it_and_has_every_island():
         assert f"#define FOS_VENEER_ISLAND {island}\n" in source.read_text()
         assert f'"fos_veneer_island_{island}.c"' in nim
         assert f'"-u fos_veneer_island_{island}"' in nim
-    # The modules that keep their direct calls.
-    assert '"fos_rows.c" "quickjs_hot.c"' in nim
+    # The modules that keep their direct calls (the DMA copy's callback runs
+    # in an IRAM interrupt).
+    assert '"fos_rows.c" "fos_dma_copy.c" "quickjs_hot.c"' in nim
     assert "FRAMEOS_NIM_HOT_MODULES" in nim
 
 

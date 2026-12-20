@@ -2204,10 +2204,10 @@ proc drawSvgImage(target: Image, props: SvgProperties) {.raises: [PixieError].} 
       left = max(dx, 0)
       right = min(dx + image.width, area.width)
     if right > left:
+      let (top, bottom) = (max(dy, 0), min(dy + image.height, area.height))
       when defined(testing):
-        svgCopiedForTest += (right - left) * (min(dy + image.height, area.height) - max(dy, 0))
-      for y in max(dy, 0) ..< min(dy + image.height, area.height):
-        area.copyPixelRow(area.dataIndex(left, y), image, image.dataIndex(left - dx, y - dy), right - left)
+        svgCopiedForTest += (right - left) * (bottom - top)
+      area.copyPixelRows(left, top, image, left - dx, top - dy, right - left, bottom - top)
   elif resampled:
     area.drawResampled(image, lo.x - x0.float32, lo.y - y0.float32, hi.x - lo.x, hi.y - lo.y, opacity)
   elif area != target:
