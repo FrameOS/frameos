@@ -615,3 +615,53 @@ export function get(app) {
     scrollLayersOn = true
     check differing(target, whole, 9) == 0
     forgetUiTarget(id, 1)
+
+  test "a wide ring kept while the room is short of another: no ring made again every frame":
+    # A SenseCAP Indicator's ring, 480 wide in its 472 window, took the room a
+    # ring of either width would need next: frame after frame it was let go,
+    # made again or refused, and the list was drawn whole.
+    const narrow = list.replace("<div className=\"w-full h-full flex flex-col bg-slate-800\">",
+      "<div className=\"w-full h-full flex flex-col bg-slate-800 px-[4px]\">")
+    scrollLayersAtRest = false
+    defer:
+      scrollLayersAtRest = true
+      availableRenderBytesOverride = 0
+    forgetPanelFrames()
+    forgetScrollLayers()
+    const
+      vw = W - 8
+      vh = H - 14
+    # Room for the wide ring and not much more.
+    availableRenderBytesOverride = 3 * (W * (vh + 4) * 2)
+    let id = "tests/scroll-layer-kept-wide"
+    let ui = newUi(narrow, id)
+    var bufs: array[2, Image]
+    for b in 0 .. 1:
+      bufs[b] = newCanvas(true)
+    var n = 0
+    proc frame(): Image =
+      result = bufs[n mod 2]
+      inc n
+      beginPanelFrame(result.bufferPointer, 0)
+      discard ui.render(result)
+      endPanelFrame()
+    discard frame()
+    proc at(x, y: int): JsonNode = %*{"x": x, "y": y, "pointerId": 1, "pointerType": "touch"}
+    discard dispatchUiEvent(id, "pointerDown", at(80, 100))
+    discard frame()
+    # The time before the finger moves draws the ring (the board's idle wait).
+    var slices = 0
+    while scrollLayersIdle(48) and slices < 100:
+      inc slices
+    let first = scrollLayerBytes()
+    checkpoint "ring bytes " & $first
+    check first > 0 and first mod (W * 2) == 0 # the canvas's width
+    layerRowsDrawnForTest = 0
+    for y in [90, 86, 82, 78, 74, 70]:
+      discard dispatchUiEvent(id, "pointerMove", at(80, y))
+      discard frame()
+      checkpoint "rows so far " & $layerRowsDrawnForTest
+      check scrollLayerBytes() == first
+    # Rows scrolled in, never the ring whole again.
+    check layerRowsDrawnForTest < vh
+    forgetUiTarget(id, 1)

@@ -647,56 +647,68 @@ proc drawScrollLayer*(owner: string, key: int, view, wrap: SvgNode, vx, vy, vw, 
     pixel = like.bytesPerPixel
     largest = availableRenderBytes()
     fits = if largest > 0 or runsAsEmbedded(): min(room, largest) else: room
+    # The box and a quarter more: the rows that come in drawn once, a little
+    # back and forth drawn not at all, and memory kept for what the scene does.
+    want = min(total, vh + vh div 4)
+    least = min(vh, total)
     # As wide as the canvas's rows with the box at its column where that is a
     # little wider than the box (a layout's window): the frame's rows of it
     # are then one block for a DMA (copyPixelRows), its columns around the
     # box scratch.
     at = like.origin mod max(like.stride, 1) + vx
-  var
-    col = if at >= 0 and at + vw <= like.stride and like.stride > vw and (like.stride - vw) * 8 <= like.stride: at
-          else: -1
-    ringW = if col >= 0: like.stride else: vw
-  # The box and a quarter more: the rows that come in drawn once, a little
-  # back and forth drawn not at all, and memory kept for what the scene does.
-  var height = min(min(total, vh + vh div 4), fits div max(ringW * pixel, 1))
-  if col >= 0 and height < min(vh, total):
-    # No room for the canvas's width: the box's own (a SenseCAP Indicator
-    # right after boot had room for 472 of 480).
-    (col, ringW) = (-1, vw)
-    height = min(min(total, vh + vh div 4), fits div max(vw * pixel, 1))
+    wideCol = if at >= 0 and at + vw <= like.stride and like.stride > vw and (like.stride - vw) * 8 <= like.stride: at
+              else: -1
   var layer: ScrollLayer
   for l in scrollLayers:
     if l.owner == owner and l.key == key:
       layer = l
-  # A ring that still fits is kept (its own bytes are room for it), not made
-  # again bigger when there is more.
-  if not layer.isNil and layer.image.width == vw and layer.col == col and layer.image.format == like.format and
-      layer.image.height >= min(vh, total) and layer.image.height <= min(total, height + layer.image.height):
-    height = layer.image.height
-  if height < min(vh, total):
-    return ringW * min(vh, total) * pixel
-  if layer.isNil or layer.image.width != vw or layer.col != col or layer.image.height != height or
-      layer.image.format != like.format or layer.image.ditherStores != like.ditherStores:
+  if layer.isNil or layer.image.width != vw or (layer.col != -1 and layer.col != wideCol) or
+      layer.image.format != like.format or layer.image.ditherStores != like.ditherStores or
+      layer.image.height < least or layer.image.height > want:
+    # A new ring (a ring that still serves is kept as it is, not made again
+    # bigger when there is more). It may take the old one's bytes, let go
+    # first: a block as big as the old one, or the largest free one.
+    let
+      own = if layer.isNil: 0 else: layer.image.bufferBytes
+      capacity = if own == 0: fits
+                 elif largest > 0 or runsAsEmbedded(): min(room + own, max(largest, own))
+                 else: room + own
+    var
+      col = wideCol
+      height = if col >= 0: min(want, capacity div (like.stride * pixel)) else: 0
+    if height < least:
+      # No room for the canvas's width: the box's own (a SenseCAP Indicator
+      # right after boot had room for 472 of 480).
+      col = -1
+      height = min(want, capacity div max(vw * pixel, 1))
+    if height < least:
+      return vw * least * pixel
+    if not layer.isNil:
+      layer.letGo()
+      layer.image = nil
+      layer.held = nil
     var image: Image
     try:
       # Aligned for a DMA copy (pixie's blockCopier: an ESP32's frames copy
       # the ring's rows that way, fos_dma_copy.c).
       if col >= 0:
-        let owner = newImageAligned(like.format, ringW, height, 64)
-        owner.scratchColumns = true
-        image = owner.view(col, 0, vw, height)
+        let wide = newImageAligned(like.format, like.stride, height, 64)
+        wide.scratchColumns = true
+        image = wide.view(col, 0, vw, height)
       else:
         image = newImageAligned(like.format, vw, height, 64)
     except PixieError, OutOfMemDefect:
-      return ringW * height * pixel
+      if not layer.isNil:
+        scrollLayers.delete(scrollLayers.find(layer))
+      return (if col >= 0: like.stride else: vw) * height * pixel
     image.ditherStores = like.ditherStores
     if layer.isNil:
       layer = ScrollLayer(owner: owner, key: key)
       scrollLayers.add layer
-    layer.letGo()
     layer.image = image
     layer.col = col
     layer.held = nil
+  let height = layer.image.height
   layer.used = true
   if prebuild:
     layer.pending = layer.docOf(view, vx, vy, vw, total, backdrop)

@@ -7004,7 +7004,9 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
         # building the rows it scrolled to, as it came to rest), or while a
         # box moves: drawn again whole, the scene list's worst frame was 250 ms.
         let target = uiTarget(owner.scene.id.string, owner.nodeId.int, create = false)
-        if target.isNil or not (target.moving or scrollAsked):
+        # A finger on the box that has not moved it yet (inside a tap's slop)
+        # keeps the ring its press made.
+        if target.isNil or not (target.moving or target.pressingScroller or scrollAsked):
           forgetScrollLayersOf(owner.scene.id.string & ":" & $owner.nodeId.int)
         if not target.isNil:
           target.otherAsked = false
