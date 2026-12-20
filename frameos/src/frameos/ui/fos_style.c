@@ -86,7 +86,7 @@ static const struct {
 enum {
     SET, CHOICE, LENGTH, ONE,
     FLEX, GRID, GAP, SPACE, MIN, MAX, INSET, COL, ROUNDED, BORDER, BG, FROM, VIA, TO, OPACITY, TEXT, FONT, LEADING, LINE,
-    NO, TRUNCATE, ASPECT, OVERFLOWS, CURSOR, STROKE, TRANSLATE, SCALE, ROTATE, TRANSITION, MS, EASE, ANIMATE,
+    NO, TRUNCATE, ASPECT, OVERFLOWS, CURSOR, STROKE, TRANSLATE, SCALE, ROTATE, TRANSITION, MS, EASE, ANIMATE, ORIGIN,
 };
 enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
 #define OF_TEXT 0x8000             /* `at` is in the text style */
@@ -157,7 +157,8 @@ enum { VERTICAL = 4, SIGNED = 8 }; /* a LENGTH's, above its count */
     H("duration", MS, 0, IN_MOVES(duration)) \
     H("delay", MS, 0, IN_MOVES(delay)) \
     H("ease", EASE) \
-    H("animate", ANIMATE)
+    H("animate", ANIMATE) \
+    H("origin", ORIGIN)
 
 #define WORD(name, ...) name " "
 static const char k_heads[] = HEADS(WORD);
@@ -640,6 +641,13 @@ static void apply_class(const reader_t *c, const char *s, const char *end, bool 
     case ANIMATE:
         if ((i = pick(r, end, "none spin ping pulse bounce ")) >= 0) moves->animate = (uint8_t)i, moves->any = 1;
         return;
+    case ORIGIN:
+        /* origin-top-left ... origin-bottom-right: x and y in halves of its size. */
+        if ((i = pick(r, end, "center top top-right right bottom-right bottom bottom-left left top-left ")) >= 0) {
+            moves->origin[0] = (uint8_t)("\2\2\4\4\4\2\0\0\0"[i] * 25);
+            moves->origin[1] = (uint8_t)("\2\0\0\2\4\4\4\2\0"[i] * 25);
+        }
+        return;
     }
 }
 
@@ -725,6 +733,7 @@ void fos_style_init_moves(fos_moves_t *moves)
     memset(moves, 0, sizeof *moves);
     moves->scale[0] = moves->scale[1] = 1;
     moves->translate[0].kind = moves->translate[1].kind = FOS_LEN_PX;
+    moves->origin[0] = moves->origin[1] = 50;
 }
 
 void fos_style_init_text(fos_text_t *text)

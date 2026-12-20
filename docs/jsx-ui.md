@@ -2129,9 +2129,13 @@ layout's own glyph table.
 and run by the runtime: no `get()` and no JavaScript a frame.
 
 - **Transforms**: `translate-*`, `scale-*` and `rotate-*` move a box and what
-  is in it about its center (one `<g transform>` around what it draws, so
-  what is in it keeps the nodes it emitted). A box's pointer region is
-  where the transform puts its bounds.
+  is in it about its center, or the point `origin-*` names (`origin-top`,
+  `origin-bottom-right`, ... Tailwind's nine), in one `<g transform>` around
+  what it draws, so what is in it keeps the nodes it emitted. A box's pointer
+  region is where the transform puts its bounds. A value of its own is a
+  class with brackets (`translate-x-[13px]`, `rotate-[17deg]`, `scale-[1.7]`):
+  classes are the one way to style (no `style` object), and the transform of
+  a box that moves under a drag is its component's to set (docs "Signals").
 - **Transitions**: a box whose classes say `transition` (colours, opacity
   and transform; or `transition-colors`, `-opacity`, `-transform`, `-all`)
   eases from what it showed to its new value when its classes change: a
@@ -2152,9 +2156,12 @@ and run by the runtime: no `get()` and no JavaScript a frame.
 - **A panel that is not fast** (`app.frame.fast` false: e-paper) draws the end
   of a transition at once and no animation: a still frame where nothing
   waits for a frame that will not come.
-- Not yet: layers (a moved box is drawn again where it is, not blitted:
-  greenfield 4.5), `origin-*`, transitions of text colour and of a box's
-  size, `@keyframes` of an app's own.
+- Not yet: transitions of text colour and of a box's size, of `origin-*`,
+  and `@keyframes` of an app's own. A moved box is drawn again where it
+  is, its shapes from their kept coverage (pixie's coverage cache, at a
+  quarter pixel once they move: as fast as whole pixels on a SenseCAP
+  Indicator and smoother, exact placement 10 ms a frame slower), not
+  blitted from a layer.
 
 ## Not supported (yet)
 

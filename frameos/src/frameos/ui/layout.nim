@@ -234,6 +234,7 @@ type
     ## scale x, y, degrees) and its background's and border's colours.
     opacity: float32
     tf: array[5, float32]
+    origin: array[2, float32] ## the point it turns and scales about, a share of its width and height
     bg, line: ColorRGBA
 
   Motion = ref object
@@ -581,8 +582,10 @@ proc targetOf(b: Box, s: ptr Moves, size: Vec2): MotionValues =
   ## for none.
   result.opacity = b.opacity
   result.tf = [0'f32, 0, 1, 1, 0]
+  result.origin = [0.5'f32, 0.5]
   if not s.isNil:
     result.tf = [s.translate[0].resolve(size.x), s.translate[1].resolve(size.y), s.scale[0], s.scale[1], s.rotate]
+    result.origin = [s.origin[0].float32 / 100, s.origin[1].float32 / 100]
     for i in 0 .. 1:
       if s.translate[i].kind == lkAuto: result.tf[i] = 0
   result.bg = b.bg
@@ -2148,7 +2151,8 @@ proc moves(v: MotionValues): bool {.inline.} =
 proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], firstRegion: int,
     v: MotionValues, x, y, w, h: float32) =
   ## What a node emitted from `first` on, in a group its transform moves
-  ## about its center, and its regions where that puts them (their bounds).
+  ## about its origin (its center, or `origin-*`), and its regions where that
+  ## puts them (their bounds).
   if not v.moves or drawn.len <= first:
     return
   let
@@ -2158,8 +2162,8 @@ proc wrapMoved(drawn: var seq[SvgNode], first: int, regions: var seq[UiRegion], 
     bb = sn * v.tf[2]
     c = -sn * v.tf[3]
     d = cs * v.tf[3]
-    cx = x + w / 2
-    cy = y + h / 2
+    cx = x + w * v.origin[0]
+    cy = y + h * v.origin[1]
     e = v.tf[0] + cx - (a * cx + c * cy)
     f = v.tf[1] + cy - (bb * cx + d * cy)
   let g = SvgNode(tag: "g", attrs: @[("transform", "matrix(" & nums([a, bb, c, d, e, f]) & ")")])

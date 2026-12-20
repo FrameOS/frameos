@@ -812,7 +812,8 @@ export function get(app, context) {
 - Paint: `bg-*`, `text-*`, `border-*` from Tailwind's palette, `/50`
   opacity, `bg-[#hex]`, `bg-gradient-to-r from-* via-* to-*`, `border`,
   `rounded-*`, `opacity-*`.
-- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`;
+- Motion (FrameOS 2026.12.7+): `translate-*`, `scale-*`, `rotate-*`
+  (about the box's centre, or `origin-top-left` .. `origin-bottom-right`);
   `transition` / `transition-opacity` / `-transform` / `-colors` with
   `duration-*`, `delay-*`, `ease-*`, which ease a box into its new classes
   (a tap, a state); `animate-spin`, `-pulse`, `-ping`, `-bounce`. The
