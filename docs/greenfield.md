@@ -45,8 +45,8 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.1 Typed style | done | the classes read in C (#1324), kept by content (99 % hits, 2 % of a fresh layout); the layout's output carries numbers (4.4) |
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | done | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7); refs to nodes, set from the layout before the effects (2026-12-20) |
-| 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press (2026-12-20) |
-| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules (host, 2026-12-20), a board's measurement owed |
+| 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press; a drawing's kept frame a list too; +27.0 KB on the image after its cut (2026-12-20, `docs/esp32-image-size.md`) |
+| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules; on the Advance 7.0" a drag is under 2 fps, short of render memory every move (2026-12-20) |
 | 4.6 Motion without `get()` | done | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style); the glide stays on the UI's timer (no frame to gain) |
 | 4.7 Retire the old path | done | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the UI's SVG emit, pixie's kept parses, `scrollDamage` and the SVG node's UI fields gone (2026-12-20) |
 | 5.1 One host | not started | |
@@ -997,6 +997,18 @@ switched on per scene until it carries every sample, then the old path goes.
     piece of the list built by a whole `get()` now and then (30 to 46 ms of
     JavaScript and 24 to 40 of parse when it comes), and its first frame,
     which draws the rows in sight when the finger moves at once (60 to 75 ms).
+  - **The first frame of a first drag (traced 2026-12-20, not fixed).** In a
+    desktop the scene list is a hole, and that frame (150 to 200 ms on the
+    SenseCAP: 344 glyphs, 52 masks) is the whole hole drawn from its items,
+    because no buffer has a record of the hole by then. The list's own run
+    in the desktop's once-a-second passes takes the hole's record off the
+    shelf (`takePanelRegion`, before `runChild`) and, drawing nothing, puts
+    none back; the restores that follow find no record in the buffer they
+    copy from (`restorePanelRegion`'s `false`) and copy the hole whole with
+    none. Three passes after the list opens, no record is left. A run that
+    drew nothing should hand the record back, but the rhythm may put a kept
+    picture into the hole after the run without counting a paint
+    (`rhythmAfterRun`), so the fix needs that counted first.
   - **Windows (2026-12-20).** A window dragged across a desktop ran, on
     every move, the desktop's whole `get()` (150 to 230 ms on the Advance
     7.0", #1450's finding), every hole's scene again as a repaint (the
@@ -1021,8 +1033,21 @@ switched on per scene until it carries every sample, then the old path goes.
     the window on a host), and the Advance 7.0" the bench dragged on had no
     desktop around its scene (its stored Tap counter names no layout). Put
     on there with one, the board ran out of room for the window on the
-    release (`scene:embed:noMemory`): a measurement on a board with room is
-    still owed.
+    release (`scene:embed:noMemory`).
+  - **Measured on the Advance 7.0" (2026-12-20)**, the step-4 image, the
+    repo's Windows 98 desktop put on and the board restarted so it is the
+    one loaded (the board's own was a copy from before the signal drag),
+    around Tap counter, its title bar dragged by a made-up finger: 1.7 to
+    1.8 fps, four drags. Each move: `get` 197 to 221 ms, the window's copy
+    61 ms with its damage, the desktop it uncovers 120 to 150 ms of raster.
+    On a host the same move is 0.1 ms of `get` (the board's old desktop
+    0.4) and 4 ms in all: what the board pays is not the desktop's code but
+    memory. Every move it is short of render memory (the probe's `released`,
+    caches let go each frame), and the desktop's JavaScript runs far over
+    the S3's usual ×500 of a host's under it. The next step is room, not
+    code: what an 8 MB board holds around an 800x480 desktop with a window
+    (the release could not embed the window at all there:
+    `scene:embed:noMemory`).
   - **The DVD logo (2026-12-20), its placement three ways**, on the
     SenseCAP Indicator (the sample in its Windows 98 window, 30 fps asked):
     a quarter pixel (pixie's `snapMoving`, as it was) 28.2 to 29.3 fps, 32
@@ -1188,7 +1213,7 @@ switched on per scene until it carries every sample, then the old path goes.
     its scroll compare (`scrollDamage`, `movedAs`, `align`) and the SVG
     node's fields only the layout's output had (a path, an offset, a fill by
     value, an outline's stamp, `opaque`): 32 bytes less in every node of an
-    app's JSX tree on a 32-bit board. A kept frame of a UI is its list,
-    compared by its items; an app's own `<svg>` still has pixie's
-    `damageRects`, its elements compared by what they draw. The panel's own
-    detectors stay, as planned.
+    app's JSX tree on a 32-bit board. A kept frame is a list, a UI's or a
+    drawing's (an app's own `<svg>`: a list of one item, its elements still
+    compared by pixie's `damageRects`), so `renderKept` is one. The panel's
+    own detectors stay, as planned.

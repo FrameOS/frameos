@@ -898,6 +898,9 @@ proc attrNum(node: SvgNode, name: string, default: float32): float32 =
 proc meets(view: UrlView, x, y, width, height: float32): bool {.inline.} =
   not (x + width < view[0] or x > view[2] or y + height < view[1] or y > view[3])
 
+when defined(frameosEmbedded):
+  {.push fieldChecks: off.} # a display list's items read by their kind (ui/display_list.nim)
+
 proc fillUrlImage(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionContext,
     item: DlItem, x, y: float32, scale: float32, blocking: bool, view, seen: UrlView, shown: var seq[int]) =
   ## A picture's `<img src="https://…">` at (x, y), its box's corner in the
@@ -990,3 +993,6 @@ proc fillUrlImages(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionCont
     if at >= 0 and at < runtime.keptImageIds.high:
       runtime.keptImageIds.delete(at)
       runtime.keptImageIds.add(id)
+
+when defined(frameosEmbedded):
+  {.pop.}

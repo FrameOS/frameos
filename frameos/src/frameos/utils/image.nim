@@ -304,6 +304,36 @@ proc renderSvgIntoTarget*(svg: string, target: Image): bool =
   var owed = none(Color)
   renderSvgIntoTarget(svg, target, owed)
 
+proc stretchedInto(target: Image, raster: Option[Image], source, what: string): bool =
+  ## A rung of the degrade ladder: `raster`, at the size the budget allowed,
+  ## stretched onto the whole target, and said.
+  if raster.isNone:
+    return false
+  try:
+    target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
+  except PixieError:
+    return false
+  log(%*{
+    "event": "render:degraded",
+    "source": source,
+    "width": raster.get().width,
+    "height": raster.get().height,
+    "targetWidth": target.width,
+    "targetHeight": target.height,
+    "headroomBytes": availableRenderHeadroomBytes(),
+    "reason": what & " raster capped by the render budget",
+  })
+  true
+
+proc degradeRungs(target: Image): seq[tuple[width, height: int]] =
+  ## The ladder's rasters: the bounded size, then half and a quarter of it,
+  ## each smaller than the target.
+  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
+  for divisor in [1, 2, 4]:
+    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
+    if rung notin result and (rung.width < target.width or rung.height < target.height):
+      result.add(rung)
+
 proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHeight: int): bool =
   ## The SVG rung of the degrade ladder (decodeIntoTargetWithDegrade is the
   ## decoders'): rasterize at a size the budget allows, then stretch that onto
@@ -324,24 +354,7 @@ proc renderSvgDegradedInto*(root: SvgNode, target: Image, rasterWidth, rasterHei
     return false
   if rasterWidth >= target.width and rasterHeight >= target.height:
     return false
-  let raster = decodeSvgWithFallback(root, rasterWidth, rasterHeight)
-  if raster.isNone:
-    return false
-  try:
-    target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
-  except PixieError:
-    return false
-  log(%*{
-    "event": "render:degraded",
-    "source": "svg",
-    "width": rasterWidth,
-    "height": rasterHeight,
-    "targetWidth": target.width,
-    "targetHeight": target.height,
-    "headroomBytes": availableRenderHeadroomBytes(),
-    "reason": "SVG raster capped by the render budget",
-  })
-  true
+  target.stretchedInto(decodeSvgWithFallback(root, rasterWidth, rasterHeight), "svg", "SVG")
 
 proc renderSvgDegradedInto*(svg: string, target: Image, rasterWidth, rasterHeight: int): bool =
   renderSvgDegradedInto(svgRoot(svg), target, rasterWidth, rasterHeight)
@@ -362,13 +375,7 @@ proc renderSvgIntoTargetWithDegrade*(root: SvgNode, target: Image, owed: var Opt
   if owed.isSome:
     payBackground(target, owed.get())
     owed = none(Color)
-  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
-  var rungs: seq[tuple[width, height: int]] = @[]
-  for divisor in [1, 2, 4]:
-    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
-    if rung notin rungs and (rung.width < target.width or rung.height < target.height):
-      rungs.add(rung)
-  for rung in rungs:
+  for rung in target.degradeRungs:
     if renderSvgDegradedInto(root, target, rung.width, rung.height):
       return true
   false
@@ -422,31 +429,9 @@ proc renderListIntoTargetWithDegrade*(list: DisplayList, target: Image, owed: va
   if owed.isSome:
     payBackground(target, owed.get())
     owed = none(Color)
-  let (rasterWidth, rasterHeight) = boundedRequestedDimensions(target.width, target.height)
-  var rungs: seq[tuple[width, height: int]] = @[]
-  for divisor in [1, 2, 4]:
-    let rung: tuple[width, height: int] = (max(1, rasterWidth div divisor), max(1, rasterHeight div divisor))
-    if rung notin rungs and (rung.width < target.width or rung.height < target.height):
-      rungs.add(rung)
-  for rung in rungs:
-    let raster = decodeListWithFallback(list, rung.width, rung.height)
-    if raster.isNone:
-      continue
-    try:
-      target.scaleAndDrawImage(raster.get(), "stretch", blendMode = NormalBlend)
-    except PixieError:
-      continue
-    log(%*{
-      "event": "render:degraded",
-      "source": "ui",
-      "width": rung.width,
-      "height": rung.height,
-      "targetWidth": target.width,
-      "targetHeight": target.height,
-      "headroomBytes": availableRenderHeadroomBytes(),
-      "reason": "UI raster capped by the render budget",
-    })
-    return true
+  for rung in target.degradeRungs:
+    if target.stretchedInto(decodeListWithFallback(list, rung.width, rung.height), "ui", "UI"):
+      return true
   false
 
 proc renderSvgIntoTargetWithDegrade*(svg: string, target: Image): bool =
