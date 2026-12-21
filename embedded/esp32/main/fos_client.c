@@ -5191,6 +5191,18 @@ static void client_task(void *arg)
                 force_render = true;
                 s_scene_render = true;
             }
+            /* The wall-clock schedule, on every pass: a frame that deep-sleeps
+             * reaches none of the waits that tick it, so its entries were
+             * stored at every wake and never fired. The minutes the sleep
+             * covered catch up here (fos_schedule.c keeps its cursor through
+             * the sleep), before the queued switch is applied: an entry's
+             * setCurrentScene only queues one, and applied after it this
+             * pass drew the scene being left, then held the sleep for a
+             * second pass and a second refresh. A check-in wake draws what
+             * fired; a locked screen only a switch (as above: its wakes are
+             * its keys, and a refresh for each would be the lock's picture
+             * again). Rendered on the server, remote_input_pass ticks. */
+            if (fos_schedule_tick() && !fos_screen_locked) force_render = true;
             fos_scenes_apply_pending_selection();
             if (!s_input_served) process_input_events();
             s_input_served = false;
@@ -5424,20 +5436,6 @@ static void client_task(void *arg)
         /* Not gated on wake_check_seconds: a keep-awake hold (a verb that
          * arrived as the pass ended) also lands here with the due date still
          * ahead, and used to render the same scene a second time. */
-        /* The wall-clock schedule is evaluated on every pass, deep-sleep wakes
-         * included. Its tick loops run only while the frame stays awake — a
-         * battery frame's pass ends in esp_deep_sleep without entering one —
-         * so without this its events are synced and stored every wake but never
-         * fired: hours of "schedule:set … unchanged" with no schedule:fire
-         * anywhere, renders running on the interval cadence instead. A fired
-         * event lands here before the switch below is taken, so a
-         * setCurrentScene rides the same path as a cloud one; force_render
-         * stands the check-in skip down and this wake paints what fired. The
-         * cursor in fos_schedule.c survives the sleep, letting the catch-up
-         * window replay the minutes it covered — oldest first, last scene wins. */
-        if (fos_schedule_tick()) {
-            force_render = true;
-        }
         /* This pass switched the resident scene (a cloud "install and
          * activate", a setCurrentScene, a deploy that landed since boot):
          * the panel shows the previous one, so a check-in wake renders

@@ -28,7 +28,8 @@ int fos_schedule_event_count(void);
 void fos_schedule_set_utc_offset_minutes(int minutes);
 int fos_schedule_utc_offset_minutes(void);
 
-/* Called from the render task's wait loop (~1 Hz). Fires matching events:
+/* Called on the render task: from its waits (~1 Hz) and once a pass, which
+ * is the only call a deep-sleeping frame's wake makes. Fires matching events:
  * setCurrentScene selects + requests a render, anything else goes to the
  * Nim runtime as a scene event. Returns true when something fired. */
 bool fos_schedule_tick(void);
