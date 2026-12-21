@@ -873,10 +873,15 @@ export function get(app, context) {
   lives with the app's interpreter, which a deep sleeper or a frame short of
   memory lets go between renders: what must last goes in `app.state`
   (`frameos.setState`) or `frameos.remember`. `memo(Card)` skips a component
-  whose props are the same.
+  whose props are the same. `ref={r}` on an element, `r` from `useRef(null)`,
+  gives `r.current` the box the layout gave it, `{x, y, width, height}` in the
+  UI's pixels, before the effects run (a function ref, `ref={(box) => ...}`,
+  is called with it): measure there and set state in an effect, and the same
+  render draws what it set. It is a box, not an element: no methods to call.
 - A `signal(v)` (FrameOS 2026.11.14+) is a value several components share:
   one that reads `x.value` is subscribed, and setting it redraws just those
-  components, without running `get()`.
+  components, without running `get()`. A handler that also calls
+  `frameos.setState` runs `get()`.
 - Fields: `<input value={v} onChange={(e) => { v = e.target.value }} />`
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`

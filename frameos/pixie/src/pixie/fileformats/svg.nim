@@ -43,7 +43,7 @@ type
     ## inherits, hashed, the parse it takes nodes from (`previous`) and that
     ## one's spans by node (an index + 1 a slot), and how many gradients it
     ## parsed (a node with one under it is never taken again).
-    contexts: seq[uint64]
+    contexts: seq[(uint64, uint64)] ## what each level inherits, and the same but for its transforms
     previous: Svg
     lookup: seq[int32]
     gradients: int32
@@ -51,9 +51,11 @@ type
   SvgSpan = object
     ## A node of a parse and the elements it became (`first` ..< `last`),
     ## under what it inherited (`context`, 0: never taken again), and the
-    ## spans of the nodes under it (`inner`, after it).
+    ## spans of the nodes under it (`inner`, after it). `moved`: the same
+    ## but for the transforms it inherited, so a shape a moved group holds is
+    ## its elements again, under the group's new transform.
     node: SvgNode
-    context: uint64
+    context, moved: uint64
     first, last, inner: int32
 
   SvgElement = ref object
@@ -1142,22 +1144,32 @@ proc parseSvgElement(
   elements: var seq[SvgElement]
 )
 
-proc contextOf(outer: uint64, node: SvgNode): uint64 =
+proc contextOf(outer: (uint64, uint64), node: SvgNode): (uint64, uint64) =
   ## What the children of `node` inherit, as a hash: `outer`, what `node`
   ## inherited, with its tag and attributes (a group's or a nested `<svg>`'s
   ## properties are those of the one around it read with its own attributes,
   ## and the document's are its size's), so two nodes that are one node parse
-  ## into the same elements under the same context. Never 0.
-  var h = outer
-  template mix(v: uint64) = h = (h xor v) * 1099511628211'u64
-  template mixS(t: string) =
-    mix(t.len.uint64)
-    for c in t: mix(c.uint64)
-  mixS(node.tag)
+  ## into the same elements under the same context. Never 0. And the same
+  ## without the `transform`s: what they inherit but where they are.
+  var (h, m) = outer
+  template mix(x: var uint64, v: uint64) = x = (x xor v) * 1099511628211'u64
+  template mixS(t: string, moves: bool) =
+    mix(h, t.len.uint64)
+    for c in t: mix(h, c.uint64)
+    if not moves:
+      mix(m, t.len.uint64)
+      for c in t: mix(m, c.uint64)
+  mixS(node.tag, false)
   for (name, value) in node.attrs:
-    mixS(name)
-    mixS(value)
-  h or 1
+    let moves = name == "transform"
+    mixS(name, moves)
+    mixS(value, moves)
+  (h or 1, m or 1)
+
+const MovableShapes = ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image"]
+  ## A node that is its own elements, each under its own `transform` and
+  ## what it inherited: under a group that moved, the same elements with that
+  ## transform (parseSvgElement).
 
 proc slotOf(spans: seq[SvgSpan], lookup: var seq[int32], node: SvgNode): int =
   ## The slot of `lookup` (spans by node, open addressing) that holds the
@@ -1188,6 +1200,7 @@ when defined(testing):
   var
     svgNodesTakenForTest* = 0  ## nodes a parse took from the parse before (`previous`)
     svgNodesParsedForTest* = 0 ## nodes a parse that keeps spans parsed
+    svgNodesMovedForTest* = 0  ## shapes a parse took from the parse before under a new transform
 
 proc parseSvgElement(
   node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
@@ -1204,7 +1217,7 @@ proc parseSvgElement(
     node.parseSvgNode(svg, propertiesStack, elements)
     return
   let
-    context = reuse.contexts[^1]
+    (context, unmoved) = reuse.contexts[^1]
     before = reuse.previous
   if not before.isNil:
     let k = before.spans.slotOf(reuse.lookup, node)
@@ -1224,17 +1237,42 @@ proc parseSvgElement(
       when defined(testing):
         inc svgNodesTakenForTest
       return
+    if reuse.lookup[k] != 0 and before.spans[reuse.lookup[k] - 1].moved == unmoved and
+        before.spans[reuse.lookup[k] - 1].moved != 0 and before.spans[reuse.lookup[k] - 1].inner == 0 and
+        node.tag in MovableShapes and node.children.len == 0 and node.attr("style").len == 0:
+      # A shape under a group that moved (the DVD logo's): what it inherited
+      # but the transforms is the same, so its elements are the ones before
+      # under the new transform, made as the parse makes it (what it inherits,
+      # times its own), not parsed again.
+      let
+        k = reuse.lookup[k] - 1
+        span = before.spans[k]
+        own = node.attr("transform")
+        inherited = propertiesStack[^1].transform
+        transform = if own.len == 0: inherited else: inherited * parseSvgTransform(own)
+        first = elements.len.int32
+      for i in span.first ..< span.last:
+        let was = before.elements[i]
+        var props = was.props
+        props.transform = transform
+        elements.add SvgElement(path: was.path, late: was.late, props: props, bounds: rect(0, 0, -1, -1))
+      svg.spans.add SvgSpan(node: node, context: context, moved: unmoved, first: first,
+        last: elements.len.int32)
+      when defined(testing):
+        inc svgNodesMovedForTest
+      return
   when defined(testing):
     inc svgNodesParsedForTest
   let
     at = svg.spans.len
     defs = reuse.gradients
-  svg.spans.add SvgSpan(node: node, context: context, first: elements.len.int32)
+  svg.spans.add SvgSpan(node: node, context: context, moved: unmoved, first: elements.len.int32)
   node.parseSvgNode(svg, propertiesStack, elements)
   svg.spans[at].last = elements.len.int32
   svg.spans[at].inner = int32(svg.spans.len - at - 1)
   if reuse.gradients != defs:
     svg.spans[at].context = 0
+    svg.spans[at].moved = 0
 
 proc parseSvgNode(
   node: SvgNode, svg: Svg, propertiesStack: var seq[SvgProperties],
@@ -1475,7 +1513,8 @@ proc parseSvg*(
       propertiesStack = @[rootProps]
       reuse: SvgReuse
     if spans and not lateData:
-      reuse.contexts.add contextOf(uint64(result.width) shl 32 or uint64(result.height), root)
+      let size = uint64(result.width) shl 32 or uint64(result.height)
+      reuse.contexts.add contextOf((size, size), root)
       if not previous.isNil and previous.spans.len > 0:
         reuse.previous = previous
         reuse.lookup = previous.spanLookup()

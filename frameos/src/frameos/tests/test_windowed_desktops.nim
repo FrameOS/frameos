@@ -14,7 +14,8 @@ import ../js_runtime/app_runtime
 import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
-from ../utils/svg_frames import svgFramePixelsForTest, beginPanelFrame, endPanelFrame, panelBufferGeneration
+from ../utils/svg_frames import svgFramePixelsForTest, svgFrameMovedForTest, beginPanelFrame, endPanelFrame,
+  panelBufferGeneration
 import ../events_gen
 import ./repo_scenes
 
@@ -401,7 +402,9 @@ suite "the Windows 98 desktop":
     let moved = winOf("tests/green")
     check moved{"x"}.getInt() == x0 + 100
     check moved{"y"}.getInt() == y0 + 50
-    check desk().state{"drag"}.kind == JNull
+    # The drag under way is the desktop's signal, never its state: a press
+    # and its moves run no get().
+    check desk().state{"drag"}.isNil or desk().state{"drag"}.kind == JNull
     let image = pass()
     shot(image, "4-dragged")
     check image.color(x0 + 100 + 20, y0 + 50 + 60) == colored("#00ff00")
@@ -4341,6 +4344,98 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
     check differ == 0
     check problems.len == 0
     rhythmCanvasGeneration = nil
+    desk().state["openScenes"] = %*[]
+    chooseLayout("")
+    discard pass()
+
+  test "its frame and title bar move as pixels from the buffer before, every buffer a whole render":
+    # The chrome around a window that moved: its pixels from the newest other
+    # buffer, where it was there (the holes left to their scenes), and drawn
+    # only what it uncovered and what in it does not move exactly (the title
+    # bar's gradient on a dithered panel, its icons). Its frame and title bar
+    # were drawn where it was and where it is at every move, 77 ms of the
+    # Advance 7.0"'s 117 ms of raster (2026-12-20). RGB565 as that panel's,
+    # dithered, each buffer's writes counted as the firmware counts them.
+    var buffers: array[3, Image]
+    for i in 0 .. 2:
+      buffers[i] = newImage565(W, H)
+      buffers[i].ditherStores = true
+    var turn = 0
+    proc kept(): Image =
+      clock += 0.01
+      rhythmClockOverride = clock
+      let image = buffers[turn mod 3]
+      inc turn
+      beginPanelFrame(image.bufferPointer, 0)
+      let context = ExecutionContext(scene: current, event: "render", payload: %*{},
+        image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      result = render(current, context)
+      endPanelFrame()
+    proc whole(): Image =
+      ## The same pass drawn whole, into an image no record knows.
+      let image = newImage565(W, H)
+      image.ditherStores = true
+      let context = ExecutionContext(scene: current, event: "render", payload: %*{},
+        image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      render(current, context)
+    rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
+    panelBufferGeneration = proc(buffer: pointer): int64 {.nimcall, raises: [].} = 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout(Layout)
+    discard focusOn("tests/blue")
+    discard kept()
+    discard focusOn("tests/slow")
+    for i in 0 .. 3: discard kept()
+    let slow = hosted["tests/slow"]
+    check isHole(slow)
+    let w = winOf("tests/slow")
+    let (x0, y0) = (w{"x"}.getInt(), w{"y"}.getInt())
+    let runs = slow.state{"runs"}.getInt()
+    discard send("pointerDown", at(x0 + 60, y0 + 14))
+    discard kept()
+    var copies = 0
+    for i in 1 .. 9:
+      discard send("pointerMove", at(x0 + 60 + i * 11, y0 + 14 + i * 7))
+      let image = kept()
+      if svgFrameMovedForTest:
+        inc copies
+        check svgFramePixelsForTest < W * H div 8
+      let expected = whole()
+      var differ = 0
+      for y in 0 ..< H:
+        for x in 0 ..< W:
+          if expected[x, y] != image[x, y]: inc differ
+      check differ == 0
+    discard send("pointerUp", at(x0 + 60 + 99, y0 + 14 + 63, %*{"buttons": 0}))
+    for i in 0 .. 2: discard kept()
+    check slow.state{"runs"}.getInt() == runs
+    # Every move but the first (no other buffer had a frame of it moving yet).
+    check copies >= 7
+    # Passes in which the desktop's chrome was not due (its scenes in their
+    # holes alone) keep each buffer's record of it: a second drag after them
+    # moves the window from its first frames, not drawn whole three times.
+    for i in 0 .. 5: discard kept()
+    let (x1, y1) = (x0 + 99, y0 + 63)
+    discard send("pointerMove", at(x1 + 60, y1 + 14, %*{"buttons": 0})) # a move before the press: nothing to draw
+    discard send("pointerDown", at(x1 + 60, y1 + 14))
+    var whole2 = 0
+    for i in 1 .. 4:
+      discard send("pointerMove", at(x1 + 60 - i * 7, y1 + 14 - i * 5))
+      let image = kept()
+      if svgFramePixelsForTest >= W * H div 2:
+        inc whole2
+      let expected = whole()
+      var differ = 0
+      for y in 0 ..< H:
+        for x in 0 ..< W:
+          if expected[x, y] != image[x, y]: inc differ
+      check differ == 0
+    check whole2 == 0
+    discard send("pointerUp", at(x1 + 60 - 28, y1 + 14 - 20, %*{"buttons": 0}))
+    for i in 0 .. 2: discard kept()
+    check problems.len == 0
+    rhythmCanvasGeneration = nil
+    panelBufferGeneration = nil
     desk().state["openScenes"] = %*[]
     chooseLayout("")
     discard pass()

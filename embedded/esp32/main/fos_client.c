@@ -22,6 +22,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "nvs.h"
@@ -1969,7 +1970,7 @@ static bool read_answer(esp_http_client_handle_t client, uint8_t *into, size_t n
 {
     size_t got = 0;
     while (got < n) {
-        int r = esp_http_client_read(client, (char *)into + got, (int)(n - got));
+        int r = fos_http_read(client, (char *)into + got, (int)(n - got));
         if (r <= 0) return false;
         got += (size_t)r;
     }
@@ -1988,7 +1989,7 @@ static bool read_fosb_payload(esp_http_client_handle_t client, pull_inflater_t *
     bool more = true;
     for (;;) {
         if (in_at == in_len && more) {
-            int r = esp_http_client_read(client, (char *)chunk, PULL_WIRE_CHUNK);
+            int r = fos_http_read(client, (char *)chunk, PULL_WIRE_CHUNK);
             if (r <= 0) {
                 more = false;
                 r = 0;
@@ -2078,7 +2079,7 @@ static bool usb_disk_take_file(esp_http_client_handle_t client, remote_pull_t *p
         got = whole ? room : 0;
     } else {
         int r;
-        while (got < room && (r = esp_http_client_read(client, (char *)bytes + got, (int)(room - got))) > 0) {
+        while (got < room && (r = fos_http_read(client, (char *)bytes + got, (int)(room - got))) > 0) {
             got += (size_t)r;
         }
         /* In chunks, the last one says it is the last. An answer with neither
@@ -2229,7 +2230,7 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
     if (pull->outcome == FOS_RENDER_PULL_REFUSED) {
         /* `{"error": "not_server_rendered" | "cloud_rendered_frame_quota_exceeded", …}` */
         char text[192];
-        int read = esp_http_client_read(client, text, sizeof(text) - 1);
+        int read = fos_http_read(client, text, sizeof(text) - 1);
         text[read > 0 ? read : 0] = '\0';
         cJSON *answer = cJSON_Parse(text);
         const char *code = cJSON_GetStringValue(cJSON_GetObjectItem(answer, "error"));
@@ -2270,7 +2271,7 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
     if (header.version == 1) {
         size_t received = 0;
         while (received < buf_len) {
-            int r = esp_http_client_read(client, (char *)buf + received, buf_len - received);
+            int r = fos_http_read(client, (char *)buf + received, buf_len - received);
             if (r <= 0) break;
             received += r;
         }
@@ -3878,6 +3879,8 @@ static void show_portal_screen(void)
 }
 
 static uint32_t s_renders_dropped = 0; /* renders a press came during (render_once's code 2) */
+/* The next render logs in full (below, with the burst's rules). */
+static bool s_loud_next;
 static uint32_t s_renders_dropped_told = 0; /* ... as the last summary line said */
 
 /* The renders dropped for a press since the last summary line (`render:burst`,
@@ -4050,7 +4053,15 @@ static esp_err_t render_once(bool quiet)
                 if (render_mhz > wait_mhz) fos_cpu_set_mhz(wait_mhz);
                 s_renders_dropped++;
                 if (s_events) xEventGroupSetBits(s_events, SCENE_RENDER_BIT);
-                if (!quiet) ESP_LOGI(TAG, "render dropped for a press (%u so far)", (unsigned)s_renders_dropped);
+                if (!quiet) {
+                    /* Its `started` line is on the console: the render that
+                     * answers the press is logged in full in its place, so a
+                     * scene's first picture still says it was drawn (a bench
+                     * and a deploy wait for its render:done), even when the
+                     * swipe that opened it drops it with its own release. */
+                    s_loud_next = true;
+                    fos_log_ring_printf("render #%lu dropped for a press", (unsigned long)render_attempt);
+                }
                 return ESP_OK;
             }
             err = code == 0 ? ESP_OK : ESP_FAIL;
@@ -4602,7 +4613,7 @@ static bool s_quiet = false;
 /* Somebody asked for a render while an animation ran (a cloud or HTTP
  * render, a scene switch): that frame logs in full, so its render:done and
  * the cloud's render announce do not wait for the next ten seconds. */
-static bool s_loud_next = false;
+static bool s_loud_next = false; /* declared above render_once */
 /* The pass about to start renders because the scene asked (SCENE_RENDER_BIT)
  * and nothing else did: a frame of a burst (fos_animation.h). */
 static bool s_scene_render = false;

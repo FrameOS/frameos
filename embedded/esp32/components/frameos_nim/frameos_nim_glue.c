@@ -2,6 +2,7 @@
  * Owns NimMain() (one-shot Nim module init), the log hook, and the
  * outbound-HTTP hook the Nim http_client HAL calls into. */
 #include "frameos_nim.h"
+#include "fos_http_read.h"
 #include "fos_log_ring.h"
 #include "fos_heap_walk.h"
 #include "fos_qjs_glue.h"
@@ -2145,6 +2146,8 @@ struct fos_nim_http_stream {
     esp_http_client_handle_t client;
     http_head_t head;
     stream_inflater_t *z;
+    bool ended;   /* the body ended or the connection failed: never read again */
+    int end_code; /* what each read after that answers: 0 the end, -1 cut */
 };
 
 static esp_http_client_handle_t http_open_request(
@@ -2153,6 +2156,7 @@ static esp_http_client_handle_t http_open_request(
     const char *headers, size_t headers_len,
     int timeout_ms, int *out_status, int64_t *out_content_length,
     char *err_buf, size_t err_buf_len, http_head_t *head);
+
 
 /* Where the answer came from is asked for with the caller's buffer: whether
  * it is (no buffer, or no memory for the Location beside it, and it is not). */
@@ -2195,6 +2199,7 @@ fos_nim_http_stream *fos_nim_http_stream_open(
         free(stream);
         return NULL;
     }
+    fos_http_forget_tls_error(stream->client); /* (stream_read_client) */
     return stream;
 }
 
@@ -2226,6 +2231,7 @@ fos_nim_http_stream *fos_nim_http_stream_open_text(
         free(stream);
         return NULL;
     }
+    fos_http_forget_tls_error(stream->client);
     if (stream->head.encoding == HEAD_PLAIN) return stream;
     stream_inflater_t *z = stream->head.encoding == HEAD_OTHER ? NULL
         : heap_caps_calloc(1, sizeof(*z), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -2267,6 +2273,23 @@ static size_t gzip_header_len(const uint8_t *p, size_t len)
     return at <= len ? at : 0;
 }
 
+/* The body off the connection, and never again once it ended or failed
+ * (fos_http_read.h says why): what came before a TLS failure is the body's,
+ * and the reads after it say it was cut. */
+static int stream_read_client(fos_nim_http_stream *stream, char *buf, int len)
+{
+    if (stream->ended) return stream->end_code;
+    int r = esp_http_client_read(stream->client, buf, len);
+    int tls_code = 0;
+    esp_http_client_get_and_clear_last_tls_error(stream->client, &tls_code, NULL);
+    if (tls_code != 0 && r == 0) r = -1;
+    if (r <= 0 || tls_code != 0) {
+        stream->ended = true;
+        stream->end_code = r < 0 || tls_code != 0 ? -1 : 0;
+    }
+    return r;
+}
+
 /* Inflated bytes of the body into `buf`: as fos_nim_http_stream_read. */
 static int stream_inflate(fos_nim_http_stream *stream, uint8_t *buf, size_t len)
 {
@@ -2285,7 +2308,7 @@ static int stream_inflate(fos_nim_http_stream *stream, uint8_t *buf, size_t len)
         if (z->in_at == z->in_len && z->more) {
             /* A gzip header not whole yet stays in front of what comes next. */
             size_t have = z->gzip_header ? z->in_len : 0;
-            int r = esp_http_client_read(stream->client, (char *)z->wire + have, (int)(STREAM_WIRE_BYTES - have));
+            int r = stream_read_client(stream, (char *)z->wire + have, (int)(STREAM_WIRE_BYTES - have));
             if (r <= 0) {
                 z->more = false;
                 r = 0;
@@ -2332,7 +2355,7 @@ int fos_nim_http_stream_read(fos_nim_http_stream *stream, void *buf, size_t len)
     if (stream == NULL || stream->client == NULL || buf == NULL) return -1;
     if (len > (size_t)INT_MAX) len = INT_MAX;
     if (stream->z != NULL) return stream_inflate(stream, buf, len);
-    return esp_http_client_read(stream->client, (char *)buf, (int)len);
+    return stream_read_client(stream, (char *)buf, (int)len);
 }
 
 void fos_nim_http_stream_close(fos_nim_http_stream *stream)
@@ -2568,8 +2591,9 @@ static fos_nim_body_status_t http_spill_remaining(
     }
 
     size_t total = buffered;
+    fos_http_forget_tls_error(client);
     while (ok) {
-        int r = esp_http_client_read(client, (char *)io, FOS_NIM_HTTP_SPILL_IO_BYTES);
+        int r = fos_http_read(client, (char *)io, FOS_NIM_HTTP_SPILL_IO_BYTES);
         if (r < 0) {
             status = FOS_NIM_BODY_READ_FAILED;
             break;
@@ -3268,7 +3292,8 @@ static esp_http_client_handle_t http_open_request(
            (*out_status == 301 || *out_status == 302 || *out_status == 303 ||
             *out_status == 307 || *out_status == 308)) {
         char drain[512];
-        while (esp_http_client_read(client, drain, sizeof(drain)) > 0) {}
+        fos_http_forget_tls_error(client);
+        while (fos_http_read(client, drain, sizeof(drain)) > 0) {}
         if (esp_http_client_set_redirection(client) != ESP_OK) break;
         /* The Location header is attacker-controlled even when the first hop
          * was not: an open redirect on a public host, or a provider-installed
@@ -3440,6 +3465,7 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
      * or the (possibly much smaller) storage cap once it spilled. */
     size_t effective_limit = limit;
 
+    fos_http_forget_tls_error(client);
     while (true) {
         if (cur == NULL || cur_len == cur_cap) {
             if (cur != NULL) {
@@ -3518,7 +3544,7 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
             cur_cap = want;
             cur_len = 0;
         }
-        int r = esp_http_client_read(client, (char *)cur + cur_len, cur_cap - cur_len);
+        int r = fos_http_read(client, (char *)cur + cur_len, cur_cap - cur_len);
         if (r < 0) {
             ESP_LOGW(TAG, "%s %s: response read failed, internal=%u psram=%u",
                      method ? method : "GET", log_url,

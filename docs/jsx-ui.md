@@ -93,11 +93,37 @@ glyph). No element is compared with another field by field, and no list is
 aligned. Nothing of an SVG stands between the layout and the rasterizer: the
 items are drawn by pixie's fills and picture draw directly.
 
+**A box that moved is moved as pixels.** An absolute box whose place changed
+and nothing else (a window dragged, a popup put elsewhere) is emitted where it
+was first drawn (`emittedAt`, its anchor), so what it holds is taken back as
+the same items, inside a group that moves it there (`mover`: `ui/layout.nim`);
+a box a `translate-*` moves by whole pixels is a mover too. A frame kept of
+the list before finds the group (`groupMove`): when its first item is an
+opaque square box over all it holds and it moved by whole pixels, its pixels
+move (in a whole frame inside the buffer; in a desktop's chrome around holes,
+whose scenes drew this pass already, from the newest other buffer, this
+buffer having first taken that one's pixels where their frames differ), and
+drawn is what it uncovered, what in it does not move exactly (a gradient, an
+`<svg>`, a picture not in the canvas's format: a dithered panel stores those
+by the pixel's place) and what else changed. A square box's shape or border
+ring on whole pixels moves exactly wherever it lands, and is filled without
+the rasterizer (pixie's `fillWholePixels`: every pixel it covers it covers
+wholly, stored as the rasterizer stores a covered pixel), and so does a
+picture copied straight (its format, its own size, opaque). A clip around it
+that stays put (a desktop cutting a window at its edge) moves what showed of
+it in both frames and draws what comes out from behind. What reads an item's
+place reads it through its groups (`place`, `slots`), never its own x and y.
+The Windows 98 desktop's 360x300 window on the Advance 7.0" drags at 7.3 fps
+where it was 3.6, and one too big for the desk, cut at its edge and drawn as
+a picture, at 6.2 to 7.0 where it was 1.7 (2026-12-21, docs/greenfield.md
+4.5).
+
 A list is in the UI's own units and drawn at any size, its root scaled to the
 target (render scale 2, a degraded raster), as its SVG was. An item keeps
-its paint bounds for the transform it was last measured under, and a window
-of a repaint draws only the items that can touch it, from the topmost one
-that hides it (`hiddenUnder`).
+its paint bounds for the transform it was last measured under, and under the
+same moved (a box that moved, a scroll) its bounds moved, a hair wider for
+the rounding, not measured again; a window of a repaint draws only the items
+that can touch it, from the topmost one that hides it (`hiddenUnder`).
 
 What it saves, measured on DVD Logo Bounce (a full-screen SVG every frame)
 on a laptop: the frame took 104 µs from markup and 64 µs from JSX, the
@@ -338,10 +364,14 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) =
   that reads a signal gets a record (`js_runtime/jsx_native.nim`), made at
   its first read, so an app with no signals makes none and pays nothing.
 - **Anything else is a whole `get()`**, as before: a handler that set no
-  signal, a different config, the scene's own interval, a render from
-  outside. So the rule an app keeps: a handler that sets a signal changes
-  nothing else that `get()` reads (a module variable it changes there shows
-  at the next whole render).
+  signal, one that set the scene's state (`frameos.setState`, which `get()`
+  reads) with its signals or without, a different config, the scene's own
+  interval, a render from outside. So the rule an app keeps: a handler that
+  sets a signal changes nothing else that `get()` reads but through
+  `frameos.setState` (a module variable it changes there shows at the next
+  whole render). Until 2026-12-21 a handler that set both was drawn as the
+  signals' partial render, the state's change not shown: a desktop's window
+  let go (its drag's signal, its place in the state) went back where it was.
 - **A list wants a signal per item**, as above: one `selected` signal that
   every cell compares with makes every cell run when it is set.
 
@@ -407,7 +437,7 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   for runs again with them, as in React, and `memo(Component)` is the
   comparison: equal props, and it does not run. A handler that set states
   and signals and nothing else gets a render of the marked components and no
-  `get()`; anything else is a whole `get()`, as in "Signals" above, with the
+  `get()`; anything else (the scene's state set too) is a whole `get()`, as in "Signals" above, with the
   same rule for the app. A state set where no handler runs (a timer, a
   fetch's answer, `onEvent`) asks for that render itself.
 - **Children are matched** by `key` among their siblings, else by their

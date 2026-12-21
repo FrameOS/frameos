@@ -104,6 +104,7 @@ type
     list*: DisplayList
     vx*, vy*, vw*, vh*, sy*, maxY*: int
     backdrop*: ColorRGBA
+    cx*: int ## where `vx` is on the UI's canvas: a box that moved (`mover`) emits where it was
 
   UiInput* = object
     ## What the pointer was doing when this layout was asked for: the keys of
@@ -844,6 +845,10 @@ proc build(n: SvgNode, inherited: Text, rootW, rootH: float32, depth: int,
   result.key = key
   if not prev.isNil and prev.key == key:
     result.own = prev.own # what its last emit made, for this one's to take back
+    # Where it was emitted (`emittedAt`): an absolute box that only moved is
+    # emitted there again and moved (`mover`). Never taken back by it: a new
+    # node's `emittedFor` matches no call.
+    result.emittedAt = prev.emittedAt
   result.fieldBox = n.attr("look") == "field"
   result.hover = cfHover in flags
   result.active = cfActive in flags
@@ -2017,6 +2022,9 @@ var
     ## layer's to say (utils/svg_frames.nim).
   layersDrawn {.threadvar.}: seq[UiLayer] ## what the last layout drew as layers (takeLayers)
   scrollersEmitted {.threadvar.}: int ## the boxes this layout emitted that may be layers, so far
+  emitShift {.threadvar.}: array[2, float32]
+    ## How far the movers being emitted move what they hold (`mover`): what
+    ## is emitted is where they were, the UI's pixels this much further.
 
 proc offerLayers*(on: bool) =
   ## For the next layout only (its UiInput is the C one's, field for field).
@@ -2226,7 +2234,11 @@ proc wrapMoved(drawn: var seq[DlItem], first: int, regions: var seq[UiRegion], f
   m[1, 1] = q4(d)
   m[2, 0] = q4(e)
   m[2, 1] = q4(f)
-  let group = own.take(DlItem(kind: dlOpen, m: m, clip: rect(0, 0, -1, -1), span: int32(drawn.len - first)))
+  # Moved and not turned or scaled, it is a mover too: a step by whole pixels
+  # moves its pixels (display_list's groupMove), not drawn where it was and is.
+  let translates = m[0, 0] == 1 and m[1, 1] == 1 and m[0, 1] == 0 and m[1, 0] == 0
+  let group = own.take(DlItem(kind: dlOpen, m: m, clip: rect(0, 0, -1, -1), span: int32(drawn.len - first),
+    mover: (if translates: int32((own.key - 1) div 16 + 1) else: 0'i32))) # the node's key + 1
   drawn.insert(group, first)
   drawn.add own.take(closeItem)
   template map(px, py: float32): (float32, float32) = (a * px + c * py + e, bb * px + d * py + f)
@@ -2709,12 +2721,26 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
   defer:
     n.box.bg = painted[0]
     n.box.borderColor = painted[1]
-  let
+  var
     # Whole pixels: boxes that touch share an edge, and fills stay crisp.
     x = round(ox + n.x)
     y = round(oy + n.y)
+  let
     w = round(ox + n.x + n.size.x) - x
     h = round(oy + n.y + n.size.y) - y
+  # An absolute box that only moved (a window dragged): emitted where it was
+  # (`emittedAt`, its anchor), so what it holds is taken back as the same
+  # items, and moved there by a group of its own (`mover`), which a frame kept
+  # of the list before moves as pixels (ui/display_list.nim groupMove) instead
+  # of drawing it again where it was and where it is.
+  let mover = n.kind == ukBox and b.absolute and not n.moving and w > 0 and h > 0 and
+    (when defined(frameosWasm): not textsSeenOn else: true)
+  var shift: array[2, float32]
+  if mover and n.emittedAt[2] == w and n.emittedAt[3] == h and (n.emittedAt[0] != x or n.emittedAt[1] != y):
+    shift = [x - n.emittedAt[0], y - n.emittedAt[1]]
+    x = n.emittedAt[0]
+    y = n.emittedAt[1]
+  let
     cx = x + b.pad[3] + b.border[3]
     cy = y + b.pad[0] + b.border[0]
     cw = w - b.padX
@@ -2751,6 +2777,26 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
+  # A mover's group, its place kept for it while what it holds is emitted,
+  # and what that holds moved with it: its regions, and the canvas columns of
+  # its layers (`emitShift`).
+  let moved = shift != [0'f32, 0]
+  let (groupAt, regionsAt) = (drawn.len, regions.len)
+  if moved:
+    drawn.add nil
+    emitShift = [emitShift[0] + shift[0], emitShift[1] + shift[1]]
+  defer:
+    if moved:
+      emitShift = [emitShift[0] - shift[0], emitShift[1] - shift[1]]
+      drawn[groupAt] = DlItem(kind: dlOpen, m: translate(vec2(shift[0], shift[1])), clip: rect(0, 0, -1, -1),
+        span: int32(drawn.len - groupAt - 1), mover: int32(n.key + 1))
+      drawn.add closeItem
+      for i in regionsAt ..< regions.len:
+        template r: untyped = regions[i]
+        r.x += shift[0]
+        r.y += shift[1]
+        r.visible = [r.visible[0] + shift[0], r.visible[1] + shift[1], r.visible[2] + shift[0],
+          r.visible[3] + shift[1]]
   # Taken back only as it was emitted, layers offered or not: a box whose
   # subtree drew layers holds a ring's pictures, which hold the ring, and one
   # emitted without them lists none to draw (a finger's press, which offers
@@ -2766,6 +2812,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
       regions.add region
     for layer in n.emittedLayers:
       layersDrawn.add layer
+      layersDrawn[^1].cx = layer.vx + int(emitShift[0])
     if n.emittedScrollers:
       inc scrollersEmitted
     when defined(frameosWasm):
@@ -2922,7 +2969,7 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
         # place of what it holds, once that has its pictures (fillUrlImages
         # and the others walk it first).
         layersDrawn.add UiLayer(key: n.key, group: view, vx: int(vx), vy: int(vy), vw: int(vw),
-          vh: int(vh), sy: int(sy), maxY: int(round(n.maxY)), backdrop: backdrop)
+          vh: int(vh), sy: int(sy), maxY: int(round(n.maxY)), backdrop: backdrop, cx: int(vx + emitShift[0]))
       elif view.layer.len > 0:
         # Taken back from a layer: what it holds is drawn again.
         view.layer.setLen(0)
@@ -3545,6 +3592,7 @@ proc layoutUi*(root: SvgNode, width, height: int, input: var UiInput,
   layersDrawn.setLen(0)
   scrollersEmitted = 0
   emitClips = 0
+  emitShift = [0'f32, 0]
   when defined(frameosWasm):
     textsSeen.setLen(0)
   if input.pressed.len > 0:

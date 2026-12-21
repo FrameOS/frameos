@@ -31,7 +31,8 @@ import frameos/panel_shape
 import frameos/refresh_interval
 import frameos/layout_choice
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes, restorePanelRegion
+from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes, restorePanelRegion,
+  restorePanelChrome
 from frameos/loading_mark import LoadingMarkMinIntervalSeconds
 from frameos/utils/memory import availableRenderBytes, availableRenderHeadroomBytes, runsAsEmbedded
 
@@ -868,6 +869,8 @@ proc rhythmRestoreChrome*(host: FrameScene, image: Image) =
   for r in aroundHoles(image.width, image.height, holes):
     if r.w > 0 and r.h > 0:
       copyPixels(image.view(r.x, r.y, r.w, r.h), src.view(host.canvasX.int + r.x, host.canvasY.int + r.y, r.w, r.h))
+  if not src.isView and not image.isView:
+    restorePanelChrome(image, src.bufferPointer)
 
 proc rhythmChromeRan*(host: FrameScene, decision: RhythmDecision, nextSleep: float) =
   ## The UI just drew around its holes: schedule it (a due run only). Its own

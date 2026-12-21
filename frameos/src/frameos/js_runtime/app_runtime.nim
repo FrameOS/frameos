@@ -1147,10 +1147,15 @@ proc jsSetNextSleep(ctx: ptr JSContext, seconds: JSValue): JSValue {.nimcall.} =
     e.context.nextSleep = toNimFloat(ctx, seconds)
   return jsUndefSentinel(ctx)
 
+var stateSets {.threadvar.}: uint32
+  ## frameos.setState calls so far: a UI's handler that made one asks for a
+  ## whole get(), whatever signals it set too (callJsxHandler).
+
 proc jsSetState(ctx: ptr JSContext, key: JSValue, value: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
+  inc stateSets
 
   let stateKey = toNimString(ctx, key)
   if stateKey.len == 0:
@@ -6082,6 +6087,7 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       discard JS_SetPropertyStr(ctx, e, "target", eventObject())
     var returned: JSValue
     let marks = signalMarks()
+    let sets = stateSets
     # A handler may want memory (a link's page fetched): a box at rest lets
     # its rings go before any handler but its own scroll's, as before a get()
     # anything else asked for. A tap on a list made one at its press: the
@@ -6103,11 +6109,14 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
         let refused = JS_IsException(returned) == 0 and jsIsBool(returned) and
           not toNimBool(ctx, returned)
         # Signals set: the components that read them may do (partialRender).
-        # Nothing set: what changed is anyone's guess, get() runs. A scroll
-        # handler that returns false and set none changed nothing get()
-        # reads: the box scrolls on the tree it has (a list whose rows built
-        # still cover what shows, docs/jsx-ui.md "Scrolling and clipping").
-        if JS_IsException(returned) == 0 and signalMarks() != marks:
+        # Nothing set: what changed is anyone's guess, get() runs, and so it
+        # does for the scene's state set, which get() reads, with signals or
+        # without (a window let go: its drag's signal and its place in the
+        # state). A scroll handler that returns false and set none changed
+        # nothing get() reads: the box scrolls on the tree it has (a list
+        # whose rows built still cover what shows, docs/jsx-ui.md "Scrolling
+        # and clipping").
+        if JS_IsException(returned) == 0 and signalMarks() != marks and stateSets == sets:
           target.partial = true
         elif not (refused and name == "scroll"):
           target.full = true
@@ -6444,7 +6453,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, list, layer.group, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild)
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true
@@ -7084,6 +7093,16 @@ proc keepOwnSleep(runtime: JsAppRuntime, context: ExecutionContext): bool =
   context.nextSleep = left
   true
 
+proc lastGetHolds(runtime: JsAppRuntime, scene: FrameScene): bool =
+  ## Whether the tree of the last whole get() may be drawn again without one:
+  ## within the sleep that get() asked for (keepOwnSleep counts it down), or,
+  ## where it asked for none, within the scene's own interval. A desktop's
+  ## get() asks to sleep to the next minute of its clock and the layout's
+  ## interval is a second: a press on a window's title bar a second after
+  ## that get() ran it again (150 to 230 ms on the Advance 7.0").
+  runtime.ownSleepLeft() >= 0 or
+    inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(scene) * 1000
+
 proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): T =
   ## The app's `get()`, as a picture or as a `Value` (`gotten`).
   probe(phInit):
@@ -7107,8 +7126,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       target.full = false
       if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
           runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
-          runtime.keepOwnSleep(context):
+          runtime.lastGetHolds(owner.scene) and runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
@@ -7122,8 +7140,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
       if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
-          runtime.keepOwnSleep(context):
+          runtime.lastGetHolds(owner.scene) and runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
   try:
     runtime.midCall:

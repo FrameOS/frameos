@@ -11,6 +11,7 @@
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -392,7 +393,7 @@ static esp_err_t send_chunk(voice_upload_t *up, const uint8_t *data, size_t len,
     size_t used = 0;
     while (true) {
         char tmp[512];
-        int r = esp_http_client_read(up->client, tmp, done ? 1 : (int)sizeof(tmp));
+        int r = fos_http_read(up->client, tmp, done ? 1 : (int)sizeof(tmp));
         if (r <= 0) break;
         if (reply && used + 1 < reply_len) {
             size_t take = (size_t)r;

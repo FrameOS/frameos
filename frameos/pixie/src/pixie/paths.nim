@@ -3867,6 +3867,58 @@ proc glyphPlace*(t: float32): int {.inline, raises: [].} =
   ## Where the glyph cache puts a glyph translated by `t`, in quarter pixels.
   round(t * GlyphSteps).int
 
+proc onWholePixels*(path: Path, transform: Mat3, bounds: var Rect): bool {.raises: [].} =
+  ## Whether `path` under `transform` is lines along the axes alone (moves,
+  ## lines and closes, each line keeping its x or its y), every point on a
+  ## whole pixel: a square box's shape or border ring. Filled, it covers each
+  ## pixel wholly or not at all, so it fills the same pixels moved by whole
+  ## pixels, kept coverage or not (a box moved as pixels, a scroll); `bounds`
+  ## is then exactly the pixels it can cover.
+  if transform[0, 1] != 0 or transform[1, 0] != 0 or path.commands.len == 0:
+    return false
+  var
+    i = 0
+    last, start: Vec2
+    open = false
+    lo = vec2(Inf.float32, Inf.float32)
+    hi = vec2(-Inf.float32, -Inf.float32)
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move, Line:
+      if i + 2 >= path.commands.len:
+        return false
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      if p.x != round(p.x) or p.y != round(p.y):
+        return false
+      lo = vec2(min(lo.x, p.x), min(lo.y, p.y))
+      hi = vec2(max(hi.x, p.x), max(hi.y, p.y))
+      if kind == Line:
+        if not open or p.x != last.x and p.y != last.y:
+          return false
+      else:
+        if open and last.x != start.x and last.y != start.y:
+          return false
+        start = p
+        open = true
+      last = p
+      i += 3
+    of Close:
+      if not open or last.x != start.x and last.y != start.y:
+        return false
+      last = start
+      inc i
+    else:
+      return false
+  if open and last.x != start.x and last.y != start.y:
+    return false
+  bounds = rect(lo.x, lo.y, max(hi.x - lo.x, 0), max(hi.y - lo.y, 0))
+  true
+
+proc onWholePixels*(path: Path, transform: Mat3): bool {.inline, raises: [].} =
+  var bounds: Rect
+  path.onWholePixels(transform, bounds)
+
 proc isMoving*(path: Path): bool {.inline, raises: [].} =
   ## Whether fills of the path are snapped to quarter pixels (snapMoving):
   ## where they land depends on what the path went through before.
@@ -3919,6 +3971,87 @@ proc fillGlyph*(
   image.blitGlyph(i, ix, iy, color.asRgbx(), blendMode)
   true
 
+
+proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, rule: WindingRule,
+    blendMode: BlendMode): bool =
+  ## A fill of a path of lines along the axes on whole pixels (onWholePixels:
+  ## a square box, a border ring), drawn as the rasterizer draws a row it
+  ## needs no antialiasing for: every pixel it covers it covers wholly, so each
+  ## row's crossings go to `fillHits` (solid runs stored as runs, a box across
+  ## whole rows of a contiguous image one run) and nothing else is touched. The
+  ## same pixels with no flattening, no partitions, no coverage worked out: a
+  ## desktop's bevels were 57 fills a frame of a window dragged, half a
+  ## millisecond each on an ESP32-S3, for a few hundred pixels. False where it
+  ## does not apply.
+  if blendMode notin {NormalBlend, OverwriteBlend}:
+    return false
+  var bounds: Rect
+  if not path.onWholePixels(transform, bounds):
+    return false
+  let rgbx = color.asRgbx()
+  let
+    y0 = max(bounds.y.int, 0)
+    y1 = min((bounds.y + bounds.h).int, image.height)
+  if y1 <= y0 or bounds.x.int >= image.width or (bounds.x + bounds.w).int <= 0:
+    return true
+  # Its vertical edges: x, the rows they span, and which way they go.
+  var edges: seq[tuple[x, top, bottom, dir: int32]]
+  var
+    i = 0
+    at, start: Vec2
+  template edge(a, b: Vec2) =
+    if a.x == b.x and a.y != b.y:
+      edges.add (int32(a.x), int32(min(a.y, b.y)), int32(max(a.y, b.y)), (if b.y > a.y: 1'i32 else: -1'i32))
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move:
+      edge(at, start)
+      start = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      at = start
+      i += 3
+    of Line:
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      edge(at, p)
+      at = p
+      i += 3
+    of Close:
+      edge(at, start)
+      at = start
+      inc i
+    else:
+      return false
+  edge(at, start)
+  # A box across whole rows of a contiguous image, opaque: one run, as the
+  # rasterizer fills such a partition (a page's background).
+  if edges.len == 2 and edges[0].top == edges[1].top and edges[0].bottom == edges[1].bottom and
+      min(edges[0].x, edges[1].x) <= 0 and max(edges[0].x, edges[1].x) >= image.width and
+      (blendMode == OverwriteBlend or rgbx.a == 255) and image.isContiguous:
+    let
+      start = image.dataIndex(0, y0)
+      len = image.dataIndex(0, y1) - start
+    if image.format == pfRgb565:
+      fillUnsafe16(image.data16, rgbxToRgb565(rgbx), start, len)
+    elif image.format >= pfGray8:
+      image.fillGrey(rgbxToGray8(rgbx), start, len)
+    else:
+      fillUnsafe(image.data, rgbx, start, len)
+    return true
+  var hits: seq[(Fixed32, int16)]
+  for y in y0 ..< y1:
+    hits.setLen(0)
+    for e in edges:
+      if e.top <= y and y < e.bottom:
+        let at = cast[Fixed32](clamp(e.x.int, 0, image.width) * 256)
+        var k = hits.len
+        hits.add (at, e.dir.int16)
+        while k > 0 and hits[k - 1][0] > at:
+          swap(hits[k - 1], hits[k])
+          dec k
+    if hits.len >= 2:
+      image.fillHits(rgbx, 0, y, hits, hits.len, rule, blendMode)
+  true
+
 proc fillPath*(
   image: Image,
   path: SomePath,
@@ -3955,6 +4088,11 @@ proc fillPath*(
       color.a *= paint.opacity
       var transform = transform
       when path is Path:
+        var whole: bool
+        pathProbe(ppFill):
+          whole = image.fillWholePixels(path, color, transform, windingRule, paint.blendMode)
+        if whole:
+          return
         if coverageCacheBudget > 0:
           path.snapMoving(transform)
         var masked: bool

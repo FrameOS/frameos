@@ -267,7 +267,12 @@ the list scrolls, so a pressed tile stays pressed and the layout's memo
 keeps its answers. Every scroll is a render that builds the pieces again
 around where the list is (a drag, the wheel, the keys' `reveal`, a
 screenful, the round panel's lens); the place is the one the layout will
-keep, so a scroll asked past the end builds the end. The Code editor's
+keep, so a scroll asked past the end builds the end. The pieces are a
+component of their own (`Pieces`): a finger's scroll into another piece (and
+on a round panel every step, for its lens) sets a signal that runs it alone,
+no `get()`, the scroll and its time kept out of the state while the finger
+moves and written there at the next `get()` (a whole `get()` of the list was
+about 50 ms of an ESP32-S3's frame, 2026-12-21). The Code editor's
 file view and the Browser sample draw only what shows the same way. With
 256 scenes in eight categories a 480x480 LCD builds 48 tiles and 349 nodes,
 where every tile was 1,687 (`system/apps/tests/test_scene_switcher.nim`
