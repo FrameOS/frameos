@@ -1,0 +1,10 @@
+{
+  "name": "Watch faces",
+  "description": "Twenty-six watch faces, analog and digital, from classic and railway to neon, nixie, rugged, kids and space. Each fills the panel and follows a watch's rounded corners, with the date, battery and Wi-Fi in the face itself. Swipe for the next face, up or down for its colors.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 1280,
+  "imageHeight": 720,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}
