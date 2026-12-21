@@ -3043,6 +3043,19 @@ it and some of what it calls (its long calls 4,282 → 4,586), which the next
 beside QuickJS, was +496 more: not done. Every call through a veneer is one
 taken jump longer, as #1210's are; nothing that ESP-IDF runs from IRAM, its
 interrupt handlers and what they call, has one.
+## The Waveshare ESP32-S3-Touch-AMOLED-2.06 (2026-12-21)
+
+The preset (#1475), a watch: its CO5300 AMOLED is the AMOLED 1.75's QSPI
+driver with a size, a column gap and the glass's 114 px corners
+(`lcd_qspi_amoled.c` +115), its PWR key reads high when pressed
+(`fos_buttons.c` +129), its vibration motor plays the buzzer's clicks
+(`fos_board.c`'s extras: the motor pin), and the console's `set hardware`
+knows it (`fos_console.c` +107). Against main (CI's firmware-size artifacts
+of the two runs): **+1,312 app bytes** on the generic S3 image, of which the
+firmware shell +756, the string pool +308, the display drivers +143 and the
+Nim core +121; the S3 32 MB image +1,296 and the S31 image +1,456. Its keys,
+touch, IMU, microphones, codec and battery gauge are rows in the generated
+and board tables: no new driver.
 
 ## The link order written again after the three: −2,896 (2026-12-18)
 
