@@ -192,6 +192,9 @@ enum CloudFramesContractSource {
       "palette": {
         "since": "2026.10.4"
       },
+      "partial_max_refreshes_before_full": {
+        "since": "2026.12.9"
+      },
       "picture_via": {
         "restart": true,
         "since": "2026.12.7"
@@ -910,6 +913,11 @@ enum CloudFramesContractSource {
         "colors"
       ],
       "type": "object"
+    },
+    "partial_max_refreshes_before_full": {
+      "max": 1000,
+      "min": 0,
+      "type": "int"
     },
     "picture_via": {
       "enum": [

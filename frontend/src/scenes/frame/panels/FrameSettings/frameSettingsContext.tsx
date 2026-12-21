@@ -27,6 +27,8 @@ import {
   esp32DimRenderCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32SleepMark,
   esp32SleepMarkCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32PartialMax,
+  esp32PartialMaxCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32CpuMode,
   cloudFrameSupportsCpuMode,
   cpuModeCloudFrameSettingsMinVersion,
@@ -78,6 +80,7 @@ import type {
 import { backendFrameRenderMode, cloudFrameRenderMode, frameCanRenderItself } from '../../../../utils/renderOnServer'
 import { deviceCanDim } from '../../../../utils/displayBrightness'
 import { deviceDrawsSleepMark } from '../../../../utils/sleepMark'
+import { esp32PartialMaxDefault, partialMaxFromInput } from '../../../../utils/partialMax'
 import { clickSoundsOf, frameHasSounds } from '../../../../utils/clickSounds'
 import {
   frameSoundInputs,
@@ -433,6 +436,9 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
   /** The moon over a sleeping frame's picture, on a display that draws one (utils/sleepMark.ts); undefined hides it. */
   cloudSleepMark: { disabledReason?: string } | undefined
   embeddedSleepMark: { disabledReason?: string } | undefined
+  /** An ESP32's partial refreshes before a full one, on a panel that counts them (utils/partialMax.ts); null hides it. */
+  partialMax: { value: number | undefined; panelDefault: number; disabledReason: string | undefined } | null
+  setPartialMax: (value: number | undefined) => void
   /** Real ESP32 hardware on the backend plane: not virtual, not a pico. */
   /** Which Power controls this board's firmware implements; null = none. */
   embeddedPowerProfile: EmbeddedPowerProfile | null
@@ -1098,6 +1104,39 @@ export function FrameSettingsProvider({
   const waveformOptionsText = cloudProfile
     ? (frameForm.epaper_waveform_options ?? frame.hardware?.epaperWaveformOptions ?? '')
     : (powerDeviceConfig.epaperWaveformOptions ?? powerDeviceConfig.epaper_waveform_options ?? '')
+  const partialMaxDefault = cloudProfile
+    ? esp32CloudProfile
+      ? esp32PartialMaxDefault(frame.hardware?.device)
+      : undefined
+    : isEmbeddedMode && embeddedPowerProfile === 'esp32'
+      ? esp32PartialMaxDefault(frameForm.device ?? frame.device)
+      : undefined
+  const partialMaxValue = cloudProfile
+    ? frameForm.partial_max_refreshes_before_full
+    : powerDeviceConfig.partialMaxRefreshesBeforeFull
+  const partialMax: FrameSettingsContextValue['partialMax'] =
+    partialMaxDefault === undefined
+      ? null
+      : {
+          value: partialMaxValue,
+          panelDefault: partialMaxDefault,
+          disabledReason:
+            !cloudProfile || cloudFrameSupportsEsp32PartialMax(frame.frameos_version)
+              ? undefined
+              : `Partial updates before full needs FrameOS ${esp32PartialMaxCloudFrameSettingsMinVersion} or newer on the frame.`,
+        }
+  const setPartialMax = (value: number | undefined): void => {
+    // Leaving an empty field that was never set changes nothing.
+    if (value === undefined && partialMaxValue === undefined) {
+      return
+    }
+    const next = partialMaxFromInput(value)
+    setFrameFormValues(
+      cloudProfile
+        ? { partial_max_refreshes_before_full: next }
+        : { device_config: { ...powerDeviceConfig, partialMaxRefreshesBeforeFull: next } }
+    )
+  }
   const epaperWaveformChoice: FrameSettingsContextValue['epaperWaveform'] =
     waveformOptions.length < 2 || surface === 'cloudVirtual' || isVirtualPlatform
       ? null
@@ -1576,6 +1615,8 @@ export function FrameSettingsProvider({
     setAutoRotate,
     cloudUsbDisk,
     epaperWaveform: epaperWaveformChoice,
+    partialMax,
+    setPartialMax,
     setEpaperWaveform,
     setEpaperWaveformOptions,
     microphone,

@@ -1212,6 +1212,18 @@ export const cloudFramesContract = {
         }
       }
     },
+    "partial_max_refreshes_before_full": {
+      "rule": {
+        "type": "int",
+        "min": 0,
+        "max": 1000
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.9"
+        }
+      }
+    },
     "cpu_mode": {
       "rule": {
         "type": "string",

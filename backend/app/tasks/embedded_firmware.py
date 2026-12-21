@@ -3232,6 +3232,8 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
         ("dim_after", "dimAfterSeconds", "dim_after_seconds", 0, 86400),
         ("dim_brightness", "dimBrightness", "dim_brightness", 0, 100),
         ("dim_render", "dimRenderSeconds", "dim_render_seconds", 0, 3600),
+        # Not its light: the 7.5" B's partial refreshes before a full one.
+        ("partial_max", "partialMaxRefreshesBeforeFull", "partial_max_refreshes_before_full", 0, 1000),
     ):
         level = _embedded_device_config_value(frame, camel, snake)
         if isinstance(level, int) and not isinstance(level, bool):

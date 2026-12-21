@@ -58,9 +58,11 @@ import {
   esp32AutoRotateCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32AutoRotate,
   esp32SleepMarkCloudFrameSettingsMinVersion,
+  esp32PartialMaxCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32SleepMark,
   esp32DimRenderCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32DimRender,
+  cloudFrameSupportsEsp32PartialMax,
   esp32UsbDiskCloudFrameSettingKeys,
   esp32UsbDiskCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32UsbDisk,
@@ -98,6 +100,7 @@ import {
   soundCloudFrameSettingKeys,
   soundCloudFrameSettingsMinVersion,
 } from "../../../../../../frontend/src/utils/cloudFrameSettings";
+import { esp32PartialMaxDefault, partialMaxFromInput } from "../../../../../../frontend/src/utils/partialMax";
 import {
   EPAPER_WAVEFORM_OPTIONS_MAX,
   EPAPER_WAVEFORM_RISK,
@@ -130,10 +133,12 @@ import {
   esp32SleepMarkFrameSettingKeys,
   esp32DimRenderFrameSettingKeys,
   esp32DimRenderFrameSettingsMinVersion,
+  esp32PartialMaxFrameSettingKeys,
   esp32EmdxFrameSettingKeys,
   esp32SoundFrameSettingKeys,
   esp32EmdxFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingsMinVersion,
+  esp32PartialMaxFrameSettingsMinVersion,
   esp32UsbDiskFrameSettingKeys,
   esp32UsbDiskFrameSettingsMinVersion,
   esp32CpuModeFrameSettingsMinVersion,
@@ -257,6 +262,7 @@ describe("cloud settings push", () => {
         !esp32AutoRotateFrameSettingKeys.has(key) &&
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
+        !esp32PartialMaxFrameSettingKeys.has(key) &&
         !esp32EmdxFrameSettingKeys.has(key) &&
         !esp32SoundFrameSettingKeys.has(key) &&
         !esp32EpaperWaveformFrameSettingKeys.has(key),
@@ -474,6 +480,33 @@ describe("cloud settings push", () => {
       minFrameosVersion: "2026.12.3",
     });
     expect(frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.3" }, { sleep_mark: false })).toBeNull();
+  });
+
+  it("gates the partial refreshes before a full one on its floor", () => {
+    expect([...esp32PartialMaxFrameSettingKeys]).toEqual(["partial_max_refreshes_before_full"]);
+    expect(esp32PartialMaxCloudFrameSettingsMinVersion).toBe(esp32PartialMaxFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32PartialMax("2026.12.7")).toBe(false);
+    expect(cloudFrameSupportsEsp32PartialMax("2026.12.9")).toBe(true);
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).not.toContain("partial_max_refreshes_before_full");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.9")).toContain("partial_max_refreshes_before_full");
+    const esp32 = { frameosVersion: "2026.12.7", hardware: { platform: "esp32", panel: "EPD_7in5b_V2" } };
+    expect(frameSettingsRefusal(esp32, { partial_max_refreshes_before_full: 60 })).toEqual({
+      error: "settings_need_newer_firmware",
+      minFrameosVersion: "2026.12.9",
+    });
+    expect(
+      frameSettingsRefusal({ ...esp32, frameosVersion: "2026.12.9" }, { partial_max_refreshes_before_full: 60 }),
+    ).toBeNull();
+  });
+
+  it("stores an emptied partial refresh count as the panel default", () => {
+    expect(esp32PartialMaxDefault("waveshare.EPD_7in5b_V2")).toBe(10);
+    expect(esp32PartialMaxDefault("EPD_7in5b_V2")).toBe(10);
+    expect(esp32PartialMaxDefault("waveshare.EPD_7in5_V2")).toBeUndefined();
+    expect(partialMaxFromInput(undefined)).toBe(0);
+    expect(partialMaxFromInput(59.6)).toBe(60);
+    expect(partialMaxFromInput(-3)).toBe(0);
+    expect(partialMaxFromInput(5000)).toBe(1000);
   });
 
   it("gates the USB disk's Samsung EMDX on the network on its floor, an ESP32-only batch", () => {
