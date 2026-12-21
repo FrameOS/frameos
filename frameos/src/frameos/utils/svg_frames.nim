@@ -491,10 +491,14 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
   result.s = scrollMove(held.list, placedHeld, held.versions, list, placedNow, width, height, LeapShare)
   if not result.s.found:
     return
-  let found = diffLists(held.list, placedHeld, held.versions, list, placedNow)
+  var found = diffLists(held.list, placedHeld, held.versions, list, placedNow)
   if found.full:
-    result.s.found = false
-    return
+    # Too much to say, most often the content that scrolled: every item of a
+    # list whose rows do not touch is a box of its own where it was and
+    # another where it is (the scene list's tiles: more than diffLists keeps
+    # in sight of 120 scenes). All of it changed, then: inside the window
+    # the move says what to draw, outside it everything is drawn.
+    found.boxes = @[rect(0, 0, width.float32, height.float32)]
   var still = found.boxes
   result.still = still.pixelBoxes(MaxRepaints, width, height)
   let window = rect(result.s.x.float32, result.s.y.float32, result.s.w.float32, result.s.h.float32)

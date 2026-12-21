@@ -314,6 +314,23 @@ def test_a_benchmark_drawn_in_a_window_is_not_compared_with_a_whole_panels():
     assert [i['kind'] for i in report.compare(bench_run(335, False), bench_run(82, False))] == ['scroll_regression']
 
 
+def switcher_run(flick):
+    suite = {'benchmark': {'switcher': {'scenes': 15, 'gestures': {'flick_short': flick}}}, 'issues': []}
+    return {'frames': [{'name': 'Advance 7', 'suites': {'benchmark': suite}}]}
+
+
+def test_a_gesture_of_two_pictures_is_not_timed_as_a_scroll():
+    # The Advance 7.0"'s scene list, 8 px longer than its box: the release drew
+    # five pictures that changed nothing for a short flick (one of 17 ms), main
+    # two (2026-12-21).
+    release = {'frames': 5, 'avg_ms': 45, 'max_ms': 148, 'fps': 15.9}
+    issues = report.compare(switcher_run({'frames': 2, 'avg_ms': 87, 'max_ms': 93, 'fps': 10.3}), switcher_run(release))
+    assert [(i['severity'], i['kind']) for i in issues] == [('note', 'not_comparable')]
+    # Pictures enough on both sides: a slower scroll is one.
+    issues = report.compare(switcher_run({'frames': 4, 'avg_ms': 87, 'max_ms': 150, 'fps': 10.3}), switcher_run(release))
+    assert [(i['severity'], i['kind']) for i in issues] == [('slow', 'scroll_regression')]
+
+
 # ------------------------------------------- the build a run is filed under
 def test_a_run_is_filed_under_what_the_board_said_not_the_saved_inventory(tmp_path, monkeypatch):
     # Nine boards flashed with main were filed as the release they ran when
