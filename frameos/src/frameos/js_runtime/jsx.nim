@@ -92,7 +92,7 @@ type
     failed: bool        # an exception is pending: the reading stops
     drawing: bool       # a drawing read once (frameos.draw, frameos.measure): no tree, components run where read, no handlers
     typeAtom, propsAtom, childrenAtom, lengthAtom: JSAtom # the names an element is read by: the tree's, or a drawing's own
-    drawNames: array[4, JSAtom] # a drawing's: children, key, ref and look, which its elements' hash leaves out (treeProps)
+    drawNames: array[2, JSAtom] # a drawing's: children and look, which its elements' hash leaves out (treeProps)
     unhashed: bool # a drawing read against none: its elements not hashed (nothing to know them again by)
 
 proc attrName(name: string): string =
@@ -707,14 +707,14 @@ proc jsxDrawing*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Ima
   var r = JsxReader(ctx: ctx, images: images, drawing: true, tree: jsUndefined(ctx), fns: jsUndefined(ctx),
     typeAtom: JS_NewAtom(ctx, "type"), propsAtom: JS_NewAtom(ctx, "props"),
     childrenAtom: JS_NewAtom(ctx, "children"), lengthAtom: JS_NewAtom(ctx, "length"))
-  r.drawNames = [r.childrenAtom, JS_NewAtom(ctx, "key"), JS_NewAtom(ctx, "ref"), JS_NewAtom(ctx, "look")]
+  r.drawNames = [r.childrenAtom, JS_NewAtom(ctx, "look")]
   r.unhashed = old.isNil
   var
     nodes: seq[SvgNode]
     olds = if old.isNil: newSeq[SvgNode]() else: @[old]
   let oldKids: Kids = if old.isNil: nil else: addr olds
   r.readValue(v, oldKids, nodes, 0, 0, 0)
-  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom, r.drawNames[1], r.drawNames[2], r.drawNames[3]]:
+  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom, r.drawNames[1]]:
     JS_FreeAtom(ctx, atom)
   if nodes.len > 0: nodes[0] else: SvgNode(tag: "svg")
 

@@ -6893,14 +6893,13 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
         JS_FreeValue(ctx, payload)
         spent[] = true
       runtime.overOwnCanvas(owner, context)
+      # Taken by the render that draws it (svg_frames.renderSvgFrame), and
+      # let go after it where none did.
       jsxDrawn = true
       jsxDrawingFrom = before
-      let image =
-        try:
-          runtime.imageFromJsx(owner, context, runtime.lastJsx)
-        finally:
-          jsxDrawn = false
-          jsxDrawingFrom = nil
+      let image = runtime.imageFromJsx(owner, context, runtime.lastJsx)
+      jsxDrawn = false
+      jsxDrawingFrom = nil
       runtime.lastDrawing = if drawingHeld(runtime.lastJsx): runtime.lastJsx else: nil
       when defined(memProbe): memProbe("    jsx image AFTER")
       gotPicture(T, image)

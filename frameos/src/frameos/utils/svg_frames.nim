@@ -1296,7 +1296,7 @@ var
   jsxDrawn* {.threadvar.}: bool
     ## The drawing renderSvgFrame is handed next is a JSX app's (jsx.nim
     ## jsxDrawing), read against `jsxDrawingFrom`: set by the app's runtime
-    ## around the one render that draws it.
+    ## before the render that draws it, which takes both.
   jsxDrawingFrom* {.threadvar.}: SvgNode
     ## The drawing that one's unchanged nodes were taken from (nil: none).
 
@@ -1341,6 +1341,8 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
     was = heldDrawing(jsxDrawingFrom)
     list = drawingList(root, target.width, target.height, spans = jsxDrawn,
       before = if was.isNil: nil else: was.drawingParse)
+  jsxDrawn = false
+  jsxDrawingFrom = nil
   list.place(target.width, target.height, placedNow)
   keepingParses:
     probe(phParse):

@@ -15,14 +15,10 @@ type
     gradients: Table[string, SvgGradient]
     viewBoxWidth, viewBoxHeight: float32 # what percentage lengths refer to
     lateData: bool # long path data is read when its element is drawn (parseSvg)
-    # What each node was parsed into, kept for the next parse of the same
-    # drawing (parseSvg's `spans`, `previous`): a node seen again under what
-    # it inherited then is its elements again, not parsed.
     spans: seq[SvgSpan]
-    previous: Svg         # while a parse with one runs: the parse it takes nodes from ...
-    lookup: seq[int32]    # ... its spans by node (an index + 1 a slot)
-    contexts: seq[uint64] # ... and what each level of the parse inherits, hashed
-    gradientDefs: int32   # gradients parsed so far: a node with one under it is never taken again
+      ## What each node was parsed into, kept for the next parse of the same
+      ## drawing (parseSvg's `spans`, `previous`): a node seen again under
+      ## what it inherited then is its elements again, not parsed.
 
   SvgNode* {.acyclic.} = ref object
     ## What `parseSvg` reads: an element (`tag`, `attrs`, `children`), a run
@@ -122,6 +118,16 @@ type
 
 template failInvalid() =
   raise newException(PixieError, "Invalid SVG data")
+
+var
+  # A parse that keeps spans, while it runs (parseSvg sets them, and every
+  # parse begins by saying whether it keeps any): what each level of it
+  # inherits, hashed (none: no spans), the parse it takes nodes from and its
+  # spans by node (an index + 1 a slot). The render thread's alone.
+  parseContexts {.threadvar.}: seq[uint64]
+  parseFrom {.threadvar.}: Svg
+  parseLookup {.threadvar.}: seq[int32]
+  gradientsParsed {.threadvar.}: int32 ## a node with one parsed under it is never taken again
 
 proc newSvgElement(path: Path, props: SvgProperties): SvgElement =
   # An element is never changed once made, its path neither: shared, so its
@@ -1001,7 +1007,7 @@ proc parseSvgGradient(node: SvgNode, svg: Svg) =
 
   gradient.stops = node.parseSvgGradientStops()
   svg.gradients[id] = gradient
-  inc svg.gradientDefs
+  inc gradientsParsed
 
 proc pictureBox*(image: Image, x, y, w, h: float32, aspect: string): tuple[box: Rect, clip: bool] =
   ## Where an `<image>` draws its picture in its x/y/width/height box, fitted
@@ -1147,9 +1153,8 @@ proc contextOf(svg: Svg, p: SvgProperties): uint64 =
   for f in [svg.viewBoxWidth, svg.viewBoxHeight, p.strokeWidth, p.strokeMiterLimit, p.opacity, p.fillOpacity,
       p.strokeOpacity, p.fontSize, p.clip.x, p.clip.y, p.clip.w, p.clip.h]:
     mixF(f)
-  for i in 0 .. 2:
-    for j in 0 .. 2:
-      mixF(p.transform[i, j])
+  for v in cast[ptr array[9, float32]](p.transform.unsafeAddr)[]:
+    mixF(v)
   for d in p.strokeDashArray:
     mixF(d)
   mixS(p.fill)
@@ -1161,12 +1166,17 @@ proc contextOf(svg: Svg, p: SvgProperties): uint64 =
     uint64(p.strokeDashArray.len) shl 40)
   h or 1
 
+proc slotOf(node: SvgNode, mask: int): int {.inline.} =
+  ## Where `node` starts looking in a table of mask + 1 slots: masked before
+  ## it is an int, which is 32 bits on an ESP32 and in wasm.
+  int(((cast[uint](node).uint64 shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask.uint64)
+
 proc spanOf(svg: Svg, node: SvgNode, lookup: seq[int32]): int =
   ## The span of `node` in `svg` (its first), by `lookup`; -1 for none.
   if lookup.len == 0:
     return -1
   let mask = lookup.len - 1
-  var at = int((cast[uint64](node) shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask
+  var at = slotOf(node, mask)
   while lookup[at] != 0:
     let k = lookup[at] - 1
     if svg.spans[k].node == node:
@@ -1182,7 +1192,7 @@ proc spanLookup(svg: Svg): seq[int32] =
   result = newSeq[int32](size)
   let mask = size - 1
   for k in 0 ..< svg.spans.len:
-    var at = int((cast[uint64](svg.spans[k].node) shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask
+    var at = slotOf(svg.spans[k].node, mask)
     while result[at] != 0 and svg.spans[result[at] - 1].node != svg.spans[k].node:
       at = (at + 1) and mask
     if result[at] == 0:
@@ -1208,15 +1218,15 @@ proc parseSvgElement(
   ## same objects, and the spans under it come along; anything else is
   ## parsed and its span kept. A node with a gradient under it is parsed
   ## every time: the gradients are the document's, not an element's.
-  if svg.contexts.len == 0 or node.isText or node.tag in ["defs", "linearGradient", "radialGradient"]:
+  if parseContexts.len == 0 or node.isText or node.tag in ["defs", "linearGradient", "radialGradient"]:
     node.parseSvgNode(svg, propertiesStack, elements)
     return
-  let context = svg.contexts[^1]
-  if not svg.previous.isNil:
-    let k = svg.previous.spanOf(node, svg.lookup)
-    if k >= 0 and svg.previous.spans[k].context == context:
+  let context = parseContexts[^1]
+  if not parseFrom.isNil:
+    let k = parseFrom.spanOf(node, parseLookup)
+    if k >= 0 and parseFrom.spans[k].context == context:
       let
-        before = svg.previous
+        before = parseFrom
         span = before.spans[k]
         shift = elements.len.int32 - span.first
       for i in span.first ..< span.last:
@@ -1233,12 +1243,12 @@ proc parseSvgElement(
     inc svgNodesParsedForTest
   let
     at = svg.spans.len
-    defs = svg.gradientDefs
+    defs = gradientsParsed
   svg.spans.add SvgSpan(node: node, context: context, first: elements.len.int32)
   node.parseSvgNode(svg, propertiesStack, elements)
   svg.spans[at].last = elements.len.int32
   svg.spans[at].inner = int32(svg.spans.len - at - 1)
-  if svg.gradientDefs != defs:
+  if gradientsParsed != defs:
     svg.spans[at].context = 0
 
 proc parseSvgNode(
@@ -1264,13 +1274,14 @@ proc parseSvgNode(
     if node.tag == "svg" and not node.nestedViewport(props):
       return
     propertiesStack.add(props)
-    if svg.contexts.len > 0:
-      svg.contexts.add svg.contextOf(props)
+    let spans = parseContexts.len > 0
+    if spans:
+      parseContexts.add svg.contextOf(props)
     for child in node.children:
       child.parseSvgElement(svg, propertiesStack, elements)
     discard propertiesStack.pop()
-    if svg.contexts.len > 0:
-      discard svg.contexts.pop()
+    if spans:
+      discard parseContexts.pop()
 
   of "text":
     for element in node.parseSvgText(propertiesStack[^1]):
@@ -1476,20 +1487,20 @@ proc parseSvg*(
       rootProps.transform = rootProps.transform * translate(viewBoxMin)
 
     var propertiesStack = @[rootProps]
+    parseContexts.setLen(0)
+    parseFrom = nil
     if spans and not lateData:
-      result.contexts = @[result.contextOf(rootProps)]
+      parseContexts.add result.contextOf(rootProps)
       if not previous.isNil and previous.spans.len > 0:
-        result.previous = previous
-        result.lookup = previous.spanLookup()
-    try:
-      for node in root.children:
-        node.parseSvgElement(result, propertiesStack, result.elements)
-    finally:
-      if not result.previous.isNil:
-        result.previous.spans = @[]
-        result.previous = nil
-      result.lookup = @[]
-      result.contexts = @[]
+        parseFrom = previous
+        parseLookup = previous.spanLookup()
+    for node in root.children:
+      node.parseSvgElement(result, propertiesStack, result.elements)
+    if not parseFrom.isNil:
+      parseFrom.spans = @[]
+      parseFrom = nil
+    parseLookup = @[]
+    parseContexts = @[]
   except PixieError as e:
     raise e
   except:
@@ -1508,6 +1519,8 @@ proc parseSvgUnder*(
     rootProps.transform = transform
     result = Svg(viewBoxWidth: width, viewBoxHeight: height, width: int(width), height: int(height),
       lateData: lateData)
+    parseContexts.setLen(0)
+    parseFrom = nil
     var stack = @[rootProps]
     content.parseSvgElement(result, stack, result.elements)
   except PixieError as e:
@@ -2593,16 +2606,14 @@ proc coversOpaque*(svg: Svg, width, height: int): bool {.raises: [].} =
     let close = props.fill.find(")", 5)
     if close < 0:
       return false
-    try:
-      let gradient = svg.gradients[props.fill[5 ..< close]]
-      if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
-          else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
-        return false
-      for stop in gradient.stops:
-        if stop.color.a < 1:
-          return false
-    except KeyError:
+    # One not there has no stops.
+    let gradient = svg.gradients.getOrDefault(props.fill[5 ..< close])
+    if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
+        else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
       return false
+    for stop in gradient.stops:
+      if stop.color.a < 1:
+        return false
   else:
     var color: Color
     if props.fillSolid:

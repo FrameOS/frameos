@@ -846,9 +846,9 @@ void frameos_tree_set_handlers(JSContext *ctx, JSValueConst tree, FosFiber *f, J
    bit 2 says the element has a look (a theme dresses it). 0 when the props
    say what a hash cannot (an object: a picture by its ref, points={[...]}; a
    <Scene>), and then nothing is numbered: element() reads them. With no tree,
-   `drawing` (the names children, key, ref and look): an element of a drawing,
-   which has no handlers or refs (element() reads none: a function says
-   nothing) and no look (0: read in full). */
+   `drawing` (the names children and look): an element of a drawing, which has
+   no handlers or refs (element() reads none: a function says nothing), its
+   key hashed with the rest, and no look (0: read in full). */
 uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSValueConst type, JSValueConst props,
                             JSValue *fns, int32_t *nfns, const JSAtom *drawing) {
   JSPropertyEnum *tab;
@@ -872,18 +872,15 @@ uint64_t frameos_tree_props(JSContext *ctx, JSValueConst tree, FosFiber *f, JSVa
   int dressed = 0;
   FosTree *t = drawing ? NULL : fos_tree(tree);
   int named = t || drawing;
-  JSAtom kids = t ? t->children : named ? drawing[0] : 0, keyName = t ? t->key : named ? drawing[1] : 0;
+  JSAtom kids = t ? t->children : named ? drawing[0] : 0, keyName = t ? t->key : 0;
   for (uint32_t i = 0; named && i < count && h; i++) {
     /* A name by its atom: one name is one atom while it is in use, and
        the elements' names are the app's code's. */
     JSAtom atom = tab[i].atom;
     if (atom == kids || atom == keyName) continue;
-    if (!t) {
-      if (atom == drawing[2]) continue;
-      if (atom == drawing[3]) {
-        h = 0;
-        continue;
-      }
+    if (!t && atom == drawing[1]) {
+      h = 0;
+      continue;
     }
     if (t && atom == t->ref) {
       /* ref={r} (useRef's object, or a function): numbered with the handlers,
