@@ -945,10 +945,13 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * black and white alone. A picture whose red plane is the one on the glass
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
  * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
- * ghosts), is a full refresh. The controller is reset and loaded for each
- * one, and is sent the black-and-white plane on the glass with the new one:
- * kept in PSRAM, or in /state on a board without (a classic ESP32, whose
- * internal RAM has no 48 KB to spare). Nothing of it outlives a deep sleep:
+ * ghosts), is a full refresh. A picture that changes nothing on the glass is
+ * no refresh at all and does not count. The controller is reset and loaded
+ * for each one, and is sent only the window that changed (the byte-aligned
+ * box around every pixel that differs) of the black-and-white plane on the
+ * glass and of the new one. The plane on the glass is kept in PSRAM, or in
+ * /state on a board without (a classic ESP32, whose internal RAM has no
+ * 48 KB to spare). Nothing of it outlives a deep sleep:
  * the first picture after a wake is a full refresh. Measured on an
  * ESP32-D0WD-V3 (#1217).
  *
@@ -1164,6 +1167,12 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     if (min_bx > max_bx || min_y > max_y) {
         if (prev_fd >= 0) close(prev_fd);
         return ESP_OK;
+    }
+    /* After the unchanged picture's return, so a picture that changes
+     * nothing never counts toward the ghosts. */
+    if (s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) {
+        if (prev_fd >= 0) close(prev_fd);
+        return ESP_ERR_NOT_SUPPORTED;
     }
     uint16_t x1 = min_bx * 8;
     uint16_t x2 = max_bx * 8 + 7;
