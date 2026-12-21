@@ -153,7 +153,7 @@ else()
     # private-network policy unconditionally, so a thin-client image that
     # dropped this file would fail to link.
     idf_component_register(
-        SRCS "frameos_nim_stub.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
+        SRCS "frameos_nim_stub.c" "fos_stub_log.c" "fos_netguard.c" "fos_version.c" "fos_heap_walk.c" "fos_log_ring.c"
         INCLUDE_DIRS "include"
         PRIV_REQUIRES lwip esp_timer esp_http_client esp-tls mbedtls
     )

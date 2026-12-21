@@ -952,6 +952,26 @@ HTTPS steadily (#1217); nobody has measured a check-in on a board. On one:
 console), and the lowest `min_ever_free` across a day of them, then set the
 floors from that and write it here.
 
+### IRAM is not DRAM on a classic ESP32 (2026-12-21, measured in the build)
+
+#1473 turned off `CONFIG_ESP_WIFI_IRAM_OPT` and `CONFIG_ESP_WIFI_RX_IRAM_OPT`
+on the classic ESP32 for more internal RAM. Built both ways (ESP-IDF 5.5.4,
+`ci_build_image.sh` for `esp32`), the static IRAM went from 100,735 to 74,963
+bytes and the static DRAM stayed at 57,036 bytes. What IRAM the code leaves
+goes to the heap as `MALLOC_CAP_INTERNAL | MALLOC_CAP_EXEC | MALLOC_CAP_32BIT`
+(`components/heap/port/esp32/memory_layout.c`): a word-aligned allocation may
+have it, a `malloc`, mbedTLS and a task stack may not. So it shows in
+`heap_caps_get_free_size(MALLOC_CAP_INTERNAL)` and not in the 8-bit internal
+heap that a TLS session or the picture needs, and the options cost Wi-Fi time
+for nothing a thin client could use: they are back on. The same change cut the
+event, tcpip and timer task stacks below ESP-IDF's (2304 to 2048, 3072 to 2560
+and 3584 to 2560) without a measurement across a Wi-Fi drop, a DHCP renewal or
+the portal, which is where the event task's handler (`fos_wifi.c`) and the
+tcpip task's NVS writes (`CONFIG_LWIP_DHCP_RESTORE_LAST_IP`) run: they are
+back to ESP-IDF's too. What saves 8-bit internal RAM there is what #1473 also
+did: the picture pull's 1 KB receive buffer (`pull_remote_bitmap`), four
+sockets for the frame's own HTTP server and four open files on `/state`.
+
 ## The scene showing keeps its interpreters (2026-11-23)
 
 The hardware bench's reTerminal E1004 (8 MB PSRAM, a 3.84 MB 565 canvas that

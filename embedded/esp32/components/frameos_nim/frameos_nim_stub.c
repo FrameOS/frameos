@@ -5,30 +5,27 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_rtc_time.h"
+#include "esp_system.h"
 #include "esp_timer.h"
+#include "fos_stub_log.h"
 #include "freertos/FreeRTOS.h"
 
-/* A thin client's few log lines to its backend, each in a slot of its own so
- * that none displaces another before its POST:
- *  - bootup: the frame is up, its version, its panel and its address. Tried
- *    once: a backend that is down hears of the frame from its next pull.
- *  - render:done: the first render this boot that completed, which also ends
- *    the backend's deploy progress. Tried until a POST lands, at most
- *    STUB_DONE_TRIES times.
- *  - metrics: one sample per STUB_METRICS_EVERY_US at most. Tried once; the
- *    next sample takes its place.
- * Not the rest: each POST is a TLS session, and on a board without PSRAM that
- * is internal RAM the next picture's pull needs (#1217). The lines waiting go
- * up together in one POST. Nothing goes to the cloud from here. */
-#define STUB_LINE_MAX 384
+/* A thin client's few log lines to its backend: which lines, when each
+ * waits and when it goes, is fos_stub_log.c (host tested). Here: the lock
+ * around it, the clocks and the POST. Nothing goes to the cloud from here. */
+#define STUB_BOOTUP_MAX 384
+/* log_render_event() (fos_client.c): ~300 bytes of its own, the scene's id
+ * and name escaped into 192 bytes each and the refresh word into 64, so 804
+ * at most (test_fos_stub_log.c builds that line). */
+#define STUB_DONE_MAX 832
 /* log_metrics_sample() (fos_client.c) writes its line into 768 bytes. */
 #define STUB_METRICS_MAX 768
-#define STUB_DONE_TRIES 3
-#define STUB_METRICS_EVERY_US (15LL * 60 * 1000000)
 /* Below this largest internal block a TLS session does not fit: only bootup
  * goes, as it always did, and the other lines wait for room. */
 #define STUB_TLS_MIN_BLOCK 28672
@@ -39,26 +36,26 @@ static bool s_stub_send_logs = false;
 static bool s_stub_upload_enabled = false;
 static portMUX_TYPE s_stub_log_lock = portMUX_INITIALIZER_UNLOCKED;
 
-enum { STUB_SLOT_BOOTUP, STUB_SLOT_DONE, STUB_SLOT_METRICS, STUB_SLOT_COUNT };
-typedef struct {
-    char *line;          /* a JSON object */
-    size_t cap;
-    uint8_t tries_left;  /* > 0 while the line waits for its POST */
-    bool in_flight;      /* its POST is running: the line is not to change */
-} stub_slot_t;
-static char s_stub_bootup[STUB_LINE_MAX];
-static char s_stub_done[STUB_LINE_MAX];
+static char s_stub_bootup[STUB_BOOTUP_MAX];
+static char s_stub_done[STUB_DONE_MAX];
 static char s_stub_metrics[STUB_METRICS_MAX];
-static stub_slot_t s_stub_slots[STUB_SLOT_COUNT] = {
-    [STUB_SLOT_BOOTUP] = { s_stub_bootup, sizeof(s_stub_bootup), 0, false },
-    [STUB_SLOT_DONE] = { s_stub_done, sizeof(s_stub_done), 0, false },
-    [STUB_SLOT_METRICS] = { s_stub_metrics, sizeof(s_stub_metrics), 0, false },
-};
-/* Taken once a boot, whether its POST landed or not. */
-static bool s_stub_bootup_taken = false;
-static bool s_stub_done_taken = false;
-static bool s_stub_metrics_taken = false;
-static int64_t s_stub_metrics_taken_us = 0;
+static fos_stub_log_t s_stub_log;
+static bool s_stub_log_ready = false;
+/* When the last metrics sample was taken, through a deep sleep. */
+RTC_DATA_ATTR static fos_stub_log_kept_t s_stub_log_kept;
+/* One flush at a time: a second one leaves the lines to the next. */
+static bool s_stub_flushing = false;
+
+/* Under the lock. */
+static fos_stub_log_t *stub_log(void)
+{
+    if (!s_stub_log_ready) {
+        fos_stub_log_init(&s_stub_log, s_stub_bootup, sizeof(s_stub_bootup), s_stub_done, sizeof(s_stub_done),
+                          s_stub_metrics, sizeof(s_stub_metrics), &s_stub_log_kept);
+        s_stub_log_ready = true;
+    }
+    return &s_stub_log;
+}
 
 bool frameos_nim_available(void) { return false; }
 void frameos_nim_set_render_buffer_hooks(void *(*acquire)(size_t len), void (*release)(void *ptr)) { (void)acquire; (void)release; }
@@ -260,47 +257,18 @@ bool frameos_nim_send_event_wait(uint32_t origin, const char *event, const char 
 void frameos_nim_log_hook(const char *msg)
 {
     if (!msg || !s_stub_send_logs) return;
-    int slot;
-    if (strstr(msg, "\"event\":\"bootup\"") != NULL) {
-        slot = STUB_SLOT_BOOTUP;
-    } else if (strstr(msg, "\"event\":\"metrics\"") != NULL) {
-        slot = STUB_SLOT_METRICS;
-    } else if (strstr(msg, "\"stage\":\"complete\"") != NULL && strstr(msg, "\"status\":\"error\"") == NULL) {
-        slot = STUB_SLOT_DONE;
-    } else {
-        return;
-    }
-    stub_slot_t *s = &s_stub_slots[slot];
-    size_t len = strlen(msg);
-    if (len >= s->cap) {
-        ESP_LOGW("fos_stub_log", "log line of %u bytes does not fit its %u-byte slot", (unsigned)len,
-                 (unsigned)s->cap);
-        return;
-    }
+    fos_stub_line_kind_t kind = fos_stub_log_kind(msg);
+    if (kind == FOS_STUB_LINE_OTHER) return;
+    size_t len = fos_stub_log_slot_of(kind) >= 0 ? strlen(msg) : 0;
     int64_t now = esp_timer_get_time();
+    bool woke = kind == FOS_STUB_LINE_BOOTUP && esp_reset_reason() == ESP_RST_DEEPSLEEP;
+    uint64_t rtc_us = kind == FOS_STUB_LINE_METRICS ? esp_rtc_get_time_us() : 0;
     taskENTER_CRITICAL(&s_stub_log_lock);
-    bool take = !s->in_flight;
-    if (slot == STUB_SLOT_BOOTUP) {
-        take = take && !s_stub_bootup_taken;
-    } else if (slot == STUB_SLOT_DONE) {
-        take = take && !s_stub_done_taken;
-    } else {
-        take = take && (!s_stub_metrics_taken || now - s_stub_metrics_taken_us >= STUB_METRICS_EVERY_US);
-    }
-    if (take) {
-        memcpy(s->line, msg, len + 1);
-        s->tries_left = slot == STUB_SLOT_DONE ? STUB_DONE_TRIES : 1;
-        if (slot == STUB_SLOT_BOOTUP) {
-            s_stub_bootup_taken = true;
-        } else if (slot == STUB_SLOT_DONE) {
-            s_stub_done_taken = true;
-        } else {
-            s_stub_metrics_taken = true;
-            s_stub_metrics_taken_us = now;
-        }
-    }
+    bool fits = fos_stub_log_take(stub_log(), kind, msg, len, now, rtc_us, woke);
     taskEXIT_CRITICAL(&s_stub_log_lock);
+    if (!fits) ESP_LOGW("fos_stub_log", "a log line of %u bytes does not fit its slot", (unsigned)len);
 }
+
 size_t frameos_nim_log_recent(frameos_log_entry_t *out, size_t max)
 {
     (void)out; (void)max;
@@ -325,26 +293,30 @@ bool frameos_nim_flush_log_batch(void)
 {
     if (!s_stub_send_logs || !s_stub_upload_enabled) return false;
     if (!s_stub_backend_url[0] || !s_stub_backend_auth[0]) return false;
-    bool roomy = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= STUB_TLS_MIN_BLOCK;
-    bool picked[STUB_SLOT_COUNT] = { false };
-    int count = 0;
+    int64_t now = esp_timer_get_time();
     taskENTER_CRITICAL(&s_stub_log_lock);
-    for (int i = 0; i < STUB_SLOT_COUNT; i++) {
-        if (s_stub_slots[i].tries_left > 0 && (roomy || i == STUB_SLOT_BOOTUP)) {
-            s_stub_slots[i].in_flight = true;
-            picked[i] = true;
-            count++;
-        }
-    }
+    bool due = fos_stub_log_due(stub_log(), now);
     taskEXIT_CRITICAL(&s_stub_log_lock);
-    if (count == 0) return false;
+    if (!due) return false;
+    if (__atomic_exchange_n(&s_stub_flushing, true, __ATOMIC_ACQUIRE)) return false;
+
+    bool roomy = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) >= STUB_TLS_MIN_BLOCK;
+    bool picked[FOS_STUB_LOG_SLOTS] = { false };
+    taskENTER_CRITICAL(&s_stub_log_lock);
+    fos_stub_log_t *log = stub_log();
+    int count = fos_stub_log_pick(log, now, roomy, picked);
+    taskEXIT_CRITICAL(&s_stub_log_lock);
+    if (count == 0) {
+        __atomic_store_n(&s_stub_flushing, false, __ATOMIC_RELEASE);
+        return false;
+    }
 
     /* In flight, a slot's line does not change: it is read without the lock. */
     static const char head[] = "{\"logs\":[";
     static const char tail[] = "]}";
     size_t total = sizeof(head) - 1 + sizeof(tail) - 1 + (size_t)(count - 1);
-    for (int i = 0; i < STUB_SLOT_COUNT; i++) {
-        if (picked[i]) total += strlen(s_stub_slots[i].line);
+    for (int i = 0; i < FOS_STUB_LOG_SLOTS; i++) {
+        if (picked[i]) total += strlen(log->slots[i].line);
     }
 
     char url[sizeof(s_stub_backend_url) + 16];
@@ -367,11 +339,11 @@ bool frameos_nim_flush_log_batch(void)
         if (err == ESP_OK) {
             bool wrote = stub_write_all(client, head, sizeof(head) - 1);
             bool first = true;
-            for (int i = 0; wrote && i < STUB_SLOT_COUNT; i++) {
+            for (int i = 0; wrote && i < FOS_STUB_LOG_SLOTS; i++) {
                 if (!picked[i]) continue;
                 if (!first) wrote = stub_write_all(client, ",", 1);
                 first = false;
-                if (wrote) wrote = stub_write_all(client, s_stub_slots[i].line, strlen(s_stub_slots[i].line));
+                if (wrote) wrote = stub_write_all(client, log->slots[i].line, strlen(log->slots[i].line));
             }
             if (wrote) wrote = stub_write_all(client, tail, sizeof(tail) - 1);
             if (!wrote || esp_http_client_fetch_headers(client) < 0) err = ESP_FAIL;
@@ -383,12 +355,9 @@ bool frameos_nim_flush_log_batch(void)
     bool ok = err == ESP_OK && status >= 200 && status < 300;
 
     taskENTER_CRITICAL(&s_stub_log_lock);
-    for (int i = 0; i < STUB_SLOT_COUNT; i++) {
-        if (!picked[i]) continue;
-        s_stub_slots[i].in_flight = false;
-        s_stub_slots[i].tries_left = ok ? 0 : (uint8_t)(s_stub_slots[i].tries_left - 1);
-    }
+    fos_stub_log_settle(log, picked, ok, esp_timer_get_time());
     taskEXIT_CRITICAL(&s_stub_log_lock);
+    __atomic_store_n(&s_stub_flushing, false, __ATOMIC_RELEASE);
     if (!ok) {
         ESP_LOGW("fos_stub_log", "log POST of %d line(s) failed: err=%s status=%d", count, esp_err_to_name(err),
                  status);
