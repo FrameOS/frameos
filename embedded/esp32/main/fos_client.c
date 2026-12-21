@@ -2184,7 +2184,11 @@ static esp_err_t pull_remote_bitmap(uint8_t *buf, size_t buf_len, remote_pull_t 
         .url = url,
         .timeout_ms = 60000,
         .crt_bundle_attach = esp_crt_bundle_attach,
+#if CONFIG_SPIRAM
         .buffer_size = 4096,
+#else
+        .buffer_size = 1024,
+#endif
         .event_handler = remote_pull_header,
         .user_data = pull,
     };

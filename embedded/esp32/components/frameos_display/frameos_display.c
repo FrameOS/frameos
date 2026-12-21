@@ -951,10 +951,13 @@ static void hint_take(bool *usable, fos_it8951_rect_t *box)
  * black and white alone. A picture whose red plane is the one on the glass
  * goes up that way in ~2.4 s, where a three-color refresh is ~26 s; red that
  * changes, and the picture after GDEW075Z08_PARTIALS_MAX of these (for their
- * ghosts), is a full refresh. The controller is reset and loaded for each
- * one, and is sent the black-and-white plane on the glass with the new one:
- * kept in PSRAM, or in /state on a board without (a classic ESP32, whose
- * internal RAM has no 48 KB to spare). Nothing of it outlives a deep sleep:
+ * ghosts), is a full refresh. A picture that changes nothing on the glass is
+ * no refresh at all and does not count. The controller is reset and loaded
+ * for each one, and is sent only the window that changed (the byte-aligned
+ * box around every pixel that differs) of the black-and-white plane on the
+ * glass and of the new one. The plane on the glass is kept in PSRAM, or in
+ * /state on a board without (a classic ESP32, whose internal RAM has no
+ * 48 KB to spare). Nothing of it outlives a deep sleep:
  * the first picture after a wake is a full refresh. Measured on an
  * ESP32-D0WD-V3 (#1217).
  *
@@ -1036,11 +1039,13 @@ static bool keep_plane_7in5b(const uint8_t *buf)
         memcpy(s_7in5b_plane, buf, GDEW075Z08_PLANE_BYTES);
         return true;
     }
+    unlink(GDEW075Z08_PLANE_PATH);
     int fd = open(GDEW075Z08_PLANE_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return false;
     size_t off = 0;
     while (off < GDEW075Z08_PLANE_BYTES) {
-        ssize_t n = write(fd, buf + off, GDEW075Z08_PLANE_BYTES - off);
+        size_t chunk = GDEW075Z08_PLANE_BYTES - off > 4096 ? 4096 : GDEW075Z08_PLANE_BYTES - off;
+        ssize_t n = write(fd, buf + off, chunk);
         if (n <= 0) {
             close(fd);
             return false;
@@ -1051,21 +1056,66 @@ static bool keep_plane_7in5b(const uint8_t *buf)
     return true;
 }
 
-/* Sends the kept plane as the data the open command takes. */
-static bool send_plane_7in5b(int fd)
+/* Finds the tight byte-aligned dirty bounding box between the kept B/W plane
+ * and `buf` (800x480 = 100 bytes/row). Returns false on short read. */
+static bool find_dirty_box_7in5b(int fd, const uint8_t *buf,
+                                 uint16_t *out_min_bx, uint16_t *out_max_bx,
+                                 uint16_t *out_min_y, uint16_t *out_max_y)
+{
+    uint16_t min_bx = 100, max_bx = 0;
+    uint16_t min_y = 480, max_y = 0;
+    uint8_t row[100];
+    for (uint16_t y = 0; y < 480; y++) {
+        const uint8_t *pr;
+        if (s_7in5b_plane) {
+            pr = s_7in5b_plane + (size_t)y * 100;
+        } else {
+            size_t got_tot = 0;
+            while (got_tot < 100) {
+                ssize_t g = read(fd, row + got_tot, 100 - got_tot);
+                if (g <= 0) break;
+                got_tot += (size_t)g;
+            }
+            if (got_tot != 100) return false;
+            pr = row;
+        }
+        const uint8_t *nr = buf + (size_t)y * 100;
+        for (uint16_t bx = 0; bx < 100; bx++) {
+            if (pr[bx] != nr[bx]) {
+                if (bx < min_bx) min_bx = bx;
+                if (bx > max_bx) max_bx = bx;
+                if (y < min_y) min_y = y;
+                if (y > max_y) max_y = y;
+            }
+        }
+    }
+    *out_min_bx = min_bx;
+    *out_max_bx = max_bx;
+    *out_min_y = min_y;
+    *out_max_y = max_y;
+    return true;
+}
+
+/* Sends only the dirty window of the kept plane to the open command. */
+static bool send_plane_box_7in5b(int fd, uint16_t min_bx, uint16_t row_bytes, uint16_t y1, uint16_t y2)
 {
     if (s_7in5b_plane) {
-        DEV_SPI_Write_nByte(s_7in5b_plane, GDEW075Z08_PLANE_BYTES);
+        for (uint16_t y = y1; y <= y2; y++) {
+            DEV_SPI_Write_nByte(s_7in5b_plane + (size_t)y * 100 + min_bx, row_bytes);
+        }
         return true;
     }
-    uint8_t chunk[512];
-    size_t sent = 0;
-    while (sent < GDEW075Z08_PLANE_BYTES) {
-        size_t want = GDEW075Z08_PLANE_BYTES - sent < sizeof(chunk) ? GDEW075Z08_PLANE_BYTES - sent : sizeof(chunk);
-        ssize_t got = read(fd, chunk, want);
-        if (got <= 0) return false;
-        DEV_SPI_Write_nByte(chunk, (uint32_t)got);
-        sent += (size_t)got;
+    if (lseek(fd, (off_t)y1 * 100, SEEK_SET) < 0) return false;
+    uint8_t row[100];
+    for (uint16_t y = y1; y <= y2; y++) {
+        size_t got_tot = 0;
+        while (got_tot < 100) {
+            ssize_t g = read(fd, row + got_tot, 100 - got_tot);
+            if (g <= 0) break;
+            got_tot += (size_t)g;
+        }
+        if (got_tot != 100) return false;
+        DEV_SPI_Write_nByte(row + min_bx, row_bytes);
     }
     return true;
 }
@@ -1105,7 +1155,7 @@ static const uint8_t k_lut_24_lutkk[] = {
 static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
 {
     if (!gdew075z08_picture(len)) return ESP_ERR_NOT_SUPPORTED;
-    if (!s_7in5b_has_base || s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) return ESP_ERR_NOT_SUPPORTED;
+    if (!s_7in5b_has_base) return ESP_ERR_NOT_SUPPORTED;
     if (hash_red_plane_7in5b(buf) != s_7in5b_red_hash) return ESP_ERR_NOT_SUPPORTED;
 
     int prev_fd = -1;
@@ -1113,6 +1163,29 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
         prev_fd = open(GDEW075Z08_PLANE_PATH, O_RDONLY);
         if (prev_fd < 0) return ESP_ERR_NOT_SUPPORTED;
     }
+
+    uint16_t min_bx, max_bx, min_y, max_y;
+    if (!find_dirty_box_7in5b(prev_fd, buf, &min_bx, &max_bx, &min_y, &max_y)) {
+        if (prev_fd >= 0) close(prev_fd);
+        s_7in5b_has_base = false;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (min_bx > max_bx || min_y > max_y) {
+        if (prev_fd >= 0) close(prev_fd);
+        return ESP_OK;
+    }
+    /* After the unchanged picture's return, so a picture that changes
+     * nothing never counts toward the ghosts. */
+    if (s_7in5b_partials_since_full >= GDEW075Z08_PARTIALS_MAX) {
+        if (prev_fd >= 0) close(prev_fd);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint16_t x1 = min_bx * 8;
+    uint16_t x2 = max_bx * 8 + 7;
+    uint16_t y1 = min_y;
+    uint16_t y2 = max_y;
+    uint16_t row_bytes = (uint16_t)(max_bx - min_bx + 1);
+    uint16_t h = (uint16_t)(y2 - y1 + 1);
 
     esp_err_t err = ensure_module();
     if (err != ESP_OK) {
@@ -1171,26 +1244,25 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     EPD_7IN5B_V2_WaitUntilIdle();
 
     gdew_cmd(0x91); /* partial in */
-    gdew_cmd(0x90); /* partial window: 0..799, 0..479 */
-    gdew_data(0x00);
-    gdew_data(0x00);
-    gdew_data(0x03);
-    gdew_data(0x1F);
-    gdew_data(0x00);
-    gdew_data(0x00);
-    gdew_data(0x01);
-    gdew_data(0xDF);
-    gdew_data(0x01);
+    gdew_cmd(0x90); /* partial window: tight dirty bounding box only */
+    gdew_data((uint8_t)(x1 >> 8));
+    gdew_data((uint8_t)(x1 & 0xF8));
+    gdew_data((uint8_t)(x2 >> 8));
+    gdew_data((uint8_t)(x2 | 0x07));
+    gdew_data((uint8_t)(y1 >> 8));
+    gdew_data((uint8_t)(y1 & 0xFF));
+    gdew_data((uint8_t)(y2 >> 8));
+    gdew_data((uint8_t)(y2 & 0xFF));
+    gdew_data(0x01); /* PT_SCAN: scan inside partial window only */
 
-    /* The plane on the glass -> 0x13 */
+    /* Previous B/W dirty window -> 0x13 */
     gdew_cmd(0x13);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    bool sent_plane = send_plane_7in5b(prev_fd);
+    bool sent_plane = send_plane_box_7in5b(prev_fd, min_bx, row_bytes, y1, y2);
     DEV_Digital_Write(EPD_CS_PIN, 1);
     if (prev_fd >= 0) close(prev_fd);
     if (!sent_plane) {
-        /* A short file: the panel takes a full refresh instead. */
         gdew_cmd(0x92); /* partial out */
         EPD_7IN5B_V2_Sleep();
         DEV_SPI_Release();
@@ -1198,11 +1270,13 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    /* The new black-and-white plane -> 0x10 */
+    /* New B/W dirty window -> 0x10 */
     gdew_cmd(0x10);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
-    DEV_SPI_Write_nByte((uint8_t *)buf, GDEW075Z08_PLANE_BYTES);
+    for (uint16_t y = y1; y <= y2; y++) {
+        DEV_SPI_Write_nByte((uint8_t *)(buf + (size_t)y * 100 + min_bx), row_bytes);
+    }
     DEV_Digital_Write(EPD_CS_PIN, 1);
 
     gdew_cmd(0x12); /* DISPLAY REFRESH */
@@ -1216,8 +1290,10 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     /* Without the plane kept, the next one could not say what changed. */
     s_7in5b_has_base = keep_plane_7in5b(buf);
     s_7in5b_partials_since_full++;
-    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu took %lld ms",
+    ESP_LOGI(TAG, "GDEW075Z08 register-LUT B/W partial #%lu box (%u,%u)-(%u,%u) %ux%u took %lld ms",
              (unsigned long)s_7in5b_partials_since_full,
+             (unsigned)x1, (unsigned)y1, (unsigned)x2, (unsigned)y2,
+             (unsigned)(row_bytes * 8), (unsigned)h,
              (long long)((esp_timer_get_time() - t0) / 1000));
     return ESP_OK;
 }

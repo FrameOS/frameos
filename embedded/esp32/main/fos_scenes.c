@@ -308,7 +308,11 @@ static esp_err_t mount_state(void)
     esp_vfs_spiffs_conf_t conf = {
         .base_path = "/state",
         .partition_label = "state",
+#if CONFIG_SPIRAM
         .max_files = 8,
+#else
+        .max_files = 4,
+#endif
         .format_if_mount_failed = true,
     };
     esp_err_t err = esp_vfs_spiffs_register(&conf);
