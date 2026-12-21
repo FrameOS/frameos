@@ -10,7 +10,9 @@
 ## e2e file's `e2eEvents` pointerDown positions. BENCH_AUTOTAP=n taps n of
 ## the UI's press regions instead, BENCH_VERBOSE=1 prints every render's
 ## probe line, and the buffers' checksum at the end is how two builds are
-## shown to draw the same pictures.
+## shown to draw the same pictures. BENCH_FRAMES=n renders a scene that moves
+## by itself (a clock, an animation) n times, BENCH_FRAME_MS (33) apart and
+## with no taps: its frames' split is the `frame` line.
 ##
 ## The split is a laptop's, not a device's: on the SenseCAP Indicator the
 ## JavaScript and the tree walks are 300 to 500 times slower than here and
@@ -58,7 +60,10 @@ if taps.len == 0 and first.hasKey("e2eEvents"):
     if e["event"].getStr() == "pointerDown":
       taps.add((e["payload"]["x"].getInt(), e["payload"]["y"].getInt()))
 let autoTaps = parseInt(getEnv("BENCH_AUTOTAP", "0"))
-if taps.len == 0 and autoTaps == 0:
+let frames = parseInt(getEnv("BENCH_FRAMES", "0"))
+  ## A scene that moves by itself (an animation, a clock): this many renders,
+  ## BENCH_FRAME_MS apart (default 33, a frame at 30 fps), no taps.
+if taps.len == 0 and autoTaps == 0 and frames == 0:
   quit("no taps")
 
 replaceInterpretedScenesCache(buildInterpretedScenes(parseInterpretedSceneInputs($scenesJson)))
@@ -158,6 +163,13 @@ if autoTaps > 0:
     echo "tap at ", int(cx), ",", int(cy)
     i += stride
 
+var framePasses: seq[Pass]
+if frames > 0:
+  let frameMs = parseInt(getEnv("BENCH_FRAME_MS", "33"))
+  for i in 0 ..< frames:
+    sleep(frameMs)
+    framePasses.add renderPass("frame")
+
 var
   pressSend, upSend: seq[float]
   pressPasses, tapPasses: seq[Pass]
@@ -193,6 +205,8 @@ proc report(name: string, ps: seq[Pass], skip = 0) =
 echo "scene ", first["id"].getStr(), " ", width, "x", height, " taps ", taps.len, " rounds ", rounds
 report("cold", passes[0 .. 0])
 report("warm", passes[1 .. 3])
+if frames > 0:
+  report("frame", framePasses, skip = min(3, frames - 1))
 report("press", pressPasses, skip = taps.len)
 report("tap", tapPasses, skip = taps.len)
 var sum: uint64 = 1469598103934665603'u64

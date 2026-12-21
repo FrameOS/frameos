@@ -45,7 +45,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.1 Typed style | done | the classes read in C (#1324), kept by content (99 % hits, 2 % of a fresh layout); the layout's output carries numbers (4.4) |
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | done | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7); refs to nodes, set from the layout before the effects (2026-12-20) |
-| 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press; a drawing's kept frame a list too; +27.0 KB on the image after its cut (2026-12-20, `docs/esp32-image-size.md`) |
+| 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press; a drawing's kept frame a list too; +27.0 KB on the image after its cut (2026-12-20, `docs/esp32-image-size.md`); a drawing parses only what changed since the frame a kept frame holds (2026-12-21) |
 | 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules; on the Advance 7.0" a window that fits drags at 3.7 to 3.9 fps (2.3 on 2026.12.6), its frame redrawn at both places and its component run each move (2026-12-20) |
 | 4.6 Motion without `get()` | done | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style); the glide stays on the UI's timer (no frame to gain) |
 | 4.7 Retire the old path | done | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the UI's SVG emit, pixie's kept parses, `scrollDamage` and the SVG node's UI fields gone (2026-12-20) |
@@ -1222,3 +1222,25 @@ switched on per scene until it carries every sample, then the old path goes.
     drawing's (an app's own `<svg>`: a list of one item, its elements still
     compared by pixie's `damageRects`), so `renderKept` is one. The panel's
     own detectors stay, as planned.
+  - **A drawing, frame after frame (2026-12-21).** The end state has an
+    app's `<svg>` parsed into the list's items; what that was for is speed
+    (a frame parses only what changed, the compare knows the rest by
+    identity), and that came without the items. A drawing get() returns is
+    read against the one a kept frame holds (`jsxDrawing`'s `old`, elements
+    hashed in C as a UI's are), and pixie takes the elements of the nodes it
+    sees again from that frame's kept parse (parseSvg's `spans` and
+    `previous`: by node, and by a hash of what the node inherits), so
+    `damageRects` finds them the same by their pointers. What a node
+    inherits is hashed from the tags and attributes around it, not from
+    the parsed properties. With it, a rect over the panel filled with a
+    gradient of opaque stops covers it (pixie's `coversOpaque`), so the
+    eight samples with a gradient sky or ground keep their frames and
+    repaint what changed instead of drawing whole. On the AMOLED 1.75
+    (466x466, a render from the console, median of 8, main then this):
+    Nixie clock 1,352 → 76 ms, Big typographic clock 1,268 → 188, Analog
+    clock face 797 → 227, Word clock 650 → 75, Flip clock 337 → 31, Visited
+    World Map 335 → 26 (its parse 263 → 2), Year at a glance 1,087 → 791
+    (753 of it its own JavaScript), Countdown 48 → 20. Items per element
+    would add an item kind beside `dlSvg` for no further speed: not built.
+    What is left: a group that moves (the DVD logo) is a new node, and what
+    it holds is parsed again under its new transform.

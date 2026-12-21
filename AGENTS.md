@@ -1544,7 +1544,11 @@
   for one model; what the UX bench found first is in `docs/greenfield.md`
   4.7). An `<svg>` an app returns, `frameos.draw` and `frameos.measure`
   are drawings, read once by the same reader with no tree (`jsxDrawing`),
-  and so are an app's own tests' calls of `get()` (`treeKept`). One reader,
+  and so are an app's own tests' calls of `get()` (`treeKept`). An `<svg>`
+  get() returns is read against the one a kept frame holds, and pixie takes
+  the elements of the nodes it sees again from that frame's parse (parseSvg
+  `spans` / `previous`): a node the reader made is never changed after, or
+  a parse takes it for what it said before. One reader,
   no second walker: a new attribute goes in `jsx.nim` `element` once, a new
   way into the reader is a drawing or the tree. A kept node says what its
   element said and nothing else, so what a node takes from anywhere else (a

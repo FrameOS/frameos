@@ -260,6 +260,10 @@ type
     # (hover:, active:): laid out again with the new pointer, get() not run,
     # as a browser restyles :hover without React rendering again.
     lastJsx: SvgNode
+    lastDrawing: SvgNode
+      ## The drawing (`<svg>`) get() returned last, while a kept frame holds
+      ## it (svg_frames.drawingHeld): the next is read against it (jsx.nim
+      ## jsxDrawing's `old`), and parsed from its kept parse.
     lastJsxConfig: JsonNode
     lastJsxAt: MonoTime
     lastJsxTyping: bool
@@ -6852,6 +6856,7 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
       # they are written, and get() is its one component), and the nodes of
       # what changed are read again (jsx.nim treeRead). An `<svg>` is a
       # drawing, read and let go as ever.
+      runtime.lastDrawing = nil
       var state = runtime.readTree(owner, runtime.liveConfig, context, payload)
       if not spent.isNil:
         JS_FreeValue(ctx, payload)
@@ -6870,10 +6875,13 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
       gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
     if tag.len > 0 and tag != "image":
       when defined(memProbe): memProbe("    jsx walk BEFORE")
+      let before = runtime.lastDrawing
       probe(phWalk):
         # An <svg>: a drawing (jsx.nim jsxDrawing), its components' hooks
         # their first state, and no UI read before stays to be spliced into.
-        runtime.lastJsx = jsxDrawing(ctx, payload, addr runtime.images)
+        # Read against the drawing before: what says the same is the node it
+        # was, which its kept parse knows the elements of.
+        runtime.lastJsx = jsxDrawing(ctx, payload, addr runtime.images, before)
         treeDrawn(addr runtime.jsxMemo)
         runtime.jsxMemo.handlers = 0
       when defined(memProbe): memProbe("    jsx walk AFTER")
@@ -6885,7 +6893,14 @@ proc gotten[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, context: Ex
         JS_FreeValue(ctx, payload)
         spent[] = true
       runtime.overOwnCanvas(owner, context)
+      # Taken by the render that draws it (svg_frames.renderSvgFrame), and
+      # let go after it where none did.
+      jsxDrawn = true
+      jsxDrawingFrom = before
       let image = runtime.imageFromJsx(owner, context, runtime.lastJsx)
+      jsxDrawn = false
+      jsxDrawingFrom = nil
+      runtime.lastDrawing = if drawingHeld(runtime.lastJsx): runtime.lastJsx else: nil
       when defined(memProbe): memProbe("    jsx image AFTER")
       gotPicture(T, image)
     let pixels = runtime.imageFromPixels(owner, context, payload)
@@ -7047,6 +7062,8 @@ proc partialRender(runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, 
 when defined(testing):
   proc lastJsxForTests*(runtime: JsAppRuntime): SvgNode = runtime.lastJsx
     ## The node tree the last render read: the tests look at which nodes stayed.
+  proc lastDrawingForTests*(runtime: JsAppRuntime): SvgNode = runtime.lastDrawing
+    ## The drawing the next is read against (nil: none).
 
 proc ownSleepLeft(runtime: JsAppRuntime): float =
   ## What is left of the sleep the last whole get() asked for, in seconds; -1
@@ -7120,6 +7137,10 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # was fetched and parsed). So do its scroll layers, unless a box is
       # moving (a Browser's page opened by a tap ran out beside one).
       runtime.lastJsx = nil
+      # The drawing before only while a kept frame holds it (the next is read
+      # against it): never a tree kept for that alone.
+      if not drawingHeld(runtime.lastDrawing):
+        runtime.lastDrawing = nil
       if not owner.scene.isNil:
         # Kept through a get() only a box's own scroll asked for (a list
         # building the rows it scrolled to, as it came to rest), or while a

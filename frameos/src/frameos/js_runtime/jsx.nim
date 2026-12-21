@@ -92,6 +92,8 @@ type
     failed: bool        # an exception is pending: the reading stops
     drawing: bool       # a drawing read once (frameos.draw, frameos.measure): no tree, components run where read, no handlers
     typeAtom, propsAtom, childrenAtom, lengthAtom: JSAtom # the names an element is read by: the tree's, or a drawing's own
+    drawNames: array[2, JSAtom] # a drawing's: children and look, which its elements' hash leaves out (treeProps)
+    unhashed: bool # a drawing read against none: its elements not hashed (nothing to know them again by)
 
 proc attrName(name: string): string =
   if name == "className":
@@ -436,7 +438,7 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
       JS_FreeValue(ctx, JS_GetException(ctx))
     else:
       dec r.nodes
-      r.readValue(made, nil, into, list, index, depth)
+      r.readValue(made, old, into, list, index, depth)
     JS_FreeValue(ctx, made)
   elif JS_IsFunction(ctx, kind) != 0:
     # A component: the one that stood here (by its key, else its place),
@@ -466,7 +468,8 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
     # the element's own node inside the boxes (`within`).
     let start = r.fnCount
     var count = start.int32
-    var mark = if r.drawing: 0'u64 else: treeProps(ctx, r.tree, r.comp, kind, props, r.fns, count)
+    var mark = if r.unhashed: 0'u64 else: treeProps(ctx, r.tree, r.comp, kind, props, r.fns, count,
+      if r.drawing: addr r.drawNames[0] else: nil)
     let themed = (mark and 2) != 0
     if themed:
       mark = mixPlace(mark, r.memo.themeGen) or 3
@@ -509,6 +512,10 @@ proc readValue(r: var JsxReader, v: JSValueConst, old: Kids, into: var seq[SvgNo
       into.add d
     elif not near.isNil and (n.isNil or near.tag == n.tag and near.text == n.text and near.attrs == n.attrs and
         near.image == n.image) and near.children.sameAs(children):
+      if near.mark == 0 and mark != 0 and r.drawing:
+        # A drawing's node from a reading with nothing to hash for (its
+        # first): known by its hash from now on.
+        near.mark = mark
       into.add near
     else:
       if n.isNil:
@@ -688,16 +695,26 @@ proc settle(r: var JsxReader, t: ptr FosTree): int =
       break
     result = r.flush(t.root, 0)
 
-proc jsxDrawing*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Image]): SvgNode =
+proc jsxDrawing*(ctx: ptr JSContext, v: JSValueConst, images: ptr Table[int, Image], old: SvgNode = nil): SvgNode =
   ## The JSX element `v` read once as a drawing (`frameos.draw`,
-  ## `frameos.measure`) by the tree's reader with no tree: its components run
-  ## where they stand, its handlers mean nothing, nothing of it is kept.
+  ## `frameos.measure`, an `<svg>` get() returned) by the tree's reader with
+  ## no tree: its components run where they stand, its handlers mean nothing,
+  ## nothing of it is kept. `old`: the drawing read last time, whose nodes
+  ## are taken again where an element says what it said there (its tag and
+  ## props hashed), so pixie knows them for the elements it parsed them into
+  ## (parseSvg's `previous`). Never changed after: a node it hands out may
+  ## be one of `old`'s.
   var r = JsxReader(ctx: ctx, images: images, drawing: true, tree: jsUndefined(ctx), fns: jsUndefined(ctx),
     typeAtom: JS_NewAtom(ctx, "type"), propsAtom: JS_NewAtom(ctx, "props"),
     childrenAtom: JS_NewAtom(ctx, "children"), lengthAtom: JS_NewAtom(ctx, "length"))
-  var nodes: seq[SvgNode]
-  r.readValue(v, nil, nodes, 0, 0, 0)
-  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom]:
+  r.drawNames = [r.childrenAtom, JS_NewAtom(ctx, "look")]
+  r.unhashed = old.isNil
+  var
+    nodes: seq[SvgNode]
+    olds = if old.isNil: newSeq[SvgNode]() else: @[old]
+  let oldKids: Kids = if old.isNil: nil else: addr olds
+  r.readValue(v, oldKids, nodes, 0, 0, 0)
+  for atom in [r.typeAtom, r.propsAtom, r.childrenAtom, r.lengthAtom, r.drawNames[1]]:
     JS_FreeAtom(ctx, atom)
   if nodes.len > 0: nodes[0] else: SvgNode(tag: "svg")
 
