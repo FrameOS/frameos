@@ -1358,7 +1358,11 @@
   A rectangle of the panel keeps its own damage record in `svg_frames.nim`
   (`takePanelRegion`): a new way to write a rectangle's pixels without a render
   of it takes that record too, or hands the rectangle the record of the buffer
-  it copied from (`restorePanelRegion`, a window that is not due).
+  it copied from (`restorePanelRegion`, a window that is not due). A pass that
+  leaves a UI's chrome around its holes as it is keeps each buffer's record of
+  it (`keepPanelChrome`), one that brings it from another buffer takes that
+  buffer's (`restorePanelChrome`): a new way to keep or bring the chrome across
+  does the same, or the next drag of a window draws the chrome whole.
 - **Windows** (`docs/scene-layouts.md` "Windows"; the `Windows 98`, `Tiling`,
   `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy` and `Commander` samples): on a Pi, an ESP32 and in the browser when the
   page turns it on (`frameos_wasm_set_windowed`; the windowed
@@ -1376,7 +1380,10 @@
   change to one host's windows is a change to the other's. UI drawn over a
   scene takes the pointer there, its tap included (`uiOverScene`,
   `UiRegion.scene`), and windows pace the frame (`windowsOf` in
-  scene_rhythm.nim). Windows, positions and z-order are the layout's own state.
+  scene_rhythm.nim). Windows, positions and z-order are the layout's own state;
+  a window's drag under way is a signal of the desktop's (`dragging`), read by
+  its `Placed` (what it holds a `memo()`), so a press and its moves run no
+  `get()`, and the window's place goes into the state when it is let go.
   A new window opens at the size `ownSize` gives it (the scene's own, else
   800x480: a desktop has no "Window size" of its own any more) where `freeSpot`
   puts it (bare desktop first, then the least overlap), and a desktop of
@@ -1420,8 +1427,12 @@
   kind or a new way to emit one takes back the last emit's item where it
   says the same, or every frame repaints it; an item changed in place (a
   picture a filler gives, a layer's pictures) moves its version on
-  (`setPicture`, `layerVersion`). pixie's SVG input is the `SvgNode` tree,
-  markup included (`parseSvgNodes`), for an `<svg>` an app draws.
+  (`setPicture`, `layerVersion`). An absolute box that only moved is
+  emitted where it was, in a group that moves it (`mover`), and its pixels
+  move (`groupMove`): a new reader of where an item is reads it through its
+  groups (`place`, `slots`), never the item's own x and y. pixie's SVG input
+  is the `SvgNode` tree, markup included (`parseSvgNodes`), for an `<svg>` an
+  app draws.
 - **Text is glyph paths, drawn from pixie's glyph cache** (`docs/jsx-ui.md`
   "The glyph cache", `pixie/paths.nim`): a glyph is kept as its coverage at
   its size and quarter pixel, four bits a pixel, and nothing of its outline
@@ -1532,7 +1543,8 @@
   its first hook, signal or context read). `memo(Component)` is the tree's
   props comparison and `signal()` marks the components that read it: a
   handler that set states and signals alone runs the marked components
-  where they stand, no `get()`. An element is no fiber: it is the node it
+  where they stand, no `get()` (a `frameos.setState` in it asks for a whole
+  `get()`, which reads the scene's state). An element is no fiber: it is the node it
   is read into, matched by its place and what it says (its tag and props
   hashed in C as they are read, `frameos_tree_props`, kept as the node's
   `mark`: `jsx.nim` `treeRead`), and a component's output is kept with a
