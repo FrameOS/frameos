@@ -1230,14 +1230,17 @@ switched on per scene until it carries every sample, then the old path goes.
     hashed in C as a UI's are), and pixie takes the elements of the nodes it
     sees again from that frame's kept parse (parseSvg's `spans` and
     `previous`: by node, and by a hash of what the node inherits), so
-    `damageRects` finds them the same by their pointers. On a host, a
-    frame's parse: Year at a glance 2.40 → 0.03 ms, Visited World Map 1.11
-    → 0.02, Weather year 1.28 → 0.04, Countdown 0.65 → 0.01; the reader's
-    walk a third to a sixth of what it was. Items per element would add an
-    item kind beside `dlSvg` for no further speed: not built. What is left:
-    a group that moves (the DVD logo) is a new node, and what it holds is
-    parsed again under its new transform. With it, a rect over the panel
-    filled with a gradient of opaque stops covers it (pixie's `coversOpaque`),
-    so the eight samples with a gradient sky or ground keep their frames
-    and repaint what changed instead of drawing whole (Nixie clock, a frame
-    on a host, 11.2 → 0.5 ms).
+    `damageRects` finds them the same by their pointers. What a node
+    inherits is hashed from the tags and attributes around it, not from
+    the parsed properties. With it, a rect over the panel filled with a
+    gradient of opaque stops covers it (pixie's `coversOpaque`), so the
+    eight samples with a gradient sky or ground keep their frames and
+    repaint what changed instead of drawing whole. On the AMOLED 1.75
+    (466x466, a render from the console, median of 8, main then this):
+    Nixie clock 1,352 → 76 ms, Big typographic clock 1,268 → 188, Analog
+    clock face 797 → 227, Word clock 650 → 75, Flip clock 337 → 31, Visited
+    World Map 335 → 26 (its parse 263 → 2), Year at a glance 1,087 → 791
+    (753 of it its own JavaScript), Countdown 48 → 20. Items per element
+    would add an item kind beside `dlSvg` for no further speed: not built.
+    What is left: a group that moves (the DVD logo) is a new node, and what
+    it holds is parsed again under its new transform.

@@ -73,12 +73,11 @@ elements hashed in C as a UI's are): an element that says what it said is the
 node it was. pixie takes the elements those nodes were parsed into from the
 kept parse (parseSvg's `previous`, by node and by what the node inherits), so
 a render parses only what changed and the compare finds the rest the same by
-identity. On a host a frame of Year at a glance went from 2.4 ms of parse to
-0.03, Visited World Map from 1.1 (2026-12-21). A drawing whose first paint is
-a rect over the whole panel filled with a gradient of opaque stops covers it
-as a colour does (pixie's `coversOpaque`): its frames are kept and repaint
-what changed, where they were drawn whole (the Nixie clock's frame on a host,
-11.2 ms to 0.5).
+identity: Visited World Map's parse on the AMOLED 1.75 went from 263 ms to 2
+(2026-12-21). A drawing whose first paint is a rect over the whole panel
+filled with a gradient of opaque stops covers it as a colour does (pixie's
+`coversOpaque`): its frames are kept and repaint what changed, where they were
+drawn whole (the Nixie clock's render there, 1,352 ms to 76).
 
 Damage has one source, the items. The layout hands back the same item
 objects for what did not change: a box taken back hands back its items, a
