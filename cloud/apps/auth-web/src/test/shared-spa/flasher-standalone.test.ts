@@ -91,7 +91,7 @@ describe("standalone boards", () => {
     expect(standaloneBoards.find((board) => board.key === "espressif_esp_mosaico")?.platform).toBe("esp32-s31");
     expect(standaloneBoards.find((board) => board.key === "seeed_reterminal_e1002")?.platform).toBe("esp32-s3");
     // A C3 or a Pico is a thin client.
-    for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "esp32_c3_042_oled"]) {
+    for (const thin of ["trmnl_og", "trmnl_bwry", "xteink_x4", "picpak", "esp32_c3_042_oled"]) {
       expect(keys).not.toContain(thin);
     }
     expect(keys.some((key) => key.startsWith("pimoroni"))).toBe(false);

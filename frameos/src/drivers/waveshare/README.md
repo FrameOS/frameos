@@ -96,6 +96,7 @@ tree; resync them from there:
 | `EPD_13in3k.c`, `EPD_2in7_V2.c`, `EPD_4in26.c`, `EPD_5in79.c`, `EPD_7in5b_V2.c` | `LUT_DATA_4Gray` / `partFlag` globals marked `static`: the ESP32 firmware links every driver into one binary and the vendor names collide |
 | `EPD_7in5_V2.c/.h` | vendor `EPD_7in5_V2_old` (the pre-V3 panel) plus FrameOS partial refresh (`Init_Partial`, `Display_PartialBase`, `Display_Partial`); `EPD_7in5_V2_gray` is the vendor's current `EPD_7in5_V2` |
 | `EPD_13in3b.c/.h` | FrameOS partial refresh (`Display_Base`, `Display_PartialBase`, `Display_Partial`) |
+| `EPD_7in5yr.c/.h`, `EPD_4in2yr.c/.h` | not Waveshare's: written for FrameOS in the vendor's shape, for the TRMNL BWRY's 7.5" and the PicPak's 4.2" black/white/yellow/red glass. The 4.2"'s register values are open-picpak's (https://github.com/gottz/open-picpak, MPL-2.0), credited in its header |
 | `DEV_Config.c/.h`, `DEV_Debug.c`, `DEV_Sequence.c`, `Debug.h` | FrameOS hardware layer (see above); not vendor code. `DEV_Debug.c` (command/data/preview events, `DEV_Busy_Wait`) and `DEV_Sequence.c` (below) are platform-neutral and compiled on the Pi and the ESP32 alike |
 
 Other driver families: `it8951/` (10.3" IT8951 controller, native Nim, Pi;

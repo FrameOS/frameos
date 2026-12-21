@@ -48,6 +48,10 @@ export const BOARD_KEYS: Record<string, BoardKeys> = {
     gpioButtons: [{"pin": 3, "label": "POWER", "role": "primary"}, {"pin": 0, "label": "LEFT", "role": "down"}, {"pin": 7, "label": "RIGHT", "role": "up"}],
     eventMap: [{"event": "button", "match": {"label": "HOME", "action": "press"}, "emit": "sceneSwitcher", "as": {"stay": true}}, {"event": "button", "match": {"label": "HOME", "action": "longPress"}, "emit": "sceneSettings", "as": {}}, {"event": "button", "match": {"label": "LEFT+RIGHT", "action": "press"}, "emit": "toggleLight", "as": {}}, {"event": "button", "match": {"label": "LEFT+RIGHT", "action": "longPress"}, "emit": "screenLock", "as": {"keys": [[0.32, 1], [0.32, 0]]}}, {"event": "edgeSwipe", "match": {"edge": "right"}, "emit": "forward", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "left"}, "emit": "back", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "bottom"}, "emit": "sceneSwitcher", "as": {}}, {"event": "edgeSwipe", "match": {"edge": "top"}, "emit": "sceneSettings", "as": {"page": "frame"}}],
   },
+  "picpak": {
+    gpioButtons: [{"pin": 2, "label": "BUTTON", "role": "primary"}],
+    eventMap: [{"event": "button", "match": {"label": "BUTTON", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],
+  },
   "esp32_c3_042_oled": {
     gpioButtons: [{"pin": 9, "label": "BOOT", "role": "primary"}],
     eventMap: [{"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}}],

@@ -519,6 +519,7 @@ public enum BatteryModel {
         "seeed_reterminal_sticky": 900,
         "seeed_reterminal_e1003": 900,
         "seeed_reterminal_e1004": 900,
+        "picpak": 900,
     ]
 
     /// How often a sleeping frame checks in for commands and how often the

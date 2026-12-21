@@ -281,6 +281,7 @@ const boardChoices = [
   { label: 'TRMNL OG (7.5" ESP32-C3)', value: 'hw:trmnl_og', platform: genericC3Platform },
   { label: 'TRMNL BWRY (7.5" color ESP32-C3)', value: 'hw:trmnl_bwry', platform: genericC3Platform },
   { label: 'XTEINK X4 (4.26" ESP32-C3)', value: 'hw:xteink_x4', platform: genericC3Platform },
+  { label: 'PicPak (4.2" color ESP32-C3)', value: 'hw:picpak', platform: genericC3Platform },
   {
     label: 'XIAO 7.5" ePaper Panel (XIAO ESP32-C3)',
     value: 'hw:seeed_xiao_epaper_7in5',

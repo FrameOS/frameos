@@ -332,6 +332,9 @@ static const struct {
     {"elecrow_crowpanel_rotary_1in46", 40, 1},
     {"elecrow_crowpanel_5in79", 41, 0},
     {"elecrow_crowpanel_epd_4in2", 41, 0},
+    /* The PicPak's status LED, GPIO21 (the C3's U0TXD), lit high
+     * (open-picpak's device.md): it flickers with the ROM's boot log. */
+    {"picpak", 21, 0},
 };
 
 bool fos_board_led(const char *hardware_preset, int *pin, int *type)
@@ -525,12 +528,23 @@ static const fos_board_extras_t k_mosaico_extras = {
 };
 #endif
 
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32C3
+static const fos_board_extras_t k_picpak_extras = {
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .wifi_max_dbm = 14,
+};
+#endif
+
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
     if (is_x4_pro(hardware_preset)) return &k_x4_pro_extras;
     if (hardware_preset && strcmp(hardware_preset, "gooddisplay_esp32_133c02") == 0) return &k_133c02_extras;
 #if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
     if (is_mosaico(hardware_preset)) return &k_mosaico_extras;
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32C3
+    if (hardware_preset && strcmp(hardware_preset, "picpak") == 0) return &k_picpak_extras;
 #endif
     return NULL;
 }

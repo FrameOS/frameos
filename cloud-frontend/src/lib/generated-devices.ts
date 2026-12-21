@@ -555,6 +555,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "height": 300
       },
       {
+        "value": "waveshare.EPD_4in2yr",
+        "label": "Waveshare 4.2\" (YR) 400x300 Black/White/Yellow/Red",
+        "width": 400,
+        "height": 300
+      },
+      {
         "value": "waveshare.EPD_4in26",
         "label": "Waveshare 4.26\" 800x480 4 Grayscale",
         "width": 800,
@@ -1161,6 +1167,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
   {
     "key": "EPD_4in2c",
     "label": "Waveshare 4.2\" (C) 400x300 Black/White/Yellow",
+    "pictureBytes": 30000
+  },
+  {
+    "key": "EPD_4in2yr",
+    "label": "PicPak 4.2\" (YR) 400x300 Black/White/Yellow/Red",
     "pictureBytes": 30000
   },
   {

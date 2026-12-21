@@ -518,6 +518,7 @@ object BatteryModel {
         "seeed_reterminal_sticky" to 900.0,
         "seeed_reterminal_e1003" to 900.0,
         "seeed_reterminal_e1004" to 900.0,
+        "picpak" to 900.0,
     )
 
     /**

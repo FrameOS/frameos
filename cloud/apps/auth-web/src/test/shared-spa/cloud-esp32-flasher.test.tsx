@@ -1091,6 +1091,7 @@ describe("Esp32CloudFlasher", () => {
       "hw:trmnl_og",
       "hw:trmnl_bwry",
       "hw:xteink_x4",
+      "hw:picpak",
       "hw:seeed_xiao_epaper_7in5",
       "hw:esp32_c3_042_oled",
     ]);

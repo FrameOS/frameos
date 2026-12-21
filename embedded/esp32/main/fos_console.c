@@ -823,6 +823,16 @@ static int cmd_set(int argc, char **argv)
               "rst=5,dc=4,cs=21,cs2=-1,busy=6,sck=8,mosi=10,pwr=-1",
               "3:POWER",
               0, 2.0f, -1, 0, 0 },
+            /* PicPak (ESP32-C3 firmware, the 16 MB layout of its 32 MB
+             * flash): the 4.2" BWRY glass on open-picpak's pin map. Its one
+             * key, GPIO2, is also the battery's ADC1_CH2 through a divider
+             * the stock firmware multiplies by 1.45 (fos_battery.c lends the
+             * key's pin for each read). The LED is fos_board.c's. A 550 mAh
+             * cell: deep sleep, waking every 15 min for commands. */
+            { "picpak", "EPD_4in2yr",
+              "rst=10,dc=8,cs=9,cs2=-1,busy=20,sck=6,mosi=3,pwr=-1",
+              "2:BUTTON",
+              2, 1.45f, -1, 1, 900 },
             /* XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's
              * glass on other pins (FreeInk's bring-up), its controller asked
              * at boot (SSD1677, UC8179 or UC8279 by batch: xteink_x4pro.h).

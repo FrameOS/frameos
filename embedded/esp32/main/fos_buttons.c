@@ -106,6 +106,12 @@ static click_t s_clicked[FOS_GPIO_BUTTONS_MAX];
 static volatile bool s_busy[FOS_GPIO_BUTTONS_MAX];
 #define BUTTON_BUSY_SLACK_MS 100
 static bool s_enabled[FOS_GPIO_BUTTONS_MAX];
+/* The pin the battery read has borrowed (fos_buttons_lend_pin), -1 for none:
+ * written by the task that reads the battery, read by the button task. */
+static int s_lent_pin = -1;
+/* Given back, a key's pull charges what the pad's analog spell let the
+ * divider pull it to: a look before that would be a press. One poll. */
+#define BUTTON_RETURN_SETTLE_MS BUTTON_POLL_MS
 /* The voice keys (docs/voice-chat.md): the keys whose long press the frame's
  * event map binds to `voiceChat` (fos_voice_binding.c; REFRESH on the
  * E1001/E1002 presets), each with its hold. The map is read again whenever
@@ -583,9 +589,13 @@ static void buttons_task(void *arg)
         refresh_voice_keys(config);
         read_expander();
         voice_keys_sample(config, now);
+        int lent_pin = __atomic_load_n(&s_lent_pin, __ATOMIC_ACQUIRE);
         for (size_t i = 0; i < s_button_count; i++) {
             if (!s_enabled[i]) continue;
             const fos_gpio_button_t *button = &s_buttons[i];
+            /* Its pin is an ADC input for now (fos_buttons_lend_pin): the
+             * key keeps the level it had. */
+            if (button->pin == lent_pin) continue;
             /* Both edges, as `down` and `up`: the hardware layer a scene can
              * hear as it is, and what the Nim dispatcher makes `press`,
              * `doublePress` and `longPress` out of (frameos/input_state.nim),
@@ -935,6 +945,32 @@ static void button_pins(const fos_config_t *config, int *pins, size_t *count)
         pins[n++] = config->gpio_buttons[i].pin;
     }
     *count = n;
+}
+
+bool fos_buttons_lend_pin(int pin)
+{
+    if (!s_started || pin < 0) return false;
+    bool listens = false;
+    for (size_t i = 0; i < s_button_count && !listens; i++) {
+        listens = s_enabled[i] && s_buttons[i].pin == pin;
+    }
+    if (!listens) return false;
+    __atomic_store_n(&s_lent_pin, pin, __ATOMIC_RELEASE);
+    /* A poll that looked at the flag before it was set may still be reading
+     * the pin: two polls for it to finish while the pad is still a key's. */
+    vTaskDelay(pdMS_TO_TICKS(2 * BUTTON_POLL_MS));
+    return true;
+}
+
+void fos_buttons_return_pin(int pin)
+{
+    if (pin < 0 || __atomic_load_n(&s_lent_pin, __ATOMIC_ACQUIRE) != pin) return;
+    /* The input fos_buttons_start made it, without gpio_config's log line
+     * at every battery read. */
+    gpio_set_direction((gpio_num_t)pin, GPIO_MODE_INPUT);
+    gpio_set_pull_mode((gpio_num_t)pin, s_keys_high ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    vTaskDelay(pdMS_TO_TICKS(BUTTON_RETURN_SETTLE_MS));
+    __atomic_store_n(&s_lent_pin, -1, __ATOMIC_RELEASE);
 }
 
 bool fos_buttons_pin_can_wake(int pin)

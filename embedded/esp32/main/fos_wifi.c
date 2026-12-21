@@ -20,6 +20,7 @@
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
 
+#include "fos_board.h"
 #include "fos_config.h"
 #include "fos_mem.h"
 #include "fos_rtc.h"
@@ -166,6 +167,17 @@ static const char *disconnect_reason_name(uint8_t reason)
     }
 }
 
+/* The board's cap on what the radio sends at (fos_board_extras_t's
+ * wifi_max_dbm), set once the radio is started and before it associates:
+ * a cap set after the connect lets the association go out at full power. */
+static void cap_tx_power(void)
+{
+    const fos_board_extras_t *extras = fos_board_extras(fos_config()->hardware_preset);
+    if (!extras || extras->wifi_max_dbm <= 0) return;
+    esp_err_t err = esp_wifi_set_max_tx_power((int8_t)(extras->wifi_max_dbm * 4)); /* quarter dBm */
+    if (err != ESP_OK) ESP_LOGW(TAG, "wifi tx power cap %d dBm: %s", extras->wifi_max_dbm, esp_err_to_name(err));
+}
+
 static void configure_wifi_country(void)
 {
     /*
@@ -282,6 +294,7 @@ static void online_task(void *arg)
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        cap_tx_power();
         if (!s_scan_only) {
             esp_wifi_connect();
         }
@@ -794,6 +807,7 @@ esp_err_t fos_wifi_start_portal(void)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_config));
     if (keep_sta_retrying) apply_station_bandwidth();
     ESP_ERROR_CHECK(esp_wifi_start());
+    cap_tx_power();
     disable_power_save();
     s_portal_active = true;
     s_portal_sta_retry = keep_sta_retrying;

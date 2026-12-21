@@ -14,6 +14,7 @@ from app.tasks.embedded_firmware import (
     EMBEDDED_DEFAULT_MAX_HTTP_RESPONSE_BYTES,
     EMBEDDED_RENDER_REMOTE,
     EMBEDDED_SUPPORTED_PANELS,
+    FOS_PIXEL_2BPP_BWYR,
     FOS_PIXEL_2BPP_GRAY,
     FOS_PIXEL_4BPP_7COLOR,
     FOS_PIXEL_4BPP_GRAY,
@@ -1055,6 +1056,42 @@ def test_embedded_hardware_preset_for_xteink_x4():
     assert frame.device_config["batteryPin"] == 0
     assert frame.device_config["batteryDivider"] == 2.0
     assert "batteryEnablePin" not in frame.device_config
+
+
+def test_embedded_hardware_preset_for_picpak():
+    frame = Frame(id=9, embedded={"hardwarePreset": "picpak"})
+
+    ensure_embedded_frame_defaults(frame)
+
+    assert frame.device == "waveshare.EPD_4in2yr"
+    assert embedded_panel_for_frame(frame) == "EPD_4in2yr"
+    assert embedded_pixel_format_for_panel("EPD_4in2yr") == FOS_PIXEL_2BPP_BWYR
+    assert embedded_buffer_size(400, 300, FOS_PIXEL_2BPP_BWYR) == 30000
+    assert embedded_platform_for_frame(frame) == "esp32-c3"
+    # 16 MB of its 32 MB: the layout every flasher gives a C3 with more
+    # (layoutFlashSize in embeddedFlashImage.ts).
+    assert embedded_flash_size_for_frame(frame) == "16MB"
+    assert embedded_release_firmware_for_frame(frame, {"esp32-c3-16mb"})["asset"] == "esp32-c3-16mb"
+    assert embedded_module_psram_bytes(frame) == 0
+    assert embedded_render_mode_for_frame(frame) == EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    pins = embedded_pins_for_frame(frame)
+    assert pins == {
+        "rst": 10, "dc": 8, "cs": 9, "cs2": -1,
+        "busy": 20, "sck": 6, "mosi": 3, "pwr": -1,
+    }
+    assert all(-1 <= pin <= 21 for pin in pins.values())
+    # Its one key and the battery's ADC1_CH2 are the same pin.
+    assert frame.gpio_buttons == [{"pin": 2, "label": "BUTTON", "role": "primary"}]
+    assert frame.device_config["batteryPin"] == 2
+    assert frame.device_config["batteryDivider"] == 1.45
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["panel"] == "EPD_4in2yr"
+    assert settings["gpio_buttons"] == "2:BUTTON"
+    assert settings["battery_pin"] == "2"
+    assert settings["led_pin"] == "21"
+    assert settings["deep_sleep_on_battery"] == "1"
+    assert settings["wake_check"] == "900"
 
 
 def test_embedded_pins_clamp_uses_platform_gpio_range():

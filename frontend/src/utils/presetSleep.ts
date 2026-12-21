@@ -16,6 +16,7 @@ export const PRESET_WAKE_CHECK_SECONDS: Readonly<Record<string, number>> = {
   seeed_reterminal_sticky: 900,
   seeed_reterminal_e1003: 900,
   seeed_reterminal_e1004: 900,
+  picpak: 900,
 }
 
 /** Seconds between a preset's wakes for commands; undefined when the preset leaves power alone. */

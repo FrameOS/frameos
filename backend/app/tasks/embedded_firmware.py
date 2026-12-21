@@ -693,6 +693,37 @@ EMBEDDED_XTEINK_X4_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# PicPak (ESP32-C3, no PSRAM): the 4.2" 400x300 black/white/yellow/red mini
+# album. Its pins, its divider and its LED are open-picpak's reading of the
+# stock firmware and the board (https://github.com/gottz/open-picpak,
+# documentation/device.md): the glass (panel ID 0x060401, EPD_4in2yr) on
+# SCK6/MOSI3, CS9, DC8, RST10, BUSY20 (low while busy); its one key on GPIO2,
+# which is also the battery's ADC1_CH2 behind a divider the stock firmware
+# multiplies by 1.45 (fos_battery.c lends the key's pin for each read); the
+# status LED on GPIO21, lit high. The LSM6DS3TR-C accelerometer shares the
+# panel's SPI bus, which no FrameOS driver reads. The flash is 32 MB, of which
+# the stock firmware and this preset use 16 MB: a C3 reads past 16 MB only on
+# the flash chips ESP-IDF knows (layoutMatchedPlatform in
+# frontend/src/scenes/workspace/embeddedFlashImage.ts). Not run on a PicPak
+# by FrameOS yet.
+EMBEDDED_PICPAK_PINS = {
+    "rst": 10,
+    "dc": 8,
+    "cs": 9,
+    "cs2": -1,
+    "busy": 20,
+    "sck": 6,
+    "mosi": 3,
+    "pwr": -1,
+}
+EMBEDDED_PICPAK_BATTERY = {
+    "batteryPin": 2,
+    "batteryDivider": 1.45,
+}
+EMBEDDED_PICPAK_LED = {
+    "ledPin": 21,
+    "ledType": "gpio",
+}
 # XTEINK X4 Pro (ESP32-S3, 16 MB flash, 8 MB PSRAM): the X4's 800x480 glass
 # on other pins, so it runs the on-device renderer. The panel's controller
 # varies by batch (SSD1677, UC8179 or UC8279): EPD_4in26_X4PRO asks the
@@ -1214,6 +1245,20 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
     },
+    "picpak": {
+        "device": "waveshare.EPD_4in2yr",
+        "platform": "esp32-c3",
+        "flashSize": "16MB",
+        "psramMB": 0,
+        "pins": EMBEDDED_PICPAK_PINS,
+        "gpioButtons": [{"pin": 2, "label": "BUTTON"}],
+        **EMBEDDED_PICPAK_BATTERY,
+        **EMBEDDED_PICPAK_LED,
+        # A 550 mAh cell: deep sleep between renders while on battery, waking
+        # every 15 min for commands, as the reTerminal Sticky does.
+        "deepSleepOnBattery": True,
+        "wakeCheckSeconds": 900,
+    },
     "esp32_c3_042_oled": {
         "device": "oled.ssd1306_72x40",
         "platform": "esp32-c3",
@@ -1648,6 +1693,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "trmnl_og_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY3", "role": "next"}],
     "trmnl_4in26_diy_kit": [{"label": "BOOT", "role": "primary"}, {"label": "KEY1", "role": "next"}],
     "xteink_x4": [{"label": "POWER", "role": "primary"}],
+    "picpak": [{"label": "BUTTON", "role": "primary"}],
     # Which of LEFT and RIGHT turns which way is FreeInk's reading of the
     # stock firmware (Left the previous page): not checked on a frame.
     # Laid out as the reTerminal Sticky's: held portrait (rotate 270), the

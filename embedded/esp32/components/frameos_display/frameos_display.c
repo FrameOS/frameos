@@ -99,6 +99,11 @@ static int64_t s_last_drawn_us = 0;
  * own code runs the bus at 2, SolarOS at 20: not tried on this wiring). */
 #define FOS_PARTIAL_SPI_HZ (20 * 1000 * 1000)
 #define FOS_SSD2677_SPI_HZ (10 * 1000 * 1000)
+/* The PicPak's four-color glass at the clock open-picpak drives it at (its
+ * own firmware runs 1 MHz; the default 8 has not been tried on it): 30 KB a
+ * picture is 60 ms of a 19 s refresh. */
+#define FOS_PICPAK_PANEL "EPD_4in2yr"
+#define FOS_PICPAK_SPI_HZ (4 * 1000 * 1000)
 
 /* The render's box for the next update (fos_display_hint_damage), and whether
  * the controller holds exactly what the canvas held after the last render's
@@ -286,9 +291,10 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
         DEV_SetReadPin(config->dc);
         DEV_SetSpiClock(FOS_IT8951_SPI_HZ);
     } else {
-        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0 ? FOS_SSD2677_SPI_HZ
-                        : s_partial                                  ? FOS_PARTIAL_SPI_HZ
-                                                                     : 0);
+        DEV_SetSpiClock(strcmp(entry->name, FOS_SSD2677_PANEL) == 0  ? FOS_SSD2677_SPI_HZ
+                        : strcmp(entry->name, FOS_PICPAK_PANEL) == 0 ? FOS_PICPAK_SPI_HZ
+                        : s_partial                                   ? FOS_PARTIAL_SPI_HZ
+                                                                      : 0);
     }
     s_panel = entry;
     s_picture_width = s_picture_height = 0;

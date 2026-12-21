@@ -317,6 +317,18 @@ export const ESP32_XTEINK_X4_PIN_LAYOUT: Esp32PinLayout = {
   pwr: -1,
 }
 
+// Mirrors EMBEDDED_PICPAK_PINS.
+export const ESP32_PICPAK_PIN_LAYOUT: Esp32PinLayout = {
+  rst: 10,
+  dc: 8,
+  cs: 9,
+  cs2: -1,
+  busy: 20,
+  sck: 6,
+  mosi: 3,
+  pwr: -1,
+}
+
 // Mirrors EMBEDDED_XTEINK_X4_PRO_PINS.
 export const ESP32_XTEINK_X4_PRO_PIN_LAYOUT: Esp32PinLayout = {
   rst: 14,
@@ -634,6 +646,16 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     flashSize: '16MB',
     psramMB: 0,
     pins: ESP32_XTEINK_X4_PIN_LAYOUT,
+  },
+  // 16 MB of its 32 MB flash: a C3 reads past 16 MB only on the flash
+  // chips ESP-IDF knows (embeddedFlashImage.ts).
+  picpak: {
+    label: 'PicPak (4.2" color ESP32-C3)',
+    platform: EMBEDDED_ESP32_C3,
+    device: 'waveshare.EPD_4in2yr',
+    flashSize: '16MB',
+    psramMB: 0,
+    pins: ESP32_PICPAK_PIN_LAYOUT,
   },
   // The X4's glass on an S3 with PSRAM: a standalone frame. Its controller
   // depends on the batch, and the firmware asks it which (EPD_4in26_X4PRO).

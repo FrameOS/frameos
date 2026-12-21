@@ -155,6 +155,7 @@ export const devices: OptionGroup<Option>[] = [
       { value: 'waveshare.EPD_4in2b_V2_old', label: 'Waveshare 4.2" (B V2 OLD) 400x300 Black/White/Red' },
       { value: 'waveshare.EPD_4in2bc', label: 'Waveshare 4.2" (BC) 400x300 Black/White/Yellow' },
       { value: 'waveshare.EPD_4in2c', label: 'Waveshare 4.2" (C) 400x300 Black/White/Yellow' },
+      { value: 'waveshare.EPD_4in2yr', label: 'PicPak 4.2" (YR) 400x300 Black/White/Yellow/Red' },
       { value: 'waveshare.EPD_4in26', label: 'Waveshare 4.26" 800x480 4 Grayscale' },
       {
         value: 'waveshare.EPD_4in26_X4PRO',
