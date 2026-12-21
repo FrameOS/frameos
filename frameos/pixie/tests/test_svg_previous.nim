@@ -104,4 +104,34 @@ block:
   big.renderInto(got)
   doAssert same(got, wanted)
 
+block:
+  # A group that moves (the DVD logo: a transform of fractions and a scale,
+  # a group of paths in it): its shapes are the elements they were under
+  # the new transform, made as a parse from nothing makes it, and draw what
+  # such a parse draws, with the same damage.
+  let
+    letters = el("path", @[("d", "M2 2C10 0 14 6 12 12L4 14Z")])
+    disc = el("path", @[("d", "M0 16C6 14 14 14 20 16C14 19 6 19 0 16Z")])
+    shine = el("rect", @[("x", "3"), ("y", "3"), ("width", "4"), ("height", "2"), ("fill", "#fff"),
+      ("transform", "rotate(10 5 4)")])
+    mark = el("g", @[("fill", "#38f"), ("fill-rule", "evenodd")], @[letters, disc, shine])
+  proc place(x, y: float): SvgNode =
+    root(@[background, el("g", @[("transform", "translate(" & $x & " " & $y & ") scale(1.25)")], @[mark])])
+  var before = parseSvg(place(3.3, 4.1), 100, 80, spans = true)
+  when defined(testing):
+    svgNodesMovedForTest = 0
+  for i in 1 .. 12:
+    let
+      tree = place(3.3 + i.float * 3.7, 4.1 + i.float * 2.35)
+      taken = parseSvg(tree, 100, 80, spans = true, previous = before)
+      fresh = parseSvg(tree, 100, 80)
+    doAssert same(taken.drawn, fresh.drawn), "moved frame " & $i
+    let
+      found = damageRects(before, taken, 100, 80, 8)
+      wanted = damageRects(before, fresh, 100, 80, 8)
+    doAssert found == wanted, "moved frame " & $i & ": " & $found & " against " & $wanted
+    before = taken
+  when defined(testing):
+    doAssert svgNodesMovedForTest == 3 * 12, $svgNodesMovedForTest
+
 echo "svg previous ok"
