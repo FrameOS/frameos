@@ -108,6 +108,8 @@ var
   passCanvas {.threadvar.}: Image
   passRanBehind {.threadvar.}: bool
     ## A window behind another ran on this pass (`rhythmWindowBehindFloor`).
+  passDropped {.threadvar.}: bool
+    ## A draw of this pass was given up for a press (`rhythmPassDropped`).
   behindPassSeconds {.threadvar.}: float
     ## How long the last pass that ran a window behind another took.
   passGeneration {.threadvar.}: int64
@@ -397,6 +399,16 @@ proc forgetCanvasMarks() =
 
 # ------------------------------------------------------------------- passes
 
+proc rhythmPassDropped*() =
+  ## A draw of the pass under way was given up for a press (app_runtime's
+  ## `renderDropped`; outside a pass, the next one's): the canvas holds less
+  ## than the pass ran. A layout's chrome went in and the scene in its hole
+  ## did not, so its canvas is marked as holding nothing of the pass, and the
+  ## next one draws the hole and the chrome again. Marked, the hole was left as
+  ## it was: the scene list opened by a swipe over the Internet radio showed
+  ## the radio inside the Pocket reader layout's home screen (a watch, 2026-12-21).
+  passDropped = true
+
 proc rhythmRequestFreshPass*() =
   ## Somebody outside the scene asked for a render (the API, the cloud, a
   ## schedule, a button, the preview): the next pass runs every embedded
@@ -627,7 +639,12 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
     when defined(testing):
       if rhythmPassSecondsOverride > 0:
         behindPassSeconds = rhythmPassSecondsOverride
-  if not passCanvas.isNil and passGeneration >= 0:
+  if passDropped:
+    passDropped = false
+    let i = canvasMarkOf(passCanvas)
+    if i >= 0:
+      canvasMarks[i].canvas = nil
+  elif not passCanvas.isNil and passGeneration >= 0:
     let i = canvasMarkOf(passCanvas)
     if i >= 0:
       canvasMarks[i].generation = passGeneration

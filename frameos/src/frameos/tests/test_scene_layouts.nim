@@ -1101,6 +1101,26 @@ suite "a <yield /> that is a hole":
     check scene.uiRuns == 2 and scene.runs == 1
     check canvas[3, 35] == rgbx(8, 8, 8, 255)
 
+  test "a pass given up for a press keeps nothing of its hole: the next one draws it":
+    let scene = newScene("tests/inHole")
+    let canvas = newImage(W, H)
+    # The press came while it ran (app_runtime's renderDropped): the chrome
+    # went in, the hole's draw did not, and the hole holds what it held.
+    rhythmPassDropped()
+    discard pass(scene, canvas)
+    canvas[3, 35] = rgbx(8, 8, 8, 255)
+    # Only the chrome is due, and the content is drawn with it.
+    rhythmClockOverride = 1001.0
+    discard pass(scene, canvas)
+    check scene.uiRuns == 2 and scene.runs == 2
+    check canvas.color(3, 35) == colored("#0000ff")
+    # From then on a pass keeps the hole again.
+    canvas[3, 35] = rgbx(8, 8, 8, 255)
+    rhythmClockOverride = 1002.0
+    discard pass(scene, canvas)
+    check scene.uiRuns == 3 and scene.runs == 2
+    check canvas[3, 35] == rgbx(8, 8, 8, 255)
+
   test "another frame buffer's chrome is copied around the hole":
     let scene = newScene("tests/inHole")
     let a = newImage(W, H)
