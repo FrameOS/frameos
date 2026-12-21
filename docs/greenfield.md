@@ -41,7 +41,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 3.5 The status screen | done | #1386, −15,056 B |
 | 3.6 Per-scene heaps | not started | |
 | 3.7 Native allocations that can fail | not started | |
-| 3.8 A frame arena | measured, in part | the heap calls a frame counted: a tap 374 → 367, a scroll 1,240 → 411 (the display list, kept scratch); no arena |
+| 3.8 A frame arena | measured, not built | the heap calls a frame counted: a tap 374 → 367, a scroll 1,240 → 411 (the display list, kept scratch); after a full bench run the largest PSRAM block is 65 to 81 % of what is free on five boards (2026-12-21): no arena |
 | 4.1 Typed style | done | the classes read in C (#1324), kept by content (99 % hits, 2 % of a fresh layout); the layout's output carries numbers (4.4) |
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | done | reconciled by key and place (#1283); relayout boundaries (#1413; on the SenseCAP a Calculator key's layout 3.9 → 3.4 ms, 2026-12-21); one node per element, no fiber (#1433); every app's (4.7); refs to nodes, set from the layout before the effects (2026-12-20), in the scene guide (2026-12-21) |
@@ -743,7 +743,14 @@ field is a migration behind a required upgrade stop.
     the box lives, which a chart of a box a column pays in memory. No arena:
     the items outlive a frame by design (a kept frame is a list of them), and
     what is left is the layout's nodes and the texts set again. The largest
-    free block after a soak is still to measure on a board.
+    free block on a board, after the full bench of #1470 (every scene,
+    desktops, input and a soak of three rounds of every scene, about 70
+    minutes): the SenseCAP Indicator 1,950 KB of 3,016 free (65 %), the
+    Advance 7.0" 1,149 of 1,634 (70 %), the AMOLED 1.75 2,815 of 4,264 (66 %),
+    the E1002 3,711 of 4,793 (77 %), the E1003 3,071 of 3,775 (81 %), and the
+    free PSRAM level from the soak's second round on, on every board. What a
+    frame allocates does not break the heap up that a render's one big block
+    (a layer's ring, a photo) misses it: no arena (2026-12-21).
 
 ## Step 4: the retained tree (decision 4)
 
