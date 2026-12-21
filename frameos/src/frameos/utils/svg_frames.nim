@@ -1158,43 +1158,55 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
         var copied = false
         let other = newestChromeFrame(target)
         if other >= 0:
-          let
-            theirs = heldFrames[other].moveOf(list, target)
-            mine = held.get().moveOf(list, target)
-          if theirs.m.found and mine.m.found and target.movesExactly(theirs.m.dx, theirs.m.dy) and
-              theirs.m.x - theirs.m.dx >= 0 and theirs.m.y - theirs.m.dy >= 0:
-            let
-              source = heldFrames[other].buffer
-              generation = heldFrames[other].generation
-            probe(phCopy):
-              for r in (theirs.m.x, theirs.m.y, theirs.m.w, theirs.m.h).minus(holes):
-                target.copyMovedIn(source, theirs.m, r)
-            # This buffer's damage as its own frame says, the box's pixels
-            # as the other buffer's: what was wrong in those (theirs.m.rects).
-            boxes = mine.rects
-            var copiedWrong = theirs.m.rects
-            for r in copiedWrong.pixelBoxes(MaxRepaints, target.width, target.height):
-              boxes.add r
-            if panelBufferGeneration(source) != generation.int64:
-              # Written while it was copied (a press lit, the loading mark).
-              boxes.add (theirs.m.x, theirs.m.y, theirs.m.w, theirs.m.h)
-            copied = true
-            chromeCopied = true
-            # The holes it carried were where it was, which the copy and what
-            # it uncovered repaint: those are not drawn again as holes gone.
-            for h in held.get().holes:
-              var carried = false
-              for now in holes:
-                if now == (x: h.x + mine.m.dx, y: h.y + mine.m.dy, w: h.w, h: h.h):
-                  carried = true
-              if not carried:
-                boxes.add h
+          let theirs = heldFrames[other].moveOf(list, target)
+          if theirs.m.found and target.movesExactly(theirs.m.dx, theirs.m.dy):
+            # This buffer's frame is a few renders behind the other's (an LCD's
+            # three): where they differ it takes the other's pixels, but where
+            # the box goes, which come moved; then only what changed since the
+            # other's frame is drawn (where the box was there, what in it does
+            # not move exactly, what else changed). What it uncovered is then
+            # one frame's step, not three.
+            let behind = heldDamage(held.get(), heldFrames[other], target.width, target.height)
+            list.place(target.width, target.height, placedNow) # heldDamage placed the other's there
+            if not behind.full:
+              let
+                source = heldFrames[other].buffer
+                generation = heldFrames[other].generation
+                box = (x: theirs.m.x, y: theirs.m.y, w: theirs.m.w, h: theirs.m.h)
+              probe(phCopy):
+                for r in behind.rects:
+                  for piece in r.minus([box]):
+                    for p in piece.minus(holes):
+                      target.copyRectIn(source, p)
+                for r in box.minus(holes):
+                  target.copyMovedIn(source, theirs.m, r)
+              boxes = theirs.rects
+              boxes.add canvasRects(heldFrames[other].canvases, list, placedNow, target.width, target.height)
+              # Where this buffer's holes were and the catch-up brought nothing:
+              # its scenes' pixels, which the chrome draws over now.
+              for h in held.get().holes:
+                if h in holes or h.w <= 0 or h.h <= 0:
+                  continue
+                for piece in h.minus([box]):
+                  var caught = false
+                  for r in behind.rects:
+                    if piece.x >= r.x and piece.y >= r.y and piece.x + piece.w <= r.x + r.w and
+                        piece.y + piece.h <= r.y + r.h:
+                      caught = true
+                      break
+                  if not caught:
+                    boxes.add piece
+              if panelBufferGeneration(source) != generation.int64:
+                # Written while it was copied (a press lit, the loading mark).
+                boxes = @[(x: 0, y: 0, w: target.width, h: target.height)]
+              copied = true
+              chromeCopied = true
         if not copied:
           let found = listDamage(held.get(), list, placedNow, target.width, target.height)
           if not found.full and found.rects.area < whole:
             boxes = found.rects
         if copied:
-          boxes.add canvasRects(held.get().canvases, list, placedNow, target.width, target.height)
+          discard
         elif boxes.len == 0 or boxes[0] != (x: 0, y: 0, w: target.width, h: target.height):
           # Where the holes were the chrome never drew: what is there now is
           # its, or a hole's again.

@@ -7093,6 +7093,16 @@ proc keepOwnSleep(runtime: JsAppRuntime, context: ExecutionContext): bool =
   context.nextSleep = left
   true
 
+proc lastGetHolds(runtime: JsAppRuntime, scene: FrameScene): bool =
+  ## Whether the tree of the last whole get() may be drawn again without one:
+  ## within the sleep that get() asked for (keepOwnSleep counts it down), or,
+  ## where it asked for none, within the scene's own interval. A desktop's
+  ## get() asks to sleep to the next minute of its clock and the layout's
+  ## interval is a second: a press on a window's title bar a second after
+  ## that get() ran it again (150 to 230 ms on the Advance 7.0").
+  runtime.ownSleepLeft() >= 0 or
+    inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(scene) * 1000
+
 proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: JsonNode, context: ExecutionContext): T =
   ## The app's `get()`, as a picture or as a `Value` (`gotten`).
   probe(phInit):
@@ -7116,8 +7126,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       target.full = false
       if partial and not keysMoved and not target.inputOnly and not runtime.lastJsx.isNil and
           runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
-          runtime.keepOwnSleep(context):
+          runtime.lastGetHolds(owner.scene) and runtime.keepOwnSleep(context):
         let image = runtime.partialRender(owner, configJson, context)
         if not image.isNil:
           runtime.lastJsxAt = getMonoTime()
@@ -7131,8 +7140,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
       # pointer, while nothing else can have changed what get() returns (the
       # same config, a render sooner than the scene's own interval).
       if not handled and not keysMoved and not runtime.lastJsx.isNil and runtime.lastJsxConfig == configJson and
-          inMilliseconds(getMonoTime() - runtime.lastJsxAt).float < ownRefreshInterval(owner.scene) * 1000 and
-          runtime.keepOwnSleep(context):
+          runtime.lastGetHolds(owner.scene) and runtime.keepOwnSleep(context):
         gotPicture(T, runtime.imageFromJsx(owner, context, runtime.lastJsx))
   try:
     runtime.midCall:
