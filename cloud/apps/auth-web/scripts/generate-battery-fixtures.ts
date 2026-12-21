@@ -267,6 +267,51 @@ function longSilence(): AnalysisInput {
   };
 }
 
+function setUpThenSettled(): AnalysisInput {
+  // [hours since the first reading, percent, uptime]: an EM32DX as it was set
+  // up one evening and then left alone, thinned.
+  const readings: [number, number, number][] = [
+    [0, 82, 18], [0.02, 82, 108], [0.05, 82, 9], [0.11, 81, 216], [0.23, 79, 678], [0.3, 79, 83], [0.41, 79, 497],
+    [0.45, 77, 628], [0.58, 76, 33], [0.68, 74, 35], [1.18, 73, 36], [1.49, 71, 35], [1.67, 70, 108], [1.74, 69, 358],
+    [1.82, 68, 658], [1.87, 67, 23], [7.86, 66, 35], [7.94, 65, 315], [8.02, 65, 605], [9.59, 63, 37], [9.65, 62, 252],
+    [16.31, 61, 36], [23.06, 59, 38], [57.4, 57, 37],
+  ];
+  const metrics = readings.map(([hours, percent, uptimeSeconds]) =>
+    at(start + hours * hour, { batteryPercent: percent, onBattery: true, uptimeSeconds, wakeCause: "power_on" }),
+  );
+  return {
+    name: "set up, then settled",
+    comment: "Fifteen points in the two hours it was set up, then five in two days: the drain and the wakes are the two days' alone, not one line through both.",
+    frame: { hardware: { platform: "esp32-s3" } },
+    metrics,
+    now: lastTime(metrics) + 13 * hour,
+  };
+}
+
+function paceChanged(): AnalysisInput {
+  const fast = wakes({ from: start, count: 96, cycleSeconds: 900, startPercent: 95, perDay: 20 });
+  const slow = wakes({ from: lastTime(fast) + 15 * minute, count: 72, cycleSeconds: 3600, startPercent: 75, perDay: 3 });
+  return {
+    name: "pace changed",
+    comment: "A day at 20 points, then three days at 3: a good fit to the three days.",
+    frame: esp32Cloud,
+    metrics: [...fast, ...slow],
+    now: lastTime(slow) + 20 * minute,
+  };
+}
+
+function settledFlat(): AnalysisInput {
+  const fast = wakes({ from: start, count: 12, cycleSeconds: 900, startPercent: 90, perDay: 120 });
+  const flat = wakes({ from: lastTime(fast) + hour, count: 48, cycleSeconds: 3600, startPercent: 76, perDay: 0 });
+  return {
+    name: "settled, not a point since",
+    comment: "Fourteen points in three hours, then two days on 76%: the drain claimed is the point that may be about to go.",
+    frame: esp32Cloud,
+    metrics: [...fast, ...flat],
+    now: lastTime(flat) + 20 * minute,
+  };
+}
+
 const analysisInputs = [
   steady(),
   misread(),
@@ -280,6 +325,9 @@ const analysisInputs = [
   staysAwake(),
   noDrain(),
   longSilence(),
+  setUpThenSettled(),
+  paceChanged(),
+  settledFlat(),
 ];
 
 function forecastOut(forecast: ReturnType<typeof batteryForecast>) {
@@ -340,6 +388,7 @@ const analysis = analysisInputs.map((input) => {
             endPercent: segment.endPercent,
           }
         : null,
+      pace: result.pace ? { start: result.pace.start, samples: result.pace.samples.length } : null,
       cadence: result.cadence,
       sceneSeconds: result.sceneSeconds,
       deepSleep: result.deepSleep,

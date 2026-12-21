@@ -135,6 +135,13 @@ class BatteryForecastTest {
             } else {
                 assertNull(analysis.segment, "$name: no segment")
             }
+            val pace = want["pace"]
+            if (pace != null && !pace.isNull) {
+                close(analysis.pace?.start, pace["start"], "$name: pace.start")
+                assertEquals(pace["samples"].int, analysis.pace?.samples?.size, "$name: pace.samples")
+            } else {
+                assertNull(analysis.pace, "$name: no pace")
+            }
             close(analysis.cadence.cycleSeconds, want["cadence"]["cycleSeconds"], "$name: cycleSeconds")
             close(analysis.cadence.awakeSeconds, want["cadence"]["awakeSeconds"], "$name: awakeSeconds")
             close(analysis.sceneSeconds, want["sceneSeconds"], "$name: sceneSeconds")

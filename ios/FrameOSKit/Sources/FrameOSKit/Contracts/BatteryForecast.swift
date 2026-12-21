@@ -87,6 +87,9 @@ public struct BatteryAnalysis: Equatable, Sendable {
     public var misreadCount: Int
     /// The discharge the frame is in now: since its last charge.
     public var segment: DischargeSegment?
+    /// The end of `segment` the drain is fitted to: all of it, unless the pace changed on the way.
+    public var pace: DischargeSegment?
+    /// How often it wakes and for how long, over the same stretch as the drain.
     public var cadence: BatteryCadence
     public var sceneSeconds: Double?
     public var deepSleep: Bool
@@ -132,6 +135,12 @@ public enum BatteryModel {
     static let sameWakeToleranceSeconds = 10.0
     static let minFitSamples = 6
     static let minFitHours = 3.0
+    // A change of pace: settledPace, and the SPA file for why each is what it is.
+    static let fitPointMs = 3_600_000.0
+    static let minPaceHours = 24.0
+    static let minPacePoints = 4
+    static let steadyMissPercent = 1.0
+    static let paceChangeErrorShare = 0.25
     static let goodFitHours = 24.0
     static let goodFitSamples = 24
     public static let maxForecastHours = 24.0 * 365
@@ -252,26 +261,101 @@ public enum BatteryModel {
         return (sorted[middle - 1] + upper) / 2
     }
 
-    /// Least-squares slope of percent over hours; positive = discharging.
-    static func fittedDrainPerHour(_ samples: [BatterySample]) -> Double {
-        guard let first = samples.first, samples.count >= 2 else { return 0 }
-        let t0 = first.t
+    /// An hour of readings: when (hours since the first), the mean charge and
+    /// the index of its first sample.
+    struct FitPoint {
+        var x: Double
+        var percent: Double
+        var from: Int
+    }
+
+    /// The samples averaged by the hour, so a busy hour (a frame being set up)
+    /// counts as one point and does not decide the slope.
+    static func fitPoints(_ samples: [BatterySample]) -> [FitPoint] {
+        guard let t0 = samples.first?.t else { return [] }
+        var points: [FitPoint] = []
+        var index = 0
+        while index < samples.count {
+            let from = index
+            let hour = ((samples[index].t - t0) / fitPointMs).rounded(.down)
+            var sumX = 0.0
+            var sumPercent = 0.0
+            while index < samples.count, ((samples[index].t - t0) / fitPointMs).rounded(.down) == hour {
+                sumX += (samples[index].t - t0) / 3_600_000
+                sumPercent += samples[index].percent
+                index += 1
+            }
+            let count = Double(index - from)
+            points.append(FitPoint(x: sumX / count, percent: sumPercent / count, from: from))
+        }
+        return points
+    }
+
+    /// The least-squares line through the points: its drain per hour
+    /// (positive = discharging) and the sum of the squared misses.
+    static func fitLine(_ points: ArraySlice<FitPoint>) -> (drainPerHour: Double, error: Double) {
+        if points.count < 2 { return (0, 0) }
         var sumX = 0.0
         var sumY = 0.0
-        for sample in samples {
-            sumX += (sample.t - t0) / 3_600_000
-            sumY += sample.percent
+        for point in points {
+            sumX += point.x
+            sumY += point.percent
         }
-        let meanX = sumX / Double(samples.count)
-        let meanY = sumY / Double(samples.count)
+        let meanX = sumX / Double(points.count)
+        let meanY = sumY / Double(points.count)
         var covariance = 0.0
         var variance = 0.0
-        for sample in samples {
-            let dx = (sample.t - t0) / 3_600_000 - meanX
-            covariance += dx * (sample.percent - meanY)
+        for point in points {
+            let dx = point.x - meanX
+            covariance += dx * (point.percent - meanY)
             variance += dx * dx
         }
-        return variance == 0 ? 0 : -covariance / variance
+        let slope = variance == 0 ? 0 : covariance / variance
+        var error = 0.0
+        for point in points {
+            let miss = point.percent - meanY - slope * (point.x - meanX)
+            error += miss * miss
+        }
+        return (-slope, error)
+    }
+
+    /// Drain of percent per hour; positive = discharging.
+    static func fittedDrainPerHour(_ samples: [BatterySample]) -> Double {
+        fitLine(fitPoints(samples)[...]).drainPerHour
+    }
+
+    /// The end of a discharge that runs at the pace the frame keeps now: where
+    /// two lines fit the readings far better than one (an evening of setting
+    /// it up, a cell's fast first points, another scene), what came before the
+    /// break is left out, until one line will do.
+    public static func settledPace(_ segment: DischargeSegment) -> DischargeSegment {
+        var points = fitPoints(segment.samples)[...]
+        while true {
+            let whole = fitLine(points)
+            if whole.error <= steadyMissPercent * steadyMissPercent * Double(points.count) { break }
+            let end = points.last?.x ?? 0
+            var best: Int?
+            var bestError = whole.error * paceChangeErrorShare
+            var split = points.startIndex + 2
+            while split <= points.endIndex - minPacePoints, end - points[split].x >= minPaceHours {
+                let error = fitLine(points[..<split]).error + fitLine(points[split...]).error
+                if error < bestError {
+                    best = split
+                    bestError = error
+                }
+                split += 1
+            }
+            guard let best else { break }
+            points = points[best...]
+        }
+        guard let from = points.first?.from, from > 0 else { return segment }
+        var pace = self.segment(Array(segment.samples[from...]))
+        // A charge comes in whole points: the slowest drain claimed is one
+        // point over the whole stretch.
+        let pointPerHour = 3_600_000 / (pace.end - pace.start)
+        let drainPerHour = fitLine(points).drainPerHour
+        pace.slopePerHour = drainPerHour > -pointPerHour ? max(drainPerHour, pointPerHour) : drainPerHour
+        return pace
     }
 
     static func segment(_ samples: [BatterySample]) -> DischargeSegment {
@@ -484,13 +568,17 @@ public enum BatteryModel {
             analysis.reason = .tooFewSamples
             return analysis
         }
-        let drainPerDay = segment.slopePerHour * 24
+        let pace = settledPace(segment)
+        analysis.pace = pace
+        // The drain is scaled from this cadence, so both come from the same wakes.
+        if pace.start > segment.start { analysis.cadence = self.cadence(pace.samples) }
+        let drainPerDay = pace.slopePerHour * 24
         if drainPerDay <= 0 {
             analysis.reason = .noDrain
             return analysis
         }
         analysis.drainPerDay = drainPerDay
-        analysis.confidence = hours >= goodFitHours && segment.samples.count >= goodFitSamples ? .good : .rough
+        analysis.confidence = (pace.end - pace.start) / 3_600_000 >= goodFitHours && pace.samples.count >= goodFitSamples ? .good : .rough
         return analysis
     }
 
@@ -619,11 +707,16 @@ public enum BatteryModel {
 
     /// What a forecast stands on.
     public static func basis(_ analysis: BatteryAnalysis) -> String {
-        if analysis.confidence == .good {
-            return "Based on \(analysis.segment?.samples.count ?? 0) readings since the last charge."
+        let stretch = analysis.pace ?? analysis.segment
+        let good = analysis.confidence == .good
+        let readings = stretch?.samples.count ?? 0
+        let span = formatCycle((stretch.map { $0.end - $0.start } ?? 0) / 1000)
+        if let stretch, let segment = analysis.segment, stretch.start > segment.start {
+            return "\(good ? "Based" : "Rough: based") on the last \(span) (\(readings) readings), since the pace changed."
         }
-        let span = analysis.segment.map { $0.end - $0.start } ?? 0
-        return "Rough: only \(formatCycle(span / 1000)) of readings since the last charge."
+        return good
+            ? "Based on \(readings) readings since the last charge."
+            : "Rough: only \(span) of readings since the last charge."
     }
 
     /// "3.95 V": a reading's voltage.

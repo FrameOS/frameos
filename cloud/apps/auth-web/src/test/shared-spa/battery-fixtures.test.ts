@@ -59,6 +59,7 @@ interface AnalysisCase {
     powerStatus: BatteryPowerStatus;
     statusWord: string;
     segment: { start: number; end: number; samples: number; startPercent: number; endPercent: number } | null;
+    pace: { start: number; samples: number } | null;
     cadence: { cycleSeconds: number | null; awakeSeconds: number | null };
     sceneSeconds: number | null;
     deepSleep: boolean;
@@ -180,6 +181,10 @@ describe("docs/battery-fixtures.json", () => {
           : null,
         label("segment"),
       ).toEqual(want.segment);
+      expect(
+        analysis.pace ? { start: analysis.pace.start, samples: analysis.pace.samples.length } : null,
+        label("pace"),
+      ).toEqual(want.pace);
       close(analysis.cadence.cycleSeconds, want.cadence.cycleSeconds, label("cycleSeconds"));
       close(analysis.cadence.awakeSeconds, want.cadence.awakeSeconds, label("awakeSeconds"));
       close(analysis.sceneSeconds, want.sceneSeconds, label("sceneSeconds"));

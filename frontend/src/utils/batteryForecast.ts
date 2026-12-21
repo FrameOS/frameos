@@ -16,8 +16,9 @@ import { sceneIdsRefer } from './systemScenes'
  * make a battery last longer is to wake less often.
  *
  * This module reads the retained metrics history, finds the current
- * discharge (everything since the last charge), fits a drain rate to it,
- * and works out what that rate becomes at a different wake cadence:
+ * discharge (everything since the last charge), fits a drain rate to the
+ * part of it at the pace the frame keeps now (`settledPace`: an evening of
+ * setting it up, or a cell's fast first points, is not that pace), and works out what that rate becomes at a different wake cadence:
  *
  *   rate(cycle) = k · (awake(cycle) + (1 − awake(cycle)) · SLEEP_RATIO)
  *
@@ -74,6 +75,21 @@ const SAME_WAKE_TOLERANCE_SECONDS = 10
 /** Below this many samples or hours a fit says nothing useful. */
 const MIN_FIT_SAMPLES = 6
 const MIN_FIT_HOURS = 3
+/** Readings are fitted an hour at a time, so a busy hour counts as one point. */
+const FIT_POINT_MS = 60 * 60 * 1000
+/**
+ * A change of pace is only believed once the new one has a whole day behind
+ * it (a night is quieter than an evening) and this many hours with a reading.
+ */
+const MIN_PACE_HOURS = 24
+const MIN_PACE_POINTS = 4
+/**
+ * One line fits a discharge when it misses by no more than this many points
+ * (root mean square): whole percents and a cell's noise do that by themselves.
+ */
+const STEADY_MISS_PERCENT = 1
+/** Two lines have to leave no more than this share of one line's squared error. */
+const PACE_CHANGE_ERROR_SHARE = 0.25
 /** From here on the estimate is called good rather than rough. */
 const GOOD_FIT_HOURS = 24
 const GOOD_FIT_SAMPLES = 24
@@ -155,6 +171,9 @@ export interface BatteryAnalysis {
   misreadCount: number
   /** The discharge the frame is in now: since its last charge. */
   segment: DischargeSegment | null
+  /** The end of `segment` the drain is fitted to: all of it, unless the pace changed on the way. */
+  pace: DischargeSegment | null
+  /** How often it wakes and for how long, over the same stretch as the drain. */
   cadence: BatteryCadence
   /** Seconds of each recent wake the frame spent making its picture; null when it never said. */
   sceneSeconds: number | null
@@ -220,29 +239,81 @@ function median(values: number[]): number | null {
   return sorted.length % 2 === 1 || lower === undefined ? upper : (lower + upper) / 2
 }
 
-/** Least-squares slope of percent over hours; positive = discharging. */
-function fittedDrainPerHour(samples: BatterySample[]): number {
-  const first = samples[0]
-  if (!first || samples.length < 2) {
-    return 0
+interface FitPoint {
+  /** Hours since the first sample. */
+  x: number
+  percent: number
+  /** Index of the first sample in this point. */
+  from: number
+}
+
+interface FitLine {
+  /** Percentage points per hour; positive = discharging. */
+  drainPerHour: number
+  /** Sum of the squared distances to the line. */
+  error: number
+}
+
+/**
+ * The samples averaged by the hour. A frame somebody is setting up sends a
+ * dozen readings in ten minutes, a sleeping one a reading every few hours:
+ * fitted sample by sample, the busy hour would decide the slope.
+ */
+function fitPoints(samples: BatterySample[]): FitPoint[] {
+  const points: FitPoint[] = []
+  const t0 = samples[0]?.t ?? 0
+  let index = 0
+  while (index < samples.length) {
+    const from = index
+    const hour = Math.floor(((samples[index]?.t ?? 0) - t0) / FIT_POINT_MS)
+    let sumX = 0
+    let sumPercent = 0
+    for (; index < samples.length; index++) {
+      const sample = samples[index]
+      if (!sample || Math.floor((sample.t - t0) / FIT_POINT_MS) !== hour) {
+        break
+      }
+      sumX += (sample.t - t0) / 3_600_000
+      sumPercent += sample.percent
+    }
+    const count = index - from
+    points.push({ x: sumX / count, percent: sumPercent / count, from })
   }
-  const t0 = first.t
+  return points
+}
+
+/** The least-squares line through the points. */
+function fitLine(points: FitPoint[]): FitLine {
+  if (points.length < 2) {
+    return { drainPerHour: 0, error: 0 }
+  }
   let sumX = 0
   let sumY = 0
-  for (const sample of samples) {
-    sumX += (sample.t - t0) / 3_600_000
-    sumY += sample.percent
+  for (const point of points) {
+    sumX += point.x
+    sumY += point.percent
   }
-  const meanX = sumX / samples.length
-  const meanY = sumY / samples.length
+  const meanX = sumX / points.length
+  const meanY = sumY / points.length
   let covariance = 0
   let variance = 0
-  for (const sample of samples) {
-    const dx = (sample.t - t0) / 3_600_000 - meanX
-    covariance += dx * (sample.percent - meanY)
+  for (const point of points) {
+    const dx = point.x - meanX
+    covariance += dx * (point.percent - meanY)
     variance += dx * dx
   }
-  return variance === 0 ? 0 : -covariance / variance
+  const slope = variance === 0 ? 0 : covariance / variance
+  let error = 0
+  for (const point of points) {
+    const miss = point.percent - meanY - slope * (point.x - meanX)
+    error += miss * miss
+  }
+  return { drainPerHour: -slope, error }
+}
+
+/** Drain of percent per hour; positive = discharging. */
+function fittedDrainPerHour(samples: BatterySample[]): number {
+  return fitLine(fitPoints(samples)).drainPerHour
 }
 
 /** `samples` must be non-empty. */
@@ -292,6 +363,57 @@ export function dischargeSegments(samples: BatterySample[]): DischargeSegment[] 
   }
   flush()
   return segments
+}
+
+/**
+ * The end of a discharge that runs at the pace the frame keeps now.
+ *
+ * A discharge is rarely one straight line: the evening a frame is set up it
+ * is awake for hours, a cell just off its charger loses its first points
+ * quickly, a scene is swapped for one that renders less often. One line
+ * through all of it is a pace the frame never had. So where two lines fit
+ * the readings far better than one, what came before the break is left out,
+ * and the rest is asked again until one line will do.
+ */
+export function settledPace(segment: DischargeSegment): DischargeSegment {
+  let points = fitPoints(segment.samples)
+  let from = 0
+  for (;;) {
+    const whole = fitLine(points)
+    if (whole.error <= STEADY_MISS_PERCENT * STEADY_MISS_PERCENT * points.length) {
+      break
+    }
+    const end = points[points.length - 1]?.x ?? 0
+    let best = 0
+    let bestError = whole.error * PACE_CHANGE_ERROR_SHARE
+    for (let split = 2; split <= points.length - MIN_PACE_POINTS; split++) {
+      if (end - (points[split]?.x ?? end) < MIN_PACE_HOURS) {
+        break
+      }
+      const error = fitLine(points.slice(0, split)).error + fitLine(points.slice(split)).error
+      if (error < bestError) {
+        best = split
+        bestError = error
+      }
+    }
+    if (best === 0) {
+      break
+    }
+    points = points.slice(best)
+    from = points[0]?.from ?? from
+  }
+  if (from === 0) {
+    return segment
+  }
+  const pace = segmentFrom(segment.samples.slice(from))
+  // A charge comes in whole points: one that has not moved since may be about
+  // to, so the slowest drain claimed is a point over the whole stretch.
+  const pointPerHour = 3_600_000 / (pace.end - pace.start)
+  const { drainPerHour } = fitLine(points)
+  return {
+    ...pace,
+    slopePerHour: drainPerHour > -pointPerHour ? Math.max(drainPerHour, pointPerHour) : drainPerHour,
+  }
 }
 
 /**
@@ -576,6 +698,7 @@ export function analyzeBattery(
     samples,
     misreadCount,
     segment: null,
+    pace: null,
     cadence,
     sceneSeconds: sceneSecondsPerWake(samples),
     deepSleep,
@@ -598,12 +721,20 @@ export function analyzeBattery(
   if (segment.samples.length < MIN_FIT_SAMPLES || hours < MIN_FIT_HOURS) {
     return { ...base, segment, reason: 'too-few-samples' }
   }
-  const drainPerDay = segment.slopePerHour * 24
-  if (drainPerDay <= 0) {
-    return { ...base, segment, reason: 'no-drain' }
+  const pace = settledPace(segment)
+  const settled = {
+    ...base,
+    segment,
+    pace,
+    // The drain is scaled from this cadence, so both come from the same wakes.
+    cadence: pace === segment ? cadence : batteryCadence(pace.samples),
   }
-  const good = hours >= GOOD_FIT_HOURS && segment.samples.length >= GOOD_FIT_SAMPLES
-  return { ...base, segment, drainPerDay, confidence: good ? 'good' : 'rough' }
+  const drainPerDay = pace.slopePerHour * 24
+  if (drainPerDay <= 0) {
+    return { ...settled, reason: 'no-drain' }
+  }
+  const good = (pace.end - pace.start) / 3_600_000 >= GOOD_FIT_HOURS && pace.samples.length >= GOOD_FIT_SAMPLES
+  return { ...settled, drainPerDay, confidence: good ? 'good' : 'rough' }
 }
 
 /** The slider's cadence steps, with the observed one spliced in so "now" is a stop. */
@@ -727,11 +858,17 @@ export function batteryForecastReason(reason: BatteryAnalysis['reason'], loading
 
 /** What a forecast stands on: enough readings, or only a few hours of them. */
 export function batteryForecastBasis(analysis: BatteryAnalysis): string {
-  return analysis.confidence === 'good'
-    ? `Based on ${analysis.segment?.samples.length ?? 0} readings since the last charge.`
-    : `Rough: only ${formatCycle(
-        (analysis.segment ? analysis.segment.end - analysis.segment.start : 0) / 1000
-      )} of readings since the last charge.`
+  const { segment, pace, confidence } = analysis
+  const stretch = pace ?? segment
+  const readings = stretch?.samples.length ?? 0
+  const span = formatCycle((stretch ? stretch.end - stretch.start : 0) / 1000)
+  if (stretch && segment && stretch.start > segment.start) {
+    // The start of the discharge went at another pace and was left out.
+    return `${confidence === 'good' ? 'Based' : 'Rough: based'} on the last ${span} (${readings} readings), since the pace changed.`
+  }
+  return confidence === 'good'
+    ? `Based on ${readings} readings since the last charge.`
+    : `Rough: only ${span} of readings since the last charge.`
 }
 
 export interface FrameWakeSettings {

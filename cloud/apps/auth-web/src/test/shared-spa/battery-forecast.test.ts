@@ -378,6 +378,43 @@ describe("analyzeBattery + batteryForecast", () => {
   });
 });
 
+describe("settledPace", () => {
+  const shifted = (metrics: MetricsType[], hours: number): MetricsType[] =>
+    metrics.map((m) => ({ ...m, timestamp: new Date(Date.parse(m.timestamp) + hours * hour).toISOString() }));
+
+  it("leaves a steady discharge whole, however slow or noisy", () => {
+    for (const perDay of [0.3, 1, 4, 12]) {
+      const metrics = discharge(6 * 24, 3600, 95, perDay).map((m, index) => ({
+        ...m,
+        metrics: { ...m.metrics, batteryPercent: Number(m.metrics.batteryPercent) + [0, 1, 0, -1][index % 4]! },
+      }));
+      const analysis = analyzeBattery(metrics, deepSleepFrame);
+      expect(analysis.pace, `${perDay} a day`).toBe(analysis.segment);
+    }
+  });
+
+  it("takes the new pace whichever way it went, once it has a day behind it", () => {
+    const slow = discharge(3 * 24, 3600, 90, 2);
+    const fastFor = (hours: number) => [...slow, ...shifted(discharge(hours, 3600, 84, 15), 72)];
+    expect(analyzeBattery(fastFor(12), deepSleepFrame).pace?.samples).toHaveLength(84);
+    const analysis = analyzeBattery(fastFor(48), deepSleepFrame);
+    expect(analysis.pace!.samples.length).toBeLessThan(52);
+    expect(analysis.drainPerDay).toBeCloseTo(15, 0);
+  });
+
+  it("does not let a busy hour outvote the quiet ones", () => {
+    const quiet = discharge(48, 3600, 90, 2);
+    const busy = Array.from({ length: 200 }, (_, index) => atUptime(start, index * 5, 90));
+    const drain = (metrics: MetricsType[]) => analyzeBattery(metrics, deepSleepFrame).drainPerDay!;
+    expect(drain([...busy, ...quiet])).toBeCloseTo(drain(quiet), 1);
+  });
+
+  it("claims no forecast from a pace that is going up", () => {
+    const metrics = [...discharge(12, 900, 90, 120), ...shifted(discharge(48, 3600, 75, -3), 4)];
+    expect(analyzeBattery(metrics, deepSleepFrame).reason).toBe("no-drain");
+  });
+});
+
 describe("deep sleep", () => {
   const settingsOff = { deep_sleep: false, deep_sleep_on_battery: false };
 

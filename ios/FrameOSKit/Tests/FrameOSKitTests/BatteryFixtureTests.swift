@@ -118,6 +118,12 @@ import Testing
             } else {
                 #expect(analysis.segment == nil, "\(name): no segment")
             }
+            if let pace = want["pace"], !pace.isNull {
+                close(analysis.pace?.start, pace["start"], "\(name): pace.start")
+                #expect(analysis.pace?.samples.count == pace["samples"]?.intValue, "\(name): pace.samples")
+            } else {
+                #expect(analysis.pace == nil, "\(name): no pace")
+            }
             close(analysis.cadence.cycleSeconds, want["cadence"]?["cycleSeconds"], "\(name): cycleSeconds")
             close(analysis.cadence.awakeSeconds, want["cadence"]?["awakeSeconds"], "\(name): awakeSeconds")
             close(analysis.sceneSeconds, want["sceneSeconds"], "\(name): sceneSeconds")
