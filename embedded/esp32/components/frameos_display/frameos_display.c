@@ -111,7 +111,8 @@ static int64_t s_last_drawn_us = 0;
 /* ... and its register mode is left with the voltages off a second after the
  * last update, the settle it owes first: with them up 10 s (its VCOM on the
  * glass) darker stains crept into the white after grey updates, and none
- * after a full refresh, which takes them down at once (the same Sticky). */
+ * after a full refresh, which takes them down at once; down after a second,
+ * the glass looked good (the same Sticky, 2026-12-22). */
 #define FOS_PANEL_GREY_ANALOG_US (1000 * 1000LL)
 /* A partial update sends two whole frames: the SSD1677's rated write clock.
  * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's

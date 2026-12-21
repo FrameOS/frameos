@@ -362,7 +362,9 @@ the default drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
 waveform keeps them up 10 s). With them up 10 s, the owner's Sticky
 (2026-12-21) saw darker stains creep into the white after grey updates and
 none after a full refresh, which takes them down at once: the register
-mode's VCOM stays on the glass while they are up. The demo keeps them up
+mode's VCOM stays on the glass while they are up. Taken down a second after
+the last update, the glass looked good (the same Sticky, 2026-12-22). The
+demo keeps them up
 between partials 1.5 s apart, calls long runs untested, and saw its whites
 read 0.10 lower after some 400 partials, back after twenty minutes' rest.
 
