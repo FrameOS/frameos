@@ -325,3 +325,27 @@ def test_a_run_is_filed_under_what_the_board_said_not_the_saved_inventory(tmp_pa
     ctx = type('Ctx', (), {'out_dir': str(tmp_path)})()
     bench.run_frame(ctx, {'name': 'x', 'kind': 'local', 'version': '2026.12.3', 'elf': '66f91d80ddd535c6'}, ['status'], results)
     assert (results[0]['version'], results[0]['elf']) == ('2026.12.5', 'd7ff5c65d99358f4')
+
+
+def test_a_soak_that_settles_after_its_first_round_is_no_leak():
+    # The SenseCAP on #1461, 2026-12-20: psramFree after rounds 1 to 5. The
+    # first round's step (the restart before the soak, the backend's scene
+    # patch in it) fell after its sample, then the usual crumbs.
+    after_step = [2676168, 2572664, 2571012, 2567784, 2556072]
+    got = suites.free_trend_issues('psramFree', after_step, 65536)
+    assert [(i['severity'], i['kind']) for i in got] == [('note', 'memory_settling')]
+    # The release the same night: the step fell before the first sample.
+    assert suites.free_trend_issues('psramFree', [2854788, 2852604, 2848920, 2846760, 2843036], 65536) == []
+    # The same pace every round: a leak.
+    leak = [2800000 - 20000 * r for r in range(5)]
+    assert [(i['severity'], i['kind']) for i in suites.free_trend_issues('psramFree', leak, 65536)] == [('fail', 'leak')]
+    # A step, then a leak that alone is more than the tolerance: a leak.
+    stepped = [2800000, 2650000, 2620000, 2590000, 2560000]
+    assert [(i['severity'], i['kind']) for i in suites.free_trend_issues('psramFree', stepped, 65536)] == [('fail', 'leak')]
+    # A round that gave memory back, or less than the tolerance: nothing.
+    assert suites.free_trend_issues('psramFree', [2676168, 2572664, 2580000, 2567784, 2556072], 65536) == []
+    assert suites.free_trend_issues('internalFree', [46831, 43203, 43215, 43215, 43211], 4096) == []
+    # A Pi's system memory falling: the journal's, a note.
+    pi = [900 << 20, 880 << 20, 860 << 20, 840 << 20, 820 << 20]
+    assert [i['kind'] for i in suites.free_trend_issues('ramAvailable', pi, 4 << 20, linux_rss=True)] == ['ram_falling']
+    assert [i['kind'] for i in suites.free_trend_issues('ramAvailable', pi, 4 << 20)] == ['leak']

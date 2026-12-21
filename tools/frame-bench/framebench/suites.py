@@ -1054,15 +1054,8 @@ def suite_soak(ctx, frame, rounds=None):
     linux_rss = any(s.get('processRss') is not None for s in samples[1:])
     for key, tol in (('internalFree', 4096), ('psramFree', 65536), ('ramAvailable', 4 << 20)):
         vals = [s[key] for s in samples[1:] if s.get(key) is not None]
-        if len(vals) >= min(5, rounds) and len(vals) >= 3 and all(b < a for a, b in zip(vals, vals[1:])) and vals[0] - vals[-1] > tol:
-            if key == 'ramAvailable' and linux_rss:
-                # The whole system's: on a Buildroot Pi the journal lives in
-                # /run, a tmpfs, and grows with every line the soak makes
-                # (145 MB on Cloud-5, 2026-12-12). The runtime's own memory is
-                # its resident set, judged below.
-                issues.append(issue('note', 'ram_falling', 'soak', f'{key} fell every round (the system\'s, not the runtime\'s): {vals}'))
-            else:
-                issues.append(issue('fail', 'leak', 'soak', f'{key} fell every round: {vals}'))
+        if len(vals) >= min(5, rounds):
+            issues += free_trend_issues(key, vals, tol, linux_rss)
     # A Linux frame: the runtime's resident memory climbing every round. It
     # climbs for the first rounds anyway (its caches, malloc's arenas) and
     # settles: on x86 +5, +5, +2 MB, then flat for twelve rounds of the
@@ -1077,6 +1070,36 @@ def suite_soak(ctx, frame, rounds=None):
     issues += rss_trend_issues([s['processRss'] for s in rss],
                                held if held and all(h is not None for h in held) else None)
     return {'soak': samples, 'issues': issues, 'left_out': left_out}
+
+
+def free_trend_issues(key, vals, tol, linux_rss=False):
+    """Free memory after each soak round (`psramFree`, `internalFree`,
+    `ramAvailable`): a leak when it fell every round, by more than `tol`, at
+    a pace the later rounds keep (a leak keeps its pace), or by more than
+    `tol` after the first round alone. A fall that is one step and then the
+    usual crumbs is the frame settling after its restart, a note: the bench
+    restarts a board before its soak, and the first round meets what came
+    with that (the backend's scene patch, 243 KB, landing in it). The
+    SenseCAP took a step of 100 to 200 KB in its first round on the release
+    and on #1461 alike, scene by scene, and 2 to 4 KB a round after it; the
+    round-1 sample fell before the step on one run and after it on the other,
+    which read as a leak on one alone (2026-12-21)."""
+    falls = [a - b for a, b in zip(vals, vals[1:])]
+    if len(vals) < 3 or not all(f > 0 for f in falls) or vals[0] - vals[-1] <= tol:
+        return []
+    if key == 'ramAvailable' and linux_rss:
+        # The whole system's: on a Buildroot Pi the journal lives in
+        # /run, a tmpfs, and grows with every line the soak makes
+        # (145 MB on Cloud-5, 2026-12-12). The runtime's own memory is
+        # its resident set, judged below.
+        return [issue('note', 'ram_falling', 'soak', f'{key} fell every round (the system\'s, not the runtime\'s): {vals}')]
+    half = len(falls) // 2
+    early = sum(falls[:half]) / half
+    late = sum(falls[half:]) / (len(falls) - half)
+    if late >= early * 0.5 or sum(falls[1:]) > tol:
+        return [issue('fail', 'leak', 'soak', f'{key} fell every round: {vals}')]
+    return [issue('note', 'memory_settling', 'soak',
+                  f'{key} fell every round, most of it in one step and then slower: {vals}')]
 
 
 def held_by_stores(con, frame):
