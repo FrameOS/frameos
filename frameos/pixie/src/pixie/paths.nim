@@ -3971,6 +3971,82 @@ proc fillGlyph*(
   image.blitGlyph(i, ix, iy, color.asRgbx(), blendMode)
   true
 
+var wholeRow {.threadvar.}: seq[uint8] ## fillWholePixels' coverage: a row of 255s
+
+proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, rule: WindingRule,
+    blendMode: BlendMode): bool =
+  ## A fill of a path of lines along the axes on whole pixels (onWholePixels:
+  ## a square box, a border ring), drawn as the rasterizer draws it: every
+  ## pixel it covers it covers wholly, so each row's runs go through
+  ## `fillCoverage` at 255 and nothing else is touched. The same pixels with
+  ## no flattening, no sorting of edges, no coverage worked out: a desktop's
+  ## bevels were 57 fills a frame of a window dragged, half a millisecond each
+  ## on an ESP32-S3, for a few hundred pixels. False where it does not apply.
+  if blendMode notin {NormalBlend, OverwriteBlend}:
+    return false
+  var bounds: Rect
+  if not path.onWholePixels(transform, bounds):
+    return false
+  let rgbx = color.asRgbx()
+  let
+    y0 = max(bounds.y.int, 0)
+    y1 = min((bounds.y + bounds.h).int, image.height)
+  if y1 <= y0 or bounds.x.int >= image.width or (bounds.x + bounds.w).int <= 0:
+    return true
+  # Its vertical edges: x, the rows they span, and which way they go.
+  var edges: seq[tuple[x, top, bottom, dir: int32]]
+  var
+    i = 0
+    at, start: Vec2
+  template edge(a, b: Vec2) =
+    if a.x == b.x and a.y != b.y:
+      edges.add (int32(a.x), int32(min(a.y, b.y)), int32(max(a.y, b.y)), (if b.y > a.y: 1'i32 else: -1'i32))
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move:
+      edge(at, start)
+      start = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      at = start
+      i += 3
+    of Line:
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      edge(at, p)
+      at = p
+      i += 3
+    of Close:
+      edge(at, start)
+      at = start
+      inc i
+    else:
+      return false
+  edge(at, start)
+  if wholeRow.len < image.width:
+    wholeRow.setLen(image.width)
+    for k in 0 ..< wholeRow.len:
+      wholeRow[k] = 255
+  var crossing: seq[tuple[x, dir: int32]]
+  for y in y0 ..< y1:
+    crossing.setLen(0)
+    for e in edges:
+      if e.top <= y and y < e.bottom:
+        var k = crossing.len
+        crossing.add (e.x, e.dir)
+        while k > 0 and crossing[k - 1].x > e.x:
+          swap(crossing[k - 1], crossing[k])
+          dec k
+    var winding = 0'i32
+    for k in 0 ..< crossing.len - 1:
+      winding += crossing[k].dir
+      let inside = if rule == NonZero: winding != 0 else: (winding and 1) == 1
+      if inside:
+        let
+          a = clamp(crossing[k].x.int, 0, image.width)
+          b = clamp(crossing[k + 1].x.int, 0, image.width)
+        if b > a:
+          image.fillCoverage(rgbx, a, y, wholeRow.toOpenArray(0, b - a - 1), blendMode)
+  true
+
 proc fillPath*(
   image: Image,
   path: SomePath,
@@ -4007,6 +4083,11 @@ proc fillPath*(
       color.a *= paint.opacity
       var transform = transform
       when path is Path:
+        var whole: bool
+        pathProbe(ppFill):
+          whole = image.fillWholePixels(path, color, transform, windingRule, paint.blendMode)
+        if whole:
+          return
         if coverageCacheBudget > 0:
           path.snapMoving(transform)
         var masked: bool
