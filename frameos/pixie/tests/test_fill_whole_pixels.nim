@@ -76,4 +76,30 @@ for format in [pfRgbx, pfRgb565, pfGray8, pfGray4]:
         doAssert a[px, py] == b[px, py], $format & " trial " & $trial & " at " & $px & "," & $py &
           ": " & $a[px, py] & " against " & $b[px, py] & " (ring " & $ringed & ", " & $rule & ", " & $blend & ")"
     inc checked
+# Boxes across whole rows (filled as one run where the image is contiguous):
+# opaque and translucent, normal and overwrite, on an image and on a view of
+# one, which is not contiguous, with its owner's pixels beside it untouched.
+for format in [pfRgbx, pfRgb565, pfGray8, pfGray4]:
+  for trial in 0 ..< 40:
+    let
+      y = float32(rand(-10 .. 50))
+      h = float32(rand(1 .. 40))
+      color = rgba(uint8(rand(255)), uint8(rand(255)), uint8(rand(255)), uint8(if rand(1) == 0: 255 else: rand(255)))
+      blend = if rand(2) == 0: OverwriteBlend else: NormalBlend
+      onView = rand(1) == 0
+    var paint = newPaint(SolidPaint)
+    paint.color = color.color
+    paint.blendMode = blend
+    let (ownerA, ownerB) = (img(format, 80, 64), img(format, 80, 64))
+    let
+      a = if onView: ownerA.view(8, 0, 64, 64) else: ownerA
+      b = if onView: ownerB.view(8, 0, 64, 64) else: ownerB
+      wide = float32(if onView: 64 else: 80)
+    a.fillPath(rectPath(float32(-rand(0 .. 6)), y, wide + 12, h), paint, mat3(), NonZero)
+    b.fillPath(rectPath(-6, y, wide + 12, h, slow = true), paint, mat3(), NonZero)
+    for py in 0 ..< 64:
+      for px in 0 ..< 80:
+        doAssert ownerA[px, py] == ownerB[px, py], $format & " row box " & $trial & " at " & $px & "," & $py &
+          ": " & $ownerA[px, py] & " against " & $ownerB[px, py] & " (view " & $onView & ", " & $blend & ")"
+    inc checked
 echo "fill whole pixels ok: ", checked, " shapes"

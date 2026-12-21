@@ -3971,17 +3971,18 @@ proc fillGlyph*(
   image.blitGlyph(i, ix, iy, color.asRgbx(), blendMode)
   true
 
-var wholeRow {.threadvar.}: seq[uint8] ## fillWholePixels' coverage: a row of 255s
 
 proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, rule: WindingRule,
     blendMode: BlendMode): bool =
   ## A fill of a path of lines along the axes on whole pixels (onWholePixels:
-  ## a square box, a border ring), drawn as the rasterizer draws it: every
-  ## pixel it covers it covers wholly, so each row's runs go through
-  ## `fillCoverage` at 255 and nothing else is touched. The same pixels with
-  ## no flattening, no sorting of edges, no coverage worked out: a desktop's
-  ## bevels were 57 fills a frame of a window dragged, half a millisecond each
-  ## on an ESP32-S3, for a few hundred pixels. False where it does not apply.
+  ## a square box, a border ring), drawn as the rasterizer draws a row it
+  ## needs no antialiasing for: every pixel it covers it covers wholly, so each
+  ## row's crossings go to `fillHits` (solid runs stored as runs, a box across
+  ## whole rows of a contiguous image one run) and nothing else is touched. The
+  ## same pixels with no flattening, no partitions, no coverage worked out: a
+  ## desktop's bevels were 57 fills a frame of a window dragged, half a
+  ## millisecond each on an ESP32-S3, for a few hundred pixels. False where it
+  ## does not apply.
   if blendMode notin {NormalBlend, OverwriteBlend}:
     return false
   var bounds: Rect
@@ -4021,30 +4022,34 @@ proc fillWholePixels(image: Image, path: Path, color: Color, transform: Mat3, ru
     else:
       return false
   edge(at, start)
-  if wholeRow.len < image.width:
-    wholeRow.setLen(image.width)
-    for k in 0 ..< wholeRow.len:
-      wholeRow[k] = 255
-  var crossing: seq[tuple[x, dir: int32]]
+  # A box across whole rows of a contiguous image, opaque: one run, as the
+  # rasterizer fills such a partition (a page's background).
+  if edges.len == 2 and edges[0].top == edges[1].top and edges[0].bottom == edges[1].bottom and
+      min(edges[0].x, edges[1].x) <= 0 and max(edges[0].x, edges[1].x) >= image.width and
+      (blendMode == OverwriteBlend or rgbx.a == 255) and image.isContiguous:
+    let
+      start = image.dataIndex(0, y0)
+      len = image.dataIndex(0, y1) - start
+    if image.format == pfRgb565:
+      fillUnsafe16(image.data16, rgbxToRgb565(rgbx), start, len)
+    elif image.format >= pfGray8:
+      image.fillGrey(rgbxToGray8(rgbx), start, len)
+    else:
+      fillUnsafe(image.data, rgbx, start, len)
+    return true
+  var hits: seq[(Fixed32, int16)]
   for y in y0 ..< y1:
-    crossing.setLen(0)
+    hits.setLen(0)
     for e in edges:
       if e.top <= y and y < e.bottom:
-        var k = crossing.len
-        crossing.add (e.x, e.dir)
-        while k > 0 and crossing[k - 1].x > e.x:
-          swap(crossing[k - 1], crossing[k])
+        let at = cast[Fixed32](clamp(e.x.int, 0, image.width) * 256)
+        var k = hits.len
+        hits.add (at, e.dir.int16)
+        while k > 0 and hits[k - 1][0] > at:
+          swap(hits[k - 1], hits[k])
           dec k
-    var winding = 0'i32
-    for k in 0 ..< crossing.len - 1:
-      winding += crossing[k].dir
-      let inside = if rule == NonZero: winding != 0 else: (winding and 1) == 1
-      if inside:
-        let
-          a = clamp(crossing[k].x.int, 0, image.width)
-          b = clamp(crossing[k + 1].x.int, 0, image.width)
-        if b > a:
-          image.fillCoverage(rgbx, a, y, wholeRow.toOpenArray(0, b - a - 1), blendMode)
+    if hits.len >= 2:
+      image.fillHits(rgbx, 0, y, hits, hits.len, rule, blendMode)
   true
 
 proc fillPath*(
