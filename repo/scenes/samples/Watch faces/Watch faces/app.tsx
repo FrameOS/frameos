@@ -52,13 +52,25 @@ function fastOf(app: any): boolean {
 // draws the new second, not the old one again.
 const LEAD_MS = 150
 
-// When the next picture is due, from the time the face shows: at the next
-// second's start where it ticks (and always within the second: a wait of a
-// second or more takes an ESP32 out of its frame pacing, and back in at the
-// next shorter one), a little after the next minute's where it does not
-// (e-paper: a sleep there is whole seconds, rounded down).
+// How far from its second a tick may come and still ask for a whole second.
+const BEAT_MS = 100
+
+// When the next picture is due, from the time the face shows. Where it ticks:
+// a whole second while each tick comes within BEAT_MS of its second, which
+// keeps it there (an ESP32 counts a second from the start of the pass, to the
+// microsecond), else the time until the next second starts, to get back onto
+// it. A wait just under a second would be no better: an ESP32 rounds one
+// within 10 ms of a second to the second, and anything shorter puts it into
+// its frame pacing and out again at the next. A tick over BEAT_MS early draws
+// the right second (LEAD_MS) and comes back once more as it starts. Where it
+// does not tick (e-paper: a sleep there is whole seconds, rounded down): a
+// little after the next minute starts.
 export function sleepOf(t: Info, fast: boolean): number {
-  if (t.seconds) return Math.min(0.999, Math.max(0.05, (1000 + LEAD_MS - t.ms) / 1000))
+  if (t.seconds) {
+    const into = (t.ms + 1000 - LEAD_MS) % 1000
+    if (into <= BEAT_MS || into >= 1000 - BEAT_MS) return 1
+    return (1000 - into) / 1000
+  }
   return Math.max(1, 60 + (fast ? 0.2 : 2) + LEAD_MS / 1000 - t.s - t.ms / 1000)
 }
 

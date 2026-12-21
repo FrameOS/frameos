@@ -113,13 +113,24 @@ describe('the faces', () => {
 })
 
 describe('a tick', () => {
-  it('that wakes a little before its second draws that second, and asks for the next one a second on', () => {
+  it('that wakes a little before its second draws that second', () => {
     const app = makeApp({ state: { face: 'terminal' }, frame: WATCH })
     const early = all(at(AT + 880, () => get(app, makeContext({ cornerRadius: 114 }))), 'path').map((p) => p.props.d).join('')
-    expect(app.nextSleep).toBeGreaterThan(0.9)
-    expect(app.nextSleep).toBeLessThan(1)
     const onTime = all(at(AT + 1000, () => get(app, makeContext({ cornerRadius: 114 }))), 'path').map((p) => p.props.d).join('')
     expect(early).toBe(onTime)
+  })
+
+  it('asks for a whole second while it comes on its second, and for the next second when it does not', () => {
+    const app = makeApp({ state: { face: 'terminal' }, frame: WATCH })
+    const asked = (ms: number) => {
+      at(AT + ms, () => get(app, makeContext({ cornerRadius: 114 })))
+      return app.nextSleep
+    }
+    expect(asked(1000)).toBe(1)
+    expect(asked(1080)).toBe(1)
+    expect(asked(950)).toBe(1)
+    expect(asked(1300)).toBeCloseTo(0.7, 3)
+    expect(asked(880)).toBeCloseTo(0.12, 3)
   })
 })
 
