@@ -137,6 +137,14 @@ void fos_animation_asked(fos_animation_t *a, int64_t start_us, int64_t asked_us)
     a->wait_open = false;
 }
 
+void fos_animation_render_left(fos_animation_t *a, int64_t start_us, double next_sleep_s, double interval_s)
+{
+    double asked = next_sleep_s >= 0.0 ? next_sleep_s : interval_s;
+    if (!(asked >= 0.0) || (next_sleep_s < 0.0 && !(interval_s > 0.0))) return; /* also a NaN */
+    if (asked > 7 * 86400.0) asked = 7 * 86400.0;
+    fos_animation_asked(a, start_us, (int64_t)(asked * 1000000.0));
+}
+
 void fos_animation_scene_started(fos_animation_t *a, int64_t start_us, int64_t end_us)
 {
     if (!a->active) return;

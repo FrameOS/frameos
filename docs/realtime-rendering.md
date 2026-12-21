@@ -291,7 +291,13 @@ frame that does not deep-sleep, animates:
 
 - Frames are paced by the interval in microseconds (an `esp_timer` sets
   `FRAME_DUE_BIT`), from the start of one frame to the next; a frame slower
-  than the interval is followed at once, with no catch-up burst. The wait
+  than the interval is followed at once, with no catch-up burst. The next
+  frame is due when the render before it said: its `nextSleep`, else the
+  interval as that render left it (`fos_animation_render_left`), which is
+  how a scene in a layout says when it is next due. Paced by the interval of
+  the render before, a watch face in a layout that asked for each second's
+  start ran two passes a second, due in half of them and drawn up to 0.45 s
+  late (2026-12-21). The wait
   between frames still serves presses, touches, command pulls and the
   schedule, like the ordinary wait.
 - The per-pass work runs once a second instead of once a frame: the settings
