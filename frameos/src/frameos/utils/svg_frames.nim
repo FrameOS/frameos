@@ -1292,6 +1292,28 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
   heldFrames.add frame
   true
 
+var
+  jsxDrawn* {.threadvar.}: bool
+    ## The drawing renderSvgFrame is handed next is a JSX app's (jsx.nim
+    ## jsxDrawing), read against `jsxDrawingFrom`: set by the app's runtime
+    ## around the one render that draws it.
+  jsxDrawingFrom* {.threadvar.}: SvgNode
+    ## The drawing that one's unchanged nodes were taken from (nil: none).
+
+proc heldDrawing(root: SvgNode): DlItem =
+  ## The newest kept frame's drawing of `root` (its one item), nil for none.
+  if not root.isNil:
+    for i in countdown(heldFrames.high, 0):
+      let list = heldFrames[i].list
+      if not list.isNil and list.items.len == 1 and list.items[0].kind == dlSvg and list.items[0].src == root:
+        return list.items[0]
+
+proc drawingHeld*(root: SvgNode): bool =
+  ## Whether a kept frame holds the drawing `root` (and with it its tree): an
+  ## app's runtime keeps a drawing to read the next against only while one
+  ## does, so a tree is never kept for that alone.
+  not heldDrawing(root).isNil
+
 proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], wholeFrame: bool): bool =
   ## renderSvgIntoTarget, repainting only the damage when `target` is the
   ## panel buffer this render began on (beginPanelFrame), the render draws
@@ -1311,8 +1333,14 @@ proc renderSvgFrame*(root: SvgNode, target: Image, owed: var Option[Color], whol
     return result
   refreshDecodeBudgetInto(forDecode = false) # a frame decodes nothing: kept interpreters stay
   # A kept frame of a drawing is a list too: one item, compared element by
-  # element with the frame before (ui/display_list.nim drawingList).
-  let list = drawingList(root, target.width, target.height)
+  # element with the frame before (ui/display_list.nim drawingList). A JSX
+  # app's is parsed from the kept parse of the drawing its reader took the
+  # unchanged nodes from: only what changed is parsed, and the compare knows
+  # the rest by identity.
+  let
+    was = heldDrawing(jsxDrawingFrom)
+    list = drawingList(root, target.width, target.height, spans = jsxDrawn,
+      before = if was.isNil: nil else: was.drawingParse)
   list.place(target.width, target.height, placedNow)
   keepingParses:
     probe(phParse):

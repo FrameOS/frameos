@@ -92,6 +92,8 @@ type
       src*: SvgNode ## its drawing, a group in the UI's units
       parsed: Svg
       parsedFor: array[6, float32]
+      before: Svg ## a drawing's parse of the tree its nodes were taken from (`drawingList`), until it is parsed
+      spans: bool ## a drawing the JSX reader made: its parse keeps what each node became, for the next
       units*: (float32, float32) ## the UI's size, what its lengths in percent are of
       whole*: bool
         ## A drawing (an app's `<svg>`, `drawingList`): `src` is the document's
@@ -157,12 +159,17 @@ proc newDisplayList*(width, height: float32): DisplayList =
 
 proc drawingOf*(list: DisplayList): Svg
 
-proc drawingList*(root: SvgNode, width, height: int): DisplayList =
+proc drawingList*(root: SvgNode, width, height: int, spans = false, before: Svg = nil): DisplayList =
   ## A drawing (an app's `<svg>`) as a list of one item, for a frame kept the
-  ## way a UI's is (utils/svg_frames.nim).
+  ## way a UI's is (utils/svg_frames.nim). `spans`: the JSX reader made it,
+  ## and makes the next one with the nodes that did not change (jsx.nim
+  ## jsxDrawing's `old`), so its kept parse keeps what each node became.
+  ## `before`: that kept parse of the drawing this one's nodes were taken
+  ## from, whose elements they are again (pixie's parseSvg `previous`): only
+  ## what changed is parsed, and the compare knows the rest by identity.
   result = newDisplayList(width.float32, height.float32)
   result.items.add DlItem(kind: dlSvg, src: root, whole: true, units: (width.float32, height.float32),
-    w: width.float32, h: height.float32, opacity: 1)
+    w: width.float32, h: height.float32, opacity: 1, spans: spans, before: before)
 
 proc rootOf(list: DisplayList, width, height: int): Mat3 {.inline.} =
   ## The root's scale, as pixie scaled an SVG of the list's size onto the
@@ -256,13 +263,20 @@ proc parsedSvg(item: DlItem, m: Mat3, width, height: float32): Svg =
   item.parsed = nil
   try:
     result =
-      if item.whole: parseSvg(item.src, int(width), int(height), lateData = not keptParses)
+      if item.whole: parseSvg(item.src, int(width), int(height), lateData = not keptParses,
+        spans = keptParses and item.spans, previous = item.before)
       else: parseSvgUnder(item.src, m, width, height, lateData = not keptParses)
   except CatchableError:
     result = nil
+  if item.whole:
+    item.before = nil
   if keptParses:
     item.parsedFor = k
     item.parsed = result
+
+proc drawingParse*(item: DlItem): Svg {.inline.} =
+  ## A drawing's kept parse (`keptParses`), nil for none.
+  if item.kind == dlSvg: item.parsed else: nil
 
 proc drawingOf*(list: DisplayList): Svg =
   ## A drawing's parse (`drawingList`), its pictures for the canvases it shows;
