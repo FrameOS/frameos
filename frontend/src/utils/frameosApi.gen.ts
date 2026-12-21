@@ -90,7 +90,7 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
     wifiRssi?: number | null;
-    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
+    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
@@ -186,7 +186,7 @@ export const frameosDeclarations = `declare const frameos: {
   /** Which way gravity pulls, in g along the picture's axes as the frame shows it now: x towards its right, y towards
    * its bottom, z out of the glass towards whoever looks at it. Held upright y is about 1, lying face up z is about -1,
    * and shaking adds to it. Read it every frame of an animation (it is 50 readings a second, the latest one). null
-   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" AMOLED have one; the
+   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" and 2.06" AMOLEDs have one; the
    * browser preview, a Raspberry Pi, a frame rendered on its control plane): fall back on touch or keys there. For a
    * gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;
    * FrameOS 2026.11.17+). */

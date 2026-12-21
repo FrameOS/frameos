@@ -1146,7 +1146,8 @@ export function get(app, context) {
 ## Rounded corners
 
 Some glass cuts its corners off: a rectangle with rounded corners (the
-ESP-Mosaico's 480×480 AMOLED, the CrowPanel 2.01" watch's 240×296).
+ESP-Mosaico's 480×480 AMOLED, the CrowPanel 2.01" watch's 240×296, the
+Waveshare 2.06" watch's 410×502).
 `context.cornerRadius` is how round they are, in the app's pixels, when the
 app draws the panel's whole canvas (0 in a window, a split's cell or a
 layout's hole, on square glass and on a round panel, which has
@@ -1215,7 +1216,7 @@ terse code:
 ## Moving the frame
 
 A few frames have an accelerometer (the reTerminal Sticky, the Waveshare
-1.75" AMOLED). `frameos.accelerometer()` answers which way down is, in g along
+1.75" and 2.06" AMOLEDs). `frameos.accelerometer()` answers which way down is, in g along
 the picture's axes as it shows (x right, y down, z out of the glass): upright
 `{x: 0, y: 1, z: 0}`, face up on a table `{x: 0, y: 0, z: -1}`, plus whatever
 shaking adds. It is `null` everywhere else, and `app.frame.accelerometer` says
@@ -1875,7 +1876,7 @@ interface FrameOSApp {
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
     wifiRssi?: number | null;
-    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" AMOLED): frameos.accelerometer()
+    /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
     /** True where something plays frameos.tone(): an ESP32 frame's buzzer, the speaker that stands in for one or the
@@ -2096,7 +2097,7 @@ declare const frameos: {
   /** Which way gravity pulls, in g along the picture's axes as the frame shows it now: x towards its right, y towards
    * its bottom, z out of the glass towards whoever looks at it. Held upright y is about 1, lying face up z is about -1,
    * and shaking adds to it. Read it every frame of an animation (it is 50 readings a second, the latest one). null
-   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" AMOLED have one; the
+   * where the frame has no accelerometer (only the reTerminal Sticky and the Waveshare 1.75" and 2.06" AMOLEDs have one; the
    * browser preview, a Raspberry Pi, a frame rendered on its control plane): fall back on touch or keys there. For a
    * gesture rather than a reading, listen for tilt, flick, shake and orientation (docs/accelerometer.md;
    * FrameOS 2026.11.17+). */

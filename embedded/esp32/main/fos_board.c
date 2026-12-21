@@ -479,6 +479,8 @@ static const fos_board_extras_t k_x4_pro_extras = {
     .charge_pin = 21,
     .light = {8, 9},
     .sd_power_low = true,
+    .high_key_pin = -1,
+    .motor_pin = -1,
 };
 
 /* The Good Display ESP32-133C02 (its Ref2): SW2, SW3 and SW4 read high while
@@ -489,6 +491,21 @@ static const fos_board_extras_t k_133c02_extras = {
     .charge_pin = -1,
     .light = {-1, -1},
     .keys_high = true,
+    .high_key_pin = -1,
+    .motor_pin = -1,
+};
+
+/* The Waveshare ESP32-S3-Touch-AMOLED-2.06 (V1.0 schematic, "KEYS" and
+ * "Motor"; Waveshare's factory ButtonTest and VibrationTest): PWR reads high
+ * on GPIO10 while it is down, and the motor runs while GPIO18 is high
+ * (Waveshare pulses it 250 ms at most). Q1's base has a 47k pull-down (R13),
+ * so the motor stays off through a deep sleep with nothing held. */
+static const fos_board_extras_t k_amoled_2_06_extras = {
+    .charge_pin = -1,
+    .light = {-1, -1},
+    .high_key_pin = 10,
+    .high_key = "PWR",
+    .motor_pin = 18,
 };
 
 /* The ESP-Mosaico's BQ27220 profile, as Espressif's firmware for the board
@@ -525,6 +542,8 @@ static const fos_board_extras_t k_mosaico_extras = {
     .bq27220_profile = k_mosaico_bq27220_profile,
     .charge_pin = -1,
     .light = {-1, -1},
+    .high_key_pin = -1,
+    .motor_pin = -1,
 };
 #endif
 
@@ -533,6 +552,8 @@ static const fos_board_extras_t k_picpak_extras = {
     .charge_pin = -1,
     .light = {-1, -1},
     .wifi_max_dbm = 14,
+    .high_key_pin = -1,
+    .motor_pin = -1,
 };
 #endif
 
@@ -540,6 +561,9 @@ const fos_board_extras_t *fos_board_extras(const char *hardware_preset)
 {
     if (is_x4_pro(hardware_preset)) return &k_x4_pro_extras;
     if (hardware_preset && strcmp(hardware_preset, "gooddisplay_esp32_133c02") == 0) return &k_133c02_extras;
+    if (hardware_preset && strcmp(hardware_preset, "waveshare_esp32_s3_touch_amoled_2_06") == 0) {
+        return &k_amoled_2_06_extras;
+    }
 #if !defined(ESP_PLATFORM) || CONFIG_IDF_TARGET_ESP32S31
     if (is_mosaico(hardware_preset)) return &k_mosaico_extras;
 #endif
@@ -583,6 +607,12 @@ static const struct {
      * PCF85063 clock (0x51), the CST9217 touch controller (0x5a) and the
      * QMI8658 IMU (0x6b). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "sda=15,scl=14"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's one bus, SDA15/SCL14
+     * (Waveshare's BSP and V1.0 schematic): the ES8311 (0x18) and ES7210
+     * (0x40), the AXP2101 PMIC (0x34), the PCF85063 clock (0x51), the FT3168
+     * touch controller (0x38) and the QMI8658 IMU (0x6b). No expander: its
+     * PWR key is a GPIO (fos_board_extras). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "sda=15,scl=14"},
     /* The Waveshare ESP32-S3-RLCD-4.2's one bus, SDA13/SCL14 (Waveshare's
      * examples): the ES8311 (0x18) and ES7210 (0x40), the PCF85063 clock
      * (0x51) and an SHTC3 sensor (0x70, not read). */
@@ -634,6 +664,7 @@ const char *fos_board_i2c_buses(const char *hardware_preset)
 static const char *const k_pcf85063_presets[] = {
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "waveshare_esp32_s3_touch_amoled_2_06",
     "waveshare_esp32_s3_rlcd_4_2",
 };
 
@@ -681,6 +712,10 @@ static const struct {
      * D0 GPIO3 and D3 GPIO41, read in SPI mode as Waveshare's wiki table
      * gives it (CS = D3, MOSI = CMD, MISO = D0). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "cs=41,sck=2,miso=3,mosi=1"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's slot is a 1-bit SDMMC bus,
+     * as Waveshare's BSP mounts it: CLK GPIO2, CMD GPIO1, D0 GPIO3 (its D3,
+     * GPIO17, pulled up on the board), always powered. */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "cs=-1,sck=2,miso=3,mosi=1"},
     /* The Elecrow CrowPanel 5.79"'s TF slot on its own bus: CS10, SCK39,
      * MISO13, MOSI40 (Elecrow's demo). */
     {"elecrow_crowpanel_5in79", "cs=10,sck=39,miso=13,mosi=40"},
@@ -743,6 +778,11 @@ static const struct {
      * the board's one bus (SDA15/SCL14, which fos_i2c.c lends it), INT
      * GPIO11, reset GPIO40 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "sda=15,scl=14,int=11,rst=40,en=-1"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06's FocalTech FT3168 (0x38,
+     * the FT5x06's report) on the board's bus (SDA15/SCL14, which fos_i2c.c
+     * lends it), INT GPIO38, reset GPIO9 (Waveshare's BSP, which neither
+     * swaps nor mirrors its axes). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "sda=15,scl=14,int=38,rst=9,en=-1"},
     /* The Elecrow CrowPanel 2.01" watch's AXS5106L (0x63, FocalTech's
      * registers) on the board's bus, INT GPIO2, reset GPIO5; its supply is
      * the board's rails (fos_board_rails). */
@@ -830,6 +870,11 @@ static const struct {
      * ES7210's data on GPIO10, the ES8311's on GPIO8, the NS4150B amplifier
      * on GPIO46 (Waveshare's BSP). */
     {"waveshare_esp32_s3_touch_amoled_1_75", "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46"},
+    /* The Waveshare ESP32-S3-Touch-AMOLED-2.06: MCLK16, BCLK41, WS45, the
+     * ES7210's data on GPIO42, the ES8311's on GPIO40, the NS4150B amplifier
+     * on GPIO46 (Waveshare's BSP; two microphones on the ES7210's MIC1 and
+     * MIC2, the speaker's echo on its MIC3). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46"},
     /* The Waveshare ESP32-S3-RLCD-4.2: the same chips and lines as the
      * AMOLED's but MCLK on GPIO16 (Waveshare's codec_board table,
      * S3_RLCD_4_2; its two microphones on the ES7210). */

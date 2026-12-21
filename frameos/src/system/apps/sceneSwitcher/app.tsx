@@ -115,6 +115,8 @@ function grid(width, height, round, unit, corners) {
   g.headerH = clamp(permille(unit, 110), 18, 64)
   g.buttonH = clamp(div(g.headerH * 3, 4), 14, 48)
   g.ends = g.pad
+  // The header's ends on square glass, to tell what the corners take.
+  g.squareEnds = g.pad
   g.foot = 0
   if (corners > 0 && !round) {
     g.pad = Math.max(g.pad, cornerInset(corners))
@@ -1049,8 +1051,9 @@ function header(m, width, size, small, button, lit) {
   const buttonH = g.buttonH
   let search = null
   if (!m.keysOnly) {
-    // What rounded corners take of the header comes off the search's width.
-    let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5) - 2 * (g.ends - g.pad), 64, Math.max(small * 16, 64)))}`
+    // What rounded corners take of the header, against square glass's ends,
+    // comes off the search's width, so the title keeps its room.
+    let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5) - 2 * (g.ends - g.squareEnds), 64, Math.max(small * 16, 64)))}`
     c += px('h', buttonH) + px('px', Math.max(6, small)) + px('text', small)
     c += m.paper ? ' border-2 border-black bg-white text-black' : ' bg-zinc-800 focus:bg-zinc-700 placeholder:text-zinc-500'
     search = (

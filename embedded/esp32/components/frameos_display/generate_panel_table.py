@@ -337,6 +337,20 @@ EXTRA_PANELS = [
         "sleep": "fos_lcd_qspi_sleep",
     },
     {
+        # The Waveshare ESP32-S3-Touch-AMOLED-2.06's 2.06" watch AMOLED: a
+        # CO5300 on QSPI, the 1.75"'s driver, 410x502 with rounded corners.
+        "name": "AMOLED_CO5300_410x502",
+        "width": 410,
+        "height": 502,
+        "format": 9,  # FOS_PIXEL_RGB565
+        "bus": 4,
+        "header": "lcd_qspi_amoled.h",
+        "init": "fos_lcd_qspi_init",
+        "clear": "fos_lcd_qspi_clear",
+        "display": "fos_lcd_qspi_display",
+        "sleep": "fos_lcd_qspi_sleep",
+    },
+    {
         # The Elecrow CrowPanel 2.01" watch's IPS glass: a GC9309 on one SPI
         # lane holding its own picture, the same driver as the AMOLED's.
         "name": "LCD_GC9309_240x296",

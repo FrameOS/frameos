@@ -294,6 +294,18 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS = {
     "pwr": -1,
     "det": -1,
 }
+# The Waveshare ESP32-S3-Touch-AMOLED-2.06's TF slot: a 1-bit SD bus, CLK
+# GPIO2, CMD GPIO1, D0 GPIO3 (its D3 on GPIO17, pulled up on the board), always
+# powered, no card-detect contact (Waveshare's BSP mounts it so, and its V1.0
+# schematic). fos_board.c's k_sd_pins is the device copy.
+EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS = {
+    "cs": -1,
+    "sck": 2,
+    "miso": 3,
+    "mosi": 1,
+    "pwr": -1,
+    "det": -1,
+}
 # The Elecrow CrowPanel 5.79"'s TF slot on a bus of its own: CS GPIO10, SCK
 # GPIO39, MISO GPIO13, MOSI GPIO40, no power switch and no card-detect contact
 # (Elecrow's demo, main.ino). fos_board.c's k_sd_pins is the device copy.
@@ -379,6 +391,7 @@ EMBEDDED_SD_CARD_ASSETS_PRESET_PINS = {
     "seeed_reterminal_e1004": EMBEDDED_SEEED_RETERMINAL_SD_CARD_PINS,
     "sunton_esp32_8048s070": EMBEDDED_SUNTON_ESP32_8048S070_SD_CARD_PINS,
     "waveshare_esp32_s3_touch_amoled_1_75": EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS,
+    "waveshare_esp32_s3_touch_amoled_2_06": EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS,
     "elecrow_crowpanel_5in79": EMBEDDED_ELECROW_CROWPANEL_5IN79_SD_CARD_PINS,
     "elecrow_crowpanel_advance_2in8": EMBEDDED_ELECROW_CROWPANEL_ADVANCE_2IN8_SD_CARD_PINS,
     "elecrow_crowpanel_epd_4in2": EMBEDDED_ELECROW_CROWPANEL_EPD_4IN2_SD_CARD_PINS,
@@ -523,6 +536,27 @@ EMBEDDED_WAVESHARE_AMOLED_1_75_GPIO_BUTTONS = [{"pin": 0, "label": "BOOT"}]
 EMBEDDED_WAVESHARE_AMOLED_1_75_TOUCH = {"touchPins": "sda=15,scl=14,int=11,rst=40,en=-1"}
 EMBEDDED_WAVESHARE_AMOLED_1_75_CODEC = {
     "codecPins": "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46",
+    "i2cBuses": "sda=15,scl=14",
+}
+# Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8: 8 MB PSRAM, 32 MB flash): a
+# watch board, its 2.06" 410x502 AMOLED behind a CO5300 on QSPI (CS GPIO12,
+# SCLK GPIO11, D0..D3 GPIO4..7, reset GPIO8; the glass starts at the
+# controller's column 22) with rounded corners, driven as AMOLED_CO5300_410x502
+# (lcd_qspi_amoled.c's board table). One I2C bus, SDA15/SCL14: the FT3168
+# touch controller (INT GPIO38, reset GPIO9), the ES8311 speaker codec and the
+# ES7210 microphone codec with two microphones (I2S MCLK16, BCLK41, WS45, mic
+# data GPIO42, speaker data GPIO40, amplifier GPIO46), the AXP2101 PMIC (its
+# gauge reads the cell), the PCF85063 clock and the QMI8658 accelerometer. BOOT
+# is GPIO0; PWR, the AXP2101's power key, reads HIGH on GPIO10 through an
+# inverter, and a coin vibration motor runs while GPIO18 is high: both the
+# firmware's own (fos_board_extras), no setting names them. Waveshare's BSP and
+# V1.0 schematic. Parity with fos_board.c, nothing provisions the touch, codec
+# and bus strings.
+EMBEDDED_WAVESHARE_AMOLED_2_06_PINS = EMBEDDED_WAVESHARE_AMOLED_1_75_PINS
+EMBEDDED_WAVESHARE_AMOLED_2_06_GPIO_BUTTONS = [{"pin": 0, "label": "BOOT"}]
+EMBEDDED_WAVESHARE_AMOLED_2_06_TOUCH = {"touchPins": "sda=15,scl=14,int=38,rst=9,en=-1"}
+EMBEDDED_WAVESHARE_AMOLED_2_06_CODEC = {
+    "codecPins": "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46",
     "i2cBuses": "sda=15,scl=14",
 }
 # Waveshare ESP32-S3-RLCD-4.2 (ESP32-S3-WROOM-1-N16R8: 16 MB flash, 8 MB octal
@@ -924,6 +958,8 @@ EMBEDDED_SOUND_PRESETS = frozenset({
     "waveshare_esp32_s3_photopainter",
     "waveshare_esp32_s3_epaper_13_3e6",
     "waveshare_esp32_s3_rlcd_4_2",
+    # Its codec's speaker, and its vibration motor follows the notes.
+    "waveshare_esp32_s3_touch_amoled_2_06",
     # Its vibration motor plays the notes: a click is a tick on the wrist.
     "elecrow_crowpanel_watch_2in01",
     "elecrow_crowpanel_advance_2in8",
@@ -935,6 +971,7 @@ EMBEDDED_SOUND_PRESETS = frozenset({
 EMBEDDED_ACCELEROMETER_PRESETS = frozenset({
     "seeed_reterminal_sticky",
     "waveshare_esp32_s3_touch_amoled_1_75",
+    "waveshare_esp32_s3_touch_amoled_2_06",
     "espressif_esp_mosaico",
 })
 # The presets whose e-paper has a light of its own (`light` in fos_board_extras,
@@ -1315,6 +1352,24 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
             "preset": "waveshare_esp32_s3_touch_amoled_1_75",
             "mountPath": "/srv/assets",
             "pins": EMBEDDED_WAVESHARE_AMOLED_1_75_SD_CARD_PINS,
+            "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
+        },
+    },
+    # Waveshare ESP32-S3-Touch-AMOLED-2.06: the watch's 410x502 QSPI AMOLED;
+    # see EMBEDDED_WAVESHARE_AMOLED_2_06_PINS.
+    "waveshare_esp32_s3_touch_amoled_2_06": {
+        "device": "amoled.co5300_410x502",
+        "flashSize": "32MB",
+        "psramMB": 8,
+        "pins": EMBEDDED_WAVESHARE_AMOLED_2_06_PINS,
+        "gpioButtons": EMBEDDED_WAVESHARE_AMOLED_2_06_GPIO_BUTTONS,
+        **EMBEDDED_WAVESHARE_AMOLED_2_06_TOUCH,
+        **EMBEDDED_WAVESHARE_AMOLED_2_06_CODEC,
+        "sdCardAssets": {
+            "enabled": True,
+            "preset": "waveshare_esp32_s3_touch_amoled_2_06",
+            "mountPath": "/srv/assets",
+            "pins": EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS,
             "maxFrequencyKHz": EMBEDDED_SD_CARD_ASSETS_DEFAULT_MAX_FREQUENCY_KHZ,
         },
     },
@@ -1720,6 +1775,7 @@ EMBEDDED_BOARD_KEYS: dict[str, list[dict[str, Any]]] = {
     "sunton_esp32_8048s070": _ONE_SCREEN_KEY_BOOT,
     "guition_esp32_4848s040": [],
     "waveshare_esp32_s3_touch_amoled_1_75": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
+    "waveshare_esp32_s3_touch_amoled_2_06": [{"label": "PWR", "role": "screen"}, {"label": "BOOT", "role": "primary"}],
     # BOOT is the Action key (held, it talks: the ES7210's microphones), as
     # Waveshare's own xiaozhi firmware for the board has it; KEY is Next.
     "waveshare_esp32_s3_rlcd_4_2": [{"label": "BOOT", "role": "primary"}, {"label": "KEY", "role": "next"}],
@@ -1860,6 +1916,7 @@ EMBEDDED_EXTRA_PANELS = {
     "LCD_SC7277_800x480": FOS_PIXEL_RGB565,
     # The Waveshare 1.75" round CO5300 AMOLED on QSPI (lcd_qspi_amoled.c).
     "AMOLED_CO5300_466x466": FOS_PIXEL_RGB565,
+    "AMOLED_CO5300_410x502": FOS_PIXEL_RGB565,
     "AMOLED_CO5300_480x480": FOS_PIXEL_RGB565,
     # The Elecrow CrowPanel 2.01" watch's GC9309 on one SPI lane, the same driver.
     "LCD_GC9309_240x296": FOS_PIXEL_RGB565,
@@ -1899,6 +1956,7 @@ EMBEDDED_DEVICE_PANELS = {
     "lcd.ek9716_800x480": "LCD_EK9716_800x480",
     "lcd.sc7277_800x480": "LCD_SC7277_800x480",
     "amoled.co5300_466x466": "AMOLED_CO5300_466x466",
+    "amoled.co5300_410x502": "AMOLED_CO5300_410x502",
     "amoled.co5300_480x480": "AMOLED_CO5300_480x480",
     "lcd.gc9309_240x296": "LCD_GC9309_240x296",
     "lcd.st77961_360x360": "LCD_ST77961_360x360",

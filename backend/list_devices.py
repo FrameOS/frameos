@@ -139,6 +139,10 @@ def build_groups():
             "label": 'CO5300 2.16" AMOLED 480x480 (ESP32 QSPI, Espressif ESP-Mosaico)',
         },
         {
+            "value": "amoled.co5300_410x502",
+            "label": 'CO5300 2.06" AMOLED 410x502 (ESP32 QSPI, Waveshare ESP32-S3-Touch-AMOLED-2.06)',
+        },
+        {
             "value": "lcd.gc9309_240x296",
             "label": 'GC9309 2.01" IPS LCD 240x296 (ESP32 SPI, Elecrow CrowPanel 2.01" watch)',
         },

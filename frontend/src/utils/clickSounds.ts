@@ -26,6 +26,8 @@ export const SOUND_HARDWARE_PRESETS: ReadonlySet<string> = new Set([
   'seeed_reterminal_e1004',
   'waveshare_esp32_s3_photopainter',
   'waveshare_esp32_s3_epaper_13_3e6',
+  // Its codec's speaker, and its vibration motor follows the notes.
+  'waveshare_esp32_s3_touch_amoled_2_06',
   // Its vibration motor plays the notes.
   'elecrow_crowpanel_watch_2in01',
   'elecrow_crowpanel_advance_2in8',

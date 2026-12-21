@@ -48,6 +48,7 @@ export const previewDevices: PreviewDevice[] = [
   { group: "Screens", height: 240, key: "crowpanel-advance-2in8", label: 'Elecrow CrowPanel Advance 2.8"', panel: null, width: 320 },
   { group: "Screens", height: 360, key: "crowpanel-rotary-1in46", label: 'Elecrow CrowPanel 1.46" rotary, round', panel: null, round: true, width: 360 },
   { group: "Screens", height: 466, key: "waveshare-amoled-1in75", label: 'Waveshare ESP32-S3-Touch-AMOLED-1.75, round', panel: null, round: true, width: 466 },
+  { corners: 114, group: "Screens", height: 502, key: "waveshare-amoled-2in06", label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 watch', panel: null, width: 410 },
   { corners: 76, group: "Screens", height: 480, key: "espressif-esp-mosaico", label: 'Espressif ESP-Mosaico, 2.16" AMOLED', panel: null, width: 480 },
   { group: "Screens", height: 480, key: "pi-touch-display", label: 'Raspberry Pi Touch Display, 7"', panel: null, width: 800 },
   { group: "Screens", height: 1280, key: "pi-touch-display-2", label: 'Raspberry Pi Touch Display 2, 7"', panel: null, width: 720 },
@@ -65,6 +66,9 @@ export function previewDeviceKeyForFrame(device: string | null | undefined): str
   }
   if (device === "amoled.co5300_466x466") {
     return "waveshare-amoled-1in75";
+  }
+  if (device === "amoled.co5300_410x502") {
+    return "waveshare-amoled-2in06";
   }
   if (device === "amoled.co5300_480x480") {
     return "espressif-esp-mosaico";

@@ -859,6 +859,12 @@ export const piDeviceGroups: DeviceGroup[] = [
         "height": 480
       },
       {
+        "value": "amoled.co5300_410x502",
+        "label": "CO5300 2.06\" AMOLED 410x502 (ESP32 QSPI, Waveshare ESP32-S3-Touch-AMOLED-2.06)",
+        "width": 410,
+        "height": 502
+      },
+      {
         "value": "lcd.gc9309_240x296",
         "label": "GC9309 2.01\" IPS LCD 240x296 (ESP32 SPI, Elecrow CrowPanel 2.01\" watch)",
         "width": 240,
