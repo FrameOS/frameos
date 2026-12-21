@@ -371,13 +371,20 @@ const touch = () => {
   frameos.setState('touchedAt', lastTouch)
 }
 
-const scrolled = (m) => (typeof m.app.state.scroll === 'number' ? m.app.state.scroll : 0)
+// Where the finger has the list since the last get(), kept out of the state
+// while it moves (a state set runs get(), docs/jsx-ui.md "Signals"); get()
+// writes it there. A scroll asked for (scrollList) is the state's again.
+let liveScroll = null
+let scrolledAt = 0 // ... and when, the idle timeout's touch (no state set either)
+const scrolled = (m) => (liveScroll !== null ? liveScroll : typeof m.app.state.scroll === 'number' ? m.app.state.scroll : 0)
 
 // The list scrolled to `y`. The box goes there when what is asked for changes
 // (docs/jsx-ui.md "scrollTop"), so the same place asked again is written
 // another way ("300.0"): a finger may have moved the box since.
 function scrollList(m, y) {
   y = Math.max(Math.round(y), 0)
+  liveScroll = null
+  scrolledAt = 0
   const last = m.app.state.want
   frameos.setState('want', last === String(y) ? y.toFixed(1) : String(y))
   frameos.setState('scroll', y)
@@ -1121,6 +1128,47 @@ function roundChrome(m, size, small, button, lit) {
 }
 
 let built = '' // the pieces the last render built tiles in: a scroll that keeps them needs no render
+// Set by a scroll that needs other pieces built (a round panel's lens: every
+// step): the list's pieces run again, alone (Pieces), no get().
+const listMoved = signal(0)
+
+// The list's pieces: only the tiles near what it shows are built, those in it
+// and a row more each way. A component of its own, so a scroll into another
+// piece runs it alone: a whole get() of the list was 50 ms of an ESP32-S3's
+// frame on the SenseCAP Indicator, and 115 on the Advance 7.0".
+const Pieces = ({ m, lit }) => {
+  listMoved.value
+  const g = m.g
+  const count = m.entries.length
+  const scroll = scrolled(m)
+  built = shownPieces(m, scroll)
+  const pieces = []
+  let group = -1
+  for (let first = 0, p = 0; first < count; first += PIECE, p++) {
+    const last = Math.min(first + PIECE, count) - 1
+    const top = m.tops[first] - (heads(m, first) ? g.headingH : 0)
+    const bottom = m.tops[last] + g.tileH
+    const shows = built[p] === '1'
+    const children = []
+    for (let i = first; i <= last; i++) {
+      const entry = m.entries[i]
+      if (!entry.fav && starts(m, i)) group++
+      if (!shows) continue
+      const col = m.cols[i]
+      const tileTop = m.tops[i]
+      if (heads(m, i)) children.push(heading(m, col, tileTop - top, entry.category))
+      // A favourite in the color of its own group, with a key of its own: its
+      // copy and the scene itself may be in one piece.
+      children.push(
+        <Tile key={entry.fav ? '*' + entry.id : entry.id} paper={m.paper} entry={entry} index={i} col={col} top={tileTop - top}
+          g={g.round ? lens(g, tileTop, scroll) : g} hue={entry.fav ? entry.hue || 0 : group} lit={i === lit}
+          showing={entry.id === m.opener} />
+      )
+    }
+    pieces.push(<div className={at(0, top, g.listW, bottom - top)}>{children}</div>)
+  }
+  return pieces
+}
 
 function shownPieces(m, y) {
   const g = m.g
@@ -1180,7 +1228,7 @@ export function get(app, context) {
   if (app.state.away) frameos.setNextSleep(idle)
   else {
     const now = Date.now()
-    const touchedAt = Math.max(typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now, pressedAt)
+    const touchedAt = Math.max(typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now, pressedAt, scrolledAt)
     const since = (now - touchedAt) / 1000
     if (since >= idle) {
       leave(m)
@@ -1194,44 +1242,24 @@ export function get(app, context) {
   const small = Math.max(div(size * 3, 4), 10)
   const button = m.paper ? ' border-2 border-black' : ' bg-zinc-800 active:bg-zinc-600'
   const count = m.entries.length
-  const scroll = scrolled(m)
-  built = shownPieces(m, scroll)
-  // Only the tiles near what the list shows are built: those in it and a row
-  // more each way.
-  const pieces = []
-  let group = -1
-  for (let first = 0, p = 0; first < count; first += PIECE, p++) {
-    const last = Math.min(first + PIECE, count) - 1
-    const top = m.tops[first] - (heads(m, first) ? g.headingH : 0)
-    const bottom = m.tops[last] + g.tileH
-    const shows = built[p] === '1'
-    const children = []
-    for (let i = first; i <= last; i++) {
-      const entry = m.entries[i]
-      if (!entry.fav && starts(m, i)) group++
-      if (!shows) continue
-      const col = m.cols[i]
-      const tileTop = m.tops[i]
-      if (heads(m, i)) children.push(heading(m, col, tileTop - top, entry.category))
-      // A favourite in the color of its own group, with a key of its own: its
-      // copy and the scene itself may be in one piece.
-      children.push(
-        <Tile key={entry.fav ? '*' + entry.id : entry.id} paper={m.paper} entry={entry} index={i} col={col} top={tileTop - top}
-          g={g.round ? lens(g, tileTop, scroll) : g} hue={entry.fav ? entry.hue || 0 : group} lit={i === lit}
-          showing={entry.id === m.opener} />
-      )
-    }
-    pieces.push(<div className={at(0, top, g.listW, bottom - top)}>{children}</div>)
-  }
+  // Where the finger left the list, into the state (what a get() after an
+  // interpreter let go starts from).
+  if (liveScroll !== null && app.state.scroll !== liveScroll) frameos.setState('scroll', liveScroll)
+  if (scrolledAt > (typeof app.state.touchedAt === 'number' ? app.state.touchedAt : 0)) frameos.setState('touchedAt', scrolledAt)
   const onScroll = (e) => {
     const y = e.scrollTop ?? e.target?.scrollTop ?? 0
-    frameos.setState('scroll', y)
-    touch()
+    // Kept out of the state: a scroll runs no get() (liveScroll, Pieces).
+    liveScroll = y
+    scrolledAt = Date.now()
     // The list moved under a tile's menu: it closes, as a phone's does.
-    if (m.menu >= 0) return closeMenu()
+    if (m.menu >= 0) {
+      frameos.setState('scroll', y)
+      return closeMenu()
+    }
     // The pieces built still cover what shows: nothing to build again (a round
     // panel's lens changes with every step).
     if (!g.round && shownPieces(m, y) === built) return false
+    listMoved.value = listMoved.peek() + 1
   }
   let empty = null
   if (!count) {
@@ -1252,7 +1280,7 @@ export function get(app, context) {
         scrollTop={typeof app.state.want === 'string' ? app.state.want : '0'}
         onScroll={onScroll}
       >
-        {pieces}
+        <Pieces m={m} lit={lit} />
       </div>
       {g.round ? roundChrome(m, size, small, button, lit) : header(m, width, size, small, button, lit)}
       {empty}

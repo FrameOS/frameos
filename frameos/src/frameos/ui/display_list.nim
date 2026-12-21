@@ -1196,7 +1196,9 @@ proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil):
   ## land.
   case item.kind
   of dlPicture:
-    if like.isNil or item.image.isNil or item.opacity < 1 or item.image.format != like.format or
+    if item.image.isNil:
+      return true # it draws nothing: a hole's (its scene draws there), a picture not in yet
+    if like.isNil or item.opacity < 1 or item.image.format != like.format or
         not (item.opaque or item.image.format == pfRgb565):
       return false
     let (box, _) = item.fitted
