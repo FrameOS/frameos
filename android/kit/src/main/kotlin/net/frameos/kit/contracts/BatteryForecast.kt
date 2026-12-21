@@ -111,6 +111,9 @@ data class BatteryAnalysis(
     val misreadCount: Int,
     /** The discharge the frame is in now: since its last charge. */
     val segment: DischargeSegment? = null,
+    /** The end of [segment] the drain is fitted to: all of it, unless the pace changed on the way. */
+    val pace: DischargeSegment? = null,
+    /** How often it wakes and for how long, over the same stretch as the drain. */
     val cadence: BatteryCadence,
     val sceneSeconds: Double?,
     val deepSleep: Boolean,
@@ -153,6 +156,12 @@ object BatteryModel {
     private const val SAME_WAKE_TOLERANCE_SECONDS = 10.0
     private const val MIN_FIT_SAMPLES = 6
     private const val MIN_FIT_HOURS = 3.0
+    // A change of pace: settledPace, and the SPA file for why each is what it is.
+    private const val FIT_POINT_MS = 3_600_000.0
+    private const val MIN_PACE_HOURS = 24.0
+    private const val MIN_PACE_POINTS = 4
+    private const val STEADY_MISS_PERCENT = 1.0
+    private const val PACE_CHANGE_ERROR_SHARE = 0.25
     private const val GOOD_FIT_HOURS = 24.0
     private const val GOOD_FIT_SAMPLES = 24
     const val MAX_FORECAST_HOURS = 24.0 * 365
@@ -259,27 +268,99 @@ object BatteryModel {
         return if (sorted.size % 2 == 1 || middle < 1) upper else (sorted[middle - 1] + upper) / 2
     }
 
-    /** Least-squares slope of percent over hours; positive = discharging. */
-    private fun fittedDrainPerHour(samples: List<BatterySample>): Double {
-        val first = samples.firstOrNull() ?: return 0.0
-        if (samples.size < 2) return 0.0
-        val t0 = first.t
+    /** An hour of readings: when (hours since the first), the mean charge, the index of its first sample. */
+    private class FitPoint(val x: Double, val percent: Double, val from: Int)
+
+    /** A least-squares line: its drain per hour (positive = discharging) and the sum of the squared misses. */
+    private class FitLine(val drainPerHour: Double, val error: Double)
+
+    /**
+     * The samples averaged by the hour, so a busy hour (a frame being set up)
+     * counts as one point and does not decide the slope.
+     */
+    private fun fitPoints(samples: List<BatterySample>): List<FitPoint> {
+        val t0 = samples.firstOrNull()?.t ?: return emptyList()
+        val points = mutableListOf<FitPoint>()
+        var index = 0
+        while (index < samples.size) {
+            val from = index
+            val hour = floor((samples[index].t - t0) / FIT_POINT_MS)
+            var sumX = 0.0
+            var sumPercent = 0.0
+            while (index < samples.size && floor((samples[index].t - t0) / FIT_POINT_MS) == hour) {
+                sumX += (samples[index].t - t0) / 3_600_000
+                sumPercent += samples[index].percent
+                index++
+            }
+            val count = index - from
+            points += FitPoint(sumX / count, sumPercent / count, from)
+        }
+        return points
+    }
+
+    private fun fitLine(points: List<FitPoint>): FitLine {
+        if (points.size < 2) return FitLine(0.0, 0.0)
         var sumX = 0.0
         var sumY = 0.0
-        for (sample in samples) {
-            sumX += (sample.t - t0) / 3_600_000
-            sumY += sample.percent
+        for (point in points) {
+            sumX += point.x
+            sumY += point.percent
         }
-        val meanX = sumX / samples.size
-        val meanY = sumY / samples.size
+        val meanX = sumX / points.size
+        val meanY = sumY / points.size
         var covariance = 0.0
         var variance = 0.0
-        for (sample in samples) {
-            val dx = (sample.t - t0) / 3_600_000 - meanX
-            covariance += dx * (sample.percent - meanY)
+        for (point in points) {
+            val dx = point.x - meanX
+            covariance += dx * (point.percent - meanY)
             variance += dx * dx
         }
-        return if (variance == 0.0) 0.0 else -covariance / variance
+        val slope = if (variance == 0.0) 0.0 else covariance / variance
+        var error = 0.0
+        for (point in points) {
+            val miss = point.percent - meanY - slope * (point.x - meanX)
+            error += miss * miss
+        }
+        return FitLine(-slope, error)
+    }
+
+    /** Drain of percent per hour; positive = discharging. */
+    private fun fittedDrainPerHour(samples: List<BatterySample>): Double = fitLine(fitPoints(samples)).drainPerHour
+
+    /**
+     * The end of a discharge that runs at the pace the frame keeps now: where
+     * two lines fit the readings far better than one (an evening of setting it
+     * up, a cell's fast first points, another scene), what came before the
+     * break is left out, until one line will do.
+     */
+    fun settledPace(segment: DischargeSegment): DischargeSegment {
+        var points = fitPoints(segment.samples)
+        while (true) {
+            val whole = fitLine(points)
+            if (whole.error <= STEADY_MISS_PERCENT * STEADY_MISS_PERCENT * points.size) break
+            val end = points.last().x
+            var best = 0
+            var bestError = whole.error * PACE_CHANGE_ERROR_SHARE
+            var split = 2
+            while (split <= points.size - MIN_PACE_POINTS && end - points[split].x >= MIN_PACE_HOURS) {
+                val error = fitLine(points.subList(0, split)).error + fitLine(points.subList(split, points.size)).error
+                if (error < bestError) {
+                    best = split
+                    bestError = error
+                }
+                split++
+            }
+            if (best == 0) break
+            points = points.subList(best, points.size)
+        }
+        val from = points.firstOrNull()?.from ?: 0
+        if (from == 0) return segment
+        val pace = segment(segment.samples.drop(from))
+        // A charge comes in whole points: the slowest drain claimed is one
+        // point over the whole stretch.
+        val pointPerHour = 3_600_000 / (pace.end - pace.start)
+        val drainPerHour = fitLine(points).drainPerHour
+        return pace.copy(slopePerHour = if (drainPerHour > -pointPerHour) max(drainPerHour, pointPerHour) else drainPerHour)
     }
 
     private fun segment(samples: List<BatterySample>) = DischargeSegment(
@@ -484,11 +565,17 @@ object BatteryModel {
         if (segment.samples.size < MIN_FIT_SAMPLES || hours < MIN_FIT_HOURS) {
             return base.copy(segment = segment, reason = BatteryNoForecastReason.TOO_FEW_SAMPLES)
         }
-        val drainPerDay = segment.slopePerHour * 24
-        if (drainPerDay <= 0) return base.copy(segment = segment, reason = BatteryNoForecastReason.NO_DRAIN)
-        val good = hours >= GOOD_FIT_HOURS && segment.samples.size >= GOOD_FIT_SAMPLES
-        return base.copy(
-            segment = segment, drainPerDay = drainPerDay, confidence = if (good) BatteryConfidence.GOOD else BatteryConfidence.ROUGH,
+        val pace = settledPace(segment)
+        val settled = base.copy(
+            segment = segment, pace = pace,
+            // The drain is scaled from this cadence, so both come from the same wakes.
+            cadence = if (pace.start > segment.start) cadence(pace.samples) else cadence,
+        )
+        val drainPerDay = pace.slopePerHour * 24
+        if (drainPerDay <= 0) return settled.copy(reason = BatteryNoForecastReason.NO_DRAIN)
+        val good = (pace.end - pace.start) / 3_600_000 >= GOOD_FIT_HOURS && pace.samples.size >= GOOD_FIT_SAMPLES
+        return settled.copy(
+            drainPerDay = drainPerDay, confidence = if (good) BatteryConfidence.GOOD else BatteryConfidence.ROUGH,
         )
     }
 
@@ -607,11 +694,19 @@ object BatteryModel {
 
     /** What a forecast stands on. */
     fun basis(analysis: BatteryAnalysis): String {
-        if (analysis.confidence == BatteryConfidence.GOOD) {
-            return "Based on ${analysis.segment?.samples?.size ?: 0} readings since the last charge."
+        val segment = analysis.segment
+        val stretch = analysis.pace ?: segment
+        val good = analysis.confidence == BatteryConfidence.GOOD
+        val readings = stretch?.samples?.size ?: 0
+        val span = formatCycle((stretch?.let { it.end - it.start } ?: 0.0) / 1000)
+        if (stretch != null && segment != null && stretch.start > segment.start) {
+            return "${if (good) "Based" else "Rough: based"} on the last $span ($readings readings), since the pace changed."
         }
-        val span = analysis.segment?.let { it.end - it.start } ?: 0.0
-        return "Rough: only ${formatCycle(span / 1000)} of readings since the last charge."
+        return if (good) {
+            "Based on $readings readings since the last charge."
+        } else {
+            "Rough: only $span of readings since the last charge."
+        }
     }
 
     /** "3.95 V": a reading's voltage. */

@@ -1472,13 +1472,17 @@
      "startPercent": 92,
      "endPercent": 80
     },
+    "pace": {
+     "start": 1788220822000,
+     "samples": 288
+    },
     "cadence": {
      "cycleSeconds": 1800,
      "awakeSeconds": 44
     },
     "sceneSeconds": 21,
     "deepSleep": true,
-    "drainPerDay": 4.012924919296605,
+    "drainPerDay": 4.012348060968552,
     "confidence": "good",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -1504,93 +1508,93 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 100.54361336259626,
-      "hoursRemaining": 18.596190556388628,
-      "emptyAt": 1788546990286.003
+      "drainPerDay": 100.52916020888239,
+      "hoursRemaining": 18.598936030208236,
+      "emptyAt": 1788547000169.7087
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 50.613946926406776,
-      "hoursRemaining": 37.4342081895273,
-      "emptyAt": 1788614807149.4822
+      "drainPerDay": 50.60667116685799,
+      "hoursRemaining": 37.43966201944926,
+      "emptyAt": 1788614826783.27
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 20.656147064693098,
-      "hoursRemaining": 92.45053883895876,
-      "emptyAt": 1788812865939.8203
+      "drainPerDay": 20.653177741643354,
+      "hoursRemaining": 92.4639024085224,
+      "emptyAt": 1788812914048.6707
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 10.670213777455203,
-      "hoursRemaining": 179.44016240393557,
-      "emptyAt": 1789126028584.654
+      "drainPerDay": 10.668679933238474,
+      "hoursRemaining": 179.46603253774666,
+      "emptyAt": 1789126121717.136
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 7.341569348375904,
-      "hoursRemaining": 261.0244655319834,
-      "emptyAt": 1789419732075.915
+      "drainPerDay": 7.340513997103513,
+      "hoursRemaining": 261.06206510301746,
+      "emptyAt": 1789419867434.3708
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 5.6772471338362545,
-      "hoursRemaining": 337.69207702917265,
-      "emptyAt": 1789695735477.305
+      "drainPerDay": 5.676431029036031,
+      "hoursRemaining": 337.74069916093976,
+      "emptyAt": 1789695910516.9795
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 4.012924919296605,
-      "hoursRemaining": 477.95400514907766,
-      "emptyAt": 1790200678418.5366
+      "drainPerDay": 4.012348060968552,
+      "hoursRemaining": 478.0227928447777,
+      "emptyAt": 1790200926054.2412
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 2.9033767762701723,
-      "hoursRemaining": 660.798945315162,
-      "emptyAt": 1790858920203.1345
+      "drainPerDay": 2.9029594155902316,
+      "hoursRemaining": 660.8940207667781,
+      "emptyAt": 1790859262474.7605
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 2.3486027047569564,
-      "hoursRemaining": 817.0073613392138,
-      "emptyAt": 1791421270500.8213
+      "drainPerDay": 2.348265092901072,
+      "hoursRemaining": 817.1248949934401,
+      "emptyAt": 1791421693621.9763
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 1.5164415974871313,
-      "hoursRemaining": 1265.6219549645684,
-      "emptyAt": 1793036283037.8726
+      "drainPerDay": 1.5162236088673318,
+      "hoursRemaining": 1265.8039862796375,
+      "emptyAt": 1793036938350.6067
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 1.2390545617305229,
-      "hoursRemaining": 1549.0685656638366,
-      "emptyAt": 1794056690836.39
+      "drainPerDay": 1.2388764475227516,
+      "hoursRemaining": 1549.2913483133998,
+      "emptyAt": 1794057492853.9282
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 1.1003610438522191,
-      "hoursRemaining": 1744.3818373997801,
-      "emptyAt": 1794759818614.6392
+      "drainPerDay": 1.1002028668504618,
+      "hoursRemaining": 1744.6327003867589,
+      "emptyAt": 1794760721721.3923
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 0.9616675259739149,
-      "hoursRemaining": 1996.0320114719977,
-      "emptyAt": 1795665759241.299
+      "drainPerDay": 0.9615292861781717,
+      "hoursRemaining": 1996.319054395628,
+      "emptyAt": 1795666792595.8242
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 0.8229740080956107,
-      "hoursRemaining": 2332.501991694664,
-      "emptyAt": 1796877051170.1008
+      "drainPerDay": 0.8228557055058816,
+      "hoursRemaining": 2332.8374091628953,
+      "emptyAt": 1796878258672.9863
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 0.7536272491564588,
-      "hoursRemaining": 2547.1785800262287,
-      "emptyAt": 1797649886888.0945
+      "drainPerDay": 0.7535189151697368,
+      "hoursRemaining": 2547.544861710609,
+      "emptyAt": 1797651205502.1582
      }
     ],
     "serverRender": [
@@ -1599,18 +1603,18 @@
       "awakeSeconds": 44,
       "serverAwakeSeconds": 26,
       "sceneSeconds": 21,
-      "currentHours": 477.95400514907766,
-      "serverHours": 723.6985199818847,
-      "gain": 0.5141593378972886
+      "currentHours": 478.0227928447777,
+      "serverHours": 723.8026385531222,
+      "gain": 0.5141592605776717
      },
      {
       "cycleSeconds": 3600,
       "awakeSeconds": 44,
       "serverAwakeSeconds": 26,
       "sceneSeconds": 21,
-      "currentHours": 817.0073613392138,
-      "serverHours": 1150.7560926267754,
-      "gain": 0.40850149837143546
+      "currentHours": 817.1248949934401,
+      "serverHours": 1150.921609589577,
+      "gain": 0.4085014624341077
      }
     ]
    }
@@ -1739,13 +1743,17 @@
      "startPercent": 70,
      "endPercent": 64
     },
+    "pace": {
+     "start": 1788220822000,
+     "samples": 94
+    },
     "cadence": {
      "cycleSeconds": 3600,
      "awakeSeconds": 44
     },
     "sceneSeconds": null,
     "deepSleep": true,
-    "drainPerDay": 3.038249795149354,
+    "drainPerDay": 3.0351857904930446,
     "confidence": "good",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -1771,93 +1779,93 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 130.0673852089836,
-      "hoursRemaining": 11.642596643517185,
-      "emptyAt": 1788432557347.9167
+      "drainPerDay": 129.93621525891876,
+      "hoursRemaining": 11.654518034913822,
+      "emptyAt": 1788432600264.9258
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 65.47629940533908,
-      "hoursRemaining": 23.292203397006343,
-      "emptyAt": 1788474495932.2292
+      "drainPerDay": 65.41026807158366,
+      "hoursRemaining": 23.315885007315664,
+      "emptyAt": 1788474581186.0264
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 26.721647923152357,
-      "hoursRemaining": 57.31481817353917,
-      "emptyAt": 1788596977345.4248
+      "drainPerDay": 26.69469975918259,
+      "hoursRemaining": 57.372845440849666,
+      "emptyAt": 1788597186243.5872
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 13.803430762423446,
-      "hoursRemaining": 111.11001711120936,
-      "emptyAt": 1788790640061.6003
+      "drainPerDay": 13.789510321715568,
+      "hoursRemaining": 111.22235035891431,
+      "emptyAt": 1788791044461.292
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 9.497358375513809,
-      "hoursRemaining": 161.56251520353968,
-      "emptyAt": 1788972269054.7327
+      "drainPerDay": 9.487780509226557,
+      "hoursRemaining": 161.7257799920951,
+      "emptyAt": 1788972856807.9714
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 7.34432218205899,
-      "hoursRemaining": 208.9744850862076,
-      "emptyAt": 1789142952146.3103
+      "drainPerDay": 7.336915602982051,
+      "hoursRemaining": 209.18561201781225,
+      "emptyAt": 1789143712203.2642
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 5.191285988604172,
-      "hoursRemaining": 295.71377670936823,
-      "emptyAt": 1789455213596.1538
+      "drainPerDay": 5.186050696737548,
+      "hoursRemaining": 296.01246651578947,
+      "emptyAt": 1789456288879.4568
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 3.755928526300959,
-      "hoursRemaining": 408.7868022942391,
-      "emptyAt": 1789862276488.2593
+      "drainPerDay": 3.752140759241213,
+      "hoursRemaining": 409.1996387463056,
+      "emptyAt": 1789863762699.4868
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 3.038249795149354,
-      "hoursRemaining": 505.3875515718286,
-      "emptyAt": 1790210039185.6587
+      "drainPerDay": 3.0351857904930446,
+      "hoursRemaining": 505.89790599018136,
+      "emptyAt": 1790211876461.5647
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 1.9617316984219442,
-      "hoursRemaining": 782.8150230494086,
-      "emptyAt": 1791208778082.9778
+      "drainPerDay": 1.959753337370792,
+      "hoursRemaining": 783.6054390926734,
+      "emptyAt": 1791211623580.7336
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 1.6028923328461409,
-      "hoursRemaining": 958.101065060913,
-      "emptyAt": 1791839807834.2192
+      "drainPerDay": 1.601275852996708,
+      "hoursRemaining": 959.0684314742642,
+      "emptyAt": 1791843290353.3074
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 1.4234726500582395,
-      "hoursRemaining": 1078.8846238074823,
-      "emptyAt": 1792274628645.707
+      "drainPerDay": 1.422037110809666,
+      "hoursRemaining": 1079.9739206105858,
+      "emptyAt": 1792278550114.198
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 1.2440529672703378,
-      "hoursRemaining": 1234.5074512450835,
-      "emptyAt": 1792834870824.4824
+      "drainPerDay": 1.242798368622624,
+      "hoursRemaining": 1235.7538485029238,
+      "emptyAt": 1792839357854.6106
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 1.0646332844824362,
-      "hoursRemaining": 1442.5836421842494,
-      "emptyAt": 1793583945111.8633
+      "drainPerDay": 1.063559626435582,
+      "hoursRemaining": 1444.0400913011556,
+      "emptyAt": 1793589188328.684
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 0.9749234430884857,
-      "hoursRemaining": 1575.3416574885769,
-      "emptyAt": 1794061873966.959
+      "drainPerDay": 0.9739402553420609,
+      "hoursRemaining": 1576.9321251483775,
+      "emptyAt": 1794067599650.5342
      }
     ],
     "serverRender": [
@@ -1947,6 +1955,7 @@
     "powerStatus": "charging",
     "statusWord": "Charging",
     "segment": null,
+    "pace": null,
     "cadence": {
      "cycleSeconds": 1800,
      "awakeSeconds": 44
@@ -2040,6 +2049,7 @@
     "powerStatus": "full",
     "statusWord": "Full",
     "segment": null,
+    "pace": null,
     "cadence": {
      "cycleSeconds": 300,
      "awakeSeconds": 3600
@@ -2129,6 +2139,7 @@
     "powerStatus": "plugged-in",
     "statusWord": "Plugged in",
     "segment": null,
+    "pace": null,
     "cadence": {
      "cycleSeconds": 600,
      "awakeSeconds": 3600
@@ -2225,6 +2236,7 @@
      "startPercent": 18,
      "endPercent": 18
     },
+    "pace": null,
     "cadence": {
      "cycleSeconds": 1200,
      "awakeSeconds": 44
@@ -2306,6 +2318,7 @@
     "powerStatus": null,
     "statusWord": "Charge soon",
     "segment": null,
+    "pace": null,
     "cadence": {
      "cycleSeconds": null,
      "awakeSeconds": null
@@ -2518,13 +2531,17 @@
      "startPercent": 97,
      "endPercent": 95
     },
+    "pace": {
+     "start": 1788316245000,
+     "samples": 28
+    },
     "cadence": {
      "cycleSeconds": 1800,
      "awakeSeconds": 30
     },
     "sceneSeconds": null,
     "deepSleep": true,
-    "drainPerDay": 6.118674781635612,
+    "drainPerDay": 5.999999999999998,
     "confidence": "rough",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -2550,93 +2567,93 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 142.45408854541597,
-      "hoursRemaining": 15.33848996506532,
-      "emptyAt": 1788397278563.8743
+      "drainPerDay": 139.69111969111964,
+      "hoursRemaining": 15.65505804311775,
+      "emptyAt": 1788398418208.9553
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 71.93577108139165,
-      "hoursRemaining": 31.028274052329678,
-      "emptyAt": 1788453761786.5884
+      "drainPerDay": 70.54054054054052,
+      "hoursRemaining": 31.655172413793114,
+      "emptyAt": 1788456018620.6897
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 29.62478060297706,
-      "hoursRemaining": 76.29592861989143,
-      "emptyAt": 1788616725343.0315
+      "drainPerDay": 29.050193050193045,
+      "hoursRemaining": 77.81818181818183,
+      "emptyAt": 1788622205454.5454
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 15.521117110172188,
-      "hoursRemaining": 146.2299763916954,
-      "emptyAt": 1788868487915.01
+      "drainPerDay": 15.220077220077215,
+      "hoursRemaining": 149.1354642313547,
+      "emptyAt": 1788878947671.233
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 10.819895945903902,
-      "hoursRemaining": 210.05624706552518,
-      "emptyAt": 1789098262489.4358
+      "drainPerDay": 10.610038610038607,
+      "hoursRemaining": 214.22416302765654,
+      "emptyAt": 1789113266986.8997
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 8.469285363769757,
-      "hoursRemaining": 268.5414072227165,
-      "emptyAt": 1789308809066.0017
+      "drainPerDay": 8.305019305019302,
+      "hoursRemaining": 273.86610878661094,
+      "emptyAt": 1789327977991.6318
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 6.118674781635612,
-      "hoursRemaining": 371.96304178639843,
-      "emptyAt": 1789681126950.4312
+      "drainPerDay": 5.999999999999998,
+      "hoursRemaining": 379.3333333333334,
+      "emptyAt": 1789707660000
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 4.55160106021285,
-      "hoursRemaining": 500.2559690911734,
-      "emptyAt": 1790142981488.7283
+      "drainPerDay": 4.463320463320462,
+      "hoursRemaining": 510.1637831603231,
+      "emptyAt": 1790178649619.3772
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 3.7680641995014676,
-      "hoursRemaining": 604.4185652414454,
-      "emptyAt": 1790517966834.8691
+      "drainPerDay": 3.6949806949806936,
+      "hoursRemaining": 616.3866248693838,
+      "emptyAt": 1790561051849.5298
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 2.592758908434395,
-      "hoursRemaining": 878.7054926895419,
-      "emptyAt": 1791505399773.6824
+      "drainPerDay": 2.5424710424710413,
+      "hoursRemaining": 896.0987091875479,
+      "emptyAt": 1791568015353.0752
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 2.200990478078705,
-      "hoursRemaining": 1035.2305908218184,
-      "emptyAt": 1792068890126.9585
+      "drainPerDay": 2.1583011583011578,
+      "hoursRemaining": 1055.7197376267145,
+      "emptyAt": 1792142651055.456
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 2.0051062629008594,
-      "hoursRemaining": 1136.430175623099,
-      "emptyAt": 1792433208632.2432
+      "drainPerDay": 1.9662162162162153,
+      "hoursRemaining": 1158.9209621993132,
+      "emptyAt": 1792514175463.9175
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 1.8092220477230139,
-      "hoursRemaining": 1259.5434898862457,
-      "emptyAt": 1792876416563.5906
+      "drainPerDay": 1.7741312741312734,
+      "hoursRemaining": 1284.4693507435622,
+      "emptyAt": 1792966149662.6768
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 1.6133378325451684,
-      "hoursRemaining": 1412.5525326891923,
-      "emptyAt": 1793427249117.6812
+      "drainPerDay": 1.5820463320463314,
+      "hoursRemaining": 1440.5047793369945,
+      "emptyAt": 1793527877205.6133
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 1.515395724956246,
-      "hoursRemaining": 1503.8908310561346,
-      "emptyAt": 1793756066991.802
+      "drainPerDay": 1.4860038610038604,
+      "hoursRemaining": 1533.6496698062147,
+      "emptyAt": 1793863198811.3025
      }
     ],
     "serverRender": [
@@ -2925,13 +2942,17 @@
      "startPercent": 95,
      "endPercent": 69
     },
+    "pace": {
+     "start": 1788220820000,
+     "samples": 232
+    },
     "cadence": {
      "cycleSeconds": 3600,
      "awakeSeconds": 40
     },
     "sceneSeconds": 12,
     "deepSleep": true,
-    "drainPerDay": 16.786199625917984,
+    "drainPerDay": 17.5958392970919,
     "confidence": "good",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -2957,93 +2978,93 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 698.7473408297346,
-      "hoursRemaining": 2.0366220185304256,
-      "emptyAt": 1788384211839.2666
+      "drainPerDay": 732.4496427128565,
+      "hoursRemaining": 1.927572950771722,
+      "emptyAt": 1788383819262.6228
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 351.9874385227092,
-      "hoursRemaining": 4.371380013683337,
-      "emptyAt": 1788392616968.0493
+      "drainPerDay": 368.9646579251796,
+      "hoursRemaining": 4.154901418776207,
+      "emptyAt": 1788391837645.1077
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 143.93149713849397,
-      "hoursRemaining": 11.172139985036733,
-      "emptyAt": 1788417099703.946
+      "drainPerDay": 150.87366705257344,
+      "hoursRemaining": 10.642737125820748,
+      "emptyAt": 1788415193853.653
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 74.57951667708889,
-      "hoursRemaining": 21.871154893240675,
-      "emptyAt": 1788455616157.6157
+      "drainPerDay": 78.17667009503805,
+      "hoursRemaining": 20.84945685185656,
+      "emptyAt": 1788451938044.6667
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 51.462189856620526,
-      "hoursRemaining": 31.845631545810033,
-      "emptyAt": 1788491524273.565
+      "drainPerDay": 53.944337775859594,
+      "hoursRemaining": 30.36497659644524,
+      "emptyAt": 1788486193915.7473
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 39.903526446386344,
-      "hoursRemaining": 41.1667581993028,
-      "emptyAt": 1788525080329.5176
+      "drainPerDay": 41.82817161627037,
+      "hoursRemaining": 39.25720902151938,
+      "emptyAt": 1788518205952.4775
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 28.344863036152166,
-      "hoursRemaining": 58.0899512628163,
-      "emptyAt": 1788586003824.5461
+      "drainPerDay": 29.712005456681133,
+      "hoursRemaining": 55.40171297360071,
+      "emptyAt": 1788576326166.705
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 20.639087429329376,
-      "hoursRemaining": 79.90277234092846,
-      "emptyAt": 1788664529980.4272
+      "drainPerDay": 21.63456135028831,
+      "hoursRemaining": 76.2108578424185,
+      "emptyAt": 1788651239088.2327
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 16.786199625917984,
-      "hoursRemaining": 98.31913338957678,
-      "emptyAt": 1788730828880.2024
+      "drainPerDay": 17.5958392970919,
+      "hoursRemaining": 93.77982444446535,
+      "emptyAt": 1788714487368
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 11.006867920800891,
-      "hoursRemaining": 150.11818583775386,
-      "emptyAt": 1788917305469.0159
+      "drainPerDay": 11.537756217297284,
+      "hoursRemaining": 143.19544026974748,
+      "emptyAt": 1788892383584.9712
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 9.080424019095194,
-      "hoursRemaining": 182.0370049369504,
-      "emptyAt": 1789032213217.773
+      "drainPerDay": 9.518395190699078,
+      "hoursRemaining": 173.64557454161647,
+      "emptyAt": 1789002004068.3499
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 8.117202068242346,
-      "hoursRemaining": 203.67785008649508,
-      "emptyAt": 1789110120260.3113
+      "drainPerDay": 8.508714677399977,
+      "hoursRemaining": 194.29065663291934,
+      "emptyAt": 1789076326363.8784
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 7.153980117389498,
-      "hoursRemaining": 231.14620292854235,
-      "emptyAt": 1789209006330.5427
+      "drainPerDay": 7.499034164100872,
+      "hoursRemaining": 220.49510453771254,
+      "emptyAt": 1789170662376.3357
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 6.190758166536648,
-      "hoursRemaining": 267.1621745595927,
-      "emptyAt": 1789338663828.4146
+      "drainPerDay": 6.489353650801769,
+      "hoursRemaining": 254.85386852233972,
+      "emptyAt": 1789294353926.6804
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 5.709147191110224,
-      "hoursRemaining": 289.7275014229637,
-      "emptyAt": 1789419899005.1226
+      "drainPerDay": 5.984513394152218,
+      "hoursRemaining": 276.38089402860464,
+      "emptyAt": 1789371851218.503
      }
     ],
     "serverRender": [
@@ -3052,18 +3073,18 @@
       "awakeSeconds": 40,
       "serverAwakeSeconds": 31,
       "sceneSeconds": 12,
-      "currentHours": 98.31913338957678,
-      "serverHours": 116.4055872641527,
-      "gain": 0.18395660387801338
+      "currentHours": 93.77982444446535,
+      "serverHours": 111.03406393469335,
+      "gain": 0.18398669002036394
      },
      {
       "cycleSeconds": 3600,
       "awakeSeconds": 40,
       "serverAwakeSeconds": 31,
       "sceneSeconds": 12,
-      "currentHours": 98.31913338957678,
-      "serverHours": 116.4055872641527,
-      "gain": 0.18395660387801338
+      "currentHours": 93.77982444446535,
+      "serverHours": 111.03406393469335,
+      "gain": 0.18398669002036394
      }
     ]
    }
@@ -3169,13 +3190,17 @@
      "startPercent": 100,
      "endPercent": 43
     },
+    "pace": {
+     "start": 1788220800000,
+     "samples": 72
+    },
     "cadence": {
      "cycleSeconds": 600,
      "awakeSeconds": 43200
     },
     "sceneSeconds": null,
     "deepSleep": false,
-    "drainPerDay": 115.16804939224387,
+    "drainPerDay": 115.1748251748252,
     "confidence": "rough",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -3201,93 +3226,93 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 115.16804939224387,
-      "hoursRemaining": 8.79415194097662,
-      "emptyAt": 1788295658946.9875
+      "drainPerDay": 115.1748251748252,
+      "hoursRemaining": 8.793624772313295,
+      "emptyAt": 1788295657049.1804
      }
     ],
     "serverRender": [
@@ -3409,6 +3434,10 @@
      "samples": 80,
      "startPercent": 60,
      "endPercent": 60
+    },
+    "pace": {
+     "start": 1788220815000,
+     "samples": 80
     },
     "cadence": {
      "cycleSeconds": 900,
@@ -3621,13 +3650,17 @@
      "startPercent": 66,
      "endPercent": 62
     },
+    "pace": {
+     "start": 1788584475000,
+     "samples": 60
+    },
     "cadence": {
      "cycleSeconds": 3600,
      "awakeSeconds": 50
     },
     "sceneSeconds": 2.5,
     "deepSleep": true,
-    "drainPerDay": 3.0113454553179198,
+    "drainPerDay": 3.0113459399332587,
     "confidence": "good",
     "reason": null,
     "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
@@ -3653,93 +3686,1085 @@
     "forecasts": [
      {
       "cycleSeconds": 60,
-      "drainPerDay": 133.47705390877806,
-      "hoursRemaining": 10.14798354042891,
-      "emptyAt": 1788729032740.7456
+      "drainPerDay": 133.47707538921887,
+      "hoursRemaining": 10.147981746386002,
+      "emptyAt": 1788729032734.287
      },
      {
       "cycleSeconds": 120,
-      "drainPerDay": 67.13855808498477,
-      "hoursRemaining": 21.163121199541884,
-      "emptyAt": 1788768687236.3184
+      "drainPerDay": 67.13856888958212,
+      "hoursRemaining": 21.16311763283493,
+      "emptyAt": 1788768687223.4783
      },
      {
       "cycleSeconds": 300,
-      "drainPerDay": 27.33546059070879,
-      "hoursRemaining": 53.43478792180165,
-      "emptyAt": 1788884865236.5186
+      "drainPerDay": 27.335464989800066,
+      "hoursRemaining": 53.4347791616214,
+      "emptyAt": 1788884865204.982
      },
      {
       "cycleSeconds": 600,
-      "drainPerDay": 14.067761425950135,
-      "hoursRemaining": 104.77375852103638,
-      "emptyAt": 1789069685530.6758
+      "drainPerDay": 14.067763689872713,
+      "hoursRemaining": 104.77374149888522,
+      "emptyAt": 1789069685469.396
      },
      {
       "cycleSeconds": 900,
-      "drainPerDay": 9.645195037697249,
-      "hoursRemaining": 153.27370770464523,
-      "emptyAt": 1789244285347.7368
+      "drainPerDay": 9.645196589896933,
+      "hoursRemaining": 153.2736828774063,
+      "emptyAt": 1789244285258.3586
      },
      {
       "cycleSeconds": 1200,
-      "drainPerDay": 7.433911843570805,
-      "hoursRemaining": 199.1637941519164,
-      "emptyAt": 1789409489658.9468
+      "drainPerDay": 7.43391303990904,
+      "hoursRemaining": 199.16376193959445,
+      "emptyAt": 1789409489542.9824
      },
      {
       "cycleSeconds": 1800,
-      "drainPerDay": 5.222628649444362,
-      "hoursRemaining": 283.91399635666403,
-      "emptyAt": 1789714590386.884
+      "drainPerDay": 5.222629489921149,
+      "hoursRemaining": 283.91395050550784,
+      "emptyAt": 1789714590221.8198
      },
      {
       "cycleSeconds": 2700,
-      "drainPerDay": 3.7484398533600674,
-      "hoursRemaining": 395.96515302657724,
-      "emptyAt": 1790117974550.8958
+      "drainPerDay": 3.7484404565958895,
+      "hoursRemaining": 395.9650891430494,
+      "emptyAt": 1790117974320.915
      },
      {
       "cycleSeconds": 3600,
-      "drainPerDay": 3.0113454553179198,
-      "hoursRemaining": 493.1312851942143,
-      "emptyAt": 1790467772626.6992
+      "drainPerDay": 3.0113459399332587,
+      "hoursRemaining": 493.1312056737589,
+      "emptyAt": 1790467772340.4255
      },
      {
       "cycleSeconds": 7200,
-      "drainPerDay": 1.905703858254698,
-      "hoursRemaining": 779.8138675663679,
-      "emptyAt": 1791499829923.239
+      "drainPerDay": 1.905704164939313,
+      "hoursRemaining": 779.8137419101381,
+      "emptyAt": 1791499829470.8765
      },
      {
       "cycleSeconds": 10800,
-      "drainPerDay": 1.5371566592336245,
-      "hoursRemaining": 967.0210478624005,
-      "emptyAt": 1792173775772.3047
+      "drainPerDay": 1.537156906607998,
+      "hoursRemaining": 967.0208920789541,
+      "emptyAt": 1792173775211.4841
      },
      {
       "cycleSeconds": 14400,
-      "drainPerDay": 1.3528830597230874,
-      "hoursRemaining": 1098.8733329579636,
-      "emptyAt": 1792648443998.6487
+      "drainPerDay": 1.3528832774423405,
+      "hoursRemaining": 1098.8731559555538,
+      "emptyAt": 1792648443361.44
      },
      {
       "cycleSeconds": 21600,
-      "drainPerDay": 1.1686094602125507,
-      "hoursRemaining": 1272.3081929093382,
-      "emptyAt": 1793272809494.4736
+      "drainPerDay": 1.168609648276683,
+      "hoursRemaining": 1272.3079879960887,
+      "emptyAt": 1793272808756.786
      },
      {
       "cycleSeconds": 43200,
-      "drainPerDay": 0.9843358607020137,
-      "hoursRemaining": 1510.6791528236922,
-      "emptyAt": 1794130944950.1653
+      "drainPerDay": 0.9843360191110253,
+      "hoursRemaining": 1510.6789095494487,
+      "emptyAt": 1794130944074.378
      },
      {
       "cycleSeconds": 86400,
-      "drainPerDay": 0.8921990609467454,
-      "hoursRemaining": 1666.7892469658377,
-      "emptyAt": 1794692941289.077
+      "drainPerDay": 0.8921992045281966,
+      "hoursRemaining": 1666.788978568826,
+      "emptyAt": 1794692940322.8477
+     }
+    ],
+    "serverRender": [
+     {
+      "cycleSeconds": 3600,
+      "offer": null
+     },
+     {
+      "cycleSeconds": 3600,
+      "offer": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "set up, then settled",
+   "comment": "Fifteen points in the two hours it was set up, then five in two days: the drain and the wakes are the two days' alone, not one line through both.",
+   "frame": {
+    "hardware": {
+     "platform": "esp32-s3"
+    }
+   },
+   "now": 1788474240000,
+   "metrics": [
+  {"timestamp":"2026-09-01T00:00:00.000Z","metrics":{"batteryPercent":82,"onBattery":true,"uptimeSeconds":18,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:01:12.000Z","metrics":{"batteryPercent":82,"onBattery":true,"uptimeSeconds":108,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:03:00.000Z","metrics":{"batteryPercent":82,"onBattery":true,"uptimeSeconds":9,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:06:36.000Z","metrics":{"batteryPercent":81,"onBattery":true,"uptimeSeconds":216,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:13:48.000Z","metrics":{"batteryPercent":79,"onBattery":true,"uptimeSeconds":678,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:18:00.000Z","metrics":{"batteryPercent":79,"onBattery":true,"uptimeSeconds":83,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:24:36.000Z","metrics":{"batteryPercent":79,"onBattery":true,"uptimeSeconds":497,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:27:00.000Z","metrics":{"batteryPercent":77,"onBattery":true,"uptimeSeconds":628,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:34:48.000Z","metrics":{"batteryPercent":76,"onBattery":true,"uptimeSeconds":33,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:40:48.000Z","metrics":{"batteryPercent":74,"onBattery":true,"uptimeSeconds":35,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:10:48.000Z","metrics":{"batteryPercent":73,"onBattery":true,"uptimeSeconds":36,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:29:24.000Z","metrics":{"batteryPercent":71,"onBattery":true,"uptimeSeconds":35,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:40:12.000Z","metrics":{"batteryPercent":70,"onBattery":true,"uptimeSeconds":108,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:44:24.000Z","metrics":{"batteryPercent":69,"onBattery":true,"uptimeSeconds":358,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:49:12.000Z","metrics":{"batteryPercent":68,"onBattery":true,"uptimeSeconds":658,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T01:52:12.000Z","metrics":{"batteryPercent":67,"onBattery":true,"uptimeSeconds":23,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T07:51:36.000Z","metrics":{"batteryPercent":66,"onBattery":true,"uptimeSeconds":35,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T07:56:24.000Z","metrics":{"batteryPercent":65,"onBattery":true,"uptimeSeconds":315,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T08:01:12.000Z","metrics":{"batteryPercent":65,"onBattery":true,"uptimeSeconds":605,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T09:35:24.000Z","metrics":{"batteryPercent":63,"onBattery":true,"uptimeSeconds":37,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T09:39:00.000Z","metrics":{"batteryPercent":62,"onBattery":true,"uptimeSeconds":252,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T16:18:36.000Z","metrics":{"batteryPercent":61,"onBattery":true,"uptimeSeconds":36,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T23:03:36.000Z","metrics":{"batteryPercent":59,"onBattery":true,"uptimeSeconds":38,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-03T09:24:00.000Z","metrics":{"batteryPercent":57,"onBattery":true,"uptimeSeconds":37,"wakeCause":"power_on"}}
+ ],
+   "expect": {
+    "samples": 24,
+    "misreadCount": 0,
+    "latest": {
+     "t": 1788427440000,
+     "percent": 57,
+     "millivolts": null,
+     "wakeCause": "power_on"
+    },
+    "tone": "ok",
+    "powerStatus": null,
+    "statusWord": "Good",
+    "segment": {
+     "start": 1788220800000,
+     "end": 1788427440000,
+     "samples": 24,
+     "startPercent": 82,
+     "endPercent": 57
+    },
+    "pace": {
+     "start": 1788255324000,
+     "samples": 5
+    },
+    "cadence": {
+     "cycleSeconds": 24298,
+     "awakeSeconds": 37.5
+    },
+    "sceneSeconds": null,
+    "deepSleep": true,
+    "drainPerDay": 2.5073705096941454,
+    "confidence": "rough",
+    "reason": null,
+    "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
+    "basis": "Rough: based on the last 1 d 23 h (5 readings), since the pace changed.",
+    "cycleOptions": [
+     60,
+     120,
+     300,
+     600,
+     900,
+     1200,
+     1800,
+     2700,
+     3600,
+     7200,
+     10800,
+     14400,
+     21600,
+     24300,
+     43200,
+     86400
+    ],
+    "observedCycle": 24300,
+    "forecasts": [
+     {
+      "cycleSeconds": 60,
+      "drainPerDay": 240.49865757183446,
+      "hoursRemaining": 0,
+      "emptyAt": 1788474240000
+     },
+     {
+      "cycleSeconds": 120,
+      "drainPerDay": 121.20844606436921,
+      "hoursRemaining": 0,
+      "emptyAt": 1788474240000
+     },
+     {
+      "cycleSeconds": 300,
+      "drainPerDay": 49.63431915989006,
+      "hoursRemaining": 14.561574796526937,
+      "emptyAt": 1788526661669.2676
+     },
+     {
+      "cycleSeconds": 600,
+      "drainPerDay": 25.776276858397015,
+      "hoursRemaining": 40.07205565470768,
+      "emptyAt": 1788618499400.357
+     },
+     {
+      "cycleSeconds": 900,
+      "drainPerDay": 17.823596091232663,
+      "hoursRemaining": 63.75218811050776,
+      "emptyAt": 1788703747877.1978
+     },
+     {
+      "cycleSeconds": 1200,
+      "drainPerDay": 13.84725570765049,
+      "hoursRemaining": 85.79213823170694,
+      "emptyAt": 1788783091697.634
+     },
+     {
+      "cycleSeconds": 1800,
+      "drainPerDay": 9.870915324068312,
+      "hoursRemaining": 125.58897124407474,
+      "emptyAt": 1788926360296.4788
+     },
+     {
+      "cycleSeconds": 2700,
+      "drainPerDay": 7.22002173501353,
+      "hoursRemaining": 176.47311382261876,
+      "emptyAt": 1789109543209.7615
+     },
+     {
+      "cycleSeconds": 3600,
+      "drainPerDay": 5.894574940486139,
+      "hoursRemaining": 219.07780269346748,
+      "emptyAt": 1789262920089.6965
+     },
+     {
+      "cycleSeconds": 7200,
+      "drainPerDay": 3.906404748695051,
+      "hoursRemaining": 337.1941268264599,
+      "emptyAt": 1789688138856.5752
+     },
+     {
+      "cycleSeconds": 10800,
+      "drainPerDay": 3.243681351431355,
+      "hoursRemaining": 408.74302953535675,
+      "emptyAt": 1789945714906.3274
+     },
+     {
+      "cycleSeconds": 14400,
+      "drainPerDay": 2.9123196527995074,
+      "hoursRemaining": 456.7286572526443,
+      "emptyAt": 1790118463166.1096
+     },
+     {
+      "cycleSeconds": 21600,
+      "drainPerDay": 2.5809579541676593,
+      "hoursRemaining": 517.0357558289517,
+      "emptyAt": 1790335568720.9841
+     },
+     {
+      "cycleSeconds": 24300,
+      "drainPerDay": 2.5073220211383602,
+      "hoursRemaining": 532.6020361432905,
+      "emptyAt": 1790391607330.116
+     },
+     {
+      "cycleSeconds": 43200,
+      "drainPerDay": 2.249596255535812,
+      "hoursRemaining": 595.1091203070872,
+      "emptyAt": 1790616632833.1055
+     },
+     {
+      "cycleSeconds": 86400,
+      "drainPerDay": 2.0839154062198877,
+      "hoursRemaining": 643.456589320715,
+      "emptyAt": 1790790683721.5547
+     }
+    ],
+    "serverRender": [
+     {
+      "cycleSeconds": 24300,
+      "offer": null
+     },
+     {
+      "cycleSeconds": 3600,
+      "offer": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "pace changed",
+   "comment": "A day at 20 points, then three days at 3: a good fit to the three days.",
+   "frame": {
+    "deep_sleep": false,
+    "deep_sleep_on_battery": true,
+    "hardware": {
+     "platform": "esp32-s3"
+    }
+   },
+   "now": 1788564088000,
+   "metrics": [
+  {"timestamp":"2026-09-01T00:00:22.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:00:44.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:15:22.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:15:44.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:30:22.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:30:44.000Z","metrics":{"batteryPercent":95,"batteryMillivolts":4155,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:45:22.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:45:44.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:00:22.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:00:44.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:15:22.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:15:44.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:30:22.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:30:44.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:45:22.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:45:44.000Z","metrics":{"batteryPercent":94,"batteryMillivolts":4146,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:00:22.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:00:44.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:15:22.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:15:44.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:30:22.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:30:44.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:45:22.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:45:44.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:00:22.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:00:44.000Z","metrics":{"batteryPercent":93,"batteryMillivolts":4137,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:15:22.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:15:44.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:30:22.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:30:44.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:45:22.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:45:44.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:00:22.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:00:44.000Z","metrics":{"batteryPercent":92,"batteryMillivolts":4128,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:15:22.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:15:44.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:30:22.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:30:44.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:45:22.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:45:44.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:00:22.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:00:44.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:15:22.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:15:44.000Z","metrics":{"batteryPercent":91,"batteryMillivolts":4119,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:30:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:30:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:45:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:45:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:00:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:00:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:15:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:15:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:30:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:30:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:45:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:45:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:00:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:00:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:15:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:15:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:30:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:30:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:45:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:45:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:00:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:00:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:15:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:15:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:30:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:30:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:45:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:45:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:00:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:00:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:15:22.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:15:44.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:30:22.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:30:44.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:45:22.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:45:44.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:00:22.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:00:44.000Z","metrics":{"batteryPercent":87,"batteryMillivolts":4083,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:15:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:15:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:30:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:30:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:45:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:45:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:00:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:00:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:15:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:15:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:30:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:30:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:45:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:45:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:00:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:00:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:15:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:15:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:30:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:30:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:45:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:45:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:00:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:00:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:15:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:15:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:30:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:30:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:45:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:45:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:00:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:00:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:15:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:15:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:30:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:30:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:45:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:45:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:00:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:00:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:15:22.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:15:44.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:30:22.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:30:44.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:45:22.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:45:44.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:00:22.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:00:44.000Z","metrics":{"batteryPercent":82,"batteryMillivolts":4038,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:15:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:15:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:30:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:30:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:45:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:45:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:00:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:00:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:15:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:15:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:30:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:30:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:45:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:45:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:00:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:00:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:15:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:15:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:30:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:30:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:45:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:45:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:00:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:00:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:15:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:15:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:30:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:30:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:45:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:45:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:00:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:00:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:15:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:15:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:30:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:30:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:45:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:45:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:00:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:00:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:15:22.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:15:44.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:30:22.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:30:44.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:45:22.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:45:44.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:00:22.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:00:44.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:15:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:15:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:30:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:30:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:45:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:45:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:00:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:00:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:15:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:15:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:30:22.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:30:44.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:45:22.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:45:44.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T00:01:06.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-02T00:01:28.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-02T01:01:06.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T01:01:28.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T02:01:06.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T02:01:28.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T03:01:06.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T03:01:28.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T04:01:06.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T04:01:28.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T05:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T05:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T06:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T06:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T07:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T07:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T08:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T08:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T09:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T09:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T10:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T10:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T11:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T11:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T12:01:06.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T12:01:28.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T13:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T13:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T14:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T14:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T15:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T15:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T16:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T16:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T17:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T17:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T18:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T18:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T19:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T19:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T20:01:06.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T20:01:28.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T21:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T21:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T22:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T22:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T23:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T23:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T00:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T00:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T01:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T01:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T02:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T02:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T03:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T03:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T04:01:06.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T04:01:28.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T05:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T05:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T06:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T06:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T07:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T07:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T08:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T08:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T09:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T09:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T10:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T10:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T11:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T11:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T12:01:06.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T12:01:28.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T13:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T13:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T14:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T14:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T15:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T15:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T16:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T16:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T17:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T17:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T18:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T18:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T19:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T19:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T20:01:06.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T20:01:28.000Z","metrics":{"batteryPercent":70,"batteryMillivolts":3930,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T21:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T21:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T22:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T22:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T23:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T23:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T00:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T00:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T01:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T01:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T02:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T02:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T03:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T03:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T04:01:06.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T04:01:28.000Z","metrics":{"batteryPercent":69,"batteryMillivolts":3921,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T05:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T05:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T06:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T06:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T07:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T07:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T08:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T08:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T09:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T09:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T10:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T10:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T11:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T11:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T12:01:06.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T12:01:28.000Z","metrics":{"batteryPercent":68,"batteryMillivolts":3912,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T13:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T13:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T14:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T14:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T15:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T15:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T16:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T16:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T17:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T17:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T18:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T18:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T19:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T19:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T20:01:06.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T20:01:28.000Z","metrics":{"batteryPercent":67,"batteryMillivolts":3903,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T21:01:06.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T21:01:28.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T22:01:06.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T22:01:28.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T23:01:06.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-04T23:01:28.000Z","metrics":{"batteryPercent":66,"batteryMillivolts":3894,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}}
+ ],
+   "expect": {
+    "samples": 336,
+    "misreadCount": 0,
+    "latest": {
+     "t": 1788562888000,
+     "percent": 66,
+     "millivolts": 3894,
+     "wakeCause": "timer"
+    },
+    "tone": "ok",
+    "powerStatus": null,
+    "statusWord": "Good",
+    "segment": {
+     "start": 1788220822000,
+     "end": 1788562888000,
+     "samples": 336,
+     "startPercent": 95,
+     "endPercent": 66
+    },
+    "pace": {
+     "start": 1788310866000,
+     "samples": 142
+    },
+    "cadence": {
+     "cycleSeconds": 3600,
+     "awakeSeconds": 44
+    },
+    "sceneSeconds": null,
+    "deepSleep": true,
+    "drainPerDay": 3.0181086519114695,
+    "confidence": "good",
+    "reason": null,
+    "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
+    "basis": "Based on the last 2 d 22 h (142 readings), since the pace changed.",
+    "cycleOptions": [
+     60,
+     120,
+     300,
+     600,
+     900,
+     1200,
+     1800,
+     2700,
+     3600,
+     7200,
+     10800,
+     14400,
+     21600,
+     43200,
+     86400
+    ],
+    "observedCycle": 3600,
+    "forecasts": [
+     {
+      "cycleSeconds": 60,
+      "drainPerDay": 129.20514345379493,
+      "hoursRemaining": 11.926240532365398,
+      "emptyAt": 1788607022465.9165
+     },
+     {
+      "cycleSeconds": 120,
+      "drainPerDay": 65.04224440198979,
+      "hoursRemaining": 24.020069821240806,
+      "emptyAt": 1788650560251.3564
+     },
+     {
+      "cycleSeconds": 300,
+      "drainPerDay": 26.544504970906697,
+      "hoursRemaining": 59.34003415783274,
+      "emptyAt": 1788777712122.9683
+     },
+     {
+      "cycleSeconds": 600,
+      "drainPerDay": 13.711925160545663,
+      "hoursRemaining": 115.18655037765427,
+      "emptyAt": 1788978759581.3596
+     },
+     {
+      "cycleSeconds": 900,
+      "drainPerDay": 9.434398557091985,
+      "hoursRemaining": 167.5629019607843,
+      "emptyAt": 1789167314447.0588
+     },
+     {
+      "cycleSeconds": 1200,
+      "drainPerDay": 7.295635255365146,
+      "hoursRemaining": 216.78278398285792,
+      "emptyAt": 1789344506022.3384
+     },
+     {
+      "cycleSeconds": 1800,
+      "drainPerDay": 5.156871953638308,
+      "hoursRemaining": 306.8296162687887,
+      "emptyAt": 1789668674618.5676
+     },
+     {
+      "cycleSeconds": 2700,
+      "drainPerDay": 3.7310297524870815,
+      "hoursRemaining": 424.21433985102425,
+      "emptyAt": 1790091259623.4636
+     },
+     {
+      "cycleSeconds": 3600,
+      "drainPerDay": 3.0181086519114695,
+      "hoursRemaining": 524.4986666666665,
+      "emptyAt": 1790452283200
+     },
+     {
+      "cycleSeconds": 7200,
+      "drainPerDay": 1.9487270010480493,
+      "hoursRemaining": 812.5049960725328,
+      "emptyAt": 1791489105985.861
+     },
+     {
+      "cycleSeconds": 10800,
+      "drainPerDay": 1.5922664507602429,
+      "hoursRemaining": 994.4750413854231,
+      "emptyAt": 1792144198148.9875
+     },
+     {
+      "cycleSeconds": 14400,
+      "drainPerDay": 1.4140361756163395,
+      "hoursRemaining": 1119.8643160016125,
+      "emptyAt": 1792595599537.6057
+     },
+     {
+      "cycleSeconds": 21600,
+      "drainPerDay": 1.2358059004724364,
+      "hoursRemaining": 1281.421349497079,
+      "emptyAt": 1793177204858.1895
+     },
+     {
+      "cycleSeconds": 43200,
+      "drainPerDay": 1.057575625328533,
+      "hoursRemaining": 1497.4318969384353,
+      "emptyAt": 1793954842828.9783
+     },
+     {
+      "cycleSeconds": 86400,
+      "drainPerDay": 0.9684604877565817,
+      "hoursRemaining": 1635.2522378129947,
+      "emptyAt": 1794450996056.1267
+     }
+    ],
+    "serverRender": [
+     {
+      "cycleSeconds": 3600,
+      "offer": null
+     },
+     {
+      "cycleSeconds": 3600,
+      "offer": null
+     }
+    ]
+   }
+  },
+  {
+   "name": "settled, not a point since",
+   "comment": "Fourteen points in three hours, then two days on 76%: the drain claimed is the point that may be about to go.",
+   "frame": {
+    "deep_sleep": false,
+    "deep_sleep_on_battery": true,
+    "hardware": {
+     "platform": "esp32-s3"
+    }
+   },
+   "now": 1788404788000,
+   "metrics": [
+  {"timestamp":"2026-09-01T00:00:22.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:00:44.000Z","metrics":{"batteryPercent":90,"batteryMillivolts":4110,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T00:15:22.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:15:44.000Z","metrics":{"batteryPercent":89,"batteryMillivolts":4101,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:30:22.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:30:44.000Z","metrics":{"batteryPercent":88,"batteryMillivolts":4092,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:45:22.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T00:45:44.000Z","metrics":{"batteryPercent":86,"batteryMillivolts":4074,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:00:22.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:00:44.000Z","metrics":{"batteryPercent":85,"batteryMillivolts":4065,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:15:22.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:15:44.000Z","metrics":{"batteryPercent":84,"batteryMillivolts":4056,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:30:22.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:30:44.000Z","metrics":{"batteryPercent":83,"batteryMillivolts":4047,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:45:22.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T01:45:44.000Z","metrics":{"batteryPercent":81,"batteryMillivolts":4029,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:00:22.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:00:44.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:15:22.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:15:44.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:30:22.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:30:44.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:45:22.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T02:45:44.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T03:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T03:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"power_on"}},
+  {"timestamp":"2026-09-01T04:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T04:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T05:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T06:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T07:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T08:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T09:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T10:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T11:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T12:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T13:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T14:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T15:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T16:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T17:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T18:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T19:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T20:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T21:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T22:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-01T23:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T00:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T00:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T01:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T01:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T02:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T02:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T03:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T03:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T04:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T04:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T05:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T05:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T06:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T06:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T07:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T07:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T08:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T08:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T09:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T09:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T10:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T10:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T11:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T11:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T12:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T12:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T13:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T13:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T14:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T14:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T15:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T15:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T16:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T16:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T17:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T17:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T18:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T18:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T19:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T19:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T20:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T20:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T21:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T21:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T22:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T22:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T23:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-02T23:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T00:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T00:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T01:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T01:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T02:46:06.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":22,"renders":1,"wakeCause":"timer"}},
+  {"timestamp":"2026-09-03T02:46:28.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true,"uptimeSeconds":44,"renders":1,"wakeCause":"timer"}}
+ ],
+   "expect": {
+    "samples": 120,
+    "misreadCount": 0,
+    "latest": {
+     "t": 1788403588000,
+     "percent": 76,
+     "millivolts": 3984,
+     "wakeCause": "timer"
+    },
+    "tone": "ok",
+    "powerStatus": null,
+    "statusWord": "Good",
+    "segment": {
+     "start": 1788220822000,
+     "end": 1788403588000,
+     "samples": 120,
+     "startPercent": 90,
+     "endPercent": 76
+    },
+    "pace": {
+     "start": 1788234366000,
+     "samples": 96
+    },
+    "cadence": {
+     "cycleSeconds": 3600,
+     "awakeSeconds": 44
+    },
+    "sceneSeconds": null,
+    "deepSleep": true,
+    "drainPerDay": 0.5105719114535935,
+    "confidence": "good",
+    "reason": null,
+    "reasonText": "Too few readings since the last charge to forecast — check back in a few hours.",
+    "basis": "Based on the last 1 d 23 h (96 readings), since the pace changed.",
+    "cycleOptions": [
+     60,
+     120,
+     300,
+     600,
+     900,
+     1200,
+     1800,
+     2700,
+     3600,
+     7200,
+     10800,
+     14400,
+     21600,
+     43200,
+     86400
+    ],
+    "observedCycle": 3600,
+    "forecasts": [
+     {
+      "cycleSeconds": 60,
+      "drainPerDay": 21.8575686534876,
+      "hoursRemaining": 83.11602139208175,
+      "emptyAt": 1788704005677.0115
+     },
+     {
+      "cycleSeconds": 120,
+      "drainPerDay": 11.00316353041946,
+      "hoursRemaining": 165.43717393553987,
+      "emptyAt": 1789000361826.168
+     },
+     {
+      "cycleSeconds": 300,
+      "drainPerDay": 4.490520456578578,
+      "hoursRemaining": 405.85566360751216,
+      "emptyAt": 1789865868388.987
+     },
+     {
+      "cycleSeconds": 600,
+      "drainPerDay": 2.3196394319649505,
+      "hoursRemaining": 785.995772330689,
+      "emptyAt": 1791234372780.3904
+     },
+     {
+      "cycleSeconds": 900,
+      "drainPerDay": 1.5960124237604076,
+      "hoursRemaining": 1142.5149132375957,
+      "emptyAt": 1792517841687.6553
+     },
+     {
+      "cycleSeconds": 1200,
+      "drainPerDay": 1.234198919658136,
+      "hoursRemaining": 1477.5483686740179,
+      "emptyAt": 1793723962127.2266
+     },
+     {
+      "cycleSeconds": 1800,
+      "drainPerDay": 0.8723854155558648,
+      "hoursRemaining": 2090.485664182561,
+      "emptyAt": 1795930536391.0571
+     },
+     {
+      "cycleSeconds": 2700,
+      "drainPerDay": 0.6311764128210173,
+      "hoursRemaining": 2889.508496857542,
+      "emptyAt": 1798807018588.6873
+     },
+     {
+      "cycleSeconds": 3600,
+      "drainPerDay": 0.5105719114535935,
+      "hoursRemaining": 3572.131111111111,
+      "emptyAt": 1801264460000
+     },
+     {
+      "cycleSeconds": 7200,
+      "drainPerDay": 0.32966515940245783,
+      "hoursRemaining": 5532.553439737055,
+      "emptyAt": 1808321980383.0535
+     },
+     {
+      "cycleSeconds": 10800,
+      "drainPerDay": 0.2693629087187459,
+      "hoursRemaining": 6771.200314992842,
+      "emptyAt": 1812781109133.974
+     },
+     {
+      "cycleSeconds": 14400,
+      "drainPerDay": 0.23921178337688997,
+      "hoursRemaining": 7624.709105007582,
+      "emptyAt": 1815853740778.0273
+     },
+     {
+      "cycleSeconds": 21600,
+      "drainPerDay": 0.20906065803503404,
+      "hoursRemaining": 8724.407213950015,
+      "emptyAt": 1819812653970.22
+     },
+     {
+      "cycleSeconds": 43200,
+      "drainPerDay": 0.17890953269317808,
+      "hoursRemaining": 10194.763442913234,
+      "emptyAt": 1825105936394.4875
+     },
+     {
+      "cycleSeconds": 86400,
+      "drainPerDay": 0.16383397002225014,
+      "hoursRemaining": 11132.888914484283,
+      "emptyAt": 1828483188092.1433
      }
     ],
     "serverRender": [

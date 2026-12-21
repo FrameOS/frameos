@@ -320,7 +320,7 @@ function BatteryFacts({
   analysis: BatteryAnalysis
   loading: boolean
 }): JSX.Element {
-  const { cadence, segment, drainPerDay, samples, misreadCount, latest } = analysis
+  const { cadence, segment, pace, drainPerDay, samples, misreadCount, latest } = analysis
   // What the owner set, next to what was measured: the check-ins only
   // happen while the frame sleeps between renders.
   const { checkInSeconds, renderSeconds } = frameWakeSettings(frame)
@@ -359,7 +359,7 @@ function BatteryFacts({
       <Fact
         label="Drain"
         value={drainPerDay !== null ? formatDrain(drainPerDay) : placeholder}
-        title={segment ? `Fitted to the readings since ${formatDate(segment.start, true)}.` : undefined}
+        title={pace ? `Fitted to the readings since ${formatDate(pace.start, true)}.` : undefined}
       />
       <Fact
         label="Since last charge"
