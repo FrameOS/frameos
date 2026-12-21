@@ -1217,9 +1217,10 @@ proc parseSvgElement(
         elements.add before.elements[i]
       for j in k .. k + span.inner.int:
         # Moved, not copied: the parse before gives its spans up.
-        svg.spans.add move(before.spans[j])
-        svg.spans[^1].first += shift
-        svg.spans[^1].last += shift
+        var moved = move(before.spans[j])
+        moved.first += shift
+        moved.last += shift
+        svg.spans.add moved
       when defined(testing):
         inc svgNodesTakenForTest
       return
@@ -2587,19 +2588,14 @@ proc coversOpaque*(svg: Svg, width, height: int): bool {.raises: [].} =
     let close = props.fill.find(")", 5)
     if close < 0:
       return false
-    let id = props.fill[5 ..< close]
-    if id notin svg.gradients:
+    # One not there has no stops.
+    let gradient = svg.gradients.getOrDefault(props.fill[5 ..< close])
+    if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
+        else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
       return false
-    try:
-      let gradient = svg.gradients[id]
-      if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
-          else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
+    for stop in gradient.stops:
+      if stop.color.a < 1:
         return false
-      for stop in gradient.stops:
-        if stop.color.a < 1:
-          return false
-    except KeyError:
-      return false
   else:
     var color: Color
     if props.fillSolid:
