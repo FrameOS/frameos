@@ -1293,11 +1293,11 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
   true
 
 var
-  jsxDrawn* {.threadvar.}: bool
+  jsxDrawn*: bool
     ## The drawing renderSvgFrame is handed next is a JSX app's (jsx.nim
     ## jsxDrawing), read against `jsxDrawingFrom`: set by the app's runtime
     ## before the render that draws it, which takes both.
-  jsxDrawingFrom* {.threadvar.}: SvgNode
+  jsxDrawingFrom*: SvgNode
     ## The drawing that one's unchanged nodes were taken from (nil: none).
 
 proc heldDrawing(root: SvgNode): DlItem =

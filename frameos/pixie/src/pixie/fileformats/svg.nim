@@ -19,6 +19,7 @@ type
       ## What each node was parsed into, kept for the next parse of the same
       ## drawing (parseSvg's `spans`, `previous`): a node seen again under
       ## what it inherited then is its elements again, not parsed.
+    reuse: ptr SvgReuse ## while a parse that keeps spans runs: its scratch, on parseSvg's stack
 
   SvgNode* {.acyclic.} = ref object
     ## What `parseSvg` reads: an element (`tag`, `attrs`, `children`), a run
@@ -36,6 +37,16 @@ type
     children*: seq[SvgNode]
     image*: Image
     markBits: uint64 ## the caller's own (`mark`)
+
+  SvgReuse = object
+    ## A parse that keeps spans, while it runs: what each level of it
+    ## inherits, hashed, the parse it takes nodes from (`previous`) and that
+    ## one's spans by node (an index + 1 a slot), and how many gradients it
+    ## parsed (a node with one under it is never taken again).
+    contexts: seq[uint64]
+    previous: Svg
+    lookup: seq[int32]
+    gradients: int32
 
   SvgSpan = object
     ## A node of a parse and the elements it became (`first` ..< `last`),
@@ -118,16 +129,6 @@ type
 
 template failInvalid() =
   raise newException(PixieError, "Invalid SVG data")
-
-var
-  # A parse that keeps spans, while it runs (parseSvg sets them, and every
-  # parse begins by saying whether it keeps any): what each level of it
-  # inherits, hashed (none: no spans), the parse it takes nodes from and its
-  # spans by node (an index + 1 a slot). The render thread's alone.
-  parseContexts {.threadvar.}: seq[uint64]
-  parseFrom {.threadvar.}: Svg
-  parseLookup {.threadvar.}: seq[int32]
-  gradientsParsed {.threadvar.}: int32 ## a node with one parsed under it is never taken again
 
 proc newSvgElement(path: Path, props: SvgProperties): SvgElement =
   # An element is never changed once made, its path neither: shared, so its
@@ -1007,7 +1008,8 @@ proc parseSvgGradient(node: SvgNode, svg: Svg) =
 
   gradient.stops = node.parseSvgGradientStops()
   svg.gradients[id] = gradient
-  inc gradientsParsed
+  if not svg.reuse.isNil:
+    inc svg.reuse.gradients
 
 proc pictureBox*(image: Image, x, y, w, h: float32, aspect: string): tuple[box: Rect, clip: bool] =
   ## Where an `<image>` draws its picture in its x/y/width/height box, fitted
@@ -1157,23 +1159,14 @@ proc contextOf(outer: uint64, node: SvgNode): uint64 =
     mixS(value)
   h or 1
 
-proc slotOf(node: SvgNode, mask: int): int {.inline.} =
-  ## Where `node` starts looking in a table of mask + 1 slots: masked before
-  ## it is an int, which is 32 bits on an ESP32 and in wasm.
-  int(((cast[uint](node).uint64 shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask.uint64)
-
-proc spanOf(svg: Svg, node: SvgNode, lookup: seq[int32]): int =
-  ## The span of `node` in `svg` (its first), by `lookup`; -1 for none.
-  if lookup.len == 0:
-    return -1
+proc slotOf(spans: seq[SvgSpan], lookup: var seq[int32], node: SvgNode): int =
+  ## The slot of `lookup` (spans by node, open addressing) that holds the
+  ## first span of `node`, or the empty one where it would go. The start is
+  ## masked before it is an int, which is 32 bits on an ESP32 and in wasm.
   let mask = lookup.len - 1
-  var at = slotOf(node, mask)
-  while lookup[at] != 0:
-    let k = lookup[at] - 1
-    if svg.spans[k].node == node:
-      return k
-    at = (at + 1) and mask
-  -1
+  result = int(((cast[uint](node).uint64 shr 3) * 0x9E3779B97F4A7C15'u64 shr 32) and mask.uint64)
+  while lookup[result] != 0 and spans[lookup[result] - 1].node != node:
+    result = (result + 1) and mask
 
 proc spanLookup(svg: Svg): seq[int32] =
   ## `svg`'s spans by node: open addressing over twice their count.
@@ -1181,11 +1174,8 @@ proc spanLookup(svg: Svg): seq[int32] =
   while size < svg.spans.len * 2:
     size *= 2
   result = newSeq[int32](size)
-  let mask = size - 1
   for k in 0 ..< svg.spans.len:
-    var at = slotOf(svg.spans[k].node, mask)
-    while result[at] != 0 and svg.spans[result[at] - 1].node != svg.spans[k].node:
-      at = (at + 1) and mask
+    let at = svg.spans.slotOf(result, svg.spans[k].node)
     if result[at] == 0:
       result[at] = int32(k + 1)
 
@@ -1209,24 +1199,27 @@ proc parseSvgElement(
   ## same objects, and the spans under it come along; anything else is
   ## parsed and its span kept. A node with a gradient under it (`<defs>`) is
   ## parsed every time: the gradients are the document's, not an element's.
-  if parseContexts.len == 0 or node.isText:
+  let reuse = svg.reuse
+  if reuse.isNil or node.isText:
     node.parseSvgNode(svg, propertiesStack, elements)
     return
-  let context = parseContexts[^1]
-  if not parseFrom.isNil:
-    let k = parseFrom.spanOf(node, parseLookup)
-    if k >= 0 and parseFrom.spans[k].context == context:
+  let
+    context = reuse.contexts[^1]
+    before = reuse.previous
+  if not before.isNil:
+    let k = before.spans.slotOf(reuse.lookup, node)
+    if reuse.lookup[k] != 0 and before.spans[reuse.lookup[k] - 1].context == context:
       let
-        before = parseFrom
+        k = reuse.lookup[k] - 1
         span = before.spans[k]
         shift = elements.len.int32 - span.first
       for i in span.first ..< span.last:
         elements.add before.elements[i]
       for j in k .. k + span.inner.int:
-        var moved = before.spans[j]
-        moved.first += shift
-        moved.last += shift
-        svg.spans.add moved
+        # Moved, not copied: the parse before gives its spans up.
+        svg.spans.add move(before.spans[j])
+        svg.spans[^1].first += shift
+        svg.spans[^1].last += shift
       when defined(testing):
         inc svgNodesTakenForTest
       return
@@ -1234,12 +1227,12 @@ proc parseSvgElement(
     inc svgNodesParsedForTest
   let
     at = svg.spans.len
-    defs = gradientsParsed
+    defs = reuse.gradients
   svg.spans.add SvgSpan(node: node, context: context, first: elements.len.int32)
   node.parseSvgNode(svg, propertiesStack, elements)
   svg.spans[at].last = elements.len.int32
   svg.spans[at].inner = int32(svg.spans.len - at - 1)
-  if gradientsParsed != defs:
+  if reuse.gradients != defs:
     svg.spans[at].context = 0
 
 proc parseSvgNode(
@@ -1265,14 +1258,14 @@ proc parseSvgNode(
     if node.tag == "svg" and not node.nestedViewport(props):
       return
     propertiesStack.add(props)
-    let spans = parseContexts.len > 0
-    if spans:
-      parseContexts.add contextOf(parseContexts[^1], node)
+    let reuse = svg.reuse
+    if not reuse.isNil:
+      reuse.contexts.add contextOf(reuse.contexts[^1], node)
     for child in node.children:
       child.parseSvgElement(svg, propertiesStack, elements)
     discard propertiesStack.pop()
-    if spans:
-      discard parseContexts.pop()
+    if not reuse.isNil:
+      discard reuse.contexts.pop()
 
   of "text":
     for element in node.parseSvgText(propertiesStack[^1]):
@@ -1477,21 +1470,20 @@ proc parseSvg*(
       let viewBoxMin = vec2(-box.minX, -box.minY)
       rootProps.transform = rootProps.transform * translate(viewBoxMin)
 
-    var propertiesStack = @[rootProps]
-    parseContexts.setLen(0)
-    parseFrom = nil
+    var
+      propertiesStack = @[rootProps]
+      reuse: SvgReuse
     if spans and not lateData:
-      parseContexts.add contextOf(uint64(result.width) shl 32 or uint64(result.height), root)
+      reuse.contexts.add contextOf(uint64(result.width) shl 32 or uint64(result.height), root)
       if not previous.isNil and previous.spans.len > 0:
-        parseFrom = previous
-        parseLookup = previous.spanLookup()
+        reuse.previous = previous
+        reuse.lookup = previous.spanLookup()
+      result.reuse = addr reuse
     for node in root.children:
       node.parseSvgElement(result, propertiesStack, result.elements)
-    if not parseFrom.isNil:
-      parseFrom.spans = @[]
-      parseFrom = nil
-    parseLookup = @[]
-    parseContexts = @[]
+    result.reuse = nil
+    if not reuse.previous.isNil:
+      reuse.previous.spans = @[]
   except PixieError as e:
     raise e
   except:
@@ -1510,8 +1502,6 @@ proc parseSvgUnder*(
     rootProps.transform = transform
     result = Svg(viewBoxWidth: width, viewBoxHeight: height, width: int(width), height: int(height),
       lateData: lateData)
-    parseContexts.setLen(0)
-    parseFrom = nil
     var stack = @[rootProps]
     content.parseSvgElement(result, stack, result.elements)
   except PixieError as e:
@@ -2597,14 +2587,19 @@ proc coversOpaque*(svg: Svg, width, height: int): bool {.raises: [].} =
     let close = props.fill.find(")", 5)
     if close < 0:
       return false
-    # One not there has no stops.
-    let gradient = svg.gradients.getOrDefault(props.fill[5 ..< close])
-    if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
-        else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
+    let id = props.fill[5 ..< close]
+    if id notin svg.gradients:
       return false
-    for stop in gradient.stops:
-      if stop.color.a < 1:
+    try:
+      let gradient = svg.gradients[id]
+      if gradient.stops.len == 0 or (if gradient.kind == RadialGradientPaint: gradient.r <= 0
+          else: gradient.x1 == gradient.x2 and gradient.y1 == gradient.y2):
         return false
+      for stop in gradient.stops:
+        if stop.color.a < 1:
+          return false
+    except KeyError:
+      return false
   else:
     var color: Color
     if props.fillSolid:
