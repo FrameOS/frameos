@@ -748,9 +748,9 @@ field is a migration behind a required upgrade stop.
     minutes): the SenseCAP Indicator 1,950 KB of 3,016 free (65 %), the
     Advance 7.0" 1,149 of 1,634 (70 %), the AMOLED 1.75 2,815 of 4,264 (66 %),
     the E1002 3,711 of 4,793 (77 %), the E1003 3,071 of 3,775 (81 %), and the
-    free PSRAM level from the soak's second round on, on every board. What a
-    frame allocates does not break the heap up that a render's one big block
-    (a layer's ring, a photo) misses it: no arena (2026-12-21).
+    free PSRAM level from the soak's second round on, on every board. What
+    frames allocate does not break the heap up so far that a render's one big
+    block (a layer's ring, a photo) misses it: no arena (2026-12-21).
 
 ## Step 4: the retained tree (decision 4)
 
