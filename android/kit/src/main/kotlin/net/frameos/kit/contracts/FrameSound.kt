@@ -53,7 +53,7 @@ object FrameSound {
     val hardwarePresets = setOf(
         "seeed_reterminal_sticky", "seeed_reterminal_e1001", "seeed_reterminal_e1002", "seeed_reterminal_e1003",
         "seeed_reterminal_e1004", "waveshare_esp32_s3_photopainter", "waveshare_esp32_s3_epaper_13_3e6",
-        "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_advance_2in8", "espressif_esp_mosaico",
+        "waveshare_esp32_s3_touch_amoled_2_06", "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_advance_2in8", "espressif_esp_mosaico",
     )
 
     /** The outputs a Raspberry Pi has before it said anything (the SPA's PI_SOUND_OUTPUTS). */
