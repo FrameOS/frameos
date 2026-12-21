@@ -318,6 +318,18 @@ proc boundsUnder*(item: DlItem, m: Mat3, clip: Rect): Rect =
   let k = keyOf(m)
   if item.bounds.w >= 0 and item.boundsFor == k:
     return item.bounds.cut(clip)
+  if item.bounds.w >= 0 and item.boundsFor[0] == k[0] and item.boundsFor[1] == k[1] and
+      item.boundsFor[2] == k[2] and item.boundsFor[3] == k[3]:
+    # Only moved since it was measured (a box that moved, a scroll): those
+    # bounds moved, a hair wider for the rounding of the sums. An item seen in
+    # two places a frame (the frame before and this one) was measured at
+    # each in turn, an `<svg>` parsed at each.
+    const Hair = 1'f32 / 64
+    let (dx, dy) = (k[4] - item.boundsFor[4], k[5] - item.boundsFor[5])
+    if item.bounds.w <= 0 or item.bounds.h <= 0:
+      return rect(item.bounds.x + dx, item.bounds.y + dy, 0, 0).cut(clip)
+    return rect(item.bounds.x + dx - Hair, item.bounds.y + dy - Hair, item.bounds.w + 2 * Hair,
+      item.bounds.h + 2 * Hair).cut(clip)
   var b: Rect
   case item.kind
   of dlFill:
