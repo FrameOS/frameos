@@ -456,7 +456,7 @@ size_t fos_audio_stream_write(fos_audio_stream_t *stream, const int16_t *frames,
 
 void fos_audio_stream_close(fos_audio_stream_t *stream) { (void)stream; }
 
-fos_audio_player_t *fos_audio_player_start(const char *const *argv, const char *key, int source_kind,
+fos_audio_player_t *fos_audio_player_start(char *const *argv, const char *key, int source_kind,
                                            fos_sound_kind_t kind, uint32_t share_q16, bool paused)
 {
     (void)argv;
@@ -870,7 +870,7 @@ bool fos_audio_remote_microphone(bool present, const char *name)
 }
 
 fos_audio_recorder_t *fos_audio_record_start(const char *device, const char *key, const char *path,
-                                             const char *const *encoder_argv, unsigned rate, unsigned channels,
+                                             char *const *encoder_argv, unsigned rate, unsigned channels,
                                              double max_seconds, int gain_db)
 {
     (void)device;
