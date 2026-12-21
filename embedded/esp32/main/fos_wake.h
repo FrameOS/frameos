@@ -107,6 +107,26 @@ int64_t fos_wake_aligned_sleep_ms(int64_t utc_now_ms, uint32_t interval_sec,
  * that stopped). A `tick_ms` of 0 counts as 1. */
 uint32_t fos_wake_slice_ticks(int64_t left_us, uint32_t max_slice_ms, uint32_t tick_ms);
 
+/* The one wait that may be 0 ticks is a poll for idle work (a box that
+ * scrolls drawing its rows ahead, fos_client.c): each empty poll draws a
+ * slice, so a tap still goes first. Whether this pass draws one: work waiting,
+ * nothing queued, and none of the bits the wait is for (`waited`) in what it
+ * returned. xEventGroupWaitBits returns the whole group, and the group keeps
+ * START_RENDER_LOOP_BIT set from boot on: compared whole, `bits` was never 0,
+ * no slice was ever drawn, and the poll went round at 0 ticks until the next
+ * render, the scene's interval away (an hour in the bench's scroll scene): the
+ * task watchdog's IDLE1 every 30 s, and a console that stopped answering
+ * (the SenseCAP Indicator, 2026-12-20). */
+bool fos_wake_idle_work_due(bool pending, uint32_t bits, uint32_t waited, bool input_queued);
+
+/* However the idle wait's passes go, a loop that has not slept for
+ * FOS_IDLE_REST_AFTER_US sleeps a tick before its next wait (vTaskDelay: a
+ * wait returns at once on a bit already set, whatever its ticks), so the idle
+ * task on the render task's core, and what shares the core, get their turn.
+ * `slept_us`: when a wait last ran out its ticks, or the loop last rested. */
+#define FOS_IDLE_REST_AFTER_US 50000
+bool fos_wake_idle_rests(int64_t now_us, int64_t slept_us);
+
 /* A deep-sleeping frame's rest after a pass that rendered. The schedule
  * counts the interval from when the render was due, so a pass (the render,
  * then the panel's refresh) that outlasts the interval leaves the next render

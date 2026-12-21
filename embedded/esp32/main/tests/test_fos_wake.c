@@ -270,6 +270,30 @@ static void test_a_slice_never_waits_zero_ticks(void)
     CHECK(fos_wake_slice_ticks(7500, 1000, 0) == 8, "a tick of 0 ms counts as 1");
 }
 
+static void test_idle_work_reads_only_the_bits_the_wait_is_for(void)
+{
+    /* fos_client.c's bits: the wait's, and START_RENDER_LOOP_BIT (BIT7), set
+     * from boot on and never waited for here. */
+    const uint32_t waited = 0x001 | 0x002 | 0x004 | 0x008 | 0x020 | 0x040 | 0x100;
+    const uint32_t started = 0x080;
+    CHECK(fos_wake_idle_work_due(true, started, waited, false),
+          "the group's start bit is no event: the slice is drawn");
+    CHECK(fos_wake_idle_work_due(true, 0, waited, false), "nothing came: the slice is drawn");
+    CHECK(!fos_wake_idle_work_due(true, started | 0x002, waited, false), "an input event goes first");
+    CHECK(!fos_wake_idle_work_due(true, 0x020, waited, false), "the scene's render ask goes first");
+    CHECK(!fos_wake_idle_work_due(true, 0, waited, true), "a queued tap goes first");
+    CHECK(!fos_wake_idle_work_due(false, 0, waited, false), "no work, no slice");
+}
+
+static void test_an_idle_loop_that_never_sleeps_rests(void)
+{
+    const int64_t t = 1000000;
+    CHECK(!fos_wake_idle_rests(t, t), "it just slept");
+    CHECK(!fos_wake_idle_rests(t + FOS_IDLE_REST_AFTER_US - 1, t), "not yet");
+    CHECK(fos_wake_idle_rests(t + FOS_IDLE_REST_AFTER_US, t), "50 ms without a sleep rests a tick");
+    CHECK(fos_wake_idle_rests(t + 30000000, t), "half a minute of passes rests too");
+}
+
 static void test_a_pass_longer_than_its_interval_rests_as_long(void)
 {
     /* The schedule's wait stands while the frame keeps up. */
@@ -376,6 +400,8 @@ int main(void)
     test_wake_schedule_across_a_dst_change();
     test_an_awake_wait_counts_the_milliseconds();
     test_a_slice_never_waits_zero_ticks();
+    test_idle_work_reads_only_the_bits_the_wait_is_for();
+    test_an_idle_loop_that_never_sleeps_rests();
     test_a_pass_longer_than_its_interval_rests_as_long();
     test_a_touch_board_never_waits_for_wifi_unless_nobody_tapped();
     test_the_radio_rests_on_the_cell();

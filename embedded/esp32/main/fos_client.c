@@ -6041,6 +6041,8 @@ static void client_task(void *arg)
             time_t due = fos_wifi_time_synced() && s_next_render_due > 1000000000 ? s_next_render_due : 0;
             fos_cloud_checkin_open((uint32_t)(wait_ms / 1000), (int64_t)due, false, input_hold_on());
         }
+        /* When a wait below last ran out its ticks (fos_wake_idle_rests). */
+        int64_t idle_slept_us = esp_timer_get_time();
         do {
             /* 50 ms while a button is busy: its `press` is due 350 ms after
              * the tap and its `longPress` 1 s into the hold, while it is still
@@ -6100,12 +6102,22 @@ static void client_task(void *arg)
              * (a finger on it, or the way it moved): the wait polls, and each
              * empty poll draws a slice, so a tap still goes first. */
             bool idle_work = renders_locally(config) && frameos_nim_idle_pending();
-            EventBits_t bits = xEventGroupWaitBits(
-                s_events, RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT | SCENE_RENDER_BIT |
-                    LINK_BIT | RESTART_NOTICE_BIT,
-                pdTRUE, pdFALSE,
-                idle_work ? 0 : fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS));
-            if (idle_work && bits == 0 && !input_queued()) frameos_nim_idle_work();
+            /* Whatever keeps the passes coming (that poll, a bit set again at
+             * every pass), a loop that has not slept for 50 ms sleeps a tick:
+             * the idle task on this core and what shares it get their turn. */
+            if (fos_wake_idle_rests(esp_timer_get_time(), idle_slept_us)) {
+                vTaskDelay(1);
+                idle_slept_us = esp_timer_get_time();
+            }
+            const EventBits_t waited = RENDER_NOW_BIT | INPUT_EVENTS_BIT | COMMANDS_BIT | RELEASE_BIT |
+                                       SCENE_RENDER_BIT | LINK_BIT | RESTART_NOTICE_BIT;
+            TickType_t ticks =
+                idle_work ? 0 : fos_wake_slice_ticks(slice_until_us - esp_timer_get_time(), max_slice, portTICK_PERIOD_MS);
+            /* The wait returns the whole group, START_RENDER_LOOP_BIT (set
+             * for good) included: what woke it is the bits it waits for. */
+            EventBits_t bits = xEventGroupWaitBits(s_events, waited, pdTRUE, pdFALSE, ticks) & waited;
+            if (bits == 0 && ticks > 0) idle_slept_us = esp_timer_get_time();
+            if (fos_wake_idle_work_due(idle_work, bits, waited, input_queued())) frameos_nim_idle_work();
             if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
             /* A cloud check-in through its queue (or out of time) closes
              * here, so the socket is down well before the next pull. */
