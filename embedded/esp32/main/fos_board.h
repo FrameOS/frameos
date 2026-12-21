@@ -110,7 +110,8 @@ size_t fos_board_expander_keys(const char *hardware_preset, fos_board_key_t *out
 /* What a board has that no shared table says, NULL for a board with none of
  * it: the XTEINK X4 Pro's Home pad, gauge, charger line, frontlight and TF
  * slot's power, the ESP32-133C02's keys, the ESP-Mosaico's gauge profile
- * (on the S31's image alone, the one chip it comes on). One lookup for them all, where a
+ * (on the S31's image alone, the one chip it comes on), the PicPak's radio
+ * cap (on the C3's). One lookup for them all, where a
  * function each cost flash for one board. */
 typedef struct {
     /* A key the touch controller reports beside its glass (fos_buttons.c
@@ -148,6 +149,12 @@ typedef struct {
      * line. Every key of the board: a deep sleep has one level to wake on
      * for them all. Every other board's keys connect to ground. */
     bool keys_high;
+    /* The most the radio may send at, in dBm, 0 for the chip's own: a board
+     * whose supply sags at the radio's peak and resets. The PicPak's at 15
+     * dBm as it joins (open-picpak's device.md, "Brownout at the TX peak"):
+     * 14. fos_wifi.c sets it before the first association, which is when it
+     * would. */
+    int8_t wifi_max_dbm;
 } fos_board_extras_t;
 const fos_board_extras_t *fos_board_extras(const char *hardware_preset);
 /* GPIOs the board drives at boot, before anything it powers is probed: its

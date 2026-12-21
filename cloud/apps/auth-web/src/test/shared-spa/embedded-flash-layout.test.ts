@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   detectFlashSize,
+  layoutFlashSize,
   layoutMatchedPlatform,
   layoutPlatformForPartitions,
   releaseChip,
@@ -16,6 +17,8 @@ const assets = [
   { name: "b", platform: "esp32-s3-16mb", size: 1 },
   { name: "c", platform: "esp32-c3-generic", size: 1 },
   { name: "d", platform: "esp32-c3-8mb", size: 1 },
+  { name: "h", platform: "esp32-c3-16mb", size: 1 },
+  { name: "i", platform: "esp32-c3-32mb", size: 1 },
   { name: "e", platform: "esp32-generic", size: 1 },
   { name: "f", platform: "esp32-16mb", size: 1 },
   { name: "g", platform: "esp32-s31-generic", size: 1 },
@@ -45,7 +48,30 @@ describe("layoutMatchedPlatform", () => {
     expect(layoutMatchedPlatform("esp32-s3-generic", null, assets)).toBe("esp32-s3-generic");
     expect(layoutMatchedPlatform("esp32-s3-generic", "2MB", assets)).toBe("esp32-s3-generic");
     expect(layoutMatchedPlatform("esp32-s3-generic", "32MB", assets)).toBe("esp32-s3-generic");
-    expect(layoutMatchedPlatform("esp32-c3-generic", "16MB", assets)).toBe("esp32-c3-generic");
+    expect(layoutMatchedPlatform("esp32-s3-generic", "4MB", [])).toBe("esp32-s3-generic");
+  });
+
+  // A C3 reaches flash past 16 MB only on the chips ESP-IDF knows, and the
+  // 32 MB layout puts its state partition across that line: the PicPak's
+  // 32 MB chip gets the 16 MB layout, as its own firmware uses it.
+  it("gives an ESP32-C3 with 32 MB the 16 MB layout", () => {
+    expect(layoutMatchedPlatform("esp32-c3-generic", "16MB", assets)).toBe("esp32-c3-16mb");
+    expect(layoutMatchedPlatform("esp32-c3-generic", "32MB", assets)).toBe("esp32-c3-16mb");
+    expect(layoutMatchedPlatform("esp32-s3-generic", "32MB", [...assets, { platform: "esp32-s3-32mb" }])).toBe(
+      "esp32-s3-32mb",
+    );
+  });
+});
+
+describe("layoutFlashSize", () => {
+  it("is the size read, but 16 MB for an ESP32-C3 with more", () => {
+    expect(layoutFlashSize("esp32-c3-generic", "32MB")).toBe("16MB");
+    expect(layoutFlashSize("esp32-c3-16mb", "32MB")).toBe("16MB");
+    expect(layoutFlashSize("esp32-c3-generic", "16MB")).toBe("16MB");
+    expect(layoutFlashSize("esp32-c3-generic", "4MB")).toBe("4MB");
+    expect(layoutFlashSize("esp32-s3-generic", "32MB")).toBe("32MB");
+    expect(layoutFlashSize("esp32-generic", "32MB")).toBe("32MB");
+    expect(layoutFlashSize("esp32-c3-generic", null)).toBeNull();
   });
 });
 

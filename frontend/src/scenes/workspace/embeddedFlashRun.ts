@@ -21,6 +21,7 @@ import {
   deviceLayoutMatchesPlan,
   firmwareUpdateWritePlan,
   firstBootConsoleWaitMs,
+  layoutFlashSize,
   layoutMatchedPlatform,
   layoutPlatformForPartitions,
   parseEsp32PartitionTable,
@@ -429,7 +430,11 @@ export async function flashAndSetUpBoard(reporter: FlashReporter, setup: BoardSe
     // 8 MB default, 2026-09-05). The frame's own answer is the fallback when
     // the size cannot be read, the same order the cloud flasher uses.
     reporter.setPhase('preparing')
-    detectedFlashSize = await detectFlashSize(session.loader)
+    const readFlashSize = await detectFlashSize(session.loader)
+    detectedFlashSize = layoutFlashSize(setup.chipPlatform, readFlashSize)
+    if (readFlashSize && detectedFlashSize !== readFlashSize) {
+      say(reporter, `Flash size ${readFlashSize}: an ESP32-C3 uses ${detectedFlashSize} of it.`)
+    }
     platform = detectedFlashSize
       ? layoutMatchedPlatform(setup.chipPlatform, detectedFlashSize, listing.assets)
       : setup.configuredPlatform

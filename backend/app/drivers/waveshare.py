@@ -43,6 +43,7 @@ VARIANT_COLORS = {
     "EPD_5in79g": "BlackWhiteYellowRed",
     "EPD_7in3g": "BlackWhiteYellowRed",
     "EPD_7in5yr": "BlackWhiteYellowRed",  # TRMNL BWRY (GDEM075F52)
+    "EPD_4in2yr": "BlackWhiteYellowRed",  # PicPak (Good Display GDEY042F51 class)
 
     "EPD_1in02d": "Black",
     "EPD_1in54": "Black",

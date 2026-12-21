@@ -821,6 +821,33 @@ static void test_esp_mosaico(void)
     CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
 }
 
+/* The PicPak: its LED, its one key, and the radio cap its supply needs,
+ * which no other board has. */
+static void test_picpak(void)
+{
+    const char *preset = "picpak";
+    int pin = -1, type = -1;
+    CHECK(fos_board_led(preset, &pin, &type) && pin == 21 && type == 0, "the LED on GPIO21, lit high");
+    const fos_board_extras_t *extras = fos_board_extras(preset);
+    CHECK(extras && extras->wifi_max_dbm == 14, "the radio held to 14 dBm");
+    CHECK(extras && !extras->touch_key && !extras->cw2017_profile && !extras->bq27220_profile &&
+              extras->charge_pin == -1 && extras->light[0] == -1 && extras->light[1] == -1 &&
+              !extras->sd_power_low && !extras->keys_high,
+          "and nothing else");
+    CHECK(fos_board_extras("xteink_x4_pro") && fos_board_extras("xteink_x4_pro")->wifi_max_dbm == 0,
+          "no other board's radio is held");
+    CHECK(fos_board_extras("trmnl_bwry") == NULL, "the TRMNL BWRY has no extras");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "BUTTON", role, sizeof(role)) && strcmp(role, "primary") == 0,
+          "its key is Action");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"BUTTON\",\"action\":\"longPress\"},\"emit\":\"sceneSwitcher\"") != NULL,
+          "held, it opens the scene list");
+    CHECK(strcmp(fos_board_sd_pins(preset), "") == 0, "no TF slot");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer");
+}
+
 int main(void)
 {
     test_crowpanel_advance_2in8();
@@ -831,6 +858,7 @@ int main(void)
     test_amoled_1_75();
     test_rlcd_4_2();
     test_gooddisplay_133c02();
+    test_picpak();
     test_touch_pins();
     test_codec_pins();
     test_target_names();

@@ -403,6 +403,17 @@ const XTEINK_X4_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>
   mosi: 10,
   pwr: -1,
 }
+// Mirrors EMBEDDED_PICPAK_PINS in backend/app/tasks/embedded_firmware.py.
+const PICPAK_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
+  rst: 10,
+  dc: 8,
+  cs: 9,
+  cs2: -1,
+  busy: 20,
+  sck: 6,
+  mosi: 3,
+  pwr: -1,
+}
 // Mirrors EMBEDDED_XTEINK_X4_PRO_PINS in backend/app/tasks/embedded_firmware.py.
 const XTEINK_X4_PRO_PINS: NonNullable<NonNullable<NewFrameFormType['device_config']>['pins']> = {
   rst: 14,
@@ -696,6 +707,14 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     flashSize: '16MB',
     psramMB: 0,
     pins: XTEINK_X4_PINS,
+  },
+  picpak: {
+    label: 'PicPak (4.2" color ESP32-C3)',
+    platform: EMBEDDED_ESP32_C3,
+    device: 'waveshare.EPD_4in2yr',
+    flashSize: '16MB',
+    psramMB: 0,
+    pins: PICPAK_PINS,
   },
   xteink_x4_pro: {
     label: 'XTEINK X4 Pro (4.26" ESP32-S3)',

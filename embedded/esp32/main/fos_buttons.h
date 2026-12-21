@@ -79,3 +79,12 @@ int64_t fos_buttons_last_edge_us(void);
 esp_err_t fos_buttons_arm_wake(uint64_t *armed_mask);
 /* Can a press on this GPIO wake the chip from deep sleep? (console `buttons`) */
 bool fos_buttons_pin_can_wake(int pin);
+/* A key whose pin is also an ADC input: the PicPak's one key is GPIO2, which
+ * is its battery divider's ADC1_CH2 too. The battery read borrows the pin
+ * (fos_battery.c): lent, the key keeps the level it had and makes no edge,
+ * and the pad is the caller's to make analog; given back, it is the key's
+ * input with its pull again, and the key is read once it has settled. Lend
+ * returns false (and lends nothing) when no key of this board listens on the
+ * pin. Not from the buttons task. */
+bool fos_buttons_lend_pin(int pin);
+void fos_buttons_return_pin(int pin);

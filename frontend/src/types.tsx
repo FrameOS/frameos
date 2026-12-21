@@ -22,6 +22,7 @@ export type FrameEmbeddedHardwarePreset =
   | 'trmnl_4in26_diy_kit'
   | 'xteink_x4'
   | 'xteink_x4_pro'
+  | 'picpak'
   | 'esp32_c3_042_oled'
   | 'seeed_sensecap_indicator_d1'
   | 'sunton_esp32_8048s070'

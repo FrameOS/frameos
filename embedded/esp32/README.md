@@ -338,6 +338,7 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
+| `picpak` | C3 | EPD_4in2yr 4.2" BWRY | PicPak mini album (not run on one by FrameOS yet: see "The PicPak" below); its one key and the battery share GPIO2 (×1.45); LED GPIO21; 16 MB of its 32 MB flash |
 | `xteink_x4_pro` | S3 | EPD_4in26_X4PRO 4.26" (asks the glass: SSD1677, UC8179 or UC8279; `set panel EPD_4in26` / `EPD_4in26_UC8179` / `EPD_4in26_UC8279` names one) | XTEINK X4 Pro reader (16 MB flash, 8 MB PSRAM), held portrait (rotate 270), pins from FreeInk's bring-up; POWER 3 / LEFT 0 / RIGHT 7, the HOME touch pad (GT911 key bit; a finger that slides between it and the glass is one thing, `fos_touch_key_t`); GT911 touch (INT 10, RST 4, supply GPIO1 high + GPIO2 low; its INT is held low while a report waits, no pulse a report: `fos_touch_irq_held`; the gauge at 0x63 is not probed for an AXS5106L), BM8563 clock and CW2017 gauge (its cell profile loaded, charging GPIO21, which the S3 heartbeat leaves alone here) on SDA39/SCL38; TF slot as 1-bit SDMMC (CLK 41, CMD 42, D0 40, `cs=-1`; supply on with GPIO5 low); frontlight cool GPIO8 / warm GPIO9 (`set frontlight`, `set frontlight_warmth`, the frame page's Display, LEFT and RIGHT pressed together; off by default). GPIO1 is held high through a deep sleep and a restart (`fos_board_rail_t.keep`): let go, the board powers itself off on its cell, and only USB brings it back (a locked X4 Pro, 2026-12-20) |
 
 Board facts worth knowing before reading a schematic (from the Waveshare docs),
@@ -705,6 +706,39 @@ for the two Spectra boards most of the bench work runs on:
   scope (`fos_assets_use_storage`; `fos_http.c`'s `IN_ASSET_STORAGE`,
   `fos_cloud.c`'s `ws_handle_asset_verb`), so the rest of `fos_assets.c` is
   unchanged; a storage the frame lacks is `storage_unavailable`.
+
+**The PicPak** (the `picpak` preset; not run on one by FrameOS yet): a 4.2"
+mini photo album on an ESP32-C3 with no PSRAM, so a thin client. Everything
+below is the open-picpak project's reading of the stock firmware and the
+board (https://github.com/gottz/open-picpak, `documentation/device.md`).
+
+- The glass is a 400×300 black/white/yellow/red e-paper (panel ID 0x060401,
+  Good Display's GDEY042F51 class), `EPD_4in2yr`: two bits a pixel like the
+  TRMNL BWRY's, its rows sent bottom first (its gate scan runs that way),
+  one full refresh of about 19 s and no partial one. SPI on SCK6/MOSI3,
+  CS9, DC8, RST10, BUSY20 (low while busy), at 4 MHz (`frameos_display.c`).
+- The one key is GPIO2 (pressed low), and GPIO2 is also the battery's ADC1_CH2
+  behind a divider that the stock firmware multiplies by 1.45. The ADC takes
+  the pad's input and pull away, so `fos_battery.c` borrows the pin from the
+  key for each read (`fos_buttons_lend_pin`), as the stock firmware does: the
+  key keeps its level for that read, about a tenth of a second, and a press
+  that starts and ends inside it is lost. The stock firmware also wakes on the
+  key, so an idle key reads high over the divider; how low the cell may go
+  before it does not is not known.
+- The status LED is GPIO21 (the C3's U0TXD), lit high. The LSM6DS3TR-C
+  accelerometer shares the panel's SPI bus (its INT1 on GPIO5), and no FrameOS
+  driver reads one there yet.
+- The flash is 32 MB, of which the stock firmware uses 16 MB. A C3 reads
+  flash past 16 MB only through ESP-IDF's 4-byte commands, which it has for
+  some chips alone, so every flasher writes a C3 with 32 MB the 16 MB layout
+  (`layoutFlashSize` in `frontend/src/scenes/workspace/embeddedFlashImage.ts`).
+- To flash it, hold the key while plugging USB in: the ROM's download mode on
+  the C3's USB-Serial/JTAG (303A:1001). Back up the stock firmware first
+  (`esptool.py read_flash 0 0x1000000 picpak-stock.bin`): FrameOS replaces it,
+  and the stock app's BLE pairing with it.
+- open-picpak saw the board brown out at the Wi-Fi radio's peak above
+  ~14 dBm on a weak supply. If one resets as it joins, that is the first thing
+  to look at.
 
 The TRMNL X (10.3" 1872×1404 parallel e-ink over EPDIY/FastEPD) is not yet
 supported — it needs a parallel display driver class this component does not

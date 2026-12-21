@@ -208,6 +208,7 @@ ESP32_OTHER_FOLDER_PANELS = {"EPD_13in3e", "EPD_10in3"}
 # Panels that live in the Waveshare driver tree but are other vendors' glass.
 ESP32_PANEL_BRANDS = {
     "EPD_7in5yr": "TRMNL BWRY",       # Good Display GDEM075F52
+    "EPD_4in2yr": "PicPak",           # Good Display GDEY042F51 class
     "EPD_3in97": "Good Display",      # GDEM0397T81P (Seeed reTerminal Sticky)
 }
 
