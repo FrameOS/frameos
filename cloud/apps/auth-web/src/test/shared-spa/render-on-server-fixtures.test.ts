@@ -11,6 +11,7 @@ import {
   backendFrameRenderMode,
   cloudFrameRenderMode,
   frameCanRenderItself,
+  frameCouldRenderOnServer,
 } from "../../../../../../frontend/src/utils/renderOnServer";
 
 const fixtures = JSON.parse(
@@ -20,6 +21,7 @@ const fixtures = JSON.parse(
   cloudRenderMode: { frame: Record<string, unknown>; expect: string }[];
   backendRenderMode: { frame: Record<string, unknown>; expect: string }[];
   backendBoards: { platform: string | null; powerProfile: string | null; offersRenderOnServer: boolean }[];
+  couldRenderOnServer: { plane: "cloud" | "backend"; frame: Record<string, unknown>; expect: boolean }[];
 };
 
 // devices.ts reaches components/Select.tsx (a bare JSX namespace auth-web's
@@ -68,6 +70,15 @@ describe("docs/render-on-server-fixtures.json", () => {
       expect(profile === "esp32" && !(await isThinClientEmbeddedPlatform(kase.platform)), String(kase.platform)).toBe(
         kase.offersRenderOnServer,
       );
+    }
+  });
+
+  it("couldRenderOnServer", () => {
+    for (const kase of fixtures.couldRenderOnServer) {
+      expect(
+        frameCouldRenderOnServer(kase.frame as Parameters<typeof frameCouldRenderOnServer>[0], kase.plane),
+        JSON.stringify(kase),
+      ).toBe(kase.expect);
     }
   });
 });

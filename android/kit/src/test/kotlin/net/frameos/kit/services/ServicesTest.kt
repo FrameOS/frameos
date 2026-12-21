@@ -15,6 +15,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import net.frameos.kit.RepoFixtures
 import net.frameos.kit.clientOf
+import net.frameos.kit.contracts.BatteryMetric
 import net.frameos.kit.contracts.SceneLayouts
 import net.frameos.kit.core.ApiError
 import net.frameos.kit.core.JsonValue
@@ -223,6 +224,22 @@ class ServicesTest {
         val forced = server.takeRequest().url
         assertEquals("/api/projects/1/frames/8/fast_deploy", forced.encodedPath)
         assertEquals("true", forced.queryParameter("force"))
+    }
+
+    @Test
+    fun `the battery history is two weeks of the recent metrics, on both planes`() = runBlocking {
+        val now = 1_766_275_200_000L // 2025-12-21T00:00:00Z
+        answer("""{"metrics": [{"id": 1, "timestamp": "2025-12-20T10:00:00+00:00", "metrics": {"batteryPercent": 80}}], "reboots": []}""")
+        val history = service(PlaneKind.BACKEND).batteryHistory(frameOf("id" to 7), now)
+        assertEquals(listOf(BatteryMetric("2025-12-20T10:00:00+00:00", jsonObject("batteryPercent" to 80).entries)), history)
+        val backend = server.takeRequest().url
+        assertEquals("/api/projects/1/frames/7/metrics/recent", backend.encodedPath)
+        assertEquals("1000", backend.queryParameter("limit"))
+        assertEquals("2025-12-07T00:00:00Z", backend.queryParameter("since"))
+
+        answer("""{"metrics": []}""")
+        assertEquals(emptyList(), service(PlaneKind.CLOUD).batteryHistory(frameOf("id" to "f"), now))
+        assertEquals("/api/frames/f/metrics/recent", server.takeRequest().url.encodedPath)
     }
 
     @Test

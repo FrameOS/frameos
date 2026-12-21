@@ -40,7 +40,8 @@ it says otherwise.
 | What scenes wear (`layout: {sceneId, state?}`), one for every scene | `frontend/src/utils/sceneLayouts.ts` | `SceneLayouts` (`Contracts/LayoutStarters.swift`, `contracts/SceneLayouts.kt`) | the same two; `LayoutRoundTrip` on both planes |
 | A typed backend address | `docs/server-address-fixtures.json` | `Contracts/ServerAddress` | the same corpus |
 | What Add frame sends and takes: an adoption's address, port and code (pasted from the frame's QR code too), the address a new frame reaches its backend at, which frame of the list is the one just linked, a virtual frame's sizes and colors | `scenes/frames/adoptFrame.ts`, `defaultNewFrameServerHost` (`utils/backendAddress.ts`), `virtualColorModes` (`devices.ts`), the cloud's `findEnrolledFrame` (`enrollmentWatch.ts`) and `sizeChoices` (`VirtualFrameForm.tsx`) | `Contracts/AddFrame`, `ServerAddress` | `docs/add-frame-fixtures.json` |
-| Where "Render scenes" is offered, and what it shows | `frontend/src/utils/renderOnServer.ts` | `Contracts/RenderOnServer` | `docs/render-on-server-fixtures.json` |
+| Where "Render scenes" is offered, and what it shows (and whether the battery sheet offers it: its `couldRenderOnServer` section) | `frontend/src/utils/renderOnServer.ts` | `Contracts/RenderOnServer` | `docs/render-on-server-fixtures.json` |
+| The battery sheet (the charge on a frame's status line, tapped): misreads dropped, the discharge since the last charge, the wakes and their cadence, the drain, the forecast at each wake interval, rendering on the server's gain, and their words | `frontend/src/utils/batteryForecast.ts`, `batteryMisreads.ts` (the SPA's battery popover, `FrameBatteryPopover.tsx`) | `Contracts/BatteryForecast` (`BatteryModel`); the history is `metrics/recent`, two weeks | `docs/battery-fixtures.json`, written by the SPA's own functions (`pnpm battery:fixtures` in `cloud/apps/auth-web`) |
 | What an update installs first: a required upgrade stop (docs/upgrade-stops.md), and the sentence before Update | `frontend/src/utils/upgradeStops.ts` | `Contracts/UpgradeStops` (the table is the listing's `upgrade_stops`) | `docs/upgrade-stops-fixtures.json` (its `notice` cases are the sentence) |
 | Which request updates a frame, whether one is waiting or on its way, what "Update all" asks | `fleetUpdateVerbForFrame`, `fleetUpdateInFlight`, `updateAllTitle` (`scenes/workspace/fleetUpdateLogic.ts`), `pendingFrameosUpgrade` (`scenes/frame/frameLogic.ts`) | `Contracts/FrameUpdate` | `docs/frame-update-fixtures.json` |
 | The words for queued commands | `commandLabels` in `framePendingCommandsLogic.ts` | `PendingCommand.labels` | `PendingCommandLabelTests`, `ServicesTest`: both read the SPA's file |
@@ -96,6 +97,7 @@ there names the SPA file.
 | Deploy | `POST …/fast_deploy` or `…/deploy` | (none: the cloud pushes as it saves) |
 | Waiting for the frame | `GET`/`DELETE …/commands` | the same |
 | Logs, metrics | `GET …/logs`, `…/metrics`, `POST …/event/metrics` | the same |
+| The battery sheet's history | `GET …/metrics/recent?limit=1000&since=<two weeks ago>` (the SPA's `frameBatteryLogic`) | the same |
 | Settings | `POST /api/frames/{id} {key: value}` then deploy | `POST …/settings {settings}`, keys from the contract |
 | Schedule | `schedule` in the same save | `POST …/schedule` |
 | Button actions | `event_map` in the same save | the `event_map` setting |

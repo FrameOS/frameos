@@ -1,6 +1,9 @@
 package net.frameos.kit.services
 
+import java.time.Instant
 import java.util.UUID
+import net.frameos.kit.contracts.BatteryMetric
+import net.frameos.kit.contracts.BatteryModel
 import net.frameos.kit.contracts.FrameReleases
 import net.frameos.kit.contracts.FrameUpdate
 import net.frameos.kit.contracts.ReleaseListing
@@ -134,6 +137,19 @@ suspend fun FrameOsService.logs(frame: Frame, afterId: Int? = null, limit: Int? 
 
 suspend fun FrameOsService.metrics(frame: Frame): List<MetricSample> =
     client.get(framePath(frame, "/metrics"))["metrics"].items.mapNotNull { it.obj }.map(::MetricSample)
+
+/**
+ * The battery sheet's history (the SPA's frameBatteryLogic): the last two
+ * weeks of samples, at most 1000, oldest first. Both planes serve it.
+ */
+suspend fun FrameOsService.batteryHistory(frame: Frame, now: Long = System.currentTimeMillis()): List<BatteryMetric> {
+    val query = mapOf(
+        "limit" to BatteryModel.HISTORY_LIMIT.toString(),
+        "since" to Instant.ofEpochMilli(now - BatteryModel.HISTORY_WINDOW_MS).toString(),
+    )
+    return client.get(framePath(frame, "/metrics/recent"), query)["metrics"].items.mapNotNull { it.obj }
+        .map { MetricSample(it).batteryMetric }
+}
 
 /** Ask the frame for a fresh metrics sample (`metrics` event). */
 suspend fun FrameOsService.requestMetrics(frame: Frame) {

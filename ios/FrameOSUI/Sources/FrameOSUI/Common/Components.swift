@@ -152,6 +152,11 @@ struct DeployProgressBar: View {
 struct FrameStatusLine: View {
     @Environment(AppModel.self) private var app
     let frame: Frame
+    /// The frame's scenes and the one showing, for the battery sheet (a
+    /// frame's page has them; a list does not).
+    var scenes: [JSONValue]?
+    var activeSceneId: String?
+    @State private var showingBattery = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -162,10 +167,17 @@ struct FrameStatusLine: View {
                     Text(FrameStatus.headline(frame))
                         .font(.subheadline.weight(.medium))
                     if let battery = BatteryReading(frame) {
-                        Label("\(battery.percent)%", systemImage: battery.symbol)
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption)
-                            .foregroundStyle(battery.percent <= 15 ? .red : .secondary)
+                        // The charge opens the battery sheet (the SPA's popover):
+                        // a borderless button, so a list row keeps its own tap.
+                        Button { showingBattery = true } label: {
+                            Label("\(battery.percent)%", systemImage: battery.symbol)
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption)
+                                .foregroundStyle(battery.percent <= 15 ? .red : .secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Battery \(battery.percent)%")
+                        .accessibilityHint("Shows the battery's history and forecast")
                     }
                 }
                 if let deploy = DeployProgress.view(frame) {
@@ -180,6 +192,10 @@ struct FrameStatusLine: View {
                         .lineLimit(2)
                 }
             }
+        }
+        .sheet(isPresented: $showingBattery) {
+            BatterySheet(frameId: frame.id, scenes: scenes, activeSceneId: activeSceneId)
+                .presentationDetents([.medium, .large])
         }
     }
 }

@@ -83,6 +83,16 @@ object SceneForm {
     }
 
     /**
+     * The scene's seconds between renders (the SPA's sceneRefreshSeconds, with
+     * no state): its refresh-interval field's value, else its settings'.
+     */
+    fun sceneRefreshSeconds(scene: JsonValue?): Double {
+        val settingsDefault = refreshSeconds(scene["settings"]["refreshInterval"]) ?: DEFAULT_REFRESH_SECONDS
+        val field = stateFields(scene).firstOrNull { it.role == REFRESH_INTERVAL } ?: return settingsDefault
+        return refreshSeconds(field.defaultValue) ?: settingsDefault
+    }
+
+    /**
      * A raw form value coerced to the field's type, so `showIf` compares like
      * the SPA and the frame do. null: no value (the SPA's undefined).
      */

@@ -186,6 +186,16 @@ extension FrameOSService {
         return (answer["metrics"]?.arrayValue ?? []).compactMap { $0.objectValue }.map(MetricSample.init)
     }
 
+    /// The battery sheet's history (the SPA's frameBatteryLogic): the last
+    /// two weeks of samples, at most 1000, oldest first. Both planes serve it.
+    public func batteryHistory(_ frame: Frame, now: Double = FrameTime.nowMs()) async throws -> [BatteryMetric] {
+        let answer = try await client.get(Self.framePath(frame.id, "/metrics/recent"), query: [
+            "limit": String(BatteryModel.historyLimit),
+            "since": FrameTime.iso(now - BatteryModel.historyWindowMs),
+        ])
+        return (answer["metrics"]?.arrayValue ?? []).compactMap { $0.objectValue }.map(MetricSample.init).map(\.batteryMetric)
+    }
+
     /// Ask the frame for a fresh metrics sample (`metrics` event).
     public func requestMetrics(_ frame: Frame) async throws {
         _ = try await sendEvent(frame, "metrics")
@@ -277,4 +287,6 @@ public struct MetricSample: Identifiable, Hashable, Sendable {
     public var id: String { raw["id"]?.stringValue ?? timestamp }
     public var timestamp: String { raw["timestamp"]?.stringValue ?? "" }
     public var metrics: [String: JSONValue] { raw["metrics"]?.objectValue ?? [:] }
+    /// What the battery model reads of it.
+    public var batteryMetric: BatteryMetric { BatteryMetric(timestamp: timestamp, metrics: metrics) }
 }
