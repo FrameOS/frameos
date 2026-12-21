@@ -1040,6 +1040,44 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   layer.shownSy = sy
   0
 
+proc keepPanelChrome*(target: Image) =
+  ## This pass leaves the chrome around a UI's holes as the buffer holds it
+  ## (scene_rhythm's keep: nothing of the UI was due, its scenes drew in their
+  ## holes): the buffer's record of it stays. Taken off when the render began,
+  ## it was lost, and the passes between a desktop's chrome renders (a window's
+  ## scene ticking) left every buffer without one: each drag of a window began
+  ## with three frames of chrome drawn whole (the Advance 7.0", 2026-12-21).
+  if panelBuffer.isNil or target.isNil or target.isView or target.bufferPointer != panelBuffer:
+    return
+  if panelHeld.isSome and panelHeld.get().holes.len > 0 and panelHeld.get().generation == panelGeneration and
+      panelHeld.get().width == target.width and panelHeld.get().height == target.height:
+    if heldFrames.len >= MaxHeldFrames:
+      heldFrames.delete(0)
+    heldFrames.add panelHeld.get()
+    panelHeld = none(HeldFrame)
+
+proc restorePanelChrome*(target: Image, source: pointer) =
+  ## The chrome around a UI's holes came from `source`, another of the panel's
+  ## buffers (scene_rhythm's restore): that buffer's record of it comes with
+  ## it, so the chrome's next render here repaints its damage.
+  if panelBuffer.isNil or target.isNil or target.isView or target.bufferPointer != panelBuffer or
+      source.isNil or source == panelBuffer or panelBufferGeneration.isNil:
+    return
+  for i in countdown(heldFrames.high, 0):
+    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
+    if frame.buffer == source and frame.holes.len > 0 and not frame.isRegion and frame.dirty.len == 0 and
+        frame.width == target.width and frame.height == target.height:
+      if panelBufferGeneration(source) != frame.generation.int64:
+        return
+      var copy = heldFrames[i]
+      copy.buffer = panelBuffer
+      copy.generation = panelGeneration
+      panelHeld = none(HeldFrame)
+      if heldFrames.len >= MaxHeldFrames:
+        heldFrames.delete(0)
+      heldFrames.add copy
+      return
+
 proc forgetPanelFrames*() =
   ## Nothing a buffer held is known any more (a panel or size change), nor
   ## where this render wrote (something drew over its picture: the screen

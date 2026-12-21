@@ -1366,7 +1366,9 @@ function desktop(app, now, width, height, corner) {
   }
   const dragTo = (e) => {
     const drag = dragging.peek()
-    if (!drag || !e.buttons) return
+    // No drag under way (a move before the press, as a touch panel's edge
+    // rules deliver one): nothing changed, nothing to draw.
+    if (!drag || !e.buttons) return false
     const dx = (e.x - drag.x) / scale
     const dy = (e.y - drag.y) / scale
     if (drag.mode === 'move') {

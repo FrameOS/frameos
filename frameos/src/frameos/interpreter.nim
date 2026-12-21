@@ -36,7 +36,7 @@ import frameos/cursor_shape
 export cursor_shape
 from frameos/ui/theme import themeSource
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import takePanelRegion, restorePanelRegion, forgetPanelRegions
+from frameos/utils/svg_frames import takePanelRegion, restorePanelRegion, forgetPanelRegions, keepPanelChrome
 import frameos/events_gen
 from frameos/frame_settings_hooks import framePageWithheld
 import std/hashes
@@ -1688,6 +1688,8 @@ proc renderChrome(host: FrameScene, context: ExecutionContext) =
   if decision == rdKeep or decision == rdRestore:
     if decision == rdRestore:
       rhythmRestoreChrome(host, context.image)
+    else:
+      keepPanelChrome(context.image)
     for i in 0 ..< host.slots.len:
       template s: untyped = host.slots[i]
       # A picture (not due, or the chrome would have run) is in the chrome's pixels.

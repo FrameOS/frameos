@@ -4411,6 +4411,28 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
     check slow.state{"runs"}.getInt() == runs
     # Every move but the first (no other buffer had a frame of it moving yet).
     check copies >= 7
+    # Passes in which the desktop's chrome was not due (its scenes in their
+    # holes alone) keep each buffer's record of it: a second drag after them
+    # moves the window from its first frames, not drawn whole three times.
+    for i in 0 .. 5: discard kept()
+    let (x1, y1) = (x0 + 99, y0 + 63)
+    discard send("pointerMove", at(x1 + 60, y1 + 14, %*{"buttons": 0})) # a move before the press: nothing to draw
+    discard send("pointerDown", at(x1 + 60, y1 + 14))
+    var whole2 = 0
+    for i in 1 .. 4:
+      discard send("pointerMove", at(x1 + 60 - i * 7, y1 + 14 - i * 5))
+      let image = kept()
+      if svgFramePixelsForTest >= W * H div 2:
+        inc whole2
+      let expected = whole()
+      var differ = 0
+      for y in 0 ..< H:
+        for x in 0 ..< W:
+          if expected[x, y] != image[x, y]: inc differ
+      check differ == 0
+    check whole2 == 0
+    discard send("pointerUp", at(x1 + 60 - 28, y1 + 14 - 20, %*{"buttons": 0}))
+    for i in 0 .. 2: discard kept()
     check problems.len == 0
     rhythmCanvasGeneration = nil
     panelBufferGeneration = nil
