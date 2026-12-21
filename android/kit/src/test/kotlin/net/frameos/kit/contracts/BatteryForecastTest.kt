@@ -82,6 +82,14 @@ class BatteryForecastTest {
     }
 
     @Test
+    fun `newest percent`() {
+        for (case in RepoFixtures.cases(fixtures, "newestPercent", atLeast = 6)) {
+            val metrics = case["metrics"].items.map { BatteryMetric(it["timestamp"].string.orEmpty(), it["metrics"].obj.orEmpty()) }
+            assertEquals(case["expect"].int, BatteryModel.percent(BatteryModel.newestReading(metrics)), case["comment"].string)
+        }
+    }
+
+    @Test
     fun `wake settings`() {
         for (case in RepoFixtures.cases(fixtures, "wakeSettings", atLeast = 5)) {
             val label = case["comment"].string.orEmpty()

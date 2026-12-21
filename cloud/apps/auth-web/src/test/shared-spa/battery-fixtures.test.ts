@@ -28,6 +28,7 @@ import {
   type BatteryPowerStatus,
 } from "../../../../../../frontend/src/utils/batteryForecast";
 import { batteryMisreadFlags } from "../../../../../../frontend/src/utils/batteryMisreads";
+import { latestBatteryPercentWithFallback } from "../../../../../../frontend/src/scenes/frame/panels/Metrics/metricsLogic";
 
 type Forecast = { cycleSeconds: number; drainPerDay: number; hoursRemaining: number; emptyAt: number } | null;
 type Offer =
@@ -79,6 +80,7 @@ const fixtures = JSON.parse(readFileSync(join(__dirname, "../../../../../../docs
   forecastReason: { reason: BatteryAnalysis["reason"]; loading: boolean; expect: string }[];
   cycleOptions: { observed: number | null; options: number[]; nearest: number }[];
   misreadFlags: { values: (number | null)[]; floor: number; expect: boolean[] }[];
+  newestPercent: { comment: string; metrics: { timestamp: string; metrics: Record<string, unknown> }[]; expect: number | null }[];
   wakeSettings: { frame: Record<string, unknown>; expect: { checkInSeconds: number | null; renderSeconds: number | null } }[];
   analysis: AnalysisCase[];
 };
@@ -123,6 +125,13 @@ describe("docs/battery-fixtures.json", () => {
   it("misreadFlags", () => {
     for (const kase of fixtures.misreadFlags) {
       expect(batteryMisreadFlags(kase.values, kase.floor), JSON.stringify(kase.values)).toEqual(kase.expect);
+    }
+  });
+
+  it("newestPercent", () => {
+    expect(fixtures.newestPercent.length).toBeGreaterThanOrEqual(6);
+    for (const kase of fixtures.newestPercent) {
+      expect(latestBatteryPercentWithFallback([], kase.metrics as unknown as MetricsType[]), kase.comment).toBe(kase.expect);
     }
   });
 

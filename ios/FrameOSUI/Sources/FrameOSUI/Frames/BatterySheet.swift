@@ -59,7 +59,7 @@ struct BatterySheet: View {
         let selected = selectedCycle.flatMap { options.contains($0) ? $0 : nil } ?? observed
         let current = BatteryModel.forecast(analysis, cycleSeconds: observed, now: now)
         let picked = selected == observed ? current : BatteryModel.forecast(analysis, cycleSeconds: selected, now: now)
-        let percent = analysis.latest?.percent ?? Double(BatteryReading(frame)?.percent ?? 0)
+        let percent = analysis.latest?.percent ?? Double(BatteryReading(app.batteryMetrics(frame))?.percent ?? 0)
         let tone = BatteryTone(percent: percent)
         let loading = !loaded
 

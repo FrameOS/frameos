@@ -390,6 +390,24 @@ object BatteryModel {
         else -> null
     }
 
+    /**
+     * The newest reading with a charge, misreads dropped: what a frame's row
+     * says of its battery where the plane sends no `last_metrics` (a
+     * backend's; the SPA's frameMetricsPreviewLogic `newestMetrics`).
+     */
+    fun newestReading(metrics: List<BatteryMetric>): Map<String, JsonValue>? {
+        // sortedBy is stable, as JavaScript's sort is.
+        val sorted = metrics.sortedBy { FrameTime.parse(it.timestamp) ?: Double.NaN }
+        val (checked, _) = withoutMisreads(sorted.map { it.metrics })
+        return checked.lastOrNull { jsNumber(it["batteryPercent"]).isFinite() }
+    }
+
+    /** The charge of [newestReading], held to 0 to 100 and rounded as `Math.round`. */
+    fun percent(reading: Map<String, JsonValue>?): Int? {
+        val value = jsNumber(reading?.get("batteryPercent") ?: return null)
+        return if (value.isFinite()) jsRound(value).coerceIn(0.0, 100.0).toInt() else null
+    }
+
     // endregion
     // region the forecast
 

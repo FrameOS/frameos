@@ -196,6 +196,13 @@ extension FrameOSService {
         return (answer["metrics"]?.arrayValue ?? []).compactMap { $0.objectValue }.map(MetricSample.init).map(\.batteryMetric)
     }
 
+    /// A handful of the frame's newest samples, however old: its charge where
+    /// the row carries none (a backend's; the SPA's `newestMetrics`).
+    public func newestMetrics(_ frame: Frame) async throws -> [BatteryMetric] {
+        let answer = try await client.get(Self.framePath(frame.id, "/metrics/recent"), query: ["limit": "10"])
+        return (answer["metrics"]?.arrayValue ?? []).compactMap { $0.objectValue }.map(MetricSample.init).map(\.batteryMetric)
+    }
+
     /// Ask the frame for a fresh metrics sample (`metrics` event).
     public func requestMetrics(_ frame: Frame) async throws {
         _ = try await sendEvent(frame, "metrics")

@@ -29,7 +29,7 @@ import {
   nearestCycleOption,
   serverRenderForecast,
 } from "../../../../frontend/src/utils/batteryForecast";
-import { batteryMisreadFlags } from "../../../../frontend/src/utils/batteryMisreads";
+import { batteryMisreadFlags, withoutBatteryMisreads } from "../../../../frontend/src/utils/batteryMisreads";
 
 const corpusPath = join(dirname(fileURLToPath(import.meta.url)), "../../../../docs/battery-fixtures.json");
 
@@ -437,9 +437,45 @@ const misreadFlags = misreadSeries.map((series) => ({
   expect: batteryMisreadFlags(series.values, series.floor),
 }));
 
+// The charge beside a frame's name where its row carries none (a backend's):
+// the newest of a handful of readings, misreads dropped (frameMetricsPreviewLogic's
+// `newestMetrics`, metricsLogic's latestBatteryPercentWithFallback with no window).
+const newestBase = Date.parse("2026-12-20T08:00:00Z");
+const tenWakes = Array.from({ length: 10 }, (_, index) => at(newestBase + index * 1800_000, cell(80 - index)));
+const newestSeries: { comment: string; metrics: Metric[] }[] = [
+  { comment: "the newest of ten, whatever the order they came in", metrics: [...tenWakes.slice(5), ...tenWakes.slice(0, 5)] },
+  {
+    comment: "a misread newest is dropped for the one before",
+    metrics: [...tenWakes.slice(0, 9), at(newestBase + 9 * 1800_000, cell(81, { batteryPercent: 4, batteryMillivolts: 1600 }))],
+  },
+  {
+    comment: "a newest sample without a battery reading is passed over",
+    metrics: [...tenWakes.slice(0, 9), at(newestBase + 9 * 1800_000, { cpuTemperature: 41 })],
+  },
+  { comment: "no battery at all", metrics: tenWakes.map((metric) => ({ ...metric, metrics: { cpuTemperature: 40 } })) },
+  { comment: "a reading sent as text still counts once misreads are checked", metrics: [at(newestBase, { batteryPercent: "64.6" })] },
+  { comment: "a reading past the ends is held to 0 to 100", metrics: [at(newestBase, { batteryPercent: 104.2 })] },
+  { comment: "a half rounds up", metrics: [at(newestBase, { batteryPercent: 72.5 })] },
+  { comment: "nothing yet", metrics: [] },
+];
+
+const newestPercent = newestSeries.map(({ comment, metrics }) => {
+  const sorted = [...metrics].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const checked = withoutBatteryMisreads(sorted as unknown as MetricsType[]).metrics;
+  let expect: number | null = null;
+  for (let index = checked.length - 1; index >= 0; index--) {
+    const percent = Number(checked[index]!.metrics?.batteryPercent);
+    if (Number.isFinite(percent)) {
+      expect = Math.max(0, Math.min(100, Math.round(percent)));
+      break;
+    }
+  }
+  return { comment, metrics, expect };
+});
+
 const corpus = {
   $comment:
-    "The battery popover's model, as frontend/src/utils/batteryForecast.ts and batteryMisreads.ts decide it (the tone is components/BatteryIndicator.tsx's batteryTone). Written by cloud/apps/auth-web/scripts/generate-battery-fixtures.ts (`pnpm --filter @frameos-cloud/auth-web battery:fixtures`): change a rule or a word in the SPA, run it, commit both. Replayed by cloud/apps/auth-web/src/test/shared-spa/battery-fixtures.test.ts, the iOS app's BatteryFixtureTests.swift (Contracts/BatteryForecast.swift) and the Android app's contracts/BatteryForecastTest.kt (contracts/BatteryForecast.kt). Times are epoch milliseconds; numbers compare to 1e-9 relative. `analysis[].expect.forecasts` is one forecast per `cycleOptions` entry (null: none); `serverRender` is the render-on-server offer at the observed cycle and at an hour (`offer: null`: none).",
+    "The battery popover's model, as frontend/src/utils/batteryForecast.ts and batteryMisreads.ts decide it (the tone is components/BatteryIndicator.tsx's batteryTone). Written by cloud/apps/auth-web/scripts/generate-battery-fixtures.ts (`pnpm --filter @frameos-cloud/auth-web battery:fixtures`): change a rule or a word in the SPA, run it, commit both. Replayed by cloud/apps/auth-web/src/test/shared-spa/battery-fixtures.test.ts, the iOS app's BatteryFixtureTests.swift (Contracts/BatteryForecast.swift) and the Android app's contracts/BatteryForecastTest.kt (contracts/BatteryForecast.kt). Times are epoch milliseconds; numbers compare to 1e-9 relative. `analysis[].expect.forecasts` is one forecast per `cycleOptions` entry (null: none); `serverRender` is the render-on-server offer at the observed cycle and at an hour (`offer: null`: none). `newestPercent` is the charge beside a frame's name where the plane's row carries none (a backend's): the newest of a handful of readings, misreads dropped.",
   tone: [100, 80, 79, 50, 49, 20, 19, 0].map((percent) => ({ percent, expect: batteryTone(percent) })),
   formatCycle: [0, 20, 29, 30, 59, 60, 89, 90, 300, 900, 3599, 3600, 3660, 5400, 86340, 86400, 90000, 172800, 200000].map(
     (seconds) => ({ seconds, expect: formatCycle(seconds) }),
@@ -462,6 +498,7 @@ const corpus = {
     return { observed, options, nearest: nearestCycleOption(options, observed) };
   }),
   misreadFlags,
+  newestPercent,
   wakeSettings,
   analysis,
 };

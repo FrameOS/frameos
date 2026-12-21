@@ -388,6 +388,28 @@ public enum BatteryModel {
         return nil
     }
 
+    /// The newest reading with a charge, misreads dropped: what a frame's
+    /// row says of its battery where the plane sends no `last_metrics` (a
+    /// backend's; the SPA's frameMetricsPreviewLogic `newestMetrics`).
+    public static func newestReading(_ metrics: [BatteryMetric]) -> [String: JSONValue]? {
+        let timed = metrics.enumerated().map { (offset: $0.offset, t: FrameTime.parse($0.element.timestamp) ?? .nan, metric: $0.element) }
+        // Date.parse's NaN sorts as JavaScript's comparator leaves it: in place.
+        let sorted = timed.sorted { a, b in
+            if a.t.isNaN || b.t.isNaN || a.t == b.t { return a.offset < b.offset }
+            return a.t < b.t
+        }
+        let checked = withoutMisreads(sorted.map(\.metric.metrics)).metrics
+        return checked.last { jsNumber($0["batteryPercent"]).isFinite }
+    }
+
+    /// The charge of `newestReading`, held to 0 to 100 and rounded as `Math.round`.
+    public static func percent(of reading: [String: JSONValue]?) -> Int? {
+        guard let reading else { return nil }
+        let value = jsNumber(reading["batteryPercent"])
+        guard value.isFinite else { return nil }
+        return Int(max(0, min(100, jsRound(value))))
+    }
+
     // MARK: the forecast
 
     /// The drain per hour at `cycleSeconds`, from the rate observed at

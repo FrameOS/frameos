@@ -1,5 +1,5 @@
 {
- "$comment": "The battery popover's model, as frontend/src/utils/batteryForecast.ts and batteryMisreads.ts decide it (the tone is components/BatteryIndicator.tsx's batteryTone). Written by cloud/apps/auth-web/scripts/generate-battery-fixtures.ts (`pnpm --filter @frameos-cloud/auth-web battery:fixtures`): change a rule or a word in the SPA, run it, commit both. Replayed by cloud/apps/auth-web/src/test/shared-spa/battery-fixtures.test.ts, the iOS app's BatteryFixtureTests.swift (Contracts/BatteryForecast.swift) and the Android app's contracts/BatteryForecastTest.kt (contracts/BatteryForecast.kt). Times are epoch milliseconds; numbers compare to 1e-9 relative. `analysis[].expect.forecasts` is one forecast per `cycleOptions` entry (null: none); `serverRender` is the render-on-server offer at the observed cycle and at an hour (`offer: null`: none).",
+ "$comment": "The battery popover's model, as frontend/src/utils/batteryForecast.ts and batteryMisreads.ts decide it (the tone is components/BatteryIndicator.tsx's batteryTone). Written by cloud/apps/auth-web/scripts/generate-battery-fixtures.ts (`pnpm --filter @frameos-cloud/auth-web battery:fixtures`): change a rule or a word in the SPA, run it, commit both. Replayed by cloud/apps/auth-web/src/test/shared-spa/battery-fixtures.test.ts, the iOS app's BatteryFixtureTests.swift (Contracts/BatteryForecast.swift) and the Android app's contracts/BatteryForecastTest.kt (contracts/BatteryForecast.kt). Times are epoch milliseconds; numbers compare to 1e-9 relative. `analysis[].expect.forecasts` is one forecast per `cycleOptions` entry (null: none); `serverRender` is the render-on-server offer at the observed cycle and at an hour (`offer: null`: none). `newestPercent` is the charge beside a frame's name where the plane's row carries none (a backend's): the newest of a handful of readings, misreads dropped.",
  "tone": [
   {
    "percent": 100,
@@ -751,6 +751,100 @@
     false,
     false
    ]
+  }
+ ],
+ "newestPercent": [
+  {
+   "comment": "the newest of ten, whatever the order they came in",
+   "metrics": [
+  {"timestamp":"2026-12-20T10:30:00.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:00:00.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:30:00.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:00:00.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:30:00.000Z","metrics":{"batteryPercent":71,"batteryMillivolts":3939,"onBattery":true}},
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true}},
+  {"timestamp":"2026-12-20T08:30:00.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:00:00.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:30:00.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true}},
+  {"timestamp":"2026-12-20T10:00:00.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true}}
+ ],
+   "expect": 71
+  },
+  {
+   "comment": "a misread newest is dropped for the one before",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true}},
+  {"timestamp":"2026-12-20T08:30:00.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:00:00.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:30:00.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true}},
+  {"timestamp":"2026-12-20T10:00:00.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true}},
+  {"timestamp":"2026-12-20T10:30:00.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:00:00.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:30:00.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:00:00.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:30:00.000Z","metrics":{"batteryPercent":4,"batteryMillivolts":1600,"onBattery":true}}
+ ],
+   "expect": 72
+  },
+  {
+   "comment": "a newest sample without a battery reading is passed over",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":80,"batteryMillivolts":4020,"onBattery":true}},
+  {"timestamp":"2026-12-20T08:30:00.000Z","metrics":{"batteryPercent":79,"batteryMillivolts":4011,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:00:00.000Z","metrics":{"batteryPercent":78,"batteryMillivolts":4002,"onBattery":true}},
+  {"timestamp":"2026-12-20T09:30:00.000Z","metrics":{"batteryPercent":77,"batteryMillivolts":3993,"onBattery":true}},
+  {"timestamp":"2026-12-20T10:00:00.000Z","metrics":{"batteryPercent":76,"batteryMillivolts":3984,"onBattery":true}},
+  {"timestamp":"2026-12-20T10:30:00.000Z","metrics":{"batteryPercent":75,"batteryMillivolts":3975,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:00:00.000Z","metrics":{"batteryPercent":74,"batteryMillivolts":3966,"onBattery":true}},
+  {"timestamp":"2026-12-20T11:30:00.000Z","metrics":{"batteryPercent":73,"batteryMillivolts":3957,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:00:00.000Z","metrics":{"batteryPercent":72,"batteryMillivolts":3948,"onBattery":true}},
+  {"timestamp":"2026-12-20T12:30:00.000Z","metrics":{"cpuTemperature":41}}
+ ],
+   "expect": 72
+  },
+  {
+   "comment": "no battery at all",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T08:30:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T09:00:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T09:30:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T10:00:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T10:30:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T11:00:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T11:30:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T12:00:00.000Z","metrics":{"cpuTemperature":40}},
+  {"timestamp":"2026-12-20T12:30:00.000Z","metrics":{"cpuTemperature":40}}
+ ],
+   "expect": null
+  },
+  {
+   "comment": "a reading sent as text still counts once misreads are checked",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":"64.6"}}
+ ],
+   "expect": 65
+  },
+  {
+   "comment": "a reading past the ends is held to 0 to 100",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":104.2}}
+ ],
+   "expect": 100
+  },
+  {
+   "comment": "a half rounds up",
+   "metrics": [
+  {"timestamp":"2026-12-20T08:00:00.000Z","metrics":{"batteryPercent":72.5}}
+ ],
+   "expect": 73
+  },
+  {
+   "comment": "nothing yet",
+   "metrics": [
+
+ ],
+   "expect": null
   }
  ],
  "wakeSettings": [

@@ -141,7 +141,7 @@ fun BatterySheet(
     val selected = selectedCycle?.takeIf { it in options } ?: observed
     val current = BatteryModel.forecast(analysis, observed, now)
     val picked = if (selected == observed) current else BatteryModel.forecast(analysis, selected, now)
-    val percent = analysis.latest?.percent ?: BatteryReading.of(frame)?.percent?.toDouble() ?: 0.0
+    val percent = analysis.latest?.percent ?: BatteryReading.of(app.batteryMetrics(frame))?.percent?.toDouble() ?: 0.0
     val tone = BatteryTone.of(percent)
     val go = { screen: Screen ->
         dismiss()

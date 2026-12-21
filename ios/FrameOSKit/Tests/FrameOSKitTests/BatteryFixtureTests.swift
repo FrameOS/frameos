@@ -175,6 +175,18 @@ import Testing
     }
 
     /// The sheet's own words, as the SPA's popover writes them inline.
+    @Test func newestPercent() throws {
+        let cases = try #require(fixtures["newestPercent"]?.arrayValue)
+        #expect(cases.count >= 6)
+        for kase in cases {
+            let metrics = (kase["metrics"]?.arrayValue ?? []).map {
+                BatteryMetric(timestamp: $0["timestamp"]?.stringValue ?? "", metrics: $0["metrics"]?.objectValue ?? [:])
+            }
+            let want = kase["expect"]?.doubleValue.map { Int($0) }
+            #expect(BatteryModel.percent(of: BatteryModel.newestReading(metrics)) == want, "\(kase["comment"]?.stringValue ?? "")")
+        }
+    }
+
     @Test func sheetWords() {
         #expect(BatteryModel.voltsText(3955) == "3.96 V")
         #expect(BatteryModel.voltsText(4100) == "4.10 V")

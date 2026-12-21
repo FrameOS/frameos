@@ -151,6 +151,11 @@ suspend fun FrameOsService.batteryHistory(frame: Frame, now: Long = System.curre
         .map { MetricSample(it).batteryMetric }
 }
 
+/** A handful of the frame's newest samples, however old: its charge where the row carries none (a backend's; the SPA's `newestMetrics`). */
+suspend fun FrameOsService.newestMetrics(frame: Frame): List<BatteryMetric> =
+    client.get(framePath(frame, "/metrics/recent"), mapOf("limit" to "10"))["metrics"].items.mapNotNull { it.obj }
+        .map { MetricSample(it).batteryMetric }
+
 /** Ask the frame for a fresh metrics sample (`metrics` event). */
 suspend fun FrameOsService.requestMetrics(frame: Frame) {
     sendEvent(frame, "metrics")

@@ -97,7 +97,7 @@ if [[ -n "${FRAMEOS_UITEST_BACKEND:-}" ]]; then
     "$adb" exec-out run-as net.frameos.app cat "files/tour/$picture" >"shots/tour/$picture"
   done
   ls shots/tour
-  if ! grep -q '^OK (1 test)' <<<"$result"; then
+  if ! grep -q '^OK ([0-9]* tests*)' <<<"$result"; then
     # The whole report and what Android logged of a crash, beside the pictures.
     printf '%s\n' "$result" >shots/tour/instrumentation.txt
     "$adb" logcat -d -b crash >shots/tour/crash.txt 2>/dev/null || true

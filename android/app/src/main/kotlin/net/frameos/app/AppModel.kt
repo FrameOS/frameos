@@ -15,12 +15,15 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import net.frameos.kit.contracts.BatteryMetric
+import net.frameos.kit.contracts.BatteryModel
 import net.frameos.kit.contracts.FrameReleases
 import net.frameos.kit.contracts.FrameUpdate
 import net.frameos.kit.core.Account
 import net.frameos.kit.core.ApiError
 import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.KitHost
+import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.bool
 import net.frameos.kit.core.get
 import net.frameos.kit.models.ActionOutcome
@@ -33,6 +36,7 @@ import net.frameos.kit.services.LiveEvent
 import net.frameos.kit.services.frame
 import net.frameos.kit.services.frames
 import net.frameos.kit.services.liveUpdates
+import net.frameos.kit.services.newestMetrics
 import net.frameos.kit.services.releases
 import net.frameos.kit.services.deleteCloudAccount
 import net.frameos.kit.services.updateFirmware
@@ -95,6 +99,14 @@ class AppModel(
     /** Moved when a frame's picture changes, by frame id. */
     val imageVersions = mutableStateMapOf<String, Int>()
 
+    /**
+     * A backend's frames carry no `last_metrics`: a handful of each one's
+     * newest samples, asked once its status line shows (the SPA's
+     * frameMetricsPreviewLogic `newestMetrics`) and followed on the socket.
+     */
+    private val newestMetrics = mutableStateMapOf<String, List<BatteryMetric>>()
+    private val newestMetricsAskedAt = mutableMapOf<String, Long>()
+
     var notice by mutableStateOf<Notice?>(null)
     var reauth by mutableStateOf<ReauthRequest?>(null)
     var reauthError by mutableStateOf<String?>(null)
@@ -149,6 +161,27 @@ class AppModel(
         releasesLoadedAt = null
         updatesAsked.clear()
         imageVersions.clear()
+        newestMetrics.clear()
+        newestMetricsAskedAt.clear()
+    }
+
+    /** What the frame says of its battery: the row's `last_metrics` (the cloud's), else its newest reading. */
+    fun batteryMetrics(frame: Frame): Map<String, JsonValue> =
+        frame.lastMetrics.ifEmpty { BatteryModel.newestReading(newestMetrics[frame.id].orEmpty()).orEmpty() }
+
+    /** Asks a backend for the frame's newest samples, at most every five minutes (the socket brings the rest). */
+    suspend fun loadNewestMetrics(frame: Frame) {
+        val service = service ?: return
+        if (service.kind != PlaneKind.BACKEND || frame.lastMetrics.isNotEmpty()) return
+        val asked = newestMetricsAskedAt[frame.id]
+        val now = System.currentTimeMillis()
+        if (asked != null && now - asked < 5 * 60_000) return
+        newestMetricsAskedAt[frame.id] = now
+        try {
+            newestMetrics[frame.id] = service.newestMetrics(frame)
+        } catch (_: ApiError) {
+            newestMetricsAskedAt.remove(frame.id)
+        }
     }
 
     // region in front
@@ -215,7 +248,10 @@ class AppModel(
             is LiveEvent.DeleteFrame -> frames = frames.filterNot { it.id == event.id }
             is LiveEvent.NewLog -> if (event.line.event == "render:done") bumpImage(event.line.frameId)
             is LiveEvent.Rendered -> bumpImage(event.frameId)
-            is LiveEvent.NewMetrics, LiveEvent.Connected, LiveEvent.Disconnected -> Unit
+            is LiveEvent.NewMetrics -> newestMetrics[event.frameId]?.let { kept ->
+                newestMetrics[event.frameId] = (kept + event.sample.batteryMetric).takeLast(10)
+            }
+            LiveEvent.Connected, LiveEvent.Disconnected -> Unit
         }
     }
 

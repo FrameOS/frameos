@@ -190,11 +190,10 @@ fun DeployProgressBar(view: DeployProgressView) {
     }
 }
 
-/** The battery as the device reports it in its metrics (`last_metrics`). */
+/** The battery as the device reports it in its metrics (`last_metrics`, or a backend's newest reading: [AppModel.batteryMetrics]). */
 data class BatteryReading(val percent: Int, val charging: Boolean) {
     companion object {
-        fun of(frame: Frame): BatteryReading? {
-            val metrics = frame.lastMetrics
+        fun of(metrics: Map<String, JsonValue>): BatteryReading? {
             val value = metrics["batteryPercent"].double ?: return null
             val charging = metrics["charging"].bool == true
             if (metrics["onBattery"].bool == false && !charging && value <= 0) return null
@@ -220,11 +219,12 @@ fun FrameStatusLine(
     val now = rememberNow()
     val deploy = DeployProgress.view(frame, now = now)
     var showingBattery by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(frame.id) { app.loadNewestMetrics(frame) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StatusDot(FrameStatus.tone(frame, now))
             Text(FrameStatus.headline(frame, now), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            BatteryReading.of(frame)?.let { battery ->
+            BatteryReading.of(app.batteryMetrics(frame))?.let { battery ->
                 Text(
                     "${battery.percent}%${if (battery.charging) " charging" else ""}",
                     style = MaterialTheme.typography.bodySmall,
