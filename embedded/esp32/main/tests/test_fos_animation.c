@@ -11,6 +11,7 @@
  *
  * (backend/app/tasks/tests/test_esp32_animation.py does exactly that in CI.)
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -202,6 +203,53 @@ static void test_a_scene_start_is_not_a_frame(void)
     fos_animation_update(&a, false, 5.0, at + 1 * S);
     fos_animation_scene_started(&a, at + 1 * S, at + 3 * S);
     CHECK(a.started_us == 0, "stopped: nothing counted");
+}
+
+static void test_a_frame_is_due_when_its_render_said(void)
+{
+    /* A watch face in the Pocket reader layout, 2026-12-21: the face asks for
+     * its next picture at the next second (frameos.setNextSleep), which a
+     * scene in a layout says through the interval (the layout's wait is until
+     * its scene is due), so each render leaves a different one. The next
+     * frame came the interval of the render before after this one: a pass
+     * too early for the scene, then one too late, two frames a second. */
+    fos_animation_t a;
+    memset(&a, 0, sizeof(a));
+    int64_t t = 300 * S;
+    fos_animation_update(&a, true, 0.6, t);
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_update(&a, true, 0.6, t + 160 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.6);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 440 * MS, "due 0.6 s after it started: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    /* The next render leaves 0.9 s: the frame after it is due then, not 0.6 s
+     * later (the period of the render before). */
+    t += 600 * MS;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_update(&a, true, 0.9, t + 160 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "due 0.9 s after it started: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    /* A nextSleep of its own beats the interval, 0 included. */
+    t += 900 * MS;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_render_left(&a, t, 0.25, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 90 * MS, "its own sleep: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    fos_animation_render_left(&a, t, 0.0, 0.9);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 0, "a sleep of 0 is at once");
+    /* Neither (no interval, or a NaN): the period frame_done went by. */
+    t += 1 * S;
+    fos_animation_frame_done(&a, t, t + 150 * MS);
+    fos_animation_render_left(&a, t, -1.0, 0.0);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "the period: %lld",
+          (long long)fos_animation_wait_us(&a, t + 160 * MS));
+    fos_animation_render_left(&a, t, -1.0, NAN);
+    CHECK(fos_animation_wait_us(&a, t + 160 * MS) == 740 * MS, "a NaN is no interval");
+    /* Not animating: nothing to pace. */
+    fos_animation_update(&a, false, 0.0, t + 200 * MS);
+    fos_animation_render_left(&a, t, 0.5, 0.5);
+    CHECK(fos_animation_wait_us(&a, t + 200 * MS) == 0, "not active");
 }
 
 static void test_bursts(void)
@@ -565,6 +613,7 @@ int main(void)
     test_logging_cadence();
     test_a_scene_start_is_not_a_frame();
     test_the_period_is_what_the_scene_asked_for();
+    test_a_frame_is_due_when_its_render_said();
     test_bursts();
     test_a_fast_loop_is_a_burst();
     test_input_hold();

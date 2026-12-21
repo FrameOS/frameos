@@ -5680,12 +5680,9 @@ static void client_task(void *arg)
                                             fos_animation_fast_loop(scene_interval, s_anim.active));
         if (s_anim.active) {
             if (rendered) {
-                /* logic/nextSleepDuration, in the animation's own units. */
-                double next_sleep = frameos_nim_next_sleep();
-                if (next_sleep >= 0.0) {
-                    if (next_sleep > 7 * 86400.0) next_sleep = 7 * 86400.0;
-                    fos_animation_asked(&s_anim, cycle_start, (int64_t)(next_sleep * 1000000.0));
-                }
+                /* logic/nextSleepDuration, else the interval this render
+                 * left, in the animation's own units. */
+                fos_animation_render_left(&s_anim, cycle_start, frameos_nim_next_sleep(), pace);
             }
             /* Core 1 is the render task's and the refill interrupt's; a frame
              * slower than the panel never blocks, so let the idle task run
