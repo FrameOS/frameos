@@ -28,8 +28,27 @@ import { sceneIdsRefer } from './systemScenes'
  * realistic cadence, so its exact value barely moves the answer.
  *
  * Pure functions, tested from cloud/apps/auth-web (frontend/ has no test
- * runner).
+ * runner). The phone apps port them (`Contracts/BatteryForecast` in
+ * ios/FrameOSKit and android/kit), the words included, and all three replay
+ * docs/battery-fixtures.json: change a rule or a word here, in both ports
+ * and in the corpus (cloud/apps/auth-web `pnpm battery:fixtures`) together.
  */
+
+export type BatteryTone = 'full' | 'ok' | 'low' | 'critical'
+
+/** Color band for a charge level: green down to 50, amber to 20, red below. */
+export function batteryTone(percent: number): BatteryTone {
+  if (percent >= 80) {
+    return 'full'
+  }
+  if (percent >= 50) {
+    return 'ok'
+  }
+  if (percent >= 20) {
+    return 'low'
+  }
+  return 'critical'
+}
 
 /** Deep-sleep draw as a fraction of the awake draw (≈ 0.5-1 mA of regulators and
  * RTC against ≈ 150 mA of radio, render and panel refresh). */
@@ -655,6 +674,64 @@ export function formatRemaining(hours: number): string {
   }
   const months = Math.round(days / 30)
   return `about ${months} month${months === 1 ? '' : 's'}`
+}
+
+/** "4.2% / day", "12% / day", "0.35% / day". */
+export function formatDrain(perDay: number): string {
+  if (perDay >= 10) {
+    return `${Math.round(perDay)}% / day`
+  }
+  if (perDay >= 1) {
+    return `${perDay.toFixed(1)}% / day`
+  }
+  return `${perDay.toFixed(2)}% / day`
+}
+
+const POWER_STATUS_WORDS: Record<Exclude<BatteryPowerStatus, null>, string> = {
+  charging: 'Charging',
+  usb: 'On USB',
+  full: 'Full',
+  'plugged-in': 'Plugged in',
+}
+
+// On the cell: "Full" is for a charger that says so, never a guess from the level.
+const TONE_WORDS: Record<BatteryTone, string> = {
+  full: 'Good',
+  ok: 'Good',
+  low: 'Getting low',
+  critical: 'Charge soon',
+}
+
+/** The word beside the charge: the power source when it is not the cell, else how the charge stands. */
+export function batteryStatusWord(status: BatteryPowerStatus, tone: BatteryTone): string {
+  return status ? POWER_STATUS_WORDS[status] : TONE_WORDS[tone]
+}
+
+/** Why there is no forecast, in words. */
+export function batteryForecastReason(reason: BatteryAnalysis['reason'], loading: boolean): string {
+  if (loading) {
+    return 'Loading the battery history…'
+  }
+  switch (reason) {
+    case 'plugged-in':
+      return 'On external power — nothing to forecast while it charges.'
+    case 'no-samples':
+      return 'No battery readings yet.'
+    case 'no-drain':
+      return 'No drain measured yet since the last charge — check back in a few hours.'
+    case 'too-few-samples':
+    default:
+      return 'Too few readings since the last charge to forecast — check back in a few hours.'
+  }
+}
+
+/** What a forecast stands on: enough readings, or only a few hours of them. */
+export function batteryForecastBasis(analysis: BatteryAnalysis): string {
+  return analysis.confidence === 'good'
+    ? `Based on ${analysis.segment?.samples.length ?? 0} readings since the last charge.`
+    : `Rough: only ${formatCycle(
+        (analysis.segment ? analysis.segment.end - analysis.segment.start : 0) / 1000
+      )} of readings since the last charge.`
 }
 
 export interface FrameWakeSettings {

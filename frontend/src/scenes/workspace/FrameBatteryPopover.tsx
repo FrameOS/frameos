@@ -11,10 +11,14 @@ import type { FrameType } from '../../types'
 import {
   analyzeBattery,
   batteryForecast,
+  batteryForecastBasis,
+  batteryForecastReason,
   batteryPowerStatus,
+  batteryStatusWord,
   CADENCE_WINDOW_WAKES,
   forecastCycleOptions,
   formatCycle,
+  formatDrain,
   formatRemaining,
   frameWakeSettings,
   nearestCycleOption,
@@ -22,7 +26,6 @@ import {
   serverRenderForecast,
   type BatteryAnalysis,
   type BatteryForecast,
-  type BatteryPowerStatus,
   type BatterySample,
 } from '../../utils/batteryForecast'
 import { formatFrameRelativeTime } from '../../decorators/frame'
@@ -58,21 +61,6 @@ const toneFill: Record<BatteryTone, string> = {
   ok: '#10b981',
   low: '#f59e0b',
   critical: '#ef4444',
-}
-
-const powerStatusLabel: Record<Exclude<BatteryPowerStatus, null>, string> = {
-  charging: 'Charging',
-  usb: 'On USB',
-  full: 'Full',
-  'plugged-in': 'Plugged in',
-}
-
-// On the cell: "Full" is for a charger that says so (powerStatusLabel), never a guess from the level.
-const toneLabel: Record<BatteryTone, string> = {
-  full: 'Good',
-  ok: 'Good',
-  low: 'Getting low',
-  critical: 'Charge soon',
 }
 
 export function FrameBatteryPopover({
@@ -173,16 +161,6 @@ function formatDate(time: number, withTime = false): string {
   })
 }
 
-function formatDrain(perDay: number): string {
-  if (perDay >= 10) {
-    return `${Math.round(perDay)}% / day`
-  }
-  if (perDay >= 1) {
-    return `${perDay.toFixed(1)}% / day`
-  }
-  return `${perDay.toFixed(2)}% / day`
-}
-
 function BatteryPanel({
   frame,
   percent,
@@ -232,7 +210,7 @@ function BatteryPanel({
               data-testid="battery-status"
               data-battery-power={powerStatus ?? 'battery'}
             >
-              {powerStatus ? powerStatusLabel[powerStatus] : toneLabel[tone]}
+              {batteryStatusWord(powerStatus, tone)}
             </span>
           </div>
           <div className="frameos-muted mt-1 truncate text-[11px]">
@@ -637,23 +615,6 @@ function ServerRenderOffer({
   )
 }
 
-function forecastReason(analysis: BatteryAnalysis, loading: boolean): string {
-  if (loading) {
-    return 'Loading the battery history…'
-  }
-  switch (analysis.reason) {
-    case 'plugged-in':
-      return 'On external power — nothing to forecast while it charges.'
-    case 'no-samples':
-      return 'No battery readings yet.'
-    case 'no-drain':
-      return 'No drain measured yet since the last charge — check back in a few hours.'
-    case 'too-few-samples':
-    default:
-      return 'Too few readings since the last charge to forecast — check back in a few hours.'
-  }
-}
-
 function BatteryForecastControls({
   analysis,
   loading,
@@ -676,7 +637,7 @@ function BatteryForecastControls({
   if (!currentForecast) {
     return (
       <div className="frameos-muted text-[11px]" data-testid="battery-forecast-empty">
-        {forecastReason(analysis, loading)}
+        {batteryForecastReason(analysis.reason, loading)}
       </div>
     )
   }
@@ -693,11 +654,7 @@ function BatteryForecastControls({
           ) : null}
         </div>
         <div className="frameos-muted text-[10px]">
-          {analysis.confidence === 'good'
-            ? `Based on ${analysis.segment?.samples.length ?? 0} readings since the last charge.`
-            : `Rough: only ${formatCycle(
-                (analysis.segment ? analysis.segment.end - analysis.segment.start : 0) / 1000
-              )} of readings since the last charge.`}
+          {batteryForecastBasis(analysis)}
         </div>
       </div>
       {analysis.deepSleep ? (

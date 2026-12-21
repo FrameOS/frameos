@@ -152,6 +152,11 @@ struct DeployProgressBar: View {
 struct FrameStatusLine: View {
     @Environment(AppModel.self) private var app
     let frame: Frame
+    /// The frame's scenes and the one showing, for the battery sheet (a
+    /// frame's page has them; a list does not).
+    var scenes: [JSONValue]?
+    var activeSceneId: String?
+    @State private var showingBattery = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -161,11 +166,18 @@ struct FrameStatusLine: View {
                     StatusDot(tone: FrameStatus.tone(frame))
                     Text(FrameStatus.headline(frame))
                         .font(.subheadline.weight(.medium))
-                    if let battery = BatteryReading(frame) {
-                        Label("\(battery.percent)%", systemImage: battery.symbol)
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption)
-                            .foregroundStyle(battery.percent <= 15 ? .red : .secondary)
+                    if let battery = BatteryReading(app.batteryMetrics(frame)) {
+                        // The charge opens the battery sheet (the SPA's popover):
+                        // a borderless button, so a list row keeps its own tap.
+                        Button { showingBattery = true } label: {
+                            Label("\(battery.percent)%", systemImage: battery.symbol)
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption)
+                                .foregroundStyle(battery.percent <= 15 ? .red : .secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Battery \(battery.percent)%")
+                        .accessibilityHint("Shows the battery's history and forecast")
                     }
                 }
                 if let deploy = DeployProgress.view(frame) {
@@ -181,16 +193,21 @@ struct FrameStatusLine: View {
                 }
             }
         }
+        .task(id: frame.id) { await app.loadNewestMetrics(frame) }
+        .sheet(isPresented: $showingBattery) {
+            BatterySheet(frameId: frame.id, scenes: scenes, activeSceneId: activeSceneId)
+                .presentationDetents([.medium, .large])
+        }
     }
 }
 
-/// The battery as the device reports it in its metrics (`last_metrics`).
+/// The battery as the device reports it in its metrics (`last_metrics`, or a
+/// backend's newest reading: `AppModel.batteryMetrics`).
 struct BatteryReading {
     let percent: Int
     let charging: Bool
 
-    init?(_ frame: Frame) {
-        let metrics = frame.lastMetrics
+    init?(_ metrics: [String: JSONValue]) {
         guard let value = metrics["batteryPercent"]?.doubleValue else { return nil }
         if metrics["onBattery"]?.boolValue == false && metrics["charging"]?.boolValue != true && value <= 0 { return nil }
         percent = max(0, min(100, Int(value.rounded())))

@@ -73,7 +73,9 @@
   `upgrade-stops-fixtures.json` (`upgradeStops.ts`),
   `frame-update-fixtures.json` (`fleetUpdateLogic.ts`),
   `add-frame-fixtures.json` (`adoptFrame.ts` and the rest of Add frame: the
-  doc's section of that name). Change the SPA
+  doc's section of that name), `battery-fixtures.json` (`batteryForecast.ts`:
+  the battery sheet, written by the SPA's functions with `pnpm
+  battery:fixtures`). Change the SPA
   function, its two ports and the corpus together; the SPA's runners are
   `cloud/apps/auth-web/src/test/shared-spa/*-fixtures.test.ts`.
 - A backend's scene and album installs are its own MCP tools

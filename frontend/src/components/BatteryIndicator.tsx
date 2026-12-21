@@ -1,20 +1,8 @@
 import clsx from 'clsx'
 
-export type BatteryTone = 'full' | 'ok' | 'low' | 'critical'
+import { batteryTone, type BatteryTone } from '../utils/batteryForecast'
 
-/** Color band for a charge level: green down to 50, amber to 20, red below. */
-export function batteryTone(percent: number): BatteryTone {
-  if (percent >= 80) {
-    return 'full'
-  }
-  if (percent >= 50) {
-    return 'ok'
-  }
-  if (percent >= 20) {
-    return 'low'
-  }
-  return 'critical'
-}
+export { batteryTone, type BatteryTone }
 
 export function clampBatteryPercent(value: unknown): number | null {
   const percent = typeof value === 'number' ? value : Number(value)

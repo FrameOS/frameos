@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,7 @@ import net.frameos.kit.contracts.DeployProgressView
 import net.frameos.kit.contracts.FrameStatus
 import net.frameos.kit.contracts.FrameTime
 import net.frameos.kit.core.ApiError
+import net.frameos.kit.core.JsonValue
 import net.frameos.kit.core.PlaneKind
 import net.frameos.kit.core.bool
 import net.frameos.kit.core.double
@@ -187,11 +190,10 @@ fun DeployProgressBar(view: DeployProgressView) {
     }
 }
 
-/** The battery as the device reports it in its metrics (`last_metrics`). */
+/** The battery as the device reports it in its metrics (`last_metrics`, or a backend's newest reading: [AppModel.batteryMetrics]). */
 data class BatteryReading(val percent: Int, val charging: Boolean) {
     companion object {
-        fun of(frame: Frame): BatteryReading? {
-            val metrics = frame.lastMetrics
+        fun of(metrics: Map<String, JsonValue>): BatteryReading? {
             val value = metrics["batteryPercent"].double ?: return null
             val charging = metrics["charging"].bool == true
             if (metrics["onBattery"].bool == false && !charging && value <= 0) return null
@@ -200,20 +202,36 @@ data class BatteryReading(val percent: Int, val charging: Boolean) {
     }
 }
 
-/** The lines under a frame's name: what it is doing, its deploy bar, when it was last seen. */
+/**
+ * The lines under a frame's name: what it is doing, its deploy bar, when it
+ * was last seen. The charge opens the battery sheet (the SPA's popover);
+ * [scenes] and [activeSceneId] are for it, where the page has them.
+ */
 @Composable
-fun FrameStatusLine(frame: Frame, plane: PlaneKind) {
+fun FrameStatusLine(
+    app: AppModel,
+    frame: Frame,
+    plane: PlaneKind,
+    open: (Screen) -> Unit,
+    scenes: List<JsonValue>? = null,
+    activeSceneId: String? = null,
+) {
     val now = rememberNow()
     val deploy = DeployProgress.view(frame, now = now)
+    var showingBattery by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(frame.id) { app.loadNewestMetrics(frame) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StatusDot(FrameStatus.tone(frame, now))
             Text(FrameStatus.headline(frame, now), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            BatteryReading.of(frame)?.let { battery ->
+            BatteryReading.of(app.batteryMetrics(frame))?.let { battery ->
                 Text(
                     "${battery.percent}%${if (battery.charging) " charging" else ""}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (battery.percent <= 15) StatusColors.bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                        .clickable(onClickLabel = "Show the battery's history and forecast") { showingBattery = true }
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
                 )
             }
         }
@@ -233,6 +251,9 @@ fun FrameStatusLine(frame: Frame, plane: PlaneKind) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+    if (showingBattery) {
+        BatterySheet(app, frame.id, plane, scenes, activeSceneId, open) { showingBattery = false }
     }
 }
 

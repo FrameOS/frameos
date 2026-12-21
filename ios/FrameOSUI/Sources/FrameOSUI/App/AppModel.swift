@@ -35,6 +35,11 @@ final class AppModel {
     let logBus = LogBus()
     /// Bumped when a frame's picture changes, keyed by frame id.
     var imageVersions: [String: Int] = [:]
+    /// A backend's frames carry no `last_metrics`: a handful of each one's
+    /// newest samples, asked once its status line shows (the SPA's
+    /// frameMetricsPreviewLogic `newestMetrics`) and followed on the socket.
+    private var newestMetrics: [String: [BatteryMetric]] = [:]
+    private var newestMetricsAskedAt: [String: Date] = [:]
 
     /// What the account's plane can update its frames to (nil until it answered).
     private(set) var releases: FrameReleases?
@@ -94,6 +99,8 @@ final class AppModel {
         releases = nil
         releasesLoadedAt = nil
         updatesAsked = [:]
+        newestMetrics = [:]
+        newestMetricsAskedAt = [:]
         startLive()
         Task { await refreshFrames() }
     }
@@ -256,6 +263,26 @@ final class AppModel {
 
     func frame(_ id: String) -> Frame? { frames.first { $0.id == id } }
 
+    /// What the frame says of its battery: the row's `last_metrics` (the
+    /// cloud's), else its newest reading.
+    func batteryMetrics(_ frame: Frame) -> [String: JSONValue] {
+        if !frame.lastMetrics.isEmpty { return frame.lastMetrics }
+        return BatteryModel.newestReading(newestMetrics[frame.id] ?? []) ?? [:]
+    }
+
+    /// Asks a backend for the frame's newest samples, at most every five
+    /// minutes (the socket brings the rest).
+    func loadNewestMetrics(_ frame: Frame) async {
+        guard let service, current?.kind == .backend, frame.lastMetrics.isEmpty else { return }
+        if let asked = newestMetricsAskedAt[frame.id], Date().timeIntervalSince(asked) < 300 { return }
+        newestMetricsAskedAt[frame.id] = Date()
+        do {
+            newestMetrics[frame.id] = try await service.newestMetrics(frame)
+        } catch {
+            newestMetricsAskedAt[frame.id] = nil
+        }
+    }
+
     func replace(_ frame: Frame) {
         if let index = frames.firstIndex(where: { $0.id == frame.id }) {
             frames[index] = frame
@@ -326,6 +353,7 @@ final class AppModel {
             if line.event == "render:done" { imageVersions[line.frameId, default: 0] += 1 }
         case .newMetrics(let frameId, let sample):
             logBus.publish(metrics: sample, frameId: frameId)
+            if let kept = newestMetrics[frameId] { newestMetrics[frameId] = Array((kept + [sample.batteryMetric]).suffix(10)) }
         case .rendered(let frameId):
             imageVersions[frameId, default: 0] += 1
         }

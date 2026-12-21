@@ -1,4 +1,5 @@
 import type { MetricsType } from '../types'
+import { metricTimestamp } from './metricTimestamp'
 
 /**
  * Throwing away the battery readings a frame's ADC got wrong.
@@ -130,4 +131,32 @@ export function withoutBatteryMisreads(metrics: MetricsType[]): BatteryCheckedMe
     return { ...metric, metrics: cleaned }
   })
   return { metrics: misreadCount === 0 ? metrics : checked, misreadCount }
+}
+
+/** The newest finite battery charge (%) in the metrics, or null. */
+export function latestBatteryPercentFromMetrics(metrics: MetricsType[]): number | null {
+  for (let i = metrics.length - 1; i >= 0; i--) {
+    const percent = Number(metrics[i]?.metrics?.batteryPercent)
+    if (Number.isFinite(percent)) {
+      return Math.max(0, Math.min(100, Math.round(percent)))
+    }
+  }
+  return null
+}
+
+/**
+ * The battery glyph's charge: the newest reading in the preview window, or
+ * else the newest the frame ever sent. A deep-sleeping frame may wake hourly,
+ * daily or weekly, so an empty window says nothing about its battery — only
+ * that it has not checked in lately. `newest` is a handful of the newest
+ * samples fetched without a time limit, oldest first; misreads are dropped
+ * from it the same way the window drops them.
+ */
+export function latestBatteryPercentWithFallback(recent: MetricsType[], newest: MetricsType[]): number | null {
+  return (
+    latestBatteryPercentFromMetrics(recent) ??
+    latestBatteryPercentFromMetrics(
+      withoutBatteryMisreads([...newest].sort((a, b) => metricTimestamp(a) - metricTimestamp(b))).metrics
+    )
+  )
 }

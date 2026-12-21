@@ -77,7 +77,7 @@ struct FrameDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         picture(frame)
-                        FrameStatusLine(frame: frame)
+                        FrameStatusLine(frame: frame, scenes: model.scenes.map(\.scene), activeSceneId: model.states.activeSceneId)
                         actionsRow(frame)
                     }
                     .padding(14)
@@ -104,7 +104,7 @@ struct FrameDetailView: View {
                 Section {
                     picture(frame)
                         .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 8, trailing: 12))
-                    FrameStatusLine(frame: frame)
+                    FrameStatusLine(frame: frame, scenes: model.scenes.map(\.scene), activeSceneId: model.states.activeSceneId)
                     actionsRow(frame)
                 }
             }
