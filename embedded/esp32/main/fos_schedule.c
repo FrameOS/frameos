@@ -46,7 +46,13 @@ static SemaphoreHandle_t s_lock = NULL;
 static schedule_event_t *s_events = NULL;
 static int s_event_count = 0;
 static int s_utc_offset_minutes = 0;
-static int64_t s_last_fired_minute = -1;
+/* The last evaluated minute survives a deep sleep: the tick loops that call
+ * fos_schedule_tick run only while the frame stays awake, so on a battery
+ * frame's wake this cursor is what the catch-up window replays from — events
+ * whose minutes fell inside the sleep fire late here, oldest first (the slow
+ * render's rule in fos_schedule_catchup.h, now also the deep-sleep's), instead
+ * of being lost with a fresh boot's volatile zero. */
+RTC_DATA_ATTR static int64_t s_last_fired_minute = -1;
 
 /* The reboot marker + catch-up window rules live in fos_schedule_catchup.h
  * (host-tested); this file persists the marker and applies the window. */

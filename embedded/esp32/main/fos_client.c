@@ -5424,6 +5424,20 @@ static void client_task(void *arg)
         /* Not gated on wake_check_seconds: a keep-awake hold (a verb that
          * arrived as the pass ended) also lands here with the due date still
          * ahead, and used to render the same scene a second time. */
+        /* The wall-clock schedule is evaluated on every pass, deep-sleep wakes
+         * included. Its tick loops run only while the frame stays awake — a
+         * battery frame's pass ends in esp_deep_sleep without entering one —
+         * so without this its events are synced and stored every wake but never
+         * fired: hours of "schedule:set … unchanged" with no schedule:fire
+         * anywhere, renders running on the interval cadence instead. A fired
+         * event lands here before the switch below is taken, so a
+         * setCurrentScene rides the same path as a cloud one; force_render
+         * stands the check-in skip down and this wake paints what fired. The
+         * cursor in fos_schedule.c survives the sleep, letting the catch-up
+         * window replay the minutes it covered — oldest first, last scene wins. */
+        if (fos_schedule_tick()) {
+            force_render = true;
+        }
         /* This pass switched the resident scene (a cloud "install and
          * activate", a setCurrentScene, a deploy that landed since boot):
          * the panel shows the previous one, so a check-in wake renders
