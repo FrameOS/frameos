@@ -1244,7 +1244,7 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     EPD_7IN5B_V2_WaitUntilIdle();
 
     gdew_cmd(0x91); /* partial in */
-    gdew_cmd(0x90); /* partial window: tight dirty bounding box only */
+    gdew_cmd(0x90); /* partial window: the box around what changed */
     gdew_data((uint8_t)(x1 >> 8));
     gdew_data((uint8_t)(x1 & 0xF8));
     gdew_data((uint8_t)(x2 >> 8));
@@ -1253,9 +1253,9 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
     gdew_data((uint8_t)(y1 & 0xFF));
     gdew_data((uint8_t)(y2 >> 8));
     gdew_data((uint8_t)(y2 & 0xFF));
-    gdew_data(0x01); /* PT_SCAN: scan inside partial window only */
+    gdew_data(0x01); /* PT_SCAN 1: the gates scan inside and outside it, as before */
 
-    /* Previous B/W dirty window -> 0x13 */
+    /* The box of the plane on the glass -> 0x13 */
     gdew_cmd(0x13);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);
@@ -1270,7 +1270,7 @@ static esp_err_t try_gdew075z08_bw_partial(const uint8_t *buf, size_t len)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    /* New B/W dirty window -> 0x10 */
+    /* The box of the new black-and-white plane -> 0x10 */
     gdew_cmd(0x10);
     DEV_Digital_Write(EPD_DC_PIN, 1);
     DEV_Digital_Write(EPD_CS_PIN, 0);

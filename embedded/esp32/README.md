@@ -133,7 +133,8 @@ main/tests/               host tests for the IDF-free modules (plain `cc`, no ID
                           (test_esp32_lan_access.py: fos_lan_access + fos_panel_draw), SD probe, board,
                           power, wake, panic note, battery-filter, version, Wi-Fi network order, OTA download, LCD splash and loading mark,
                           slot cache, refresh queue, TLS session table (test_esp32_tls_sessions.py), login
-                          throttle (test_esp32_http_gate.py), certificate dates (test_esp32_tls_dates.py)
+                          throttle (test_esp32_http_gate.py), a thin client's log lines to its backend
+                          (test_esp32_stub_log.py: fos_stub_log.c), certificate dates (test_esp32_tls_dates.py)
                           (lcd_loading.c) and scene-event (contract table +
                           fos_events.c dispatch) tests run from the backend's
                           pytest suite (backend/app/tasks/tests/test_esp32_*.py, which also
