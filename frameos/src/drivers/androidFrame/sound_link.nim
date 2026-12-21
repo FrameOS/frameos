@@ -33,9 +33,22 @@
 ## Pure but for sound_remote's calls: the driver's input thread reads the
 ## socket and writes what this says (androidFrame.nim). Values only, no ref
 ## kept between calls (frameos/driver_abi). Tests: tests/test_sound_link.nim.
+##
+## Linked only where the runtime's sound is the app's (`Linked`: sound.nim's
+## `remoteSound`, the Android runtime this driver is compiled into). Every
+## Linux release also builds the driver as drivers/androidFrame.so, where the
+## runtime plays through ALSA: sound_remote there would be a second mixer in
+## the library that nobody hears, and its C (the remote player's header,
+## frameos/types and QuickJS through sound.nim) is not in a driver's build.
+## There the app's sound lines are taken and nothing plays.
 
-import std/[json, strutils]
-import frameos/sound_remote
+import std/strutils
+
+const Linked* = defined(android) or defined(frameosRemoteSound)
+
+when Linked:
+  import std/json
+  import frameos/sound_remote
 
 const
   BlockFramesMax* = 16384
@@ -130,61 +143,64 @@ proc hear*(link: var SoundLink, line: string, setVolume: VolumeSetter): bool =
   ## this one's (a touch, the accelerometer).
   if line.len < 2 or line[1] != ' ' or line[0] notin {'o', 'r', 'v'}:
     return false
-  case line[0]
-  of 'o':
-    let parts = line.split(' ', 2)
-    if parts.len >= 2:
-      remoteSoundStart(number(parts[1], 48000), OutputAndroid, if parts.len > 2: parts[2].strip() else: "")
-      if not link.on:
-        link.playsSent = ""
-      link.on = true
-  of 'r':
-    if link.on:
-      try:
-        remoteHeard(parseJson(line[2 .. ^1]))
-      except CatchableError:
-        discard
-  of 'v':
-    let parts = line.splitWhitespace()
-    if parts.len == 2 and parts[1] == "fixed":
-      link.heardVolume = true
-      link.sayVolume = true
-    elif parts.len >= 3:
-      let volume = if parts[1] == "-": -1 else: clamp(number(parts[1], -2), -2, 100)
-      if volume >= -1:
-        let muted = parts[2] == "1"
-        link.exchanged = (volume, muted)
-        # Whatever the runtime held before is older than this.
-        link.volumeSeen = remoteVolume().generation
+  when Linked:
+    case line[0]
+    of 'o':
+      let parts = line.split(' ', 2)
+      if parts.len >= 2:
+        remoteSoundStart(number(parts[1], 48000), OutputAndroid, if parts.len > 2: parts[2].strip() else: "")
+        if not link.on:
+          link.playsSent = ""
+        link.on = true
+    of 'r':
+      if link.on:
+        try:
+          remoteHeard(parseJson(line[2 .. ^1]))
+        except CatchableError:
+          discard
+    of 'v':
+      let parts = line.splitWhitespace()
+      if parts.len == 2 and parts[1] == "fixed":
         link.heardVolume = true
-        if not setVolume.isNil:
-          setVolume(volume, muted)
-  else:
-    discard
+        link.sayVolume = true
+      elif parts.len >= 3:
+        let volume = if parts[1] == "-": -1 else: clamp(number(parts[1], -2), -2, 100)
+        if volume >= -1:
+          let muted = parts[2] == "1"
+          link.exchanged = (volume, muted)
+          # Whatever the runtime held before is older than this.
+          link.volumeSeen = remoteVolume().generation
+          link.heardVolume = true
+          if not setVolume.isNil:
+            setVolume(volume, muted)
+    else:
+      discard
   true
 
 proc heard*(link: SoundLink, said: AppSaid) =
   ## A block: what was heard of one sound, its meters' history.
-  if link.on and said.frames.len >= 2:
-    remoteSamples(said.id, unsafeAddr said.frames[0], said.frames.len div 2)
+  when Linked:
+    if link.on and said.frames.len >= 2:
+      remoteSamples(said.id, unsafeAddr said.frames[0], said.frames.len div 2)
 
 proc due*(link: var SoundLink, nowMs: int64): seq[string] =
   ## The lines to send the app now: the plays when they changed, the frame's
   ## volume when the runtime moved it.
-  if not link.on:
-    return
-  let plays = $remotePlays(nowMs)
-  if plays != link.playsSent:
-    link.playsSent = plays
-    result.add "P " & plays
-  if link.heardVolume:
-    let held = remoteVolume()
-    if held.generation != link.volumeSeen or link.sayVolume:
-      link.volumeSeen = held.generation
-      if (held.volume, held.muted) != link.exchanged or link.sayVolume:
-        link.sayVolume = false
-        link.exchanged = (held.volume, held.muted)
-        result.add "V " & $held.volume & " " & (if held.muted: "1" else: "0")
+  when Linked:
+    if not link.on:
+      return
+    let plays = $remotePlays(nowMs)
+    if plays != link.playsSent:
+      link.playsSent = plays
+      result.add "P " & plays
+    if link.heardVolume:
+      let held = remoteVolume()
+      if held.generation != link.volumeSeen or link.sayVolume:
+        link.volumeSeen = held.generation
+        if (held.volume, held.muted) != link.exchanged or link.sayVolume:
+          link.sayVolume = false
+          link.exchanged = (held.volume, held.muted)
+          result.add "V " & $held.volume & " " & (if held.muted: "1" else: "0")
 
 proc pollMs*(link: SoundLink): int =
   ## How long the driver may wait for the app before it looks again.
@@ -194,6 +210,7 @@ proc pollMs*(link: SoundLink): int =
 
 proc gone*(link: var SoundLink) =
   ## The app went: every sound fails, and nothing plays until it is back.
-  if link.on:
-    remoteSoundStop()
+  when Linked:
+    if link.on:
+      remoteSoundStop()
   link = SoundLink()
