@@ -688,11 +688,14 @@ block a_list_that_scrolls:
   proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
     result = SvgNode(tag: tag, attrs: @[("class", classes)])
     for c in children: result.children.add c
-  proc page(i: int, list, row: string): SvgNode =
+  proc page(i: int, list, row: string, count: int, dots: bool): SvgNode =
     result = el("div", "flex flex-col h-full bg-zinc-950 text-white")
     result.children.add el("div", "h-6 px-2 text-xs", SvgNode(text: "Scenes"))
     let rows = el("div", list)
-    for k in 0 ..< 40:
+    for k in 0 ..< count:
+      if dots:
+        rows.children.add el("div", row)
+        continue
       let on = k == 9 and i mod 7 == 3 # a row lit for a moment: damage of its own
       rows.children.add el("div",
         if on: "flex items-center gap-2 p-1 rounded-lg bg-amber-300 text-black" else: row,
@@ -700,7 +703,7 @@ block a_list_that_scrolls:
         el("span", "text-sm", SvgNode(text: "Scene number " & $k)))
     result.children.add rows
   proc scrolls(format: PixelFormat, steps: openArray[float], list = "flex-1 overflow-y-auto flex flex-col gap-1 px-2",
-      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800"): int =
+      scale = 1, row = "flex items-center gap-2 p-1 rounded-lg bg-zinc-800", count = 40, dots = false): int =
     ## The frames whose pixels moved, of the list scrolled to each of `steps`
     ## in turn through an LCD's two buffers; every frame checked.
     forgetPanelFrames()
@@ -728,7 +731,7 @@ block a_list_that_scrolls:
         input: UiInput
       if key >= 0:
         input.scrollTo(key, 0, y.float32)
-      result = layoutUi(page(i, list, row), SW div scale, SH div scale, input, regions, memo)
+      result = layoutUi(page(i, list, row, count, dots), SW div scale, SH div scale, input, regions, memo)
       if key < 0:
         for r in regions:
           if r.scrollY > 0: key = r.key
@@ -783,4 +786,18 @@ block a_list_that_scrolls:
   # Behind it a gradient, the same everywhere the list goes: drawn as before.
   doAssert scrolls(pfRgbx, Steps[0 .. 8],
     "flex-1 overflow-y-auto flex flex-col gap-1 px-2 bg-gradient-to-b from-zinc-900 to-zinc-700") == 0
+  # A list a little longer than its box, scrolled back to its top: its bar,
+  # nearly as tall as the box and at its edge, meets the strip that scrolls
+  # in across the box's head. The strip is drawn as a box of its own, not as
+  # the box that holds both, which is the whole list (the scene list of the
+  # Advance 7.0", 2026-12-21: none of these moved).
+  let short = scrolls(pfRgb565, [0.0, 3.0, 6.0, 10.0, 14.0, 18.0, 13.0, 7.0, 2.0], count = 7)
+  doAssert short == 3, &"a short list: {short} frames moved"
+  # Dots apart in a grid, more boxes than the compare of the whole list keeps:
+  # the move still says what to draw inside the box, and outside it all is
+  # drawn (the scene list's tiles, a hundred scenes: none of these moved).
+  let many = scrolls(pfRgb565, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 9.0, 6.0],
+    "flex-1 overflow-y-auto grid grid-cols-8 gap-x-4 gap-y-3 px-2", row = "w-2 h-2 rounded-full bg-sky-400",
+    count = 400, dots = true)
+  doAssert many == 7, &"many dots: {many} frames moved"
   echo "a list that scrolls ok"

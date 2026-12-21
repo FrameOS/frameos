@@ -1380,11 +1380,15 @@ proc scrollMove*(previous: DisplayList, placedA: Placed, versions: openArray[(Dl
       let r = a[i].boundsUnder(g.m, g.clip)
       if r.overlaps(window):
         boxes.addBox(r.moved)
-  # What scrolled in.
-  if dy > 0: boxes.addBox(rect(window.x, window.y, window.w, dy.float32))
-  elif dy < 0: boxes.addBox(rect(window.x, window.y + window.h + dy.float32, window.w, -dy.float32))
-  if dx > 0: boxes.addBox(rect(window.x, window.y, dx.float32, window.h))
-  elif dx < 0: boxes.addBox(rect(window.x + window.w + dx.float32, window.y, -dx.float32, window.h))
+  # What scrolled in: boxes of their own, joined with nothing else (two that
+  # overlap are drawn twice, the same pixels). Joined, the strip across the
+  # foot of a short list met its bar, as tall as the window and at its edge,
+  # and the two were the whole window: the scene list of the Advance 7.0"
+  # (no room for a layer) was drawn whole at every step (2026-12-21).
+  if dy > 0: boxes.add rect(window.x, window.y, window.w, dy.float32)
+  elif dy < 0: boxes.add rect(window.x, window.y + window.h + dy.float32, window.w, -dy.float32)
+  if dx > 0: boxes.add rect(window.x, window.y, dx.float32, window.h)
+  elif dx < 0: boxes.add rect(window.x + window.w + dx.float32, window.y, -dx.float32, window.h)
   result.found = true
   result.rects = boxes
 
