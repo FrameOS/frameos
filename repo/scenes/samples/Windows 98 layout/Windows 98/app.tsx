@@ -447,13 +447,19 @@ const Frame = ({ className = '', frame = {}, children }) => (
 // no box of this one's.
 const live = {}
 const liveOf = (id) => live[id] || (live[id] = signal(null))
+// The window's frame and what it holds, read again only when they changed: a
+// move runs Placed and nothing under it (on an ESP32-S3 the window's whole tree
+// was read again at every move).
+const Framed = memo(Frame)
 const Placed = ({ id, box, drag = 0, resize = '', frame, children }) => {
   const moved = liveOf(id).value
   const at = drag && moved && moved.drag === drag ? moved.box : box
   return (
-    <Frame className={`absolute left-[${at.x}px] top-[${at.y}px] w-[${at.w}px] h-[${at.h}px]${resize}`} frame={frame}>
-      {children}
-    </Frame>
+    <div className={`absolute flex left-[${at.x}px] top-[${at.y}px] w-[${at.w}px] h-[${at.h}px]`}>
+      <Framed className={`flex-1 min-w-0${resize}`} frame={frame}>
+        {children}
+      </Framed>
+    </div>
   )
 }
 

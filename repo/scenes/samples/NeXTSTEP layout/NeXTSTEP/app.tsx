@@ -684,12 +684,16 @@ function keepOpen(app, wins, current) {
 // drag before is no box of this one's.
 const live = {}
 const liveOf = (id) => live[id] || (live[id] = signal(null))
+// What a window holds, read again only when it changed: a move runs Placed
+// and nothing under it (on an ESP32-S3 the window's whole tree was read again
+// at every move).
+const Kept = memo(({ children }) => children)
 const Placed = ({ id, box, drag = 0, h = 0, className = '', handlers = {}, children }) => {
   const moved = liveOf(id).value
   const at = drag && moved && moved.drag === drag ? moved.box : box
   return (
     <div className={`absolute left-[${at.x}px] top-[${at.y}px] w-[${at.w}px] h-[${h || at.h}px]${className}`} {...handlers}>
-      {children}
+      <Kept>{children}</Kept>
     </div>
   )
 }

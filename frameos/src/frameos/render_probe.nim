@@ -60,6 +60,11 @@ proc probeAdd*(phase: RenderPhase, ns: int64) {.inline.} =
   accNs[phase] += ns
   inc counts[phase]
 
+when defined(testing):
+  proc probeNsForTest*(phase: RenderPhase): int64 =
+    ## What `phase` took since probeReset, in ns (host benches).
+    accNs[phase]
+
 template probe*(phase: RenderPhase, body: untyped) =
   ## `body`, timed into `phase` when the probe is on. The body is compiled
   ## once (in `if true`, which scopes it as a branch did): an if/else with it
