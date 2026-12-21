@@ -46,7 +46,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 4.2 Component state | done | React's hooks, `useEffect` and context (#1283, #1413), every app's with the tree (4.7), in the scene guide and the declarations |
 | 4.3 The retained node tree | done | reconciled by key and place (#1283); relayout boundaries (#1413); one node per element, no fiber (#1433); every app's (4.7); refs to nodes, set from the layout before the effects (2026-12-20) |
 | 4.4 A display list | done | the layout emits items, no SVG between it and the rasterizer; damage from the items by identity; a render dropped for a press; a drawing's kept frame a list too; +27.0 KB on the image after its cut (2026-12-20, `docs/esp32-image-size.md`) |
-| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules; on the Advance 7.0" a drag is under 2 fps, short of render memory every move (2026-12-20) |
+| 4.5 Layers | in part | a box that scrolls is a ring of rows while it moves, a scroll a copy (#1446, #1450), one move a frame (2026-12-20); a window dragged is a copy of its pixels, the desktop around it its damage, its move a signal (2026-12-20); the DVD logo is drawn from kept coverage at a quarter pixel, measured against whole pixels and exact; a title bar at the top edge drags its window through the input rules; on the Advance 7.0" a window that fits drags at 3.7 to 3.9 fps (2.3 on 2026.12.6), its frame redrawn at both places and its component run each move (2026-12-20) |
 | 4.6 Motion without `get()` | done | Tailwind's transforms, transitions and animations, run by re-laying the last tree a frame (#1413); `origin-*` (2026-12-20); no `style` object (classes are the one way to style); the glide stays on the UI's timer (no frame to gain) |
 | 4.7 Retire the old path | done | one reader for every app, the classic walker gone (#1438); the tree every app's, the memo() slots and signal() splices gone (2026-12-19); the UI's SVG emit, pixie's kept parses, `scrollDamage` and the SVG node's UI fields gone (2026-12-20) |
 | 5.1 One host | not started | |
@@ -997,18 +997,19 @@ switched on per scene until it carries every sample, then the old path goes.
     piece of the list built by a whole `get()` now and then (30 to 46 ms of
     JavaScript and 24 to 40 of parse when it comes), and its first frame,
     which draws the rows in sight when the finger moves at once (60 to 75 ms).
-  - **The first frame of a first drag (traced 2026-12-20, not fixed).** In a
-    desktop the scene list is a hole, and that frame (150 to 200 ms on the
-    SenseCAP: 344 glyphs, 52 masks) is the whole hole drawn from its items,
-    because no buffer has a record of the hole by then. The list's own run
-    in the desktop's once-a-second passes takes the hole's record off the
-    shelf (`takePanelRegion`, before `runChild`) and, drawing nothing, puts
-    none back; the restores that follow find no record in the buffer they
-    copy from (`restorePanelRegion`'s `false`) and copy the hole whole with
-    none. Three passes after the list opens, no record is left. A run that
-    drew nothing should hand the record back, but the rhythm may put a kept
-    picture into the hole after the run without counting a paint
-    (`rhythmAfterRun`), so the fix needs that counted first.
+  - **The first frame of a first drag (2026-12-20).** In a desktop the scene
+    list is a hole, and that frame was 150 to 200 ms on the SenseCAP (344
+    glyphs, 52 masks): the whole hole drawn from its items, because no buffer
+    had a record of the hole by then. The first of the desktop's passes after
+    the list opened put the hole's pixels in from the buffer before
+    (`rhythmMoveHole`) with no record, and every restore after it copied from
+    a buffer with none, until none was left. Now a hole that did not move is
+    brought across by `restorePanelRegion`: only what the two buffers'
+    records say differs, and the record comes along. The first frame is 45 ms
+    (damage 3, the rows coming in 15; `test_windowed_desktops.nim` "a window
+    not due"). What is left of a first drag's worst frame is its release
+    (168 ms): the list's whole `get()` (52 ms) and the rows now in view drawn
+    without the layer (88 ms).
   - **Windows (2026-12-20).** A window dragged across a desktop ran, on
     every move, the desktop's whole `get()` (150 to 230 ms on the Advance
     7.0", #1450's finding), every hole's scene again as a repaint (the
@@ -1034,20 +1035,24 @@ switched on per scene until it carries every sample, then the old path goes.
     desktop around its scene (its stored Tap counter names no layout). Put
     on there with one, the board ran out of room for the window on the
     release (`scene:embed:noMemory`).
-  - **Measured on the Advance 7.0" (2026-12-20)**, the step-4 image, the
-    repo's Windows 98 desktop put on and the board restarted so it is the
-    one loaded (the board's own was a copy from before the signal drag),
-    around Tap counter, its title bar dragged by a made-up finger: 1.7 to
-    1.8 fps, four drags. Each move: `get` 197 to 221 ms, the window's copy
-    61 ms with its damage, the desktop it uncovers 120 to 150 ms of raster.
-    On a host the same move is 0.1 ms of `get` (the board's old desktop
-    0.4) and 4 ms in all: what the board pays is not the desktop's code but
-    memory. Every move it is short of render memory (the probe's `released`,
-    caches let go each frame), and the desktop's JavaScript runs far over
-    the S3's usual ×500 of a host's under it. The next step is room, not
-    code: what an 8 MB board holds around an 800x480 desktop with a window
-    (the release could not embed the window at all there:
-    `scene:embed:noMemory`).
+  - **Measured on the Advance 7.0" (2026-12-20)**, the repo's Windows 98
+    desktop put on and the board restarted so it is the one loaded (the
+    board's own was a copy from before the signal drag), Tap counter in a
+    360x300 window, its title bar dragged along the desk for 3 s, four times:
+    2.3 fps on 2026.12.6, 3.7 to 3.9 on step 4. A frame of it: the window's
+    own component and its layout 55 ms (`get`: its signal, no whole
+    `get()`), 117 ms of raster (fills 77, the title bar's gradient 12), 10
+    of damage. The press and the release are whole `get()`s (the drag in the
+    desktop's state, 150 to 230 ms each).
+  - **A window too big for the desk is never a hole** (the same Tap counter
+    at its own 480x480 on a 404 px high desk): it is cut at the desk's edge
+    and drawn as a picture (232 KB), and with no room for that picture each
+    pass asked again and emptied the glyph and coverage caches
+    (`roomForImage`). Its drag was 1.7 to 1.8 fps, a third of each frame
+    its 27 glyphs drawn anew. Asked again as memory is
+    (`roomForImageAsIs`), a 3 s drag of it lets go once where it let go five
+    times; its frame rate is the same (2.7 to 3.2 fps, a quarter of each
+    frame still glyphs: a cause not found yet).
   - **The DVD logo (2026-12-20), its placement three ways**, on the
     SenseCAP Indicator (the sample in its Windows 98 window, 30 fps asked):
     a quarter pixel (pixie's `snapMoving`, as it was) 28.2 to 29.3 fps, 32

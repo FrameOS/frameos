@@ -211,7 +211,9 @@ cheap is that the pictures are reconciled, not the code:
   The frame's copy of the rows in sight is one block where they are whole
   rows of the canvas's buffer, and on an ESP32 a block of 64 KB or more
   between two 64-byte aligned PSRAM buffers is a DMA copy (pixie's
-  `blockCopier`, `fos_dma_copy.c`). A box a little narrower than the canvas
+  `blockCopier`, `fos_dma_copy.c`), and so is a frame copied in from another
+  of the panel's buffers where it is whole rows (`copyRectInRaw`: 768 KB on
+  the Advance 7.0" was 61 ms of the CPU's). A box a little narrower than the canvas
   (a layout's window, at most an eighth) gets a ring as wide as the canvas
   with the box at its column: its columns around the box are scratch
   (`Image.scratchColumns`), given the canvas's own pixels before the block

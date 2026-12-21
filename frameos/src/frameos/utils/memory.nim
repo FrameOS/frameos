@@ -483,6 +483,12 @@ proc imageBytes*(format: PixelFormat, width, height: int): int =
   of pfGray8: width * height
   of pfGray4: ((width + 1) div 2) * height
 
+proc roomForImageAsIs*(bytes: int): bool =
+  ## `roomForImage` without letting go of anything: asked again for a picture
+  ## refused before, whose refusal already let go of what a render rebuilds.
+  let room = availableRenderBytes()
+  (room <= 0 and not runsAsEmbedded()) or bytes <= room
+
 proc roomForImage*(bytes: int): bool =
   ## Whether one image-sized buffer of `bytes` fits now, before it is asked
   ## for: on an ESP32 an allocation that does not fit is no exception but an

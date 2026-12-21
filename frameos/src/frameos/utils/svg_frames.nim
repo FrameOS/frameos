@@ -280,6 +280,18 @@ proc copyRectInRaw(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
     bpp = target.bytesPerPixel
     d = cast[ptr UncheckedArray[byte]](target.bufferPointer)
     s = cast[ptr UncheckedArray[byte]](source)
+  if r.x == 0 and r.w == target.stride and r.h > 1:
+    # Whole rows of the buffer, back to back: one block, which an ESP32
+    # copies by DMA (pixie's blockCopier, fos_dma_copy.c). A frame copied in
+    # from another buffer was 61 ms of the CPU's on the Advance 7.0" (768 KB),
+    # a window dragged across its desktop at every move (2026-12-20).
+    let
+      offset = target.dataIndex(0, r.y) * bpp
+      bytes = r.h * target.stride * bpp
+      copier = blockCopier
+    if copier.isNil or not copier(d[offset].addr, s[offset].addr, csize_t(bytes)):
+      copyMem(d[offset].addr, s[offset].addr, bytes)
+    return
   for y in r.y ..< r.y + r.h:
     let offset = target.dataIndex(r.x, y) * bpp
     copyMem(d[offset].addr, s[offset].addr, r.w * bpp)

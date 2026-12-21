@@ -384,7 +384,12 @@ suite "windows":
     check image.color(5, 20) == colored("#0000ff") # the scene in front, in its hole
     check hosted["tests/green"].rhythm.embedImage.isNil
     rhythmClockOverride = 1000.01
+    # Refused again at the same size: asked as memory is, nothing let go of
+    # (each pass emptied the glyph cache for it, a window dragged half off a
+    # desk, 2026-12-20).
+    let drops = waitingTextDrops
     image = pass(tight)
+    check waitingTextDrops == drops
     check logged.filterIt(it{"event"}.getStr() == "scene:embed:noMemory").len == 1
     check logged.filterIt(it{"event"}.getStr() == "scene:embed:noMemory")[0]{"bytes"}.getInt() == 3200
     # With the room back, the window shows again.

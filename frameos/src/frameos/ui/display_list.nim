@@ -686,6 +686,13 @@ proc coversOpaque*(list: DisplayList, width, height: int): bool =
     # A drawing: pixie's own answer for its document.
     let svg = first.parsedSvg(list.rootOf(width, height), first.units[0], first.units[1])
     return not svg.isNil and list.rootOf(width, height) == mat3() and svg.coversOpaque(width, height)
+  if first.kind == dlSvg:
+    # A UI whose first paint is an <svg> (a chess board's background): pixie's
+    # answer for its elements where they land on the target, as it answered
+    # for the UI's whole SVG before the display list. Without it such a UI
+    # was drawn whole at every render (the E1003's Chess puzzle, 1.2 s).
+    let svg = first.parsedSvg(list.rootOf(width, height), first.units[0], first.units[1])
+    return not svg.isNil and svg.coversOpaque(width, height)
   if first.kind != dlRect or first.opacity < 1 or first.color.a < 255 or first.w == 0 or first.h == 0:
     return false
   let
@@ -1012,6 +1019,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     boxes: seq[Rect]
     last = -1
     texts: seq[int] # this frame's texts that matched nothing, for a glyph compare
+    svgs: seq[int] # and its <svg>s, for an element compare
   template full() =
     if boxes.len >= maxBoxes:
       return DlDamage(full: true)
@@ -1056,6 +1064,8 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       if not same:
         if item.kind == dlText and item.key != 0:
           texts.add i
+        elif item.kind == dlSvg and item.key != 0 and not item.whole:
+          svgs.add i
         else:
           boxes.addBox(item.boundsUnder(gb.m, gb.clip))
           full()
@@ -1084,6 +1094,41 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       if not found:
         boxes.addBox(item.boundsUnder(gb.m, gb.clip))
       full()
+  # An <svg> in a UI that changed, against the same element's before, element
+  # by element (pixie's damageRects, as a drawing's two frames are): the tree
+  # reads an <svg> anew at every render, so it is never the same item, and
+  # the whole of it was damage. A chess board in a UI drew all its squares
+  # again at every render (the E1003's Chess puzzle, 75 ms to 1.2 s a warm
+  # render, 2026-12-20).
+  for j in svgs:
+    let
+      item = b[j]
+      gb = placedB.groups[placedB.groupOf[j]]
+      at = keyed(item.key)
+    var found = false
+    if at >= 0 and not scratchMatched[at] and a[at].kind == dlSvg and not a[at].whole and
+        a[at].units == item.units:
+      let ga = placedA.groups[placedA.groupOf[at]]
+      if samePlace(ga, gb):
+        let
+          was = a[at].parsedSvg(ga.m, a[at].units[0], a[at].units[1])
+          now = item.parsedSvg(gb.m, item.units[0], item.units[1])
+        if not was.isNil and not now.isNil:
+          let
+            wb = was.paintedBounds()
+            nb = now.paintedBounds()
+            w = int(ceil(max(wb.x + wb.w, nb.x + nb.w)))
+            h = int(ceil(max(wb.y + wb.h, nb.y + nb.h)))
+            d = damageRects(was, now, max(w, 1), max(h, 1), maxBoxes)
+          if not d.full:
+            scratchMatched[at] = true
+            found = true
+            for r in d.rects:
+              let box = rect(r.x.float32, r.y.float32, r.w.float32, r.h.float32)
+              boxes.addBox(if gb.clip.w >= 0: box.cut(gb.clip) else: box)
+    if not found:
+      boxes.addBox(item.boundsUnder(gb.m, gb.clip))
+    full()
   # What the frame before drew that this one does not, where it was.
   i = 0
   while i < a.len:

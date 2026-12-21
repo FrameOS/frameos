@@ -2356,6 +2356,10 @@ proc emitSvg(n: UiNode, x, y, w, h, opacity: float32, drawn: var seq[DlItem], ow
     group.attrs.add(("opacity", num(opacity)))
   group.children = n.src.children
   let made = DlItem(kind: dlSvg, src: group.recolored(n.text.color.hex), units: emitUnits)
+  # Keyed by its element and place, as `take` keys every other item: a changed
+  # <svg> is compared with the same element's before, element by element
+  # (display_list.diffLists), not damaged whole.
+  made.key = int32((own.key + uint32(own.now.len)) and 0x7fff_ffff'u32)
   # The same group as before (same attributes, children and transform) is the
   # same drawing: the last emit's item, its parse kept.
   for k in own.at ..< min(own.at + 4, own.was.len):

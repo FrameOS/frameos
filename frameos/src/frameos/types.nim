@@ -530,6 +530,7 @@ type
     cells*: RhythmCell    ## each rectangle it drew
     embedImage*: Image    ## a `<Scene>`'s own picture (the UI draws it as an image)
     embedRefused*: bool   ## its last picture did not fit the largest free block (logged once)
+    embedRefusedBytes*: int ## and how big it was: the same again is asked without letting go of anything
     embedProps*: string   ## the props last written into its state, as JSON
     quiet*: bool          ## `<Scene wakes={false}>`: never brings the scene holding it forward
     chromePass*: int      ## a UI with holes: the pass that last drew around them

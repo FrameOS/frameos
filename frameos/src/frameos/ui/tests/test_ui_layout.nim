@@ -587,6 +587,53 @@ suite "ui layout":
         if kept[x, y] != whole[x, y]: same = false
     check same
 
+  test "an <svg> in a UI that changed one element is that element's box":
+    # The tree reads an <svg> anew at every render, so it is never the same
+    # item: the whole of it was damage, and a chess board drew all its
+    # squares again at every render (the E1003's Chess puzzle, 75 ms to 1.2 s
+    # a warm render, 2026-12-20). Its elements are compared, as a drawing's.
+    proc board(lit: int): SvgNode =
+      let drawing = SvgNode(tag: "svg", attrs: @[("width", "240"), ("height", "240"), ("viewBox", "0 0 240 240")])
+      for i in 0 ..< 64:
+        let (x, y) = (i mod 8 * 30, i div 8 * 30)
+        let fill = if i == lit: "#f59e0b" elif (i + i div 8) mod 2 == 0: "#eeeed2" else: "#769656"
+        drawing.children.add SvgNode(tag: "rect", attrs: @[("x", $x), ("y", $y), ("width", "30"),
+          ("height", "30"), ("fill", fill)])
+      # Its background is the <svg>'s first element, not a box's: the list's
+      # first paint covers the target only by pixie's answer for the <svg>.
+      drawing.children.insert(SvgNode(tag: "rect", attrs: @[("width", "240"), ("height", "240"),
+        ("fill", "#1e293b")]), 0)
+      el("div", "w-full h-full", drawing)
+    let memo = UiMemo()
+    var regions: seq[UiRegion]
+    let
+      before = layoutUi(board(-1), 240, 240, UiInput(), regions, memo)
+      changed = layoutUi(board(27), 240, 240, UiInput(), regions, memo)
+    var placedA, placedB: Placed
+    before.place(240, 240, placedA)
+    changed.place(240, 240, placedB)
+    keepingParses:
+      check changed.coversOpaque(240, 240)
+      let damage = diffLists(before, placedA, before.versionsOf, changed, placedB)
+      check not damage.full
+      var area = 0'f32
+      for b in damage.boxes: area += b.w * b.h
+      # One square of 30x30 (and its antialiased edge), not the board's 240x240.
+      check damage.boxes.len >= 1
+      check area < 1600
+      # And drawn so, the kept frame is the whole render's.
+      let kept = before.picture(240, 240)
+      for b in damage.boxes:
+        let r = (x: int(floor(b.x)), y: int(floor(b.y)), w: int(ceil(b.x + b.w)) - int(floor(b.x)),
+          h: int(ceil(b.y + b.h)) - int(floor(b.y)))
+        changed.renderInto(kept.view(r.x, r.y, r.w, r.h), r.x, r.y, placedB, 240, 240)
+      let whole = layoutUi(board(27), 240, 240).picture(240, 240)
+      var same = true
+      for y in 0 ..< 240:
+        for x in 0 ..< 240:
+          if kept[x, y] != whole[x, y]: same = false
+      check same
+
   test "a tree that did not change comes back as the same nodes":
     # React's diff, without its API: the second layout of an equal tree (a
     # new walk of the same JSX) takes every node back, laid out and emitted.

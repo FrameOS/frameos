@@ -14,7 +14,7 @@ import ../js_runtime/app_runtime
 import ../layout_choice
 from ../ui/events import uiPressRects
 from ../utils/memory import deviceMemoryBytesOverride, panelMemoryBytes
-from ../utils/svg_frames import svgFramePixelsForTest, beginPanelFrame, endPanelFrame
+from ../utils/svg_frames import svgFramePixelsForTest, beginPanelFrame, endPanelFrame, panelBufferGeneration
 import ../events_gen
 import ./repo_scenes
 
@@ -66,6 +66,35 @@ export function get(app) {
     "fields": [], "apps": {"button": app}, "layout": {"sceneId": layout},
     "nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}},
       {"id": "2", "type": "app", "data": {"keyword": "button", "config": {}}},
+      {"id": "3", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}],
+    "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "3", "targetHandle": "prev"},
+      {"id": "2", "source": "2", "sourceHandle": "fieldOutput", "target": "3", "targetHandle": "fieldInput/image"}]}
+
+# A UI of rows that counts the clicks that reach it, in one of them; due every
+# second, as the scene list is while it opens.
+proc rowsPanel(id, name: string, layout = Layout): JsonNode =
+  let source = """
+export function get(app) {
+  const rows = []
+  for (let i = 0; i < 8; i++) rows.push(<div key={i} className="h-5 px-2 text-sm bg-[#e0f2fe]">{'Row ' + i}</div>)
+  return (
+    <div className="w-full h-full bg-white flex flex-col gap-1"
+      onClick={() => frameos.setState('clicks', (app.state.clicks || 0) + 1)}>
+      <div className="h-5 px-2 text-sm">{'Clicks ' + (app.state.clicks || 0)}</div>
+      {rows}
+    </div>
+  )
+}
+"""
+  let app = %*{"origin": "rows", "name": "rows", "category": "data", "version": "1.0.0", "fields": [],
+    "output": [{"name": "image", "type": "image"}], "sources": {"app.tsx": source,
+      "config.json": $(%*{"name": "rows", "category": "data", "output": [{"name": "image", "type": "image"}],
+        "fields": []})}}
+  %*{"id": id, "name": name, "settings": {"execution": "interpreted", "refreshInterval": 1,
+      "backgroundColor": "#000000"},
+    "fields": [], "apps": {"rows": app}, "layout": {"sceneId": layout},
+    "nodes": [{"id": "1", "type": "event", "data": {"keyword": "render"}},
+      {"id": "2", "type": "app", "data": {"keyword": "rows", "config": {}}},
       {"id": "3", "type": "app", "data": {"keyword": "render/image", "config": {"placement": "stretch"}}}],
     "edges": [{"id": "1", "source": "1", "sourceHandle": "next", "target": "3", "targetHandle": "prev"},
       {"id": "2", "source": "2", "sourceHandle": "fieldOutput", "target": "3", "targetHandle": "fieldInput/image"}]}
@@ -168,7 +197,8 @@ var allScenes = %*[layout, tiling, macos, beos, classicMac, nextstep, os2, omarc
   panel("tests/er-red", "Red", "#ff0000", EReader), panel("tests/er-green", "Green", "#00ff00", EReader),
   panel("tests/er-blue", "Blue", "#0000ff", EReader),
   panel("tests/tl-red", "Red", "#ff0000", TerminalLayout),
-  countingPanel("tests/fast", "Fast", 0.05), countingPanel("tests/slow", "Slow", 600.0)]
+  countingPanel("tests/fast", "Fast", 0.05), countingPanel("tests/slow", "Slow", 600.0),
+  rowsPanel("tests/rows", "Rows")]
 # Enough BeOS scenes for a Deskbar longer than the panel.
 for i in 0 ..< 16: allScenes.add panel("tests/be-" & $i, "Scene " & $i, "#808080", BeOS)
 setUploadedInterpretedScenes(parseInterpretedScenes($allScenes))
@@ -4310,6 +4340,64 @@ suite "a window dragged on a frame that keeps its buffers (an LCD's three)":
         if whole.color(x, y) != last.color(x, y): inc differ
     check differ == 0
     check problems.len == 0
+    rhythmCanvasGeneration = nil
+    desk().state["openScenes"] = %*[]
+    chooseLayout("")
+    discard pass()
+
+suite "a window not due, as a desktop's passes come round an LCD's three buffers":
+  # A scene in a hole that a pass did not run came from the buffer that
+  # showed it last, with no record of what that buffer held there: after a
+  # few of the desktop's passes no buffer had one, and the hole's next render
+  # drew it whole (the scene list's first drag in a desktop, 150 to 200 ms a
+  # frame on the SenseCAP, 2026-12-20). The record comes with the pixels.
+  setup:
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      %*[{"id": "tests/rows", "name": "Rows", "windowSize": "300x220"}]
+
+  test "a click in it after the passes repaints what changed, not the window":
+    var buffers: array[3, Image]
+    for i in 0 .. 2: buffers[i] = newImage(W, H)
+    var turn = 0
+    proc kept(step: float): Image =
+      clock += step
+      rhythmClockOverride = clock
+      let image = buffers[turn mod 3]
+      inc turn
+      beginPanelFrame(image.bufferPointer, 0)
+      let context = ExecutionContext(scene: current, event: "render", payload: %*{},
+        image: image, hasImage: true, loopIndex: 0, loopKey: ".", nextSleep: -1)
+      result = render(current, context)
+      endPanelFrame()
+    rhythmCanvasGeneration = proc(canvas: Image): int64 {.nimcall, raises: [].} = 0
+    panelBufferGeneration = proc(buffer: pointer): int64 {.nimcall, raises: [].} = 0
+    desk().state["openScenes"] = %*[]
+    chooseLayout(Layout)
+    discard focusOn("tests/rows")
+    discard kept(0.01)
+    let rows = hosted["tests/rows"]
+    check isHole(rows)
+    let w = winOf("tests/rows")
+    let (x0, y0, ww, wh) = (w{"x"}.getInt(), w{"y"}.getInt(), w{"w"}.getInt(), w{"h"}.getInt())
+    # Passes a little apart, none of them the window's: each buffer comes
+    # round once with it copied in, and once more.
+    for i in 0 .. 3:
+      discard kept(0.15)
+    check rows.state{"clicks"}.getInt() == 0
+    var drawn: seq[int]
+    for i in 1 .. 3:
+      discard click(x0 + ww div 2, y0 + wh - 20)
+      discard kept(0.05)
+      check rows.state{"clicks"}.getInt() == i
+      drawn.add svgFramePixelsForTest
+    # The counter's row, not the window: in every buffer, the first one round
+    # included.
+    checkpoint "drawn " & $drawn & " of a window of " & $(ww * wh)
+    for n in drawn:
+      check n > 0
+      check n < ww * wh div 6
+    check problems.len == 0
+    panelBufferGeneration = nil
     rhythmCanvasGeneration = nil
     desk().state["openScenes"] = %*[]
     chooseLayout("")

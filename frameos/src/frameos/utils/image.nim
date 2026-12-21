@@ -391,7 +391,13 @@ proc renderListIntoTarget*(list: DisplayList, target: Image, owed: var Option[Co
   ## refused (the render budget).
   if list.isNil or target.isNil or target.width <= 0 or target.height <= 0:
     return false
-  refreshDecodeBudgetInto()
+  # A list decodes nothing (its pictures are decoded), so it lets go of
+  # nothing either: where free memory stayed under RenderMemoryShortBytes (an
+  # 8 MB board around an 800x480 desktop with a window) every frame emptied
+  # the glyph and coverage caches for a decode that never came, and a window
+  # drag drew its 27 glyphs again in 98 ms (the Advance 7.0", 2026-12-20). A
+  # fill that is refused still lets go and tries again (imageFromJsx).
+  refreshDecodeBudgetInto(forDecode = false)
   try:
     if owed.isSome:
       if not list.coversOpaque(target.width, target.height):

@@ -31,7 +31,7 @@ import frameos/panel_shape
 import frameos/refresh_interval
 import frameos/layout_choice
 import frameos/utils/canvas_log
-from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes
+from frameos/utils/svg_frames import forgetPanelRegions, aroundHoles, PixelBox, scrollLayerBytes, restorePanelRegion
 from frameos/loading_mark import LoadingMarkMinIntervalSeconds
 from frameos/utils/memory import availableRenderBytes, availableRenderHeadroomBytes, runsAsEmbedded
 
@@ -442,7 +442,7 @@ proc rhythmHoleShown*(scene: FrameScene, image: Image) =
   r.holePass = passId
   (r.holeOrigin, r.holeStride, r.holeWidth, r.holeHeight) = (image.origin, image.stride, image.width, image.height)
 
-proc rhythmMoveHole*(scene: FrameScene, image: Image): bool =
+proc rhythmMoveHole*(scene: FrameScene, image: Image, recordCame: var bool): bool =
   ## A hole whose holes moved (a window dragged) and that is not due: its
   ## pixels from the canvas the pass before finished on, if nothing but
   ## renders wrote into it since, at the place it had there, at its size (the
@@ -451,6 +451,15 @@ proc rhythmMoveHole*(scene: FrameScene, image: Image): bool =
   ## there from this pass on, as if it had run; false: none, and it runs.
   ## Before, a window dragged across a desktop ran its scene on every frame of
   ## the drag, and every other window's beside it.
+  ##
+  ## `recordCame`: from another buffer at the same place, only what the two
+  ## buffers' records say differs was copied and the record came along
+  ## (svg_frames' restorePanelRegion). The record is what the hole's next
+  ## render there repaints the damage of: without it the scene list's first
+  ## drag in a desktop drew its hole whole (150 to 200 ms on the SenseCAP),
+  ## because the desktop's passes a second apart had copied it about with no
+  ## record three times by then (2026-12-20).
+  recordCame = false
   let r = scene.rhythm
   if r.isNil or image.isNil or passCanvas.isNil or r.holePass != passId - 1 or
       r.holeWidth != image.width or r.holeHeight != image.height or r.holeStride != image.stride or
@@ -470,6 +479,8 @@ proc rhythmMoveHole*(scene: FrameScene, image: Image): bool =
           return false
       elif image.format == pfGray4 and (x - image.origin mod stride) mod 2 != 0:
         return false # half-byte greys move by whole bytes only
+      elif r.holeOrigin == image.origin and restorePanelRegion(image, m.canvas.bufferPointer):
+        recordCame = true
       else:
         copyPixels(image, m.canvas.view(x, y, image.width, image.height))
       var c = r.cellOf(image)
