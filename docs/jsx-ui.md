@@ -338,10 +338,14 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((_, i) =
   that reads a signal gets a record (`js_runtime/jsx_native.nim`), made at
   its first read, so an app with no signals makes none and pays nothing.
 - **Anything else is a whole `get()`**, as before: a handler that set no
-  signal, a different config, the scene's own interval, a render from
-  outside. So the rule an app keeps: a handler that sets a signal changes
-  nothing else that `get()` reads (a module variable it changes there shows
-  at the next whole render).
+  signal, one that set the scene's state (`frameos.setState`, which `get()`
+  reads) with its signals or without, a different config, the scene's own
+  interval, a render from outside. So the rule an app keeps: a handler that
+  sets a signal changes nothing else that `get()` reads but through
+  `frameos.setState` (a module variable it changes there shows at the next
+  whole render). Until 2026-12-21 a handler that set both was drawn as the
+  signals' partial render, the state's change not shown: a desktop's window
+  let go (its drag's signal, its place in the state) went back where it was.
 - **A list wants a signal per item**, as above: one `selected` signal that
   every cell compares with makes every cell run when it is set.
 
@@ -407,7 +411,7 @@ export const get = () => <div className="grid grid-cols-2">{devices.map((d) => <
   for runs again with them, as in React, and `memo(Component)` is the
   comparison: equal props, and it does not run. A handler that set states
   and signals and nothing else gets a render of the marked components and no
-  `get()`; anything else is a whole `get()`, as in "Signals" above, with the
+  `get()`; anything else (the scene's state set too) is a whole `get()`, as in "Signals" above, with the
   same rule for the app. A state set where no handler runs (a timer, a
   fetch's answer, `onEvent`) asks for that render itself.
 - **Children are matched** by `key` among their siblings, else by their
