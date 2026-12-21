@@ -1140,30 +1140,21 @@ proc parseSvgElement(
   elements: var seq[SvgElement]
 )
 
-proc contextOf(svg: Svg, p: SvgProperties): uint64 =
-  ## What a node's children inherit (`p`) and what the document says of
-  ## every node (its user box), hashed: two nodes that are one node parse
+proc contextOf(outer: uint64, node: SvgNode): uint64 =
+  ## What the children of `node` inherit, as a hash: `outer`, what `node`
+  ## inherited, with its tag and attributes (a group's or a nested `<svg>`'s
+  ## properties are those of the one around it read with its own attributes,
+  ## and the document's are its size's), so two nodes that are one node parse
   ## into the same elements under the same context. Never 0.
-  var h = 0xcbf29ce484222325'u64
+  var h = outer
   template mix(v: uint64) = h = (h xor v) * 1099511628211'u64
-  template mixF(f: float32) = mix(cast[uint32](f).uint64)
   template mixS(t: string) =
     mix(t.len.uint64)
     for c in t: mix(c.uint64)
-  for f in [svg.viewBoxWidth, svg.viewBoxHeight, p.strokeWidth, p.strokeMiterLimit, p.opacity, p.fillOpacity,
-      p.strokeOpacity, p.fontSize, p.clip.x, p.clip.y, p.clip.w, p.clip.h]:
-    mixF(f)
-  for v in cast[ptr array[9, float32]](p.transform.unsafeAddr)[]:
-    mixF(v)
-  for d in p.strokeDashArray:
-    mixF(d)
-  mixS(p.fill)
-  mixS(p.fontFamily)
-  mix(cast[uint32](p.stroke).uint64)
-  mix(uint64(p.fontWeight) shl 16 or uint64(p.display) shl 8 or uint64(p.fontItalic) shl 9 or
-    uint64(ord(p.fillRule)) shl 10 or uint64(ord(p.strokeLineCap)) shl 11 or
-    uint64(ord(p.strokeLineJoin)) shl 12 or uint64(ord(p.textAnchor)) shl 4 or uint64(ord(p.baseline)) or
-    uint64(p.strokeDashArray.len) shl 40)
+  mixS(node.tag)
+  for (name, value) in node.attrs:
+    mixS(name)
+    mixS(value)
   h or 1
 
 proc slotOf(node: SvgNode, mask: int): int {.inline.} =
@@ -1216,9 +1207,9 @@ proc parseSvgElement(
   ## stack). In a parse that keeps spans, a node of the parse before
   ## (`previous`) under the same context is its elements again, the very
   ## same objects, and the spans under it come along; anything else is
-  ## parsed and its span kept. A node with a gradient under it is parsed
-  ## every time: the gradients are the document's, not an element's.
-  if parseContexts.len == 0 or node.isText or node.tag in ["defs", "linearGradient", "radialGradient"]:
+  ## parsed and its span kept. A node with a gradient under it (`<defs>`) is
+  ## parsed every time: the gradients are the document's, not an element's.
+  if parseContexts.len == 0 or node.isText:
     node.parseSvgNode(svg, propertiesStack, elements)
     return
   let context = parseContexts[^1]
@@ -1276,7 +1267,7 @@ proc parseSvgNode(
     propertiesStack.add(props)
     let spans = parseContexts.len > 0
     if spans:
-      parseContexts.add svg.contextOf(props)
+      parseContexts.add contextOf(parseContexts[^1], node)
     for child in node.children:
       child.parseSvgElement(svg, propertiesStack, elements)
     discard propertiesStack.pop()
@@ -1490,7 +1481,7 @@ proc parseSvg*(
     parseContexts.setLen(0)
     parseFrom = nil
     if spans and not lateData:
-      parseContexts.add result.contextOf(rootProps)
+      parseContexts.add contextOf(uint64(result.width) shl 32 or uint64(result.height), root)
       if not previous.isNil and previous.spans.len > 0:
         parseFrom = previous
         parseLookup = previous.spanLookup()
