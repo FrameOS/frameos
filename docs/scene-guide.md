@@ -1148,9 +1148,12 @@ export function get(app, context) {
 Some glass cuts its corners off: a rectangle with rounded corners (the
 ESP-Mosaico's 480×480 AMOLED, the CrowPanel 2.01" watch's 240×296).
 `context.cornerRadius` is how round they are, in the app's pixels, when the
-app draws the panel's whole canvas (0 in a window, a split's cell or a
-layout's hole, on square glass and on a round panel, which has
-[its own rules](#round-panels)); `app.frame.cornerRadius` is the panel's. With
+app draws the panel's whole canvas, or a window, a split's cell or a layout's
+hole that reaches one of the glass's corners (a scene under a layout's top
+bar reaches the bottom two; it cannot tell which, so it keeps clear of all
+four). It is 0 in a room that reaches none, on square glass and on a round
+panel, which has [its own rules](#round-panels); `app.frame.cornerRadius` is
+the panel's. With
 `r` that radius, keep text, numbers and buttons out of the corners, and only
 there:
 
@@ -2057,7 +2060,7 @@ interface FrameOSContext {
   round?: boolean;
   /** Whether this scene is drawn again before it is due (a split's panel nothing kept a copy of, a window uncovered on a desktop): show what was shown, and move no slideshow on (2026.12.3+). */
   repainting?: boolean;
-  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md "Rounded corners"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7. */
+  /** How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas, or a window, a split's cell or a layout's hole that reaches one of the glass's corners: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), at most half the room's shorter side, 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them, of all four in a room (it cannot tell which it reaches; docs/scene-guide.md "Rounded corners"). 0 in a room that reaches none; undefined before FrameOS 2026.12.7. */
   cornerRadius?: number;
   [key: string]: any;
 }

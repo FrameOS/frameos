@@ -100,7 +100,7 @@
         "type": "integer",
         "optional": true,
         "sandboxes": ["code", "app"],
-        "description": "How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them (docs/scene-guide.md \"Rounded corners\"). 0 in a window, a split's cell or a layout's hole; undefined before FrameOS 2026.12.7."
+        "description": "How round the glass's corners are, in the app's pixels, where this app draws the panel's whole canvas, or a window, a split's cell or a layout's hole that reaches one of the glass's corners: the radius of the corners the glass cuts off (the ESP-Mosaico, a watch), at most half the room's shorter side, 0 where they are square and on a round panel (which is round). Keep text and buttons clear of them, of all four in a room (it cannot tell which it reaches; docs/scene-guide.md \"Rounded corners\"). 0 in a room that reaches none; undefined before FrameOS 2026.12.7."
       }
     ]
   },

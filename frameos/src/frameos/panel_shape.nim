@@ -61,6 +61,25 @@ proc glassCorners*(device: string, width, height: int): int =
   ## shorter side.
   if panelIsRound(device): 0 else: min(panelCorners(device), min(width, height) div 2)
 
+proc roomCorners*(device: string, panelWidth, panelHeight, x, y, width, height: int): int =
+  ## The glass's corners as a scene drawing in a `width` x `height` room at
+  ## (x, y) of the panel's canvas hears them (`context.cornerRadius`,
+  ## docs/scene-guide.md "Rounded corners"): the whole canvas, or a window, a
+  ## split's cell or a layout's hole with a corner on one of the glass's, which
+  ## the glass cuts as it cuts the panel's (a scene under the Pocket reader
+  ## layout's bar reaches the lower two). A scene cannot tell which of its
+  ## corners that is, so it keeps clear of all four. 0 in a room that reaches
+  ## none, on square glass and on a round panel; at most half the room's
+  ## shorter side.
+  if width <= 0 or height <= 0:
+    return 0
+  let
+    across = x <= 0 or x + width >= panelWidth
+    down = y <= 0 or y + height >= panelHeight
+  if not (across and down):
+    return 0
+  min(glassCorners(device, panelWidth, panelHeight), min(width, height) div 2)
+
 proc cornerCut*(radius, dy: int): int =
   ## How far in from either side the glass starts on a row `dy` pixels in
   ## from its top or bottom edge, under corners of `radius`: the whole radius
