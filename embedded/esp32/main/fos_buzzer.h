@@ -35,7 +35,9 @@
  * The board's status LED (fos_led.h) follows every note: lit while one
  * sounds, dark for a rest and after the last. A frame with an LED and no
  * buzzer (none, or `buzzer_pin -1`) shows the same clicks, ticks and voice
- * cues in light, which is what a microphone next to a buzzer wants.
+ * cues in light, which is what a microphone next to a buzzer wants. A
+ * board's vibration motor (fos_board_extras' motor_pin: the Waveshare AMOLED
+ * 2.06's) follows them too, 30 to 600 ms a note, at any volume.
  */
 #pragma once
 
@@ -46,7 +48,7 @@
 /* Once, early in boot, before anything chirps. */
 void fos_buzzer_init(void);
 /* Whether the frame makes its press sounds anywhere: a buzzer pin, a codec's
- * speaker or a status LED that follows the notes. The frame page offers its
+ * speaker, or a status LED or a vibration motor that follows the notes. The frame page offers its
  * Tap and click sounds only then (fos_frame_settings.c). */
 bool fos_buzzer_sounds(void);
 /* A button press registered: a 14 ms click at the press pitch. Returns at

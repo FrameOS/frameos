@@ -63,6 +63,7 @@ public enum Microphone {
         "waveshare_esp32_s3_epaper_13_3e6",
         "waveshare_esp32_s3_rlcd_4_2",
         "waveshare_esp32_s3_touch_amoled_1_75",
+        "waveshare_esp32_s3_touch_amoled_2_06",
         "espressif_esp_mosaico",
     ]
 

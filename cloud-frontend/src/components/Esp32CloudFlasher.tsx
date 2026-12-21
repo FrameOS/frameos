@@ -190,6 +190,11 @@ const boardChoices = [
     platform: genericPlatform,
   },
   {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    value: 'hw:waveshare_esp32_s3_touch_amoled_2_06',
+    platform: genericPlatform,
+  },
+  {
     label: 'Waveshare ESP32-S3-RLCD-4.2 (4.2" reflective LCD)',
     value: 'hw:waveshare_esp32_s3_rlcd_4_2',
     platform: genericPlatform,

@@ -138,7 +138,7 @@ static void test_event_maps(void)
         "seeed_sensecap_indicator_d1", "sunton_esp32_8048s070", "guition_esp32_4848s040",
         "waveshare_esp32_s3_touch_amoled_1_75", "elecrow_crowpanel_watch_2in01", "elecrow_crowpanel_rotary_1in46",
         "elecrow_crowpanel_5in79", "waveshare_esp32_s3_photopainter", "trmnl_og", "seeed_xiao_ee04",
-        "waveshare_esp32_s3_rlcd_4_2",
+        "waveshare_esp32_s3_rlcd_4_2", "waveshare_esp32_s3_touch_amoled_2_06",
     };
     for (size_t i = 0; i < sizeof(presets) / sizeof(presets[0]); i++) {
         const char *map = event_map(presets[i]);
@@ -471,6 +471,47 @@ static void test_amoled_1_75(void)
     CHECK(strcmp(fos_board_codec_pins(preset), "mclk=42,bclk=9,ws=45,din=10,dout=8,pa=46") == 0, "codec pins");
     CHECK(strcmp(fos_board_sd_pins(preset), "cs=41,sck=2,miso=3,mosi=1") == 0, "TF slot in SPI mode");
     CHECK(strcmp(fos_board_rtc_chip(preset), "pcf85063") == 0, "a PCF85063");
+    char map[1024];
+    fos_board_event_map(preset, map, sizeof(map));
+    CHECK(strstr(map, "\"label\":\"PWR\",\"action\":\"press\"},\"emit\":\"toggleScreen\"") != NULL,
+          "PWR pressed toggles the screen");
+    CHECK(strstr(map, "\"label\":\"BOOT\",\"action\":\"longPress\"},\"emit\":\"voiceChat\"") != NULL,
+          "BOOT held talks");
+    CHECK(strstr(map, "\"edgeSwipe\"") != NULL, "the edges swipe");
+}
+
+/* The Waveshare ESP32-S3-Touch-AMOLED-2.06: PWR on a GPIO that reads high,
+ * its vibration motor, its bus, glass, codec and 1-bit TF slot, and its keys'
+ * rules (the 1.75's). */
+static void test_amoled_2_06(void)
+{
+    const char *preset = "waveshare_esp32_s3_touch_amoled_2_06";
+    const fos_board_extras_t *extras = fos_board_extras(preset);
+    CHECK(extras && extras->high_key_pin == 10 && extras->high_key && strcmp(extras->high_key, "PWR") == 0,
+          "PWR reads high on GPIO10");
+    CHECK(extras && extras->motor_pin == 18, "the motor on GPIO18");
+    CHECK(extras && !extras->keys_high && !extras->touch_key && !extras->cw2017_profile && extras->charge_pin == -1 &&
+              extras->light[0] == -1 && extras->light[1] == -1 && !extras->sd_power_low,
+          "and nothing else of its own");
+    static const char *const others[] = {"xteink_x4_pro", "gooddisplay_esp32_133c02", "espressif_esp_mosaico", "picpak"};
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        const fos_board_extras_t *other = fos_board_extras(others[i]);
+        CHECK(other && other->high_key_pin == -1 && !other->high_key && other->motor_pin == -1,
+              "%s: no high key, no motor", others[i]);
+    }
+    fos_board_key_t keys[4];
+    CHECK(fos_board_expander_keys(preset, keys, 4) == 0, "no expander");
+    CHECK(strcmp(fos_board_touch_pins(preset), "sda=15,scl=14,int=38,rst=9,en=-1") == 0, "touch pins");
+    CHECK(fos_board_touch_mirror(preset) == 0, "the glass as mounted");
+    CHECK(strcmp(fos_board_i2c_buses(preset), "sda=15,scl=14") == 0, "one bus");
+    CHECK(strcmp(fos_board_codec_pins(preset), "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46") == 0, "codec pins");
+    CHECK(strcmp(fos_board_sd_pins(preset), "cs=-1,sck=2,miso=3,mosi=1") == 0, "TF slot as a 1-bit SD bus");
+    CHECK(strcmp(fos_board_rtc_chip(preset), "pcf85063") == 0, "a PCF85063");
+    CHECK(fos_board_buzzer_pin(preset) == -1, "no buzzer: the codec's speaker and the motor");
+    CHECK(fos_board_rails(preset) == NULL, "no rails");
+    char role[16];
+    CHECK(fos_board_key_role(preset, "BOOT", role, sizeof(role)) && strcmp(role, "primary") == 0, "BOOT is Action");
+    CHECK(fos_board_key_role(preset, "PWR", role, sizeof(role)) && strcmp(role, "screen") == 0, "PWR is Screen");
     char map[1024];
     fos_board_event_map(preset, map, sizeof(map));
     CHECK(strstr(map, "\"label\":\"PWR\",\"action\":\"press\"},\"emit\":\"toggleScreen\"") != NULL,
@@ -856,6 +897,7 @@ int main(void)
     test_esp_mosaico();
     test_esp_mosaico_gauge();
     test_amoled_1_75();
+    test_amoled_2_06();
     test_rlcd_4_2();
     test_gooddisplay_133c02();
     test_picpak();

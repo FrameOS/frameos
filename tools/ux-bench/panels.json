@@ -200,6 +200,126 @@
    }
   ]
  },
+ "amoled206": {
+  "preset": "waveshare_esp32_s3_touch_amoled_2_06",
+  "panel": "AMOLED_CO5300_410x502",
+  "width": 410,
+  "height": 502,
+  "rotate": 0,
+  "pixelFormat": 9,
+  "touch": true,
+  "round": false,
+  "mic": true,
+  "corners": 114,
+  "canvasBits": 16,
+  "memoryBytes": 5842968,
+  "embedded": true,
+  "keys": [
+   {
+    "label": "PWR",
+    "role": "screen",
+    "pin": 200
+   },
+   {
+    "label": "BOOT",
+    "role": "primary",
+    "pin": 0
+   }
+  ],
+  "gpioButtons": [
+   {
+    "pin": 200,
+    "label": "PWR",
+    "role": "screen"
+   },
+   {
+    "pin": 0,
+    "label": "BOOT",
+    "role": "primary"
+   }
+  ],
+  "eventMap": [
+   {
+    "event": "button",
+    "match": {
+     "label": "PWR",
+     "action": "press"
+    },
+    "emit": "toggleScreen",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "PWR",
+     "action": "longPress"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "label": "BOOT",
+     "action": "longPress"
+    },
+    "emit": "voiceChat",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "role": "back",
+     "action": "press"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "button",
+    "match": {
+     "role": "back",
+     "action": "longPress"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "right"
+    },
+    "emit": "forward",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "left"
+    },
+    "emit": "back",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "bottom"
+    },
+    "emit": "sceneSwitcher",
+    "as": {}
+   },
+   {
+    "event": "edgeSwipe",
+    "match": {
+     "edge": "top"
+    },
+    "emit": "sceneSettings",
+    "as": {
+     "page": "frame"
+    }
+   }
+  ]
+ },
  "mosaico": {
   "preset": "espressif_esp_mosaico",
   "panel": "AMOLED_CO5300_480x480",

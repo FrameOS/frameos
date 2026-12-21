@@ -820,11 +820,12 @@ proc clearOfCorners(width, height, radius: int, where: string) =
 
 lcdBoard = true
 block glass_with_rounded_corners_keeps_the_header_and_tiles_clear_of_them:
-  # The ESP-Mosaico's AMOLED (76 px corners) and the CrowPanel watch's IPS
-  # (66 px on 240x296): Close and the search sit where the glass is at their
+  # The ESP-Mosaico's AMOLED (76 px corners), the CrowPanel watch's IPS
+  # (66 px on 240x296) and the Waveshare 2.06" watch's AMOLED (114 px on
+  # 410x502): Close and the search sit where the glass is at their
   # top, the tiles far enough in that none has a corner off the glass.
   for (device, width, height, radius) in [("amoled.co5300_480x480", 480, 480, 76),
-      ("lcd.gc9309_240x296", 240, 296, 66)]:
+      ("lcd.gc9309_240x296", 240, 296, 66), ("amoled.co5300_410x502", 410, 502, 114)]:
     for count in [5, 20]:
       listed = entries(count)
       let scene = newSwitcher(config(width, height, device), opener = "scene-1")

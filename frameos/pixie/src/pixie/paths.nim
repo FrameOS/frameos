@@ -917,6 +917,7 @@ proc commandsToShapes(
       t: float32       # Where we are at on the curve from [0, 1]
       step = 1.float32 # How far we want to try to move along the curve
       prev = at
+    let before = shape.len
     while t != 1:
       if step <= epsilon(float32):
         raise newException(PixieError, "Unable to discretize arc")
@@ -944,6 +945,15 @@ proc commandsToShapes(
         prev = next
         t += step
         step = min(step * 2, 1 - t) # Optimistically attempt larger steps
+    # The arc ends where it was told to, not where the angles put it: a few
+    # millionths of a pixel off, the next command started from `to` and left
+    # a segment that short between them, often pointing back along the arc.
+    # A stroke's join then saw two turns about, not the small one there was,
+    # and the corner of a rounded rectangle drawn as one path had a seam
+    # across its stroke or a miter sticking out of it (found with the Watch
+    # faces, 2026-12-21); a closed path ending in an arc was not closed.
+    if shape.len > before:
+      shape[^1] = to
 
   var i: int
   while i < path.commands.len:

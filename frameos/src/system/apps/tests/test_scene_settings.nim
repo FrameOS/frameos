@@ -847,10 +847,12 @@ check "nothing_to_set":
   doAssert "This scene has no settings." in texts(pageTree())
 
 check "glass_with_rounded_corners_keeps_the_form_and_the_keyboard_clear_of_them":
-  # The ESP-Mosaico's AMOLED (76 px corners) and the CrowPanel watch's IPS
-  # (66 px on 240x296): Cancel and Save where the glass is at their top, the
+  # The ESP-Mosaico's AMOLED (76 px corners), the CrowPanel watch's IPS
+  # (66 px on 240x296) and the Waveshare 2.06" watch's AMOLED (114 px on
+  # 410x502): Cancel and Save where the glass is at their top, the
   # rows and the keyboard's keys clear of the corners, the end of the list too.
-  for (device, w, h, radius) in [("amoled.co5300_480x480", 480, 480, 76), ("lcd.gc9309_240x296", 240, 296, 66)]:
+  for (device, w, h, radius) in [("amoled.co5300_480x480", 480, 480, 76), ("lcd.gc9309_240x296", 240, 296, 66),
+      ("amoled.co5300_410x502", 410, 502, 114)]:
     let config = FrameConfig(width: w, height: h, device: device, scalingMode: "cover", settings: %*{},
       saveAssets: %*false)
     var fields = newJArray()

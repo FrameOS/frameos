@@ -85,6 +85,7 @@ static const fos_board_keys_t k_board_keys[] = {
     {"sunton_esp32_8048s070", "\x14\x09\x0f\x10\x11\x12", "BOOT=screen", 0x915e4082u},
     {"guition_esp32_4848s040", "\x0f\x10\x11\x12", "", 0xbcd5ec8eu},
     {"waveshare_esp32_s3_touch_amoled_1_75", "\x15\x16\x06\x04\x05\x0f\x10\x11\x12", "PWR=screen BOOT=primary", 0x015e2035u},
+    {"waveshare_esp32_s3_touch_amoled_2_06", "\x15\x16\x06\x04\x05\x0f\x10\x11\x12", "PWR=screen BOOT=primary", 0x00000000u},
     {"waveshare_esp32_s3_rlcd_4_2", "\x06\x02\x03\x04\x05", "BOOT=primary KEY=next", 0x00000000u},
     {"espressif_esp_mosaico", "\x17\x14\x09\x04\x05\x0f\x10\x11\x12", "AI=primary BOOT=screen", 0x00000000u},
     {"elecrow_crowpanel_advance_7", "\x14\x09\x0f\x10\x11\x12", "BOOT=screen", 0x915e4082u},

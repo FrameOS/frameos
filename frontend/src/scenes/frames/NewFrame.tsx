@@ -478,6 +478,18 @@ const WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS: NonNullable<
   pins: { cs: 41, sck: 2, miso: 3, mosi: 1, pwr: -1, det: -1 },
   maxFrequencyKHz: 20000,
 }
+// The Waveshare ESP32-S3-Touch-AMOLED-2.06's AMOLED is the firmware's too (the
+// 1.75's pins), and its TF slot is a 1-bit SD bus (CLK2/CMD1/D0 3, no chip
+// select). Mirrors EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS.
+const WAVESHARE_AMOLED_2_06_SD_CARD_ASSETS: NonNullable<
+  NonNullable<NewFrameFormType['device_config']>['sdCardAssets']
+> = {
+  enabled: true,
+  preset: 'waveshare_esp32_s3_touch_amoled_2_06',
+  mountPath: '/srv/assets',
+  pins: { cs: -1, sck: 2, miso: 3, mosi: 1, pwr: -1, det: -1 },
+  maxFrequencyKHz: 20000,
+}
 // The Waveshare ESP32-S3-RLCD-4.2's ST7305 reflective LCD on the EPD SPI
 // pins (TE in the busy slot, not read), and its TF slot as a 1-bit SD bus
 // (CLK38/CMD21/D0 39, no chip select). Mirrors EMBEDDED_WAVESHARE_RLCD_4_2_PINS.
@@ -789,6 +801,17 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
     psramMB: 8,
     pins: WAVESHARE_AMOLED_1_75_PINS,
     sdCardAssets: WAVESHARE_AMOLED_1_75_SD_CARD_ASSETS,
+  },
+  // A watch: PWR is the Screen key, BOOT the Action key (held, it talks to the
+  // codec's microphones), and a vibration motor ticks with every click.
+  waveshare_esp32_s3_touch_amoled_2_06: {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'amoled.co5300_410x502',
+    flashSize: '32MB',
+    psramMB: 8,
+    pins: WAVESHARE_AMOLED_1_75_PINS,
+    sdCardAssets: WAVESHARE_AMOLED_2_06_SD_CARD_ASSETS,
   },
   // BOOT is the Action key (held, it talks to the codec's microphones) and
   // KEY is Next; the two held together are Back.

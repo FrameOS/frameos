@@ -1,0 +1,205 @@
+[
+  {
+    "id": "cc9007b8-ff59-4090-8a3b-745ec6c2e4c9",
+    "name": "Watch faces",
+    "settings": {
+      "category": "Clocks & time",
+      "execution": "interpreted",
+      "refreshInterval": 1,
+      "renderScale": 1,
+      "backgroundColor": "#000000",
+      "windowSize": "410x502",
+      "icon": "M9 1h6l1 3.2A3 3 0 0 1 18 7v10a3 3 0 0 1-2 2.8L15 23H9l-1-3.2A3 3 0 0 1 6 17V7a3 3 0 0 1 2-2.8ZM9 6.5A1.5 1.5 0 0 0 7.5 8v8A1.5 1.5 0 0 0 9 17.5h6a1.5 1.5 0 0 0 1.5-1.5V8A1.5 1.5 0 0 0 15 6.5ZM11.25 9h1.5v3.4l2 1.2-.75 1.3-2.75-1.6Z",
+      "fullScreen": true
+    },
+    "fields": [
+      {
+        "name": "face",
+        "type": "select",
+        "label": "Face",
+        "options": [
+          {
+            "value": "classic",
+            "label": "Classic"
+          },
+          {
+            "value": "lcd",
+            "label": "Retro LCD"
+          },
+          {
+            "value": "railway",
+            "label": "Railway"
+          },
+          {
+            "value": "rugged",
+            "label": "Rugged"
+          },
+          {
+            "value": "pilot",
+            "label": "Pilot GMT"
+          },
+          {
+            "value": "neon",
+            "label": "Neon"
+          },
+          {
+            "value": "diver",
+            "label": "Diver"
+          },
+          {
+            "value": "terminal",
+            "label": "Terminal"
+          },
+          {
+            "value": "racing",
+            "label": "Racing chronograph"
+          },
+          {
+            "value": "led",
+            "label": "LED matrix"
+          },
+          {
+            "value": "field",
+            "label": "Field"
+          },
+          {
+            "value": "nixie",
+            "label": "Nixie"
+          },
+          {
+            "value": "bauhaus",
+            "label": "Bauhaus"
+          },
+          {
+            "value": "flip",
+            "label": "Flip"
+          },
+          {
+            "value": "minimal",
+            "label": "Minimal"
+          },
+          {
+            "value": "stacked",
+            "label": "Stacked"
+          },
+          {
+            "value": "deco",
+            "label": "Art deco"
+          },
+          {
+            "value": "words",
+            "label": "Words"
+          },
+          {
+            "value": "blueprint",
+            "label": "Blueprint"
+          },
+          {
+            "value": "binary",
+            "label": "Binary"
+          },
+          {
+            "value": "kids",
+            "label": "Kids"
+          },
+          {
+            "value": "arcade",
+            "label": "Arcade"
+          },
+          {
+            "value": "space",
+            "label": "Space"
+          },
+          {
+            "value": "rings",
+            "label": "Rings"
+          },
+          {
+            "value": "daynight",
+            "label": "Day and night"
+          },
+          {
+            "value": "sky",
+            "label": "Sky"
+          }
+        ],
+        "value": "classic",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "colors",
+        "type": "integer",
+        "label": "Colors",
+        "hint": "Which of the face's color schemes: 0 is its first. A swipe up or down, or a tap, moves through them.",
+        "value": "0",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "hour24",
+        "type": "boolean",
+        "label": "24-hour time",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "seconds",
+        "type": "boolean",
+        "label": "Seconds",
+        "hint": "A seconds hand or digits, where the panel is fast enough to tick every second.",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "contrast",
+        "type": "select",
+        "label": "Contrast",
+        "options": [
+          {
+            "value": "auto",
+            "label": "Auto: high contrast where the panel shows no color"
+          },
+          {
+            "value": "color",
+            "label": "Color"
+          },
+          {
+            "value": "high",
+            "label": "High contrast"
+          }
+        ],
+        "value": "auto",
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "app": "watchFaces",
+    "apps": {
+      "watchFaces": {
+        "origin": "watchFaces",
+        "name": "Watch faces",
+        "category": "data",
+        "description": "Two dozen watch faces, analog and digital, for a frame of any size: each fills the panel and follows its rounded corners, and shows the date, the battery and the Wi-Fi where the frame can tell. Swipe left or right for another face, up or down (or tap) for its other colors.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Watch faces/config.json",
+          "app.tsx": "./Watch faces/app.tsx",
+          "kit.tsx": "./Watch faces/kit.tsx",
+          "analog.tsx": "./Watch faces/analog.tsx",
+          "digital.tsx": "./Watch faces/digital.tsx",
+          "app.test.ts": "./Watch faces/app.test.ts"
+        }
+      }
+    }
+  }
+]

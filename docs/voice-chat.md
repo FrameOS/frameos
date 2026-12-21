@@ -33,7 +33,9 @@ session reads; their voice key is KEY1 on the PhotoPainter and BOOT on the
 other two, and their ES8311 speaker plays the cues a buzzer would. The Waveshare
 **ESP32-S3-Touch-AMOLED-1.75** has the same two codecs (the ES7210's data on
 GPIO10, the ES8311's on GPIO8, the amplifier on GPIO46); its voice key is BOOT
-(GPIO0). The Espressif **ESP-Mosaico** has one
+(GPIO0). So has the **ESP32-S3-Touch-AMOLED-2.06** watch (the ES7210's two
+microphones on GPIO42, the ES8311's data on GPIO40, the amplifier on GPIO46),
+and its voice key is BOOT (GPIO0) too. The Espressif **ESP-Mosaico** has one
 ES8311 at 0x19 and an analog microphone on its own ADC: with no ES7210 on the
 bus, `fos_codec.c` sets the ES8311's ADC up too (esp-bsp's
 `es8311_microphone_config`) and the session reads it the same way; its voice
@@ -69,7 +71,7 @@ frame has no key hold and no microphone path (yet).
   `role` is not read (the firmware knows its keys by label). Every preset's
   map comes from docs/buttons.md's one function: the voice key is the board's
   Action key held (REFRESH on the E1001/E1002/E1003, AI on the Sticky, KEY1 on
-  the PhotoPainter, BOOT on the AMOLED 1.75, the crown on the watch), the Screen key on a board with
+  the PhotoPainter, BOOT on the AMOLED 1.75 and 2.06, the crown on the CrowPanel watch), the Screen key on a board with
   no Action key (the CrowPanel Advance 2.8"'s BOOT), and the rule names it by
   label (`backend/app/utils/button_standard.py`, generated into the
   firmware's `fos_board_keys_gen.h`). The E1004, without a microphone, has

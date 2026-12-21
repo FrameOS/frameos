@@ -14,7 +14,7 @@ import net.frameos.kit.models.Frame
  * pinned to the SPA's by AccelerometerTest, which reads that file.
  */
 object Accelerometer {
-    val hardwarePresets = setOf("seeed_reterminal_sticky", "waveshare_esp32_s3_touch_amoled_1_75", "espressif_esp_mosaico")
+    val hardwarePresets = setOf("seeed_reterminal_sticky", "waveshare_esp32_s3_touch_amoled_1_75", "waveshare_esp32_s3_touch_amoled_2_06", "espressif_esp_mosaico")
 
     fun present(frame: Frame): Boolean {
         frame.hardware["imu"].strictBool?.let { return it }

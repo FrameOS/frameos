@@ -157,6 +157,17 @@ void fos_animation_frame_done(fos_animation_t *a, int64_t start_us, int64_t end_
  * what it asked for, not its interval. */
 void fos_animation_asked(fos_animation_t *a, int64_t start_us, int64_t asked_us);
 
+/* What the render that started at `start_us` left for the next frame: its
+ * nextSleep (logic/nextSleepDuration) when it set one (0 or more), else the
+ * scene's interval as the render left it (more than 0), which is how a scene
+ * in a layout says when it is next due (scene_rhythm.nim: the layout's wait
+ * is until the scene it wraps is due again). Neither: the period
+ * fos_animation_frame_done went by. Without the interval, a frame came a
+ * period after the one before, the period of the render before it: a pass
+ * too early, the scene not due in it, then one too late (a watch face in a
+ * layout ran two passes a second and ticked up to 0.45 s late, 2026-12-21). */
+void fos_animation_render_left(fos_animation_t *a, int64_t start_us, double next_sleep_s, double interval_s);
+
 /* The frame that started at `start_us` was a scene's first, its start: the
  * runtime compiled its code and drew it for the first time (the Pixel toys
  * on the SenseCAP Indicator, 0.6 s; a copy that built its palettes as it

@@ -12,6 +12,7 @@
 export const ACCELEROMETER_HARDWARE_PRESETS: readonly string[] = [
   'seeed_reterminal_sticky',
   'waveshare_esp32_s3_touch_amoled_1_75',
+  'waveshare_esp32_s3_touch_amoled_2_06',
   'espressif_esp_mosaico',
 ]
 

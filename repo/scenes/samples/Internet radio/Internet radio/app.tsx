@@ -529,6 +529,9 @@ export function get(app, context) {
   const side = round ? insideCircle(W, H) : 0
   const rw = round ? side : W
   const rh = round ? side : H
+  // Glass with its corners rounded off (a watch): every page keeps this far
+  // in from each edge, which keeps its buttons on the glass at the corners.
+  const inset = round ? 0 : Math.ceil((context.cornerRadius || 0) * 0.35)
   const z = sizesOf(rw, rh)
   let page: any
   if (view === 'playing' && tuned.s) {
@@ -538,7 +541,7 @@ export function get(app, context) {
     const station: Station = named ? { ...tuned.s, n: meta.name.trim() } : tuned.s
     page = (
       <NowPlaying
-        app={app} t={t} z={z} W={rw} H={rh} round={round} station={station} tuned={tuned} status={status}
+        app={app} t={t} z={z} W={rw} H={rh} round={round} inset={inset} station={station} tuned={tuned} status={status}
         song={status.live ? songOf(sound) : null}
         levels={showLevels && status.live} favorite={favorites.some((each) => sameStation(each, station))}
         stopsAt={stopsAt} volume={volumeOf(app)} muted={muteOf(app, sound)} pictures={s.pictures}
@@ -548,7 +551,7 @@ export function get(app, context) {
   } else {
     page = (
       <Browse
-        app={app} t={t} z={z} W={rw} H={rh} round={round} view={view} shelf={shelf}
+        app={app} t={t} z={z} W={rw} H={rh} round={round} inset={inset} view={view} shelf={shelf}
         items={shelf.kind === 'favorites' ? favorites : listed.key === shelfKey(shelf) ? listed.items : []}
         favorites={favorites} countries={countries.list} tuned={tuned} status={status} pictures={s.pictures}
         note={[said, problem, listProblem, here.ok ? '' : here.why].filter((x) => x).join(' ')} stale={!!listProblem && listed.key === shelfKey(shelf)}
@@ -578,7 +581,7 @@ const kbpsText = (station: Station) => [station.k, station.b ? `${station.b} kbp
 const aboutOf = (station: Station) => [station.t, station.c, kbpsText(station)].filter((x) => x).join(' · ')
 
 function NowPlaying(props: {
-  app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; station: Station; tuned: Tuned; status: Status
+  app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; inset: number; station: Station; tuned: Tuned; status: Status
   song: { artist: string; title: string } | null; levels: boolean; favorite: boolean; stopsAt: number; volume: number
   muted: string; pictures: boolean; note: string
 }) {
@@ -586,7 +589,7 @@ function NowPlaying(props: {
   const s = z.s
   const tall = H > W * 1.25
   const narrow = W < 640 || round
-  const pad = s(round ? 4 : 18)
+  const pad = Math.max(s(round ? 4 : 18), props.inset)
   // The picture takes its share of the room, up to what suits the words beside it.
   const art = Math.min(
     s(tall ? 300 : 230),
@@ -715,7 +718,7 @@ export function shelfTitle(shelf: Shelf, countries: Country[]) {
 }
 
 type BrowseProps = {
-  app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; view: View; shelf: Shelf; items: Station[]; favorites: Station[]
+  app: any; t: Theme; z: Sizes; W: number; H: number; round: boolean; inset: number; view: View; shelf: Shelf; items: Station[]; favorites: Station[]
   countries: Country[]; tuned: Tuned; status: Status; pictures: boolean; note: string; stale: boolean; loading: boolean; listedAt: number
   down: boolean
 }
@@ -723,7 +726,7 @@ type BrowseProps = {
 function Browse(props: BrowseProps) {
   const { app, t, z, W, H, view, shelf, tuned } = props
   const s = z.s
-  const pad = s(props.round ? 4 : 14)
+  const pad = Math.max(s(props.round ? 4 : 14), props.inset)
   const iconsOnly = W / TABS.length < s(80)
   const activeTab = view === 'list' ? shelf.kind : view
   const tabs = (

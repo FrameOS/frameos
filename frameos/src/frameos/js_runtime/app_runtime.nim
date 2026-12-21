@@ -6481,6 +6481,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # shows a picture.
     renderDropped = true
     lastRenderDropped = true
+    rhythmPassDropped()
     dropPanelFrame()
     let (dropTarget, _) = owner.takeDecodeTarget(context, deferBackground = true)
     if not dropTarget.isNil:
@@ -6523,6 +6524,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       drawDropped = false
       renderDropped = true
       lastRenderDropped = true
+      rhythmPassDropped()
   if not intoTarget.isNil:
     if intoTarget.width == requestedWidth and intoTarget.height == requestedHeight:
       let
