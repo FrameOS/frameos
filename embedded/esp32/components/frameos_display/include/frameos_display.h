@@ -382,6 +382,9 @@ uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
  * for a while: pack the canvas and hand it to fos_display_update, not as input. */
 bool fos_display_settle_due(int64_t now_us);
+/* In how many ms the grey partial's settle or its voltages' rest is due
+ * (fos_display_park_if_idle), UINT32_MAX for none: the idle wait's slice. */
+uint32_t fos_display_grey_due_ms(int64_t now_us);
 /* The pulse waveform (docs/epaper-waveforms.md "Pulse"): the glass has not
  * reached the last picture, and the next pulse towards it, started and not
  * waited for (nothing while the last one runs). The waits between renders

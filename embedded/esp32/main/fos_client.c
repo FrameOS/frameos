@@ -6067,6 +6067,9 @@ static void client_task(void *arg)
             /* The pulses that settle the last picture (the pulse waveform):
              * the next as soon as the glass is free, a tick apart. */
             if (fos_display_pulses_due()) max_slice = 1;
+            /* The grey partial's settle and rest, a second or so off: on time. */
+            uint32_t grey_ms = fos_display_grey_due_ms(esp_timer_get_time());
+            if (grey_ms < max_slice) max_slice = grey_ms;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */

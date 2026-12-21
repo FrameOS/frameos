@@ -227,6 +227,13 @@ struct FrameSettingsView: View {
                         let chosen = EpaperWaveforms.waveform(picked.wrappedValue)
                         if !chosen.isStock {
                             Text(EpaperWaveforms.risk).font(.callout).bold().foregroundStyle(.red)
+                            // Whose work it is, right under the risk.
+                            if let url = URL(string: chosen.credit.url) {
+                                Link(chosen.credit.work, destination: url)
+                            }
+                            if let author = URL(string: chosen.credit.authorUrl) {
+                                Link("by \(chosen.credit.author)", destination: author)
+                            }
                             // The frame alone reads the options: one text field, nothing checked here.
                             let options = epaperWaveformOptionsBinding(frame, service)
                             VStack(alignment: .leading, spacing: 4) {
@@ -239,12 +246,6 @@ struct FrameSettingsView: View {
                                         if kept != typed { options.wrappedValue = kept }
                                     }
                                 Text(EpaperWaveforms.optionsHelp(of: chosen)).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let url = URL(string: chosen.credit.url) {
-                                Link(chosen.credit.work, destination: url)
-                            }
-                            if let author = URL(string: chosen.credit.authorUrl) {
-                                Link("by \(chosen.credit.author)", destination: author)
                             }
                         }
                     } header: {

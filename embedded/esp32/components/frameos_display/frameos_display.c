@@ -105,6 +105,14 @@ static int64_t s_last_drawn_us = 0;
  * (fos_client.c), and not 2.5 s after the last picture, the gap between two
  * taps of somebody reading (2026-11-24). */
 #define FOS_PANEL_SETTLE_US (4500 * 1000LL)
+/* The grey partial's settle is a pass of a tenth to a quarter of a second
+ * that flashes nothing: sooner (the reTerminal Sticky, 2026-12-21). */
+#define FOS_PANEL_GREY_SETTLE_US (1500 * 1000LL)
+/* ... and its register mode is left with the voltages off a second after the
+ * last update, the settle it owes first: with them up 10 s (its VCOM on the
+ * glass) darker stains crept into the white after grey updates, and none
+ * after a full refresh, which takes them down at once (the same Sticky). */
+#define FOS_PANEL_GREY_ANALOG_US (1000 * 1000LL)
 /* A partial update sends two whole frames: the SSD1677's rated write clock.
  * The Sticky's SSD2677 takes its 96 KB stream at ESPHome's 10 MHz (Seeed's
  * own code runs the bus at 2, SolarOS at 20: not tried on this wiring). */
@@ -1565,10 +1573,19 @@ bool fos_display_settle_due(int64_t now_us)
 {
     bool owed = (s_greys_owed && s_glass_known) || (s_partial && s_partial->owed && s_partial->owed());
     if (!owed) return false;
-    if (now_us - s_last_partial_us < FOS_PANEL_SETTLE_US) return false;
+    if (now_us - s_last_partial_us < (s_grey4 ? FOS_PANEL_GREY_SETTLE_US : FOS_PANEL_SETTLE_US)) return false;
     /* Whether or not it works out, not again for a while. */
     s_last_partial_us = now_us;
     return true;
+}
+
+uint32_t fos_display_grey_due_ms(int64_t now_us)
+{
+    if (!s_grey || !s_panel_awake || s_panel_rested) return UINT32_MAX;
+    bool owed = s_greys_owed && s_glass_known;
+    int64_t due = s_last_partial_us + (owed ? FOS_PANEL_GREY_SETTLE_US : FOS_PANEL_GREY_ANALOG_US);
+    /* Held off (a finger down, a press queued): not a spin. */
+    return due - now_us < 20000 ? 20 : (uint32_t)((due - now_us) / 1000);
 }
 
 bool fos_display_pulsing(void)
@@ -1696,7 +1713,8 @@ void fos_display_park_if_idle(int64_t now_us)
         return;
     } else if (idle_us >= FOS_PANEL_AWAKE_US && !stays_up) {
         fos_display_park();
-    } else if (idle_us >= FOS_PANEL_ANALOG_US && !s_panel_rested && !controller_keeps) {
+    } else if (idle_us >= (s_grey && !s_greys_owed ? FOS_PANEL_GREY_ANALOG_US : FOS_PANEL_ANALOG_US) &&
+               !s_panel_rested && !controller_keeps) {
         DEV_SPI_Acquire();
         s_partial->rest();
         DEV_SPI_Release();

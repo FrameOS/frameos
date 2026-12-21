@@ -2623,6 +2623,10 @@ check "the_frame_page_offers_an_experimental_waveform":
   doAssert "From Fastwave e-ink driver by Bootdsc (Apache-2.0): github.com/bootdsc/Fastwave-Eink-Driver." in words(),
     words()
   doAssert "Experimental." in words() and "A new waveform restarts the frame." in words(), words()
+  # Whose work it is comes first, right under the risk, before what it does.
+  let said = words()
+  doAssert said.find(EpaperWaveformRisk) < said.find("From Fastwave e-ink driver") and
+    said.find("From Fastwave e-ink driver") < said.find("Black and white updates"), said
   # At the owner's own risk, in bold: red on an LCD's dark page and on paper
   # with color, black on black and white.
   proc classOf(node: SvgNode, text: string): string =

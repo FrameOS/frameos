@@ -351,10 +351,20 @@ four white, the light grey three: `fos_ssd2677_halftone`), so an update is
 the first pass alone and its table stays in the controller. The glass copy
 holds what was drawn (`fos_ssd2677_grey_drawn`, which the ghost count reads
 too), the picture the scene drew stays as it was, and the greys are owed:
-the settle draws them once the pictures have stopped for 4.5 s
-(`fos_display_settle_due`, `settle_panel`), as an update that is not quick
-does. The pass to black and white is then the frame: 189 ms at the default
-drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
+the settle draws them once the pictures have stopped for 1.5 s
+(`fos_display_settle_due`, `settle_panel`; the IT8951's GC16 flashes and
+waits 4.5 s, this settle is a pass that flashes nothing), as an update that
+is not quick does. The pass to black and white is then the frame: 189 ms at
+the default drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
+
+**The voltages go down a second after the last update**
+(`FOS_PANEL_GREY_ANALOG_US`, the settle it owes first; every other partial
+waveform keeps them up 10 s). With them up 10 s, the owner's Sticky
+(2026-12-21) saw darker stains creep into the white after grey updates and
+none after a full refresh, which takes them down at once: the register
+mode's VCOM stays on the glass while they are up. The demo keeps them up
+between partials 1.5 s apart, calls long runs untested, and saw its whites
+read 0.10 lower after some 400 partials, back after twenty minutes' rest.
 
 What a pass's frames do on the glass is the demo's measurement, by webcam, on
 one unit of each controller between 18 and 32 °C: those are the waveform's

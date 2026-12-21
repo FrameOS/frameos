@@ -374,16 +374,18 @@ def gen_nim(default: str, waves: list[dict]) -> str:
 
 
 def page_note(wave: dict) -> str:
-    """The frame page's words under the field: what it does, its warning and
-    whose work it is (the credit shows wherever a waveform is picked)."""
-    note = wave["summary"]
-    if wave["warning"]:
-        note += " " + wave["warning"]
+    """The frame page's words under the field, below the risk: whose work it
+    is first (the credit shows wherever a waveform is picked), then what it
+    does and its warning."""
+    words = []
     credit = wave["credit"]
     if credit["author"]:
         url = credit["url"].removeprefix("https://")
-        note += f" From {credit['work']} by {credit['author']} ({credit['license']}): {url}."
-    return note
+        words.append(f"From {credit['work']} by {credit['author']} ({credit['license']}): {url}.")
+    words.append(wave["summary"])
+    if wave["warning"]:
+        words.append(wave["warning"])
+    return " ".join(words)
 
 
 def gen_python(default: str, waves: list[dict]) -> str:
