@@ -966,9 +966,10 @@ on e-paper the chrome never wakes the frame sooner than its scene would
   corners") the bar pads its ends by 0.6 of the radius and comes down by a
   tenth of it, and the home screen's words at a corner sit 0.35 of it in from
   both edges; a unit is never less than 3.2 px, so a watch's smallest words
-  stay 9 px. A scene under the bar is drawn in a hole, which hears no corners,
-  so its last row can run into the glass's lower corners. That
-  is the one place the layout teaches
+  stay 9 px. A scene under the bar is drawn in a hole that reaches the
+  glass's lower corners, and hears them (`context.cornerRadius`; a hole
+  heard none until 2026-12-21, and a reader's last row ran into them). The
+  help is the one place the layout teaches
   the keys: a rail of tabs beside them on every scene was its first look, and
   nobody used it (removed 2026-11-23; an install that chose it gets the whole
   glass, as "Around the scene: Nothing" does).

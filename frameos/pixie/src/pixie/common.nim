@@ -291,6 +291,11 @@ template data8*(image: Image): ptr UncheckedArray[uint8] =
 template dataIndex*(image: Image, x, y: int): int =
   image.origin + image.stride * y + x
 
+proc ownerOf*(image: Image): Image {.inline.} =
+  ## The image whose pixels `image` is a view of, or `image` itself when it
+  ## owns them: where in it the view sits is `origin` against `stride`.
+  if image.root.isNil: image else: image.root
+
 template isRgbx*(image: Image): bool =
   image.format == pfRgbx
 

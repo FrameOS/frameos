@@ -4,7 +4,9 @@ import strutils
 import math
 import os
 import checksums/md5
+from pixie import Image, ownerOf
 import frameos/types
+from frameos/panel_shape import roomCorners
 import frameos/utils/memory
 import frameos/utils/system
 
@@ -13,6 +15,25 @@ proc renderWidth*(config: FrameConfig): int {.inline.} =
 
 proc renderHeight*(config: FrameConfig): int {.inline.} =
   if config.rotate in [90, 270]: config.width else: config.height
+
+proc canvasCorners*(config: FrameConfig, image: Image): int =
+  ## The glass's corners for a run that draws into `image`, in its pixels
+  ## (`context.cornerRadius`; panel_shape.roomCorners): the frame's canvas,
+  ## or a view of it where the view reaches a corner of it (a layout's hole,
+  ## a window: interpreter.drawIntoHole). An image of its own the canvas's
+  ## size is taken for the canvas, as before views were asked; a smaller one
+  ## (a picture a scene is drawn into) is no room of the panel's.
+  if config.isNil or image.isNil:
+    return 0
+  let
+    width = config.renderWidth
+    height = config.renderHeight
+    owner = image.ownerOf
+  if owner.width != width or owner.height != height:
+    return 0
+  let stride = max(image.stride, 1)
+  roomCorners(config.device, width, height, image.origin mod stride, image.origin div stride,
+    image.width, image.height)
 
 proc panelScale*(config: FrameConfig): float =
   ## How much bigger than a 7.5" 800x480 panel this display is, by its shorter

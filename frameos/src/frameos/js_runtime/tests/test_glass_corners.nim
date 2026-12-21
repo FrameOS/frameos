@@ -95,6 +95,35 @@ suite "glass with rounded corners":
     # A split's cell, a window: a room of its own, whose corners are square.
     check ui.seen(newImage(200, 200)) == (76, 0)
 
+  test "a room of the canvas that reaches a corner of the glass hears them, one that reaches none does not":
+    # A scene under a layout's bar, a window in a corner: views of the frame's
+    # canvas (interpreter.drawIntoHole), whose corner the glass cuts as it
+    # cuts the panel's. Before, a hole heard none, and a reader under the
+    # Pocket reader layout's bar ran its last row into the glass's lower
+    # corners on the watch (2026-12-21).
+    let ui = newUi(told, "tests/corners-room", Mosaico)
+    let canvas = newImage(480, 480)
+    check ui.seen(canvas.view(0, 60, 480, 420)) == (76, 76)
+    check ui.seen(canvas.view(0, 0, 480, 400)) == (76, 76)
+    check ui.seen(canvas.view(300, 300, 180, 180)) == (76, 76)
+    # Never more than half the room's shorter side.
+    check ui.seen(canvas.view(0, 0, 120, 100)) == (76, 50)
+    # Between two bars, or a window in the middle: no corner of the glass.
+    check ui.seen(canvas.view(0, 60, 480, 360)) == (76, 0)
+    check ui.seen(canvas.view(100, 100, 200, 200)) == (76, 0)
+    check ui.seen(canvas.view(0, 100, 200, 200)) == (76, 0)
+    # A view of a view is placed on the canvas all the same: a hole under the
+    # bar of a layout drawn in a room of its own reaches the glass's bottom,
+    # one over the frame's keyboard (docked under the layout) does not.
+    check ui.seen(canvas.view(0, 60, 480, 420).view(0, 20, 480, 400)) == (76, 76)
+    check ui.seen(canvas.view(0, 0, 480, 400).view(0, 60, 480, 340)) == (76, 0)
+    # A picture of the canvas's size that is no view: the canvas, as before.
+    check ui.seen(newImage(480, 480)) == (76, 76)
+    check roomCorners(Mosaico, 480, 480, 0, 60, 480, 420) == 76
+    check roomCorners(Mosaico, 480, 480, 0, 60, 480, 360) == 0
+    check roomCorners("framebuffer", 480, 480, 0, 60, 480, 420) == 0
+    check roomCorners("pimoroni.hyperpixel2r", 480, 480, 0, 60, 480, 420) == 0
+
   test "at render scale 2 in the app's own pixels, and none on a round panel":
     check newUi(told, "tests/corners-scaled", Mosaico, renderScale = 2.0).seen(newImage(480, 480)) == (38, 38)
     check newUi(told, "tests/corners-watch", Watch, 240, 296).seen(newImage(240, 296)) == (66, 66)

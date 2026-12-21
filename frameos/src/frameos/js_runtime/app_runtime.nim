@@ -3772,10 +3772,11 @@ proc contextArgs(ctx: ptr JSContext, e: JsAppEvalEnv, args: var array[17, JSValu
   # photo app reads to show the photo it showed.
   args[15] = nimBoolToJS(ctx, not e.owner.scene.isNil and e.owner.scene.repainting)
   # The glass's corners, in the app's pixels, where this app draws the panel's
-  # whole canvas (docs/scene-guide.md "Rounded corners"); 0 where it draws a
-  # room of its own, as `round` is false there.
-  args[16] = nimIntToJS(ctx, (if whole: cornerRadiusAt(glassCorners(config.device, context.image.width,
-    context.image.height), scale) else: 0).int32)
+  # whole canvas or a room of it that reaches one of them (a layout's hole, a
+  # window: docs/scene-guide.md "Rounded corners"); 0 in a room that reaches
+  # none.
+  args[16] = nimIntToJS(ctx, (if hasCanvas and not config.isNil:
+    cornerRadiusAt(frameos_apps.canvasCorners(config, context.image), scale) else: 0).int32)
 
 proc newJsAppRuntime*(category: string, outputType: string, source: string,
     settingsKeys: seq[string] = @[], sourceName: string = "",
@@ -4554,10 +4555,11 @@ proc paintText(e: JsAppEvalEnv, ctx: ptr JSContext, a1, a2: JSValueConst): JSVal
         size.w, size.h, offsetX, offsetY, MaxTextLayouts)))
     # A round panel's whole canvas: the text keeps inside the circle, as the
     # Text app's does (not in a box, which is a room of its own); on glass
-    # with rounded corners, clear of them.
+    # with rounded corners, clear of them, on the canvas or a room of it that
+    # reaches them (apps.canvasCorners, as the Text app).
     let whole = target.own and image.width == config.renderWidth() and image.height == config.renderHeight()
     let round = whole and panelIsRound(config.device)
-    let corners = if whole: glassCorners(config.device, image.width, image.height) else: 0
+    let corners = if target.own: frameos_apps.canvasCorners(config, image) else: 0
     if not e.runtime.textLayouts.drawTextIn(image, opts, offsetX, offsetY, round, MaxTextLayouts, corners).isNil:
       target.drewIn(0, 0, image.width, image.height)
     return nimBoolToJS(ctx, true)
@@ -6337,12 +6339,18 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     target.input.slow = not panelIsFast(device)
     target.input.paper = panelIsPaper(device)
     # A UI that is a round panel's whole canvas keeps its keyboard on the glass,
-    # and one on glass with rounded corners its keys and scroll bars clear of them.
+    # and one on glass with rounded corners its keys and scroll bars clear of
+    # them, in a room of the canvas that reaches one of them too (a layout's
+    # hole: frameos_apps.canvasCorners, as `context.cornerRadius` says them).
     let whole = not owner.frameConfig.isNil and
       requestedWidth == frameos_apps.renderWidth(owner.frameConfig) and
       requestedHeight == frameos_apps.renderHeight(owner.frameConfig)
     target.input.round = whole and panelIsRound(device)
-    let corners = if whole: cornerRadiusAt(glassCorners(device, requestedWidth, requestedHeight), scale).float32
+    let corners =
+      if owner.frameConfig.isNil: 0'f32
+      elif context.hasImage and not context.image.isNil:
+        cornerRadiusAt(frameos_apps.canvasCorners(owner.frameConfig, context.image), scale).float32
+      elif whole: cornerRadiusAt(glassCorners(device, requestedWidth, requestedHeight), scale).float32
       else: 0'f32
     # A box that scrolls keeps its content's pixels as a layer once it moves
     # (a finger on it, a glide) where a scroll shows at once (a fast panel)
