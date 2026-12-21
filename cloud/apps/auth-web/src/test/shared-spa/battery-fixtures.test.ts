@@ -8,7 +8,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { batteryTone, type BatteryTone } from "../../../../../../frontend/src/components/BatteryIndicator";
 import type { FrameType, MetricsType } from "../../../../../../frontend/src/types";
 import {
   analyzeBattery,
@@ -17,6 +16,7 @@ import {
   batteryForecastReason,
   batteryPowerStatus,
   batteryStatusWord,
+  batteryTone,
   forecastCycleOptions,
   formatCycle,
   formatDrain,
@@ -26,9 +26,12 @@ import {
   serverRenderForecast,
   type BatteryAnalysis,
   type BatteryPowerStatus,
+  type BatteryTone,
 } from "../../../../../../frontend/src/utils/batteryForecast";
-import { batteryMisreadFlags } from "../../../../../../frontend/src/utils/batteryMisreads";
-import { latestBatteryPercentWithFallback } from "../../../../../../frontend/src/scenes/frame/panels/Metrics/metricsLogic";
+import {
+  batteryMisreadFlags,
+  latestBatteryPercentWithFallback,
+} from "../../../../../../frontend/src/utils/batteryMisreads";
 
 type Forecast = { cycleSeconds: number; drainPerDay: number; hoursRemaining: number; emptyAt: number } | null;
 type Offer =

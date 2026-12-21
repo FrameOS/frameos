@@ -1,4 +1,3 @@
-import type { BatteryTone } from '../components/BatteryIndicator'
 import type { FrameType, MetricsType } from '../types'
 import { withoutBatteryMisreads } from './batteryMisreads'
 import { presetWakeCheckSeconds } from './presetSleep'
@@ -34,6 +33,22 @@ import { sceneIdsRefer } from './systemScenes'
  * docs/battery-fixtures.json: change a rule or a word here, in both ports
  * and in the corpus (cloud/apps/auth-web `pnpm battery:fixtures`) together.
  */
+
+export type BatteryTone = 'full' | 'ok' | 'low' | 'critical'
+
+/** Color band for a charge level: green down to 50, amber to 20, red below. */
+export function batteryTone(percent: number): BatteryTone {
+  if (percent >= 80) {
+    return 'full'
+  }
+  if (percent >= 50) {
+    return 'ok'
+  }
+  if (percent >= 20) {
+    return 'low'
+  }
+  return 'critical'
+}
 
 /** Deep-sleep draw as a fraction of the awake draw (≈ 0.5-1 mA of regulators and
  * RTC against ≈ 150 mA of radio, render and panel refresh). */
