@@ -728,3 +728,19 @@ describe('frames that play nothing', () => {
     expect(words(when(NOW, () => get(quiet, makeContext())))).toContain('No speaker is connected')
   })
 })
+
+describe('glass', () => {
+  it('keeps its buttons clear of the rounded corners of a watch, and no further in on square glass', () => {
+    directory()
+    speaker()
+    const watch = { ...PI, width: 410, height: 502, cornerRadius: 114 }
+    const square = when(NOW, () => get(piApp({}, watch), makeContext()))
+    const rounded = when(NOW, () => get(piApp({}, watch), makeContext({ cornerRadius: 114 })))
+    // Math.ceil(114 * 0.35): 40 px in from every edge, where the page keeps 12 on square glass.
+    expect(square.props.className).toContain('p-[12px]')
+    expect(rounded.props.className).toContain('p-[40px]')
+    const playing = when(NOW, () => get(piApp(tunedTo(JAZZ[0]), watch), makeContext({ cornerRadius: 114 })))
+    expect(words(playing)).toContain(JAZZ[0].name)
+    expect(playing.props.className).toContain('p-[40px]')
+  })
+})

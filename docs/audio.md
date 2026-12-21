@@ -50,7 +50,7 @@ built"); the rest is decided here so that it lands without a redesign.
 | kind | what it is | where | id |
 |---|---|---|---|
 | `buzzer` | a piezo on a PWM pin: one pitch at a time | ESP32 (`buzzer_pin`) | `buzzer` |
-| `speaker` | a codec's DAC and amplifier (ES8311) | ESP32 PhotoPainter, 13.3E6, RLCD-4.2, AMOLED 1.75, ESP-Mosaico | `speaker` |
+| `speaker` | a codec's DAC and amplifier (ES8311) | ESP32 PhotoPainter, 13.3E6, RLCD-4.2, AMOLED 1.75 and 2.06, ESP-Mosaico | `speaker` |
 | `hdmi` | a monitor's or TV's speakers over HDMI | Pi (`vc4hdmi0`, `vc4hdmi1` under KMS; `b1`, `b2`, the firmware's, on a Buildroot Pi 0 to 4) | `alsa:vc4hdmi0` |
 | `headphones` | the Pi's 3.5 mm jack (PWM audio) | Pi 1 to 4 (`dtparam=audio=on`) | `alsa:Headphones` |
 | `i2s` | a DAC or amplifier HAT on the I2S pins | Pi with its overlay | `alsa:<card id>` |
@@ -808,7 +808,7 @@ before.
 ### Playing on a codec board
 
 A board with a codec's speaker (the ES8311 boards: the Waveshare
-PhotoPainter, 13.3E6, RLCD 4.2 and AMOLED 1.75, the ESP-Mosaico) plays
+PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 and AMOLED 2.06, the ESP-Mosaico) plays
 `frameos.audio`: its speaker is the `media` output and
 `app.frame.sound.media` says `speaker`.
 

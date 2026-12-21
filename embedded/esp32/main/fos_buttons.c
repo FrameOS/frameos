@@ -67,7 +67,8 @@ typedef struct {
 static QueueHandle_t s_queue = NULL;
 static bool s_started = false;
 /* The keys this task reads: the configured GPIO keys, then the board's own on
- * its IO expander (fos_board_expander_keys: the AMOLED 1.75's PWR), which no
+ * its IO expander (fos_board_expander_keys: the AMOLED 1.75's PWR) or a GPIO
+ * that reads high (fos_board_extras: the AMOLED 2.06's PWR), which no
  * setting names. Fixed at start, as the config's are: a new gpio_buttons
  * takes a restart. */
 static fos_gpio_button_t s_buttons[FOS_GPIO_BUTTONS_MAX];
@@ -76,6 +77,10 @@ static size_t s_button_count = 0;
  * (fos_board_extras' keys_high); everything above button_level works on the
  * level of a key to ground, 0 while pressed. */
 static bool s_keys_high = false;
+/* The one key of the board's own that reads high while pressed beside keys to
+ * ground (fos_board_extras' high_key_pin: the AMOLED 2.06's PWR), -1 for
+ * none. */
+static int s_high_key_pin = -1;
 
 static bool board_keys_high(void)
 {
@@ -451,7 +456,11 @@ static void read_expander(void)
 static int button_level(const fos_gpio_button_t *button)
 {
     if (button->pin == FOS_BUTTON_TOUCH_KEY) return fos_touch_key_down() ? 0 : 1;
-    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) return gpio_get_level(button->pin) ^ (s_keys_high ? 1 : 0);
+    if (!FOS_BUTTON_IS_EXPANDER(button->pin)) {
+        /* The board's own key that reads high (fos_board_extras' high_key_pin). */
+        if (button->pin == s_high_key_pin) return gpio_get_level(button->pin) ^ 1;
+        return gpio_get_level(button->pin) ^ (s_keys_high ? 1 : 0);
+    }
     if (s_expander_in < 0) return 1;
     int bit = button->pin - FOS_BUTTON_EXPANDER_BASE;
     return (s_expander_in >> bit) & 1 ? 0 : 1;
@@ -639,6 +648,13 @@ esp_err_t fos_buttons_start(void)
     }
     const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
     s_keys_high = board_keys_high();
+    s_high_key_pin = -1;
+    if (extras && extras->high_key && extras->high_key_pin >= 0 && s_button_count < FOS_GPIO_BUTTONS_MAX) {
+        fos_gpio_button_t *button = &s_buttons[s_button_count++];
+        button->pin = extras->high_key_pin;
+        strlcpy(button->label, extras->high_key, sizeof(button->label));
+        s_high_key_pin = extras->high_key_pin;
+    }
     if (extras && extras->touch_key && s_button_count < FOS_GPIO_BUTTONS_MAX) {
         fos_gpio_button_t *button = &s_buttons[s_button_count++];
         button->pin = FOS_BUTTON_TOUCH_KEY;
@@ -681,6 +697,12 @@ esp_err_t fos_buttons_start(void)
             .pull_down_en = s_keys_high ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
             .intr_type = GPIO_INTR_DISABLE,
         };
+        /* The board's high key has a pull-up and an inverter of its own: no
+         * pull of the chip's on it. */
+        if (button->pin == s_high_key_pin) {
+            gpio.pull_up_en = GPIO_PULLUP_DISABLE;
+            gpio.pull_down_en = GPIO_PULLDOWN_DISABLE;
+        }
         esp_err_t err = gpio_config(&gpio);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "GPIO %d (%s) config failed: %s", button->pin, button->label, esp_err_to_name(err));
@@ -710,7 +732,9 @@ esp_err_t fos_buttons_start(void)
             int written = snprintf(list + used, sizeof(list) - used,
                                    "%s{\"pin\":%d,\"label\":\"%s\",\"wake\":%s}",
                                    used ? "," : "", s_buttons[i].pin, label,
-                                   fos_buttons_pin_can_wake(s_buttons[i].pin) ? "true" : "false");
+                                   s_buttons[i].pin != s_high_key_pin && fos_buttons_pin_can_wake(s_buttons[i].pin)
+                                       ? "true"
+                                       : "false");
             if (written < 0 || (size_t)written >= sizeof(list) - used) break;
             used += (size_t)written;
         }

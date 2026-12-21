@@ -878,6 +878,45 @@ def test_embedded_hardware_preset_for_waveshare_esp32_s3_touch_amoled_1_75():
     assert "touch_pins" not in settings
 
 
+def test_embedded_hardware_preset_for_waveshare_esp32_s3_touch_amoled_2_06():
+    frame = Frame(id=19, embedded={"hardwarePreset": "waveshare_esp32_s3_touch_amoled_2_06"})
+    ensure_embedded_frame_defaults(frame)
+    # The 2.06" 410x502 AMOLED watch on QSPI, its corners cut round: 16-bit
+    # color, rendered on-device on the S3R8's 8 MB (32 MB of flash).
+    assert frame.device == "amoled.co5300_410x502"
+    from app.drivers.devices import device_dimensions
+
+    assert device_dimensions(frame.device) == (410, 502)
+    assert embedded_panel_for_frame(frame) == "AMOLED_CO5300_410x502"
+    assert embedded_platform_for_frame(frame) == "esp32-s3"
+    assert embedded_flash_size_for_frame(frame) == "32MB"
+    assert embedded_module_psram_bytes(frame) == 8 * 1024 * 1024
+    assert embedded_render_mode_for_frame(frame) != EMBEDDED_RENDER_REMOTE
+    check_embedded_panel_fits_memory(frame)
+    assert embedded_pixel_format_for_panel("AMOLED_CO5300_410x502") == FOS_PIXEL_RGB565
+    assert all(pin == -1 for pin in embedded_pins_for_frame(frame).values())
+    # BOOT is the one key a setting names; PWR reads high on GPIO10 and is
+    # the firmware's own (fos_board_extras), so only the map names it.
+    assert embedded_gpio_buttons_for_frame(frame) == [(0, "BOOT")]
+    assert frame.gpio_buttons == [{"pin": 0, "label": "BOOT", "role": "primary"}]
+    assert frame.event_map[:5] == [
+        {"event": "button", "match": {"label": "PWR", "action": "press"}, "emit": "toggleScreen", "as": {}},
+        {"event": "button", "match": {"label": "PWR", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
+        {"event": "button", "match": {"label": "BOOT", "action": "longPress"}, "emit": "voiceChat", "as": {}},
+        {"event": "button", "match": {"role": "back", "action": "press"}, "emit": "back", "as": {}},
+        {"event": "button", "match": {"role": "back", "action": "longPress"}, "emit": "sceneSwitcher", "as": {}},
+    ]
+    assert [rule["event"] for rule in frame.event_map[5:]] == ["edgeSwipe"] * 4
+    settings = _provisioned(embedded_provisioning_plan(frame))
+    assert settings["panel"] == "AMOLED_CO5300_410x502"
+    assert settings["gpio_buttons"] == "0:BOOT"
+    preset = embedded_firmware_module.EMBEDDED_HARDWARE_PRESETS["waveshare_esp32_s3_touch_amoled_2_06"]
+    assert preset["touchPins"] == "sda=15,scl=14,int=38,rst=9,en=-1"
+    assert preset["codecPins"] == "mclk=16,bclk=41,ws=45,din=42,dout=40,pa=46"
+    assert preset["i2cBuses"] == "sda=15,scl=14"
+    assert "touch_pins" not in settings
+
+
 def test_embedded_hardware_preset_for_waveshare_esp32_s3_rlcd_4_2():
     frame = Frame(id=18, embedded={"hardwarePreset": "waveshare_esp32_s3_rlcd_4_2"})
     ensure_embedded_frame_defaults(frame)

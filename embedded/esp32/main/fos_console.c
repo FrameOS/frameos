@@ -373,6 +373,8 @@ static int cmd_status(int argc, char **argv)
         printf("buzzer:      GPIO %d, %u Hz\n", (int)config->buzzer_pin, (unsigned)config->buzzer_tone_hz);
     }
     else printf("buzzer:      none\n");
+    const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    if (extras && extras->motor_pin >= 0) printf("motor:       GPIO %d, with every note\n", (int)extras->motor_pin);
     printf("click_sounds: %s (touch_beep=%d)\n", fos_config_click_sounds_name(config->click_sounds),
            config->touch_beep ? 1 : 0);
     printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
@@ -555,6 +557,11 @@ static int cmd_buttons(int argc, char **argv)
     }
     if (config->gpio_button_count == 0) {
         printf("  (none — set them with: set gpio_buttons \"0:BOOT\\n4:KEY1\")\n");
+    }
+    const fos_board_extras_t *extras = fos_board_extras(config->hardware_preset);
+    if (extras && extras->high_key && extras->high_key_pin >= 0) {
+        printf("  GPIO %-2d %-16s level=%d  the board's, high while pressed; wakes nothing\n",
+               (int)extras->high_key_pin, extras->high_key, gpio_get_level(extras->high_key_pin));
     }
     if (argc < 2 || strcmp(argv[1], "watch") != 0) {
         printf("press a button and run `buttons watch` to find which GPIO it is\n");
@@ -902,6 +909,17 @@ static int cmd_set(int argc, char **argv)
              * Touch, the codec, the clock, the SD slot and the bus come
              * from fos_board.c; the battery is the AXP2101's gauge. */
             { "waveshare_esp32_s3_touch_amoled_1_75", "AMOLED_CO5300_466x466",
+              "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
+              "0:BOOT",
+              -1, 2.0f, -1, 0, 0 },
+            /* Waveshare ESP32-S3-Touch-AMOLED-2.06 (ESP32-S3R8, 32 MB
+             * flash): the 410x502 CO5300 AMOLED watch glass on QSPI, its
+             * wiring the driver's own board table (lcd_qspi_amoled.c), so
+             * no EPD pins; BOOT on GPIO0 and PWR on GPIO10, which reads high
+             * (fos_board_extras, with the vibration motor). Touch, the
+             * codec, the clock, the SD slot and the bus come from
+             * fos_board.c; the battery is the AXP2101's gauge. */
+            { "waveshare_esp32_s3_touch_amoled_2_06", "AMOLED_CO5300_410x502",
               "rst=-1,dc=-1,cs=-1,cs2=-1,busy=-1,sck=-1,mosi=-1,pwr=-1",
               "0:BOOT",
               -1, 2.0f, -1, 0, 0 },
@@ -2382,8 +2400,8 @@ static int cmd_bt(int argc, char **argv)
 static int cmd_beep(int argc, char **argv)
 {
     fos_config_t *config = fos_config();
-    if (config->buzzer_pin < 0 && !fos_codec_has_speaker()) {
-        printf("no buzzer_pin set, no codec speaker\n");
+    if (!fos_buzzer_sounds()) {
+        printf("no buzzer_pin set, no codec speaker, LED or motor\n");
         return 1;
     }
     long freq_hz = argc > 1 ? strtol(argv[1], NULL, 10) : (long)config->buzzer_tone_hz;

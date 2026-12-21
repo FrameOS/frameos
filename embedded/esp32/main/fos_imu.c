@@ -41,6 +41,11 @@ static const struct {
     const char *axes;
 } k_board_axes[] = {
     {"waveshare_esp32_s3_touch_amoled_1_75", "x=y,y=-x,z=-z"},
+    /* The 2.06" watch's QMI8658 sits as the 1.75"'s: its silkscreen (V1.0,
+     * the back) has the chip's X towards the top of the picture and Y
+     * towards the side without the keys, seen from the back, and lying face
+     * up it reads -1 g on its z (the bench, 2026-12-21). */
+    {"waveshare_esp32_s3_touch_amoled_2_06", "x=y,y=-x,z=-z"},
     {"seeed_reterminal_sticky", "x=y,y=x,z=z"},
     /* Face up reads +1 g on the chip's z (the bench, 2026-12-03); x and y
      * are Espressif's bubble level's (esp-mosaico-claw

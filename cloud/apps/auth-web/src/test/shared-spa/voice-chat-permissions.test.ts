@@ -72,6 +72,7 @@ describe("which frames have a microphone", () => {
       "waveshare_esp32_s3_epaper_13_3e6",
       "waveshare_esp32_s3_rlcd_4_2",
       "waveshare_esp32_s3_touch_amoled_1_75",
+      "waveshare_esp32_s3_touch_amoled_2_06",
       "espressif_esp_mosaico",
     ]);
     expect(boardMicrophonePins({ hardwarePreset: "seeed_reterminal_sticky" })).toEqual({ clk: 19, data: 20, pwr: 38 });
@@ -97,6 +98,11 @@ describe("which frames have a microphone", () => {
     // The round AMOLED 1.75's ES7210, on either plane.
     expect(backendFrameHasMicrophone({}, "waveshare_esp32_s3_touch_amoled_1_75")).toBe(true);
     expect(cloudFrameHasMicrophone({ platform: "esp32-s3", hardwarePreset: "waveshare_esp32_s3_touch_amoled_1_75" }, {})).toBe(
+      true,
+    );
+    // The AMOLED 2.06 watch's two microphones on its ES7210.
+    expect(backendFrameHasMicrophone({}, "waveshare_esp32_s3_touch_amoled_2_06")).toBe(true);
+    expect(cloudFrameHasMicrophone({ platform: "esp32-s3", hardwarePreset: "waveshare_esp32_s3_touch_amoled_2_06" }, {})).toBe(
       true,
     );
     // The ESP-Mosaico's, its one ES8311's own ADC.

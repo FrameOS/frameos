@@ -1,6 +1,7 @@
 /* Panels that keep their own picture, behind an SPI controller: the CO5300
- * 466x466 AMOLED of the Waveshare ESP32-S3-Touch-AMOLED-1.75 and the CO5300
- * 480x480 AMOLED of the Espressif ESP-Mosaico (an ESP32-S31) on QSPI, and the
+ * 466x466 AMOLED of the Waveshare ESP32-S3-Touch-AMOLED-1.75, the CO5300
+ * 410x502 of its 2.06" watch and the CO5300 480x480 AMOLED of the Espressif
+ * ESP-Mosaico (an ESP32-S31) on QSPI, and the
  * GC9309 240x296 IPS of the Elecrow CrowPanel 2.01" watch, the round
  * ST77961 360x360 of the CrowPanel 1.46" rotary and the ST7789 320x240 of the
  * CrowPanel Advance 2.8" on one lane with a D/C line.
@@ -62,6 +63,19 @@ static const uint8_t k_co5300_480_init[] = {
     0xFE, 1, 0x20, 0x19, 1, 0x10, 0x1C, 1, 0xA0, 0xFE, 1, 0x00, 0xC4, 1, 0x80, 0x3A, 1, 0x55,
     0x35, 1, 0x00, 0x53, 1, 0x20, 0x51, 1, 0xFF, 0x63, 1, 0xFF,
     0x2A, 4, 0x00, 0x00, 0x01, 0xDF, 0x2B, 4, 0x00, 0x00, 0x01, 0xDF, 0x11, INIT_WAIT,
+};
+
+/* The Waveshare ESP32-S3-Touch-AMOLED-2.06's 2.06" CO5300 (Waveshare's BSP,
+ * esp32_s3_touch_amoled_2_06.c lcd_init_cmds, after the SLPOUT, MADCTL 0x00
+ * and COLMOD its esp_lcd_sh8601 driver sends first), less the display-on:
+ * 0xC4 0x80 the SPI mode, 0x44 the tearing line's scan line (0x01D1), 0x35
+ * the tearing line on, 0x53 0x20 the brightness control on, 0x63 the high
+ * brightness, 0x51 the normal one. The column window is the glass's
+ * 22..431 of the controller's RAM, the rows its 0..501. */
+static const uint8_t k_co5300_410_init[] = {
+    0x11, INIT_WAIT, 0x36, 1, 0x00, 0x3A, 1, 0x55, 0xC4, 1, 0x80, 0x44, 2, 0x01, 0xD1, 0x35, 1, 0x00,
+    0x53, 1, 0x20, 0x63, 1, 0xFF, 0x51, 1, 0xFF,
+    0x2A, 4, 0x00, 0x16, 0x01, 0xAF, 0x2B, 4, 0x00, 0x00, 0x01, 0xF5,
 };
 
 /* Elecrow's GC9309 sequence (their ESP-IDF lesson 3, "copied from the
@@ -160,6 +174,24 @@ static const qspi_board_t k_boards[] = {
         .dc = -1, .backlight = -1,
         .spi_hz = 40 * 1000 * 1000,
         .init = k_co5300_480_init, .init_len = sizeof(k_co5300_480_init),
+    },
+    {
+        /* Waveshare ESP32-S3-Touch-AMOLED-2.06 (Waveshare's ESP-IDF BSP,
+         * esp32_s3_touch_amoled_2_06.h, and the V1.0 schematic): CS GPIO12,
+         * SCLK GPIO11, D0..D3 GPIO4..7, reset GPIO8, no backlight. The glass
+         * is the controller's columns 22..431 (`esp_lcd_panel_set_gap(panel,
+         * 0x16, 0)`). The tearing line (GPIO13) is unused, as on the 1.75". */
+        .preset = "waveshare_esp32_s3_touch_amoled_2_06",
+        .panel = "AMOLED_CO5300_410x502",
+        .width = 410, .height = 502,
+        .x_gap = 22, .y_gap = 0,
+        /* A watch's glass: a 9.2 mm arc on the 33.09 x 40.51 mm active area
+         * (Waveshare's outline drawing; 0.0807 mm a pixel). */
+        .corners = 114,
+        .cs = 12, .sclk = 11, .data = {4, 5, 6, 7}, .rst = 8,
+        .dc = -1, .backlight = -1,
+        .spi_hz = 40 * 1000 * 1000,
+        .init = k_co5300_410_init, .init_len = sizeof(k_co5300_410_init),
     },
     {
         .preset = "elecrow_crowpanel_watch_2in01",

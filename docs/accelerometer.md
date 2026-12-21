@@ -1,8 +1,9 @@
 # The accelerometer
 
-Three ESP32 boards FrameOS runs on carry an accelerometer: the Seeed
+Four ESP32 boards FrameOS runs on carry an accelerometer: the Seeed
 reTerminal Sticky (an ST LSM6DS3TR-C at I2C 0x6a), the Waveshare
-ESP32-S3-Touch-AMOLED-1.75 (a QST QMI8658 at 0x6b) and the Espressif
+ESP32-S3-Touch-AMOLED-1.75 and 2.06 (a QST QMI8658 at 0x6b, the chip's axes
+the same on both) and the Espressif
 ESP-Mosaico (a Bosch BMI270 at 0x69; any board's BMI270 is found by its chip
 id at 0x68 or 0x69, and gets Bosch's 328-byte program at start,
 `fos_bmi270_config.h`). The firmware reads it,

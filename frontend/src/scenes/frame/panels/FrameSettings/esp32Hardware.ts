@@ -294,6 +294,16 @@ export const ESP32_WAVESHARE_AMOLED_1_75_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayou
   pwr: -1,
   det: -1,
 }
+// The Waveshare ESP32-S3-Touch-AMOLED-2.06's TF slot: a 1-bit SD bus, CLK2,
+// CMD1, D0 3, no chip select. Mirrors EMBEDDED_WAVESHARE_AMOLED_2_06_SD_CARD_PINS.
+export const ESP32_WAVESHARE_AMOLED_2_06_SD_CARD_PIN_LAYOUT: Esp32SdCardPinLayout = {
+  cs: -1,
+  sck: 2,
+  miso: 3,
+  mosi: 1,
+  pwr: -1,
+  det: -1,
+}
 // The Elecrow CrowPanel 2.01" watch's GC9309 is wired by the firmware's own
 // board table too (components/frameos_display/lcd_qspi_amoled.c): no EPD pins.
 export const ESP32_ELECROW_CROWPANEL_WATCH_2IN01_PIN_LAYOUT: Esp32PinLayout = {
@@ -762,6 +772,22 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       enabled: true,
       preset: 'waveshare_esp32_s3_touch_amoled_1_75',
       pins: ESP32_WAVESHARE_AMOLED_1_75_SD_CARD_PIN_LAYOUT,
+      maxFrequencyKHz: 20000,
+      mountPath: '/srv/assets',
+    },
+  },
+  // Its AMOLED is wired by the firmware's own board table too: no EPD pins.
+  waveshare_esp32_s3_touch_amoled_2_06: {
+    label: 'Waveshare ESP32-S3-Touch-AMOLED-2.06 (2.06" AMOLED watch)',
+    platform: EMBEDDED_ESP32_S3,
+    device: 'amoled.co5300_410x502',
+    flashSize: '32MB',
+    psramMB: 8,
+    pins: ESP32_WAVESHARE_AMOLED_1_75_PIN_LAYOUT,
+    sdCardAssets: {
+      enabled: true,
+      preset: 'waveshare_esp32_s3_touch_amoled_2_06',
+      pins: ESP32_WAVESHARE_AMOLED_2_06_SD_CARD_PIN_LAYOUT,
       maxFrequencyKHz: 20000,
       mountPath: '/srv/assets',
     },

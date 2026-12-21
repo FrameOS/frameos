@@ -68,7 +68,7 @@ peripheral clock on.
   and the CPU is at its full clock while the player decodes, back at 80 MHz
   between its bursts.
 - **The ES7210 is off until something records.** The four-channel microphone ADC
-  of the PhotoPainter, the 13.3E6, the RLCD 4.2 and the AMOLED 1.75 was set up at
+  of the PhotoPainter, the 13.3E6, the RLCD 4.2 and the AMOLED 1.75 and 2.06 was set up at
   boot and left running: 63 mW at 3.3 V, about 19 mA, against 10 µA powered down
   (ES7210 datasheet rev. 21, "DC Characteristics"). `fos_codec_rx_begin` sets it
   up and `fos_codec_rx_end` powers it down.
@@ -82,11 +82,12 @@ Awake and waiting, besides the chip and its PSRAM:
 | Backlight, or a lit AMOLED | every LCD board | on until `dim_after_seconds` / the display's off | `lcd_st7701s_rgb.c`, `lcd_qspi_amoled.c`, `fos_power_brightness` |
 | Wi-Fi receiver | all | open on USB; rests between beacons on the cell or on a deep sleeper | `fos_wifi.c` `apply_power_save_policy` |
 | Touch controller | all with touch | on, in its own low-power scan (GT911 "green mode": 3.3 mA, against 8 in use) | `fos_touch.c` |
-| ES7210 microphone ADC | PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 | off but while recording (was: on) | `fos_codec.c` |
+| ES7210 microphone ADC | PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 and 2.06 | off but while recording (was: on) | `fos_codec.c` |
 | ES8311 DAC | the same, and the ESP-Mosaico | on, so a key clicks at once; its amplifier is off between notes, and on only while a sound plays (`frameos.audio`: its stream stops 3 s after the last sound, docs/audio.md "ESP32") | `fos_codec.c`, `fos_audio_player.c` |
 | PDM microphone | reTerminals, the Elecrow watch, Advance 2.8" | its load switch (reTerminals) or clock is off but while recording | `fos_mic.c` |
 | SD card | every board with a slot | powered from the mount on; an idle card decides its own draw | `fos_assets_sd.c` `slot_power` |
-| Accelerometer | Sticky, AMOLED 1.75, ESP-Mosaico | on at 104 Hz, read 25 times a second | `fos_imu.c` |
+| Accelerometer | Sticky, AMOLED 1.75 and 2.06, ESP-Mosaico | on at 104 Hz, read 25 times a second | `fos_imu.c` |
+| Vibration motor | AMOLED 2.06 | off but while a note sounds (GPIO18 low; a 47k pull-down on its transistor's base keeps it off through a deep sleep) | `fos_buzzer.c` |
 | E-paper controller | all e-paper | asleep after each refresh; a panel with partial updates after a pause (`fos_display_park_if_idle`) | `frameos_display.c` |
 | Tasks that poll | all | keys every 20 ms, the console every 10 ms, a touch panel with no interrupt line every 10 ms: each wakes a core for microseconds | `fos_buttons.c`, `fos_console.c`, `fos_touch.c` |
 

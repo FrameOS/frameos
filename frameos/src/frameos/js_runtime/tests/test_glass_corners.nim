@@ -75,6 +75,9 @@ suite "glass with rounded corners":
     # By the name a board reports its panel by, as a cloud's render knows it.
     check panelNameCorners("AMOLED_CO5300_480x480") == 76
     check panelNameCorners("LCD_GC9309_240x296") == 66
+    check panelNameCorners("AMOLED_CO5300_410x502") == 114
+    check panelCorners("amoled.co5300_410x502") == 114
+    check glassCorners("amoled.co5300_410x502", 410, 502) == 114
     check panelNameCorners("AMOLED_CO5300_466x466") == 0
     check glassCorners(Mosaico, 480, 480) == 76
     # A round panel is `round`, its own way: no corners.

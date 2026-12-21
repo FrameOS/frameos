@@ -6,7 +6,8 @@
 ## (input/fos_input_state.c `edge_at`). The Waveshare ESP32-S3-Touch-AMOLED-1.75's
 ## 466x466 AMOLED is round the same way (`boardPanelRound`). Other glass is a
 ## rectangle with its corners rounded off (the ESP-Mosaico's AMOLED, the
-## CrowPanel 2.01" watch's IPS): the corners' radius is `panelCorners`, and
+## CrowPanel 2.01" watch's IPS, the AMOLED 2.06" watch's): the corners'
+## radius is `panelCorners`, and
 ## what the frame draws by itself keeps out of them. And two things a
 ## panel is that scenes and the built-in scenes ask: whether it is fast (a
 ## change shows as it is drawn) and whether it is paper (it draws in inks).
@@ -37,11 +38,14 @@ proc panelNameCorners*(name: string): int =
   ## so cuts off: by the frame's device ("amoled.co5300_480x480", what a
   ## backend names) or the firmware's panel ("AMOLED_CO5300_480x480", what a
   ## board reports to the cloud). The ESP-Mosaico's 2.16" AMOLED (a 6.1 mm
-  ## arc on its 38.39 mm active area, Huaxia's H0216F002AMT004-1 drawing) and
+  ## arc on its 38.39 mm active area, Huaxia's H0216F002AMT004-1 drawing),
   ## the CrowPanel 2.01" watch's IPS (an 8.85 mm arc on 32.04 x 39.52 mm, from
-  ## Elecrow's 3D model); the firmware's own table is lcd_qspi_amoled.c's.
+  ## Elecrow's 3D model) and the Waveshare ESP32-S3-Touch-AMOLED-2.06's AMOLED
+  ## (a 9.2 mm arc on 33.09 x 40.51 mm, Waveshare's outline drawing); the
+  ## firmware's own table is lcd_qspi_amoled.c's.
   case name
   of "amoled.co5300_480x480", "AMOLED_CO5300_480x480": 76
+  of "amoled.co5300_410x502", "AMOLED_CO5300_410x502": 114
   of "lcd.gc9309_240x296", "LCD_GC9309_240x296": 66
   else: 0
 
