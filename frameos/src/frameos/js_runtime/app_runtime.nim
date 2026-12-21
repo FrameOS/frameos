@@ -1147,10 +1147,15 @@ proc jsSetNextSleep(ctx: ptr JSContext, seconds: JSValue): JSValue {.nimcall.} =
     e.context.nextSleep = toNimFloat(ctx, seconds)
   return jsUndefSentinel(ctx)
 
+var stateSets {.threadvar.}: uint32
+  ## frameos.setState calls so far: a UI's handler that made one asks for a
+  ## whole get(), whatever signals it set too (callJsxHandler).
+
 proc jsSetState(ctx: ptr JSContext, key: JSValue, value: JSValue): JSValue {.nimcall.} =
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
+  inc stateSets
 
   let stateKey = toNimString(ctx, key)
   if stateKey.len == 0:
@@ -6082,6 +6087,7 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
       discard JS_SetPropertyStr(ctx, e, "target", eventObject())
     var returned: JSValue
     let marks = signalMarks()
+    let sets = stateSets
     # A handler may want memory (a link's page fetched): a box at rest lets
     # its rings go before any handler but its own scroll's, as before a get()
     # anything else asked for. A tap on a list made one at its press: the
@@ -6103,11 +6109,14 @@ proc callJsxHandler(runtime: JsAppRuntime, owner: AppRoot, handler: int, name: s
         let refused = JS_IsException(returned) == 0 and jsIsBool(returned) and
           not toNimBool(ctx, returned)
         # Signals set: the components that read them may do (partialRender).
-        # Nothing set: what changed is anyone's guess, get() runs. A scroll
-        # handler that returns false and set none changed nothing get()
-        # reads: the box scrolls on the tree it has (a list whose rows built
-        # still cover what shows, docs/jsx-ui.md "Scrolling and clipping").
-        if JS_IsException(returned) == 0 and signalMarks() != marks:
+        # Nothing set: what changed is anyone's guess, get() runs, and so it
+        # does for the scene's state set, which get() reads, with signals or
+        # without (a window let go: its drag's signal and its place in the
+        # state). A scroll handler that returns false and set none changed
+        # nothing get() reads: the box scrolls on the tree it has (a list
+        # whose rows built still cover what shows, docs/jsx-ui.md "Scrolling
+        # and clipping").
+        if JS_IsException(returned) == 0 and signalMarks() != marks and stateSets == sets:
           target.partial = true
         elif not (refused and name == "scroll"):
           target.full = true

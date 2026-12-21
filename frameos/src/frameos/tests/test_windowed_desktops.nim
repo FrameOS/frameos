@@ -402,7 +402,9 @@ suite "the Windows 98 desktop":
     let moved = winOf("tests/green")
     check moved{"x"}.getInt() == x0 + 100
     check moved{"y"}.getInt() == y0 + 50
-    check desk().state{"drag"}.kind == JNull
+    # The drag under way is the desktop's signal, never its state: a press
+    # and its moves run no get().
+    check desk().state{"drag"}.isNil or desk().state{"drag"}.kind == JNull
     let image = pass()
     shot(image, "4-dragged")
     check image.color(x0 + 100 + 20, y0 + 50 + 60) == colored("#00ff00")
