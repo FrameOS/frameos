@@ -2234,7 +2234,11 @@ proc wrapMoved(drawn: var seq[DlItem], first: int, regions: var seq[UiRegion], f
   m[1, 1] = q4(d)
   m[2, 0] = q4(e)
   m[2, 1] = q4(f)
-  let group = own.take(DlItem(kind: dlOpen, m: m, clip: rect(0, 0, -1, -1), span: int32(drawn.len - first)))
+  # Moved and not turned or scaled, it is a mover too: a step by whole pixels
+  # moves its pixels (display_list's groupMove), not drawn where it was and is.
+  let translates = m[0, 0] == 1 and m[1, 1] == 1 and m[0, 1] == 0 and m[1, 0] == 0
+  let group = own.take(DlItem(kind: dlOpen, m: m, clip: rect(0, 0, -1, -1), span: int32(drawn.len - first),
+    mover: (if translates: int32((own.key - 1) div 16 + 1) else: 0'i32))) # the node's key + 1
   drawn.insert(group, first)
   drawn.add own.take(closeItem)
   template map(px, py: float32): (float32, float32) = (a * px + c * py + e, bb * px + d * py + f)

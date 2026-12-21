@@ -816,6 +816,7 @@ block a_box_that_moves:
     result = SvgNode(tag: tag, attrs: @[("class", classes)])
     for c in children: result.children.add c
   var picture: Image # a scene drawn as a picture, in the canvas's format
+  var byTranslate = false # moved by translate-x / translate-y (motion), not left / top
   proc page(x, y: int, title: string, gradient: bool, behind: string, clipped: bool): SvgNode =
     result = el("div", "relative w-full h-full bg-teal-700 text-black")
     result.children.add el("div", "absolute left-[30px] top-[40px] w-[60px] h-[50px] " & behind)
@@ -828,8 +829,10 @@ block a_box_that_moves:
       else:
         el("div", "flex-1 m-1 flex", SvgNode(tag: "img", image: picture,
           attrs: @[("class", &"w-[{picture.width}px] h-[{picture.height}px]")]))
+    let place = if byTranslate: &"left-[0px] top-[0px] translate-x-[{x}px] translate-y-[{y}px]"
+                else: &"left-[{x}px] top-[{y}px]"
     let win = el("div",
-      &"absolute left-[{x}px] top-[{y}px] w-[120px] h-[90px] flex flex-col bg-[#c0c0c0] border-2 border-[#dfdfdf]",
+      &"absolute {place} w-[120px] h-[90px] flex flex-col bg-[#c0c0c0] border-2 border-[#dfdfdf]",
       el("div", bar, SvgNode(text: title)), inside)
     if clipped:
       # A desk that cuts its windows at its edge, as a desktop's does.
@@ -914,6 +917,13 @@ block a_box_that_moves:
   for format in [pfRgbx, pfRgb565]:
     let moved = moves(format, Places, withPicture = true)
     doAssert moved == 10, &"picture {format}: {moved} frames moved"
+  # Moved by its transform (translate-x, translate-y): its group moves it the
+  # same way.
+  byTranslate = true
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places)
+    doAssert moved == 10, &"translated {format}: {moved} frames moved"
+  byTranslate = false
   # The sixteen greys keep their dither only by whole cells of it, up or down
   # (each buffer two frames back: 12, 12, a step sideways, 8 rows).
   doAssert moves(pfGray4, [(10, 8), (10, 12), (10, 20), (10, 24), (12, 24), (10, 32)]) == 3

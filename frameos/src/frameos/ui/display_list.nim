@@ -874,7 +874,7 @@ proc sameItem*(a, b: DlItem): bool =
       a.fit == b.fit and a.pixelated == b.pixelated and a.opaque == b.opaque and a.url == b.url and
       a.scene == b.scene and a.sceneProps == b.sceneProps and a.video == b.video
   of dlSvg: a.src == b.src and a.whole == b.whole
-  of dlOpen: a.m == b.m and a.clip == b.clip and a.span == b.span and a.scroller == b.scroller
+  of dlOpen: a.m == b.m and a.clip == b.clip and a.span == b.span and a.scroller == b.scroller and a.mover == b.mover
   of dlClose: true
 
 proc samePlace(a, b: Placement): bool {.inline.} =
