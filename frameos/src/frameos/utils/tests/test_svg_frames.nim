@@ -801,3 +801,93 @@ block a_list_that_scrolls:
     count = 400, dots = true)
   doAssert many == 7, &"many dots: {many} frames moved"
   echo "a list that scrolls ok"
+
+block a_box_that_moves:
+  # An absolute box that only moved (a window dragged, a popup put elsewhere):
+  # the layout emits what it holds where it was, the same items, in a group
+  # that moves them (ui/layout.nim `mover`), and the frame moves its pixels
+  # (display_list's groupMove) and draws only what it uncovered and what in it
+  # does not move exactly (a gradient on a dithered canvas, an <svg>). Every
+  # frame is byte for byte a whole render of a fresh layout.
+  const
+    SW = 240
+    SH = 200
+  proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
+    result = SvgNode(tag: tag, attrs: @[("class", classes)])
+    for c in children: result.children.add c
+  proc page(x, y: int, title: string, gradient: bool, behind: string): SvgNode =
+    result = el("div", "relative w-full h-full bg-teal-700 text-black")
+    result.children.add el("div", "absolute left-[30px] top-[40px] w-[60px] h-[50px] " & behind)
+    let bar = if gradient: "h-5 px-1 text-xs text-white bg-gradient-to-r from-[#000080] to-[#1084d0]"
+              else: "h-5 px-1 text-xs text-white bg-[#000080]"
+    result.children.add el("div",
+      &"absolute left-[{x}px] top-[{y}px] w-[120px] h-[90px] flex flex-col bg-[#c0c0c0] border-2 border-[#dfdfdf]",
+      el("div", bar, SvgNode(text: title)),
+      el("div", "flex-1 m-1 bg-white border border-black flex items-center justify-center",
+        el("span", "text-sm", SvgNode(text: "Hello"))))
+  proc moves(format: PixelFormat, places: openArray[(int, int)], gradient = false, title: proc(i: int): string = nil,
+      behind = "bg-amber-300"): int =
+    ## The frames whose pixels moved, of the box put at each of `places` in
+    ## turn through an LCD's two buffers; every frame checked.
+    forgetPanelFrames()
+    coverageCacheBudget = 256 * 1024
+    glyphCacheBudget = 128 * 1024
+    clearCoverageCache()
+    var
+      store: array[2, seq[uint32]]
+      bufs: array[2, Image]
+      memo = UiMemo()
+    for b in 0 .. 1:
+      store[b] = newSeq[uint32](SW * SH)
+      let at = addr store[b][0]
+      bufs[b] =
+        case format
+        of pfRgbx: newImageOver(SW, SH, at)
+        of pfRgb565: newImage565Over(SW, SH, at)
+        of pfGray8: newImageGray8Over(SW, SH, at)
+        of pfGray4: newImageGray4Over(SW, SH, at)
+      bufs[b].ditherStores = format == pfRgb565
+    proc laidOut(memo: UiMemo, x, y, i: int): DisplayList =
+      var
+        regions: seq[UiRegion]
+        input: UiInput
+      let name = if title.isNil: "Window" else: title(i)
+      layoutUi(page(x, y, name, gradient, behind), SW, SH, input, regions, memo)
+    laidOut(UiMemo(), places[0][0], places[0][1], 0).renderInto(newImageLike(bufs[0], SW, SH))
+    for i, (x, y) in places:
+      let expected = newImageLike(bufs[0], SW, SH)
+      expected.ditherStores = format == pfRgb565
+      laidOut(UiMemo(), x, y, i).renderInto(expected)
+      let target = bufs[i mod 2]
+      beginPanelFrame(target.bufferPointer, 0)
+      var owed = some(color(0, 0, 0, 1))
+      doAssert renderListFrame(laidOut(memo, x, y, i), target, owed, true)
+      endPanelFrame()
+      if svgFrameMovedForTest:
+        inc result
+        doAssert svgFramePixelsForTest < 2 * 120 * 90, &"{format} frame {i}: {svgFramePixelsForTest} pixels drawn"
+      for py in 0 ..< SH:
+        for px in 0 ..< SW:
+          let (p, q) = (target[px, py], expected[px, py])
+          doAssert p == q, &"{format} frame {i} (at {x}, {y}): ({px}, {py}) is {p}, a whole render {q}"
+    coverageCacheBudget = 0
+    glyphCacheBudget = 0
+    clearCoverageCache()
+    forgetPanelFrames()
+  const Places = [(10, 10), (14, 12), (30, 20), (60, 50), (61, 49), (100, 90), (100, 90), (90, 100),
+    (60, 100), (-20, 30), (150, 150), (40, 40)]
+  for format in [pfRgbx, pfRgb565, pfGray8]:
+    let moved = moves(format, Places)
+    # All but the first two, whose buffers had no frame of their own yet; a
+    # box half off the panel draws what had no pixels to come from.
+    doAssert moved == 10, &"{format}: {moved} frames moved"
+  # A title bar of a gradient: on a dithered canvas drawn again where it is.
+  doAssert moves(pfRgb565, Places, gradient = true) == 10
+  # The title changing as it moves: drawn again, the rest moved. But for the
+  # first move, whose frame before had the box where it was first drawn, in no
+  # group of its own: matched only when all it holds is the same.
+  doAssert moves(pfRgb565, Places, title = proc(i: int): string = "Window " & $i) == 9
+  # The sixteen greys keep their dither only by whole cells of it, up or down
+  # (each buffer two frames back: 12, 12, a step sideways, 8 rows).
+  doAssert moves(pfGray4, [(10, 8), (10, 12), (10, 20), (10, 24), (12, 24), (10, 32)]) == 3
+  echo "a box that moves ok"

@@ -3867,6 +3867,58 @@ proc glyphPlace*(t: float32): int {.inline, raises: [].} =
   ## Where the glyph cache puts a glyph translated by `t`, in quarter pixels.
   round(t * GlyphSteps).int
 
+proc onWholePixels*(path: Path, transform: Mat3, bounds: var Rect): bool {.raises: [].} =
+  ## Whether `path` under `transform` is lines along the axes alone (moves,
+  ## lines and closes, each line keeping its x or its y), every point on a
+  ## whole pixel: a square box's shape or border ring. Filled, it covers each
+  ## pixel wholly or not at all, so it fills the same pixels moved by whole
+  ## pixels, kept coverage or not (a box moved as pixels, a scroll); `bounds`
+  ## is then exactly the pixels it can cover.
+  if transform[0, 1] != 0 or transform[1, 0] != 0 or path.commands.len == 0:
+    return false
+  var
+    i = 0
+    last, start: Vec2
+    open = false
+    lo = vec2(Inf.float32, Inf.float32)
+    hi = vec2(-Inf.float32, -Inf.float32)
+  while i < path.commands.len:
+    let kind = PathCommandKind(path.commands[i])
+    case kind
+    of Move, Line:
+      if i + 2 >= path.commands.len:
+        return false
+      let p = transform * vec2(path.commands[i + 1], path.commands[i + 2])
+      if p.x != round(p.x) or p.y != round(p.y):
+        return false
+      lo = vec2(min(lo.x, p.x), min(lo.y, p.y))
+      hi = vec2(max(hi.x, p.x), max(hi.y, p.y))
+      if kind == Line:
+        if not open or p.x != last.x and p.y != last.y:
+          return false
+      else:
+        if open and last.x != start.x and last.y != start.y:
+          return false
+        start = p
+        open = true
+      last = p
+      i += 3
+    of Close:
+      if not open or last.x != start.x and last.y != start.y:
+        return false
+      last = start
+      inc i
+    else:
+      return false
+  if open and last.x != start.x and last.y != start.y:
+    return false
+  bounds = rect(lo.x, lo.y, max(hi.x - lo.x, 0), max(hi.y - lo.y, 0))
+  true
+
+proc onWholePixels*(path: Path, transform: Mat3): bool {.inline, raises: [].} =
+  var bounds: Rect
+  path.onWholePixels(transform, bounds)
+
 proc isMoving*(path: Path): bool {.inline, raises: [].} =
   ## Whether fills of the path are snapped to quarter pixels (snapMoving):
   ## where they land depends on what the path went through before.

@@ -6444,7 +6444,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, list, layer.group, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild)
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true

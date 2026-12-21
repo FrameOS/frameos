@@ -269,6 +269,19 @@ proc newestHeldFrame(target: Image): int =
       return i
   -1
 
+proc newestChromeFrame(target: Image): int =
+  ## The newest record of another buffer's chrome around holes (renderListAround)
+  ## that still holds its frame, of the target's size; -1 for none.
+  if panelBufferGeneration.isNil:
+    return -1
+  for i in countdown(heldFrames.high, 0):
+    template frame: untyped = heldFrames[i] # not a copy: it holds a seq
+    if frame.buffer != panelBuffer and frame.holes.len > 0 and not frame.isRegion and
+        frame.dirty.len == 0 and frame.width == target.width and frame.height == target.height and
+        panelBufferGeneration(frame.buffer) == frame.generation.int64:
+      return i
+  -1
+
 proc copyRectInRaw(target: Image, source: pointer, r: tuple[x, y, w, h: int]) =
   if target.format == pfGray4:
     let raw = cast[ptr UncheckedArray[uint8]](source)
@@ -343,6 +356,43 @@ proc moveRect(target: Image, s: DlScroll) =
   else:
     for y in y0 ..< y1:
       row(y)
+
+proc moveBlock(target: Image, m: DlMove) =
+  ## The pixels of the box (m.x - m.dx, m.y - m.dy, m.w, m.h) of `target`
+  ## moved to (m.x, m.y): a box that moved (groupMove). Rows taken before they
+  ## are written over.
+  if m.w <= 0 or m.h <= 0:
+    return
+  template row(y: int) =
+    let
+      dst = target.dataIndex(m.x, y)
+      src = target.dataIndex(m.x - m.dx, y - m.dy)
+    if target.format == pfGray4:
+      copyGray4Levels(target.data8, dst, target.data8, src, m.w) # another row: no overlap
+    else:
+      moveMem(target.pixelAddr(dst), target.pixelAddr(src), m.w * target.bytesPerPixel)
+  if m.dy > 0:
+    for y in countdown(m.y + m.h - 1, m.y):
+      row(y)
+  else:
+    for y in m.y ..< m.y + m.h:
+      row(y)
+
+proc copyMovedIn(target: Image, source: pointer, m: DlMove, r: tuple[x, y, w, h: int]) =
+  ## The rectangle `r` of `target` from where the box `m` was in `source`
+  ## (another of the panel's buffers): what it holds there, moved.
+  if r.w <= 0 or r.h <= 0:
+    return
+  let s = cast[ptr UncheckedArray[byte]](source)
+  for y in r.y ..< r.y + r.h:
+    let
+      dst = target.dataIndex(r.x, y)
+      src = target.dataIndex(r.x - m.dx, y - m.dy)
+    if target.format == pfGray4:
+      copyGray4Levels(target.data8, dst, cast[ptr UncheckedArray[uint8]](source), src, r.w)
+    else:
+      let bpp = target.bytesPerPixel
+      copyMem(target.pixelAddr(dst), s[src * bpp].addr, r.w * bpp)
 
 proc canvasesShown(svg: Svg): seq[tuple[image: Image, version: int]] =
   for p in svg.pictures:
@@ -506,6 +556,26 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
   for r in result.s.rects:
     after.add r
   result.rects = after.pixelBoxes(MaxRepaints, width, height)
+
+proc moveOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[m: DlMove,
+    rects: seq[tuple[x, y, w, h: int]]] =
+  ## A box of `list` that moved since `held` (ui/display_list.nim groupMove):
+  ## the move, and the boxes to repaint once its pixels moved.
+  if held.list.isNil:
+    return
+  held.list.place(width, height, placedHeld)
+  let m = groupMove(held.list, placedHeld, held.versions, list, placedNow, width, height)
+  if not m.found:
+    return
+  let found = diffLists(held.list, movedPlaced(placedHeld, placedNow, m), held.versions, list, placedNow)
+  if found.full:
+    return
+  var boxes = found.boxes
+  for r in m.rects:
+    boxes.add r
+  for r in m.uncovered:
+    boxes.add r
+  result = (m, boxes.pixelBoxes(MaxRepaints, width, height))
 
 proc heldDamage(a, b: HeldFrame, width, height: int): tuple[full: bool, rects: seq[tuple[x, y, w, h: int]]] =
   ## Where two kept frames of a rectangle differ.
@@ -762,7 +832,7 @@ proc scrollLayersIdle*(budget: int): bool =
   false
 
 proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem, vx, vy, vw, vh, sy, maxY: int,
-    backdrop: ColorRGBA, like: Image, room: int, prebuild = false): int =
+    backdrop: ColorRGBA, like: Image, room: int, prebuild = false, canvasX = int.low): int =
   ## The box at `key` of `owner`'s UI as a layer: its content (what `group`,
   ## its group in the frame's `list`, holds, at scroll 0) drawn into its ring
   ## where it changed and where it comes into sight, and the pictures of the
@@ -771,7 +841,9 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   ## free block must hold it. 0 when drawn; else the viewport is left where it
   ## is, drawn as before: the bytes a ring wanted and had no room for, or -1.
   ## `prebuild`: a finger on the box that has not moved it: the ring made and
-  ## its content kept, to draw between frames (scrollLayersIdle).
+  ## its content kept, to draw between frames (scrollLayersIdle). `canvasX`:
+  ## where `vx` is on the canvas, when the box is in one that moved (UiLayer.cx).
+  let canvasX = if canvasX == int.low: vx else: canvasX
   if vw <= 0 or vh <= 0 or like.isNil or like.format notin {pfRgbx, pfRgb565}:
     return -1
   let wasKept = keptParses
@@ -790,7 +862,7 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
     # little wider than the box (a layout's window): the frame's rows of it
     # are then one block for a DMA (copyPixelRows), its columns around the
     # box scratch.
-    at = like.origin mod max(like.stride, 1) + vx
+    at = like.origin mod max(like.stride, 1) + canvasX
     wideCol = if at >= 0 and at + vw <= like.stride and like.stride > vw and (like.stride - vw) * 8 <= like.stride: at
               else: -1
   var layer: ScrollLayer
@@ -1068,15 +1140,61 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
   let wasKept = keptParses
   keptParses = keptParses or own
   defer: keptParses = wasKept
+  var chromeCopied = false
   try:
     list.place(target.width, target.height, placedNow)
     var boxes = @[(x: 0, y: 0, w: target.width, h: target.height)]
     let whole = target.width * target.height
     if held.isSome:
       probe(phDamage):
-        let found = listDamage(held.get(), list, placedNow, target.width, target.height)
-        if not found.full and found.rects.area < whole:
-          boxes = found.rects
+        # A box that moved (a window dragged with its scene): its chrome's
+        # pixels from the newest other buffer, where it was there, the holes
+        # left alone (their scenes drew this pass already); drawn is what it
+        # uncovered since this buffer's frame, what in it does not move
+        # exactly and what else changed. The window's frame and title bar were
+        # drawn where it was and where it is at every move, 77 ms of the
+        # Advance 7.0"'s 117 ms of raster a frame (2026-12-20).
+        var copied = false
+        let other = newestChromeFrame(target)
+        if other >= 0:
+          let
+            theirs = heldFrames[other].moveOf(list, target.width, target.height)
+            mine = held.get().moveOf(list, target.width, target.height)
+          if theirs.m.found and mine.m.found and target.movesExactly(theirs.m.dx, theirs.m.dy) and
+              theirs.m.x - theirs.m.dx >= 0 and theirs.m.y - theirs.m.dy >= 0:
+            let
+              source = heldFrames[other].buffer
+              generation = heldFrames[other].generation
+            probe(phCopy):
+              for r in (theirs.m.x, theirs.m.y, theirs.m.w, theirs.m.h).minus(holes):
+                target.copyMovedIn(source, theirs.m, r)
+            # This buffer's damage as its own frame says, the box's pixels
+            # as the other buffer's: what was wrong in those (theirs.m.rects).
+            boxes = mine.rects
+            var copiedWrong = theirs.m.rects
+            for r in copiedWrong.pixelBoxes(MaxRepaints, target.width, target.height):
+              boxes.add r
+            if panelBufferGeneration(source) != generation.int64:
+              # Written while it was copied (a press lit, the loading mark).
+              boxes.add (theirs.m.x, theirs.m.y, theirs.m.w, theirs.m.h)
+            copied = true
+            chromeCopied = true
+            # The holes it carried were where it was, which the copy and what
+            # it uncovered repaint: those are not drawn again as holes gone.
+            for h in held.get().holes:
+              var carried = false
+              for now in holes:
+                if now == (x: h.x + mine.m.dx, y: h.y + mine.m.dy, w: h.w, h: h.h):
+                  carried = true
+              if not carried:
+                boxes.add h
+        if not copied:
+          let found = listDamage(held.get(), list, placedNow, target.width, target.height)
+          if not found.full and found.rects.area < whole:
+            boxes = found.rects
+        if copied:
+          boxes.add canvasRects(held.get().canvases, list, placedNow, target.width, target.height)
+        elif boxes.len == 0 or boxes[0] != (x: 0, y: 0, w: target.width, h: target.height):
           # Where the holes were the chrome never drew: what is there now is
           # its, or a hole's again.
           for h in held.get().holes:
@@ -1085,6 +1203,7 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
     let pay = owed.isSome and not list.coversOpaque(target.width, target.height)
     when defined(testing):
       svgFramePixelsForTest = 0
+      svgFrameMovedForTest = chromeCopied
     probe(phRaster):
       for box in boxes:
         for r in box.minus(holes):
@@ -1163,13 +1282,25 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
     if held.isSome and held.get().generation == panelGeneration and
         held.get().width == target.width and held.get().height == target.height:
       var looked = held.get().dirty.len > 0 # part of it drawn over: no move
+      # A box that moved (an absolute box: a window dragged, a popup): its
+      # pixels moved with it, and only what it uncovered, what in it does not
+      # move exactly and what else changed drawn (groupMove).
+      if not looked:
+        let mv = held.get().moveOf(source, target.width, target.height)
+        if mv.m.found and target.movesExactly(mv.m.dx, mv.m.dy):
+          probe(phCopy):
+            target.moveBlock(mv.m)
+          rects = mv.rects
+          moved = (mv.m.x, mv.m.y, mv.m.w, mv.m.h)
+          looked = true
+          scrolled = true # the other buffers hold it elsewhere: no catch-up from them
       # A box that scrolled: its pixels moved where the content went, and
       # only what scrolled in and what else changed drawn. Pixel for pixel
       # what the repaint would draw, or not done (scrollMove).
       let (s, after, still) =
         if looked: (DlScroll(), newSeq[tuple[x, y, w, h: int]](), newSeq[tuple[x, y, w, h: int]]())
         else: held.get().scrollOf(source, target)
-      scrolled = s.found or s.leap
+      scrolled = scrolled or s.found or s.leap
       if s.leap and 2 * s.w * s.h >= whole:
         leapt = true
         looked = true
@@ -1183,7 +1314,7 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
           moved = (s.x, s.y, s.w, s.h)
         else:
           rects = still
-      if not looked or held.get().dirty.len > 0:
+      if not looked or held.get().dirty.len > 0 and moved.w == 0:
         let found = held.get().damageOf(source, target.width, target.height)
         if not found.full:
           rects = found.rects
