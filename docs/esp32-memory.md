@@ -1197,6 +1197,38 @@ error is named for what it is where the exception is read
 string, an `InternalError`; one a script throws has its stack), so the log
 says `out of memory` and whose ceiling it was as for any other.
 
+## A TLS read after a failure broke the heap (2026-12-21)
+
+The full bench of greenfield step 4's last state rebooted the SenseCAP
+Indicator in its soak: `assert failed` in TLSF's `malloc` (the PSRAM heap's
+own control block broken), in pixie's JPEG decoder, while the Gallery's
+photo came over HTTPS. Just before it: `esp-aes: Failed to allocate memory`,
+the board's internal RAM at 23 KB with a 7 KB block after three rounds of
+every scene. mbedTLS keeps its records in PSRAM and the S3's AES works by
+DMA, so each operation on a record takes a bounce buffer of internal RAM,
+which it did not get.
+
+The failed operation is no crash by itself. Its error is a raw -1, and
+ESP-IDF's transport takes -1 for a connection the server closed cleanly
+(`ERR_TCP_TRANSPORT_CONNECTION_CLOSED_BY_FIN`), so `esp_http_client_read`
+handed over what it had as a short read, and the stream read again: a second
+`mbedtls_ssl_read` on a context mbedTLS says must not be read after a fatal
+error. With ESP-IDF's dynamic record buffers that read broke the PSRAM heap,
+or faulted in lwIP freeing a Wi-Fi receive buffer at address 4. A debug
+image that fails one small DMA-capable allocation on a countdown
+(`heap_caps_aligned_alloc` wrapped) reproduced both on the first tries:
+the heap checked whole right after the failed read and broken right after
+the next.
+
+Every body is now read through `fos_http_read`
+(`components/frameos_nim/include/fos_http_read.h`), and a stream through one
+door (`stream_read_client`): a read that met a TLS failure, which esp-tls
+captures, ends the body there, and the connection is never read again. The
+same countdown, failed at six places of the download, then left the board
+running: one TLS read error each, the heap whole after it, the Gallery's
+render ended as usual and the next ones after it. Plain HTTP captures nothing
+and reads as before.
+
 ## Boot and render costs
 
 Same bench frame, for context when weighing "do less at boot" ideas:

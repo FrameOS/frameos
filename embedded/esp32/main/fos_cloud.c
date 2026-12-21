@@ -26,6 +26,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_mac.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -806,7 +807,7 @@ static int provider_post(const char *base, const char *path, const char *body, c
         status = esp_http_client_get_status_code(client);
         int total = 0;
         while (total < FOS_CLOUD_RESPONSE_MAX - 1) {
-            int r = esp_http_client_read(client, response + total, FOS_CLOUD_RESPONSE_MAX - 1 - total);
+            int r = fos_http_read(client, response + total, FOS_CLOUD_RESPONSE_MAX - 1 - total);
             if (r <= 0) break;
             total += r;
         }

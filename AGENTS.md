@@ -2012,6 +2012,12 @@
   the states a resumed handshake skips, so a connection that offers a session
   is stepped by `tls_handshake_resuming`: a new way to offer one goes through
   it, never `mbedtls_ssl_set_session` alone. No connection is kept open.
+- **A body is read through `fos_http_read`** (`components/frameos_nim/include/fos_http_read.h`;
+  a stream through its one door, `stream_read_client`), never
+  `esp_http_client_read` alone: mbedTLS forbids reading a connection again
+  after a fatal error, and ESP-IDF hands an AES operation that found no DMA
+  memory over as a clean close's short read, so the next read broke the PSRAM
+  heap (the SenseCAP's Gallery with internal RAM short, 2026-12-21).
 
 ## Retiring a built-in Nim app: `docs/retired-apps.json` is the contract
 

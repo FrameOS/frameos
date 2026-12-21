@@ -15,6 +15,7 @@
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "fos_http_read.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -605,7 +606,7 @@ static esp_err_t ota_download_connection(const ota_source_t *src, const char *do
 
     err = ESP_OK;
     while (true) {
-        int r = esp_http_client_read(client, (char *)chunk, FOS_OTA_CHUNK);
+        int r = fos_http_read(client, (char *)chunk, FOS_OTA_CHUNK);
         if (r < 0) {
             fos_ota_dl_read_name(r, esp_http_client_get_errno(client), token, token_len);
             err = ESP_FAIL;
