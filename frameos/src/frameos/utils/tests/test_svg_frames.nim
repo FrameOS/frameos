@@ -815,18 +815,29 @@ block a_box_that_moves:
   proc el(tag, classes: string, children: varargs[SvgNode]): SvgNode =
     result = SvgNode(tag: tag, attrs: @[("class", classes)])
     for c in children: result.children.add c
-  proc page(x, y: int, title: string, gradient: bool, behind: string): SvgNode =
+  var picture: Image # a scene drawn as a picture, in the canvas's format
+  proc page(x, y: int, title: string, gradient: bool, behind: string, clipped: bool): SvgNode =
     result = el("div", "relative w-full h-full bg-teal-700 text-black")
     result.children.add el("div", "absolute left-[30px] top-[40px] w-[60px] h-[50px] " & behind)
     let bar = if gradient: "h-5 px-1 text-xs text-white bg-gradient-to-r from-[#000080] to-[#1084d0]"
               else: "h-5 px-1 text-xs text-white bg-[#000080]"
-    result.children.add el("div",
+    let inside =
+      if picture.isNil:
+        el("div", "flex-1 m-1 bg-white border border-black flex items-center justify-center",
+          el("span", "text-sm", SvgNode(text: "Hello")))
+      else:
+        el("div", "flex-1 m-1 flex", SvgNode(tag: "img", image: picture,
+          attrs: @[("class", &"w-[{picture.width}px] h-[{picture.height}px]")]))
+    let win = el("div",
       &"absolute left-[{x}px] top-[{y}px] w-[120px] h-[90px] flex flex-col bg-[#c0c0c0] border-2 border-[#dfdfdf]",
-      el("div", bar, SvgNode(text: title)),
-      el("div", "flex-1 m-1 bg-white border border-black flex items-center justify-center",
-        el("span", "text-sm", SvgNode(text: "Hello"))))
+      el("div", bar, SvgNode(text: title)), inside)
+    if clipped:
+      # A desk that cuts its windows at its edge, as a desktop's does.
+      result.children.add el("div", "absolute left-[8px] top-[6px] w-[200px] h-[170px] overflow-hidden bg-teal-800", win)
+    else:
+      result.children.add win
   proc moves(format: PixelFormat, places: openArray[(int, int)], gradient = false, title: proc(i: int): string = nil,
-      behind = "bg-amber-300"): int =
+      behind = "bg-amber-300", clipped = false, withPicture = false): int =
     ## The frames whose pixels moved, of the box put at each of `places` in
     ## turn through an LCD's two buffers; every frame checked.
     forgetPanelFrames()
@@ -847,12 +858,18 @@ block a_box_that_moves:
         of pfGray8: newImageGray8Over(SW, SH, at)
         of pfGray4: newImageGray4Over(SW, SH, at)
       bufs[b].ditherStores = format == pfRgb565
+    picture = nil
+    if withPicture:
+      picture = newImageLike(bufs[0], 110, 60)
+      for py in 0 ..< 60:
+        for px in 0 ..< 110:
+          picture[px, py] = rgba(uint8(px * 2), uint8(py * 4), 120, 255)
     proc laidOut(memo: UiMemo, x, y, i: int): DisplayList =
       var
         regions: seq[UiRegion]
         input: UiInput
       let name = if title.isNil: "Window" else: title(i)
-      layoutUi(page(x, y, name, gradient, behind), SW, SH, input, regions, memo)
+      layoutUi(page(x, y, name, gradient, behind, clipped), SW, SH, input, regions, memo)
     laidOut(UiMemo(), places[0][0], places[0][1], 0).renderInto(newImageLike(bufs[0], SW, SH))
     for i, (x, y) in places:
       let expected = newImageLike(bufs[0], SW, SH)
@@ -887,6 +904,16 @@ block a_box_that_moves:
   # first move, whose frame before had the box where it was first drawn, in no
   # group of its own: matched only when all it holds is the same.
   doAssert moves(pfRgb565, Places, title = proc(i: int): string = "Window " & $i) == 9
+  # In a desk that cuts it at its edge: what showed in both frames moves, what
+  # comes out from behind the edge is drawn.
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places, clipped = true)
+    doAssert moved == 10, &"clipped {format}: {moved} frames moved"
+  # A scene drawn as a picture in it, in the canvas's own format: copied
+  # straight, so it moves with the rest (the dithered panel included).
+  for format in [pfRgbx, pfRgb565]:
+    let moved = moves(format, Places, withPicture = true)
+    doAssert moved == 10, &"picture {format}: {moved} frames moved"
   # The sixteen greys keep their dither only by whole cells of it, up or down
   # (each buffer two frames back: 12, 12, a step sideways, 8 rows).
   doAssert moves(pfGray4, [(10, 8), (10, 12), (10, 20), (10, 24), (12, 24), (10, 32)]) == 3

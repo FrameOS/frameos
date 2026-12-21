@@ -557,14 +557,15 @@ proc scrollOf(held: HeldFrame, list: DisplayList, target: Image): tuple[s: DlScr
     after.add r
   result.rects = after.pixelBoxes(MaxRepaints, width, height)
 
-proc moveOf(held: HeldFrame, list: DisplayList, width, height: int): tuple[m: DlMove,
+proc moveOf(held: HeldFrame, list: DisplayList, target: Image): tuple[m: DlMove,
     rects: seq[tuple[x, y, w, h: int]]] =
   ## A box of `list` that moved since `held` (ui/display_list.nim groupMove):
   ## the move, and the boxes to repaint once its pixels moved.
   if held.list.isNil:
     return
+  let (width, height) = (target.width, target.height)
   held.list.place(width, height, placedHeld)
-  let m = groupMove(held.list, placedHeld, held.versions, list, placedNow, width, height)
+  let m = groupMove(held.list, placedHeld, held.versions, list, placedNow, width, height, target)
   if not m.found:
     return
   let found = diffLists(held.list, movedPlaced(placedHeld, placedNow, m), held.versions, list, placedNow)
@@ -1158,8 +1159,8 @@ proc renderListAround*(list: DisplayList, target: Image, holes: openArray[PixelB
         let other = newestChromeFrame(target)
         if other >= 0:
           let
-            theirs = heldFrames[other].moveOf(list, target.width, target.height)
-            mine = held.get().moveOf(list, target.width, target.height)
+            theirs = heldFrames[other].moveOf(list, target)
+            mine = held.get().moveOf(list, target)
           if theirs.m.found and mine.m.found and target.movesExactly(theirs.m.dx, theirs.m.dy) and
               theirs.m.x - theirs.m.dx >= 0 and theirs.m.y - theirs.m.dy >= 0:
             let
@@ -1286,7 +1287,7 @@ proc renderKept(source: DisplayList, target: Image, owed: var Option[Color]): bo
       # pixels moved with it, and only what it uncovered, what in it does not
       # move exactly and what else changed drawn (groupMove).
       if not looked:
-        let mv = held.get().moveOf(source, target.width, target.height)
+        let mv = held.get().moveOf(source, target)
         if mv.m.found and target.movesExactly(mv.m.dx, mv.m.dy):
           probe(phCopy):
             target.moveBlock(mv.m)

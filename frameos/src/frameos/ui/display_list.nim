@@ -1172,14 +1172,30 @@ type
     rects*: seq[Rect]   ## then repainted: what scrolled in, and everything else that changed
     leap*: bool         ## it moved by `most` of its size or more: nothing looked at
 
-proc movable(item: DlItem, ma, mb: Mat3, width, height: int): bool =
+proc movable(item: DlItem, ma, mb: Mat3, width, height: int, like: Image = nil): bool =
   ## Whether `item`, drawn under `ma` before and `mb` now (the same moved by
   ## whole pixels), draws the same pixels moved (pixie's movedAs): a glyph
   ## from the glyph cache at the same quarter, a shape from kept coverage, a
-  ## square box on whole pixels. A picture, a gradient, a stroke, a letter's
-  ## outline, an `<svg>` never move: a dithered canvas stores what they paint
-  ## by its place, or their edges round by where they land.
+  ## square box on whole pixels, and on a target like `like` a picture it
+  ## copies straight (its format, its own size on whole pixels, opaque: a
+  ## scene drawn as a picture in a window). A gradient, a stroke, a letter's
+  ## outline, an `<svg>`, any other picture never move: a dithered canvas
+  ## stores what they paint by its place, or their edges round by where they
+  ## land.
   case item.kind
+  of dlPicture:
+    if like.isNil or item.image.isNil or item.opacity < 1 or item.image.format != like.format or
+        not (item.opaque or item.image.format == pfRgb565):
+      return false
+    let (box, _) = item.fitted
+    for m in [ma, mb]:
+      if m[0, 0] != 1 or m[1, 1] != 1 or m[0, 1] != 0 or m[1, 0] != 0:
+        return false
+      let at = m * vec2(box.x, box.y)
+      if at.x != round(at.x) or at.y != round(at.y) or box.w != item.image.width.float32 or
+          box.h != item.image.height.float32:
+        return false
+    true
   of dlText:
     if item.outlineWidth > 0:
       return false
@@ -1452,8 +1468,27 @@ type
       ## it had no pixels on the target to come from.
     uncovered*: seq[Rect] ## and where it was and is not: what lies there now
 
+proc minusRect(a, b: Rect): seq[Rect] =
+  ## `a` less `b`, as at most four boxes: bands above and below `b`, and its
+  ## sides between them.
+  if a.w <= 0 or a.h <= 0:
+    return
+  if not a.overlaps(b):
+    return @[a]
+  let
+    top = max(a.y, b.y)
+    bottom = min(a.y + a.h, b.y + b.h)
+  if b.y > a.y:
+    result.add rect(a.x, a.y, a.w, b.y - a.y)
+  if b.y + b.h < a.y + a.h:
+    result.add rect(a.x, b.y + b.h, a.w, a.y + a.h - b.y - b.h)
+  if b.x > a.x:
+    result.add rect(a.x, top, b.x - a.x, bottom - top)
+  if b.x + b.w < a.x + a.w:
+    result.add rect(b.x + b.w, top, a.x + a.w - b.x - b.w, bottom - top)
+
 proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlItem, int32)],
-    next: DisplayList, placedB: Placed, width, height: int): DlMove =
+    next: DisplayList, placedB: Placed, width, height: int, like: Image = nil): DlMove =
   ## A box of `next` emitted as a mover (ui/layout.nim: an absolute box that
   ## moved, what it holds emitted where it was) that `previous` drew too,
   ## moved by whole pixels since: moving its pixels on a target that holds
@@ -1465,7 +1500,9 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
   ## - Its first item is an opaque square box over all it holds, the same item
   ##   in both: nothing under it shows through, and what it holds lies inside.
   ## - It moved, all of it by the same whole pixels, its linear part the same,
-  ##   and no clip around it cuts it in either frame.
+  ##   and a clip around it (a desktop's, cutting a window at its edge) is the
+  ##   same in both frames: what shows of it in both is moved, what comes out
+  ##   from behind the clip is drawn.
   ## - What it holds is the same items in the same order, each drawn the same
   ##   moved (`movable`); one that is new, gone or does not move exactly is
   ##   repainted where it is (and where its pixels moved to).
@@ -1540,9 +1577,14 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
       boxA = a[abase].exactBounds(ga.m)
     if boxB.w <= 0 or boxB.h <= 0 or boxA != rect(boxB.x - d.x, boxB.y - d.y, boxB.w, boxB.h):
       continue
-    # No clip around it cuts it, in either frame.
-    if gbase.clip.w >= 0 and not boxB.inside(gbase.clip) or ga.clip.w >= 0 and not boxA.inside(ga.clip):
+    # A clip around it: the same in both frames, or one that cuts nothing of it.
+    let target = rect(0, 0, width.float32, height.float32)
+    if ga.clip != gbase.clip and (gbase.clip.w >= 0 and not boxB.inside(gbase.clip) or
+        ga.clip.w >= 0 and not boxA.inside(ga.clip)):
       continue
+    let
+      visA = (if ga.clip.w >= 0: boxA.cut(ga.clip) else: boxA).cut(target)
+      visB = (if gbase.clip.w >= 0: boxB.cut(gbase.clip) else: boxB).cut(target)
     var
       boxes: seq[Rect]
       pairs: seq[(int32, int32)]
@@ -1580,13 +1622,14 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
           gw.m[1, 1] == g.m[1, 1] and g.m[2, 0].float64 - gw.m[2, 0].float64 == mx and
           g.m[2, 1].float64 - gw.m[2, 1].float64 == my and
           (g.clip == rect(gw.clip.x + d.x, gw.clip.y + d.y, gw.clip.w, gw.clip.h) or
+            g.clip == gw.clip and g.clip == gbase.clip or
             (g.clip.w < 0 or boxB.inside(g.clip)) and (gw.clip.w < 0 or boxA.inside(gw.clip))) and
           (item.kind != dlPicture or item.stateIn(versions) == item.version)
         if same:
           # Placed where it is for the compare of the rest; drawn again here
           # when its pixels do not move exactly.
           pairs.add (int32(at), int32(k))
-          if not item.movable(gw.m, g.m, width, height):
+          if not item.movable(gw.m, g.m, width, height, like):
             boxes.addBox(bounds.inB)
             inc misses
         if same:
@@ -1626,33 +1669,15 @@ proc groupMove*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
         let r = a[k].boundsUnder(g.m, g.clip)
         if r.overlaps(boxA):
           boxes.addBox(r.moved)
-    # Where it was and is not: what lies there now.
-    var uncovered: seq[Rect]
-    if boxA.y < boxB.y:
-      uncovered.add rect(boxA.x, boxA.y, boxA.w, min(boxB.y - boxA.y, boxA.h))
-    elif boxA.y + boxA.h > boxB.y + boxB.h:
-      let top = max(boxB.y + boxB.h, boxA.y)
-      uncovered.add rect(boxA.x, top, boxA.w, boxA.y + boxA.h - top)
-    if boxA.x < boxB.x:
-      uncovered.add rect(boxA.x, boxA.y, min(boxB.x - boxA.x, boxA.w), boxA.h)
-    elif boxA.x + boxA.w > boxB.x + boxB.w:
-      let left = max(boxB.x + boxB.w, boxA.x)
-      uncovered.add rect(left, boxA.y, boxA.x + boxA.w - left, boxA.h)
-    # What comes from the target's own pixels: where it was on the target,
-    # moved, on the target. Where its pixels would come from off it: drawn.
-    let
-      target = rect(0, 0, width.float32, height.float32)
-      source = boxA.cut(target)
-      have = rect(source.x + d.x, source.y + d.y, source.w, source.h).cut(target)
+    # Where it showed and does not: what lies there now.
+    let uncovered = visA.minusRect(visB)
+    # What comes from the target's own pixels: what showed of it, moved, where
+    # it shows. What showed nowhere (off the target, behind its clip): drawn.
+    let have = rect(visA.x + d.x, visA.y + d.y, visA.w, visA.h).cut(visB)
     if have.w <= 0 or have.h <= 0:
       continue
-    if source != boxA:
-      for r in [rect(boxB.x, boxB.y, boxB.w, have.y - boxB.y),
-                rect(boxB.x, have.y + have.h, boxB.w, boxB.y + boxB.h - have.y - have.h),
-                rect(boxB.x, have.y, have.x - boxB.x, have.h),
-                rect(have.x + have.w, have.y, boxB.x + boxB.w - have.x - have.w, have.h)]:
-        if r.w > 0 and r.h > 0:
-          boxes.add r
+    for r in visB.minusRect(have):
+      boxes.add r
     result = DlMove(found: true, x: have.x.int, y: have.y.int, w: have.w.int, h: have.h.int,
       dx: d.x.int, dy: d.y.int, first: a0, last: a1, rects: boxes, uncovered: uncovered, pairs: pairs)
     return
