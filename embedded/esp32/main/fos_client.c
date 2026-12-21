@@ -3878,6 +3878,8 @@ static void show_portal_screen(void)
 }
 
 static uint32_t s_renders_dropped = 0; /* renders a press came during (render_once's code 2) */
+/* The next render logs in full (below, with the burst's rules). */
+static bool s_loud_next;
 static uint32_t s_renders_dropped_told = 0; /* ... as the last summary line said */
 
 /* The renders dropped for a press since the last summary line (`render:burst`,
@@ -4050,7 +4052,15 @@ static esp_err_t render_once(bool quiet)
                 if (render_mhz > wait_mhz) fos_cpu_set_mhz(wait_mhz);
                 s_renders_dropped++;
                 if (s_events) xEventGroupSetBits(s_events, SCENE_RENDER_BIT);
-                if (!quiet) ESP_LOGI(TAG, "render dropped for a press (%u so far)", (unsigned)s_renders_dropped);
+                if (!quiet) {
+                    /* Its `started` line is on the console: the render that
+                     * answers the press is logged in full in its place, so a
+                     * scene's first picture still says it was drawn (a bench
+                     * and a deploy wait for its render:done), even when the
+                     * swipe that opened it drops it with its own release. */
+                    s_loud_next = true;
+                    fos_log_ring_printf("render #%lu dropped for a press", (unsigned long)render_attempt);
+                }
                 return ESP_OK;
             }
             err = code == 0 ? ESP_OK : ESP_FAIL;
@@ -4602,7 +4612,7 @@ static bool s_quiet = false;
 /* Somebody asked for a render while an animation ran (a cloud or HTTP
  * render, a scene switch): that frame logs in full, so its render:done and
  * the cloud's render announce do not wait for the next ten seconds. */
-static bool s_loud_next = false;
+static bool s_loud_next = false; /* declared above render_once */
 /* The pass about to start renders because the scene asked (SCENE_RENDER_BIT)
  * and nothing else did: a frame of a burst (fos_animation.h). */
 static bool s_scene_render = false;
