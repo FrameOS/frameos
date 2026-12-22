@@ -38,6 +38,7 @@ import {
 import { authenticateLinkedClient, linkedClientScopes } from "../../auth-web/src/lib/backend-auth";
 import {
   APP_PERMISSIONS_FROM,
+  SCENE_KEY_GRANTS_FROM,
   STORE_PERMISSION_FROM,
   buildScenesPayloadForFrame,
   enqueueFrameCommand,
@@ -1670,6 +1671,7 @@ export async function startFrameHub(
   // that reads apps' config.json `permissions` (the payload gains the lists,
   // scene-origin.ts), or across the first one whose `frameos.storeAction`
   // asks for the "store" permission (a list written by the push gains it)
+  // or holds a scene to the service keys it was granted (`origin.settings`)
   // does this: any other difference between the assigned checksum and a
   // fresh build stays the owner's call, as it always was.
   async function resyncScenesForFirmwareChange(
@@ -1682,11 +1684,9 @@ export async function startFrameHub(
     }
     const before = keywordsRuntimeLacks(fromVersion);
     const after = keywordsRuntimeLacks(toVersion);
-    const crossesPermissions =
-      frameSupportsSettingsFrom(APP_PERMISSIONS_FROM, fromVersion) !==
-        frameSupportsSettingsFrom(APP_PERMISSIONS_FROM, toVersion) ||
-      frameSupportsSettingsFrom(STORE_PERMISSION_FROM, fromVersion) !==
-        frameSupportsSettingsFrom(STORE_PERMISSION_FROM, toVersion);
+    const crossesPermissions = [APP_PERMISSIONS_FROM, STORE_PERMISSION_FROM, SCENE_KEY_GRANTS_FROM].some(
+      (floor) => frameSupportsSettingsFrom(floor, fromVersion) !== frameSupportsSettingsFrom(floor, toVersion),
+    );
     if (
       !crossesPermissions &&
       before.length === after.length &&

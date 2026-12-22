@@ -1152,6 +1152,7 @@ proc initScene(sceneId: SceneId, frameConfig: FrameConfig, logger: Logger,
     apps: exportedScene.apps,
     customEventOrigins: exportedScene.customEventOrigins,
     eventMap: exportedScene.eventMap,
+    settingGrants: exportedScene.settingGrants,
     shownName: exportedScene.name,
     refreshFollowsChildren: exportedScene.refreshFollowsChildren,
     followInterval: -1,
@@ -2452,6 +2453,7 @@ proc buildInterpretedSceneExport(scene: FrameSceneInput): ExportedInterpretedSce
     # the dispatcher's check per event is one nil test (event_map.nim).
     eventMap: if scene.eventMap.isNil or scene.eventMap.kind != JArray or
       scene.eventMap.len == 0: nil else: scene.eventMap,
+    settingGrants: scene.origin{"settings"},
     # A scene the split drawer generated draws nothing of its own that
     # changes: it waits for its panels, but never renders more often than
     # its own interval (scene_rhythm.nim).

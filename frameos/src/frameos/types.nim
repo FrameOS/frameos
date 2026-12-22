@@ -439,6 +439,11 @@ type
     ## The installed copy's event map (event_map.nim): the rule list as the
     ## control plane wrote it (`[{event, match, as}]`), nil for most scenes.
     eventMap*: JsonNode
+    ## The service key groups the owner lets this scene have of those a plane
+    ## sent the frame (`origin.settings`, written by the plane at each push):
+    ## a list of names, nil where the plane set no bound (a scene of the owner's
+    ## own on a backend, a scene put on the frame by hand, an older plane).
+    settingGrants*: JsonNode
     ## What `app.frame.sceneName` says: the scene's name, and for a layout the
     ## name of the scene it wraps.
     shownName*: string
@@ -616,6 +621,7 @@ type
     stateFields*: seq[StateField] # all state fields, including private ones
     customEventOrigins*: Table[string, set[EventOrigin]] ## see FrameScene.customEventOrigins
     eventMap*: JsonNode ## see FrameScene.eventMap
+    settingGrants*: JsonNode ## see FrameScene.settingGrants
     refreshFollowsChildren*: bool ## see FrameScene.refreshFollowsChildren
     isLayout*: bool ## `settings.isLayout`: in no scene list (docs/scene-layouts.md)
     isDesktop*: bool ## a layout with `settings.desktop`: the frame page lists it apart
