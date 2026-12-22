@@ -181,7 +181,7 @@ export function get(app, context) {
   }
   const open = chapters.find((chapter) => chapter.key === app.state.chapter)
   const titleSize = Math.round(u * (open ? 8 : 10))
-  const title = open ? open.name : String(app.state.title || '').trim() || 'Contents'
+  const title = open ? open.name : String(app.state.title || '').trim() || 'Welcome'
   // The time, beside the contents' title alone: drawn as the minute turns. A
   // chapter's page has nothing that changes by itself.
   const now = new Date()

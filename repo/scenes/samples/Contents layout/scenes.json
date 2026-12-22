@@ -19,7 +19,7 @@
         "name": "title",
         "type": "string",
         "label": "Title of the book",
-        "value": "Contents",
+        "value": "Welcome",
         "access": "public",
         "persist": "disk"
       },
