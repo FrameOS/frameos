@@ -146,3 +146,16 @@ bool fos_wake_radio_rests(bool deep_sleeps, bool on_battery)
 {
     return deep_sleeps || on_battery;
 }
+
+bool fos_wake_same_ap_again(uint8_t reason)
+{
+    switch (reason) {
+        case 6:   /* CLASS2_FRAME_FROM_NONAUTH_STA */
+        case 7:   /* CLASS3_FRAME_FROM_NONASSOC_STA */
+        case 202: /* AUTH_FAIL: ESP-IDF's word for any refusal while authenticating */
+        case 203: /* ASSOC_FAIL */
+            return true;
+        default:
+            return false;
+    }
+}

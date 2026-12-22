@@ -6111,6 +6111,7 @@ static void client_task(void *arg)
              * logs are on the wire and the panel is parked — nothing renders
              * or sounds after this. */
             deep_sleep_power_down();
+            fos_wifi_leave();
             esp_deep_sleep((uint64_t)chunk * 1000000ULL);
         }
         if (deep_sleep_now && fos_display_present() && keep_awake_s > 0) {
