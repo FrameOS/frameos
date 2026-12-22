@@ -422,10 +422,7 @@ proc keepsInWindow*(host: SingleSceneHost, sceneId: SceneId, coming = SceneId(""
 
 proc desktopShown(host: SingleSceneHost): bool =
   ## The frame's scene wears a desktop: a layout with scenes open.
-  let layout = if host.scene.isNil: parkedLayout else: host.scene.wornLayout
-  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
-    let open = layout.state{"openScenes"}
-    result = not open.isNil and open.kind == JArray and open.len > 0
+  isDesktopOpen(if host.scene.isNil: parkedLayout else: host.scene.wornLayout)
 
 proc followDesktop(host: SingleSceneHost) =
   ## Where only a few scenes run at once, the built-in scenes stay open for a

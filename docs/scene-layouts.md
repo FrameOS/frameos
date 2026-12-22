@@ -725,8 +725,8 @@ was, and opened that scene's window again if it had been closed):
 - On a desktop, where both stay open in windows of their own, `sceneSwitcher`
   over a scene's settings opens the list beside them and `sceneSettings` over
   the list the settings of the scene it was opened from (the swipes up and down
-  of a touch screen); where one scene shows at a time the other edge still
-  closes either (docs/scene-settings.md).
+  of a touch screen); where one scene shows at a time each opens in
+  the other's place (docs/scene-settings.md).
 
 And the pointer: anything the layout draws over a scene that listens for an
 event takes that event there (`uiOverScene`, `UiRegion.scene` marks where each
@@ -918,11 +918,11 @@ the scenes its pages, any number of them. The first chapter is the frame's
 favourites (docs/scene-switcher.md "Favourites", the same list), numbered i,
 ii, iii as a book's front matter is; a name held in any chapter opens a menu
 that adds or removes one, and a favourite has a star after its name. Settings
-at the bottom right opens the frame page where the frame offers one. Next in a
-chapter goes on to the chapter after it, and Home on the last one is back at
-the contents. A scene has one line at its foot: the page, the chapter, and the
-Wi-Fi signal and the battery where the frame can tell.
-`test_contents_layout.nim` uses it by keys.
+at the bottom left of the contents opens the frame page where the frame offers
+one. Next goes on: from the contents to the first chapter, from a chapter to
+the one after it, and Home on the last one is back at the contents. A scene has
+one line at its foot: the page, the chapter, and the Wi-Fi signal and the
+battery where the frame can tell. `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 

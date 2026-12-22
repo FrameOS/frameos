@@ -302,11 +302,7 @@ proc desktopShown(): bool {.nimcall, gcsafe.} =
   ## The frame's scene, during its layout's pass, wears a desktop: a layout
   ## with scenes open in windows (types.onDesktop).
   {.cast(gcsafe).}:
-    let shown = yieldScene
-    if shown.isNil or shown.wornLayout.isNil or shown.wornLayout.state.isNil:
-      return false
-    let open = shown.wornLayout.state{"openScenes"}
-    result = not open.isNil and open.kind == JArray and open.len > 0
+    result = not yieldScene.isNil and isDesktopOpen(yieldScene.wornLayout)
 onDesktop = desktopShown
 
 proc layoutShown(): FrameScene {.nimcall, gcsafe.} =

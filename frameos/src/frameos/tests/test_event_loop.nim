@@ -188,6 +188,10 @@ block dispatcher:
     discard host.loop.drain() # what `init` dispatched is not this case's subject
     for index, step in c["steps"].getElems():
       let where = name & ", step " & $(index + 1)
+      if c{"desktop"}.getBool():
+        # The scene in front wears a desktop with a window open.
+        host.sceneInstance(host.current).wornLayout = InterpretedFrameScene(id: "layouts/desktop".SceneId,
+          state: %*{"openScenes": [host.current.string]})
       host.trace.setLen(0)
       host.pinned.setLen(0)
       if step.hasKey("trace"):

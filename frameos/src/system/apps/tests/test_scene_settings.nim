@@ -1974,8 +1974,9 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   scene.tap(regionWith(1))
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, $scene.wornLayout.settings
   doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
-  doAssert chosenLayout() == "" and applied.len == 0 and edits().len == 0
-  doAssert scene.state["section"].getInt() == SLayout, "the section stays up after its Save"
+  doAssert chosenLayout() == "" and applied.len == 0 and edits().isNil
+  doAssert scene.state["section"].getInt() == -1, "a layout saved is done with: the list"
+  scene.openSection(SLayout)
   # Another layout picked: its settings in their place before anything is
   # saved, what was changed of the last one's let go. A field may be called as
   # the select is, and one the panel cannot edit is left out.
@@ -2001,7 +2002,13 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   doAssert chosenLayout() == "layouts/desk"
   doAssert savedLayoutState("layouts/desk") == %*{"clock": false}, $savedLayoutState("layouts/desk")
   doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": true}, "not the one it wore"
-  doAssert applied.len == 0 and scene.state["section"].getInt() == SLayout
+  doAssert applied.len == 0 and scene.state["section"].getInt() == -1
+  # With nothing to save, Save leaves the page the same.
+  scene.openSection(SLayout)
+  discard scene.draw()
+  scene.tap(regionWith(1))
+  doAssert scene.state["section"].getInt() == -1 and chosenLayout() == "layouts/desk"
+  scene.openSection(SLayout)
   # One that cannot be read, no layout and each scene's own have none.
   # (Chosen on the frame now, "As each scene says" is the list's first.)
   for row in [4, 1, 0]:

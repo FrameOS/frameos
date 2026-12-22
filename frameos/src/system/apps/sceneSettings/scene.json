@@ -9,6 +9,7 @@
   "fields": [
     { "name": "from", "type": "string", "access": "public", "value": "" },
     { "name": "home", "type": "boolean", "access": "public", "value": false },
+    { "name": "list", "type": "boolean", "access": "public", "value": false },
     { "name": "layout", "type": "json", "access": "public" },
     { "name": "fields", "type": "json", "access": "public" },
     { "name": "values", "type": "json", "access": "public" },

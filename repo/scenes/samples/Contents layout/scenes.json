@@ -48,12 +48,6 @@
         "type": "string",
         "value": "",
         "access": "private"
-      },
-      {
-        "name": "all",
-        "type": "boolean",
-        "value": "false",
-        "access": "private"
       }
     ],
     "app": "contentsPage",

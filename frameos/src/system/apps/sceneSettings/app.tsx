@@ -134,7 +134,7 @@ const LINK_FAILED_WORDS = [
   'The code was approved, but the frame could not join. Try again.',
 ]
 // What the dispatcher hands over with the switch that opens it.
-const HANDED = ['from', 'fields', 'values', 'opened', 'layout', 'noLayout', 'home']
+const HANDED = ['from', 'fields', 'values', 'opened', 'layout', 'noLayout', 'home', 'list']
 // What a page keeps while it shows.
 const KEPT = [
   'page', 'section', 'confirm', 'frameValues', 'edited', 'shown', 'unlinking', 'address', 'restarting', 'pageForm',
@@ -670,7 +670,8 @@ function save() {
 // The frame page's Save: what was edited there to the host, which applies what
 // differs from what it has, or on Layout to the frame's own choice (the layout
 // picked, for every scene, and what was changed of its settings: no host's).
-// The page stays up so what it did shows.
+// The page stays up so what it did shows, but Layout, done with once saved,
+// goes back to the list.
 function saveFrame(fields) {
   const changes = collect(fields, obj('frameValues'))
   if (changes.microphone !== undefined) {
@@ -687,9 +688,10 @@ function saveFrame(fields) {
   const changed = (name) => changes[name] !== undefined && str(changes[name]) !== str(before[name])
   if (before && changes.rotate !== undefined && int(changes.rotate, -1) !== int(before.rotate, -1)) set('restarting', true)
   else if (before && (changed('epaperWaveform') || changed('epaperWaveformOptions'))) set('restarting', 'waveform')
-  if (!Object.keys(changes).length) return
+  const onLayout = str(fields[0]?.name) === 'layout'
+  if (!Object.keys(changes).length) return onLayout ? openSection(-1) : undefined
   fresh()
-  if (str(fields[0]?.name) !== 'layout') return host('apply', changes)
+  if (!onLayout) return host('apply', changes)
   const names = []
   const edits = {}
   for (const f of fields) {
@@ -699,6 +701,7 @@ function saveFrame(fields) {
     if (changes[name] !== undefined) edits[name.slice(1)] = changes[name]
   }
   host('setLayout', JSON.stringify({ id: layout, names, changes: edits, choose: changes.layout !== undefined }))
+  openSection(-1)
 }
 
 // The service keys (docs/scene-settings.md "Service keys"): one field each,

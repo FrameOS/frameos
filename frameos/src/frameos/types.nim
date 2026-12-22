@@ -938,6 +938,12 @@ type
     runner*: RunnerControl
     network*: Network
 
+proc isDesktopOpen*(layout: FrameScene): bool =
+  ## A layout with scenes open in windows, read off its state.
+  if not layout.isNil and not layout.state.isNil and layout.state.kind == JObject:
+    let open = layout.state{"openScenes"}
+    result = not open.isNil and open.kind == JArray and open.len > 0
+
 var onDesktop*: proc(): bool {.nimcall, gcsafe.}
   ## Set by the interpreter: whether what is drawn now is inside a desktop of
   ## windows, a layout that keeps the scenes it has open (`openScenes`,

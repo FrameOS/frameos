@@ -493,10 +493,10 @@
   into every runtime, a system app (above): `frameos/src/system/apps/sceneSwitcher/`,
   every scene on the frame as a tile. The `sceneSwitcher` scene command opens it
   and the dispatcher resolves it (`event_loop.nim` hands it `state.from`;
-  while it or the scene settings show, either command goes back there, but
-  its header's gear, `sceneSettings {page: "frame"}`, opens the frame page,
-  shown only while the frame offers one, `{swap: true}` the list over a
-  scene's settings, and on a desktop the other one always opens beside), never
+  while it shows, either command goes back there, but its header's gear,
+  `sceneSettings {page: "frame"}`, opens the frame page, shown only while the
+  frame offers one; over the settings it is the list, settings opened from the
+  list go back to the list, and on a desktop the other one opens beside), never
   a host. An ESP32 that takes taps and on which nothing was ever picked (no
   remembered scene, none marked `default`) starts on it as the frame's home
   (`state.home`: no Close, back stays; `fos_boot_scene_home`,

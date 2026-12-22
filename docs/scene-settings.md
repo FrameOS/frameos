@@ -30,24 +30,22 @@ as it resolves `sceneSwitcher`:
   ESP32 holds one scene: the one under the panel is let go while it shows,
   so the panel carries everything it needs.
 - While the panel shows, `sceneSettings` selects `state.from` again, nothing
-  saved. So the same swipe opens and closes it, and the panel's Cancel and
-  a key with the role `back` dispatch it to go back. It never goes back by
+  saved, or, where it was opened from the scene list with no desktop around it
+  (`state.list`), the list (2026.12.8). So the same swipe opens and closes it, and the panel's Cancel
+  and a key with the role `back` dispatch it to go back. It never goes back by
   itself.
 - The frame's `back` (a swipe in from the left edge on every touch preset,
   docs/events.md) is Cancel too, as a phone's back is: with a field's
   keyboard up it puts the keyboard away first (`ui/events.nim`
   `dismissKeyboard`; a held key's accents, if those are up, before that), and
   the next one closes the panel. `forward` does nothing here.
-- `sceneSwitcher` while the panel shows goes back the same way, and
-  `sceneSettings` while the switcher shows goes back to the scene: a swipe
-  from the other edge closes either built-in scene, so the frame never stacks
-  one over the other. `sceneSettings {page: "frame"}` while the switcher shows
+- `sceneSwitcher` while the panel shows opens the scene list over the same
+  scene, nothing saved: the swipe up is the list from anywhere (until 2026.12.8
+  it went back to the scene unless asked to `swap`). `sceneSettings` while the
+  switcher shows goes back to the scene. `sceneSettings {page: "frame"}` while the switcher shows
   (its gear, docs/scene-switcher.md, and the swipe down) opens the frame page
   over the scene the switcher was opened from instead, with that scene's
-  fields for its Current scene row, and Back there goes to that scene;
-  `sceneSwitcher {swap: true}` over a scene's settings (a taskbar's Start)
-  opens the list the same way, on every host (a Pi, whose settings are
-  `system/sceneSettings#<scene id>`, went back until 2026.11.14). On a desktop, where each opens in a window of its own and stays
+  fields for its Current scene row, and Back there is the switcher again. On a desktop, where each opens in a window of its own and stays
   open beside the others ("In a window"), the other one always opens: the
   swipe up over a scene's settings opens the list, the swipe down over the
   list the settings of the scene it was opened from.
@@ -114,7 +112,7 @@ the frame page and its Service keys are the frame's and have none. The swipe tha
 opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
 swipe down from the top in every touch preset, the tray of the Windows 98
 layout) opens straight on the frame page, and there Back from its list goes to
-the scene. Without it the panel opens on the scene's form, off Wi-Fi or on a
+the scene, or to the scene list where it was opened from that. Without it the panel opens on the scene's form, off Wi-Fi or on a
 scene without fields too, and on the frame page only when no scene is showing
 (an ESP32 with nothing installed opens it from its status screen, which has a
 Settings button, as a Pi's has beside one for the scene list).
@@ -140,7 +138,8 @@ section lets go of what was edited there and not saved, and a section opens at
 its top with nothing typed. Save is in the header only on a page with
 something to change (the sections with fields, the scene's form, the
 service keys), and a section stays up after its Save, so a join, a scan or a new
-scale shows where it was asked for. It was one page holding everything until
+scale shows where it was asked for; Layout alone, done with once saved, goes back
+to the list. It was one page holding everything until
 2026-11-29, which had grown longer than a small panel can show. Safe mode
 (`docs/scene-layouts.md` "Safe mode") opens straight on Layout, as a layout is
 what it is for. The host hears `open` when the frame page comes up and `close`

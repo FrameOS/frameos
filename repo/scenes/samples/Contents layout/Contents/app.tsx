@@ -50,7 +50,7 @@ const openChapter = (key) => {
 }
 
 export function onEvent(app, context) {
-  if (!listShows(app.frame) || app.state.all) return false
+  if (!listShows(app.frame)) return false
   const { direction, role } = context.payload
   if (role) return false // an arrow pressed: the lines' ring
   if (app.state.menu) {
@@ -132,7 +132,6 @@ export function get(app, context) {
     if (app.state.chapter) frameos.setState('chapter', '')
     if (app.state.menu) frameos.setState('menu', '')
     if (app.state.leaf) frameos.setState('leaf', 0)
-    if (app.state.all) frameos.setState('all', false)
     const chapter = chapters.find((c) => c.pages.some((page) => page.id === frame.sceneId))
     if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
     const page = chapter.pages.find((p) => p.id === frame.sceneId)
@@ -149,7 +148,6 @@ export function get(app, context) {
       </div>
     )
   }
-  if (app.state.all) return <yield />
 
   const pad = Math.max(Math.round(u * 8), inset)
   const ink = frame.paper ? '#000000' : '#ffffff'
@@ -178,12 +176,12 @@ export function get(app, context) {
         openChapter(chapter.key)
       } }))
   const fit = Math.max(1, Math.floor((H - head - foot - inset) / height))
-  leaves = Math.ceil(lines.length / fit)
+  leaves = Math.max(1, Math.ceil(lines.length / fit))
   const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
-  // Next is the next leaf, after a chapter's last the chapter after it, and
-  // after the last chapter the contents again.
-  const after = open ? chapters[chapters.indexOf(open) + 1] : null
-  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : open ? () => openChapter(after ? after.key : '') : null
+  // Next is the next leaf, after the contents' last the first chapter, after a
+  // chapter's last the chapter after it, and after the last one the contents.
+  const after = chapters[open ? chapters.indexOf(open) + 1 : 0]
+  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : () => openChapter(after ? after.key : '')
   // A name held: its menu, under its line or over it. The lines and the foot
   // are nothing to press while it is up, so the keys walk the menu alone.
   const shown = lines.slice(leaf * fit, leaf * fit + fit)
@@ -210,14 +208,12 @@ export function get(app, context) {
       <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
         {leaf > 0 ? <div className="flex items-center h-full" onClick={free ? () => turnLeaf(app, -1) : undefined}>Earlier</div>
           : open ? <div className="flex items-center h-full" onClick={free ? () => frameos.setState('chapter', '') : undefined}>Chapters</div>
-          : <div className="flex items-center h-full" onClick={() => frameos.setState('all', true)}>Everything</div>}
+          : settings ? <div className="flex items-center h-full" onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div>
+          : null}
         <div className="flex-1" />
-        {settings ? <div className="flex items-center h-full" onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div> : null}
-        {onward ? (
-          <div className={`flex items-center h-full ${settings ? `pl-[${Math.round(u * 6)}px]` : ''}`} onClick={free ? () => onward() : undefined}>
-            {open && !after && leaf === leaves - 1 ? 'Home' : 'Next'}
-          </div>
-        ) : null}
+        <div className="flex items-center h-full" onClick={free ? () => onward() : undefined}>
+          {!after && leaf === leaves - 1 ? 'Home' : 'Next'}
+        </div>
       </div>
       {free ? null : <div className="absolute top-0 left-0 w-full h-full" onClick={shut} />}
       {free ? null : (

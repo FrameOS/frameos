@@ -101,7 +101,7 @@ proc touch(x, y: int, events: openArray[string] = ["pointerDown", "pointerUp", "
 proc hold(x, y: int) = touch(x, y, ["pointerDown", "longPress", "pointerUp"])
 
 proc tapCorner() =
-  ## A finger at the bottom right, where Next, Home and Settings are.
+  ## A finger at the bottom right, where Next is, and Home on the last page.
   touch(W - 60, H - 30)
 
 proc favourites(): JsonNode = parseJson(favouriteScenes())
@@ -140,7 +140,8 @@ suite "the Contents layout":
       saveLayoutState("layout-contents", %*{"chapter": "Games"})
       home("layout-contents")
       # A chapter of one page has its page of contents here too.
-      for chapter in ["Games", "Notes & tools", "Photos", "Weather", ""]:
+      # The contents go on to the first chapter, one with nothing in it too.
+      for chapter in ["Games", "Notes & tools", "Photos", "Weather", "", "*favourites", "Calendars & agendas"]:
         check layoutState(){"chapter"}.getStr() == chapter
         turn()
         pass()
@@ -176,10 +177,10 @@ suite "the Contents layout":
 
   test "Settings opens the frame page, and only where there is one":
     proc tapped(): JsonNode =
-      ## What a tap at the bottom right sends.
+      ## What a tap at the bottom left sends.
       wear("layout-contents")
       home("layout-contents")
-      tapCorner()
+      touch(60, H - 30)
       while true:
         let (ok, message) = eventChannel.tryRecv()
         if not ok: break

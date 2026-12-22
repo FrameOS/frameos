@@ -29,15 +29,15 @@ like `setCurrentScene {direction}`:
   the switcher's own Close, and a key with the role `back`
   both dispatch `sceneSwitcher` to go back. `sceneSettings` (a swipe down
   from the top) goes back the same way, and `sceneSwitcher` over the scene
-  settings closes them unsaved ([scene-settings.md](scene-settings.md)), or,
-  with `{swap: true}` (a taskbar's Start), goes straight to the list, the
-  scene behind staying behind. On a desktop, where both stay open in windows
+  settings ([scene-settings.md](scene-settings.md)) closes them unsaved and is
+  the list, the scene behind staying behind (before 2026.12.8 only with `{swap:
+  true}`). On a desktop, where both stay open in windows
   of their own, the other one always opens: `sceneSwitcher` over a scene's
   settings opens the list, `sceneSettings` over the list the settings of the
   scene it was opened from.
 - `{stay: true}` is a Home key that never goes back (the XTEINK X4 Pro's touch
   pad, [buttons.md](buttons.md)): over a scene's settings or the frame page it
-  is the list, as with `swap`, and while the list shows it does nothing, not
+  is the list, and while the list shows it does nothing, not
   even draw it again.
 - **The gear** in the header always opens the frame's settings
   (`sceneSettings {page: "frame"}`,
