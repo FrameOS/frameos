@@ -521,6 +521,14 @@ proc fos_nim_restore_lock_impl(rule: cint, touched: bool) {.exportc, cdecl.} =
     host.events.restoreLock(rule.int, touched)
     wokeLocked = host.events.locked
 
+proc fos_nim_set_dimmed_impl(dimmed: bool) {.exportc, cdecl.} =
+  ## The glass dimmed because nobody used the frame, or lit again for a
+  ## reason that was no input at it (fos_client.c `wait_brightness`): the
+  ## dispatcher keeps the key or touch at the frame that brightens it from the
+  ## scene (`EventLoop.dimmed`).
+  if not host.events.isNil:
+    host.events.dimmed = dimmed
+
 var lastEventMapJson: string
 
 proc fos_nim_set_event_map_impl(json: cstring) {.exportc, cdecl.} =

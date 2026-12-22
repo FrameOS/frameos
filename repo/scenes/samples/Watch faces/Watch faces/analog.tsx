@@ -3,7 +3,7 @@
 // writes sits inside them.
 import {
   Backdrop, type Face, type Geo, type Info, Label, Moon, type Pal, Status, arrow, at, baton, box, circle, clockText,
-  DAYS, dots, f, leaf, MONTHS, outline, polar, stroked, strokeWidth, sword, ticks, title, turned, two,
+  DAYS, dots, f, leaf, MONTHS, outline, polar, quiet, stroked, strokeWidth, sword, ticks, title, turned, two,
 } from './kit'
 
 // Where the hands point, in degrees from 12 o'clock.
@@ -182,6 +182,7 @@ const diver: Face = {
   id: 'diver',
   name: 'Diver',
   kind: 'analog',
+  inkPanel: true,
   palettes: [
     { name: 'Ocean', bg: '#0c2f57', bg2: '#061528', ink: '#ffffff', dim: '#7d97b8', accent: '#ff5a36', accent2: '#0d1a2b', panel: '#e9f6dc' },
     { name: 'Black', bg: '#15171a', bg2: '#070809', ink: '#ffffff', dim: '#6f747b', accent: '#e02b20', accent2: '#0f1012', panel: '#e9f6dc' },
@@ -300,6 +301,7 @@ const bauhaus: Face = {
   id: 'bauhaus',
   name: 'Bauhaus',
   kind: 'analog',
+  inkPanel: true,
   palettes: [
     { name: 'Primary', bg: '#f3efe6', ink: '#1b1b1b', dim: '#a19c90', accent: '#e23d28', accent2: '#f2b705', panel: '#1f4fa8' },
     { name: 'Graphite', bg: '#2a2a2c', ink: '#f3efe6', dim: '#6f6c66', accent: '#ff5a3c', accent2: '#ffc93c', panel: '#4b7bd6' },
@@ -354,7 +356,7 @@ const blueprint: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path d={grid} stroke={p.dim} strokeWidth={f(thin)} opacity="0.55" />}
+        {!quiet(p) && <path d={grid} stroke={p.dim} strokeWidth={f(thin)} opacity="0.55" />}
         <path strokeLinejoin="round" d={outline(g, e)} fill="none" stroke={p.ink} strokeWidth={f(thin)} strokeDasharray={`${f(g.S * 0.03)} ${f(g.S * 0.015)}`} />
         <path d={`M${f(g.cx)} ${f(e)}V${f(g.H - e)}M${f(e)} ${f(g.cy)}H${f(g.W - e)}`} stroke={p.ink} strokeWidth={f(thin)} strokeDasharray={`${f(g.S * 0.05)} ${f(g.S * 0.012)} ${f(g.S * 0.01)} ${f(g.S * 0.012)}`} opacity="0.7" />
         <path d={ticks(g, e, g.S * 0.05, 12, () => true)} stroke={p.ink} strokeWidth={f(sw)} />
@@ -456,9 +458,9 @@ const space: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path d={stars(g.W, g.H, 70, 1, g.S * 0.004)} fill={p.ink} opacity="0.55" />}
-        {!p.flat && <path d={stars(g.W, g.H, 18, 2, g.S * 0.007)} fill={p.ink} />}
-        {!p.flat && (
+        {!quiet(p) && <path d={stars(g.W, g.H, 70, 1, g.S * 0.004)} fill={p.ink} opacity="0.55" />}
+        {!quiet(p) && <path d={stars(g.W, g.H, 18, 2, g.S * 0.007)} fill={p.ink} />}
+        {!quiet(p) && (
           <defs>
             <radialGradient id="sun" gradientUnits="userSpaceOnUse" cx={g.cx} cy={g.cy} r={f(g.S * 0.16)}>
               <stop offset="0" stopColor="#fff6c7" />
@@ -470,7 +472,7 @@ const space: Face = {
         <path d={circle(g.cx, g.cy, orbitH)} fill="none" stroke={p.dim} strokeWidth={f(Math.max(1, g.S * 0.003))} strokeDasharray={`${f(g.S * 0.012)} ${f(g.S * 0.012)}`} />
         <path strokeLinejoin="round" d={outline(g, e)} fill="none" stroke={p.dim} strokeWidth={f(Math.max(1, g.S * 0.003))} strokeDasharray={`${f(g.S * 0.012)} ${f(g.S * 0.012)}`} />
         <path d={dots(g, e, g.S * 0.007, 12, () => true)} fill={p.dim} />
-        {!p.flat && <path d={circle(g.cx, g.cy, g.S * 0.16)} fill="url(#sun)" />}
+        {!quiet(p) && <path d={circle(g.cx, g.cy, g.S * 0.16)} fill="url(#sun)" />}
         <path d={circle(g.cx, g.cy, g.S * 0.05)} fill={p.flat ? '#000000' : '#fff3b0'} />
         <path d={circle(px, py, planet)} fill={p.accent} />
         <path d={`M${f(px - planet * 1.9)} ${f(py + planet * 0.35)}Q${f(px)} ${f(py - planet * 0.35)} ${f(px + planet * 1.9)} ${f(py - planet * 0.35)}`} fill="none" stroke={p.ink} strokeWidth={f(Math.max(1.2, planet * 0.16))} strokeLinecap="round" />
@@ -509,7 +511,7 @@ const deco: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path d={rays} stroke={p.dim} strokeWidth={f(Math.max(1, g.S * 0.004))} opacity="0.6" />}
+        {!quiet(p) && <path d={rays} stroke={p.dim} strokeWidth={f(Math.max(1, g.S * 0.004))} opacity="0.6" />}
         <path strokeLinejoin="round" d={outline(g, e)} fill="none" stroke={p.ink} strokeWidth={f(Math.max(1.5, g.S * 0.006))} />
         <path strokeLinejoin="round" d={outline(g, e + g.S * 0.02)} fill="none" stroke={p.ink} strokeWidth={f(Math.max(1, g.S * 0.003))} />
         <path d={ticks(g, e + g.S * 0.02, g.S * 0.025, 60, (i) => i % 5 !== 0)} stroke={p.ink} strokeWidth={f(Math.max(1, g.S * 0.003))} />
@@ -611,7 +613,7 @@ const daynight: Face = {
     const width = strokeWidth(text, digits)
     return (
       <g>
-        {p.flat ? <rect width={g.W} height={g.H} fill="#ffffff" /> : (
+        {quiet(p) ? <rect width={g.W} height={g.H} fill={p.bg} /> : (
           <g>
             <defs>
               <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2={g.H}>

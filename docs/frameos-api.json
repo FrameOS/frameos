@@ -255,6 +255,19 @@
       ]
     },
     {
+      "name": "dimmed",
+      "hosts": ["esp32"],
+      "kind": "boolean",
+      "ts": "boolean",
+      "optional": true,
+      "doc": [
+        "True while the screen is dimmed because nobody touched it (the frame's \"Dim when idle\" power setting), on",
+        "an ESP32 frame that sets its screen's brightness: a watch face can leave its seconds hand out then, as the",
+        "frame may draw it only once a minute (\"Draw while dimmed\"). A scene that reads it is drawn again when the",
+        "dim comes or goes. False while lit, undefined elsewhere (FrameOS 2026.12.8+; undefined before)."
+      ]
+    },
+    {
       "name": "accelerometer",
       "hosts": ["esp32"],
       "kind": "boolean",

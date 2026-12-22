@@ -458,6 +458,9 @@ export interface FrameType {
     dim_after_seconds?: number
     dimBrightness?: number
     dim_brightness?: number
+    /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (2026.12.8); 0 = as the scene asks. */
+    dimRenderSeconds?: number
+    dim_render_seconds?: number
     batteryPin?: number
     battery_pin?: number
     batteryDivider?: number
@@ -615,6 +618,8 @@ export interface FrameType {
   brightness?: number
   dim_after_seconds?: number
   dim_brightness?: number
+  /** ESP32: while dimmed, drawn at most once every this many seconds, on the clock (`dim_render_seconds`, 2026.12.8+); 0 = as the scene asks. */
+  dim_render_seconds?: number
   battery_pin?: number
   battery_divider?: number
   battery_enable_pin?: number

@@ -1805,9 +1805,18 @@ timer and channel: the CrowPanel 2.01" watch's GPIO13, the CrowPanel 1.46"
 rotary's GPIO46), `brightness` (NVS,
 percent 5..100, default 100) is the glass's level, and after `dim_after`
 seconds without a tap, a key or a turn of the crown (NVS, 0 = never, the
-default) it goes down to `dim_brightness` (percent 0..100, default 10; 0 is
-dark) until the next one, which brings it back at once and still does what it
-does. The console's `set brightness|dim_after|dim_brightness <n>`, a backend's
+default) it goes down to `dim_brightness` (percent 0..100, default 10) until
+the next one, which brings it back at once and does nothing else (the
+dispatcher's rule for a dimmed screen, docs/events.md "Display power": the
+wait tells it the dim, `frameos_nim_set_dimmed`, and the press under the
+finger is neither shaded nor clicked). 0 is
+the screen off, as `turnOff` turns it off, on a frame that runs its scene
+itself: the wait sends the runtime's `turnOff` (`wait_brightness`), nothing
+renders while it is dark (a watch's clock drew every second for a black glass,
+half of every second of its processor), and the touch or key that wakes it
+only wakes it, the dispatcher's rule for a dark screen. The dim counts from
+the last input or from the screen coming on, whichever is later, so a screen
+the schedule or a plane turned on stays up for `dim_after` too. The console's `set brightness|dim_after|dim_brightness <n>`, a backend's
 `brightness` / `dimAfterSeconds` / `dimBrightness` (device_config, Power),
 the cloud's `brightness` / `dim_after_seconds` / `dim_brightness`. Live, no
 restart: the render task looks every wait slice (a second at most, and in an
@@ -1819,6 +1828,23 @@ now. Other panels ignore it. The frame page has it too (Brightness, a bar to
 drag and a step down and up: docs/scene-settings.md), set on the glass as the
 finger moves and saved when it lifts (a Pi's page sets its backlight the same
 way where it has levels, `/sys/class/backlight`).
+
+Dimmed above 0, a frame that runs its scene itself can draw less too:
+`dim_render` (NVS, seconds 0..3600, 0 the default) has it draw at most once
+every that many seconds, at the local clock's whole ones, while the glass is
+dimmed: 60 draws a watch face that ticks every second on the minute
+(`fos_power_dim_paced_ms`, host-tested: the boundary the scene's own next
+render falls in, never one that has begun, 100 ms past it so a clock drawn
+then reads the new minute), with no animation in between. The input that
+brightens the glass brings the scene's own pace back at once (the dim's end
+renders). 0 leaves a dimmed screen drawing as it did, so a screen dimmed at
+night is no different unless the owner asks. The console's `set dim_render
+<n>`, a backend's `dimRenderSeconds` (Power, "Draw while dimmed"), the cloud's
+`dim_render_seconds` (2026.12.8+). A scene can tell: `app.frame.dimmed` is
+true while the glass is dimmed (false while lit, undefined where the firmware
+does not set the glass's level), read from `fos_client_dimmed`, and a scene
+that read it once is drawn again whenever the dim comes or goes. The Watch
+faces sample leaves its seconds out then and asks for the next minute itself.
 
 ### Before a restart
 

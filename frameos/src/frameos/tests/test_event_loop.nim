@@ -195,6 +195,9 @@ block dispatcher:
           if line.getStr().startsWith("run ") and line.getStr().count(' ') > 2:
             host.pinned.add(line.getStr())
 
+      # The host dimmed the glass (an ESP32's dim after idle) before this step.
+      if step.hasKey("dimmed"):
+        host.loop.dimmed = step["dimmed"].getBool()
       var handled = 0
       if step{"renderPass"}.getBool():
         let scene = host.sceneInstance(host.current)

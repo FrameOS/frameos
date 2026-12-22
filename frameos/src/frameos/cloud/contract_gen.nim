@@ -388,6 +388,10 @@ const CloudContractSettings* = @[
     Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 100.0),
   profiles: @[
     ProfileSpec(profile: "esp32", since: "2026.11.16")]),
+  SettingSpec(key: "dim_render_seconds", rule:
+    Rule(kind: rkInt, hasMin: true, min: 0.0, hasMax: true, max: 3600.0),
+  profiles: @[
+    ProfileSpec(profile: "esp32", since: "2026.12.8")]),
   SettingSpec(key: "cpu_mode", rule:
     Rule(kind: rkString, strEnum: @["auto", "battery", "performance"]),
   profiles: @[

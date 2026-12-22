@@ -23,6 +23,8 @@ import {
   esp32ClickSoundsCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32Brightness,
   esp32BrightnessCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32DimRender,
+  esp32DimRenderCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32SleepMark,
   esp32SleepMarkCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32CpuMode,
@@ -425,8 +427,8 @@ export interface FrameSettingsContextValue extends FrameSettingsProps {
   /** The same on a backend ESP32-S3; undefined hides it. */
   embeddedRenderOnServer: RenderOnServerChoice | undefined
   /** The glass's brightness and its dim after idle, on a display that can dim (utils/displayBrightness.ts); undefined hides them. */
-  cloudBrightness: { disabledReason?: string } | undefined
-  embeddedBrightness: { disabledReason?: string } | undefined
+  cloudBrightness: { disabledReason?: string; dimRenderDisabledReason?: string } | undefined
+  embeddedBrightness: { disabledReason?: string; dimRenderDisabledReason?: string } | undefined
   /** The moon over a sleeping frame's picture, on a display that draws one (utils/sleepMark.ts); undefined hides it. */
   cloudSleepMark: { disabledReason?: string } | undefined
   embeddedSleepMark: { disabledReason?: string } | undefined
@@ -580,12 +582,16 @@ export function FrameSettingsProvider({
       : `The battery enable GPIO needs FrameOS ${esp32BatteryEnablePinCloudFrameSettingsMinVersion} or newer on the frame. It unlocks once the frame connects and reports its version.`
   // 2026.11.16: the glass's brightness and its dim after idle, where the
   // display can set it (the round AMOLED, the CrowPanel watch).
-  const cloudBrightness: { disabledReason?: string } | undefined =
+  // 2026.12.8: how often the dimmed glass is drawn.
+  const cloudBrightness: { disabledReason?: string; dimRenderDisabledReason?: string } | undefined =
     esp32CloudProfile && deviceCanDim(frame.hardware?.device)
       ? {
           disabledReason: cloudFrameSupportsEsp32Brightness(frame.frameos_version)
             ? undefined
             : `Brightness needs FrameOS ${esp32BrightnessCloudFrameSettingsMinVersion} or newer on the frame.`,
+          dimRenderDisabledReason: cloudFrameSupportsEsp32DimRender(frame.frameos_version)
+            ? undefined
+            : `Drawing less while dimmed needs FrameOS ${esp32DimRenderCloudFrameSettingsMinVersion} or newer on the frame.`,
         }
       : undefined
   // 2026.12.3: the moon over a sleeping frame's picture, where the panel
@@ -765,6 +771,7 @@ export function FrameSettingsProvider({
       ...('brightness' in patch ? { brightness: patch.brightness } : {}),
       ...('dimAfterSeconds' in patch ? { dim_after_seconds: patch.dimAfterSeconds } : {}),
       ...('dimBrightness' in patch ? { dim_brightness: patch.dimBrightness } : {}),
+      ...('dimRenderSeconds' in patch ? { dim_render_seconds: patch.dimRenderSeconds } : {}),
       ...('cpuMode' in patch ? { cpu_mode: patch.cpuMode } : {}),
       ...('renderMode' in patch ? { render_mode: patch.renderMode } : {}),
     })
@@ -781,6 +788,7 @@ export function FrameSettingsProvider({
         | 'brightness'
         | 'dimAfterSeconds'
         | 'dimBrightness'
+        | 'dimRenderSeconds'
         | 'batteryPin'
         | 'batteryDivider'
         | 'batteryEnablePin'
@@ -795,6 +803,7 @@ export function FrameSettingsProvider({
         | 'brightness'
         | 'dim_after_seconds'
         | 'dim_brightness'
+        | 'dim_render_seconds'
         | 'battery_pin'
         | 'battery_divider'
         | 'battery_enable_pin'
@@ -823,6 +832,7 @@ export function FrameSettingsProvider({
     write('brightness', 'brightness')
     write('dimAfterSeconds', 'dim_after_seconds')
     write('dimBrightness', 'dim_brightness')
+    write('dimRenderSeconds', 'dim_render_seconds')
     write('batteryPin', 'battery_pin')
     write('batteryDivider', 'battery_divider')
     write('batteryEnablePin', 'battery_enable_pin')
@@ -1610,6 +1620,7 @@ export function FrameSettingsProvider({
       brightness: frameForm.brightness,
       dimAfterSeconds: frameForm.dim_after_seconds,
       dimBrightness: frameForm.dim_brightness,
+      dimRenderSeconds: frameForm.dim_render_seconds,
       // What the frame runs with until the owner picks one here.
       cpuMode: frameForm.cpu_mode ?? frame.hardware?.cpuMode ?? undefined,
       // The owner's setting, else what the frame reports running with.
@@ -1634,6 +1645,7 @@ export function FrameSettingsProvider({
       brightness: powerDeviceConfig.brightness,
       dimAfterSeconds: powerDeviceConfig.dimAfterSeconds ?? powerDeviceConfig.dim_after_seconds,
       dimBrightness: powerDeviceConfig.dimBrightness ?? powerDeviceConfig.dim_brightness,
+      dimRenderSeconds: powerDeviceConfig.dimRenderSeconds ?? powerDeviceConfig.dim_render_seconds,
       cpuMode: powerDeviceConfig.cpuMode ?? powerDeviceConfig.cpu_mode,
       renderMode: embeddedThinDevice
         ? 'remote'

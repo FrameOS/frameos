@@ -13,10 +13,14 @@
 // (settings.fullScreen): a layout around it gives it all.
 //
 // A fast panel ticks every second; e-paper once a minute, with no seconds
-// hand, and black on white where it has no color (the Contrast field).
+// hand, and black on white where it has no color (the Contrast field). A
+// dimmed watch (app.frame.dimmed: nobody touched it for a while) is drawn
+// for the night: no seconds, a black background and panels, nothing faint
+// or glowing, inks light enough for black (kit's nightOf), once a minute;
+// the touch that brightens it brings the day back.
 import { ANALOG } from './analog'
 import { DIGITAL } from './digital'
-import { type Face, HIGH, type Info, type Pal, f, geoOf, isoWeek, moonPhase } from './kit'
+import { type Face, HIGH, type Info, type Pal, f, geoOf, isoWeek, moonPhase, nightOf } from './kit'
 
 // The faces in the order a swipe walks them: analog and digital by turns.
 export const FACES: Face[] = []
@@ -32,12 +36,16 @@ export function faceOf(state: any): Face {
   return FACES.find((face) => face.id === state.face) || FACES[0]
 }
 
-export function paletteOf(app: any, face: Face): Pal {
+// The face's colors: its chosen ones, high contrast where the frame has no
+// color or the Contrast field asks, and at night (a dimmed watch) its chosen
+// ones made for black, high contrast's black on white being all light.
+export function paletteOf(app: any, face: Face, night = false): Pal {
   const mode = app.state.contrast || 'auto'
-  if (mode === 'high' || (mode === 'auto' && app.frame.color === false)) return HIGH
+  if (!night && (mode === 'high' || (mode === 'auto' && app.frame.color === false))) return HIGH
   const n = face.palettes.length
   const k = Math.round(Number(app.state.colors) || 0)
-  return face.palettes[((k % n) + n) % n]
+  const p = face.palettes[((k % n) + n) % n]
+  return night ? nightOf(p, face.inkPanel) : p
 }
 
 function fastOf(app: any): boolean {
@@ -80,6 +88,7 @@ export function infoOf(app: any, fast: boolean): Info {
   const next = new Date(now.getFullYear() + 1, 0, 1)
   const yday = Math.floor((now.getTime() - start.getTime()) / 86400000) + 1
   const frame = app.frame || {}
+  const dimmed = fast && frame.dimmed === true
   const sound = frame.sound
   let tilt = null
   if (fast && frame.accelerometer && typeof frameos.accelerometer === 'function') tilt = frameos.accelerometer()
@@ -92,7 +101,8 @@ export function infoOf(app: any, fast: boolean): Info {
     utcH: now.getUTCHours(),
     utcMin: now.getUTCMinutes(),
     h24: app.state.hour24 !== false && app.state.hour24 !== 'false',
-    seconds: fast && app.state.seconds !== false && app.state.seconds !== 'false',
+    seconds: fast && !dimmed && app.state.seconds !== false && app.state.seconds !== 'false',
+    dimmed,
     day: now.getDate(),
     dow: now.getDay(),
     month: now.getMonth(),
@@ -116,9 +126,9 @@ export function get(app: any, context: any) {
   // Round glass is glass with corners half its size: every track a circle.
   const g = geoOf(W, H, context.round === true ? Math.min(W, H) / 2 : context.cornerRadius || 0)
   const face = faceOf(app.state)
-  const p = paletteOf(app, face)
   const fast = fastOf(app)
   const t = infoOf(app, fast)
+  const p = paletteOf(app, face, t.dimmed)
   frameos.setNextSleep(sleepOf(t, fast))
   const showName = fast && Date.now() < named
   return (
