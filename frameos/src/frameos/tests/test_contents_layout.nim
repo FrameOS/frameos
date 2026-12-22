@@ -121,8 +121,7 @@ suite "the Contents layout":
   test "it stays open however long nobody touches it":
     wear("layout-contents")
     home("layout-contents")
-    shown.state["touchedAt"] = %((epochTime() - 7200) * 1000)
-    for _ in 0 ..< 3: pass()
+    for _ in 0 ..< 70: pass() # a minute each
     let there = went()
     check not there.home and there.scene == ""
 

@@ -138,14 +138,19 @@ static volatile bool s_settings_shown = false;
  * fos_boot_scene_home): opened with nothing to go back to. */
 static volatile bool s_home_pending = false;
 /* How long a frame that deep-sleeps stays up with the switcher on its panel:
- * the switcher's own idle timeout on e-paper (system/sceneSwitcher), so the
- * keys that walk it are heard, and it goes back before the frame sleeps. */
+ * so the keys that walk it are heard. */
 #define BUILT_IN_SCENE_AWAKE_MS (5 * 60 * 1000)
+/* The switcher is on the panel, kept through a deep sleep (a restart clears
+ * it): the frame wakes on it and not on the scene behind it, which nobody
+ * picked (activate_from_index). */
+RTC_DATA_ATTR static bool s_switcher_shown = false;
+/* The switcher queued now is that one: no longer awake for it. */
+static bool s_switcher_restored = false;
 
 /* A scene the runtime draws itself (docs/events-contract.json
  * `scenes.switcher`, `scenes.settings`, and on a desktop a scene's own
  * settings, `scenes.settingsWindow`): no slot on flash, never the scene a
- * reboot or a deep sleep comes back to. */
+ * reboot comes back to (a deep sleep to the switcher alone, s_switcher_shown). */
 static bool is_built_in_scene(const char *scene_id)
 {
     return scene_id != NULL &&
@@ -1182,7 +1187,8 @@ static bool activate_from_index(const char *origin)
     size_t id_len = sizeof(scene_id);
     /* A selection queued before a deep sleep names the scene to come up on;
      * loading the previous one first would only be replaced by the pass. */
-    if (!(read_pending_scene(scene_id, sizeof(scene_id)) && slot_for_scene(scene_id) >= 0)) {
+    bool selected = read_pending_scene(scene_id, sizeof(scene_id)) && slot_for_scene(scene_id) >= 0;
+    if (!selected) {
         nvs_handle_t nvs;
         scene_id[0] = '\0';
         if (nvs_open("frameos", NVS_READONLY, &nvs) == ESP_OK) {
@@ -1223,6 +1229,10 @@ static bool activate_from_index(const char *origin)
     bool loaded = load_scene_slot(s_slots[pick].slot, scene_id, origin);
     if (loaded && home) {
         s_home_pending = true;
+        fos_scenes_select(FOS_SCENE_SWITCHER_ID);
+    } else if (loaded && s_switcher_shown && !selected) {
+        /* Asleep on the scene list: awake on it. */
+        s_switcher_restored = true;
         fos_scenes_select(FOS_SCENE_SWITCHER_ID);
     }
     return loaded;
@@ -1583,8 +1593,8 @@ esp_err_t fos_scenes_select(const char *scene_id)
     portEXIT_CRITICAL(&s_scene_select_lock);
     /* Outlive a deep sleep that cuts in before the render task gets to it
      * (PENDING_SCENE_NVS_KEY). Same value, no write: the cloud re-announces
-     * the current scene on every reconnect. The scene switcher does not
-     * outlive one: a frame wakes on the scene it was opened from. */
+     * the current scene on every reconnect. The scene switcher has its own
+     * way through one (s_switcher_shown). */
     if (!is_built_in_scene(scene_id)) persist_pending_scene(scene_id);
     ESP_LOGI(TAG, "scene selection queued: %s", scene_id);
     return ESP_OK;
@@ -1647,11 +1657,13 @@ bool fos_scenes_apply_pending_selection(void)
     }
     bool home = s_home_pending && strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
     s_home_pending = false;
+    bool restored = s_switcher_restored && strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
+    s_switcher_restored = false;
     if (is_built_in_scene(scene_id)) {
         /* The scene switcher (system/sceneSwitcher): the runtime draws it,
          * so there is no slot to load, and the resident scene stays parsed
-         * for the way back. Not persisted: a reboot or a deep sleep comes
-         * back on the scene it covers. A frame that deep-sleeps stays up a
+         * for the way back. Not persisted: a reboot comes back on the
+         * scene it covers (a deep sleep on the switcher). A frame that deep-sleeps stays up a
          * while for the keys that walk it. Nothing loads, but its first
          * picture is a render like any other (drawn whole, 13 tiles take
          * ~2 s on the SenseCAP), so the loading mark counts from here too.
@@ -1671,7 +1683,8 @@ bool fos_scenes_apply_pending_selection(void)
         s_built_in_shown = true;
         s_settings_shown = strcmp(scene_id, FOS_SCENE_SETTINGS_ID) == 0;
         s_scene_switched = true;
-        fos_client_keep_awake_ms(BUILT_IN_SCENE_AWAKE_MS);
+        s_switcher_shown = strcmp(scene_id, FOS_SCENE_SWITCHER_ID) == 0;
+        if (!restored) fos_client_keep_awake_ms(BUILT_IN_SCENE_AWAKE_MS);
         ESP_LOGI(TAG, "scene selected: %s", scene_id);
         printf("scene changed: %s\n", scene_id); /* visible on the USB serial stream */
         log_scene_event("event:setCurrentScene", "ok", "queued", scene_id,
@@ -1686,6 +1699,7 @@ bool fos_scenes_apply_pending_selection(void)
          * would skip the loading mark while that scene renders again. */
         s_built_in_shown = false;
         s_settings_shown = false;
+        s_switcher_shown = false;
         s_scene_switched = true;
         fos_client_switch_begin(asked_at);
     }

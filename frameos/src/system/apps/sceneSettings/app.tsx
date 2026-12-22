@@ -9,7 +9,7 @@
 // `state.from`, that scene's `fields` and their `values`, read before the
 // switch (an ESP32 lets the scene go while this shows). Save is a
 // `setCurrentScene` back to `from` with the values as its state; Cancel, the
-// command again and the idle timeout go back without them.
+// command again go back without them.
 //
 // The frame page is built here from facts: the host's through `frameos.frame`
 // (read, apply, action: what any app with the "frame" permission has, and the
@@ -37,7 +37,7 @@ const CHEVRON = 'M15 9.5 18.5 6l18 18-18 18-3.5-3.5L29.5 24z'
 
 // How long it waits for a touch or a key before it goes back unsaved: as long
 // as an ESP32 that deep-sleeps stays up for it (fos_scenes.c BUILT_IN_SCENE_AWAKE_MS).
-const IDLE = 300
+const UNWATCHED = 300 // how often it draws again by itself: it stays until somebody closes it
 const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel's rim it stays
 const SETTINGS_ID = 'system/sceneSettings'
 const CODE_EDITOR_ID = 'code-editor'
@@ -249,7 +249,7 @@ function formSet(key, value) {
   else set(key, value)
 }
 
-// Somebody did something: the idle timeout starts over. Every touch moves the
+// Somebody did something. Every touch moves the
 // stamp, two in one millisecond included.
 let lastTouch = 0
 const touch = () => {
@@ -1659,15 +1659,7 @@ export function get(app, context) {
     set('fresh', null)
     set('slot', S().slot === 1 ? 0 : 1)
   }
-  // Back by itself once nobody has touched it for a while; left open in a
-  // window, it waits for whoever brings it forward again.
-  if (S().away === true) frameos.setNextSleep(IDLE)
-  else {
-    const now = Date.now()
-    const since = (now - (typeof S().touchedAt === 'number' ? S().touchedAt : now)) / 1000
-    if (since >= IDLE) leave()
-    frameos.setNextSleep(since >= IDLE ? IDLE : Math.max(IDLE - since, 1))
-  }
+  frameos.setNextSleep(UNWATCHED)
 
   const paper = !!app.frame.paper
   const unit = unitOf()
@@ -1692,7 +1684,7 @@ export function get(app, context) {
     let soonest = 0
     for (const source of arr(read.soundSources)) {
       const at = isObj(source) && typeof source.stopAt === 'number' ? source.stopAt : 0
-      if (at > now && at - now < IDLE * 1000 && (!soonest || at < soonest)) soonest = at
+      if (at > now && at - now < UNWATCHED * 1000 && (!soonest || at < soonest)) soonest = at
     }
     if (soonest) frameos.setNextSleep(Math.max((soonest - now) / 1000 + 0.5, 0.5))
   }

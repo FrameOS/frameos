@@ -7,7 +7,7 @@
 //
 // The dispatcher (event_loop.nim) opens it with `sceneSwitcher` and hands it
 // `state.from`, the scene it was opened from; the same command while it shows
-// goes back there, which is what its Close, a Back key and its idle timeout
+// goes back there, which is what its Close, a Back key
 // send. A fast panel gets the icons on a dark page; e-paper black on white
 // with the highlighted tile inverted, so it reads on a one-bit panel and
 // follows the keys, and the list scrolls to the tile they are on. A gear in
@@ -45,9 +45,7 @@ const HUES = ['#2563eb', '#d97706', '#059669', '#dc2626', '#7c3aed', '#0891b2', 
 // scrolls. 256 tiles at once were twice the tree of 128.
 const PIECE = 8
 const ROUND_INSET = 12 // panel_shape.RoundInset: how far in from a round panel's rim it stays
-const IDLE_FAST = 60
-const IDLE_SLOW = 300
-const IDLE_HOME = 3600 // the frame's home never goes back: how often it draws again unwatched
+const UNWATCHED = 3600 // how often it draws again by itself: it stays until somebody picks or closes
 const FAVOURITES = 'Favourites' // the first group's heading
 // What the host says of an update or a removal asked from a tile's menu.
 const SAID = {
@@ -346,11 +344,9 @@ function highlighted(m) {
   )
 }
 
-// Somebody did something: the idle timeout starts over. Every touch moves the
-// stamp, two in one millisecond included, so the press changes the state and
-// the dispatcher draws after it (the contract's `if-state-changed`).
+// Somebody did something. Every touch moves the stamp, two in one millisecond
+// included, so the press changes the state and the dispatcher draws after it (the contract's `if-state-changed`).
 let lastTouch = 0
-let pressedAt = 0 // a press anywhere, kept out of the state (onEvent's pointerDown)
 const touch = () => {
   lastTouch = Math.max(Date.now(), lastTouch + 0.001)
   frameos.setState('touchedAt', lastTouch)
@@ -360,7 +356,6 @@ const touch = () => {
 // while it moves (a state set runs get(), docs/jsx-ui.md "Signals"); get()
 // writes it there. A scroll asked for (scrollList) is the state's again.
 let liveScroll = null
-let scrolledAt = 0 // ... and when, the idle timeout's touch (no state set either)
 const scrolled = (m) => (liveScroll !== null ? liveScroll : typeof m.app.state.scroll === 'number' ? m.app.state.scroll : 0)
 
 // The list scrolled to `y`. The box goes there when what is asked for changes
@@ -369,7 +364,6 @@ const scrolled = (m) => (liveScroll !== null ? liveScroll : typeof m.app.state.s
 function scrollList(m, y) {
   y = Math.max(Math.round(y), 0)
   liveScroll = null
-  scrolledAt = 0
   const last = m.app.state.want
   frameos.setState('want', last === String(y) ? y.toFixed(1) : String(y))
   frameos.setState('scroll', y)
@@ -816,10 +810,8 @@ export function onEvent(app, context) {
       return false
     }
     case 'pointerDown':
-      // Anywhere on the panel: nobody leaves it yet. Kept here, not in the
-      // state: a state that changed makes the press's render a whole get(),
-      // 50 to 80 ms on an ESP32-S3 at the start of every drag of the list.
-      pressedAt = Date.now()
+      // Not the state's: a state that changed makes the press's render a whole
+      // get(), 50 to 80 ms on an ESP32-S3 at the start of every drag.
       return false
     case 'button': {
       const m = model(app)
@@ -1205,19 +1197,7 @@ export function get(app, context) {
     const lit = highlighted(m)
     if (lit >= 0 && lit < m.entries.length) reveal(m, lit, true)
   }
-  // Back by itself once nobody has touched it for a while, but for the frame's
-  // home; left open in a window, it waits for whoever brings it forward again.
-  const idle = m.home ? IDLE_HOME : m.slow ? IDLE_SLOW : IDLE_FAST
-  if (app.state.away) frameos.setNextSleep(idle)
-  else {
-    const now = Date.now()
-    const touchedAt = Math.max(typeof app.state.touchedAt === 'number' ? app.state.touchedAt : now, pressedAt, scrolledAt)
-    const since = (now - touchedAt) / 1000
-    if (since >= idle) {
-      leave(m)
-      frameos.setNextSleep(idle)
-    } else frameos.setNextSleep(Math.max(idle - since, 1))
-  }
+  frameos.setNextSleep(UNWATCHED)
 
   const g = m.g
   const lit = highlighted(m)
@@ -1228,12 +1208,10 @@ export function get(app, context) {
   // Where the finger left the list, into the state (what a get() after an
   // interpreter let go starts from).
   if (liveScroll !== null && app.state.scroll !== liveScroll) frameos.setState('scroll', liveScroll)
-  if (scrolledAt > (typeof app.state.touchedAt === 'number' ? app.state.touchedAt : 0)) frameos.setState('touchedAt', scrolledAt)
   const onScroll = (e) => {
     const y = e.scrollTop ?? e.target?.scrollTop ?? 0
     // Kept out of the state: a scroll runs no get() (liveScroll, Pieces).
     liveScroll = y
-    scrolledAt = Date.now()
     // The list moved under a tile's menu: it closes, as a phone's does.
     if (m.menu >= 0) {
       frameos.setState('scroll', y)

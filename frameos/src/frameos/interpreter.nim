@@ -1903,10 +1903,6 @@ proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
   ## The keys' walk, applied: a new picture when it moved anything.
   if uiKeysFor(keyIds(self, layout), context.event, context.payload):
-    if self.systemApp:
-      # Somebody is there: a system app that goes back by itself reads this
-      # (its `touchedAt`, in milliseconds), as it stamps a tap itself.
-      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
     rhythmMarkDue(self)
     if not layout.isNil:
       rhythmMarkDue(layout)
@@ -1973,9 +1969,6 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       uiKeyTaken = keys and uiKeysFor([layout.id.string], context.event, context.payload, dry = true)
       keysClaimed = false
       yieldScene = self
-      # Somebody is there: the list's idle timeout starts over, for when the
-      # layout yields to it. The home itself stays until something is picked.
-      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
       runEvent(layout, context)
       yieldScene = outerYield
       if keysClaimed:
@@ -2043,8 +2036,6 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         # back here through the layout's slots. On the frame's keyboard, the
         # keyboard's.
         if not keysTake(self, layout, context):
-          if layout.standsIn and self.id.string == SceneSwitcherId:
-            self.state["touchedAt"] = newJFloat(epochTime() * 1000)
           runEvent(layout, context)
       else:
         runEventInner(self, context)

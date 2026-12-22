@@ -98,8 +98,8 @@ screen, each within five seconds of the last (`gestures.safeModePulls` and
 `safeModeGapMs` in the events contract) and with no swipe in from another edge
 between them, open the frame's settings page with no
 layout around it (`sceneSettings {page: "safe"}`), on its Layout section. Safe mode changes nothing by
-itself: the layout is only left out of that panel, so Cancel, Back or the idle
-timeout go back to the scene as it was, and anything set there is what Save saves.
+itself: the layout is only left out of that panel, so Cancel or Back go
+back to the scene as it was, and anything set there is what Save saves.
 The dispatcher counts the pulls before any event map, so a bad map cannot hide
 them, and logs `layout:safeMode`. A frame whose control plane turned the page off
 gets the scene's form, without the layout, instead. A frame with keys alone has no
@@ -295,9 +295,8 @@ what a reboot shows is different. What changes is who the frame listens to:
   `forward` and `back`: `onEvent` returning true takes one, to turn a page.
 - **`back` is the layout's first**, to leave a page of its own (return true);
   else it goes back to the scene, as from the list.
-- **It stays until something is picked.** The list's idle timeout, which goes
-  back to the scene, is the list's alone: it starts once the layout yields to
-  it. (A deep sleep or a restart comes back on the scene, as ever.)
+- **It stays until something is picked.** So does the list itself.
+  (A restart comes back on the scene, as ever.)
 - **A way to the whole list is the layout's to give**: a state flag that makes
   it return `<yield />`, which gives the list its keys back. `scenes` lists
   the scenes.
@@ -668,11 +667,11 @@ layout gives each its own window, named after the scene after the `#`; the plain
 built-in scene, a layout brings the scene window on top forward first, so the
 one open stays open in its window. The host keeps a built-in scene the focus leaves
 for another window, as it keeps any scene (`builtInScenesStay`): it stays open
-there with its page and its edits, and does not time out. A `<Scene id>` of one
+there with its page and its edits. A `<Scene id>` of one
 is that instance only while it is open so, never a new one: it has nothing to
 show until the dispatcher opens it from a scene, and opened so again it starts
-afresh. It goes back by itself as always (Save, Cancel, its
-timeout while it has the focus, or its command again from anyone, which the
+afresh. It goes back by itself as always (Save, Cancel,
+or its command again from anyone, which the
 dispatcher marks as going back, `goneBack`), and then it is done. A scene picked
 in the scene list is not going back here: the list is a launcher, open in its
 window beside the scene it opened until it is closed (2026-11-22; before, a
@@ -701,7 +700,7 @@ was, and opened that scene's window again if it had been closed):
   back as its own Cancel does.
 - **`app.frame.wentBack`** tells a layout that the scene it wraps is showing only
   because a built-in scene went back to it on its own (its Close or Cancel, the
-  same command again, its timeout), not because anyone picked it: the dispatcher
+  same command again), not because anyone picked it: the dispatcher
   keeps the scene it went back to (`sceneWentBackTo`, `event_loop.nim`), and
   anything else that picks a scene clears it. Landing so, a desktop opens no
   window for a scene whose window was closed and leaves one put away where it

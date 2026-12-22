@@ -1,4 +1,4 @@
-import std/[json, options, tables, unittest, os, strutils, times]
+import std/[json, options, tables, unittest, os, strutils]
 import pixie
 import ../channels
 import ../event_loop
@@ -1592,13 +1592,6 @@ suite "a layout around the built-in scenes":
     # A screenful of tiles nobody sees does not move.
     scene.said("forward")
     check scene.state{"highlight"}.getStr() == lit
-
-  test "a home nobody touches stays":
-    let scene = opened("tests/homeLayout")
-    discard drainedEvents()
-    scene.state["touchedAt"] = %((epochTime() - 7200) * 1000)
-    discard drawn(scene)
-    check "sceneSwitcher" notin drainedEvents()
 
   test "a layout that yields to the scene list leaves it its keys":
     let scene = opened("tests/homeLayout")

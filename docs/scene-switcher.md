@@ -26,8 +26,8 @@ like `setCurrentScene {direction}`:
   its title.
 - While the switcher shows, it selects `state.from` again (the list's first
   scene when that one is gone). So the same swipe opens and closes it, and
-  the switcher's own Close, a key with the role `back`, and its idle timeout
-  all dispatch `sceneSwitcher` to go back. `sceneSettings` (a swipe down
+  the switcher's own Close, and a key with the role `back`
+  both dispatch `sceneSwitcher` to go back. `sceneSettings` (a swipe down
   from the top) goes back the same way, and `sceneSwitcher` over the scene
   settings closes them unsaved ([scene-settings.md](scene-settings.md)), or,
   with `{swap: true}` (a taskbar's Start), goes straight to the list, the
@@ -54,8 +54,8 @@ like `setCurrentScene {direction}`:
 - **A scene picked on a desktop** (`builtInScenesStay`) opens beside the
   list, which stays open in its window as a launcher, as a window that lost
   the focus does (`app.frame.keptOpen`); brought forward again it is as it
-  was left, scrolled and highlighted. Only its Close, the same command again
-  or its timeout end it (2026-11-22; before, a pick closed it). Without a
+  was left, scrolled and highlighted. Only its Close or the same command again
+  ends it (2026-11-22; before, a pick closed it). Without a
   desktop a pick goes back as always.
 
 A `setCurrentScene {sceneId: "system/sceneSwitcher"}` opens it by name (the
@@ -106,8 +106,7 @@ first scene of the list (the Clock of a flasher's set), which nobody chose.
   binds keys alone, or a display the frame only hands pictures to, a USB
   disk's or an EMDX's, `panelHandedPictures`), which shows that first scene
   as before.
-- At home the switcher has nothing to go back to: no Close, no idle timeout
-  (it draws again hourly), and a `back` key, Escape, or `sceneSwitcher`
+- At home the switcher has nothing to go back to: no Close, and a `back` key, Escape, or `sceneSwitcher`
   again leave it where it is (`backFrom` in `event_loop.nim` answers the
   switcher itself). Its gear opens the frame page over it, and the frame
   page's way back is home again (the settings keep `home`). The Wi-Fi a
@@ -125,13 +124,15 @@ first scene of the list (the Clock of a flasher's set), which nobody chose.
 ## The scene
 
 The switcher is built into the runtime, not installed: it is in no scene
-list, the control planes never push it, and nothing persists it. A reboot,
-a restart or a deep sleep comes back on the scene it was opened from (the
+list, the control planes never push it, and nothing persists it. A reboot
+or a restart comes back on the scene it was opened from (the
 Linux runner does not write `scene.json` for a system scene; the ESP32
 writes neither `last_scene` nor `pending_scene` for it). Its state (`from`,
 `highlight`, `touchedAt`) is in memory only, and so is how far its list is
 scrolled, which is kept with its UI's input like any scrolling box's
-(docs/jsx-ui.md "Scrolling and clipping").
+(docs/jsx-ui.md "Scrolling and clipping"). An ESP32 that deep-sleeps
+with the switcher on its panel wakes on it (`s_switcher_shown` in
+`fos_scenes.c`, RTC memory, scrolled to the scene behind it).
 
 It is a system app (2026-12-04, [system-apps.md](system-apps.md)): a scene
 that is one app ([scene-apps.md](scene-apps.md), so no graph interpreter
@@ -411,9 +412,10 @@ The preview lists names only.
   one focus: the JSX keys' ring (docs/jsx-ui.md "Keys") is not drawn here,
   and Tab rings neither a tile's icon and name apart nor the layout around
   it.
-- **Nobody there:** it goes back by itself after a minute on a fast panel and
-  five on e-paper, counted from the last tap or key. An ESP32 that deep-sleeps
-  stays awake that long when the switcher opens, so its keys are heard.
+- **Nobody there:** it stays until somebody picks a scene or closes it
+  (2026-12-22; before, it went back by itself after a minute on a fast panel
+  and five on e-paper, which nobody expected). An ESP32 that deep-sleeps stays
+  awake five minutes when the switcher opens, so its keys are heard.
 
 ## A tile's menu
 

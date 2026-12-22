@@ -380,8 +380,13 @@ int64_t fos_display_glass_free_at(void);
  * (fos_key_gather_quiet_us). */
 uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
- * for a while: pack the canvas and hand it to fos_display_update, not as input. */
-bool fos_display_settle_due(int64_t now_us);
+ * for a while: pack the canvas and hand it to fos_display_update, not as input.
+ *
+ * `still` (fos_grey_settles): the grey partial's go up only then. */
+bool fos_display_settle_due(int64_t now_us, bool still);
+/* Whether the pictures from here on are a movement's (fos_grey_moving): the
+ * grey partial draws those black and white and owes their greys. */
+void fos_display_set_moving(bool moving);
 /* In how many ms the grey partial's settle or its voltages' rest is due
  * (fos_display_park_if_idle), UINT32_MAX for none: the idle wait's slice. */
 uint32_t fos_display_grey_due_ms(int64_t now_us);

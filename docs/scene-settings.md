@@ -30,9 +30,9 @@ as it resolves `sceneSwitcher`:
   ESP32 holds one scene: the one under the panel is let go while it shows,
   so the panel carries everything it needs.
 - While the panel shows, `sceneSettings` selects `state.from` again, nothing
-  saved. So the same swipe opens and closes it, and the panel's Cancel, a
-  key with the role `back` and its idle timeout (five minutes without a
-  touch or a key) dispatch it to go back.
+  saved. So the same swipe opens and closes it, and the panel's Cancel and
+  a key with the role `back` dispatch it to go back. It never goes back by
+  itself.
 - The frame's `back` (a swipe in from the left edge on every touch preset,
   docs/events.md) is Cancel too, as a phone's back is: with a field's
   keyboard up it puts the keyboard away first (`ui/events.nim`
@@ -76,8 +76,7 @@ frame page is one window, the plain `system/sceneSettings`: `sceneSettings
 {page: "frame"}` opens it over the scene in front, or over the scene whose
 settings are in front, and the gear in a scene's settings brings it forward
 instead of turning that window's page. Left for another window, a settings window
-stays open there as it was, its page and its edits kept, and its idle timeout
-waits until it has the focus again; opened from its scene again, it starts
+stays open there as it was, its page and its edits kept; opened from its scene again, it starts
 afresh, and brought forward by its id it is as it was left. Everywhere else (a
 frame without a desktop, an editor's preview) the settings are the one scene
 they always were. The scene switcher stays one window. In the Windows 98 sample a
