@@ -25,13 +25,15 @@ export interface StandaloneBoard {
   label: string
   /** Its chip, as a platform ('esp32-s3', 'esp32-s31'): which release image it takes. */
   platform: string
-  /** A carrier board for many panels (the XIAO EE04/EE05): pick the panel. */
+  /** A carrier board for many panels (the XIAO EE04/EE05), or one with `panelChoices`: pick the panel. */
   panelSelectable: boolean
   /** Its own default panel, as a console key. */
   defaultPanel: string | null
   /** The panels it can have, as console keys, when that is a short list (the
-   * XTEINK X4 Pro's glass by batch): picked from these, not every panel. */
+   * XTEINK X4 Pro's glass by batch, a 7.5" V2's 4 grays): picked from these, not every panel. */
   panelChoices: { key: string; label: string }[]
+  /** What to say under that pick. */
+  panelHint: string | null
   /** The rotation the board is held at (the Sticky stands portrait). */
   rotate: number | null
   touch: boolean
@@ -60,12 +62,13 @@ export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE
     key,
     label: config!.label,
     platform: config!.platform,
-    panelSelectable: config!.panelSelectable === true,
+    panelSelectable: config!.panelSelectable === true || Boolean(config!.panelChoices?.length),
     defaultPanel: consolePanelKey(config!.device),
     panelChoices: (config!.panelChoices ?? []).flatMap(({ device, label }) => {
       const key = consolePanelKey(device)
       return key ? [{ key, label }] : []
     }),
+    panelHint: config!.panelHint ?? null,
     rotate: typeof config!.rotate === 'number' ? config!.rotate : null,
     touch: TOUCH_PRESETS.has(key),
     fast: deviceIsFast(config!.device),

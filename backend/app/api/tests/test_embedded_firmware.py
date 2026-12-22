@@ -1773,6 +1773,18 @@ def test_carrier_board_preset_keeps_the_panel_the_frame_names():
     ensure_embedded_frame_defaults(frame)
     assert frame.device == "waveshare.EPD_7in5_V2"
 
+    # A 7.5" V2 in four grays is one of its boards' choices; another panel is not.
+    for preset in ("trmnl_og_diy_kit", "seeed_reterminal_e1001"):
+        frame = Frame(id=9, device="waveshare.EPD_7in5_V2_gray", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert embedded_panel_for_frame(frame) == "EPD_7in5_V2_gray"
+        assert frame.embedded["hardwarePreset"] == preset
+        assert embedded_pixel_format_for_panel("EPD_7in5_V2_gray") == FOS_PIXEL_2BPP_GRAY
+        assert _provisioned(embedded_provisioning_plan(frame))["panel"] == "EPD_7in5_V2_gray"
+        frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert frame.device == "waveshare.EPD_7in5_V2"
+
     # Every other board's preset still is the whole hardware.
     frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": "seeed_reterminal_e1004"})
     ensure_embedded_frame_defaults(frame)

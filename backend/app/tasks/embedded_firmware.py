@@ -1158,6 +1158,11 @@ EMBEDDED_SEEED_XIAO_EPAPER_7IN5_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# The 7.5" V2 glass (UC8179) in black and white, or in four grays on its own
+# gray waveform: every gray update is a full refresh, and only glass made
+# after October 2023 has it, so black and white is what a board starts with.
+EMBEDDED_7IN5_V2_PANEL_CHOICES = ("waveshare.EPD_7in5_V2", "waveshare.EPD_7in5_V2_gray")
+
 EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     "waveshare_esp32_s3_photopainter": {
         "device": "waveshare.EPD_7in3e",
@@ -1232,6 +1237,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     },
     "trmnl_og_diy_kit": {
         "device": "waveshare.EPD_7in5_V2",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "8MB",
         "psramMB": 8,
         "pins": EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -1480,6 +1486,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     },
     "seeed_reterminal_e1001": {
         "device": "waveshare.EPD_7in5_V2",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "32MB",
         "psramMB": 8,
         "pins": EMBEDDED_SEEED_RETERMINAL_E10XX_PINS,
@@ -1883,14 +1890,13 @@ EMBEDDED_PIXEL_FORMAT_BY_COLOR = {
 }
 # These Waveshare variants are in the Linux catalog but not the ESP32 e-paper
 # SPI component: the 12.48" family uses a different controller stack, and the
-# *_old / *_gray legacy resync variants collide at link time with their
+# *_old legacy resync variants collide at link time with their
 # successors now that one firmware links every driver. (The IT8951's
 # EPD_10in3 has a driver of its own, below.)
 EMBEDDED_UNSUPPORTED_PANELS = {
     "EPD_12in48",
     "EPD_12in48b",
     "EPD_12in48b_V2",
-    "EPD_7in5_V2_gray",
     "EPD_4in2b_V2_old",
     "EPD_7in5b_V2_old",
 }
@@ -2371,9 +2377,13 @@ def apply_embedded_hardware_preset(frame: Frame) -> str:
         return ""
     preset = EMBEDDED_HARDWARE_PRESETS[preset_key]
 
-    # A carrier board (`panelSelectable`) keeps the panel the frame names; on
-    # every other board the preset is the whole hardware.
-    if not (preset.get("panelSelectable") and embedded_panel_for_device(frame.device)):
+    # A carrier board (`panelSelectable`) keeps the panel the frame names, one
+    # with `panelChoices` a panel of that list; on every other board the
+    # preset is the whole hardware.
+    keeps_panel = frame.device in preset.get("panelChoices", ()) or (
+        preset.get("panelSelectable") and embedded_panel_for_device(frame.device)
+    )
+    if not keeps_panel:
         frame.device = preset["device"]
     preset_gpio_buttons = preset.get("gpioButtons")
     if frame.gpio_buttons is None and isinstance(preset_gpio_buttons, list):

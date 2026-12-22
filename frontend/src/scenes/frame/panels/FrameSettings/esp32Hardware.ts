@@ -577,12 +577,37 @@ export interface Esp32HardwarePresetConfig {
   sdCardAssets?: Esp32SdCardAssets
   /** A carrier board for many panels: `device` is only the default, and picking another keeps the preset. */
   panelSelectable?: boolean
-  /** The panels the board can have, for a short pick (the flasher's): the
-   * XTEINK X4 Pro's glass by batch, `device` the one that asks it. */
+  /** The panels the board can have, when that is a short list: picking one of
+   * them keeps the preset, and the flashers offer these. The XTEINK X4 Pro's
+   * glass by batch, `device` the one that asks it; a 7.5" V2 in four grays. */
   panelChoices?: { device: string; label: string }[]
+  /** What the flashers say under that pick. */
+  panelHint?: string
   /** The rotation the board is held at, set when the preset is picked: the
    * Sticky's 3.97" panel is landscape, and the board stands portrait. */
   rotate?: number
+}
+
+/** Whether a board keeps its preset with this panel: its own, one of its choices, or any on a carrier board. */
+export function esp32PresetTakesPanel(
+  config: Pick<Esp32HardwarePresetConfig, 'device' | 'panelSelectable' | 'panelChoices'>,
+  device: string
+): boolean {
+  return (
+    device === config.device ||
+    config.panelSelectable === true ||
+    (config.panelChoices ?? []).some((choice) => choice.device === device)
+  )
+}
+
+/** The 7.5" V2 glass's two modes. Mirrors EMBEDDED_7IN5_V2_PANEL_CHOICES in the backend. */
+const PANEL_7IN5_V2_CHOICES: Pick<Esp32HardwarePresetConfig, 'panelChoices' | 'panelHint'> = {
+  panelChoices: [
+    { device: 'waveshare.EPD_7in5_V2', label: 'Black and white (recommended)' },
+    { device: 'waveshare.EPD_7in5_V2_gray', label: '4 grays' },
+  ],
+  panelHint:
+    '4 grays make photos smoother, but the whole screen flashes at every update. It needs a panel made after October 2023.',
 }
 
 // Mirrors EMBEDDED_HARDWARE_PRESETS in backend/app/tasks/embedded_firmware.py
@@ -637,6 +662,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_7in5_V2',
+    ...PANEL_7IN5_V2_CHOICES,
     flashSize: '8MB',
     psramMB: 8,
     pins: ESP32_XIAO_EPAPER_DRIVER_BOARD_PIN_LAYOUT,
@@ -682,6 +708,8 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
       { device: 'waveshare.EPD_4in26_UC8179', label: 'UC8179' },
       { device: 'waveshare.EPD_4in26_UC8279', label: 'UC8279' },
     ],
+    panelHint:
+      "The screen's controller changes from batch to batch, and the frame asks it which. Pick one only if the screen stays blank.",
     flashSize: '16MB',
     psramMB: 8,
     rotate: 270,
@@ -853,6 +881,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_7in5_V2',
+    ...PANEL_7IN5_V2_CHOICES,
     flashSize: '32MB',
     psramMB: 8,
     pins: ESP32_SEEED_RETERMINAL_E10XX_PIN_LAYOUT,
