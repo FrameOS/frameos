@@ -211,8 +211,9 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=SPIFFS_gc" "-u __wr
 # figure is not a walk of the file system each time (fos_state_fs.c).
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=littlefs_esp_part_erase"
     "-u __wrap_littlefs_esp_part_erase")
-# And what a mount answered, so only a corrupt one is written over.
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lfs_mount" "-u __wrap_lfs_mount")
+# And what a mount answered, so a passing failure writes over nothing.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=lfs_mount" "-u __wrap_lfs_mount"
+    "-Wl,--wrap=SPIFFS_mount" "-u __wrap_SPIFFS_mount")
 
 # A deep sleep that keeps the touch controller's VDD_SPI reset pad powered
 # (the reTerminal E1003's GPIO48) goes through fos_touch.c's

@@ -58,6 +58,22 @@ int __wrap_lfs_mount(lfs_t *lfs, const struct lfs_config *cfg)
 }
 #define MOUNT_CORRUPT (-84) /* LFS_ERR_CORRUPT: lfs.h is the component's own */
 
+/* The same of SPIFFS: its own errors are -10000 and below, and a flash read
+ * that failed under it is the driver's -1. */
+typedef struct spiffs_t spiffs;
+int32_t __real_SPIFFS_mount(spiffs *fs, void *config, uint8_t *work, uint8_t *fd_space, uint32_t fd_space_size,
+                            void *cache, uint32_t cache_size, void *check_cb);
+int32_t __wrap_SPIFFS_mount(spiffs *fs, void *config, uint8_t *work, uint8_t *fd_space, uint32_t fd_space_size,
+                            void *cache, uint32_t cache_size, void *check_cb);
+int32_t __wrap_SPIFFS_mount(spiffs *fs, void *config, uint8_t *work, uint8_t *fd_space, uint32_t fd_space_size,
+                            void *cache, uint32_t cache_size, void *check_cb)
+{
+    int32_t result = __real_SPIFFS_mount(fs, config, work, fd_space, fd_space_size, cache, cache_size, check_cb);
+    s_mount_result = (int)result;
+    return result;
+}
+#define SPIFFS_SAID(result) ((result) <= -10000)
+
 /* Either of the superblock's two blocks: a power cut can leave one torn. An
  * error when the flash was not read: that says nothing of what is on it. */
 static esp_err_t holds_littlefs(const esp_partition_t *partition, bool *holds)
@@ -113,8 +129,9 @@ esp_err_t fos_state_fs_mount(void)
             return ESP_OK;
         }
         /* ESP_FAIL alone says there is no SPIFFS to mount. No memory for it,
-         * say, is no reason to write over the frame's scenes. */
-        if (err != ESP_FAIL) return err;
+         * say, or a flash read that failed, is no reason to write over the
+         * frame's scenes. */
+        if (err != ESP_FAIL || !SPIFFS_SAID(s_mount_result)) return err;
         ESP_LOGW(TAG, "no file system on the state partition: making it LittleFS");
         memset(&s_usage, 0, sizeof(s_usage));
     }

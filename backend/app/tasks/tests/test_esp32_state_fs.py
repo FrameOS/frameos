@@ -43,7 +43,7 @@ def test_a_spiffs_partition_is_never_written_over():
     mount = mount[: mount.index("\n}\n")]
     tried = mount.index("mount_spiffs()")
     kept = mount.index("s_fs = FS_SPIFFS")
-    refused = mount.index("if (err != ESP_FAIL) return err;")
+    refused = mount.index("if (err != ESP_FAIL || !SPIFFS_SAID(s_mount_result)) return err;")
     made = mount.index("mount_littlefs(!holds)")
     assert mount.index("if (!holds)") < tried < kept < refused < made
 
@@ -59,6 +59,7 @@ def test_a_littlefs_partition_is_written_over_only_when_corrupt():
     assert unread < mount.index("mount_littlefs(!holds)") < corrupt < mount.index("mount_littlefs(true)")
     cmake = (MAIN_DIR / "CMakeLists.txt").read_text()
     assert "-Wl,--wrap=lfs_mount" in cmake and "-u __wrap_lfs_mount" in cmake
+    assert "-Wl,--wrap=SPIFFS_mount" in cmake and "-u __wrap_SPIFFS_mount" in cmake
 
 
 def test_every_erase_is_counted():
