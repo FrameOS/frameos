@@ -1919,6 +1919,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
   let passStarted = rendering and rhythmEnterRender(self, if context.hasImage: context.image else: nil)
   if passStarted:
     frameKeyboard.desktop = false # until a desktop's pass says so (placeKeys)
+    frameKeyboard.front = ""
+    frameKeyboard.around = ""
   let outerYield = yieldScene
   try:
     # The layout wraps the frame's own scene and nothing else, so it comes to
@@ -1993,12 +1995,6 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       if rendering:
         # A layout's nextSleep is the layout's: it never reaches the frame.
         let parentSleep = context.nextSleep
-        # The scene's keyboard on the screen came or went: the layout draws
-        # again, and may give the scene the whole panel to type on.
-        let typing = ui_events.keyboardShown(self.id.string)
-        if typing != layout.typing:
-          layout.typing = typing
-          rhythmMarkDue(layout)
         # The scene asks for the whole panel, or no longer does (its settings
         # on the frame changed it): the layout draws again, and may give it.
         let full = sceneWantsFullScreen(self)
@@ -2011,23 +2007,36 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         # made now and not in the layout's run: placed in nothing, a field
         # drew a keyboard of its own inside its window (2026-11-26).
         ensureCanvas(self, context)
-        let
-          canvas = context.image
-          top = placeKeys(self, layout, canvas)
-        if top > 0:
-          context.image = canvas.view(0, 0, canvas.width, top)
-        let view = context.image
-        let saved = rhythmEnterHole()
-        context.nextSleep = -1
-        runEvent(layout, context)
-        rhythmLeaveChild(saved)
-        layout.standsIn = not layout.slots.anyIt(it.child == self)
-        layout.standsInWait = if context.nextSleep >= 0: context.nextSleep else: layout.refreshInterval
-        context.nextSleep = parentSleep
-        if top > 0:
-          if context.image != view:
-            canvas.draw(context.image) # an image of its own, nothing written through
-          context.image = canvas
+        # Twice when a field came up with the keyboard in this pass
+        # (`autoFocus`): it is the frame's to place, before anything is shown.
+        for again in [false, true]:
+          # The scene's keyboard on the screen came or went: the layout draws
+          # again, and may give the scene the whole panel to type on.
+          let typing = ui_events.keyboardShown(self.id.string)
+          if typing != layout.typing:
+            layout.typing = typing
+            rhythmMarkDue(layout)
+          let
+            canvas = context.image
+            top = placeKeys(self, layout, canvas)
+            placed = frameKeyboard.sceneId.len > 0
+          if top > 0:
+            context.image = canvas.view(0, 0, canvas.width, top)
+          let view = context.image
+          let saved = rhythmEnterHole()
+          context.nextSleep = -1
+          runEvent(layout, context)
+          rhythmLeaveChild(saved)
+          layout.standsIn = not layout.slots.anyIt(it.child == self)
+          layout.standsInWait = if context.nextSleep >= 0: context.nextSleep else: layout.refreshInterval
+          context.nextSleep = parentSleep
+          if top > 0:
+            if context.image != view:
+              canvas.draw(context.image) # an image of its own, nothing written through
+            context.image = canvas
+          if placed or again or not (ui_events.keyboardShown(self.id.string) or
+              ui_events.keyboardShown(layout.id.string)):
+            break
         drawKeys(context.image)
       elif context.event in PointerEvents:
         # Over the chrome it is the layout's; over the content it comes

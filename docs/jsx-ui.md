@@ -1423,6 +1423,11 @@ export function get(app) {
   landed. A tap anywhere else (a button, the page) takes it away and then
   does what it does; so do Enter in an `<input>` (a `<textarea>` gets a new
   line) and Escape.
+- **`autoFocus`** gives a field the keyboard without a tap, once: when it first
+  shows saying so, or first says so (`autoFocus={searchOpen}`, for a search a
+  button opens). The render that shows the field shows the keyboard with it.
+  Put away, it stays away until the field stops saying it and says it again. A
+  runtime from before it waits for the tap.
 - **The frame's `back`** (a swipe in from the left edge, a Back key, two keys
   held together on a board without one: docs/buttons.md) puts the keyboard away as Escape does, and
   goes no further: the scene, its layout and their apps never hear that

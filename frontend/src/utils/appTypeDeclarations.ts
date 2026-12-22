@@ -461,6 +461,8 @@ interface FrameOSElementProps {
   /** <input> and <textarea>: the text shown (keep it in a variable, set it in onChange), a hint while empty, and the kind of field. */
   value?: string | number;
   placeholder?: string;
+  /** <input> and <textarea>: the field takes the keyboard when it first shows with this true (a search opened by a button). FrameOS 2026.12.8+; ignored before. */
+  autoFocus?: boolean;
   type?: "text" | "password" | "number";
   /** Every edit of a field, with its text now: e.value, or e.target.value. onInput is the same. Absent before 2026.10.22. */
   onChange?: (event: FrameOSUiEvent) => void;

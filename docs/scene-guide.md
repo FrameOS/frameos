@@ -886,7 +886,8 @@ export function get(app, context) {
   and `<textarea>`, controlled as in React (`placeholder`, `type="password"`
   or `"number"`, `onKeyDown` with `e.key`; `focus:` and `placeholder:`
   classes). A tap gives a field the keyboard: on a touch screen with none
-  of its own, a US keyboard on the screen under the UI. Always pass `value`.
+  of its own, a US keyboard on the screen under the UI. `autoFocus={open}`
+  gives it without one, as a search a button opened shows. Always pass `value`.
 - Select boxes: `<select value={v} placeholder="…" onChange={(e) => { v =
   e.target.value }}><option value="a">A</option></select>`. The list opens
   above or below it, stays on the screen and scrolls; style the chosen one
@@ -1731,6 +1732,8 @@ interface FrameOSElementProps {
   /** <input> and <textarea>: the text shown (keep it in a variable, set it in onChange), a hint while empty, and the kind of field. */
   value?: string | number;
   placeholder?: string;
+  /** <input> and <textarea>: the field takes the keyboard when it first shows with this true (a search opened by a button). FrameOS 2026.12.8+; ignored before. */
+  autoFocus?: boolean;
   type?: "text" | "password" | "number";
   /** Every edit of a field, with its text now: e.value, or e.target.value. onInput is the same. Absent before 2026.10.22. */
   onChange?: (event: FrameOSUiEvent) => void;

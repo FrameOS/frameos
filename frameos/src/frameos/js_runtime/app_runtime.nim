@@ -6419,6 +6419,11 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
           regionScale, target.offsetX, target.offsetY, corners)
         layers = takeLayers()
         offerLayers(false)
+        if target.focusNew(regions) and frameKeyboard.front != sceneId and frameKeyboard.around != sceneId:
+          # A field that came up with the keyboard: laid out again with it. In a
+          # layout the keyboard is the frame's, and so is the pass that
+          # follows (interpreter.runEvent).
+          continue
         if not runtime.jsxMemo.refs:
           break
         # A tree with refs: its refs get the boxes just laid out, then its
