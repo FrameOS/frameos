@@ -91,6 +91,14 @@ proc wear(layout: string) =
   problems.setLen(0)
   chooseLayout(layout)
 
+proc tapCorner() =
+  ## A finger at the bottom right, where Next, Home and Settings are.
+  for event in ["pointerDown", "pointerUp", "tap"]:
+    let at = %*{"x": W - 60, "y": H - 30, "pointerId": 0, "pointerType": "touch", "button": 0,
+      "buttons": (if event == "pointerDown": 1 else: 0)}
+    systemSceneExport(SceneSwitcherId).runEvent(shown, ExecutionContext(scene: shown, event: event, payload: at,
+      loopIndex: 0, loopKey: ".", nextSleep: -1))
+
 suite "the Contents layout":
   teardown:
     chooseLayout("")
@@ -118,6 +126,18 @@ suite "the Contents layout":
     check not went().home
     send("back")
     check went().home
+
+  test "Next goes on through the chapters, and from the last one home":
+    for turn in [tapCorner, proc() = send("forward")]:
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": "Games"})
+      home("layout-contents")
+      # A chapter of one page has its page of contents here too.
+      for chapter in ["Games", "Notes & tools", "Photos", "Weather", ""]:
+        check layoutState(){"chapter"}.getStr() == chapter
+        turn()
+        pass()
+      check went().scene == ""
 
   test "it stays open however long nobody touches it":
     wear("layout-contents")
@@ -149,14 +169,10 @@ suite "the Contents layout":
 
   test "Settings opens the frame page, and only where there is one":
     proc tapped(): JsonNode =
-      ## What a tap at the top right sends.
+      ## What a tap at the bottom right sends.
       wear("layout-contents")
       home("layout-contents")
-      for event in ["pointerDown", "pointerUp", "tap"]:
-        let at = %*{"x": W - 60, "y": 60, "pointerId": 0, "pointerType": "touch", "button": 0,
-          "buttons": (if event == "pointerDown": 1 else: 0)}
-        systemSceneExport(SceneSwitcherId).runEvent(shown, ExecutionContext(scene: shown, event: event, payload: at,
-          loopIndex: 0, loopKey: ".", nextSleep: -1))
+      tapCorner()
       while true:
         let (ok, message) = eventChannel.tryRecv()
         if not ok: break

@@ -25,15 +25,20 @@ export function chaptersOf(scenes) {
 }
 
 let leaves = 1 // of the list last drawn
+let onward = null // what its Next does, null where there is none
 
 const turnLeaf = (app, by) => frameos.setState('leaf', Math.max(0, Math.min(leaves - 1, (Number(app.state.leaf) || 0) + by)))
+const openChapter = (name) => {
+  frameos.setState('chapter', name)
+  frameos.setState('leaf', 0)
+}
 
 export function onEvent(app, context) {
   if (!listShows(app.frame) || app.state.all) return false
   const { direction, role } = context.payload
   if (role) return false // an arrow pressed: the lines' ring
   if (context.event === 'forward') {
-    turnLeaf(app, 1)
+    if (onward) onward()
     return true
   }
   if (direction || Number(app.state.leaf) > 0) {
@@ -132,15 +137,18 @@ export function get(app, context) {
     : chapters.map((chapter) => ({ key: chapter.name, name: chapter.name, page: chapter.page, act: () => {
         // A chapter of one page is that page.
         if (chapter.pages.length === 1) return frameos.dispatch('setCurrentScene', { sceneId: chapter.pages[0].id })
-        frameos.setState('chapter', chapter.name)
-        frameos.setState('leaf', 0)
+        openChapter(chapter.name)
       } }))
   const fit = Math.max(1, Math.floor((H - head - foot - inset) / height))
   leaves = Math.ceil(lines.length / fit)
   const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
+  // Next is the next leaf, after a chapter's last the chapter after it, and
+  // after the last chapter the contents again.
+  const after = open ? chapters[chapters.indexOf(open) + 1] : null
+  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : open ? () => openChapter(after ? after.name : '') : null
   return (
-    <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
-      <div className={`h-[${head}px] pt-[${pad}px] ${settings ? `pr-[${Math.round(u * 26)}px]` : ''}`}>
+    <div className={`flex flex-col w-full h-full px-[${pad}px] ${look}`}>
+      <div className={`h-[${head}px] pt-[${pad}px]`}>
         <div className={`text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
       </div>
       {lines.slice(leaf * fit, leaf * fit + fit).map((l) => (
@@ -152,14 +160,13 @@ export function get(app, context) {
           : open ? <div className="flex items-center h-full" onClick={() => frameos.setState('chapter', '')}>Chapters</div>
           : <div className="flex items-center h-full" onClick={() => frameos.setState('all', true)}>Everything</div>}
         <div className="flex-1" />
-        {leaf < leaves - 1 ? <div className="flex items-center h-full" onClick={() => turnLeaf(app, 1)}>Continued</div> : null}
+        {settings ? <div className="flex items-center h-full" onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div> : null}
+        {onward ? (
+          <div className={`flex items-center h-full ${settings ? `pl-[${Math.round(u * 6)}px]` : ''}`} onClick={() => onward()}>
+            {open && !after && leaf === leaves - 1 ? 'Home' : 'Next'}
+          </div>
+        ) : null}
       </div>
-      {settings ? (
-        // Top right, on the title's line. Last in the tree: the keys come to
-        // it last, and Action alone opens the first chapter.
-        <div className={`absolute top-0 right-0 flex items-end justify-end w-[${Math.round(u * 32)}px] h-[${pad + Math.round(titleSize * 1.1)}px] pr-[${pad}px] text-[${Math.round(u * 4)}px]`}
-          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div>
-      ) : null}
     </div>
   )
 }

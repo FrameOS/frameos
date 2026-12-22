@@ -914,8 +914,9 @@ fastest it renders, whatever the chrome's clock says.
 
 `Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
-the scenes its pages, any number of them, and Settings at the top right opens
-the frame page where the frame offers one. A scene has one line at its foot:
+the scenes its pages, any number of them, and Settings at the bottom right
+opens the frame page where the frame offers one. Next in a chapter goes on to
+the chapter after it, and Home on the last one is back at the contents. A scene has one line at its foot:
 the page, the chapter, and the Wi-Fi signal and the battery where the frame
 can tell. `test_contents_layout.nim` uses it by keys.
 
