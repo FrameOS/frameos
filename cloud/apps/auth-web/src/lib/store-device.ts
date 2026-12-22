@@ -74,6 +74,8 @@ export type StoreDeviceOptions = {
   exclude?: string[];
   without?: string[];
   featured?: boolean;
+  // `sort=latest`, the app's Latest: by when each scene was first public.
+  latest?: boolean;
 };
 
 const categorySlugs = new Set(storeCategories.map((category) => category.slug));
@@ -114,6 +116,7 @@ export function parseStoreDeviceOptions(params: URLSearchParams): StoreDeviceOpt
     exclude,
     without: [...without],
     ...(params.get("featured") === "1" ? { featured: true } : {}),
+    ...(params.get("sort") === "latest" ? { latest: true } : {}),
   };
 }
 
@@ -271,6 +274,7 @@ export async function listStoreScenesForDevice(
     .leftJoinLateral(older, sql`true`)
     .where(and(...storeDeviceConditions(filters, older, options.exclude, options.without)))
     .orderBy(
+      ...(options.latest ? [sql`coalesce(${storeScenes.publishedAt}, ${storeScenes.createdAt}) desc`, storeScenes.id] : []),
       ...(options.prefer ? [sql`(${storeScenes.category} = ${options.prefer}) desc`] : []),
       ...(options.preferNeeds ?? []).map((need) => sql`(${need} = any(${needs})) desc`),
       sql`${storeScenes.featuredAt} desc nulls last`,

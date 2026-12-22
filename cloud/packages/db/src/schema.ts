@@ -632,6 +632,9 @@ export const storeScenes = pgTable(
     previewImageSizeBytes: integer("preview_image_size_bytes"),
     previewImageType: text("preview_image_type"),
     previewImageWidth: integer("preview_image_width"),
+    // When it was first public, kept if it goes private and back (0093): the
+    // order of the store's Latest. null = never public.
+    publishedAt: timestamp("published_at", { withTimezone: true }),
     pulledAt: timestamp("pulled_at", { withTimezone: true }),
     pulledReason: text("pulled_reason"),
     // Risk flags of the latest version (e.g. 'shell'), denormalized here so

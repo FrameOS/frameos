@@ -599,6 +599,132 @@ suite "the Scene store scene":
     check problems.len == 0
     if problems.len > 0: echo problems
 
+  proc looksLike(a, b: Image): bool =
+    ## The same colors, whatever the alpha bytes of a frame's canvas say.
+    for y in 0 ..< a.height:
+      for x in 0 ..< a.width:
+        let (p, q) = (a[x, y], b[x, y])
+        if p.r != q.r or p.g != q.g or p.b != q.b: return false
+    true
+
+  test "Latest on a wide window is a grid with no side panel, and on e-paper pages":
+    problems = @[]
+    realStore = true
+    defer: realStore = false
+    discard settle()
+    withLock requestsLock: requests = @[]
+    let config = frame(800, 480)
+    var scene = load(config)
+    scene.state["spot"] = %*{}
+    discard draw(scene, config, "wide-loading")
+    discard settle()
+    discard draw(scene, config, "wide")
+    scene.tap(200, 27) # Latest, the first of the three
+    discard draw(scene, config, "wide-latest-loading")
+    check scene.state{"spot"}{"tab"}.getStr() == "latest"
+    discard settle()
+    discard draw(scene, config, "wide-latest")
+    check requested("sort=latest").len >= 1
+    scene.tap(60, 150) # a tile where the side panel would be
+    discard draw(scene, config, "wide-latest-detail")
+    check scene.state{"spot"}{"detail"}{"name"}.getStr().len > 0
+    discard settle()
+    thumbsOn = false # a scene's page on e-paper fetches its cover in the render
+    defer: thumbsOn = true
+    fetched = @[]
+    let paper = frame(480, 800, "waveshare.EPD_7in5_V2")
+    scene = load(paper)
+    scene.state["spot"] = %*{"tab": "latest"}
+    discard draw(scene, paper, "paper-latest")
+    check "sort=latest" in fetched[^1] and "page=1" in fetched[^1]
+    scene.tap(480 - 12 - 20, 800 - 23)
+    discard draw(scene, paper, "paper-latest-2")
+    check "sort=latest" in fetched[^1] and "page=2" in fetched[^1]
+    # A scene opened from the second page, and back to it.
+    scene.tap(80, 130)
+    discard draw(scene, paper, "paper-latest-detail")
+    check scene.state{"spot"}{"detail"}{"name"}.getStr().len > 0
+    scene.tap(40, 27)
+    discard draw(scene, paper, "paper-latest-back")
+    check scene.state{"spot"}{"page"}.getInt() == 2
+    check problems.len == 0
+    if problems.len > 0: echo problems
+
+  test "Latest is the whole store, the newest first, and keeps its place":
+    problems = @[]
+    realStore = true
+    defer: realStore = false
+    discard settle()
+    withLock requestsLock: requests = @[]
+    let config = frame(480, 800)
+    let scene = load(config)
+    scene.state["spot"] = %*{"tab": "latest"}
+    discard draw(scene, config, "latest-loading")
+    discard settle()
+    discard draw(scene, config, "latest")
+    let first = requested("sort=latest")
+    check first.len == 1 and "page=1" in first[0] and "exclude=" notin first[0] and "category=" notin first[0]
+    # Far down: more pages than an ESP32 keeps, asked for near what shows.
+    for _ in 0 ..< 40:
+      scene.wheel(240, 400, 3.0)
+      discard draw(scene, config, "latest-scrolling")
+      discard settle()
+    discard draw(scene, config, "latest-far")
+    let far = scene.state{"spot"}{"scroll"}{"latest"}.getInt()
+    for y in countup(120, 760, 20):
+      scene.tap(80, y)
+      if scene.state{"spot"}{"detail"}.kind == JObject: break
+    discard draw(scene, config, "latest-detail")
+    let at = scene.state{"spot"}{"scroll"}{"latest"}.getInt()
+    check scene.state{"spot"}{"detail"}{"name"}.getStr().len > 0
+    check at > 1500 and at >= far
+    # Back from it, where the list was.
+    scene.tap(40, 27)
+    discard draw(scene, config, "latest-back")
+    discard settle()
+    check scene.state{"spot"}{"detail"}.kind == JNull
+    check scene.state{"spot"}{"scroll"}{"latest"}.getInt() == at
+    check problems.len == 0
+    if problems.len > 0: echo problems
+
+  test "a category opens at its top, however far the front was scrolled":
+    problems = @[]
+    realStore = true
+    defer: realStore = false
+    discard settle()
+    let config = frame(480, 480)
+    # What a category shows at its top, opened by itself.
+    var scene = load(config)
+    scene.state["spot"] = %*{}
+    discard draw(scene, config, "front")
+    discard settle()
+    discard draw(scene, config, "front-page")
+    scene.wheel(240, 300, 3.0)
+    let scrolledFront = draw(scene, config, "front-scrolled")
+    for y in countup(150, 440, 20):
+      scene.tap(240, y)
+      if scene.state{"spot"}{"cat"}.getStr().len > 0: break
+    let cat = scene.state{"spot"}{"cat"}.getStr()
+    check cat.len > 0
+    discard draw(scene, config, "category-loading")
+    discard settle()
+    discard draw(scene, config, "category-covers")
+    discard settle()
+    let opened = draw(scene, config, "category")
+    # Back is the front where it was, not at its top.
+    scene.tap(40, 27)
+    check looksLike(draw(scene, config, "front-again"), scrolledFront)
+    check scene.state{"spot"}{"cat"}.getStr() == ""
+    let alone = load(config)
+    alone.state["spot"] = %*{"cat": cat}
+    discard draw(alone, config, "alone-loading")
+    discard settle()
+    discard draw(alone, config, "alone-covers")
+    discard settle()
+    check looksLike(draw(alone, config, "alone"), opened)
+    check problems.len == 0
+    if problems.len > 0: echo problems
+
   test "a square screen's search: the button opens the field, a tap on the field the keyboard":
     # The header of a narrow store has a search button and no field: the
     # field is a row of its own under it once the button is pressed (the
@@ -749,7 +875,7 @@ suite "the Scene store scene":
     # a page asks for many): a fetch past the 32 in flight is refused.
     discard settle()
     # The Layouts side: its own shelves, the first open.
-    scene.tap(275, 27)
+    scene.tap(360, 27)
     discard draw(scene, config, "layouts-loading")
     check scene.state{"spot"}{"tab"}.getStr() == "layouts"
     check scene.state{"spot"}{"cat"}.getStr() == "desktops"
