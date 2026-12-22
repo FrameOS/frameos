@@ -37,7 +37,7 @@ import { commandTtlForFrame } from "./frame-sleep";
 import { deployProgressKindForCommand, startDeployProgress } from "./deploy-progress";
 import { requiredSettingsForScenes } from "../../../../../frontend/src/sceneWorkspace/lib/preview-settings";
 import { scenesForFrame } from "./retired-apps";
-import { withStoreSceneOrigin } from "./scene-origin";
+import { withSceneSettingGrants, withStoreSceneOrigin } from "./scene-origin";
 import { sceneEventMapsOf, withSceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, versionIsLayout, withSceneLayouts } from "./scene-layouts";
 import { nimSceneNames } from "./store";
@@ -365,6 +365,12 @@ export const APP_PERMISSIONS_FROM = "2026.10.16";
 // (frame-hub, the firmware-change resync) instead of leaving the Scene store
 // on the frame without the permission it now needs.
 export const STORE_PERMISSION_FROM = "2026.11.15";
+
+// The first FrameOS that holds a scene to the service keys it was granted
+// (`origin.settings`, scene-origin.ts `withSceneSettingGrants`). The lists are
+// written for it and newer alone, so the hub's firmware-change resync brings
+// them to a frame that updates.
+export const SCENE_KEY_GRANTS_FROM = "2026.12.8";
 
 /** The three-way answer above, for any floor. */
 export function frameSupportsSettingsFrom(
@@ -2358,7 +2364,7 @@ export async function buildScenesPayloadForFrame(
     // assignment row across versions, never part of the published bytes.
     // ...and the layout that install wears, written on as `layout` the same
     // way (scene-layouts.ts).
-    const stamped = scenesForFrame(
+    const lowered = scenesForFrame(
       withSceneLayouts(
         withSceneEventMaps(
           withStoreSceneOrigin(
@@ -2379,10 +2385,21 @@ export async function buildScenesPayloadForFrame(
       ),
       targetVersion,
     );
+    // ...and with the service keys this install was granted.
+    const declaredSettingsGroups = declaredServiceSettingGroups(lowered);
+    const stamped = frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, targetVersion)
+      ? withSceneSettingGrants(
+          lowered,
+          grantedSettingsGroupsForAssignment({
+            declaredSettingsGroups,
+            grantedSettingsGroups: assignment.grantedSettingsGroups,
+          }),
+        )
+      : lowered;
     scenes.push(...stamped);
     sceneNames.push(assignment.sceneName);
     assignmentGroups.push({
-      declaredSettingsGroups: declaredServiceSettingGroups(stamped),
+      declaredSettingsGroups,
       grantedSettingsGroups: assignment.grantedSettingsGroups,
       id: assignment.id,
       isLayout: versionIsLayout(stamped),
@@ -2471,7 +2488,9 @@ export async function publicStoreSceneForFrame(
   if (extracted.bytes > maxScenesPayloadBytes) {
     return { error: "scenes_payload_too_large" };
   }
-  const scenes = scenesForFrame(
+  // Nobody has granted it a key yet: a preview from the frame's own screen
+  // reads none, whatever the frame's other scenes were given.
+  const lowered = scenesForFrame(
     withStoreSceneOrigin(
       extracted.scenes,
       { id: storeSceneId, slug: scene.slug, version: versionRow.version },
@@ -2481,6 +2500,9 @@ export async function publicStoreSceneForFrame(
       },
     ),
     frame.frameosVersion,
+  );
+  const scenes = (
+    frameSupportsSettingsFrom(SCENE_KEY_GRANTS_FROM, frame.frameosVersion) ? withSceneSettingGrants(lowered, []) : lowered
   ).filter(
     (entry): entry is Record<string, unknown> =>
       !!entry && typeof entry === "object" && !Array.isArray(entry) && typeof (entry as { id?: unknown }).id === "string",

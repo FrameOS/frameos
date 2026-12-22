@@ -3186,13 +3186,18 @@ proc jsGetSetting(ctx: ptr JSContext, pathArg: JSValue): JSValue {.nimcall.} =
       "\" is not declared in the app config's \"settings\" list")
     return jsUndefSentinel(ctx)
 
-  # A key typed on the frame wins over the one a plane sent (frame_service_keys.nim).
-  var node = withServiceKeys(e.owner.frameConfig.settings, namespace)
+  # What a plane sent is every scene's groups together: this one gets those
+  # it was granted. A key typed on the frame wins over the one a plane sent,
+  # and is every scene's (frame_service_keys.nim).
+  let grants = if e.owner.scene.isNil: nil else: e.owner.scene.settingGrants
+  let granted = grants.isNil or (grants.kind == JArray and newJString(namespace) in grants.elems)
+  var node = withServiceKeys(if granted: e.owner.frameConfig.settings else: newJObject(), namespace)
   for part in path.items:
-    if node.isNil:
-      return jsUndefSentinel(ctx)
+    if node.isNil: break
     node = node{part.getStr()}
   if node.isNil:
+    if not granted:
+      frameos_apps.logError(e.owner, "JS app getSetting: this scene was not given the \"" & namespace & "\" keys")
     return jsUndefSentinel(ctx)
   return jsonToJS(ctx, node)
 

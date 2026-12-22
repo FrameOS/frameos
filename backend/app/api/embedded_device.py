@@ -73,6 +73,7 @@ from app.models.frame import (
     normalize_https_proxy,
     schedule_device_payload,
     shipped_frame_settings,
+    with_setting_grants,
 )
 from app.models.settings import get_settings_dict
 from app.redis import get_redis
@@ -1787,7 +1788,7 @@ def embedded_scenes_payload(db: Session, frame: Frame) -> bytes:
     if source is None:
         source = frame.scenes or []
     scenes = [scene for scene in source if isinstance(scene, dict)]
-    scenes = scenes_for_embedded_runtime(scenes, frame_runtime_version(frame))
+    scenes = scenes_for_embedded_runtime(with_setting_grants(frame, scenes), frame_runtime_version(frame))
     return json.dumps(scenes, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 

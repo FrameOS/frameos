@@ -702,6 +702,18 @@
   checks at publish and every reader of a stored zip. A new reader goes
   through it, never its own walk of the entries.
 
+## A scene reads the service keys it was granted
+
+- The keys a plane sends a frame are one set, every scene's groups together,
+  so each scene is sent with its own list, `origin.settings` (the cloud's
+  `withSceneSettingGrants` off the assignment's grant, the backend's
+  `with_setting_grants` for store scenes), and `getSetting` gives it those
+  alone (`FrameScene.settingGrants`). No list is no bound: the owner's own
+  scenes on a backend, a scene put on the frame by hand, an older plane. A key
+  typed on the frame is every scene's. A new way to send scenes to a frame
+  goes through those two functions, or a store scene reads what another was
+  given.
+
 ## The terminal: `docs/terminal.md`
 
 - **Terminal** is a scene (`repo/scenes/samples/Terminal app`, id

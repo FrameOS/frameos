@@ -1040,6 +1040,22 @@ def grant_store_scene_setting_groups(frame: "Frame", scenes: list, app_configs: 
     return granting
 
 
+def with_setting_grants(frame: Any, scenes: Any) -> list:
+    """``scenes`` as the frame is sent them, each store scene with the groups
+    the owner granted store scenes on this frame as ``origin.settings``. The
+    keys reach a frame as one set (``shipped_frame_settings``), so without it
+    a store scene could read a key only the owner's own scene was given: the
+    runtime holds a scene to this list (``settingGrants``, ``jsGetSetting``).
+    A scene of the owner's own has none and gets what its apps declare."""
+    granted = sorted(
+        {group for group in (getattr(frame, "service_setting_groups", None) or []) if isinstance(group, str) and group}
+    )
+    return [
+        {**scene, "origin": {**scene["origin"], "settings": granted}} if scene_is_from_store(scene) else scene
+        for scene in (scenes or [])
+    ]
+
+
 def shipped_frame_settings(frame: "Frame", all_settings: dict, app_configs: Optional[dict] = None) -> dict:
     """The service settings groups frame.json carries for this frame, by
     provenance: what the owner's scenes declare, plus what store-origin
@@ -1301,6 +1317,6 @@ def get_interpreted_scenes_json(frame: Frame, runtime_version: str | None = None
     from app.utils.retired_apps import scenes_for_frame
 
     return scenes_for_frame(
-        [scene for scene in (frame.scenes or []) if isinstance(scene, dict)],
+        with_setting_grants(frame, [scene for scene in (frame.scenes or []) if isinstance(scene, dict)]),
         runtime_version,
     )
