@@ -217,6 +217,7 @@ type
     pixels: VideoPixels
     paused: bool
     loop: bool
+    camera: bool           ## a camera's stream: its frames come when they happen
     maxFps: float
     # The clock: frame `clockSeq` of launch `clockGen` is due at `clockStart`.
     clockGen: int
@@ -2145,7 +2146,7 @@ proc newVideoPlayer*(source: VideoSource, shownSource: string, loop: bool, maxFp
   s.lastTake = nowSeconds()
   s.plane = -1
   result = VideoPlayer(shared: s, loop: loop, maxFps: maxFps, lastUse: nowSeconds(), playbackAt: nowSeconds(),
-    late: 0.004,
+    late: 0.004, camera: isLiveScheme(source.scheme),
     shownMedia: max(startAt, 0), pausedAt: max(startAt, 0), planeSlot: -1)
   result.placeholder = newImage(16, 9)
   result.placeholder.fill(rgbx(0, 0, 0, 255))
@@ -2652,6 +2653,18 @@ proc renderWait*(dueIn, frameSeconds, late: float, decoded: bool, madeIn = 0.0):
   if decoded: max(dueIn - late, 0.002)
   else: max(max(frameSeconds, min(madeIn, 1.0)), 0.002)
 
+proc cameraWait*(sinceFrame, frameSeconds: float, waiting: bool): float =
+  ## How long the scene sleeps before it renders for a camera again: until
+  ## its next frame should be in, a frame after the last one came
+  ## (`sinceFrame` ago), not a whole frame after a render that took most of
+  ## one. A quarter of a frame at the least, so the renders leave the decoder
+  ## time, also with a newer frame `waiting`; one that is long overdue (the
+  ## camera stopped) is asked for once a frame.
+  let least = frameSeconds / 4
+  if waiting: least
+  elif sinceFrame > 2 * frameSeconds: frameSeconds
+  else: max(frameSeconds - sinceFrame, least)
+
 proc nextFrameIn*(player: VideoPlayer): float =
   ## Seconds until the scene should render for this video again, -1 for
   ## never: paused, ended, failed. Asked after a take.
@@ -2692,6 +2705,8 @@ proc nextFrameIn*(player: VideoPlayer): float =
     if decoded and player.clockStart > 0 and s.duration > 0:
       let due = player.clockStart + float(s.slotSeq[s.head] - player.clockSeq) / fps
       wait = renderWait(due - now, 1.0 / fps, player.late, decoded = true)
+    elif player.camera and s.runGen == player.gen and s.arrivedAt > 0:
+      wait = cameraWait(now - s.arrivedAt, 1.0 / fps, waiting = decoded)
     elif decoded:
       # A live stream shows its newest frame: the next in a frame.
       wait = renderWait(1.0 / fps, 1.0 / fps, player.late, decoded = true)

@@ -21,6 +21,12 @@ the name adds:
   reboot. Choosing another device takes the block out again (`setupHdmiPanel`
   runs for every device). Timings somebody wrote by hand outside the marks are
   never touched; the block stands after them and wins.
+- **16 bits a pixel** (`framebuffer_depth=16`, in the same block). The runner
+  then draws into one kept RGB565 canvas and the driver writes the rows that
+  changed, with nothing to convert (`panel_canvas.nim`). A doorbell's video
+  over the whole 5" panel on a Zero 2 W took 82 ms a frame at 32 bits and 26
+  at 16 (2026-12-22). Gradients FrameOS draws are dithered; a video's may show
+  faint steps.
 - **The glass.** `panelIsRound` is true, so `app.frame.round`, the scene list,
   the settings, the keyboard and edge swipes keep to the circle.
 - **Touch.** Over the panel's USB cable, through evdev as any USB touch screen.

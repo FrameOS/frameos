@@ -130,7 +130,9 @@ opened again at a rate it keeps (`liveRate`: half more than are shown, 5 a
 second at the least). A 30 fps doorbell on a Zero 2 W (2026-12-22, in
 software, 1080x1080) was made at 18.5 frames a second and shown at 6: 20 s
 behind, all four cores busy, 70 C. At 10 a second nothing queued up, ffmpeg
-took 8 % and the board was at 54 C. The wait
+took 8 % and the board was at 54 C. A camera's next render is asked for when
+its next frame should be in (`cameraWait`), not a whole frame after the last
+render ended. For anything else the wait
 asked for is the next frame's time less how late renders have been coming
 (an average), so frames land on time. A frame not decoded yet (a decoder
 behind the clock) is waited for until the decoder's next one should be in
