@@ -6,6 +6,7 @@ import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/
 import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
+import { BEST_FOR_BOARD, REAL_APPS } from './scenePicks'
 import { TOUCH_PRESETS } from './touchPresets'
 
 // A standalone ESP32 (cloud/docs/flasher.md "A standalone frame"): a board
@@ -335,7 +336,7 @@ export function sceneUploadSeconds(bytes: number, scenes: number, flashSize: str
   )
 }
 
-export type ScenePresetKey = 'starter' | 'interactive' | 'paper' | 'everything' | 'store'
+export type ScenePresetKey = 'best' | 'apps' | 'starter' | 'interactive' | 'paper' | 'everything' | 'store'
 
 export interface ScenePreset {
   key: ScenePresetKey
@@ -343,7 +344,12 @@ export interface ScenePreset {
   description: string
 }
 
-export const scenePresets: ScenePreset[] = [
+const scenePresets: ScenePreset[] = [
+  {
+    key: 'apps',
+    label: 'Real Applications',
+    description: 'Apps you use on the frame: a browser, book and PDF readers, notes, a calculator and more.',
+  },
   {
     key: 'starter',
     label: 'A few to start',
@@ -362,6 +368,22 @@ export const scenePresets: ScenePreset[] = [
   { key: 'everything', label: 'Everything', description: 'Every scene that runs on this board.' },
   { key: 'store', label: 'Only the Scene store', description: 'Install scenes later from the frame itself.' },
 ]
+
+/** The presets this board is offered: first its own, "Best for Sticky", on a
+ * board that has one (BEST_FOR_BOARD, scenePicks.ts). */
+export function boardScenePresets(board: string): ScenePreset[] {
+  const best = BEST_FOR_BOARD[board]
+  return best
+    ? [
+        {
+          key: 'best',
+          label: `Best for ${best.shortName}`,
+          description: `The real applications, and scenes that work well on the ${best.shortName} or show what it can do.`,
+        },
+        ...scenePresets,
+      ]
+    : scenePresets
+}
 
 /** The frame's own tools (the scene switcher puts them first). */
 const SYSTEM_CATEGORY = 'System'
@@ -384,11 +406,24 @@ function interactive(sample: FlasherSample): boolean {
  * scene runs on e-paper too (the DVD logo on a fast e-paper, the kitchen
  * sink), so nothing is held back by the panel; the e-paper preset only
  * suggests what changes slowly. */
-function presetCandidates(key: ScenePresetKey, samples: FlasherSample[], kind: StandaloneBoardKind): FlasherSample[] {
+function presetCandidates(
+  key: ScenePresetKey,
+  samples: FlasherSample[],
+  kind: StandaloneBoardKind,
+  board: string
+): FlasherSample[] {
   const fits = samplesForBoard(samples, kind).filter((sample) => !sample.store)
   const byName = (names: string[]) =>
     names.map((name) => fits.find((sample) => sample.name === name)).filter((sample) => sample !== undefined)
+  // An app used by hand needs a touch screen, or to say it works with the frame's own buttons.
+  const apps = byName(REAL_APPS).filter(
+    (sample) => kind.touch || sample.needs.includes('buttons') || !interactive(sample)
+  )
   switch (key) {
+    case 'best':
+      return [...apps, ...byName(BEST_FOR_BOARD[board]?.scenes ?? [])]
+    case 'apps':
+      return apps
     case 'store':
       return []
     case 'starter':
@@ -421,12 +456,14 @@ export interface PresetPicks {
  * room for them. One scene's place is kept for the layout they may wear
  * (`pickedSceneCount`), so a preset with a layout is never a set the board
  * cannot take: the repo's samples are more than a set holds. `maxScenes`: what
- * a set holds on the release the flasher writes (`standaloneMaxScenes`). */
+ * a set holds on the release the flasher writes (`standaloneMaxScenes`). `board`:
+ * whose own preset 'best' is. */
 export function presetPicks(
   key: ScenePresetKey,
   samples: FlasherSample[],
   kind: StandaloneBoardKind,
-  maxScenes: number = STANDALONE_MAX_SCENES_BEFORE
+  maxScenes: number = STANDALONE_MAX_SCENES_BEFORE,
+  board = ''
 ): PresetPicks {
   const room = standaloneSceneRoom(kind)
   const store = samples.filter((sample) => sample.store)
@@ -434,7 +471,7 @@ export function presetPicks(
   let count = store.reduce((sum, sample) => sum + sample.scenes, 0)
   const picked = store.map((sample) => sample.name)
   const noRoom: string[] = []
-  for (const sample of presetCandidates(key, samples, kind)) {
+  for (const sample of presetCandidates(key, samples, kind, board)) {
     if (picked.includes(sample.name)) {
       continue
     }
@@ -449,9 +486,9 @@ export function presetPicks(
   return { picked, noRoom }
 }
 
-/** The preset a board starts on. */
-export function defaultScenePreset(): ScenePresetKey {
-  return 'starter'
+/** The preset a board starts on: its own when it has one. */
+export function defaultScenePreset(board = ''): ScenePresetKey {
+  return BEST_FOR_BOARD[board] ? 'best' : 'starter'
 }
 
 export interface PickedScenes {
@@ -503,12 +540,13 @@ export interface FlasherLayoutGroup {
   layouts: FlasherLayout[]
 }
 
-/** The picker's groups, as the frame's settings group layouts: the board's
- * own, then the desktops, then the layouts around one scene. */
+/** The picker's groups: the premium layouts (those made for the board, as the
+ * Pocket reader is for the Sticky and the X4 Pro), then the desktops, then the
+ * layouts around one scene. */
 export function flasherLayoutGroups(board: string, layouts: readonly FlasherLayout[]): FlasherLayoutGroup[] {
   const offered = boardLayouts(board, layouts)
   return [
-    { title: 'Made for this board', layouts: offered.filter((layout) => layout.devices.length > 0) },
+    { title: 'Premium layouts', layouts: offered.filter((layout) => layout.devices.length > 0) },
     { title: 'Desktops', layouts: offered.filter((layout) => layout.devices.length === 0 && layout.desktop) },
     { title: 'Full screen', layouts: offered.filter((layout) => layout.devices.length === 0 && !layout.desktop) },
   ].filter((group) => group.layouts.length > 0)

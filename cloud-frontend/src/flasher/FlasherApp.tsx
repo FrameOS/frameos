@@ -16,7 +16,6 @@ import { FLASHER_SAMPLES_URL } from './sampleList'
 import {
   CUSTOM_BOARD,
   sceneBytesLabel,
-  scenePresets,
   standaloneBoard,
   standaloneBoards,
   standaloneHostname,
@@ -349,6 +348,7 @@ function ScenePicker(): JSX.Element {
     samples,
     samplesError,
     preset,
+    presets,
     noRoom,
     query,
     sampleGroups,
@@ -358,7 +358,7 @@ function ScenePicker(): JSX.Element {
     uploadSeconds,
   } = useValues(flasherLogic)
   const { applyPreset, togglePicked, setGroupPicked, setQuery } = useActions(flasherLogic)
-  const presetShown = scenePresets.find((option) => option.key === preset) ?? null
+  const presetShown = presets.find((option) => option.key === preset) ?? null
   return (
     <div className="space-y-3">
       <div className="text-sm font-semibold text-[color:var(--tool-strong)]">Scenes to start with</div>
@@ -367,7 +367,7 @@ function ScenePicker(): JSX.Element {
       {samples !== null ? (
         <>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Pick a set of scenes">
-            {scenePresets.map((option) => (
+            {presets.map((option) => (
               <button
                 key={option.key}
                 type="button"
@@ -378,7 +378,7 @@ function ScenePicker(): JSX.Element {
                     ? 'border-blue-500 bg-blue-500 text-white'
                     : 'frameos-inset text-[color:var(--tool-strong)]'
                 )}
-                onClick={() => applyPreset(option.key)}
+                onClick={() => applyPreset(option.key, true)}
               >
                 {option.label}
               </button>
@@ -529,27 +529,40 @@ function StandaloneCard(): JSX.Element {
           <input className={inputClass} value={pins} onChange={(event) => setPins(event.target.value)} />
         </Field>
       ) : null}
-      <Field label="Name" hint={`The frame shows up on your network as ${standaloneHostname(name)}.`}>
+      <Field
+        label="Name"
+        hint={
+          <>
+            The frame shows up on your network as <code className="font-mono">{standaloneHostname(name)}</code>.
+          </>
+        }
+      >
         <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Wi-Fi network">
-          <input
-            className={inputClass}
-            value={ssid}
-            {...NOT_A_LOGIN}
-            onChange={(event) => setSsid(event.target.value)}
-          />
-        </Field>
-        <Field label="Wi-Fi password">
-          <WifiPasswordInput
-            label="Wi-Fi password"
-            value={password}
-            shown={passwordShown}
-            onChange={setPassword}
-            onToggle={togglePasswordShown}
-          />
-        </Field>
+      <div className="space-y-1.5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Wi-Fi network">
+            <input
+              className={inputClass}
+              value={ssid}
+              {...NOT_A_LOGIN}
+              onChange={(event) => setSsid(event.target.value)}
+            />
+          </Field>
+          <Field label="Wi-Fi password">
+            <WifiPasswordInput
+              label="Wi-Fi password"
+              value={password}
+              shown={passwordShown}
+              onChange={setPassword}
+              onToggle={togglePasswordShown}
+            />
+          </Field>
+        </div>
+        <div className="frame-tool-muted text-xs leading-5">
+          The network name must match exactly, including capitals and spaces. The password is never sent online: it goes
+          straight from this computer to the board over USB.
+        </div>
       </div>
       <Field label="Time zone" hint="Filled in from this browser.">
         <select className={inputClass} value={timeZone} onChange={(event) => setTimeZone(event.target.value)}>
