@@ -22,7 +22,7 @@ const
 
 var problems: seq[string]
 let config = FrameConfig(name: "contents", mode: "embedded", width: W, height: H, rotate: 0, scalingMode: "cover",
-  device: "EPD_4in26", settings: %*{}, saveAssets: %*false, assetsPath: getTempDir() / "frameos-contents-assets")
+  device: "waveshare.EPD_4in26", settings: %*{}, saveAssets: %*false, assetsPath: getTempDir() / "frameos-contents-assets")
 let logger = Logger(frameConfig: config, enabled: true)
 logger.log = proc(payload: JsonNode) =
   if "error" in payload{"event"}.getStr(): problems.add $payload
