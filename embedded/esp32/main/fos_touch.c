@@ -252,6 +252,7 @@ int fos_touch_edge_step(fos_touch_edge_t edge, int dx, int dy, int width, int he
 #endif
 
 #include "fos_board.h"
+#include "fos_buttons.h"
 #include "fos_buzzer.h"
 #include "fos_client.h"
 #include "fos_config.h"
@@ -486,7 +487,9 @@ static uint8_t s_beep_held = 0, s_beeped = 0;
 
 static bool sounds_on_touch(void)
 {
-    return fos_config()->touch_beep && !fos_display_is_lcd();
+    /* Nothing on a locked screen takes a touch: a swipe there chirped, though
+     * it went nowhere (docs/buttons.md "The screen lock"). */
+    return fos_config()->touch_beep && !fos_display_is_lcd() && !fos_screen_locked;
 }
 
 static void click(uint8_t kind, uint8_t id, int taken)
