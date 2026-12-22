@@ -106,6 +106,8 @@ Pimoroni's boards plug straight onto a Raspberry Pi's header, no wiring:
 - [HyperPixel 4.0](https://frameos.net/devices/pimoroni-hyperpixel-4-touch),
   [4.0 Square](https://frameos.net/devices/pimoroni-hyperpixel-4-square-touch) and
   [2.1 Round](https://frameos.net/devices/pimoroni-hyperpixel-2.1inch-round-480x480-lcd) - touch LCDs
+- Waveshare 5", 7" and 8.2" round 1080x1080 HDMI LCDs, their timings written for you
+  (`docs/hdmi-panels.md`)
 - [Inky Frame](https://frameos.net/devices/pimoroni-inky-frame-7-3-spectra) - all-in-one
   Pico W frames, run as thin clients that the backend renders for
 

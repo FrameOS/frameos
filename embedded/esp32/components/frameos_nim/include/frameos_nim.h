@@ -479,8 +479,8 @@ fos_nim_http_chunk *fos_nim_http_request_chunked_spill(
  * the boot default, keeping the feature off until the firmware wires it).
  * max_spill_bytes additionally caps a single spilled body, on top of the
  * request's own max_bytes; 0 = no extra cap (SD card). Intended wiring:
- * /srv/assets/.cache when the SD card mounts, else /state (SPIFFS) with a
- * small cap derived from esp_spiffs_info free space. Call from one task
+ * /srv/assets/.cache when the SD card mounts, else /state with a
+ * small cap derived from its free space. Call from one task
  * before renders start; leftover http-spill-*.tmp files from a crash should
  * be swept at boot. */
 void fos_nim_http_set_spill_dir(const char *dir, size_t max_spill_bytes);

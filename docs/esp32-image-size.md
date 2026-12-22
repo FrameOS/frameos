@@ -3086,3 +3086,14 @@ compare and keyed pairing, each of which buys speed a frame (`docs/jsx-ui.md`
 the size of the list again) and the field checks outside the list (255): both
 are what keeps a reader of bytes the frame did not make safe, the owner's
 call (`docs/greenfield.md` decision 0.1).
+
+## LittleFS beside SPIFFS: +25,296 (2026-12-22)
+
+The state partition is LittleFS on a board flashed new and stays SPIFFS on
+the ones in the field (`embedded/esp32/README.md`, "The state partition's
+file system"), so the image has both: `esp_littlefs` 19,721 bytes beside
+SPIFFS's 19,206, and `fos_state_fs.c` with `fos_state_usage.c` 1,008. The
+generic S3 image, a local build of the branch against the 2026.12.7 release
+asset (two commits apart): 3,422,496 → 3,447,792, 95.7 % of the 3520 KB slot.
+LittleFS's asserts are out (`CONFIG_LITTLEFS_ASSERTS`). SPIFFS and
+`fos_spiffs_gc.c` go when there is a migration.

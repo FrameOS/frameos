@@ -3,7 +3,7 @@
 
 import std/[strutils, unittest]
 import ../args
-from ../player import cleaned, renderWait
+from ../player import cleaned, renderWait, cameraWait
 
 proc has(args: seq[string], flag, value: string): bool =
   for i in 0 ..< args.high:
@@ -199,6 +199,15 @@ suite "video args":
     # Overdue already: every frame until it comes; a stalled stream: a second at most.
     check abs(renderWait(0, 1 / 30, 0.05, decoded = false, madeIn = -0.3) - 1 / 30) < 1e-9
     check renderWait(0, 1 / 30, 0.0, decoded = false, madeIn = 6.0) == 1.0
+
+  test "a camera's next render is when its next frame should be in":
+    # A render took 26 of the 40 ms since the last frame: 14 to go.
+    check abs(cameraWait(0.026, 0.040, waiting = false) - 0.014) < 1e-9
+    # A frame there already, or due any moment: soon, never back to back.
+    check cameraWait(0.010, 0.040, waiting = true) == 0.010
+    check cameraWait(0.050, 0.040, waiting = false) == 0.010
+    # A camera that stopped: once a frame.
+    check cameraWait(3.0, 0.040, waiting = false) == 0.040
 
   test "hardware: the Pi's V4L2 decoder, else VA-API, else ffmpeg's own":
     let pi = DecodeCaps(v4l2Decoders: @["h264_v4l2m2m", "mpeg2_v4l2m2m"])

@@ -38,6 +38,7 @@ import std/[math, strutils, locks, tables]
 import pixie
 import pixie/fileformats/svg as pixie_svg
 import frameos/utils/font as fontUtils
+from frameos/panel_shape import RoundInset
 
 type
   StatusRow* = tuple[label: string, value: string]
@@ -67,7 +68,7 @@ type
     markPhase*: float      ## 0 (the default): static brand colours; 0..1: animation phase (markSquareColorsAt).
     aside*: StatusAside    ## A code + QR beside the rows; empty when there is none.
     buttons*: set[StatusButtonKind] ## What somebody at the frame can open; empty where nothing takes a tap.
-    round*: bool           ## Only the circle inside the panel shows: everything stays in the square inside it.
+    round*: bool           ## Only the circle inside the panel shows (drawRoundStatusScreen).
 
 proc hasAside*(screen: StatusScreen): bool =
   screen.aside.code.len > 0 or screen.aside.qr != nil
@@ -228,6 +229,13 @@ proc statusButtonHeight*(width, height: int): int =
 
 {.push boundChecks: off, overflowChecks: off, rangeChecks: off.}
 
+proc statusButtonsWidth(kinds: set[StatusButtonKind], height: int): int =
+  ## How wide `drawStatusButtons` draws them, side by side.
+  let font = makeFont(fontUtils.getDefaultTypeface(), height.float32 * 0.4, color(0, 0, 0, 1))
+  for kind in kinds:
+    if result > 0: result += height div 4
+    result += int(font.layoutBounds(statusButtonLabels[kind]).x) + height
+
 proc drawStatusButtons*(image: Image, kinds: set[StatusButtonKind], dark: bool, left, top, height: int,
     centered = false): seq[StatusButton] =
   ## The buttons side by side from `left` (`centered`: in the middle of the
@@ -270,12 +278,151 @@ proc statusButtonAt*(buttons: openArray[StatusButton], x, y: int): int =
 
 {.pop.}
 
+proc drawRoundStatusScreen(image: Image, screen: StatusScreen): seq[StatusButton] =
+  ## The screen on a round panel: the header in the middle of the arc at the
+  ## top, the buttons and the footer in the one at the bottom, each as near
+  ## the rim as its width lets it, and the rows over the wide middle. The
+  ## facts keep a size to read: a list of scenes that does not fit says how
+  ## many more there are.
+  let
+    fg = if screen.dark: color(1, 1, 1, 1) else: color(0, 0, 0, 1)
+    muted = if screen.dark: color(0.66, 0.66, 0.66, 1) else: fg
+    typeface = fontUtils.getDefaultTypeface()
+    unit = min(image.width, image.height).float32
+    cx = image.width.float32 / 2
+    cy = image.height.float32 / 2
+    # In from the rim, where the bezel covers the glass.
+    radius = unit / 2 - max(RoundInset.float32, unit * 0.03)
+  image.fill(if screen.dark: color(0, 0, 0, 1) else: color(1, 1, 1, 1))
+
+  proc across(half: float32): float32 =
+    ## Half the chord `half` from the middle; and so how far from the middle
+    ## something `half` wide each way may go.
+    sqrt(max(radius * radius - half * half, 0))
+  proc line(font: Font, text: string, y, height: float32) =
+    ## One line in the middle of the circle.
+    image.fillText(font.typeset(text, bounds = vec2(0, height), vAlign = MiddleAlign),
+      translate(vec2(cx - font.layoutBounds(text).x / 2, y)))
+
+  # Header: the mark beside the wordmark, the status under them.
+  let
+    markHeight = unit * 0.1
+    mark = frameosMark(int(round(markHeight)), fg, coloredSquares = screen.dark, phase = screen.markPhase)
+    headlineFont = makeFont(typeface, markHeight * 0.62, fg)
+    headerWidth = mark.width.float32 + markHeight * 0.3 + headlineFont.layoutBounds(wordmark).x
+    headerX = cx - headerWidth / 2
+  var y = cy - across(headerWidth / 2)
+  image.draw(mark, translate(vec2(headerX, y)))
+  image.fillText(headlineFont.typeset(wordmark, bounds = vec2(0, markHeight), vAlign = MiddleAlign),
+    translate(vec2(headerX + mark.width.float32 + markHeight * 0.3, y)))
+  y += markHeight * 1.1
+  if screen.status.len > 0:
+    let
+      size = max(unit * 0.032, 10)
+      half = across(cy - y)
+      status = makeFont(typeface, size, muted).typeset(screen.status, bounds = vec2(2 * half, 0), hAlign = CenterAlign)
+    image.fillText(status, translate(vec2(cx - half, y)))
+    y += max(status.layoutBounds().y, size * 1.3)
+  y += unit * 0.025
+  let top = y
+
+  # Footer: the version lowest, the last button press over it.
+  let footerSize = max(unit * 0.021, 9)
+  var bottom = cy + radius
+  for (text, ink) in [(screen.footer, muted), (screen.bar, fg)]:
+    if text.len > 0:
+      let font = makeFont(typeface, footerSize, ink)
+      bottom = min(bottom, cy + across(min(font.layoutBounds(text).x / 2, radius * 0.7))) - footerSize * 1.4
+      font.line(text, bottom, footerSize * 1.4)
+  if screen.buttons != {}:
+    let
+      height = statusButtonHeight(image.width, image.height)
+      half = statusButtonsWidth(screen.buttons, height).float32 / 2
+      buttonsTop = min(bottom - unit * 0.012, cy + across(half)) - height.float32
+    result = drawStatusButtons(image, screen.buttons, screen.dark, 0, buttonsTop.int, height, centered = true)
+    bottom = buttonsTop
+  bottom -= unit * 0.02
+
+  # The rows, in the box as wide as the chord at its farther edge.
+  let
+    half = across(max(cy - top, bottom - cy))
+    left = cx - half
+    asideWidth = if screen.hasAside(): half * 0.8 else: 0'f32
+    width = 2 * half - (if screen.hasAside(): asideWidth + unit * 0.03 else: 0'f32)
+    # Enough of the list to say what it is.
+    leastNotes = if screen.hasAside(): 0 else: min(screen.notes.len, 5)
+  var
+    size = unit * 0.036
+    labelColumn: float32
+    values: seq[Arrangement]
+    heights: seq[float32]
+  while true:
+    let
+      labelFont = makeFont(typeface, size, muted)
+      valueFont = makeFont(typeface, size, fg)
+    labelColumn = 0
+    for (label, _) in screen.rows:
+      labelColumn = max(labelColumn, labelFont.layoutBounds(label).x + size)
+    values.setLen(0)
+    heights.setLen(0)
+    var total = if leastNotes > 0: size + leastNotes.float32 * size * 1.4 else: 0'f32
+    for (_, value) in screen.rows:
+      values.add valueFont.typeset(value, bounds = vec2(max(width - labelColumn, 10), 0))
+      heights.add max(size * 1.45, values[^1].layoutBounds().y + size * 0.25)
+      total += heights[^1]
+    if total <= bottom - top or size <= max(unit * 0.018, 9):
+      break
+    size *= 0.94
+  let labelFont = makeFont(typeface, size, muted)
+  for i, (label, _) in screen.rows:
+    if y + heights[i] > bottom:
+      break
+    image.fillText(labelFont.typeset(label), translate(vec2(left, y)))
+    image.fillText(values[i], translate(vec2(left + labelColumn, y)))
+    y += heights[i]
+  if screen.notes.len > 0:
+    y += size
+    let
+      font = makeFont(typeface, size, fg)
+      fits = max(int((bottom - y) / (size * 1.4)), 0)
+    # A title alone over "and 24 more" says nothing: the whole list, or some of it.
+    for i in 0 ..< (if fits < min(screen.notes.len, 3): 0 else: min(fits, screen.notes.len)):
+      # The last line there is room for counts what it leaves out, itself included.
+      let note = if i == fits - 1 and fits < screen.notes.len: "and " & $(screen.notes.len - i) & " more"
+                 else: screen.notes[i]
+      image.fillText(font.typeset(note, bounds = vec2(width, size * 1.4), vAlign = MiddleAlign),
+        translate(vec2(left, y)))
+      y += size * 1.4
+
+  if screen.hasAside():
+    # Its column at the right: the title, the code, the QR, where to type it.
+    let x = cx + half - asideWidth
+    y = top
+    proc text(text: string, size: float32, ink: Color) =
+      if text.len > 0:
+        let lines = makeFont(typeface, size, ink).typeset(text, bounds = vec2(asideWidth, 0))
+        let height = max(lines.layoutBounds().y, size * 1.3)
+        if y + height <= bottom:
+          image.fillText(lines, translate(vec2(x, y)))
+          y += height + size * 0.3
+    text(screen.aside.title, unit * 0.028, muted)
+    text(screen.aside.code, unit * 0.05, fg)
+    if screen.aside.qr != nil:
+      let side = int(min(screen.aside.qr.width.float32, min(asideWidth, bottom - y)))
+      if side >= 24:
+        image.draw(if side == screen.aside.qr.width: screen.aside.qr else: screen.aside.qr.resize(side, side),
+          translate(vec2(x, y)))
+        y += side.float32 + unit * 0.012
+    text(screen.aside.hint, footerSize, muted)
+
 proc drawStatusScreen*(image: Image, screen: StatusScreen): seq[StatusButton] {.discardable.} =
   ## Paints `screen` over the whole of `image`. Returns where its buttons are.
   let width = image.width
   let height = image.height
   if width <= 0 or height <= 0:
     return
+  if screen.round:
+    return drawRoundStatusScreen(image, screen)
   let fg = if screen.dark: color(1, 1, 1, 1) else: color(0, 0, 0, 1)
   let bg = if screen.dark: color(0, 0, 0, 1) else: color(1, 1, 1, 1)
   # Labels step back on dark panels; on light (e-ink, often 1-bit) a grey
@@ -286,8 +433,7 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen): seq[StatusButton] {.
 
   let typeface = fontUtils.getDefaultTypeface()
   let unit = min(width, height).float32
-  # Round: the square inside the circle (1 - 1/sqrt 2, halved).
-  let padding = if screen.round: unit * 0.147 else: max(16.0'f32, unit * 0.06)
+  let padding = max(16.0'f32, unit * 0.06)
   let innerWidth = width.float32 - 2 * padding
   let innerHeight = height.float32 - 2 * padding
   # The aside takes a right-hand column on a landscape panel; a portrait
@@ -393,13 +539,13 @@ proc drawStatusScreen*(image: Image, screen: StatusScreen): seq[StatusButton] {.
   let footerHeight = if hasBand: footerFontSize * 1.4 else: 0.0'f32
   # On dark panels the band is a grey strip flush with the bottom edge, tall
   # enough to breathe; on light panels the same text sits inside the padding.
-  let strip = screen.dark and not screen.round
+  let strip = screen.dark
   let bandHeight = if hasBand and strip: footerHeight * 1.7 else: footerHeight
   let bandTop = if strip: height.float32 - bandHeight else: height.float32 - padding - footerHeight
   var bottomLimit = if strip and hasBand: bandTop - gap * 0.5 else: height.float32 - padding - footerHeight
   if screen.buttons != {}:
     let top = bottomLimit - gap * 0.5 - buttonHeight.float32
-    result = drawStatusButtons(image, screen.buttons, screen.dark, padding.int, top.int, buttonHeight, screen.round)
+    result = drawStatusButtons(image, screen.buttons, screen.dark, padding.int, top.int, buttonHeight)
     bottomLimit = top - gap * 0.5
 
   # Rows: label column, value column. Label and the value's first line share

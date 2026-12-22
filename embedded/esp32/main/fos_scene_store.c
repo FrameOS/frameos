@@ -17,11 +17,22 @@
 #define PATH_LEN 96
 
 static const char *s_dir = "/state";
+static const char *s_slots_dir = NULL; /* NULL: s_dir */
 static fos_scene_store_hooks_t s_hooks;
 
 void fos_scene_store_set_dir(const char *dir)
 {
     s_dir = dir; /* kept, not copied: the caller's for good */
+}
+
+void fos_scene_store_set_slots_dir(const char *dir)
+{
+    s_slots_dir = dir; /* kept, as s_dir is */
+}
+
+static const char *slots_dir(void)
+{
+    return s_slots_dir ? s_slots_dir : s_dir;
 }
 
 void fos_scene_store_set_hooks(const fos_scene_store_hooks_t *hooks)
@@ -52,7 +63,7 @@ static void path_of(const char *name, char *out)
 
 void fos_scene_store_slot_path(int slot, char *out, size_t out_len)
 {
-    snprintf(out, out_len, "%s/scene-%d.json", s_dir, slot);
+    snprintf(out, out_len, "%s/scene-%d.json", slots_dir(), slot);
 }
 
 /* -1 when there is no such file. */
@@ -113,6 +124,7 @@ static void retire_slot(int slot)
     char path[PATH_LEN];
     fos_scene_store_slot_path(slot, path, sizeof(path));
     FILE *f = fopen(path, "wb");
+    if (s_hooks.freed) s_hooks.freed();
     if (f != NULL && fclose(f) == 0) {
         slot_is(slot, SLOT_FILE | SLOT_SPARE);
         return;
@@ -134,7 +146,7 @@ static void retire_slot(int slot)
 static void learn_slot_files(void)
 {
     if (s_slot_map_known) return;
-    DIR *dir = opendir(s_dir);
+    DIR *dir = opendir(slots_dir());
     if (dir == NULL) return;
     memset(&s_slot_file, 0, sizeof(s_slot_file)); /* the spares and a staging stay */
     struct dirent *item;
@@ -174,6 +186,7 @@ static void remove_slot(int slot)
     char path[PATH_LEN];
     fos_scene_store_slot_path(slot, path, sizeof(path));
     remove(path);
+    if (s_hooks.freed) s_hooks.freed();
     slot_is(slot, SLOT_NONE);
 }
 

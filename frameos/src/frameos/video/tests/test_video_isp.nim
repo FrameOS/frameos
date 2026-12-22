@@ -59,6 +59,30 @@ suite "the ISP path":
         check got[3] == aud & p3                  # an AUD starts one
     check units(@[], 16).len == 0
 
+  test "a parameter set's color description goes, everything else stays":
+    # A UniFi doorbell's (profile Main, 960x720, its VUI in full).
+    let sps = @[0x67'u8, 0x4d, 0x40, 0x1f, 0x8d, 0x8d, 0x40, 0x78, 0x0b, 0x7f, 0xe0, 0x2d, 0xc0, 0x40, 0x40, 0x50,
+      0x00, 0x00, 0x03, 0x03, 0xe8, 0x00, 0x00, 0xea, 0x60, 0x9d, 0xa0, 0x88, 0x46, 0xa0]
+    let head = @[0'u8, 0, 0, 1]
+    let rest = head & @[0x68'u8, 0xee, 0x38, 0x80] & head & @[0x65'u8, 0x88, 0, 0, 1, 0x67, 9]
+    var plain: seq[byte]
+    check withoutColors(head & sps & rest, plain)
+    check plain[0 ..< 12] == (head & sps)[0 ..< 12] # up to the VUI as it was
+    check plain.len < (head & sps & rest).len
+    check plain[^rest.len .. ^1] == rest
+    # Nothing left to take out, and nothing to take out of a picture alone.
+    var again: seq[byte]
+    check not withoutColors(plain, again)
+    check not withoutColors(rest, again)
+    # Cut anywhere, or any byte changed: an answer, never a crash.
+    for cut in 0 .. sps.len:
+      discard withoutColors(head & sps[0 ..< cut], again)
+    for i in 0 ..< sps.len:
+      for value in 0 .. 255:
+        var other = sps
+        other[i] = byte(value)
+        discard withoutColors(head & other & rest, again)
+
   test "ffmpeg only demuxes: the H.264 as an Annex B stream, the input rules kept":
     let file = demuxArgs(VideoSource(input: "/srv/assets/videos/a.mp4"), 12.5, loopFile = true)
     check file[^1] == "pipe:1"

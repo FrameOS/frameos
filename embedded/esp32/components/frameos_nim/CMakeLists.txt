@@ -26,7 +26,7 @@ if(NIM_GENERATED_SRCS)
         # fos_js_new_runtime); esp_http_client/mbedtls back the Nim HTTP HAL;
         # lwip is fos_netguard.c's getaddrinfo(); esp_netif tells a failed
         # connect apart from a station with no IP.
-        PRIV_REQUIRES esp_timer pthread frameos_quickjs esp_http_client esp-tls mbedtls lwip esp_netif spiffs fatfs
+        PRIV_REQUIRES esp_timer pthread frameos_quickjs esp_http_client esp-tls mbedtls lwip esp_netif fatfs
     )
     # Nim's generated C is not warning-clean; it's machine output. Nim also
     # passes long* where the overflow builtins want int* (same width on

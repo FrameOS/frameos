@@ -44,7 +44,7 @@ proc clip(path: string, colors: openArray[string], seconds = 1.0) =
   doAssert made.exitCode == 0, made.output
 
 const ServerPy = """
-import http.server, json, os, re, sys
+import http.server, json, os, re, subprocess, sys
 videos = sys.argv[2]
 searches = 0
 class Server(http.server.BaseHTTPRequestHandler):
@@ -89,6 +89,27 @@ class Server(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         global searches
         parts = self.path.split("/")
+        if self.path == "/live":
+            # A camera's stand-in: a stream made as it is sent, with no length.
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp2t")
+            self.end_headers()
+            made = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-re", "-f", "lavfi", "-i",
+                "color=c=blue:size=160x90:rate=10", "-g", "5", "-c:v", "mpeg2video", "-f", "mpegts", "-"],
+                stdout=subprocess.PIPE)
+            try:
+                while True:
+                    piece = made.stdout.read1(4096)
+                    if not piece:
+                        break
+                    self.wfile.write(piece)
+                    self.wfile.flush()
+            except OSError:
+                pass
+            finally:
+                made.kill()
+                made.wait()
+            return
         if self.path.startswith("/files/"):
             return self.file(parts[2])
         # A stand-in for archive.org: a search finds one film, "long" and
@@ -405,6 +426,55 @@ suite "the video samples":
         let image = scene.play(30, proc(image: Image): bool = image.color() == "blue")
         image.shot("video-url")
         check image.color() == "blue"
+        check problems.len == 0
+        if problems.len > 0: echo problems
+      finally:
+        server.terminate()
+        discard server.waitForExit()
+        server.close()
+
+  test "Video from URL: a tap pauses a file under a large mark, and never a live stream":
+    if not haveFfmpeg or findExe("python3").len == 0:
+      skip()
+    else:
+      problems = @[]
+      let port = 21000 + getCurrentProcessId() mod 1000
+      let base = "http://127.0.0.1:" & $port
+      let server = serve(port)
+      proc mark(image: Image): bool =
+        # The two white bars, and the dark disc between them.
+        let gap = image[160, 90].rgba
+        for x in [153, 167]:
+          let c = image[x, 90].rgba
+          if c.r < 200 or c.g < 200 or c.b < 200: return false
+        gap.r < 80 and gap.g < 80
+      proc tap(scene: FrameScene) =
+        scene.send("tap", %*{"x": 160, "y": 90})
+      try:
+        let scene = load("Video from URL", "video-url", %*{"url": base & "/files/b.mp4"})
+        let playing = scene.play(30, proc(image: Image): bool = image.color() == "blue")
+        check not playing.mark()
+        # The app reads "playing" the render after the first picture's.
+        discard scene.draw()
+        scene.tap()
+        let paused = scene.draw().image
+        paused.shot("video-url-paused")
+        check paused.mark()
+        scene.tap()
+        check scene.play(10, proc(image: Image): bool = image.color() == "blue").color() == "blue"
+
+        # Paused as a file, then pointed at a stream: the stream plays.
+        scene.tap()
+        check scene.draw().image.mark()
+        scene.state["url"] = %(base & "/live")
+        let live = scene.play(30, proc(image: Image): bool = image.color() == "blue" and not image.mark())
+        check live.color() == "blue"
+        discard scene.draw()
+        scene.tap()
+        let after = scene.play(1)
+        after.shot("video-url-live")
+        check after.color() == "blue"
+        check not after.mark()
         check problems.len == 0
         if problems.len > 0: echo problems
       finally:

@@ -92,7 +92,7 @@
       "videoUrl": {
         "name": "Video from URL",
         "category": "data",
-        "description": "Plays one video from a web address (a file, an .m3u8 stream, an rtsp:// camera) on the whole screen, looped; a tap pauses it.",
+        "description": "Plays one video from a web address (a file, an .m3u8 stream, an rtsp:// camera) on the whole screen, looped; a tap pauses a file, never a live stream.",
         "version": "1.0.0",
         "fields": [],
         "output": [

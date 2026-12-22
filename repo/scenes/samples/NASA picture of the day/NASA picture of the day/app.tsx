@@ -352,13 +352,11 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
   const caption = paged ? null : captionPlan(p, W, H, u, round, mode !== 'off', corner)
   // A picture shown whole goes above the bar where that costs it little of
   // its size (a tall screen), so the bar covers none of it.
-  let resting = false
   if (caption && !plan.fill && aspect && !round) {
     const above = H - caption.height
     if (above > 0 && Math.min(W / aspect, above) >= 0.85 * Math.min(W / aspect, H)) {
       box = { w: W, h: above }
       plan = planPicture(p, Math.round(W * scale), Math.round(above * scale), 'fit', most)
-      resting = true
     }
   }
   const photo = fetchPicture(plan)
@@ -370,12 +368,12 @@ export function get(app: FrameOSApp, context: FrameOSContext) {
     return <Page p={p} w={W} h={H} u={u} c={c} corner={corner} problem={`The picture did not load: ${why}. Trying again at the next refresh.`} />
   }
   // A picture that fills covers its box; one shown whole sits in the middle
-  // of it, or on the bar when it rests above it.
+  // of it: of the screen, or of what the bar leaves.
   let place = { x: 0, y: 0, w: box.w, h: box.h }
   if (!plan.fill && aspect) {
     const w = Math.round(Math.min(box.w, box.h * aspect))
     const h = Math.round(w / aspect)
-    place = { x: Math.round((box.w - w) / 2), y: resting ? box.h - h : Math.round((box.h - h) / 2), w, h }
+    place = { x: Math.round((box.w - w) / 2), y: Math.round((box.h - h) / 2), w, h }
   }
   const picture = (
     <img className={`absolute left-[${place.x}px] top-[${place.y}px] w-[${place.w}px] h-[${place.h}px] ${plan.fill ? 'object-cover' : 'object-contain'}`} src={photo.image} />

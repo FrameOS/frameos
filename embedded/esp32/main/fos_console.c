@@ -71,6 +71,7 @@
 #include "fos_ota.h"
 #include "fos_scene_state.h"
 #include "fos_scenes.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "fos_netguard.h"
 #include "fos_tz.h"
@@ -334,6 +335,7 @@ static int cmd_status(int argc, char **argv)
            (int)fos_assets_sd_mounted(), sd_pins,
            (unsigned long)config->assets_sd.max_freq_khz,
            (int)config->assets_sd.autoformat);
+    printf("state_fs:    %s\n", fos_state_fs_name());
     if (fos_assets_flash_active()) {
         printf("assets_flash: on the state partition, %lld KB free for assets\n",
                (long long)(fos_assets_flash_free_bytes() / 1024));
@@ -823,7 +825,7 @@ static int cmd_set(int argc, char **argv)
              * Battery: 2:1 divider on GPIO1 (ADC1_CH0) behind a load switch
              * on GPIO6, active high (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 6 for BOARD_XIAO_EPAPER_DISPLAY). */
-            { "trmnl_og_diy_kit", "EPD_7in5_V2",
+            { "trmnl_og_diy_kit", "EPD_7in5_V2_gray",
               "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=-1",
               "0:BOOT\n5:KEY3",
               1, 2.0f, 6, 0, 0 },
@@ -994,7 +996,7 @@ static int cmd_set(int argc, char **argv)
              * enabled by GPIO21 HIGH (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 21 for both boards). Same heartbeat-LED clash
              * as the E1004: main.c skips the LED when it owns GPIO21. */
-            { "seeed_reterminal_e1001", "EPD_7in5_V2",
+            { "seeed_reterminal_e1001", "EPD_7in5_V2_gray",
               "rst=12,dc=11,cs=10,cs2=-1,busy=13,sck=7,mosi=9,pwr=-1",
               "3:REFRESH\n4:LEFT\n5:RIGHT",
               1, 2.0f, 21, 0, 0 },
