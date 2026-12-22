@@ -926,7 +926,9 @@ opens a menu that adds or removes one, and a favourite has a star after its
 name. The scene that is open, behind the list, has its name underlined. `icons`
 (on) draws each scene's own icon before its name, and one for each chapter of
 the store's categories. Settings at the bottom left of the contents opens the
-frame page where the frame offers one. The scene list asked for over a scene
+frame page where the frame offers one, and a tap on the title or the time the
+layout's own settings (`sceneSettings {page: "layout"}`; a runtime from before
+2026.12.8 opens the scene's form). The scene list asked for over a scene
 opens on the chapter's page the scene was picked from (kept on disk, so through
 a deep sleep), and on the contents for a scene that is not in that chapter.
 Next goes on: from the contents to the first chapter, from a chapter to the one

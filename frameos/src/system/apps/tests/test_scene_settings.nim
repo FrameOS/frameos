@@ -2067,6 +2067,18 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   safe.tap(regionWith(0))
   doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, "back to the scene: " & $sent
   safe.send("close", %*{})
+  # Opened straight on Layout (`{page: "layout"}`, the Contents' title): Back
+  # and Save there leave for where it was opened from, not the page's list.
+  for button in [0, 1]:
+    let straight = newSettings(frameConfig)
+    straight.send("setCurrentScene", %*{"sceneId": SceneSettingsId, "state": {"from": "scenes/weather",
+      "opened": "layout"}})
+    doAssert straight.state["page"].getStr() == "frame" and straight.state["section"].getInt() == SLayout, $straight.state
+    discard straight.draw()
+    sent.setLen(0)
+    straight.tap(regionWith(button))
+    doAssert sent.len >= 1 and sent[0][0] == evSceneSettings, $button & " leaves: " & $sent
+    straight.send("close", %*{})
   frameSettingsRead = nil
   frameSettingsAction = nil
   frameSettingsApply = nil

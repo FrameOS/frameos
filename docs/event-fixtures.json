@@ -6073,6 +6073,105 @@
     ]
    },
    {
+    "name": "the layout's settings open straight over the scene list",
+    "why": "`sceneSettings {page: \"layout\"}` is the frame page (`{page: \"frame\"}`) opened on its Layout page: the Contents layout's title sends it. The settings are told so (`state.opened`), and going back from them is going back to the list, as from the frame page.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/weather",
+      "name": "weather",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [],
+      "edges": [],
+      "fields": [
+       {
+        "name": "city",
+        "label": "City",
+        "type": "string",
+        "value": "Tallinn",
+        "access": "public",
+        "persist": "memory"
+       }
+      ]
+     }
+    ],
+    "scene": "fixtures/dispatcher/weather",
+    "steps": [
+     {
+      "send": [
+       {
+        "origin": "eventMap",
+        "event": "sceneSwitcher"
+       }
+      ],
+      "trace": [
+       "select system/sceneSwitcher",
+       "run weather close",
+       "run sceneSwitcher setCurrentScene",
+       "run sceneSwitcher open",
+       "render"
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/weather",
+       "fields": [
+        {
+         "name": "city",
+         "label": "City",
+         "type": "string",
+         "placeholder": "",
+         "secret": false
+        },
+        {
+         "name": "refreshInterval",
+         "label": "Refresh interval (seconds)",
+         "type": "float",
+         "placeholder": "",
+         "secret": false
+        }
+       ]
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings",
+        "payload": {
+         "page": "layout"
+        }
+       }
+      ],
+      "trace": [
+       "select system/sceneSettings",
+       "run sceneSwitcher close",
+       "run sceneSettings setCurrentScene",
+       "run sceneSettings open",
+       "render"
+      ],
+      "current": "system/sceneSettings",
+      "state": {
+       "from": "fixtures/dispatcher/weather",
+       "opened": "layout"
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "scene",
+        "event": "sceneSettings"
+       }
+      ],
+      "current": "system/sceneSwitcher",
+      "state": {
+       "from": "fixtures/dispatcher/weather"
+      }
+     }
+    ]
+   },
+   {
     "name": "the frame's back and forward are the scene's own: a swipe in from the side never switches the scene",
     "why": "`back` and `forward` are delivered to the scene showing, which decides what they mean (the photo or the page before or after). Every touch preset binds them to the swipes in from the left and the right edge, so those no longer walk the scene list: a scene that does not listen for them stays as it is, and changing the scene is the switcher's (up from the bottom). Only the event map, the HTTP API, a schedule, the preview and the runtime may say them: a driver's key is bound through the map. The render follows only when the scene's state changed.",
     "scenes": [

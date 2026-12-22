@@ -805,7 +805,7 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
   # frame page (its gear, the way back from a layout that broke the scenes).
   let swap = current.isBuiltIn and (if sceneId == SceneSwitcherId:
       isSceneSettings(current.id.string)
-    else: current.id.string == SceneSwitcherId and page in ["frame", "scene"])
+    else: current.id.string == SceneSwitcherId and page in ["frame", "layout", "scene"])
   # `{page: "safe"}` (safe mode): the frame page with no layout around it,
   # opened or not already. The scene it came from, and its layout, stay as they
   # are, so closing it unsaved changes nothing.
@@ -827,8 +827,8 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
         let kept = current.state{key}
         if not kept.isNil:
           state.put(key, copy(kept))
-      if page == "frame":
-        state.put("opened", newJString("frame"))
+      if page in ["frame", "layout"]:
+        state.put("opened", newJString(page))
     payload.put("state", state)
   elif not current.isBuiltIn or safe:
     let state = newJObject()
@@ -845,9 +845,10 @@ proc builtInScene(loop: EventLoop, envelope: EventEnvelope, sceneId: string): bo
       if not current.isBuiltIn:
         current.settingsOf(state)
     if sceneId == SceneSettingsId:
-      # `{page: "frame"}`: straight to the frame's own page, if it has one.
-      if safe or page == "frame":
-        state.put("opened", newJString("frame"))
+      # `{page: "frame"}`: straight to the frame's own page, if it has one, and
+      # `{page: "layout"}` to the layout's settings on it.
+      if safe or page in ["frame", "layout"]:
+        state.put("opened", newJString(if safe: "frame" else: page))
     payload.put("state", state)
   else:
     next = loop.backFrom(current)
@@ -890,7 +891,7 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
   let
     current = loop.shown
     page = envelope.payload{"page"}.getStr()
-    framePage = page == "frame"
+    framePage = page in ["frame", "layout"]
     payload = newJObject()
   # A scene's settings window asked for again, or the frame page: back. The
   # scene list instead opens the settings asked for over the scene it was
@@ -932,7 +933,7 @@ proc settingsWindows(loop: EventLoop, envelope: EventEnvelope): bool =
     if not scene.isNil:
       scene.settingsOf(state)
   if framePage:
-    state.put("opened", newJString("frame"))
+    state.put("opened", newJString(page))
   payload.put("state", state)
   # No scene to be the settings of: the one window, on its frame page.
   payload.put("sceneId", newJString(if framePage or opener.len == 0: SceneSettingsId

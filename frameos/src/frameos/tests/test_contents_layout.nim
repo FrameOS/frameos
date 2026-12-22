@@ -290,11 +290,11 @@ suite "the Contents layout":
       for j in 0 ..< i: check feet[i] != feet[j]
 
   test "Settings opens the frame page, and only where there is one":
-    proc tapped(): JsonNode =
-      ## What a tap at the bottom left sends.
+    proc tapped(x = 60, y = H - 30): JsonNode =
+      ## What a tap at the bottom left, or at `x` and `y`, sends.
       wear("layout-contents")
       home("layout-contents")
-      touch(60, H - 30)
+      touch(x, y)
       while true:
         let (ok, message) = eventChannel.tryRecv()
         if not ok: break
@@ -303,8 +303,18 @@ suite "the Contents layout":
     defer: frameSettingsRead = before
     frameSettingsRead = nil
     check tapped().isNil
+    check tapped(100, 60).isNil
     frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
     check tapped(){"page"}.getStr() == "frame"
+    # The title and the time open the layout's own.
+    check tapped(100, 60){"page"}.getStr() == "layout"
+    check tapped(W - 80, 60){"page"}.getStr() == "layout"
+    # A key's walk starts at the chapters all the same.
+    home("layout-contents")
+    press("next")
+    press("primary")
+    pass()
+    check layoutState(){"chapter"}.getStr() == "*favourites"
     # The first line is the first chapter still, not Settings.
     home("layout-contents")
     touch(100, 150)

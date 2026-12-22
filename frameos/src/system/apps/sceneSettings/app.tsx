@@ -232,7 +232,9 @@ const opener = () => str(S().from)
 const formScene = () => str(S().picked) || opener()
 // Opened straight on the frame page (`sceneSettings {page: "frame"}`): Back
 // goes to the scene, not by way of its form.
-const openedOnFrame = () => S().opened === 'frame'
+// Opened straight on Layout (`{page: "layout"}`): leaving that page is leaving.
+const openedOnLayout = () => S().opened === 'layout'
+const openedOnFrame = () => S().opened === 'frame' || openedOnLayout()
 // A scene's own settings on a desktop (event_loop.settingsWindows): its gear
 // brings the frame page's window forward instead of turning its page.
 const ownWindow = () => !!own().stay && own().id !== SETTINGS_ID
@@ -689,7 +691,8 @@ function saveFrame(fields) {
   if (before && changes.rotate !== undefined && int(changes.rotate, -1) !== int(before.rotate, -1)) set('restarting', true)
   else if (before && (changed('epaperWaveform') || changed('epaperWaveformOptions'))) set('restarting', 'waveform')
   const onLayout = str(fields[0]?.name) === 'layout'
-  if (!Object.keys(changes).length) return onLayout ? openSection(-1) : undefined
+  const done = () => (openedOnLayout() ? leave() : openSection(-1))
+  if (!Object.keys(changes).length) return onLayout ? done() : undefined
   fresh()
   if (!onLayout) return host('apply', changes)
   const names = []
@@ -701,7 +704,7 @@ function saveFrame(fields) {
     if (changes[name] !== undefined) edits[name.slice(1)] = changes[name]
   }
   host('setLayout', JSON.stringify({ id: layout, names, changes: edits, choose: changes.layout !== undefined }))
-  openSection(-1)
+  done()
 }
 
 // The service keys (docs/scene-settings.md "Service keys"): one field each,
@@ -773,7 +776,7 @@ function stepBack() {
   else if (frame && read.link != null) {
     set('frameValues', {})
     cancelLink()
-  } else if (frame && section() >= 0) openSection(-1)
+  } else if (frame && section() >= 0 && !(openedOnLayout() && section() === S_LAYOUT)) openSection(-1)
   else if (frame && !openedOnFrame()) showPage(false)
   else if (!onFrame() && openedOnFrame() && read) showPage(true)
   else {
@@ -1827,7 +1830,7 @@ export function onEvent(app, context) {
       // for. Safe mode (no layout around it) is for a layout that left the
       // frame unusable: it opens on Layout.
       const safe = 'noLayout' in state
-      if ((S().page == null || safe) && (!opener() || openedOnFrame()) && info()) showPage(true, safe && layoutName() ? S_LAYOUT : -1)
+      if ((S().page == null || safe) && (!opener() || openedOnFrame()) && info()) showPage(true, (safe || openedOnLayout()) && layoutName() ? S_LAYOUT : -1)
       return false
     }
     case 'open':

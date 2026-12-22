@@ -112,7 +112,10 @@ the frame page and its Service keys are the frame's and have none. The swipe tha
 opened the panel closes it from any page. `sceneSettings {page: "frame"}` (a
 swipe down from the top in every touch preset, the tray of the Windows 98
 layout) opens straight on the frame page, and there Back from its list goes to
-the scene, or to the scene list where it was opened from that. Without it the panel opens on the scene's form, off Wi-Fi or on a
+the scene, or to the scene list where it was opened from that. `{page: "layout"}`
+(a tap on the title or the time of the Contents layout) opens it straight on
+its Layout page, and there Back and Save go to where it was opened from, not to
+the page's list. Without it the panel opens on the scene's form, off Wi-Fi or on a
 scene without fields too, and on the frame page only when no scene is showing
 (an ESP32 with nothing installed opens it from its status screen, which has a
 Settings button, as a Pi's has beside one for the scene list).

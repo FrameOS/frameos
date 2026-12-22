@@ -281,7 +281,8 @@ no filter on a field hears every value of it.
   values (`state.fields`, `state.values`), read before the switch. While it
   shows it goes back without saving; its Save is a `setCurrentScene` back
   with the values as `state`. Over the switcher it goes back to the scene
-  as well, but `{page: "frame"}` opens there, and going back from settings
+  as well, but `{page: "frame"}` (and `{page: "layout"}`, the frame page on
+  its Layout) opens there, and going back from settings
   opened there is the switcher again. Where built-in
   scenes stay open as windows (a desktop), each scene's settings are an
   instance of their own, `scenes.settingsWindow` and the scene's id, and
