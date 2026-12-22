@@ -40,9 +40,8 @@ UNSUPPORTED_PANELS = {
     "EPD_12in48b",
     "EPD_12in48b_V2",
     # Legacy vendor-resync variants whose public symbols collide with their
-    # successors (EPD_7in5_V2, EPD_4in2b_V2, EPD_7in5b_V2). One binary links
+    # successors (EPD_4in2b_V2, EPD_7in5b_V2). One binary links
     # every driver, so only the current variant of each family is included.
-    "EPD_7in5_V2_gray",
     "EPD_4in2b_V2_old",
     "EPD_7in5b_V2_old",
 }

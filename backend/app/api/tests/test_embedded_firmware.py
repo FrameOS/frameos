@@ -1246,7 +1246,7 @@ def test_waveshare_codec_boards_talk_through_their_codec():
 
 def test_embedded_hardware_preset_for_seeed_reterminal_e10xx():
     for preset, panel in (
-        ("seeed_reterminal_e1001", "EPD_7in5_V2"),
+        ("seeed_reterminal_e1001", "EPD_7in5_V2_gray"),
         ("seeed_reterminal_e1002", "EPD_7in3e"),
     ):
         frame = Frame(id=9, embedded={"hardwarePreset": preset})
@@ -1696,7 +1696,7 @@ def test_sd_card_without_chip_select_needs_an_s3():
 
 def test_embedded_hardware_preset_for_trmnl_diy_kits():
     for preset, panel, button in (
-        ("trmnl_og_diy_kit", "EPD_7in5_V2", {"pin": 5, "label": "KEY3", "role": "next"}),
+        ("trmnl_og_diy_kit", "EPD_7in5_V2_gray", {"pin": 5, "label": "KEY3", "role": "next"}),
         ("trmnl_4in26_diy_kit", "EPD_4in26", {"pin": 2, "label": "KEY1", "role": "next"}),
     ):
         frame = Frame(id=9, embedded={"hardwarePreset": preset})
@@ -1772,6 +1772,21 @@ def test_carrier_board_preset_keeps_the_panel_the_frame_names():
     frame = Frame(id=9, device="web_only", embedded={"hardwarePreset": "seeed_xiao_ee05"})
     ensure_embedded_frame_defaults(frame)
     assert frame.device == "waveshare.EPD_7in5_V2"
+
+    # A 7.5" V2 starts in four grays and keeps black and white; another panel is not its own.
+    for preset in ("trmnl_og_diy_kit", "seeed_reterminal_e1001"):
+        frame = Frame(id=9, device="waveshare.EPD_7in5_V2_gray", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert embedded_panel_for_frame(frame) == "EPD_7in5_V2_gray"
+        assert frame.embedded["hardwarePreset"] == preset
+        assert embedded_pixel_format_for_panel("EPD_7in5_V2_gray") == FOS_PIXEL_2BPP_GRAY
+        assert _provisioned(embedded_provisioning_plan(frame))["panel"] == "EPD_7in5_V2_gray"
+        frame = Frame(id=9, device="waveshare.EPD_7in5_V2", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert _provisioned(embedded_provisioning_plan(frame))["panel"] == "EPD_7in5_V2"
+        frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": preset})
+        ensure_embedded_frame_defaults(frame)
+        assert frame.device == "waveshare.EPD_7in5_V2_gray"
 
     # Every other board's preset still is the whole hardware.
     frame = Frame(id=9, device="waveshare.EPD_7in3e", embedded={"hardwarePreset": "seeed_reterminal_e1004"})

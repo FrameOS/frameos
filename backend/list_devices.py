@@ -196,13 +196,6 @@ def build_groups():
     ]
 
 
-# Panels the generic ESP32 firmware compiles in. Keep the filter in sync with
-# EMBEDDED_UNSUPPORTED_PANELS / EMBEDDED_PANEL_FORMATS in
-# app/tasks/embedded_firmware.py and generate_panel_table.py.
-ESP32_UNSUPPORTED = {
-    "EPD_12in48", "EPD_12in48b", "EPD_12in48b_V2",
-    "EPD_7in5_V2_gray", "EPD_4in2b_V2_old", "EPD_7in5b_V2_old",
-}
 # Panels outside the ePaper folder the firmware still drives: the 13.3E6's
 # own folder, and the IT8951's 10.3" (its driver is the firmware's own,
 # components/frameos_display/it8951.c).
@@ -219,11 +212,12 @@ ESP32_PANEL_BRANDS = {
 
 def build_esp32_panels():
     from app.drivers.waveshare import get_variant_folder
+    from app.tasks.embedded_firmware import EMBEDDED_UNSUPPORTED_PANELS
     panels = []
     variants = [convert_waveshare_source(key) for key in get_variant_keys()]
     variants = sorted(variants, key=lambda x: (x.size, x.width, x.height, x.code))
     for v in variants:
-        if v.key in ESP32_UNSUPPORTED:
+        if v.key in EMBEDDED_UNSUPPORTED_PANELS:
             continue
         if not (get_variant_folder(v.key) == "ePaper" or v.key in ESP32_OTHER_FOLDER_PANELS):
             continue

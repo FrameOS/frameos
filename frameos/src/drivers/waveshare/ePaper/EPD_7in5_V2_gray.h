@@ -30,25 +30,26 @@
 # THE SOFTWARE.
 #
 ******************************************************************************/
-#ifndef _EPD_7IN5_V2_H_
-#define _EPD_7IN5_V2_H_
+#ifndef _EPD_7IN5_V2_GRAY_H_
+#define _EPD_7IN5_V2_GRAY_H_
 
 #include "DEV_Config.h"
 
 
 
-#define EPD_7IN5_V2_WIDTH       800
-#define EPD_7IN5_V2_HEIGHT      480
+#define EPD_7IN5_V2_GRAY_WIDTH       800
+#define EPD_7IN5_V2_GRAY_HEIGHT      480
 
-UBYTE EPD_7IN5_V2_Init(void);
-UBYTE EPD_7IN5_V2_Init_Fast(void);
-UBYTE EPD_7IN5_V2_Init_Part(void);
-UBYTE EPD_7IN5_V2_Init_4Gray(void);
-void EPD_7IN5_V2_Clear(void);
-void EPD_7IN5_V2_ClearBlack(void);
-void EPD_7IN5_V2_Display(UBYTE *blackimage);
-void EPD_7IN5_V2_Display_Part(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_start, UDOUBLE x_end, UDOUBLE y_end);
-void EPD_7IN5_V2_Display_4Gray(const UBYTE *Image);
-void EPD_7IN5_V2_Sleep(void);
+UBYTE EPD_7IN5_V2_GRAY_Init(void);
+UBYTE EPD_7IN5_V2_GRAY_Init_Fast(void);
+UBYTE EPD_7IN5_V2_GRAY_Init_Part(void);
+UBYTE EPD_7IN5_V2_GRAY_Init_4Gray(void);
+void EPD_7IN5_V2_GRAY_Clear(void);
+void EPD_7IN5_V2_GRAY_ClearBlack(void);
+void EPD_7IN5_V2_GRAY_Display(UBYTE *blackimage);
+void EPD_7IN5_V2_GRAY_Display_Part(UBYTE *blackimage,UDOUBLE x_start, UDOUBLE y_start, UDOUBLE x_end, UDOUBLE y_end);
+void EPD_7IN5_V2_GRAY_Display_4Gray(const UBYTE *Image);
+void EPD_7IN5_V2_GRAY_4Gray_Clear(void);
+void EPD_7IN5_V2_GRAY_Sleep(void);
 
 #endif

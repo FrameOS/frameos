@@ -158,6 +158,21 @@ describe("standaloneProvisioning", () => {
     expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
   });
 
+  it("offers a 7.5\" V2 in 4 grays unless black and white is picked", () => {
+    for (const key of ["trmnl_og_diy_kit", "seeed_reterminal_e1001"]) {
+      const board = standaloneBoards.find((candidate) => candidate.key === key)!;
+      expect(board.panelSelectable).toBe(true);
+      expect(board.panelChoices.map((choice) => choice.key)).toEqual(["EPD_7in5_V2_gray", "EPD_7in5_V2"]);
+      const own = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2_gray" })).settings;
+      expect(own.map((setting) => setting.key)).not.toContain("panel");
+      const mono = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2" })).settings;
+      expect(mono.slice(0, 2)).toEqual([
+        { key: "hardware", value: key, secret: false },
+        { key: "panel", value: "EPD_7in5_V2", secret: false },
+      ]);
+    }
+  });
+
   it("wires any other S3 by its panel, the XIAO's pins unless told", () => {
     const custom = standaloneProvisioning(choices({ board: CUSTOM_BOARD, panel: "EPD_7in5_V2" })).settings;
     expect(custom[0]).toEqual({ key: "panel", value: "EPD_7in5_V2", secret: false });

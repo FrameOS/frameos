@@ -508,9 +508,7 @@ function StandaloneCard(): JSX.Element {
           hint={
             custom
               ? 'The e-paper or screen wired to the board.'
-              : chosen?.panelChoices.length
-                ? "The screen's controller changes from batch to batch, and the frame asks it which. Pick one only if the screen stays blank."
-                : 'The panel plugged into the board.'
+              : (chosen?.panelHint ?? 'The panel plugged into the board.')
           }
         >
           <select className={inputClass} value={choices.panel} onChange={(event) => setPanel(event.target.value)}>

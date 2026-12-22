@@ -65,6 +65,7 @@ import {
 import { flasherUrl } from '../../utils/flasherBridge'
 import { webSerialNeedsFlasher } from '../../utils/webSerial'
 import { workspaceMode } from '../workspace/workspaceSurfaces'
+import { esp32HardwarePresetConfig, esp32PresetTakesPanel } from '../frame/panels/FrameSettings/esp32Hardware'
 
 function isLocalServer(host?: string | null): boolean {
   const localHostRegex = /^(localhost|0\.0\.0\.0|127\.0\.0\.1|\[::1\])(:\d+)?$/
@@ -699,7 +700,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   trmnl_og_diy_kit: {
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '8MB',
     psramMB: 8,
     pins: XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -860,7 +861,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   seeed_reterminal_e1001: {
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '32MB',
     psramMB: 8,
     pins: SEEED_RETERMINAL_E10XX_PINS,
@@ -1343,7 +1344,10 @@ export function NewFrame({ headerAction }: { headerAction?: JSX.Element }): JSX.
 
   const setEmbeddedDevice = (device: string): void => {
     const presetConfig = embeddedHardwarePresetConfig(embeddedHardwarePreset)
-    if (presetConfig && device !== presetConfig.device && !presetConfig.panelSelectable) {
+    if (
+      presetConfig &&
+      !esp32PresetTakesPanel(esp32HardwarePresetConfig(embeddedHardwarePreset) ?? presetConfig, device)
+    ) {
       setNewFrameValues({
         device,
         embedded: { ...(newFrame.embedded ?? {}), hardwarePreset: 'custom' },

@@ -336,7 +336,7 @@ or the preset dropdown in the frontends — the authoritative table is
 | `trmnl_og` | C3 | EPD_7in5_V2 7.5" mono | TRMNL OG; battery GPIO3 ÷2 |
 | `trmnl_bwry` | C3 | EPD_7in5yr 7.5" BWRY | TRMNL BWRY; battery GPIO3 ÷2 |
 | `esp32_c3_042_oled` | C3 | OLED_SSD1306_72x40 0.42" OLED (I2C) | HW-675 / 01Space C3 dev board; SDA5/SCL6 as mosi/sck, BOOT GPIO9; thin client, 4 MB |
-| `trmnl_og_diy_kit` | S3 | EPD_7in5_V2 | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
+| `trmnl_og_diy_kit` | S3 | EPD_7in5_V2_gray 7.5" four grays, or black and white (`set panel EPD_7in5_V2`, below) | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `trmnl_4in26_diy_kit` | S3 | EPD_4in26 4.26" | Seeed XIAO ePaper Driver Board; battery GPIO1 ÷2, switch GPIO6 |
 | `xteink_x4` | C3 | EPD_4in26 4.26" | XTEINK X4 reader; TF shares EPD SPI, SD assets off; battery GPIO0 ÷2 |
 | `picpak` | C3 | EPD_4in2yr 4.2" BWRY | PicPak mini album (not run on one by FrameOS yet: see "The PicPak" below); its one key and the battery share GPIO2 (×1.45); LED GPIO21; 16 MB of its 32 MB flash |
@@ -414,7 +414,7 @@ for the two Spectra boards most of the bench work runs on:
   — the Sunton's GT911 answered its first read and every read after the
   console came up timed out (`i2c.master: I2C software timeout`, 2026-11-22).
 | `seeed_reterminal_sticky` | S3 | EPD_3in97 3.97" four-grey (asks the glass: SSD1677, or SSD2677 on the boards from November 2026, `EPD_3in97_SSD2677`; `set panel` names one) | reTerminal Sticky, 32MB flash, 8MB PSRAM (renders on-device); panel power GPIO47; keys AI (GPIO4), UP (5), DOWN (6): UP/DOWN held walk the scenes, AI held talks; 4 kHz buzzer GPIO48; PDM mic 19/20/38; GT911 touch panel (`touch_pins`); I2C 1/0 with the PCF8563 clock, SHT40, LSM6DS3TR-C IMU and the BQ27220 fuel gauge (no battery divider); BQ25616 charger enabled through GPIO39 (low); TF socket on the panel bus (CS8, MISO12, power 10, detect 11); deep-sleeps on battery |
-| `seeed_reterminal_e1001` | S3 | EPD_7in5_V2 7.5" mono | reTerminal E1001, 32MB flash; battery GPIO1 ÷2, switch GPIO21; TF socket on the panel bus (MISO8, CS14, detect 15, power 16); green LED GPIO6 (lit low); I2C 19/20 (PCF8563 clock, SHT40) + 39/40 (SY6974B charger); PDM mic 42/41/38 |
+| `seeed_reterminal_e1001` | S3 | EPD_7in5_V2_gray 7.5" four grays, or black and white (`set panel EPD_7in5_V2`) | reTerminal E1001, 32MB flash; battery GPIO1 ÷2, switch GPIO21; TF socket on the panel bus (MISO8, CS14, detect 15, power 16); green LED GPIO6 (lit low); I2C 19/20 (PCF8563 clock, SHT40) + 39/40 (SY6974B charger); PDM mic 42/41/38 |
 | `seeed_reterminal_e1002` | S3 | EPD_7in3e 7.3" Spectra | reTerminal E1002, 32MB flash; the same peripherals as the E1001 |
 | `seeed_reterminal_e1003` | S3 | EPD_10in3 10.3" sixteen greys (IT8951, E1003 tuning) | reTerminal E1003, 32MB flash, 8MB PSRAM — renders on-device on an 8-bit luma canvas (2.5 MiB); the IT8951 answers on MISO GPIO8 (`dc` slot), panel power GPIO11 (`pwr`), controller power GPIO21 (`cs2`); battery GPIO1 ÷2, switch GPIO40; TF socket on the panel bus (power 39); green LED GPIO16 (lit low); I2C 19/20 with the clock, the SHT40, the charger and the GT911 touch panel (INT 2, reset 48); PDM mic 42/41/38; deep-sleeps on battery, and a touch on the glass or a key wakes it (its GT911 kept up through the sleep with VDD_SPI, "Wake on touch") |
 | `seeed_reterminal_e1004` | S3 | EPD_13in3e 13.3" Spectra (T133A01 tuning) | reTerminal E1004, 32MB flash, 8MB PSRAM — renders on-device on the 16-bit canvas; TF socket as the E1001/E1002; green LED GPIO48 (lit high); I2C 19/20 carries the clock, the sensor AND the charger (39/40 is its J2 header); no microphone |
@@ -2981,7 +2981,7 @@ panel is picked at runtime from the configured panel name, so switching panels
 is `set panel EPD_13in3e` on the serial console (or the setup portal dropdown,
 which lists the whole table) followed by a restart — no rebuild. Panels whose
 symbols collide with a newer variant of the same family are excluded
-(`EPD_7in5_V2_gray`, `EPD_4in2b_V2_old`, `EPD_7in5b_V2_old`), as is the
+(`EPD_4in2b_V2_old`, `EPD_7in5b_V2_old`), as is the
 12.48" multi-controller stack; the IT8951's `EPD_10in3`, the SSD1306 OLED and
 the two RGB LCDs (`LCD_ST7701S_480x480`, `LCD_EK9716_800x480`) are hand-written
 drivers in the component (`EXTRA_PANELS` in the generator).
@@ -2989,6 +2989,16 @@ drivers in the component (`EXTRA_PANELS` in the generator).
 set it from the frame's device) only chooses the boot-time default panel.
 Published release images remain per flash-size profile, but one generic image
 now covers all panels.
+
+**The 7.5" V2 in four grays** (`EPD_7in5_V2_gray`): the same UC8179 glass as
+`EPD_7in5_V2` on its own four-gray waveform, two bits a pixel. Every update is
+a full refresh, as this firmware's black and white is on this glass. The
+TRMNL DIY kit and the reTerminal E1001 start on it; the waveform is only in
+glass made after October 2023, so an older one takes black and white, from the
+panel list of the frame's settings and of both flashers or `set panel
+EPD_7in5_V2` and a restart. A frame already set up in black and white keeps
+it. Any other board with this glass takes `set panel EPD_7in5_V2_gray`.
+Unverified on hardware.
 
 ### The USB disk
 

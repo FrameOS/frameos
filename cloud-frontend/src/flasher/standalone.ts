@@ -3,6 +3,7 @@ import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/fram
 import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
+import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import { TOUCH_PRESETS } from './touchPresets'
@@ -25,13 +26,15 @@ export interface StandaloneBoard {
   label: string
   /** Its chip, as a platform ('esp32-s3', 'esp32-s31'): which release image it takes. */
   platform: string
-  /** A carrier board for many panels (the XIAO EE04/EE05): pick the panel. */
+  /** A carrier board for many panels (the XIAO EE04/EE05), or one with `panelChoices`: pick the panel. */
   panelSelectable: boolean
   /** Its own default panel, as a console key. */
   defaultPanel: string | null
   /** The panels it can have, as console keys, when that is a short list (the
-   * XTEINK X4 Pro's glass by batch): picked from these, not every panel. */
+   * XTEINK X4 Pro's glass by batch, a 7.5" V2's 4 grays): picked from these, not every panel. */
   panelChoices: { key: string; label: string }[]
+  /** What to say under that pick. */
+  panelHint: string | null
   /** The rotation the board is held at (the Sticky stands portrait). */
   rotate: number | null
   touch: boolean
@@ -48,24 +51,19 @@ function deviceIsFast(device: string): boolean {
   return device.startsWith('lcd.') || device.startsWith('rlcd.') || device.startsWith('amoled.')
 }
 
-/** The console's panel key for a device id ('waveshare.EPD_7in5_V2' → 'EPD_7in5_V2'). */
-function consolePanelKey(device: string): string | null {
-  const key = device.split('.').pop() ?? ''
-  return /^[A-Za-z0-9_]+$/.test(key) ? key : null
-}
-
 export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE_PRESET_CONFIGS)
   .filter(([, config]) => config?.platform === EMBEDDED_ESP32_S3 || config?.platform === EMBEDDED_ESP32_S31)
   .map(([key, config]) => ({
     key,
     label: config!.label,
     platform: config!.platform,
-    panelSelectable: config!.panelSelectable === true,
+    panelSelectable: config!.panelSelectable === true || Boolean(config!.panelChoices?.length),
     defaultPanel: consolePanelKey(config!.device),
     panelChoices: (config!.panelChoices ?? []).flatMap(({ device, label }) => {
       const key = consolePanelKey(device)
       return key ? [{ key, label }] : []
     }),
+    panelHint: config!.panelHint ?? null,
     rotate: typeof config!.rotate === 'number' ? config!.rotate : null,
     touch: TOUCH_PRESETS.has(key),
     fast: deviceIsFast(config!.device),

@@ -823,7 +823,7 @@ static int cmd_set(int argc, char **argv)
              * Battery: 2:1 divider on GPIO1 (ADC1_CH0) behind a load switch
              * on GPIO6, active high (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 6 for BOARD_XIAO_EPAPER_DISPLAY). */
-            { "trmnl_og_diy_kit", "EPD_7in5_V2",
+            { "trmnl_og_diy_kit", "EPD_7in5_V2_gray",
               "rst=38,dc=10,cs=44,cs2=-1,busy=4,sck=7,mosi=9,pwr=-1",
               "0:BOOT\n5:KEY3",
               1, 2.0f, 6, 0, 0 },
@@ -994,7 +994,7 @@ static int cmd_set(int argc, char **argv)
              * enabled by GPIO21 HIGH (trmnl-firmware PIN_BATTERY 1 /
              * PIN_VBAT_SWITCH 21 for both boards). Same heartbeat-LED clash
              * as the E1004: main.c skips the LED when it owns GPIO21. */
-            { "seeed_reterminal_e1001", "EPD_7in5_V2",
+            { "seeed_reterminal_e1001", "EPD_7in5_V2_gray",
               "rst=12,dc=11,cs=10,cs2=-1,busy=13,sck=7,mosi=9,pwr=-1",
               "3:REFRESH\n4:LEFT\n5:RIGHT",
               1, 2.0f, 21, 0, 0 },
