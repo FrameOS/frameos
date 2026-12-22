@@ -2384,6 +2384,43 @@ suite "js app runtime":
     check payload["denied"].kind == JNull
     check payload["missing"].kind == JNull
 
+  test "an empty field with a settingsKey reads as that service key":
+    # docs/scene-guide.md "Service keys".
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-plane"}, "unsplash": {"accessKey": "u-plane"}}
+    var logged: seq[string]
+    let logger = testLogger(config)
+    logger.log = proc(payload: JsonNode) = logged.add $payload
+    let scene = FrameScene(id: "tests/js-app-settings-key".SceneId, frameConfig: config, state: %*{"own": "typed"},
+      logger: logger, settingsFields: @[("token", "openAI.apiKey"), ("own", "openAI.apiKey")])
+    let sources = %*{
+      "config.json": $(%*{"name": "Keyed", "category": "data", "settings": ["openAI"],
+        "output": [{"name": "value", "type": "json"}],
+        "fields": [
+          {"name": "apiKey", "type": "string", "secret": true, "value": "", "settingsKey": "openAI.apiKey"},
+          {"name": "noDefault", "type": "string", "settingsKey": "openAI.apiKey"},
+          {"name": "mine", "type": "string", "settingsKey": "openAI.apiKey"},
+          {"name": "missing", "type": "string", "value": "", "settingsKey": "openAI.nope"},
+          {"name": "group", "type": "string", "value": "", "settingsKey": "openAI"},
+          {"name": "undeclared", "type": "string", "value": "", "settingsKey": "unsplash.accessKey"}]}),
+      "app.ts": "export function get(app) { return { config: { ...app.config }, state: { ...app.state } } }"}
+    let app = DynamicJsApp(initDynamicJsApp("keyed", DiagramNode(id: 26.NodeId, nodeType: "app",
+      data: %*{"config": {"mine": "sk-mine"}}), scene, sources))
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
+      loopKey: ".", nextSleep: -1)
+    check app.runtime.get(app, app.configJson, context).asJson() == %*{
+      "config": {"apiKey": "sk-plane", "noDefault": "sk-plane", "mine": "sk-mine", "missing": "", "group": "",
+        "undeclared": ""},
+      "state": {"token": "sk-plane", "own": "typed"}}
+    # Refused and said so; and the key itself is in no state, config or log line.
+    check logged.join("\n").contains("\\\"unsplash\\\" is not declared")
+    check not (logged.join("\n") & $scene.state & $app.configJson).contains("sk-plane")
+    # A new key is there at the next render, with no view made again for it.
+    config.settings = %*{"openAI": {"apiKey": "sk-new"}}
+    let next = app.runtime.get(app, app.configJson, context).asJson()
+    check next["config"]["apiKey"].getStr() == "sk-new"
+    check next["state"]["token"].getStr() == "sk-new"
+
   test "getSetting answers a key typed on the frame over the one a plane sent":
     # docs/scene-settings.md "Service keys": field by field, and only in a
     # namespace the app declares.

@@ -215,6 +215,23 @@ function seqBound(text: string): string | number {
   return trimmed !== '' && /^-?\d+$/.test(trimmed) ? parseInt(trimmed) : trimmed
 }
 
+const SETTINGS_KEYS = Object.values(settingsDetails).flatMap(({ title, fields }) =>
+  fields.map(({ label, path, secret }) => ({ value: path.join('.'), label: `${title}: ${label}`, secret: !!secret }))
+)
+
+function isSecretSettingsKey(settingsKey: string): boolean {
+  return SETTINGS_KEYS.some(({ value, secret }) => secret && value === settingsKey)
+}
+
+function settingsKeyOptions(current: string | undefined): { value: string; label: string }[] {
+  const known = SETTINGS_KEYS.map(({ value, label }) => ({ value, label }))
+  return [
+    { value: '', label: 'Nothing' },
+    ...known,
+    ...(current && !known.some(({ value }) => value === current) ? [{ value: current, label: current }] : []),
+  ]
+}
+
 function DefaultValueInput({ field, onChange }: { field: AppConfigField; onChange: (value: unknown) => void }) {
   const text = fieldValueText(field.value)
   if (field.type === 'boolean') {
@@ -343,6 +360,23 @@ function FieldEditor({
           onChange={(secret) => update({ secret: secret || undefined })}
         />
       </div>
+      {field.type === 'string' || field.type === 'text' ? (
+        <Row
+          label="When empty, use"
+          hint="A key from your settings. Its group is added to the app's Settings when you save."
+        >
+          <Select
+            value={field.settingsKey ?? ''}
+            options={settingsKeyOptions(field.settingsKey)}
+            onChange={(settingsKey) =>
+              update({
+                settingsKey: settingsKey || undefined,
+                ...(isSecretSettingsKey(settingsKey) ? { secret: true } : {}),
+              })
+            }
+          />
+        </Row>
+      ) : null}
       <Row label="Show only if" compound>
         <ShowIfEditor
           value={field.showIf as ShowIfConditions | undefined}

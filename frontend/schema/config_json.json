@@ -166,6 +166,10 @@
           },
           "type": "array"
         },
+        "settingsKey": {
+          "description": "A service key from the settings, \"openAI.apiKey\": while the field is empty the app reads that key in its place. On an app's field, or a field of a scene that is one app (utils/settingsKey.ts; FrameOS 2026.12.8+).",
+          "type": "string"
+        },
         "showIf": {
           "description": "Conditions on which to show the field",
           "items": {

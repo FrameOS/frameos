@@ -36,7 +36,7 @@ function withDrawingApp(sources: Record<string, string>, origin?: string): JsonO
         fields: [],
         name: "Dial",
         output: [{ name: "image", type: "image" }],
-        sources: { ...sources, "config.json": "{}" },
+        sources: { "config.json": "{}", ...sources },
         ...(origin ? { origin } : {}),
       },
     },
@@ -298,6 +298,24 @@ describe("lintScenes", () => {
     expect(messages([scene({ settings: { renderScale: "2" } })]).errors).toEqual([
       expect.stringContaining("settings.renderScale"),
     ]);
+  });
+
+  it("holds a settingsKey to the keys there are, its group and the field an app reads", () => {
+    const field = (settingsKey: string) => [{ name: "key", label: "Key", type: "string", value: "", settingsKey }];
+    const app = (settingsKey: string, settings: string[]) =>
+      messages([
+        withDrawingApp({
+          "app.tsx": "export function get(app) { return <div>{app.config.key ? 'yes' : 'no'}</div> }",
+          "config.json": JSON.stringify({
+            name: "Keyed", category: "data", settings, fields: field(settingsKey),
+            output: [{ name: "image", type: "image" }],
+          }),
+        }),
+      ]).errors.toString();
+    expect(app("openAI.apiKey", ["openAI"])).not.toContain("settingsKey");
+    expect(app("openAi.apiKey", ["openAi"])).toContain('Use one of');
+    expect(app("openAI.apiKey", [])).toContain('needs "openAI"');
+    expect(messages([scene({ fields: field("openAI.apiKey") })]).errors.toString()).toContain("A scene of nodes cannot");
   });
 
   it("warns about a settings.category that is none of the store's titles", () => {

@@ -4,6 +4,7 @@ import { NumberTextInput } from '../../../../components/NumberTextInput'
 import { RefreshIntervalInput } from '../../../../components/RefreshIntervalInput'
 import { Select } from '../../../../components/Select'
 import { selectFieldOptions } from '../../../../utils/selectOptions'
+import { fieldPlaceholder } from '../../../../utils/settingsKey'
 import { TextArea } from '../../../../components/TextArea'
 import { TextInput } from '../../../../components/TextInput'
 import { PathInput } from '../Assets/PathInput'
@@ -54,7 +55,7 @@ function StateFieldInput({
   return field.type === 'path' && frameId !== undefined ? (
     <PathInput
       frameId={frameId}
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
       pick={field.pick}
@@ -74,7 +75,7 @@ function StateFieldInput({
     />
   ) : field.type === 'text' ? (
     <TextArea
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
       rows={3}
@@ -86,19 +87,19 @@ function StateFieldInput({
     />
   ) : field.role === REFRESH_INTERVAL_ROLE ? (
     <RefreshIntervalInput
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
     />
   ) : field.type === 'integer' || field.type === 'float' ? (
     <NumberTextInput
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
     />
   ) : field.type === 'color' ? (
     <ColorInput
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
       className="!p-0"
@@ -106,13 +107,13 @@ function StateFieldInput({
   ) : field.type === 'date' ? (
     <TextInput
       type="date"
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
     />
   ) : (
     <TextInput
-      placeholder={field.placeholder}
+      placeholder={fieldPlaceholder(field)}
       value={stateChanges[field.name] ?? currentState[field.name] ?? value ?? field.value}
       onChange={onChange}
     />

@@ -1209,6 +1209,11 @@ export interface AppConfigField {
   required?: boolean
   /** Whether the field is a secret and is hidden from display */
   secret?: boolean
+  /**
+   * A service key from the settings, "openAI.apiKey": while the field is empty the app reads that key in its place.
+   * On an app's field, or a field of a scene that is one app (utils/settingsKey.ts; FrameOS 2026.12.8+).
+   */
+  settingsKey?: string
   /** Default value for the field */
   value?: any
   /** Placeholder text for the field */

@@ -223,6 +223,9 @@ type
     ## and `sources` for good (a test harness's app).
     reload*: proc (): JsonNode
     settingsKeys*: seq[string]
+    settingsFields: seq[tuple[name, key: string]]
+      ## The config.json fields with a `settingsKey`: empty, such a field reads
+      ## as that service key (settingsLinks).
     assetGrant*: JsAssetGrant
     when not defined(frameosEmbedded):
       filesGrant*: bool      ## "files": lists, sizes and loads pictures of any folder (anyFolderPath)
@@ -3162,11 +3165,36 @@ proc jsStreams(ctx: ptr JSContext, op: JSValue, optionsJson: JSValue): JSValue {
       return nimBoolToJS(ctx, false)
     return jsNull(ctx)
 
+proc settingAt(e: JsAppEvalEnv, path: openArray[string]): JsonNode =
+  ## The service setting at `path`, its namespace first; nil for none, and for
+  ## a namespace the app does not declare in its config.json "settings" list:
+  ## the declaration travels with the scene, so access is auditable.
+  let namespace = path[0]
+  if namespace.len == 0 or namespace notin e.runtime.settingsKeys:
+    frameos_apps.logError(e.owner,
+      "JS app getSetting: settings namespace \"" & namespace &
+      "\" is not declared in the app config's \"settings\" list")
+    return nil
+  # A key typed on the frame wins over the one a plane sent (frame_service_keys.nim).
+  result = withServiceKeys(e.owner.frameConfig.settings, namespace)
+  for part in path:
+    if result.isNil: return
+    result = result{part}
+
+proc settingsLinks(e: JsAppEvalEnv, view: int32): seq[tuple[name, key: string]] =
+  ## The fields with a `settingsKey` of `app.config`, or of `app.state` in a
+  ## scene that is one app (whose fields are the scene's).
+  if view == ViewConfig: e.runtime.settingsFields
+  elif e.owner.isNil or e.owner.scene.isNil: @[]
+  else: e.owner.scene.settingsFields
+
+proc isUnset(value: JsonNode): bool =
+  value.isNil or value.kind == JNull or (value.kind == JString and value.str.len == 0)
+
 proc jsGetSetting(ctx: ptr JSContext, pathArg: JSValue): JSValue {.nimcall.} =
   ## Read a value from frameConfig.settings, e.g. getSetting("openAI", "apiKey"),
   ## with the keys typed on the frame over it.
-  ## Only namespaces the app declares in its config.json "settings" list are
-  ## accessible; the declaration travels with the scene so access is auditable.
+  ## Only what the app declares (settingAt).
   let e = env(ctx)
   if e == nil:
     return jsUndefSentinel(ctx)
@@ -3179,19 +3207,9 @@ proc jsGetSetting(ctx: ptr JSContext, pathArg: JSValue): JSValue {.nimcall.} =
   if path.isNil or path.kind != JArray or path.len == 0:
     return jsUndefSentinel(ctx)
 
-  let namespace = path[0].getStr()
-  if namespace.len == 0 or namespace notin e.runtime.settingsKeys:
-    frameos_apps.logError(e.owner,
-      "JS app getSetting: settings namespace \"" & namespace &
-      "\" is not declared in the app config's \"settings\" list")
-    return jsUndefSentinel(ctx)
-
-  # A key typed on the frame wins over the one a plane sent (frame_service_keys.nim).
-  var node = withServiceKeys(e.owner.frameConfig.settings, namespace)
-  for part in path.items:
-    if node.isNil:
-      return jsUndefSentinel(ctx)
-    node = node{part.getStr()}
+  var parts: seq[string]
+  for part in path.items: parts.add part.getStr()
+  let node = e.settingAt(parts)
   if node.isNil:
     return jsUndefSentinel(ctx)
   return jsonToJS(ctx, node)
@@ -3296,7 +3314,8 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
   ## What the getters of an app's views read (`show` binds them to a view
   ## and a key). Of `app.config` and `app.state`, the object or array under
   ## `key` as the runtime holds it now, a new copy each read: an app may
-  ## change what it read and save it (the Files sample's spot). Of
+  ## change what it read and save it (the Files sample's spot), and an empty
+  ## field's service key (`settingsKey`), "" for none. Of
   ## `app.frame`, the values that move by themselves. One way out: a
   ## `return` per key repeated the clean-up of the key's text
   ## (docs/esp32-image-size.md). `undef`: the key has no value here.
@@ -3306,7 +3325,14 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
   if not undef and JS_ToInt32(ctx, addr view, which) == 0 and view != ViewFrame:
     let node = if view == ViewConfig: e.configJson elif e.owner.isNil or e.owner.scene.isNil: nil
       else: e.owner.scene.state
-    let value = if node.isNil: nil else: node{toNimString(ctx, key)}
+    let name = toNimString(ctx, key)
+    var value = if node.isNil: nil else: node{name}
+    if value.isUnset:
+      for link in e.settingsLinks(view):
+        if link.name == name:
+          value = e.settingAt(link.key.split('.', 1))
+          if value.isNil or value.kind != JString: value = newJString("")
+          break
     if value.isNil:
       undef = true
     else:
@@ -3676,11 +3702,18 @@ proc buildValuesView(e: JsAppEvalEnv, view: var JsonView, node: JsonNode, slot: 
   # What it is made from is kept as it is made (`moved` asks a built view).
   view.node = node
   view.values.setLen(0)
+  let links = e.settingsLinks(which)
   if not node.isNil and node.kind == JObject:
     for key, value in node.fields:
       view.values.add value
+      if value.isUnset and links.anyIt(it.name == key): continue
       let whole = value.isNil or value.kind notin {JObject, JArray}
       show(ctx, made, key, (if whole: jsonToJS(ctx, value) else: jsUndefined(ctx)), if whole: -1'i32 else: which)
+  # An empty field with a `settingsKey` is read when read too: the service key
+  # is in no view, and a new one is there at the next read.
+  for link in links:
+    if node{link.name}.isUnset:
+      show(ctx, made, link.name, jsUndefined(ctx), which)
   view.built = setBuiltView(e, slot, made)
 
 proc buildFrameView(e: JsAppEvalEnv) =
@@ -5117,6 +5150,9 @@ proc initDynamicJsApp*(keyword: string, node: DiagramNode, scene: FrameScene, so
       let capabilities = if field.kind == JObject: field{"capabilities"} else: nil
       if not capabilities.isNil and capabilities.kind == JObject and capabilities.hasKey("byteIter"):
         byteIterFields.add(field{"name"}.getStr(""))
+      let link = field{"settingsKey"}.getStr()
+      if link.len > 0:
+        runtime.settingsFields.add((field{"name"}.getStr(), link))
   let app = DynamicJsApp(
     nodeId: node.id,
     nodeName: node.data{"name"}.getStr(keyword),

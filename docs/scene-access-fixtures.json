@@ -382,6 +382,28 @@
       "code": "frameos.loadAssetImage('/media/usb/one.jpg')",
       "config": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"files\"\n  ]\n}\n",
       "expect": "{\n  \"name\": \"Photos\",\n  \"permissions\": [\n    \"assets\"\n  ]\n}\n"
+    },
+    {
+      "name": "a field's settingsKey asks for its group",
+      "afterMigration": true,
+      "code": "export function get(app) { return app.config.keyed }",
+      "config": "{\n  \"name\": \"Keyed\",\n  \"settings\": [\n    \"unsplash\"\n  ],\n  \"fields\": [\n    {\n      \"name\": \"keyed\",\n      \"type\": \"string\",\n      \"settingsKey\": \"openAI.apiKey\"\n    }\n  ]\n}\n",
+      "expect": "{\n  \"name\": \"Keyed\",\n  \"settings\": [\n    \"unsplash\",\n    \"openAI\"\n  ],\n  \"permissions\": [],\n  \"fields\": [\n    {\n      \"name\": \"keyed\",\n      \"type\": \"string\",\n      \"settingsKey\": \"openAI.apiKey\"\n    }\n  ]\n}\n"
+    },
+    {
+      "name": "a settingsKey whose group is asked for changes nothing",
+      "afterMigration": true,
+      "code": "export function get(app) { return app.config.keyed }",
+      "config": "{\n  \"name\": \"Keyed\",\n  \"settings\": [\n    \"openAI\"\n  ],\n  \"permissions\": [],\n  \"fields\": [\n    {\n      \"name\": \"keyed\",\n      \"type\": \"string\",\n      \"settingsKey\": \"openAI.apiKey\"\n    }\n  ]\n}\n",
+      "expect": null
+    },
+    {
+      "name": "the read-time stamp of an older scene adds no group",
+      "afterMigration": true,
+      "onlyMissing": true,
+      "code": "export function get(app) { return app.config.keyed }",
+      "config": "{\n  \"name\": \"Keyed\",\n  \"fields\": [\n    {\n      \"name\": \"keyed\",\n      \"type\": \"string\",\n      \"settingsKey\": \"openAI.apiKey\"\n    }\n  ],\n  \"permissions\": []\n}\n",
+      "expect": null
     }
   ]
 }

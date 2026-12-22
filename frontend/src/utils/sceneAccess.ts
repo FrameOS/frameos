@@ -829,28 +829,63 @@ function configWithPermissions(
   return `${JSON.stringify(Object.fromEntries(entries), null, indent)}${text.endsWith('\n') ? '\n' : ''}`
 }
 
+/** The groups of the service keys fields name (`"settingsKey": "openAI.apiKey"`). */
+function fieldSettings(fields: unknown): string[] {
+  return (Array.isArray(fields) ? fields : []).flatMap((field) => {
+    const key = record(field)?.['settingsKey']
+    const group = typeof key === 'string' && key.includes('.') ? key.slice(0, key.indexOf('.')) : ''
+    return keyNamespacePattern.test(group) ? [group] : []
+  })
+}
+
+/**
+ * config.json with the groups its fields' `settingsKey`s name, and `more`, in `settings`: the one list the tags, the
+ * grants and the frame go by. Groups are only added: the code may read others with getSetting.
+ */
+function configWithFieldSettings(text: string | undefined, more: readonly string[]): string | undefined {
+  const config = text === undefined ? null : parseConfig(text)
+  if (!config || text === undefined) {
+    return text
+  }
+  const current = stringList(config['settings'])
+  const added = [...new Set([...fieldSettings(config['fields']), ...more])].filter((group) => !current.includes(group))
+  if (added.length === 0) {
+    return text
+  }
+  const indent = /\n( +)"/.exec(text)?.[1]?.length ?? 2
+  const next = { ...config, settings: [...current, ...added] }
+  return `${JSON.stringify(next, null, indent)}${text.endsWith('\n') ? '\n' : ''}`
+}
+
 function withSourcesPermissions(
   sources: unknown,
   onlyMissing: boolean,
-  without: readonly ScenePermission[]
+  without: readonly ScenePermission[],
+  settings: readonly string[] = []
 ): Record<string, unknown> | null {
   const strings = stringSources(sources)
   if (!hasJavaScriptSource(strings)) {
     return null
   }
   const { detected } = detectSources(strings, record(sources))
+  const config = onlyMissing ? strings['config.json'] : configWithFieldSettings(strings['config.json'], settings)
   const next = configWithPermissions(
-    strings['config.json'],
+    config,
     without.length > 0 ? detected.filter((permission) => !without.includes(permission)) : detected,
     onlyMissing
   )
-  return next === null ? null : { ...(record(sources) ?? {}), 'config.json': next }
+  if (next === null && config === strings['config.json']) {
+    return null
+  }
+  return { ...(record(sources) ?? {}), 'config.json': next ?? config }
 }
 
 /**
  * The scene with every JavaScript app's config.json `permissions` set from
  * its code, the way a save leaves it: a config.json that does not parse is
  * left alone.
+ * The groups of the service keys its fields name (`settingsKey`; in a scene
+ * that is one app, the scene's fields too) go into its `settings` the same way.
  * With `onlyMissing`, only apps with no list at all get one (the cloud's
  * read-time stamp of scenes that predate the lists). `without` leaves names
  * out of a list written here (the cloud's push to a firmware from before a
@@ -871,7 +906,12 @@ export function withAppPermissions<T>(
   let nextApps: Record<string, unknown> | null = null
   for (const [keyword, app] of Object.entries(apps ?? {})) {
     const appRecord = record(app)
-    const sources = withSourcesPermissions(appRecord?.['sources'], onlyMissing, without)
+    const sources = withSourcesPermissions(
+      appRecord?.['sources'],
+      onlyMissing,
+      without,
+      keyword === sceneRecord['app'] ? fieldSettings(sceneRecord['fields']) : []
+    )
     if (appRecord && sources) {
       nextApps = nextApps ?? { ...apps }
       nextApps[keyword] = { ...appRecord, sources }
