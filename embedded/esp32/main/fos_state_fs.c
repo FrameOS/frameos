@@ -46,17 +46,30 @@ int __wrap_littlefs_esp_part_erase(const struct lfs_config *c, uint32_t block)
     return __real_littlefs_esp_part_erase(c, block);
 }
 
-/* Either of the superblock's two blocks: a power cut can leave one torn. */
-static bool holds_littlefs(const esp_partition_t *partition)
+/* What LittleFS said of the last mount: the component turns every error into
+ * ESP_FAIL, a passing one (no memory, a flash read) included. */
+typedef struct lfs lfs_t;
+static int s_mount_result;
+int __real_lfs_mount(lfs_t *lfs, const struct lfs_config *cfg);
+int __wrap_lfs_mount(lfs_t *lfs, const struct lfs_config *cfg);
+int __wrap_lfs_mount(lfs_t *lfs, const struct lfs_config *cfg)
 {
+    return s_mount_result = __real_lfs_mount(lfs, cfg);
+}
+#define MOUNT_CORRUPT (-84) /* LFS_ERR_CORRUPT: lfs.h is the component's own */
+
+/* Either of the superblock's two blocks: a power cut can leave one torn. An
+ * error when the flash was not read: that says nothing of what is on it. */
+static esp_err_t holds_littlefs(const esp_partition_t *partition, bool *holds)
+{
+    *holds = false;
     for (size_t block = 0; block < 2; block++) {
         uint8_t head[FOS_LITTLEFS_HEAD_BYTES];
-        if (esp_partition_read(partition, block * FOS_LITTLEFS_BLOCK_BYTES, head, sizeof(head)) == ESP_OK &&
-            fos_littlefs_superblock(head)) {
-            return true;
-        }
+        esp_err_t err = esp_partition_read(partition, block * FOS_LITTLEFS_BLOCK_BYTES, head, sizeof(head));
+        if (err != ESP_OK) return err;
+        if (fos_littlefs_superblock(head)) *holds = true;
     }
-    return false;
+    return ESP_OK;
 }
 
 static esp_err_t mount_spiffs(void)
@@ -74,12 +87,12 @@ static esp_err_t mount_spiffs(void)
     return esp_vfs_spiffs_register(&conf);
 }
 
-static esp_err_t mount_littlefs(void)
+static esp_err_t mount_littlefs(bool format)
 {
     esp_vfs_littlefs_conf_t conf = {
         .base_path = STATE_PATH,
         .partition_label = STATE_LABEL,
-        .format_if_mount_failed = true,
+        .format_if_mount_failed = format,
     };
     return esp_vfs_littlefs_register(&conf);
 }
@@ -90,8 +103,11 @@ esp_err_t fos_state_fs_mount(void)
     const esp_partition_t *partition =
         esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, STATE_LABEL);
     if (partition == NULL) return ESP_ERR_NOT_FOUND;
-    if (!holds_littlefs(partition)) {
-        esp_err_t err = mount_spiffs();
+    bool holds = false;
+    esp_err_t err = holds_littlefs(partition, &holds);
+    if (err != ESP_OK) return err;
+    if (!holds) {
+        err = mount_spiffs();
         if (err == ESP_OK) {
             s_fs = FS_SPIFFS;
             return ESP_OK;
@@ -102,7 +118,13 @@ esp_err_t fos_state_fs_mount(void)
         ESP_LOGW(TAG, "no file system on the state partition: making it LittleFS");
         memset(&s_usage, 0, sizeof(s_usage));
     }
-    esp_err_t err = mount_littlefs();
+    err = mount_littlefs(!holds);
+    if (err != ESP_OK && holds && s_mount_result == MOUNT_CORRUPT) {
+        /* Nothing on it can be read again. Any other failure keeps it. */
+        ESP_LOGE(TAG, "the state partition's LittleFS is corrupt: making it again");
+        memset(&s_usage, 0, sizeof(s_usage));
+        err = mount_littlefs(true);
+    }
     if (err != ESP_OK) return err;
     s_fs = FS_LITTLEFS;
     mkdir(FOS_STATE_SLOTS_DIR, 0775); /* there already, nearly always */
