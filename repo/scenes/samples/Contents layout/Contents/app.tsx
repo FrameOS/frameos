@@ -42,7 +42,7 @@ export function chaptersOf(scenes) {
   const names = Object.keys(by).sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a < b ? -1 : a > b ? 1 : 0))
   let page = 1
   return names.map((name) => {
-    const pages = by[name].map((scene) => ({ id: scene.id, name: scene.name, page: page++ }))
+    const pages = by[name].map((scene) => ({ id: scene.id, name: scene.name, icon: scene.icon || '', page: page++ }))
     return { key: name, name, page: pages[0].page, pages }
   })
 }
@@ -84,8 +84,15 @@ const clock = (now, twentyFour) => `${twentyFour ? two(now.getHours()) : now.get
 // A line of the contents: the name, dots, the page.
 const DOTS = ' .'.repeat(60)
 const STAR = 'M12 2L15 8.7L22 9.5L16.8 14.3L18.2 21.5L12 17.9L5.8 21.5L7.2 14.3L2 9.5L9 8.7Z'
-const Line = ({ name, page, size, height, bold, star, ink, onClick, onHold }) => (
+// `icon` is a scene's own path, '' for one that has none (its name still lines
+// up), undefined for no icons.
+const Line = ({ name, page, size, height, bold, star, icon, ink, onClick, onHold }) => (
   <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick} onLongPress={onHold}>
+    {icon === undefined ? null : (
+      <div className={`shrink-0 w-[${Math.round(size * 1.3)}px] h-[${Math.round(size * 1.3)}px] mr-[${Math.round(size * 0.5)}px]`}>
+        {icon ? <svg viewBox="0 0 24 24" width={Math.round(size * 1.3)} height={Math.round(size * 1.3)}><path d={icon} fill={ink} /></svg> : null}
+      </div>
+    )}
     <span className={`min-w-0 ${bold ? 'font-bold ' : ''}truncate`}>{name}</span>
     {star ? (
       <div className={`shrink-0 pl-[${Math.round(size * 0.25)}px]`}>
@@ -184,8 +191,9 @@ export function get(app, context) {
   const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
   const foot = Math.round(u * 13)
   const settings = !open && frame.framePage === true
+  const icons = app.state.icons === true || app.state.icons === 'true'
   const lines = open
-    ? open.pages.map((page) => ({ key: page.id, id: page.id, name: page.name, page: page.page, star: !!loved && loved.includes(page.id),
+    ? open.pages.map((page) => ({ key: page.id, id: page.id, name: page.name, page: page.page, icon: icons ? page.icon : undefined, star: !!loved && loved.includes(page.id),
         hold: loved ? () => frameos.setState('menu', page.id) : undefined,
         act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
     : chapters.map((chapter) => ({ key: chapter.key, name: chapter.name, page: chapter.page, act: () => {
@@ -224,7 +232,7 @@ export function get(app, context) {
         )}
       </div>
       {shown.map((l) => (
-        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} star={l.star} ink={ink}
+        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} star={l.star} icon={l.icon} ink={ink}
           onClick={free ? l.act : undefined} onHold={free ? l.hold : undefined} />
       ))}
       {open && !shown.length ? <div className={`text-[${Math.round(u * 4.6)}px]`}>Hold a scene's name in any chapter to add it here.</div> : null}

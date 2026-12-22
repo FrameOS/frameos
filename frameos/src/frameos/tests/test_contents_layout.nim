@@ -212,6 +212,27 @@ suite "the Contents layout":
     check layoutState(){"menu"}.getStr() == ""
     check favourites() == %*["chess"]
 
+  test "icons stand before the scenes' names when asked for":
+    let listing = windowSceneListing
+    defer: windowSceneListing = listing
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      result = newJArray()
+      for (id, name, category) in Scenes: result.add %*{"id": id, "name": name, "category": category}
+      result[5]["icon"] = %"M0 0H24V24H0Z" # Chess
+    proc inked(image: Image, y: int): bool =
+      ## A solid square at the start of the line at `y`, where an icon is.
+      result = true
+      for x in 42 ..< 60:
+        if image[x, y].r > 60: result = false
+    wear("layout-contents")
+    saveLayoutState("layout-contents", %*{"chapter": "Games"})
+    home("layout-contents")
+    check not inked(pass(), 150)
+    layoutState()["icons"] = %true
+    let page = pass()
+    # Cards has none: nothing drawn for it.
+    check inked(page, 150) and not inked(page, 200)
+
   test "it stays open however long nobody touches it":
     wear("layout-contents")
     home("layout-contents")

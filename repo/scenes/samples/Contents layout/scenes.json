@@ -40,6 +40,14 @@
         "persist": "disk"
       },
       {
+        "name": "icons",
+        "type": "boolean",
+        "label": "Icons beside the scenes' names",
+        "value": "false",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "chapter",
         "type": "string",
         "value": "",
