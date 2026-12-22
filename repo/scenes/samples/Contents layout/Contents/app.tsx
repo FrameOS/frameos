@@ -23,6 +23,14 @@ export const roman = (n) =>
 // The favourites, which a runtime from before 2026.12.8 has not (null): the
 // frame's own list, the same the scene list shows.
 const lovedOf = () => (typeof frameos.favourites === 'function' ? frameos.favourites() : null)
+// The Scene store, where the frame has it, is the first of them always: it is
+// where every other scene comes from. Not written into the frame's own list.
+const isStore = (scene) => scene.id === 'scene-store' || String(scene.name || '').trim().toLowerCase() === 'scene store'
+const favouritesOf = (scenes) => {
+  const loved = lovedOf()
+  const store = scenes.find(isStore)
+  return loved && store ? [store.id].concat(loved.filter((id) => id !== store.id)) : loved
+}
 const love = (id, on) => frameos.favourites((lovedOf() || []).filter((each) => each !== id).concat(on ? [id] : []))
 
 export function chaptersOf(scenes) {
@@ -137,7 +145,7 @@ export function get(app, context) {
     // The book stays open where the scene was picked, for the way back to it. A
     // scene of another chapter was picked elsewhere: the contents, from the top.
     const from = app.state.chapter
-    if (from && !frame.systemScene && (from === FAVOURITES ? !(lovedOf() || []).includes(frame.sceneId) : !chapter || chapter.key !== from)) openChapter('')
+    if (from && !frame.systemScene && (from === FAVOURITES ? !(favouritesOf(frame.scenes || []) || []).includes(frame.sceneId) : !chapter || chapter.key !== from)) openChapter('')
     if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
     const page = chapter.pages.find((p) => p.id === frame.sceneId)
     const size = Math.round(u * 3.2)
@@ -158,7 +166,7 @@ export function get(app, context) {
   const ink = frame.paper ? '#000000' : '#ffffff'
   // The first chapter: the favourites, in the order they were picked, by
   // numerals of their own. One the frame no longer has is left out.
-  const loved = lovedOf()
+  const loved = favouritesOf(frame.scenes || [])
   if (loved) {
     const every = chapters.flatMap((chapter) => chapter.pages)
     const picked = loved.map((id) => every.find((page) => page.id === id)).filter(Boolean)
@@ -177,7 +185,7 @@ export function get(app, context) {
   const foot = Math.round(u * 13)
   const settings = !open && frame.framePage === true
   const lines = open
-    ? open.pages.map((page) => ({ key: page.id, name: page.name, page: page.page, star: !!loved && loved.includes(page.id),
+    ? open.pages.map((page) => ({ key: page.id, id: page.id, name: page.name, page: page.page, star: !!loved && loved.includes(page.id),
         hold: loved ? () => frameos.setState('menu', page.id) : undefined,
         act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
     : chapters.map((chapter) => ({ key: chapter.key, name: chapter.name, page: chapter.page, act: () => {
@@ -202,8 +210,8 @@ export function get(app, context) {
   const under = head + (held + 1) * height
   const items = free ? [] : [
     ['Open', shown[held].act],
-    [shown[held].star ? 'Remove from favourites' : 'Add to favourites', () => (love(shown[held].key, !shown[held].star), shut())],
-  ]
+    !isStore(shown[held]) && [shown[held].star ? 'Remove from favourites' : 'Add to favourites', () => (love(shown[held].key, !shown[held].star), shut())],
+  ].filter(Boolean)
   return (
     <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
       <div className={`flex items-start h-[${head}px] pt-[${pad}px]`}>

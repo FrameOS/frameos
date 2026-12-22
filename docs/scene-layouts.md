@@ -920,17 +920,17 @@ frame as a book. Its home is a contents page, the categories its chapters and
 the scenes its pages, any number of them. The time stands in grey across from
 its title (24-hour unless `twentyFourHour` is off), drawn again as the minute
 turns. The first chapter is the frame's favourites (docs/scene-switcher.md
-"Favourites", the same list), numbered i, ii, iii as a book's front matter is;
-a name held in any chapter opens a menu that adds or removes one, and a
-favourite has a star after its name. Settings at the bottom left of the
-contents opens the frame page where the frame offers one. The scene list asked
-for over a scene opens on the chapter's page the scene was picked from (kept on
-disk, so through a deep sleep), and on the contents for a scene that is not in
-that chapter. Next goes on: from the contents to the first chapter, from a
-chapter to the one after it, and Home on the last one is back at the contents.
-A scene has one line at its foot: the page, the chapter, and the Wi-Fi signal
-and the battery where the frame can tell. `test_contents_layout.nim` uses it by
-keys.
+"Favourites", the same list), numbered i, ii, iii as a book's front matter is,
+the Scene store always i where it is installed; a name held in any chapter
+opens a menu that adds or removes one, and a favourite has a star after its
+name. Settings at the bottom left of the contents opens the frame page where
+the frame offers one. The scene list asked for over a scene opens on the
+chapter's page the scene was picked from (kept on disk, so through a deep
+sleep), and on the contents for a scene that is not in that chapter. Next goes
+on: from the contents to the first chapter, from a chapter to the one after it,
+and Home on the last one is back at the contents. A scene has one line at its
+foot: the page, the chapter, and the Wi-Fi signal and the battery where the
+frame can tell. `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 

@@ -187,6 +187,31 @@ suite "the Contents layout":
     check back("Games", 1, "tick") == ("", 0)
     check back("*favourites", 0, "tick") == ("", 0)
 
+  test "the Scene store is the first favourite where the frame has it":
+    let listing = windowSceneListing
+    defer: windowSceneListing = listing
+    discard favouriteScenes("""["chess"]""")
+    defer: discard favouriteScenes("[]")
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      result = newJArray()
+      for (id, name, category) in Scenes: result.add %*{"id": id, "name": name, "category": category}
+      result.add %*{"id": "a-copy", "name": "Scene store", "category": "System"}
+    wear("layout-contents")
+    saveLayoutState("layout-contents", %*{"chapter": "*favourites"})
+    home("layout-contents")
+    touch(100, 150)
+    check went().scene == "a-copy"
+    touch(100, 200)
+    check went().scene == "chess"
+    # Its menu has Open alone: where another's second stands is beside it.
+    hold(100, 150)
+    pass()
+    check layoutState(){"menu"}.getStr() == "a-copy"
+    touch(100, 255)
+    pass()
+    check layoutState(){"menu"}.getStr() == ""
+    check favourites() == %*["chess"]
+
   test "it stays open however long nobody touches it":
     wear("layout-contents")
     home("layout-contents")
