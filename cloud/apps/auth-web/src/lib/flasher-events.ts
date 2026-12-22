@@ -29,7 +29,7 @@ const choices: Record<string, readonly string[]> = {
   usb: ["yes", "blocked", "no"],
   tool: ["connect", "wifi", "restart"],
   // The set of scenes picked: a preset, or "hand" for one picked by hand.
-  preset: ["starter", "interactive", "paper", "everything", "store", "hand"],
+  preset: ["best", "apps", "starter", "interactive", "paper", "everything", "store", "hand"],
 };
 
 // Catalog keys and chip names (a board preset, a panel, esp32-s3, 16MB).
