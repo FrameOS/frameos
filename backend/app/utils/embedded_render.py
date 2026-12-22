@@ -24,7 +24,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.models.frame import Frame
+from app.models.frame import Frame, with_setting_grants
 from app.utils.render_scale import normalize_render_scale
 from app.utils.timezone import frame_timezone
 
@@ -258,7 +258,7 @@ async def render_scene(
     ``keptState`` is what this one keeps.
     """
     source = scenes_override if scenes_override is not None else frame.scenes
-    scenes = [scene for scene in (source or []) if isinstance(scene, dict)]
+    scenes = with_setting_grants(frame, [scene for scene in (source or []) if isinstance(scene, dict)])
     if not scenes:
         return SceneRender(None, error="There is no scene to render.")
     node = shutil.which("node")

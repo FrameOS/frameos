@@ -1910,6 +1910,34 @@ describe("command redelivery", () => {
     device.ws.close();
   });
 
+  // From 2026.12.8 a scene is held to the service keys its own install was
+  // granted: the update across it brings the lists to the frame.
+  it("re-pushes a frame's scenes with the keys each was granted when the firmware starts holding them to it", async () => {
+    const asks = (id: string) => [
+      {
+        apps: { main: { sources: { "app.ts": "export function get() {}", "config.json": '{"permissions":[],"settings":["openAI"]}' } } },
+        edges: [],
+        id,
+        name: id,
+        nodes: [{ data: { keyword: "main" }, id: "n1", type: "app" }],
+      },
+    ];
+    const { account, frame, privateKey, token } = await createFrameFixture();
+    await createAssignedStoreScene(account.id, frame.id, asks("refused"));
+    await db
+      .update(frameSceneAssignments)
+      .set({ declaredSettingsGroups: ["openAI"], grantedSettingsGroups: [] })
+      .where(eq(frameSceneAssignments.frameId, frame.id));
+    await db.update(frames).set({ frameosVersion: "2026.12.7" }).where(eq(frames.id, frame.id));
+
+    const device = await openDevice(token);
+    await handshake(device, privateKey, { frameos_version: "2026.12.8", states: { active_scene: "refused" } });
+    const push = await device.next((msg) => msg.type === "set_scenes", "set_scenes push");
+    const [pushed] = push.scenes as Array<{ origin: { settings?: string[] } }>;
+    expect(pushed?.origin.settings).toEqual([]);
+    device.ws.close();
+  });
+
   // From 2026.11.15 `frameos.storeAction` is for an app whose list asks for
   // "store". A Scene store published without a list gets one from the push,
   // and that list names "store" for a firmware that asks for it only: so the

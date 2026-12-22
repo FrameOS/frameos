@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   rebuildZipWithSceneOrigins,
   storeSceneHref,
+  withSceneSettingGrants,
   withStoreSceneOrigin,
 } from "./scene-origin";
 
@@ -89,6 +90,14 @@ describe("scene origin stamps", () => {
       storeSceneId: source.id,
       version: "4",
     });
+  });
+
+  it("writes the granted key groups over whatever list the scene carried", () => {
+    const stamped = withStoreSceneOrigin([{ id: "a", origin: { settings: ["openAI"] } }], { id: "u", slug: "s", version: 1 });
+    expect(stamped[0]!.origin).not.toHaveProperty("settings");
+    const granted = withSceneSettingGrants(stamped, ["unsplash", "immich"]);
+    expect(granted[0]!.origin.settings).toEqual(["immich", "unsplash"]);
+    expect(withSceneSettingGrants(stamped, [])[0]!.origin.settings).toEqual([]);
   });
 
   it("leaves non-object entries alone and skips sceneId for id-less scenes", () => {

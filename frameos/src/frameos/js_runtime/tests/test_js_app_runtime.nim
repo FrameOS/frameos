@@ -2350,6 +2350,34 @@ suite "js app runtime":
     check payload["r"]["headers"] == %*{"content-range": "bytes 0-65535/8388608", "etag": "\"abc\"",
       "set-cookie": "a=1, b=2"}
 
+  test "getSetting gives a scene the groups it was granted, of all those the frame holds":
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-plane"}, "unsplash": {"accessKey": "u-plane"}}
+    var logged: seq[string]
+    let logger = testLogger(config)
+    logger.log = proc(payload: JsonNode) = logged.add $payload
+    proc read(grants: JsonNode): JsonNode =
+      logged.setLen(0)
+      let scene = FrameScene(id: "tests/js-app-grants".SceneId, frameConfig: config, state: %*{}, logger: logger,
+        settingGrants: grants)
+      let owner = AppRoot(nodeId: 27.NodeId, nodeName: "jsGrants", scene: scene, frameConfig: config)
+      let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false, loopIndex: 0,
+        loopKey: ".", nextSleep: -1)
+      newJsAppRuntime(category = "data", outputType = "json", source = """export function get() {
+          return [frameos.getSetting("openAI", "apiKey") ?? null, frameos.getSetting("unsplash", "accessKey") ?? null]
+        }""", settingsKeys = @["openAI", "unsplash"]).get(owner, %*{}, context).asJson()
+    check read(nil) == %*["sk-plane", "u-plane"]
+    check read(%*["unsplash"]) == %*[nil, "u-plane"]
+    check logged.join("\n").contains("was not given the")
+    check read(%*[]) == %*[nil, nil]
+    check read(%*"openAI") == %*[nil, nil] # no list grants nothing
+    # A key somebody typed at the frame is the frame's own, for any scene that asks.
+    serviceKeysLoad = proc(): string {.nimcall, gcsafe, raises: [].} = """{"openAI": {"apiKey": "sk-typed"}}"""
+    forgetServiceKeys()
+    check read(%*[]) == %*["sk-typed", nil]
+    serviceKeysLoad = nil
+    forgetServiceKeys()
+
   test "getSetting honors declared settings namespaces":
     let config = testConfig()
     config.settings = %*{"openAI": {"apiKey": "sk-test"}, "unsplash": {"accessKey": "u-test"}}

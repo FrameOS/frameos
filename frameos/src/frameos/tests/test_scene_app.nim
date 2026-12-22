@@ -234,6 +234,23 @@ putEnv("FRAMEOS_E2E_FIXED_EPOCH", "1767225600")
 availableRenderBytesOverride = 8 * 1024 * 1024
 refreshDecodeBudget()
 
+suite "the service keys a scene was granted":
+  test "are read off its origin, and another scene's grant is not its own":
+    let app = %*{"sources": {"app.tsx": "export function get(app) { app.log('key ' + (frameos.getSetting('openAI', 'apiKey') ||" &
+        " 'none')); return <div class=\"bg-blue-500 w-full h-full\" /> }",
+      "config.json": $(%*{"name": "App", "category": "data", "settings": ["openAI"],
+        "output": [{"name": "image", "type": "image"}]})}}
+    proc scene(id: string, origin: JsonNode): JsonNode =
+      %*{"id": id, "name": id, "app": "box", "apps": {"box": app}, "fields": [], "origin": origin}
+    upload(parseInterpretedSceneInputs($(%*[scene("granted", %*{"settings": ["openAI"]}),
+      scene("refused", %*{"settings": []}), scene("own", %*{})]), SceneFiles(kind: sfResident)))
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-test"}}
+    for (id, said) in [("granted", "key sk-test"), ("refused", "key none"), ("own", "key sk-test")]:
+      let store = LogStore()
+      discard renderOnce(interpreter.init(id.SceneId, config, storeLogger(store), %*{}))
+      check ($store.entries).contains(said)
+
 suite "the samples":
   test "every offline sample that is one app draws the same written as the graph it stands for":
     var compared, skipped, quiet, failed: seq[string]
