@@ -95,10 +95,10 @@ type
     ## box's group in the frame's display list: its content the items up to its
     ## close, at scroll 0 (the same items while they do not change), and its
     ## pictures (`DlItem.layer`), given before the frame is drawn, what the
-    ## frame draws in their place. `list` the frame's list. In the UI's pixels:
-    ## the viewport (vx, vy, vw, vh), how far it is scrolled (`sy`, whole
-    ## pixels), how far it can be (`maxY`), and the flat colour behind its
-    ## content (`backdrop`, opaque).
+    ## frame draws in their place. `list` the frame's list. In the UI's pixels
+    ## the viewport (vx, vy, vw, vh); in the canvas's (`offerLayers`' scale)
+    ## how far it is scrolled (`sy`) and how far it can be (`maxY`); and the
+    ## flat colour behind its content (`backdrop`, opaque).
     key*: int
     group*: DlItem
     list*: DisplayList
@@ -2020,15 +2020,18 @@ var
     ## A box that scrolls may be a layer (UiLayer) in the next layout
     ## (offerLayers): the canvas takes one, which has room for it is the
     ## layer's to say (utils/svg_frames.nim).
+  layersScale {.threadvar.}: float32 ## the canvas's pixels to one of the UI's, down
   layersDrawn {.threadvar.}: seq[UiLayer] ## what the last layout drew as layers (takeLayers)
   scrollersEmitted {.threadvar.}: int ## the boxes this layout emitted that may be layers, so far
   emitShift {.threadvar.}: array[2, float32]
     ## How far the movers being emitted move what they hold (`mover`): what
     ## is emitted is where they were, the UI's pixels this much further.
 
-proc offerLayers*(on: bool) =
+proc offerLayers*(on: bool, scale = 1'f32) =
   ## For the next layout only (its UiInput is the C one's, field for field).
+  ## `scale`: the canvas's rows to each of the UI's pixels (the render scale).
   layersOn = on
+  layersScale = scale
 
 proc takeLayers*(): seq[UiLayer] =
   ## The boxes the last layout drew as layers, for utils/svg_frames.nim.
@@ -2772,8 +2775,9 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
     setScroll(n.key, sx, sy)
     n.scrollAt = (sx, sy)
     if layered:
-      # Shown at a whole pixel; where it is (a glide's fractions) stays.
-      sy = round(sy)
+      # Shown at a whole pixel of the canvas; where it is (a glide's
+      # fractions) stays.
+      sy = round(sy * layersScale) / layersScale
   let
     at = [x, y, w, h, op, sx, sy]
     call = (n.answers[0].fix, n.answers[0].w, n.answers[0].h)
@@ -2969,7 +2973,8 @@ proc emit(n: UiNode, ox, oy, opacity: float32, drawn: var seq[DlItem],
         # place of what it holds, once that has its pictures (fillUrlImages
         # and the others walk it first).
         layersDrawn.add UiLayer(key: n.key, group: view, vx: int(vx), vy: int(vy), vw: int(vw),
-          vh: int(vh), sy: int(sy), maxY: int(round(n.maxY)), backdrop: backdrop, cx: int(vx + emitShift[0]))
+          vh: int(vh), sy: int(round(sy * layersScale)), maxY: int(round(n.maxY * layersScale)),
+          backdrop: backdrop, cx: int(vx + emitShift[0]))
       elif view.layer.len > 0:
         # Taken back from a layer: what it holds is drawn again.
         view.layer.setLen(0)

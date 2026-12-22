@@ -154,6 +154,13 @@ block:
     image.fillPath(path, rgba(0, 0, 0, 255), translate(vec2(10 + i.float32 * 15, 30)))
   doAssert glyphCacheMisses == 1 and glyphCacheHits == 3
   doAssert glyphCacheEntries() == 1
+  # Stretched a hair more one way than the other (a UI laid out at a render
+  # scale, its width and height each rounded): kept all the same, and filled
+  # from its outline once that shows.
+  image.fillPath(path, rgba(0, 0, 0, 255), translate(vec2(10, 60)) * scale(vec2(1, 0.9995)))
+  doAssert glyphCacheMisses == 1 and glyphCacheHits == 4
+  image.fillPath(path, rgba(0, 0, 0, 255), translate(vec2(10, 60)) * scale(vec2(1, 0.9)))
+  doAssert glyphCacheMisses == 1 and glyphCacheHits == 4
   # Another quarter is another mask, another size another.
   image.fillPath(path, rgba(0, 0, 0, 255), translate(vec2(80.25, 30)))
   image.fillPath(typeface.glyphPath(Rune('a'), 21), rgba(0, 0, 0, 255), translate(vec2(100, 30)))
