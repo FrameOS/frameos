@@ -535,7 +535,7 @@ function StandaloneCard(): JSX.Element {
         label="Name"
         hint={
           <>
-            The frame shows up on your network as <code className="font-mono">{standaloneHostname(name)}.local</code>.
+            The frame shows up on your network as <code className="font-mono">{standaloneHostname(name)}</code>.
           </>
         }
       >
