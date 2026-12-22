@@ -226,7 +226,7 @@ What the sections hold:
   480x480 on an ESP32, `packImageRgb565`); on e-paper the frame is packed
   anyway.
 - **Scale**: Automatic (with what that is on this panel), then every step of
-  `RENDER_SCALE_STEPS`, 0.25x to 4x, on any panel, as the control plane
+  `RENDER_SCALE_STEPS`, 0.25x to 3x, on any panel, as the control plane
   offers them. Below 1 everything is drawn smaller. The scale is the frame's: a
   scene with its own (`settings.renderScale`, a `renderScale` field) keeps
   it. The settings panel and the scene switcher follow it too (below).
@@ -370,8 +370,8 @@ as large again with less room, and the pointer is divided back. A bigger
 panel shows more of them at the same size; the scale makes them larger, and
 the automatic one picks it from the panel (2 on the reTerminal E1003's
 1872x1404, docs/jsx-ui.md "Scale"), as it does for every scene. They stop at
-0.75 and at a layout of 120 px (4x on a 480 px panel; 320 px until 2026-12-22,
-when 2x to 4x drew as 1.5x on a reTerminal Sticky), so the page that sets the
+0.75 and at a layout of 160 px (3x on a 480 px panel; 320 px until 2026-12-22,
+when 2x and up drew as 1.5x on a reTerminal Sticky), so the page that sets the
 scale can always set it back: where few letters fit across, its margins give
 way, a label is cut short and a row says its name alone (`L.tight`), and the
 scene list has no search. That is why the frame page's Scale offers every step

@@ -33,7 +33,7 @@ struct FrameSettingsView: View {
                     if keys.contains("render_scale") {
                         Picker("Render scale", selection: doubleBinding("render_scale", frame, fallback: 0)) {
                             Text("Automatic").tag(0.0)
-                            ForEach([1.0, 1.5, 2.0, 3.0, 4.0], id: \.self) { Text("\($0.formatted())×").tag($0) }
+                            ForEach([1.0, 1.5, 2.0, 3.0], id: \.self) { Text("\($0.formatted())×").tag($0) }
                         }
                     }
                     if keys.contains("rotate") {

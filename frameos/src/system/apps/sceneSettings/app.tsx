@@ -71,7 +71,7 @@ const NO_LAYOUT = 'none' // layout_choice.NoLayout: the choice that takes every 
 // The types the panel cannot edit: what they hold is not text.
 const UNEDITED = ['node', 'scene', 'image']
 // The scales offered (frontend/src/utils/renderScale.ts RENDER_SCALE_STEPS).
-const SCALES = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '2', '2.5', '3', '4']
+const SCALES = ['0.25', '0.5', '0.75', '1', '1.25', '1.5', '2', '2.5', '3']
 const PLANE_WORDS = 'Link it to manage it from FrameOS Cloud or from your own FrameOS backend.'
 const WIFI_STATES = ['connected', 'hotspot', 'notFound', 'auth', 'connecting', 'unset']
 const WIFI_BEFORE = ['Connected to ', 'Setup hotspot ', "Can't find ", 'Wrong password for ', 'Connecting to ']
@@ -480,7 +480,10 @@ function frameFields(read) {
   if (sect === S_LAYOUT) layoutFields(fields, read)
   if (sect === S_DISPLAY) {
     const scale = field('renderScale', 'Scale', 'float')
-    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
+    // One set elsewhere to a scale not offered (4) keeps its place in the list.
+    const now = text(read.renderScale || 0)
+    const steps = now === '0' || SCALES.includes(now) ? SCALES : [...SCALES, now]
+    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...steps.map((step) => option(step, scaleLabel(step)))]
     fields.push(scale)
     const rotate = field('rotate', 'Rotation', 'integer')
     rotate.options = ['0', '90', '180', '270'].map((angle) => option(angle, `${angle}°`))

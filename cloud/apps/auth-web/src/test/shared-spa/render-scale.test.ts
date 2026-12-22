@@ -69,7 +69,6 @@ describe("the Scale selects", () => {
       { label: "2×", value: "2" },
       { label: "2.5×", value: "2.5" },
       { label: "3×", value: "3" },
-      { label: "4×", value: "4" },
     ]);
     // What an Android frame's is, Android says on the frame alone.
     expect(frameRenderScaleOptions(2560, 1600, "android.frame")[0]).toEqual({

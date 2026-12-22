@@ -974,7 +974,7 @@ check "a_field_may_be_called_anything":
 check "the_page_follows_the_frames_scale":
   # The frame's render scale, as its scenes have it: at 1.5 the page is laid
   # out on 320 px and drawn half as large again; the pointer is divided back.
-  # It stops at 3/4; every step above draws larger than the one before.
+  # It stops at 3/4 and at a layout of 160 px: every step offered draws larger.
   proc atScale(scale: float): FrameScene =
     let config = FrameConfig(width: 480, height: 480, device: "pimoroni.hyperpixel4sq_touch",
       scalingMode: "cover", settings: %*{}, saveAssets: %*false, renderScale: scale)
@@ -1004,7 +1004,7 @@ check "the_page_follows_the_frames_scale":
   let lit = regionWith(1)
   doAssert image[int(lit.x + 4), int(lit.y + lit.h / 2)] == sky
   scene.send("close", %*{})
-  for (asked, drawn) in [(0.25, 0.75), (2.0, 2.0), (3.0, 3.0), (4.0, 4.0)]:
+  for (asked, drawn) in [(0.25, 0.75), (2.0, 2.0), (3.0, 3.0), (4.0, 3.0)]:
     scene = atScale(asked)
     discard scene.draw()
     doAssert abs(target().scale - drawn) < 0.01, $asked & " drew at " & $target().scale
@@ -1014,7 +1014,7 @@ check "the_page_follows_the_frames_scale":
   frameSettingsRead = proc (): JsonNode {.nimcall, gcsafe, raises: [].} =
     {.cast(gcsafe).}: %*{"rotate": 0, "renderScale": 0, "version": "2026.12.8"}
   for (w, h) in [(800, 480), (480, 800)]:
-    for asked in [1.5, 2.0, 2.5, 3.0, 4.0]:
+    for asked in [1.5, 2.0, 2.5, 3.0]:
       let at = $asked & " on " & $w & "x" & $h
       let config = FrameConfig(width: w, height: h, device: "waveshare.EPD_3in97", scalingMode: "cover",
         settings: %*{}, saveAssets: %*false, renderScale: asked)
@@ -1548,17 +1548,17 @@ check "the_frame_page":
   image = scene.draw()
   image.preview("settings-frame-scale")
   # Every scale the control plane offers, on 480 px too: Automatic, 0.25,
-  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, in a list that scrolls to the last.
+  # 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, in a list that scrolls to the last.
   doAssert target().regions.anyIt(it.scrollY > 0), "the list scrolls"
   scene.scrollToEnd()
   let scales = target().regions
-  for option in 7 .. 9:
+  for option in 7 .. 9: # 2, 2.5, 3
     doAssert scales.anyIt(it.handlers[ueClick] == OptionBase + option + 1), "no option " & $option
   proc labels(node: SvgNode): seq[string] =
     if node.isNil: return
     result.add node.text
     for child in node.children: result.add labels(child)
-  doAssert "4\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
+  doAssert "3\xc3\x97" in labels(scene.tree(480, 480, false, "", info = frameSettingsRead()))
   scene.tap(regionWith(OptionBase + 6))
   image = scene.draw()
   image.preview("settings-frame-changed")
