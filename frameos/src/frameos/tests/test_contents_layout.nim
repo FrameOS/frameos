@@ -162,6 +162,25 @@ suite "the Contents layout":
         pass()
       check went().scene == ""
 
+  test "the way back from a scene is the chapter it was opened from":
+    proc back(chapter: string, leaf: int, scene: string): (string, int) =
+      ## Where the list opens after `scene`, picked with that page open.
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": chapter, "leaf": leaf})
+      show(scene)
+      let state = copy(layoutState())
+      saveLayoutState("layout-contents", state)
+      home("layout-contents")
+      (layoutState(){"chapter"}.getStr(), layoutState(){"leaf"}.getInt())
+    discard favouriteScenes("""["dawn", "morning"]""")
+    defer: discard favouriteScenes("[]")
+    check back("Games", 1, "cards") == ("Games", 1)
+    check back("*favourites", 0, "morning") == ("*favourites", 0)
+    check back("", 1, "plans") == ("", 1) # a chapter of one page, from the contents
+    # Another scene than one of that chapter: the contents, from the top.
+    check back("Games", 1, "tick") == ("", 0)
+    check back("*favourites", 0, "tick") == ("", 0)
+
   test "it stays open however long nobody touches it":
     wear("layout-contents")
     home("layout-contents")

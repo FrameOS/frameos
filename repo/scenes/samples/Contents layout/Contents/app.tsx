@@ -132,10 +132,12 @@ export function get(app, context) {
   const chapters = chaptersOf(frame.scenes || [])
 
   if (!listShows(frame) || !chapters.length) {
-    if (app.state.chapter) frameos.setState('chapter', '')
     if (app.state.menu) frameos.setState('menu', '')
-    if (app.state.leaf) frameos.setState('leaf', 0)
     const chapter = chapters.find((c) => c.pages.some((page) => page.id === frame.sceneId))
+    // The book stays open where the scene was picked, for the way back to it. A
+    // scene of another chapter was picked elsewhere: the contents, from the top.
+    const from = app.state.chapter
+    if (from && !frame.systemScene && (from === FAVOURITES ? !(lovedOf() || []).includes(frame.sceneId) : !chapter || chapter.key !== from)) openChapter('')
     if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
     const page = chapter.pages.find((p) => p.id === frame.sceneId)
     const size = Math.round(u * 3.2)

@@ -43,13 +43,15 @@
         "name": "chapter",
         "type": "string",
         "value": "",
-        "access": "private"
+        "access": "private",
+        "persist": "disk"
       },
       {
         "name": "leaf",
         "type": "integer",
         "value": "0",
-        "access": "private"
+        "access": "private",
+        "persist": "disk"
       },
       {
         "name": "menu",
