@@ -1158,10 +1158,10 @@ EMBEDDED_SEEED_XIAO_EPAPER_7IN5_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
-# The 7.5" V2 glass (UC8179) in black and white, or in four grays on its own
-# gray waveform: every gray update is a full refresh, and only glass made
-# after October 2023 has it, so black and white is what a board starts with.
-EMBEDDED_7IN5_V2_PANEL_CHOICES = ("waveshare.EPD_7in5_V2", "waveshare.EPD_7in5_V2_gray")
+# The 7.5" V2 glass (UC8179) in four grays, what its boards start with, or in
+# black and white: only glass made after October 2023 has the gray waveform.
+# A frame that names either keeps it.
+EMBEDDED_7IN5_V2_PANEL_CHOICES = ("waveshare.EPD_7in5_V2_gray", "waveshare.EPD_7in5_V2")
 
 EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     "waveshare_esp32_s3_photopainter": {
@@ -1236,7 +1236,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         **EMBEDDED_TRMNL_OG_BATTERY,
     },
     "trmnl_og_diy_kit": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
         "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "8MB",
         "psramMB": 8,
@@ -1485,7 +1485,7 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "wakeCheckSeconds": 900,
     },
     "seeed_reterminal_e1001": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
         "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "32MB",
         "psramMB": 8,

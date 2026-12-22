@@ -158,17 +158,17 @@ describe("standaloneProvisioning", () => {
     expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
   });
 
-  it("offers a 7.5\" V2 in 4 grays, black and white unless picked", () => {
+  it("offers a 7.5\" V2 in 4 grays unless black and white is picked", () => {
     for (const key of ["trmnl_og_diy_kit", "seeed_reterminal_e1001"]) {
       const board = standaloneBoards.find((candidate) => candidate.key === key)!;
       expect(board.panelSelectable).toBe(true);
-      expect(board.panelChoices.map((choice) => choice.key)).toEqual(["EPD_7in5_V2", "EPD_7in5_V2_gray"]);
-      const plain = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2" })).settings;
-      expect(plain.map((setting) => setting.key)).not.toContain("panel");
-      const gray = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2_gray" })).settings;
-      expect(gray.slice(0, 2)).toEqual([
+      expect(board.panelChoices.map((choice) => choice.key)).toEqual(["EPD_7in5_V2_gray", "EPD_7in5_V2"]);
+      const own = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2_gray" })).settings;
+      expect(own.map((setting) => setting.key)).not.toContain("panel");
+      const mono = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2" })).settings;
+      expect(mono.slice(0, 2)).toEqual([
         { key: "hardware", value: key, secret: false },
-        { key: "panel", value: "EPD_7in5_V2_gray", secret: false },
+        { key: "panel", value: "EPD_7in5_V2", secret: false },
       ]);
     }
   });

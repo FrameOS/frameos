@@ -652,7 +652,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
   trmnl_og_diy_kit: {
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     ...ESP32_PANEL_CHOICES.trmnl_og_diy_kit,
     flashSize: '8MB',
     psramMB: 8,
@@ -862,7 +862,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
   seeed_reterminal_e1001: {
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     ...ESP32_PANEL_CHOICES.seeed_reterminal_e1001,
     flashSize: '32MB',
     psramMB: 8,

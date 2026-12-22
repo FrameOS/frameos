@@ -1013,24 +1013,24 @@ describe("Esp32CloudFlasher", () => {
     expect(panelIndex).toBeGreaterThan(hardwareIndex);
   });
 
-  it("offers a 7.5\" V2 board its 4 grays, set after the board", async () => {
+  it("offers a 7.5\" V2 board black and white, set after the board", async () => {
     mockCloudApi();
     const port = createHealthyPort();
     stubSerial(port);
     render(<Esp32CloudFlasher cloudOrigin={window.location.origin} />);
 
     await fillRequiredFields("hw:trmnl_og_diy_kit");
-    // Black and white, the board's own, is what it starts on.
+    // 4 grays, the board's own, is what it starts on.
     expect((screen.getByLabelText("Panel on this board") as HTMLSelectElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Panel on this board"), {
-      target: { value: "EPD_7in5_V2_gray" },
+      target: { value: "EPD_7in5_V2" },
     });
     clickFlash();
     await screen.findByTestId("esp32-flash-done", undefined, { timeout: 5000 });
 
     const hardwareIndex = port.writes.indexOf('set hardware "trmnl_og_diy_kit"');
     expect(hardwareIndex).toBeGreaterThanOrEqual(0);
-    expect(port.writes.indexOf('set panel "EPD_7in5_V2_gray"')).toBeGreaterThan(hardwareIndex);
+    expect(port.writes.indexOf('set panel "EPD_7in5_V2"')).toBeGreaterThan(hardwareIndex);
   });
 
   it("does not ask an integrated board which panel it holds", async () => {

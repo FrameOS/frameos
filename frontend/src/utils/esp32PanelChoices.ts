@@ -13,11 +13,11 @@ export interface Esp32PanelChoices {
 // backend/app/tasks/embedded_firmware.py.
 const PANEL_7IN5_V2: Esp32PanelChoices = {
   panelChoices: [
-    { device: 'waveshare.EPD_7in5_V2', label: 'Black and white (recommended)' },
-    { device: 'waveshare.EPD_7in5_V2_gray', label: '4 grays' },
+    { device: 'waveshare.EPD_7in5_V2_gray', label: '4 grays (recommended)' },
+    { device: 'waveshare.EPD_7in5_V2', label: 'Black and white' },
   ],
   panelHint:
-    '4 grays make photos smoother, but the whole screen flashes at every update. It needs a panel made after October 2023.',
+    '4 grays need a panel made after October 2023. Pick black and white if yours is older or the picture looks wrong.',
 }
 
 export const ESP32_PANEL_CHOICES = {

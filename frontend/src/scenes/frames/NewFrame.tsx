@@ -700,7 +700,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   trmnl_og_diy_kit: {
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '8MB',
     psramMB: 8,
     pins: XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -861,7 +861,7 @@ const EMBEDDED_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePres
   seeed_reterminal_e1001: {
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
-    device: 'waveshare.EPD_7in5_V2',
+    device: 'waveshare.EPD_7in5_V2_gray',
     flashSize: '32MB',
     psramMB: 8,
     pins: SEEED_RETERMINAL_E10XX_PINS,
