@@ -1,4 +1,4 @@
-import { and, eq, isNull, max, ne } from "drizzle-orm";
+import { and, eq, isNull, max, ne, sql } from "drizzle-orm";
 import {
   type createDb,
   storeSceneVersionImages,
@@ -175,6 +175,10 @@ export async function writeSceneVersion(
         tags,
         updatedAt: new Date(),
         ...(input.rowChanges ?? {}),
+        // When it was first public, for the store's Latest (0093).
+        ...(input.rowChanges?.visibility === "public"
+          ? { publishedAt: sql`coalesce(${storeScenes.publishedAt}, now())` }
+          : {}),
       })
       .where(eq(storeScenes.id, input.sceneId))
       .returning();
