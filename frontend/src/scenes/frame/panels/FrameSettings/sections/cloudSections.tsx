@@ -251,7 +251,7 @@ function CloudDisplayDriverField(): JSX.Element {
             name="device"
             value={(value as string) || paletteDevice}
             onChange={onChange}
-            options={cloudDisplayDriverOptions(paletteDevice)}
+            options={cloudDisplayDriverOptions(paletteDevice, frame.frameos_version)}
           />
         )}
       </Field>

@@ -308,7 +308,7 @@ the control plane") brings it back with the page.
   the list is drawn once, where it let go (ui/events.nim keeps quiet until
   then).
 - **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
-  2.1" Round, whose 480x480 shows and takes touches only inside its circle)
+  2.1" Round and Waveshare's round HDMI LCDs, whose square shows and takes touches only inside its circle)
   keeps everything `ROUND_INSET` (12 px, panel_shape's `RoundInset`) in from the rim, where the bezel
   covers the glass: the list is the square inscribed in that circle and
   scrolls inside it, the arc above holds the title (12 o'clock) and the one

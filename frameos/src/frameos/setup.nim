@@ -4,6 +4,7 @@ import assets/apps as appsAsset
 import frameos/buildroot_privileges
 import frameos/config
 import frameos/device_setup
+import frameos/hdmi_panels
 import frameos/privileged
 import frameos/release_space
 import frameos/samba_mounts
@@ -288,7 +289,7 @@ proc installFrameOSServiceFile(frameOS: FrameOS) =
   else:
     installFrameOSServiceFile(
       frameOS.frameConfig.mode == "buildroot",
-      framebufferConsole = frameOS.frameConfig.device == "framebuffer",
+      framebufferConsole = isHdmiDevice(frameOS.frameConfig.device),
     )
 
 proc systemdServiceNames(frameOS: FrameOS): seq[string] =
@@ -987,6 +988,7 @@ proc setupFrameOS*(configPath = ""): SetupResult =
   if frameOS.frameConfig.mode in ["buildroot", "rpios"]:
     addSetupResult(result, runSetupStep("timezone", proc(): SetupResult = setupTimezone(frameOS.frameConfig.timeZone)))
   setupLog("FrameOS setup: driver setup: starting")
+  addSetupResult(result, runSetupStep("HDMI panel", proc(): SetupResult = setupHdmiPanel(frameOS.frameConfig.device)))
   addSetupResult(result, drivers.setup(frameOS))
   setupLog("FrameOS setup: driver setup: complete")
   addSetupResult(result, runSetupStep("frame config dimensions", proc(): SetupResult =
@@ -1041,6 +1043,7 @@ proc setupFrameOSDrivers*(configPath = ""): SetupResult =
   setupLog("FrameOS setup: driver setup: starting")
   let frameOS = FrameOS(frameConfig: loadConfig(configPath))
   setupLog("FrameOS setup: target " & frameOS.frameConfig.device & " (" & frameOS.frameConfig.mode & ")")
+  addSetupResult(result, runSetupStep("HDMI panel", proc(): SetupResult = setupHdmiPanel(frameOS.frameConfig.device)))
   addSetupResult(result, drivers.setup(frameOS))
   addSetupResult(result, runSetupStep("frame config dimensions", proc(): SetupResult =
     discard writeFrameConfigDimensions(configPath, frameOS.frameConfig)

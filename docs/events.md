@@ -939,7 +939,7 @@ the preview alike. There are two, applied in this order:
   board without one, no double or triple press), generated into the
   firmware's and the SPA's tables, and the owner may add, change or clear it.
   A frame never given one runs its device's: every HyperPixel
-  (`pimoroni.hyperpixel*`) and an Android frame (`android.frame`) takes an edge swipe in from the left as `back`,
+  (`pimoroni.hyperpixel*`), HDMI panel known by name (`hdmi.*`) and an Android frame (`android.frame`) takes an edge swipe in from the left as `back`,
   from the right as `forward`, up from the bottom as the scene switcher and
   down from the top as the frame's settings, and every Inky Impression's A to
   D are the standard's (`frameos/device_event_map.nim`, applied when

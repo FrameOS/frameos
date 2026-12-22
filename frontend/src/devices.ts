@@ -1,4 +1,6 @@
 import { usbDiskDevices } from './utils/usbDiskDevices'
+import { cloudFrameSupportsSettingsFrom } from './utils/cloudFrameSettings'
+import { hdmiPanels, hdmiPanelsMinVersion } from './utils/hdmiPanels'
 import { Option, OptionGroup } from './components/Select'
 import { Palette } from './types'
 
@@ -11,6 +13,7 @@ export const devices: OptionGroup<Option>[] = [
     options: [
       { value: 'web_only', label: 'Web only' },
       { value: 'framebuffer', label: 'HDMI / Framebuffer' },
+      ...hdmiPanels.map(({ value, label }) => ({ value, label })),
       { value: 'http.upload', label: 'HTTP upload' },
       { value: 'android.frame', label: 'Android frame (app)' },
       { value: 'usb.disk', label: 'USB disk for a display that shows a USB stick (ESP32-S3)' },
@@ -266,15 +269,23 @@ export const devices: OptionGroup<Option>[] = [
  * upload URL and display address and PIN are not settings the cloud may
  * push, and the USB disk, an ESP32-S3's panel chosen when it is flashed. A frame reporting a driver that is not in the
  * list (an older alias) keeps it as an option, so the field never renders
- * blank or silently proposes a different driver.
+ * blank or silently proposes a different driver. The HDMI panels by name are
+ * left out on a FrameOS from before them, which would load no driver for one.
  */
-export function cloudDisplayDriverOptions(current?: string | null): OptionGroup<Option>[] {
+export function cloudDisplayDriverOptions(
+  current?: string | null,
+  frameosVersion?: string | null
+): OptionGroup<Option>[] {
+  const newer = cloudFrameSupportsSettingsFrom(hdmiPanelsMinVersion, frameosVersion)
+    ? new Set<string>()
+    : new Set(hdmiPanels.map(({ value }) => value))
   const groups = devices
     .map((group) => ({
       ...group,
       options: group.options.filter(
         (option) =>
           option.value !== 'http.upload' &&
+          !newer.has(String(option.value)) &&
           !samsungEmdxDevices.has(String(option.value)) &&
           !usbDiskDevices.has(String(option.value))
       ),

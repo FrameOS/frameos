@@ -266,6 +266,27 @@ NATIVE_DEVICE_DIMENSIONS = {
     "pimoroni.hyperpixel4sq_touch": (720, 720),
 }
 
+# HDMI panels a Pi has to be told the mode of (docs/hdmi-panels.md): the
+# framebuffer driver, with the maker's timings written by the frame's own setup
+# (frameos/src/frameos/hdmi_panels.nim, which test_hdmi_panels.py reads).
+HDMI_DEVICE_PREFIX = "hdmi."
+HDMI_PANELS: dict[str, dict] = {
+    f"hdmi.waveshare_{key}_1080x1080": {
+        "label": f'Waveshare {inches}" 1080x1080 Round LCD (HDMI)',
+        "width": 1080,
+        "height": 1080,
+        "round": True,
+    }
+    for key, inches in (("5in0", "5"), ("7in0", "7"), ("8in2", "8.2"))
+}
+NATIVE_DEVICE_DIMENSIONS.update({key: (panel["width"], panel["height"]) for key, panel in HDMI_PANELS.items()})
+
+
+def is_hdmi_device(device: str | None) -> bool:
+    """An HDMI output through /dev/fb0: `framebuffer`, or a panel by name."""
+    return device == "framebuffer" or bool(device and device.startswith(HDMI_DEVICE_PREFIX))
+
+
 HYPERPIXEL4_DEVICES = frozenset(
     {
         "pimoroni.hyperpixel4",
@@ -413,7 +434,7 @@ def drivers_for_frame(frame: Frame) -> dict[str, Driver]:
         device_drivers = {"inkyHyperPixel2r": DRIVERS["inkyHyperPixel2r"]}
     elif device in HYPERPIXEL4_DEVICES:
         device_drivers = {"hyperPixel4": DRIVERS["hyperPixel4"]}
-    elif device == "framebuffer":
+    elif is_hdmi_device(device):
         device_drivers = {"frameBuffer": DRIVERS["frameBuffer"]}
     elif device == "android.frame":
         # The app is the panel AND the input device (an abstract socket): there

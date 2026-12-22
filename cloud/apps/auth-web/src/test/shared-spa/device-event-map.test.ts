@@ -23,6 +23,7 @@ describe("deviceEventMap", () => {
       "pimoroni.hyperpixel4sq_touch",
       "pimoroni.hyperpixel4_touch",
       "pimoroni.hyperpixel2r",
+      "hdmi.waveshare_5in0_1080x1080",
       "android.frame",
     ]) {
       expect(deviceEventMap(device)).toEqual([

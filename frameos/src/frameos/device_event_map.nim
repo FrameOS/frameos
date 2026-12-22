@@ -8,8 +8,9 @@
 ## Because it is applied as the config loads, the frame also reports it as
 ## its map (cloud/enrollment.nim), and the Settings panel shows it.
 ##
-## A HyperPixel is a touch screen with no keys, and so is an Android frame
-## (docs/android-frame.md): in from its left edge is
+## A HyperPixel is a touch screen with no keys, and so are an Android frame
+## (docs/android-frame.md) and the HDMI panels known by name (hdmi_panels.nim,
+## touch over their USB cable): in from its left edge is
 ## `back` and in from its right `forward` (the scene's own: the photo or the
 ## page before or after, never another scene), up from the bottom the scene
 ## switcher (docs/scene-switcher.md) and down from the top the scene's
@@ -31,7 +32,8 @@ proc deviceEventMap*(device: string): JsonNode =
   ## ESP32 has its board's from the firmware (fos_board_keys_gen.h): none of
   ## these is in its flash.
   when not defined(frameosEmbedded):
-    if device.startsWith("pimoroni.hyperpixel") or device == "android.frame":
+    if device.startsWith("pimoroni.hyperpixel") or device.startsWith("hdmi.") or
+        device == "android.frame":
       return parseJson(HyperPixelEventMap)
     if device in InkyImpressionDevices:
       return parseJson(InkyImpressionEventMap)

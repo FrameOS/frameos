@@ -779,7 +779,7 @@ back when it goes. Until 2026-12-19 the form was of the scene it was opened
 over alone, and the way to another was the scene list.
 
 **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
-2.1" Round, the Waveshare ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
+2.1" Round, Waveshare's round HDMI LCDs, the ESP32-S3-Touch-AMOLED-1.75) keeps the form inside
 its circle, `RoundInset` (12 px) in from the rim, as the switcher does: the
 scene's name in the top arc, Cancel and Save centred under it (the gear
 between them on a form that has one), and the list as wide as the circle is where the list

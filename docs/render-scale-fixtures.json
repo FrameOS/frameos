@@ -93,6 +93,13 @@
       "why": "4\" 720x720: 258 ppi, but a layout of 576 px or more leaves no room for 2"
     },
     {
+      "width": 1080,
+      "height": 1080,
+      "device": "hdmi.waveshare_5in0_1080x1080",
+      "scale": 1,
+      "why": "5\" 1080x1080 round HDMI: dense, but a layout of 576 px or more leaves no room for 2"
+    },
+    {
       "width": 800,
       "height": 480,
       "device": "pimoroni.hyperpixel4",
@@ -267,6 +274,14 @@
     {
       "device": "lcd.st7701s_480x480",
       "inches": 0
+    },
+    {
+      "device": "hdmi.waveshare_5in0_1080x1080",
+      "inches": 5
+    },
+    {
+      "device": "hdmi.waveshare_8in2_1080x1080",
+      "inches": 8.2
     },
     {
       "device": "framebuffer",

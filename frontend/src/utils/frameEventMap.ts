@@ -1015,14 +1015,14 @@ export function frameOffersEdgeGestures(
 }
 
 /** The event map a device comes with, which a frame never given one (no
- * stored `event_map`) runs with: a HyperPixel's and an Android frame's edge swipes, in from the left
+ * stored `event_map`) runs with: a HyperPixel's, a named HDMI panel's and an Android frame's edge swipes, in from the left
  * `back`, in from the right `forward`, up from the bottom the scene switcher
  * and down from the top the scene's settings; an Inky Impression's A to D
  * (docs/buttons.md). Generated with frameos/src/frameos/device_event_map.nim's
  * (frameos/tools/generate_board_keys.py; device-event-map.test.ts reads both).
  * null for a device that comes with none. */
 export function deviceEventMap(device: string | null | undefined): EventMapRule[] | null {
-  if (device?.startsWith('pimoroni.hyperpixel') || device === 'android.frame') {
+  if (device?.startsWith('pimoroni.hyperpixel') || device?.startsWith('hdmi.') || device === 'android.frame') {
     return JSON.parse(JSON.stringify(HYPERPIXEL_EVENT_MAP))
   }
   if (device && INKY_IMPRESSION_DEVICES.includes(device)) {
