@@ -30,6 +30,11 @@ esp_err_t fos_wifi_start_portal(void);
 typedef void (*fos_wifi_portal_exit_cb)(void);
 void fos_wifi_set_portal_exit_cb(fos_wifi_portal_exit_cb cb);
 fos_wifi_state_t fos_wifi_state(void);
+/* Off the network and the radio stopped, right before a deep sleep, whose
+ * wake is a boot: an access point nobody said goodbye to keeps the link for
+ * minutes and refused the first join of every wake inside them (the
+ * reTerminal Sticky, 2026-12-22: 20 of 20, none after 7 and 10 minutes). */
+void fos_wifi_leave(void);
 /* Whether the frame runs on its cell (the render task's power read): the radio
  * rests between beacons then, on a frame that stays awake too. */
 void fos_wifi_set_on_battery(bool on_battery);

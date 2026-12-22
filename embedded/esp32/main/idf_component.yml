@@ -4,6 +4,9 @@ dependencies:
   # the IDF component manager at configure time; fos_cloud.c degrades to an
   # enrollment-only build via __has_include if the component is absent.
   espressif/esp_websocket_client: "^1.2.0"
+  # LittleFS for the state partition (fos_state_fs.c), beside SPIFFS, which
+  # the frames flashed before it still have.
+  joltwallet/littlefs: "~1.23.4"
   # cJSON: ESP-IDF 6 took its `json` component out (the ESP32-S31 image builds
   # on 6.x, the S3 and C3 images on 5.5, whose `json` main/CMakeLists.txt
   # names instead). The same cJSON either way.

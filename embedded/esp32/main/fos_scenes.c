@@ -12,7 +12,6 @@
 #include "esp_heap_caps.h"
 #include "esp_attr.h"
 #include "esp_log.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -35,7 +34,7 @@
 #include "fos_scene_store.h"
 #include "fos_store_scan.h"
 #include "fos_slot_cache.h"
-#include "fos_spiffs_footprint.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "frameos_display.h"
 #include "frameos_nim.h"
@@ -259,7 +258,7 @@ static void state_usage(size_t *total, size_t *used)
     if (used) *used = 0;
     size_t local_total = 0;
     size_t local_used = 0;
-    if (esp_spiffs_info("state", &local_total, &local_used) == ESP_OK) {
+    if (fos_state_fs_info(&local_total, &local_used) == ESP_OK) {
         if (total) *total = local_total;
         if (used) *used = local_used;
     }
@@ -305,25 +304,14 @@ bool fos_scenes_state_mounted(void)
 static esp_err_t mount_state(void)
 {
     if (s_mounted) return ESP_OK;
-    esp_vfs_spiffs_conf_t conf = {
-        .base_path = "/state",
-        .partition_label = "state",
-#if CONFIG_SPIRAM
-        .max_files = 8,
-#else
-        .max_files = 4,
-#endif
-        .format_if_mount_failed = true,
-    };
-    esp_err_t err = esp_vfs_spiffs_register(&conf);
+    esp_err_t err = fos_state_fs_mount();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mounting state partition failed: %s", esp_err_to_name(err));
         set_scene_simple_error("mount /state failed", 0);
         return err;
     }
-    size_t total = 0, used = 0;
-    esp_spiffs_info("state", &total, &used);
-    ESP_LOGI(TAG, "/state mounted: %u/%u bytes used", (unsigned)used, (unsigned)total);
+    if (fos_state_fs_is_littlefs()) fos_scene_store_set_slots_dir(FOS_STATE_SLOTS_DIR);
+    ESP_LOGI(TAG, "/state mounted: %s", fos_state_fs_name());
     s_mounted = true;
     return ESP_OK;
 }
@@ -406,7 +394,7 @@ static char *read_slot_file(int slot, const char *path, size_t *out_len)
  * holding only deleted pages first; SPIFFS's own collection after it stops
  * after 10 blocks (SPIFFS_ERR_FULL when those were not enough), so it is
  * asked again, a few times. It returns at once when the room is already
- * there. */
+ * there, and on LittleFS, which collects nothing. */
 #define SCENES_WRITE_MARGIN 4096
 #define SCENES_GC_ROUNDS 4
 
@@ -414,7 +402,7 @@ static void make_room(size_t len)
 {
     esp_err_t err = ESP_OK;
     for (int round = 0; round < SCENES_GC_ROUNDS; round++) {
-        err = esp_spiffs_gc("state", len + SCENES_WRITE_MARGIN);
+        err = fos_state_fs_make_room(len + SCENES_WRITE_MARGIN);
         if (err == ESP_OK) return;
     }
     ESP_LOGW(TAG, "/state: no room for %u bytes after %d garbage collections (%s)",
@@ -432,9 +420,7 @@ static void make_room(size_t len)
 
 static bool store_has_room(size_t len)
 {
-    size_t total = 0, used = 0;
-    state_usage(&total, &used);
-    return total > used && total - used >= len + len / 8 + STORE_ROOM_SPARE;
+    return fos_state_fs_has_free(len + len / 8 + STORE_ROOM_SPARE);
 }
 
 /* The old file stays until the new one is whole: a write that finds no room
@@ -926,22 +912,7 @@ static void combined_set(bool stored)
 void fos_scenes_wipe_state(void)
 {
     slot_cache_clear();
-    /* SPIFFS has a flat namespace: readdir("/state") lists every file,
-     * whatever slashes its name carries. */
-    DIR *dir = opendir("/state");
-    if (dir == NULL) {
-        ESP_LOGW(TAG, "wipe: /state not mounted");
-        return;
-    }
-    int removed = 0;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        /* d_name is up to 255 bytes; sized so -Wformat-truncation is happy. */
-        char path[sizeof("/state/") + sizeof(entry->d_name)];
-        snprintf(path, sizeof(path), "/state/%s", entry->d_name);
-        if (unlink(path) == 0) removed++;
-    }
-    closedir(dir);
+    int removed = fos_state_fs_wipe();
     fos_scene_store_forget();
     s_combined = -1;
     s_combined_at_sleep = -1;
@@ -1023,6 +994,7 @@ static esp_err_t split_puts_locked(const fos_scene_store_put_t *puts, int count,
     /* Only now is the combined file redundant. */
     unlink(SCENES_PATH);
     combined_set(false);
+    fos_state_fs_freed();
     ESP_LOGI(TAG, "split %d scene(s) into per-scene files (%u bytes total)",
              count, (unsigned)len);
     return ESP_OK;
@@ -1507,6 +1479,7 @@ bool fos_scenes_apply_pending(void)
         } else {
             unlink(SCENES_PATH);
             combined_set(false);
+            fos_state_fs_freed();
             s_slot_count = slots_before;
             if (!activate_from_index("restored")) {
                 ESP_LOGW(TAG, "refused payload dropped; no earlier set to come back to");
@@ -1865,7 +1838,7 @@ esp_err_t fos_scenes_init(void)
     }
     fos_scene_store_hooks_t store_hooks = {
         .make_room = make_room, .big_alloc = fos_big_malloc, .pace = store_pace_hook,
-        .between = store_between_hook, .has_room = store_has_room,
+        .between = store_between_hook, .has_room = store_has_room, .freed = fos_state_fs_freed,
     };
     fos_scene_store_set_hooks(&store_hooks);
     /* Before the mount: a frame whose /state failed still holds its bundled
@@ -2306,15 +2279,6 @@ char *fos_scenes_get_json(const char *scene_id, size_t *out_len)
     return json;
 }
 
-/* What a file costs /state, in the partition's own units: the pages it takes,
- * data and index, at the data a page carries (fos_spiffs_footprint.h), so a
- * scene's size, the scenes' sum and stateUsedBytes add up. */
-static size_t state_footprint(size_t bytes)
-{
-    return fos_spiffs_footprint(bytes, CONFIG_SPIFFS_PAGE_SIZE, CONFIG_SPIFFS_OBJ_NAME_LEN,
-                                CONFIG_SPIFFS_META_LENGTH);
-}
-
 /* Each scene's footprint by id, worked out once per change of the store (the
  * slot cache's generation moves with every one): the report goes out with
  * every check-in and must not read the store each time. Under the store lock. */
@@ -2340,7 +2304,7 @@ static void scene_sizes_refresh_locked(void)
         const cJSON *id = cJSON_GetObjectItem(entry, "id");
         const cJSON *bytes = cJSON_GetObjectItem(entry, "bytes");
         if (!cJSON_IsString(id) || !cJSON_IsNumber(bytes)) continue;
-        size_t footprint = state_footprint((size_t)bytes->valuedouble);
+        size_t footprint = fos_state_fs_footprint((size_t)bytes->valuedouble);
         cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)footprint);
         s_scenes_footprint += footprint;
         s_scene_sizes_count++;
@@ -2349,13 +2313,13 @@ static void scene_sizes_refresh_locked(void)
     if (s_scene_sizes_count > 0) {
         /* The index and its copy beside it (scene-index.tmp, the same bytes:
          * fos_scene_store.h). */
-        if (stat(SCENES_INDEX_PATH, &st) == 0) s_scenes_footprint += 2 * state_footprint((size_t)st.st_size);
+        if (stat(SCENES_INDEX_PATH, &st) == 0) s_scenes_footprint += 2 * fos_state_fs_footprint((size_t)st.st_size);
         return;
     }
     if (!combined_stored() || stat(SCENES_PATH, &st) != 0 || st.st_size <= 2) return;
     /* Not split (yet): the combined file is what /state holds, and each scene
      * is reported at what its own file will take once it is. */
-    s_scenes_footprint = state_footprint((size_t)st.st_size);
+    s_scenes_footprint = fos_state_fs_footprint((size_t)st.st_size);
     size_t len = 0;
     char *json = read_file(SCENES_PATH, &len);
     fos_scene_store_put_t *items = puts_new();
@@ -2364,7 +2328,7 @@ static void scene_sizes_refresh_locked(void)
         cJSON *scene = cJSON_ParseWithLength(items[i].json, items[i].len);
         const cJSON *id = cJSON_GetObjectItem(scene, "id");
         if (cJSON_IsString(id) && id->valuestring != NULL) {
-            cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)state_footprint(items[i].len));
+            cJSON_AddNumberToObject(s_scene_sizes, id->valuestring, (double)fos_state_fs_footprint(items[i].len));
             s_scene_sizes_count++;
         }
         cJSON_Delete(scene);

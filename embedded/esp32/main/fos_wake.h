@@ -160,3 +160,8 @@ fos_wake_wifi_t fos_wake_wifi_plan(bool touch, bool lcd, bool timer_wake, bool w
  * second is the cell's, and on any frame that is on its cell now. On USB, or
  * with nobody to say what powers it, a frame that stays awake answers at once. */
 bool fos_wake_radio_rests(bool deep_sleeps, bool on_battery);
+
+/* Whether the access point a wake tried first (the one joined before the
+ * sleep) is tried once more after a WIFI_REASON_*: it answered and refused.
+ * One that was not found or did not answer in time is not. */
+bool fos_wake_same_ap_again(uint8_t reason);

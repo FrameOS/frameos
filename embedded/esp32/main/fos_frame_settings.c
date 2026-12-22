@@ -31,7 +31,6 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -55,6 +54,7 @@
 #include "fos_settings.h"
 #include "fos_record.h"
 #include "fos_sound.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "frameos_display.h"
 #include "frameos_nim.h"
@@ -144,7 +144,7 @@ static void put_about(out_t *out, const fos_config_t *config)
 {
     char line[256];
     size_t state_total = 0, state_used = 0;
-    esp_spiffs_info("state", &state_total, &state_used);
+    fos_state_fs_info(&state_total, &state_used);
     uint32_t flash = 0;
     esp_flash_get_size(NULL, &flash);
     uint8_t mac[6] = {0};
