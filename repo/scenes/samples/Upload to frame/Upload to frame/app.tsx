@@ -15,6 +15,7 @@ import {
   DEFAULT_SERVICE,
   KINDS,
   safeFolder,
+  savingProblem,
   safeName,
   pathIn,
   readJson,
@@ -30,6 +31,8 @@ const MB = 1024 * 1024
 const SIZES = [5, 10, 25, 50]
 // The least time between two questions to the relay.
 const POLL_GAP_MS = 400
+// How long a frame that cannot save files waits before it tries again.
+const SAVING_GAP_S = 60
 
 // When a person last pressed something here: the render that answers it
 // asks the network nothing, so it comes at once.
@@ -91,6 +94,29 @@ function work(app, settings, frame, fast, budgetMs) {
     inbox = { ...inbox, settled: [{ id, outcome }, ...inbox.settled.filter((s) => s.id !== id)].slice(0, 20) }
   }
 
+  // Nowhere to save (no card in, a full disk): said before there is a code,
+  // so nobody sends a file that would be lost. Tried when the scene starts and
+  // again after a file that failed; a code still out there stops working.
+  if (!frameos.recall('canSave')) {
+    const after = frameos.recall('saveAfter') || 0
+    let problem = frameos.recall('problem') || null
+    if (!problem || Date.now() >= after) {
+      problem = savingProblem(app)
+      frameos.remember('problem', problem)
+      frameos.remember('saveAfter', Date.now() + SAVING_GAP_S * 1000)
+    }
+    if (problem) {
+      if (session) {
+        closeSession(session)
+        frameos.setState('session', '')
+      }
+      frameos.remember('queue', [])
+      frameos.remember('live', null)
+      return { session: null, inbox: { ...inbox, active: null }, live: {}, error: '', problem, next: SAVING_GAP_S }
+    }
+    frameos.remember('canSave', true)
+  }
+
   // New code: asked on the screen. The old one stops working at once.
   if (session && frameos.recall('renew')) {
     closeSession(session)
@@ -135,6 +161,12 @@ function work(app, settings, frame, fast, budgetMs) {
         settled(job.id, taken.outcome)
         note(taken.result)
         inbox = { ...inbox, active: null }
+        if (taken.result.s === 'failed') {
+          // Was it the disk? Tried before the next file is taken.
+          frameos.remember('canSave', false)
+          frameos.remember('problem', null)
+          break
+        }
       } else {
         inbox = { ...inbox, active: taken.job }
         // A piece that did not come is asked for again next render, not at once.
@@ -295,7 +327,7 @@ export function get(app, context) {
   if (Date.now() - touchedAt < 500) {
     // This render answers a press: the network waits for the next one.
     touchedAt = 0
-    state = { session: readSession(app, settings), inbox: readInbox(app), live: frameos.recall('live') || {}, error: '', next: fast ? 0.05 : 0.5 }
+    state = { session: readSession(app, settings), inbox: readInbox(app), live: frameos.recall('live') || {}, error: '', problem: frameos.recall('problem') || null, next: fast ? 0.05 : 0.5 }
   } else {
     const before = JSON.stringify(readInbox(app))
     state = work(app, settings, frame, fast, fast ? 300 : 30000)
@@ -305,8 +337,28 @@ export function get(app, context) {
   frameos.setNextSleep(state.next)
 
   const look = lookOf(app)
+  if (state.problem) return <NoSaving W={W} H={H} look={look} problem={state.problem} />
   if (frameos.recall('picking')) return <FolderPicker app={app} W={W} H={H} look={look} settings={settings} />
   return <Main app={app} W={W} H={H} look={look} settings={settings} state={state} scale={scale} round={context.round === true} />
+}
+
+// In place of the codes while the frame has nowhere to keep a file.
+function NoSaving({ W, H, look, problem }) {
+  const z = Math.max(0.6, Math.min(2.5, Math.min(W, H) / 480))
+  const px = (n) => Math.round(n * z)
+  return (
+    <div className={`w-[${W}px] h-[${H}px] flex flex-col items-center justify-center gap-[${px(16)}px] ${look.page}`}>
+      <Icon d={ALERT} size={px(64)} className={look.bad} />
+      <span className={`text-[${px(30)}px] font-bold`}>{problem.title}</span>
+      <span className={`w-[${Math.round(Math.min(W * 0.78, px(440)))}px] text-[${px(19)}px] text-center ${look.muted}`}>{problem.text}</span>
+      <div
+        className={`h-[${px(48)}px] px-[${px(20)}px] rounded-[${px(12)}px] flex items-center text-[${px(18)}px] font-bold ${look.button}`}
+        onClick={() => frameos.remember('problem', null)}
+      >
+        Check again
+      </div>
+    </div>
+  )
 }
 
 function Main({ app, W, H, look, settings, state, scale, round }) {
