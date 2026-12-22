@@ -167,10 +167,11 @@ export function get(app, context) {
   const open = chapters.find((chapter) => chapter.key === app.state.chapter)
   const titleSize = Math.round(u * (open ? 8 : 10))
   const title = open ? open.name : String(app.state.title || '').trim() || 'Contents'
-  // The time, beside the contents' title alone: drawn as the minute turns.
+  // The time, beside the contents' title alone: drawn as the minute turns. A
+  // chapter's page has nothing that changes by itself.
   const now = new Date()
   const twentyFour = on(app.state.twentyFourHour)
-  if (!open) frameos.setNextSleep(60 - now.getSeconds())
+  frameos.setNextSleep(open ? 3600 : 60 - now.getSeconds())
   const height = Math.round(u * 10.5)
   const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
   const foot = Math.round(u * 13)

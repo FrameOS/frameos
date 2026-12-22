@@ -27,6 +27,7 @@
 import std/[hashes, json, monotimes, tables]
 import pixie
 import frameos/types
+from frameos/events_gen import SceneSwitcherId
 import frameos/panel_shape
 import frameos/refresh_interval
 import frameos/layout_choice
@@ -615,7 +616,10 @@ proc rhythmLeaveRender*(scene: FrameScene, passStarted: bool) =
       # wait under a second reads as an animation on an ESP32, which would
       # run another pass at once after every tap.
       var wait = layout.refreshInterval
-      if passHoldsFloor:
+      if layout.standsIn and scene.id.string == SceneSwitcherId:
+        # A home the layout drew in the scene list's place: its own wait.
+        wait = layout.standsInWait
+      elif passHoldsFloor:
         # On e-paper or a deep sleeper the chrome never wakes the frame
         # sooner than the scene it wraps would.
         wait = max(wait, contentInterval(scene))

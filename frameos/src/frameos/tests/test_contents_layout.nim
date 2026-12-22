@@ -143,11 +143,17 @@ suite "the Contents layout":
     wear("layout-contents")
     home("layout-contents")
     check greys(pass()) > 50
+    # Drawn again as the minute turns, whatever the scene list nobody sees asks.
+    let turns = 60 - now().second
+    pass()
+    checkpoint "wakes in " & $shown.refreshInterval & " s, the minute turns in " & $turns
+    check shown.refreshInterval <= turns.float and shown.refreshInterval >= turns.float - 5 or turns <= 5
     layoutState()["twentyFourHour"] = %false
     check greys(pass()) > 50
     # A chapter's page has none.
     layoutState()["chapter"] = %"Games"
     check greys(pass()) == 0
+    check shown.refreshInterval == 3600.0
 
   test "Next goes on through the chapters, and from the last one home":
     for turn in [tapCorner, proc() = send("forward")]:

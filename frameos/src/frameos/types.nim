@@ -456,6 +456,9 @@ type
       ## On a layout: its last render around the scene list drew no `<yield />`,
       ## a home of its own in the list's place (docs/scene-layouts.md "A home
       ## of its own"). The keys are the layout's then.
+    standsInWait*: float
+      ## How long that home asked to wait: the scene list nobody sees has no say
+      ## in the frame's next pass.
     systemScene*: bool
     systemApp*: bool
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its

@@ -297,6 +297,9 @@ what a reboot shows is different. What changes is who the frame listens to:
   else it goes back to the scene, as from the list.
 - **It stays until something is picked.** So does the list itself.
   (A restart comes back on the scene, as ever.)
+- **The wait is the layout's**: its `frameos.setNextSleep`, else its refresh
+  interval, on e-paper too (a clock in it turns with the minute). The unseen
+  list has no say.
 - **A way to the whole list is the layout's to give**: a state flag that makes
   it return `<yield />`, which gives the list its keys back. `scenes` lists
   the scenes.

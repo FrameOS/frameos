@@ -2021,6 +2021,7 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         runEvent(layout, context)
         rhythmLeaveChild(saved)
         layout.standsIn = not layout.slots.anyIt(it.child == self)
+        layout.standsInWait = if context.nextSleep >= 0: context.nextSleep else: layout.refreshInterval
         context.nextSleep = parentSleep
         if top > 0:
           if context.image != view:
