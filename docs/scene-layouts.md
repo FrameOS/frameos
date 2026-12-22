@@ -943,9 +943,9 @@ opens on the chapter's page the scene was picked from (kept on disk, so through
 a deep sleep), and on the contents for a scene that is not in that chapter.
 Next goes on: from the contents to the first chapter, from a chapter to the one
 after it, and Home on the last one is back at the contents. Prev is the same way
-back, leaf by leaf (an arrow held does either). Up, beside a chapter's Prev, is
-the contents at once. A swipe back, or one from the
-bottom, on any page is the contents, and from there the scene. A scene has one
+back, leaf by leaf; an arrow held and a swipe do either. Up, beside a chapter's
+Prev, is the contents at once, and so is a swipe from the bottom on any page. On
+the contents' first leaf a swipe back, or one from the bottom, is the scene. A scene has one
 line at its foot: the page, the scene's name, the Wi-Fi signal and the battery
 where the frame can tell, and the time, turned each minute, on a panel that is
 `app.frame.fast` (a slow one draws the foot with its scene alone, so the time

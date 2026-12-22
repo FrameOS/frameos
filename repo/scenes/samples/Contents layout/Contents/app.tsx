@@ -177,11 +177,13 @@ export function onEvent(app, context) {
     if (onward) onward()
     return true
   }
-  // An arrow held is Prev; a swipe back is the way out, to the contents.
-  if (direction) {
-    if (backward) backward()
+  // Back is Prev, a swipe's and an arrow's held; before the first leaf the
+  // swipe is the way out, of the search and then of the contents.
+  if (backward) {
+    backward()
     return true
   }
+  if (direction) return true
   if (!app.state.chapter && !app.state.finding && !Number(app.state.leaf)) return false
   openChapter('')
   return true

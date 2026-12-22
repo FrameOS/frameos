@@ -140,7 +140,7 @@ suite "the Contents layout":
     check layoutState(){"chapter"}.getStr() == "Games"
     touch(100, 200)
     check went().scene == "cards"
-    send("back")
+    send("back", %*{"home": true})
     pass()
     check layoutState(){"chapter"}.getStr() == ""
     check not went().home
@@ -303,7 +303,8 @@ suite "the Contents layout":
       result.add %*{"id": "b", "name": "B", "category": "Birch"}
     proc place(): (string, int) = (layoutState(){"chapter"}.getStr(), layoutState(){"leaf"}.getInt())
     for (on, back) in [(tapCorner, proc() = touch(60, H - 30)),
-        (proc() = send("forward", %*{"direction": "next"}), proc() = send("back", %*{"direction": "prev"}))]:
+        (proc() = send("forward", %*{"direction": "next"}), proc() = send("back", %*{"direction": "prev"})),
+        (proc() = send("forward"), proc() = send("back"))]:
       wear("layout-contents")
       home("layout-contents")
       var walked = @[place()]
@@ -337,7 +338,7 @@ suite "the Contents layout":
       check layoutState(){"chapter"}.getStr() == ""
       check went().scene == ""
 
-  test "a swipe back, or the list asked for, is the contents from any leaf":
+  test "the list asked for is the contents from any leaf":
     let looped = newEventLoop(EventHost(
       requestRender: proc() = discard,
       selectScene: proc(payload: JsonNode): bool = true,
@@ -361,9 +362,12 @@ suite "the Contents layout":
     wear("layout-contents")
     saveLayoutState("layout-contents", %*{"chapter": "Games", "leaf": 3})
     home("layout-contents")
-    send("back")
+    send("back", %*{"home": true})
     pass()
     check layoutState(){"chapter"}.getStr() == "" and layoutState(){"leaf"}.getInt() == 0
+    # And from there a swipe back is the scene.
+    send("back")
+    check went().home
 
   test "the way back from a scene is the chapter it was opened from":
     proc back(chapter: string, leaf: int, scene: string): (string, int) =
@@ -578,7 +582,7 @@ suite "the Contents layout":
       pass()
       check favourites().elems[^1].getStr() == id
     check shot("starred") != bare
-    send("back")
+    send("back", %*{"home": true})
     pass()
     touch(100, 150) # Favourites
     discard shot("favourites")
