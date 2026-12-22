@@ -53,6 +53,8 @@ export type StoreDeviceScene = {
   // What it needs of a frame (sceneNeeds.ts: fast, touch, keys, linux), left
   // out when nothing.
   needs?: string[];
+  // The day it was first public (UTC, "2026-12-21"), in `sort=latest` alone.
+  added?: string;
 };
 
 export type StoreDeviceSceneInfo = StoreDeviceScene & { description: string };
@@ -144,6 +146,7 @@ function clip(text: string | null | undefined, max: number): string {
 }
 
 type DeviceRow = {
+  added: string;
   category: string | null;
   needs: string[];
   coverKey: string | null;
@@ -172,6 +175,9 @@ function deviceScene(row: DeviceRow, thumb: string | null): StoreDeviceScene {
   };
 }
 
+// When a scene was first public (0093); a row nothing stamped, when it was made.
+const addedAt = sql`coalesce(${storeScenes.publishedAt}, ${storeScenes.createdAt})`;
+
 async function deviceScenes(rows: DeviceRow[]): Promise<StoreDeviceScene[]> {
   const thumbs = await deviceCoverUrls(rows.map((row) => (row.hasPreview ? row.coverKey : null)));
   return rows.map((row, index) => deviceScene(row, thumbs[index] ?? null));
@@ -180,6 +186,7 @@ async function deviceScenes(rows: DeviceRow[]): Promise<StoreDeviceScene[]> {
 function deviceColumns(older: OlderVersion) {
   const offered = offeredColumns(older);
   return {
+    added: sql<string>`to_char(${addedAt} at time zone 'UTC', 'YYYY-MM-DD')`,
     category: storeScenes.category,
     coverKey: sceneCoverObjectKeyAt(offered.version),
     description: offered.description,
@@ -274,7 +281,7 @@ export async function listStoreScenesForDevice(
     .leftJoinLateral(older, sql`true`)
     .where(and(...storeDeviceConditions(filters, older, options.exclude, options.without)))
     .orderBy(
-      ...(options.latest ? [sql`coalesce(${storeScenes.publishedAt}, ${storeScenes.createdAt}) desc`, storeScenes.id] : []),
+      ...(options.latest ? [sql`${addedAt} desc`, storeScenes.id] : []),
       ...(options.prefer ? [sql`(${storeScenes.category} = ${options.prefer}) desc`] : []),
       ...(options.preferNeeds ?? []).map((need) => sql`(${need} = any(${needs})) desc`),
       sql`${storeScenes.featuredAt} desc nulls last`,
@@ -284,9 +291,11 @@ export async function listStoreScenesForDevice(
     )
     .limit(size + 1)
     .offset((page - 1) * size);
+  const listed = rows.slice(0, size);
+  const scenes = await deviceScenes(listed);
   return {
     more: rows.length > size,
-    scenes: await deviceScenes(rows.slice(0, size)),
+    scenes: options.latest ? scenes.map((scene, index) => ({ ...scene, added: listed[index]!.added })) : scenes,
   };
 }
 

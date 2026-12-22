@@ -277,9 +277,12 @@ describe("store repository indexes", () => {
     await seed("Never stamped", 12, null);
     const latest = async (query: string) => {
       const answer = await readJson(await getDeviceScenes(request(`/api/store/device/scenes?sort=latest${query}`)));
+      expect(answer.sort).toBe("latest");
       return { more: answer.more, names: (answer.scenes as { name: string }[]).map((entry) => entry.name) };
     };
     expect(await latest("")).toEqual({ more: false, names: ["Long a draft", "A layout", "Never stamped", "Popular"] });
+    const dated = await readJson(await getDeviceScenes(request("/api/store/device/scenes?sort=latest&limit=1")));
+    expect(dated.scenes).toMatchObject([{ added: "2026-11-20", name: "Long a draft" }]);
     expect(await latest("&limit=3")).toMatchObject({ more: true, names: ["Long a draft", "A layout", "Never stamped"] });
     expect(await latest("&limit=3&page=2")).toEqual({ more: false, names: ["Popular"] });
   });

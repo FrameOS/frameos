@@ -48,6 +48,7 @@ var
   requests: seq[string] ## what the workers were asked, guarded by requestsLock
   page = "" ## the store's answer to a listing (set before the workers are asked)
   realStore = false ## answer as a store holding the repo's samples does (storeAnswer)
+  sortsLatest = true ## that store knows sort=latest
   thumbsOn = true ## that store lists its scenes' covers
 initLock(requestsLock)
 
@@ -109,6 +110,9 @@ proc storeAnswer(url: string): string =
   let start = min(rows.len, (pageNumber - 1) * limit)
   let stop = min(rows.len, start + limit)
   var answer = %*{"page": pageNumber, "more": stop < rows.len, "scenes": rows[start ..< stop]}
+  if sortsLatest and params.hasKey("sort"):
+    answer["sort"] = %params["sort"]
+    for i, row in answer["scenes"].getElems(): row["added"] = %("2026-12-" & align($(21 - min(20, i)), 2, '0'))
   if params.getOrDefault("categories") == "1":
     answer["categories"] = newJArray()
     for (slug, title) in Shelves:
@@ -607,7 +611,7 @@ suite "the Scene store scene":
         if p.r != q.r or p.g != q.g or p.b != q.b: return false
     true
 
-  test "Latest on a wide window is a grid with no side panel, and on e-paper pages":
+  test "Latest on a wide window is a list with no side panel, and on e-paper pages":
     problems = @[]
     realStore = true
     defer: realStore = false
@@ -625,7 +629,7 @@ suite "the Scene store scene":
     discard settle()
     discard draw(scene, config, "wide-latest")
     check requested("sort=latest").len >= 1
-    scene.tap(60, 150) # a tile where the side panel would be
+    scene.tap(60, 150) # a row where the side panel would be
     discard draw(scene, config, "wide-latest-detail")
     check scene.state{"spot"}{"detail"}{"name"}.getStr().len > 0
     discard settle()
@@ -649,6 +653,29 @@ suite "the Scene store scene":
     check scene.state{"spot"}{"page"}.getInt() == 2
     check problems.len == 0
     if problems.len > 0: echo problems
+
+  test "a store that cannot sort by the newest is not shown as Latest":
+    realStore = true
+    sortsLatest = false
+    defer:
+      realStore = false
+      sortsLatest = true
+    for (name, device, width, height) in [("lcd", "framebuffer", 480, 480), ("paper", "waveshare.EPD_7in5_V2", 480, 800)]:
+      let config = frame(width, height, device)
+      var pictures: seq[Image]
+      for spot in [%*{"tab": "latest"}, %*{"cat": "photos"}]:
+        let scene = load(config)
+        scene.state["spot"] = spot
+        discard draw(scene, config, "unsorted-" & name & "-loading")
+        discard settle()
+        pictures.add draw(scene, config, "unsorted-" & name)
+      # A line of words and a button, no tiles: far less on it than a shelf.
+      proc busy(image: Image): int =
+        for y in 100 ..< 200:
+          for x in 0 ..< image.width:
+            if image[x, y] != image[2, 2 + 95]: inc result
+      checkpoint name & " " & $busy(pictures[0]) & " " & $busy(pictures[1])
+      check busy(pictures[0]) * 4 < busy(pictures[1])
 
   test "Latest is the whole store, the newest first, and keeps its place":
     problems = @[]

@@ -1,5 +1,5 @@
 // The FrameOS scene store, on the frame. Latest | Scenes | Layouts: Latest is
-// everything in the store, the newest first, one grid; the other two are filed by
+// everything in the store, the newest first, a list; the other two are filed by
 // category: a wide window lists the categories down its left side, always on
 // the screen, beside the category picked (Featured first), and a narrow one
 // shows them as its front, a grid of tiles as the scenes in them are, a
@@ -105,6 +105,7 @@ let openScene = () => {}
 
 const WORDS = {
   offline: 'The frame is offline.',
+  no_latest: 'This store cannot list its newest scenes yet.',
   store_unavailable: 'The store did not answer. Try again in a moment.',
   plane_unavailable: 'The control plane did not answer. Try again in a moment.',
   plane_update_required: 'Installing from the frame needs a newer version of its control plane.',
@@ -253,14 +254,14 @@ function paramsFor(view, look, page, limit, needShelves) {
 function kept(key) {
   if (pages.has(key)) return pages.get(key)
   const page = frameos.recall('p:' + key)
-  if (!page || !Array.isArray(page.scenes)) return null
+  if (!page || !Array.isArray(page.scenes) || unsorted(key, page)) return null
   pages.set(key, page)
   return page
 }
 
 function keep(key, answer, look) {
   const before = pages.get(key)
-  const page = { at: Date.now(), more: !!answer.more, scenes: answer.scenes.slice(0, CHUNK), categories: answer.categories }
+  const page = { at: Date.now(), more: !!answer.more, sort: answer.sort, scenes: answer.scenes.slice(0, CHUNK), categories: answer.categories }
   pages.set(key, page)
   frameos.remember('p:' + key, page)
   const ages = frameos.recall('ages') || {}
@@ -299,6 +300,9 @@ const failedRecently = (key) => {
 }
 
 const answered = (answer) => answer && Array.isArray(answer.scenes)
+// A store from before `sort=latest` answers it with its most downloaded first,
+// and says no `sort`: not shown as the newest.
+const unsorted = (key, answer) => key.includes('sort=latest') && answer.sort !== 'latest'
 
 // One store scene's own row ({id, name, category, version, ...}, as a listing
 // has it), for a page opened by its id (the public field `open`): kept while
@@ -353,6 +357,7 @@ function fetchListing(url, key, look) {
     .then((r) => (r.ok ? r.json() : Promise.reject(r.status === 429 ? 'rate_limited' : 'store_unavailable')))
     .then((answer) => {
       if (!answered(answer)) throw 'store_unavailable'
+      if (unsorted(key, answer)) throw 'no_latest'
       failures.delete(key)
       keep(key, answer, look)
     })
@@ -384,7 +389,9 @@ function listing(spot, params, env, ask) {
         const response = frameos.httpRequest(url, { timeoutMs: 15000 })
         if (response.status === 429) code = 'rate_limited'
         const answer = response.status === 200 && response.body ? JSON.parse(response.body) : null
-        if (answered(answer)) {
+        if (answered(answer) && unsorted(key, answer)) {
+          code = 'no_latest'
+        } else if (answered(answer)) {
           keep(key, answer, env.look)
           page = pages.get(key)
           code = ''
@@ -588,6 +595,14 @@ function markTone(look, mark) {
   return mark === UP ? 'bg-[#facc15] text-[#1c1917]' : 'bg-[#16a34a] text-white'
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+// "2026-12-21" as "21 December", with its year when that is not this one.
+function dayOf(added) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(added || '')
+  if (!m || !MONTHS[m[2] - 1]) return ''
+  return `${Number(m[3])} ${MONTHS[m[2] - 1]}${Number(m[1]) === new Date().getFullYear() ? '' : ' ' + m[1]}`
+}
+
 const letterOf = (name) => (name || '?').trim().charAt(0).toUpperCase()
 
 // A tile's shape for a grid `tile` wide: with pictures (a fast panel), the
@@ -601,12 +616,21 @@ function shapeOf(look, tile) {
   return { w: tile, pictures, box, boxH, h: (pictures ? 4 : 8) + boxH + 6 + 30 + 4 }
 }
 
+// A row of Latest, as wide as the page: the picture (its icon where the grid
+// has icons) with what is said of the scene to its right.
+function rowShapeOf(look, width) {
+  const pictures = look.fast
+  const box = pictures ? Math.round(Math.min(PICTURE, width * 0.32)) : ICON
+  const boxH = pictures ? Math.round((box * 3) / 4) : box
+  return { w: width, pictures, box, boxH, h: Math.max(boxH, 72) + 8, row: true }
+}
+
 // A scene in the grid: its picture (the cover's thumbnail, decoded at the size
 // it is drawn, on its category's color until it is in) with its icon as a
 // badge, or its icon on that color where there is no picture or no room for
 // pictures, else its first letter;
 // its name under it, and a mark at the corner for what the frame holds of it.
-function Tile({ look, scene, base, facts, shape }) {
+function Tile({ look, scene, base, facts, shape, spot }) {
   const { mine, preview, newer } = standing(scene, facts)
   return (
     <TileView
@@ -624,20 +648,23 @@ function Tile({ look, scene, base, facts, shape }) {
       press={look.press}
       pageColor={look.pageColor}
       z={zoom}
+      muted={look.muted}
+      row={!!shape.row}
+      info={shape.row ? [dayOf(scene.added), shelfTitle(spot, scene.category), scene.by].filter(Boolean).join(' · ') : ''}
     />
   )
 }
 
 // The tile itself, from plain values only, so that memo() finds it the same
 // render after render (its tap made inside, as memo() wants).
-const TileView = remembered(({ scene, thumb, mark, tone, w, h, box, boxH, pictures, hue, press, pageColor }) => {
+const TileView = remembered(({ scene, thumb, mark, tone, w, h, box, boxH, pictures, hue, press, pageColor, muted, row, info }) => {
   const icon = iconOf(scene)
   // Pictures nearly square in the corners, icons as an app's.
   const r = pictures ? 4 : 12
   return (
     <div
       look="option"
-      className={`flex flex-col items-center gap-[${px(6)}] w-[${px(w)}] h-[${px(h)}] pt-[${px(pictures ? 4 : 8)}] rounded-[${px(10)}] shrink-0 ${press}`}
+      className={`flex ${row ? `gap-[${px(14)}]` : `flex-col gap-[${px(6)}] pt-[${px(pictures ? 4 : 8)}]`} items-center w-[${px(w)}] h-[${px(h)}] rounded-[${px(10)}] shrink-0 ${press}`}
       onClick={() => openScene(scene)}
     >
       <div className={`relative w-[${px(box)}] h-[${px(boxH)}] shrink-0`}>
@@ -661,7 +688,15 @@ const TileView = remembered(({ scene, thumb, mark, tone, w, h, box, boxH, pictur
           </div>
         ) : null}
       </div>
-      <span className={`w-full px-[${px(4)}] text-[${px(12)}] leading-[${px(15)}] text-center line-clamp-2`}>{scene.name}</span>
+      {row ? (
+        <div className={`flex flex-col flex-1 min-w-0 gap-[${px(3)}]`}>
+          <span className={`text-[${px(16)}] leading-[${px(20)}] font-bold truncate`}>{scene.name}</span>
+          <span look="muted" className={`text-[${px(12)}] leading-[${px(15)}] truncate ${muted}`}>{info}</span>
+          {scene.about ? <span className={`text-[${px(13)}] leading-[${px(16)}] line-clamp-2`}>{scene.about}</span> : null}
+        </div>
+      ) : (
+        <span className={`w-full px-[${px(4)}] text-[${px(12)}] leading-[${px(15)}] text-center line-clamp-2`}>{scene.name}</span>
+      )}
     </div>
   )
 })
@@ -684,7 +719,7 @@ function gridWants(y) {
 const Gap = ({ height }) => (height > 0 ? <div className={`h-[${px(height)}] shrink-0`} /> : null)
 
 // `items` in rows of `cols` tiles; a missing one (still loading) a placeholder.
-function Rows({ look, items, cols, shape, base, facts, from = 0, to }) {
+function Rows({ look, items, cols, shape, base, facts, spot, from = 0, to }) {
   const rows = []
   const last = Math.min(to == null ? Math.ceil(items.length / cols) : to, Math.ceil(items.length / cols))
   for (let r = from; r < last; r++) {
@@ -692,9 +727,9 @@ function Rows({ look, items, cols, shape, base, facts, from = 0, to }) {
       <div className={`flex gap-[${px(GAP)}] h-[${px(shape.h)}] shrink-0`}>
         {items.slice(r * cols, r * cols + cols).map((scene) =>
           scene ? (
-            Tile({ look, scene, base, facts, shape })
+            Tile({ look, scene, base, facts, shape, spot })
           ) : (
-            <div className={`flex flex-col items-center w-[${px(shape.w)}] pt-[${px(shape.pictures ? 4 : 8)}] shrink-0`}>
+            <div className={`flex flex-col ${shape.row ? 'justify-center' : `items-center pt-[${px(shape.pictures ? 4 : 8)}]`} w-[${px(shape.w)}] shrink-0`}>
               <div className={`w-[${px(shape.box)}] h-[${px(shape.boxH)}] rounded-[${px(shape.pictures ? 4 : 12)}] ${look.placeholder}`} />
             </div>
           )
@@ -1211,8 +1246,9 @@ function getInRoom(app, frame, context) {
   const paneHead = side && level >= 1 ? HEAD : 0
   const room = paneWidth - PAD * 2
   const least = look.fast ? PICTURE : TILE
-  const cols = Math.max(2, Math.floor((room + GAP) / (least + GAP)))
-  const shape = shapeOf(look, Math.floor((room - GAP * (cols - 1)) / cols))
+  // Latest is a list: a scene a row.
+  const cols = latest ? 1 : Math.max(2, Math.floor((room + GAP) / (least + GAP)))
+  const shape = latest ? rowShapeOf(look, room) : shapeOf(look, Math.floor((room - GAP * (cols - 1)) / cols))
   const rowHeight = shape.h + GAP
   const footerHeight = (!look.fast && level === 1 ? 46 : status ? 30 : 0) || under / zoom
   const bodyHeight = Math.max(rowHeight, height - headerHeight - footerHeight - paneHead)
@@ -1393,7 +1429,7 @@ function getInRoom(app, frame, context) {
             else if (e.direction === 'right') turn(-1)
           }}
         >
-          <Rows look={look} items={loading ? Array(pageCols).fill(null) : scenes} cols={pageCols} shape={pageShape} base={base} facts={facts} />
+          <Rows look={look} items={loading ? Array(pageCols).fill(null) : scenes} cols={pageCols} shape={pageShape} base={base} facts={facts} spot={spot} />
         </div>
       )
     const arrow = (by, on) => (
@@ -1470,7 +1506,7 @@ function getInRoom(app, frame, context) {
         list,
         <div className={`flex flex-col gap-[${px(GAP)}] px-[${px(PAD)}] pt-[${px(PAD_TOP)}] pb-[${px(PAD)}]`}>
           <Gap height={from * rowHeight - GAP} />
-          <Rows look={look} items={items} cols={cols} shape={shape} base={base} facts={facts} from={from} to={to} />
+          <Rows look={look} items={items} cols={cols} shape={shape} base={base} facts={facts} spot={spot} from={from} to={to} />
           <Gap height={(rows - to) * rowHeight - GAP} />
         </div>
       ),

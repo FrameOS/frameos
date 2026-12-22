@@ -54,6 +54,9 @@ async function handleGet(request: NextRequest) {
       page,
       more,
       scenes,
+      // Said back, so the app knows it was heard: a cloud from before it lists
+      // the most downloaded first.
+      ...(options.latest ? { sort: "latest" } : {}),
       ...(params.get("categories") === "1" ? { categories: storeDeviceCategories(options.without) } : {}),
     },
     { headers: { "access-control-allow-origin": "*", "cache-control": "public, max-age=60" } },

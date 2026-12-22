@@ -172,10 +172,15 @@ itself above that.
 The app's first split is **Latest | Scenes | Layouts**. Latest is everything
 the store offers this frame, layouts included, in one list by when each scene
 was first public (`store_scenes.published_at`, stamped once: a scene made
-private and public again is not new, and neither is a new version). It scrolls,
+private and public again is not new, and neither is a new version). A scene is
+a row: its picture (its icon on e-paper that refreshes whole), and to the right
+its name, the day it was added (`added`), its category, who made it and what it
+is. It scrolls,
 or turns pages on e-paper, and has no categories, so a wide window has no side
 panel there. It keeps where it was scrolled apart from the categories' lists.
-Far down, the pages above what shows are not fetched again: an ESP32 keeps
+The answer says `sort: "latest"` back; without it (a cloud from before 0093,
+which lists the most downloaded first) the app says the store cannot list its
+newest yet. Far down, the pages above what shows are not fetched again: an ESP32 keeps
 eight, fewer than the store has.
 
 ### Categories
