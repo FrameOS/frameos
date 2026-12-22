@@ -2009,7 +2009,9 @@ A box with `overflow-y-auto` (or `-scroll`, `overflow-x-auto`,
 - **`scrollTop={y}`** scrolls the box to `y` when the app changes it (a file
   opened at the top, or where it was left), kept in range; the same value
   render after render leaves the box where a finger took it, as a browser
-  does. The two together make a **virtualized list**: a box as tall as all
+  does. So another list shown in the same place at the same `y` is where the
+  last one was left: give it another place in the tree (the Scene store's
+  `place`, an empty box before it). The two together make a **virtualized list**: a box as tall as all
   its rows, spacers for the rows out of sight, and only the rows around
   `scrollTop` built and laid out. The Code editor does this with 2,000-line
   files (`docs/code-editor.md` "The file open").

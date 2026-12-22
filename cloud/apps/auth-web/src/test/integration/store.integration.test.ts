@@ -431,6 +431,8 @@ describe("store publish and distribution", () => {
     expect(firstScene.slug).toBe("sunrise-clock");
     expect(firstScene.version).toBe(1);
     expect(firstScene.visibility).toBe("public");
+    const [stamped] = await db.select({ at: storeScenes.publishedAt }).from(storeScenes);
+    expect(stamped!.at).toBeInstanceOf(Date);
     expect(firstScene.url).toBe(`${baseUrl}/s/sunrise-clock`);
 
     // Same name, same account → version 2 of the same scene, and an
@@ -1105,6 +1107,24 @@ describe("store publish and distribution", () => {
       ctx(sceneId),
     );
     expect(ownerPatch.status).toBe(200);
+
+    // When it was first public is kept through private and back: the order of
+    // the store's Latest.
+    const publishedAt = async () =>
+      (await db.select({ at: storeScenes.publishedAt }).from(storeScenes).where(eq(storeScenes.id, sceneId)))[0]!.at;
+    const first = await publishedAt();
+    expect(first).toBeInstanceOf(Date);
+    for (const visibility of ["private", "public"]) {
+      const flipped = await patchScene(
+        request(`/api/account/scenes/${sceneId}`, "PATCH", {
+          body: { visibility },
+          headers: { origin: baseUrl },
+        }),
+        ctx(sceneId),
+      );
+      expect(flipped.status).toBe(200);
+    }
+    expect(await publishedAt()).toEqual(first);
 
     const publicRepo = await readJson(
       await getRepositoryJson(request("/api/store/repository.json", "GET")),

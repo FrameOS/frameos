@@ -137,7 +137,8 @@ lists for frames at `GET /api/store/device/scenes`: the store front's filters
 the newest version that runs on it, below), `page`, `limit`
 (1 to 24: the app asks 24 while it scrolls, a screenful of its grid on
 e-paper), `prefer` (a shelf, or the need `fast`, that goes
-first), `exclude` (shelves left out, comma separated), `without` (what the
+first), `sort=latest` (the newest in the store first, "Latest" below), `exclude`
+(shelves left out, comma separated), `without` (what the
 frame cannot run: `fast`, `linux`; below) and `categories=1` for the shelves
 (`{slug, title, layout?}`, `layout: true` on the two layouts' shelves). The
 app before needs asked `prefer=realtime` / `exclude=realtime` of the Real time
@@ -165,6 +166,22 @@ fetches it from the CDN itself: the store scaling its own pictures, not a
 proxy for a frame's images. The app takes the `thumb` for a picture up to 640
 px wide (cards everywhere, a scene's page on a small screen) and the cover
 itself above that.
+
+### Latest
+
+The app's first split is **Latest | Scenes | Layouts**. Latest is everything
+the store offers this frame, layouts included, in one list by when each scene
+was first public (`store_scenes.published_at`, stamped once: a scene made
+private and public again is not new, and neither is a new version). A scene is
+a row: its picture (its icon on e-paper that refreshes whole), and to the right
+its name, the day it was added (`added`), its category, who made it and what it
+is. It scrolls,
+or turns pages on e-paper, and has no categories, so a wide window has no side
+panel there. It keeps where it was scrolled apart from the categories' lists.
+The answer says `sort: "latest"` back; without it (a cloud from before 0093,
+which lists the most downloaded first) the app says the store cannot list its
+newest yet. Far down, the pages above what shows are not fetched again: an ESP32 keeps
+eight, fewer than the store has.
 
 ### Categories
 
