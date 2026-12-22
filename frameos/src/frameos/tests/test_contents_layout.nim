@@ -10,6 +10,9 @@ import ../scene_rhythm
 import ../scenes
 import ../types
 import ../js_runtime/app_runtime
+import ../ui/events
+import ../ui/keyboard
+import ../ui/layout
 import frameos/scene_listing
 import frameos/frame_settings_hooks
 from system/apps import systemSceneExport
@@ -112,7 +115,7 @@ proc hold(x, y: int) = touch(x, y, ["pointerDown", "longPress", "pointerUp"])
 
 proc tapCorner() =
   ## A finger at the bottom right, where Next is, and Home on the last page.
-  touch(W - 60, H - 30)
+  touch(W - 60, H - 60)
 
 proc favourites(): JsonNode = parseJson(favouriteScenes())
 
@@ -144,26 +147,97 @@ suite "the Contents layout":
     send("back")
     check went().home
 
-  test "the time stands in grey beside the contents' title, and nowhere else":
-    proc greys(image: Image): int =
-      ## Pixels of the time's own grey, right of the title.
-      for y in 20 ..< 110:
-        for x in W div 2 ..< W:
-          if image[x, y] == rgbx(128, 128, 128, 255): inc result
+  test "the foot ends every page: the scene that is open and the time":
+    proc foot(image: Image, x0, x1: int): string =
+      for y in H - 26 ..< H:
+        for x in x0 ..< x1: result.add char(image[x, y].r)
+    for chapter in ["", "Games"]:
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": chapter, "opened": "cards"})
+      home("layout-contents")
+      # Drawn again as the minute turns, whatever the scene list nobody sees asks.
+      let turns = 60 - now().second
+      let page = pass()
+      checkpoint "wakes in " & $shown.refreshInterval & " s, the minute turns in " & $turns
+      check shown.refreshInterval <= turns.float and shown.refreshInterval >= turns.float - 5 or turns <= 5
+      # The one name on every page of the book.
+      layoutState()["opened"] = %"maze"
+      check foot(pass(), 10, 200) != foot(page, 10, 200)
+      layoutState()["opened"] = %""
+      let none = pass()
+      check foot(none, 10, 200) == repeat(char(255), 190 * 26)
+      check foot(none, W - 80, W) != repeat(char(255), 80 * 26)
+      # Switched off, nothing turns.
+      layoutState()["foot"] = %false
+      pass()
+      check shown.refreshInterval == 3600.0
+
+  test "a word typed finds the scenes, and the keyboard stays while they change":
+    proc shot(name: string) =
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"): canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / name & ".png")
+    proc query(): string = layoutState(){"query"}.getStr()
+    proc types(text: string) =
+      ## On the keyboard on the screen, a finger a letter.
+      for letter in text:
+        let target = uiTarget("layout-contents", 2, create = false)
+        for r in target.regions:
+          if r.handlers[ueClick] - 1 == KeyBase + ord(letter):
+            touch(int(frameKeyboard.sceneX + target.offsetX + r.x + r.w / 2),
+              int(frameKeyboard.sceneY + target.offsetY + r.y + r.h / 2))
+            break
+        pass()
+    let up = proc(): bool = keyboardShown("layout-contents")
     wear("layout-contents")
     home("layout-contents")
-    check greys(pass()) > 50
-    # Drawn again as the minute turns, whatever the scene list nobody sees asks.
-    let turns = 60 - now().second
+    shot("search-0")
+    check not up()
+    touch(W - 90, 65) # the search, across from the title
+    shot("search-1")
+    check up()
+    types("c")
+    shot("search-2")
+    check query() == "c" and up()
+    types("h")
+    check query() == "ch" and up() # Chess, Chores
+    shot("search-3")
+    touch(100, 100)
+    check went().scene in ["chess", "chores"]
+    # A category's name finds its scenes too, a scene's own name first.
+    for (typed, first) in [("games", "chess"), (" maze ", "maze"), ("clock ti", "tick")]:
+      home("layout-contents")
+      touch(W - 90, 65)
+      pass()
+      check up()
+      types(typed)
+      touch(100, 100)
+      check went().scene == first
+    # None: said, and the cross empties the field.
+    home("layout-contents")
+    touch(W - 90, 65)
     pass()
-    checkpoint "wakes in " & $shown.refreshInterval & " s, the minute turns in " & $turns
-    check shown.refreshInterval <= turns.float and shown.refreshInterval >= turns.float - 5 or turns <= 5
-    layoutState()["twentyFourHour"] = %false
-    check greys(pass()) > 50
-    # A chapter's page has none.
-    layoutState()["chapter"] = %"Games"
-    check greys(pass()) == 0
-    check shown.refreshInterval == 3600.0
+    types("zebra")
+    shot("search-none")
+    touch(W - 60, 40)
+    pass()
+    check query() == ""
+    # Back puts the keyboard away, then the search, then goes to the scene.
+    touch(W - 90, 65)
+    pass()
+    types("a")
+    send("back")
+    shot("search-kept")
+    check not up() and query() == "a"
+    send("back")
+    pass()
+    check query() == ""
+    check not went().home
+    send("back")
+    check went().home
+    # A scene opened is the search's end.
+    saveLayoutState("layout-contents", %*{"query": "a"})
+    show("cards")
+    check query() == ""
 
   test "Next goes on through the chapters, and from the last one home":
     for turn in [tapCorner, proc() = send("forward")]:
@@ -186,7 +260,7 @@ suite "the Contents layout":
       for i in 1 .. 20: result.add %*{"id": "a" & $i, "name": "A" & $i, "category": "Amber"}
       result.add %*{"id": "b", "name": "B", "category": "Birch"}
     proc place(): (string, int) = (layoutState(){"chapter"}.getStr(), layoutState(){"leaf"}.getInt())
-    for (on, back) in [(tapCorner, proc() = touch(60, H - 30)),
+    for (on, back) in [(tapCorner, proc() = touch(60, H - 60)),
         (proc() = send("forward", %*{"direction": "next"}), proc() = send("back", %*{"direction": "prev"}))]:
       wear("layout-contents")
       home("layout-contents")
@@ -389,7 +463,7 @@ suite "the Contents layout":
     check rightmost(true, false) != slow
 
   test "Settings opens the frame page, and only where there is one":
-    proc tapped(x = 60, y = H - 30): JsonNode =
+    proc tapped(x = 60, y = H - 60): JsonNode =
       ## What a tap at the bottom left, or at `x` and `y`, sends.
       wear("layout-contents")
       home("layout-contents")
@@ -402,12 +476,14 @@ suite "the Contents layout":
     defer: frameSettingsRead = before
     frameSettingsRead = nil
     check tapped().isNil
+    check tapped(W - 30, H - 15).isNil
     check tapped(100, 60).isNil
     frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
     check tapped(){"page"}.getStr() == "frame"
-    # The title and the time open the layout's own.
+    # The title and the time open the layout's own, and the search does not.
     check tapped(100, 60){"page"}.getStr() == "layout"
-    check tapped(W - 80, 60){"page"}.getStr() == "layout"
+    check tapped(W - 30, H - 15){"page"}.getStr() == "layout"
+    check tapped(W - 90, 65).isNil
     # A key's walk starts at the chapters all the same.
     home("layout-contents")
     press("next")
