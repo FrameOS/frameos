@@ -921,11 +921,9 @@ fastest it renders, whatever the chrome's clock says.
 
 `Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
-the scenes its pages, any number of them. Across from its title is a
-search, a grey lens (none on a frame with keys alone): a tap opens its field
-where the title is and brings the keyboard, and what is typed lists the scenes
-whose name or category holds every word, by name first, in the chapters' place. Enter opens the only one left; the cross or a swipe back
-ends the search, and so does opening a scene. The first chapter is the frame's favourites (docs/scene-switcher.md
+the scenes its pages, any number of them. The time stands in grey across from
+its title (24-hour unless `twentyFourHour` is off), drawn again as the minute
+turns. The first chapter is the frame's favourites (docs/scene-switcher.md
 "Favourites", the same list), numbered i, ii, iii as a book's front matter is,
 the Scene store always i where it is installed; a name held in any chapter
 opens a menu that adds or removes one, and a favourite has a star after its
@@ -941,13 +939,11 @@ a deep sleep), and on the contents for a scene that is not in that chapter.
 Next goes on: from the contents to the first chapter, from a chapter to the one
 after it, and Home on the last one is back at the contents. Prev is the same way
 back, leaf by leaf (an arrow held does either). A swipe back, or one from the
-bottom, on any page is the contents, and from there the scene. Every page, a
-scene's and the book's own, has one line at its foot (`foot`): the page and the
-name of the scene that is open, the Wi-Fi signal and the battery where the frame
-can tell, and the time (24-hour unless `twentyFourHour` is off), turned each
-minute. Under a scene the time is left out on a panel that is not
-`app.frame.fast`: a slow one draws the foot with its scene alone, so the time
-would be the picture's. `test_contents_layout.nim` uses it by keys.
+bottom, on any page is the contents, and from there the scene. A scene has one
+line at its foot: the page, the scene's name, the Wi-Fi signal and the battery
+where the frame can tell, and the time, turned each minute, on a panel that is
+`app.frame.fast` (a slow one draws the foot with its scene alone, so the time
+would be the picture's). `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 

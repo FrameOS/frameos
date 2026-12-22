@@ -270,8 +270,7 @@ type
     motionDue: bool ## the render under way drew motion under way: it asks for the next frame
       ## Whether a field of the UI had the keyboard up at the render before: a
       ## system app lays its page out around the keys (a round panel's
-      ## settings), and so does a layout around the frame's, so their coming
-      ## or going asks its get() again.
+      ## settings), so their coming or going asks its get() again.
     ownSleep: float
       ## The `frameos.setNextSleep` the last whole get() asked for (-1: none),
       ## and when: a render that only runs the components a handler's signals
@@ -7169,11 +7168,7 @@ proc gets[T: Image | Value](runtime: JsAppRuntime, owner: AppRoot, configJson: J
     # pointer's render after it may lay the old tree out again.
     let handled = not target.isNil and target.full
     let typing = not target.isNil and target.input.keyboard and target.input.focus > 0
-    # And a layout whose own field has the keyboard, which docked takes its
-    # rows off the layout's canvas (interpreter.placeKeys): laid out from the
-    # tree of the whole panel, its last lines ran into one another.
-    let keysMoved = typing != runtime.lastJsxTyping and (owner.scene.systemApp or
-      (not frameKeyboard.desktop and frameKeyboard.around == owner.scene.id.string))
+    let keysMoved = owner.scene.systemApp and typing != runtime.lastJsxTyping
     runtime.lastJsxTyping = typing
     if not target.isNil and (target.partial or target.full):
       # Handlers ran since the last render: when every one set signals and
