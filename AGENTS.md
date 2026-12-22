@@ -390,7 +390,7 @@
   hears it; every hardware preset's map is the button standard's
   (docs/buttons.md, below), never written by hand. A Linux frame never given
   a map runs its device's:
-  every HyperPixel's left/right edge swipe is `back`/`forward` (the scene's
+  every HyperPixel's and HDMI screen's left/right edge swipe is `back`/`forward` (the scene's
   own, never a scene switch), up from the bottom
   the scene switcher and down from the top the frame page (as the SenseCAP
   preset does), every Inky Impression's A to D the standard's

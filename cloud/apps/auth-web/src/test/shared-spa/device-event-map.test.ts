@@ -18,12 +18,13 @@ function nimMap(name: string): unknown {
 }
 
 describe("deviceEventMap", () => {
-  it("gives every HyperPixel, and an Android frame, back and forward from the left and the right edge, up from the bottom the scene switcher and down from the top the frame's settings", () => {
+  it("gives every HyperPixel, HDMI screen and Android frame back and forward from the left and the right edge, up from the bottom the scene switcher and down from the top the frame's settings", () => {
     for (const device of [
       "pimoroni.hyperpixel4sq_touch",
       "pimoroni.hyperpixel4_touch",
       "pimoroni.hyperpixel2r",
       "hdmi.waveshare_5in0_1080x1080",
+      "framebuffer",
       "android.frame",
     ]) {
       expect(deviceEventMap(device)).toEqual([
@@ -36,7 +37,8 @@ describe("deviceEventMap", () => {
   });
 
   it("is nothing for a device that comes with no map", () => {
-    expect(deviceEventMap("framebuffer")).toBeNull();
+    expect(deviceEventMap("web_only")).toBeNull();
+    expect(deviceEventMap("waveshare.EPD_7in5_V2")).toBeNull();
     expect(deviceEventMap(null)).toBeNull();
     expect(deviceEventMap(undefined)).toBeNull();
   });

@@ -60,6 +60,7 @@ suite "HDMI panels by name":
       check isHdmiDevice(panel.device)
       check deviceEventMap(panel.device) == deviceEventMap("pimoroni.hyperpixel2r")
     check not panelIsRound("framebuffer")
-    check deviceEventMap("framebuffer").isNil
+    check deviceEventMap("framebuffer") == deviceEventMap("pimoroni.hyperpixel2r")
+    check deviceEventMap("web_only").isNil
     check not panelIsRound("hdmi.some_later_panel")
     check isHdmiDevice("hdmi.some_later_panel")
