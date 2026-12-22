@@ -13,22 +13,6 @@ const on = (value) => value !== false && value !== 'false'
 // none last. A scene's page is its place in the book, counted through it.
 // A key that is no category's name.
 const FAVOURITES = '*favourites'
-// Numbered as a book's front matter is: i, ii, iii.
-export const roman = (n) =>
-  [
-    [100, 'c'],
-    [90, 'xc'],
-    [50, 'l'],
-    [40, 'xl'],
-    [10, 'x'],
-    [9, 'ix'],
-    [5, 'v'],
-    [4, 'iv'],
-    [1, 'i'],
-  ].reduce((said, [worth, letter]) => {
-    for (; n >= worth; n -= worth) said += letter
-    return said
-  }, '')
 
 // The favourites, which a runtime from before 2026.12.8 has not (null): the
 // frame's own list, the same the scene list shows.
@@ -237,7 +221,7 @@ const Line = ({ name, page, size, height, bold, open, star, icon, ink, onClick, 
     <div
       className={`flex flex-1 justify-end overflow-hidden h-[${Math.round(size * 1.3)}px] ml-[${Math.round(size * 0.4)}px]`}
     >
-      <span className="shrink-0 whitespace-nowrap">{DOTS}</span>
+      {page === '' ? null : <span className="shrink-0 whitespace-nowrap">{DOTS}</span>}
     </div>
     <span className={`shrink-0 pl-[${Math.round(size * 0.4)}px]`}>{String(page)}</span>
   </div>
@@ -345,8 +329,10 @@ export function get(app, context) {
   const frame = app.frame
   const W = context.imageWidth ?? frame.width
   const H = context.imageHeight ?? frame.height
-  // Of the whole panel: the keyboard takes its rows off the canvas's height.
-  const u = Math.max(Math.min(W, Math.max(H, frame.height || 0)) / 100, 3.2)
+  // The canvas's height with no keyboard, which takes its rows off it: the side
+  // of the panel (as it is made, not as it is turned) that is not its width.
+  const whole = Math.max(H, Math.abs(W - frame.width) <= Math.abs(W - frame.height) ? frame.height : frame.width)
+  const u = Math.max(Math.min(W, whole) / 100, 3.2)
   const inset = Math.ceil((context.cornerRadius || 0) * 0.35)
   const look = frame.paper ? 'bg-white text-black' : 'bg-black text-white'
   const line = frame.paper ? 'border-black' : 'border-[#555555]'
@@ -404,8 +390,8 @@ export function get(app, context) {
 
   const pad = Math.max(Math.round(u * 8), inset)
   const ink = frame.paper ? '#000000' : '#ffffff'
-  // The first chapter: the favourites, in the order they were picked, by
-  // numerals of their own. One the frame no longer has is left out.
+  // The first chapter: the favourites, in the order they were picked, each by
+  // the page it has in its own chapter. One the frame no longer has is left out.
   const loved = favouritesOf(frame.scenes || [])
   if (loved) {
     const every = chapters.flatMap((chapter) => chapter.pages)
@@ -413,8 +399,8 @@ export function get(app, context) {
     chapters.unshift({
       key: FAVOURITES,
       name: 'Favourites',
-      page: 'i',
-      pages: picked.map((page, i) => ({ ...page, page: roman(i + 1) })),
+      page: '', // pages from all over the book
+      pages: picked,
     })
   }
   const open = chapters.find((chapter) => chapter.key === app.state.chapter)
@@ -423,7 +409,7 @@ export function get(app, context) {
   const keysOnly =
     frame.paper && Array.isArray(map) && map.length > 0 && map.every((rule) => rule && rule.event === 'button')
   const finds = !open && !keysOnly
-  const typing = finds && H < (frame.height || H) * 0.85
+  const typing = finds && H < whole * 0.85
   if (typing && !app.state.finding) search('')
   const finding = finds && (typing || on(app.state.finding || false))
   const query = finding ? String(app.state.query || '') : ''

@@ -1,4 +1,4 @@
-import std/[json, options, os, strutils, tables, times, unittest]
+import std/[json, options, os, sequtils, strutils, tables, times, unittest]
 import pixie
 import ../channels
 import ../event_loop
@@ -214,6 +214,24 @@ suite "the Contents layout":
       types(typed)
       touch(100, 100)
       check went().scene == first
+    # A name held there is made a favourite, over the keyboard and without it,
+    # and the search stays.
+    discard favouriteScenes("[]")
+    defer: discard favouriteScenes("[]")
+    for away in [false, true]:
+      opened()
+      types("ch")
+      if away:
+        send("back")
+        pass()
+      for (line, id) in [(100, "chess"), (150, "chores")]:
+        hold(100, line)
+        shot("search-menu " & $away)
+        check layoutState(){"menu"}.getStr() == id
+        touch(100, line + 105) # the menu's second
+        pass()
+        check query() == "ch" and finding() and went().scene == ""
+        check favourites().elems.anyIt(it.getStr() == id) == not away
     # None: said, and the cross is the way out.
     opened()
     types("zebra")
@@ -239,7 +257,11 @@ suite "the Contents layout":
 
   test "over the keyboard More shows the longer leaf, and Next goes on from there":
     let listing = windowSceneListing
-    defer: windowSceneListing = listing
+    # On a panel made lying and held upright, as the Sticky's.
+    (config.width, config.height, config.rotate) = (H, W, 90)
+    defer:
+      windowSceneListing = listing
+      (config.width, config.height, config.rotate) = (W, H, 0)
     windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
       result = newJArray()
       for i in 1 .. 20: result.add %*{"id": "a" & $i, "name": "A" & $i, "category": "Amber"}
@@ -249,6 +271,7 @@ suite "the Contents layout":
     let page = pass()
     if existsEnv("FRAMEOS_LAYOUT_SHOTS"): page.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "search-more.png")
     check keyboardShown("layout-contents")
+    check layoutState(){"finding"}.getBool()
     touch(W - 60, int(frameKeyboard.y) - 30)
     pass()
     check not keyboardShown("layout-contents") and layoutState(){"leaf"}.getInt() == 0
@@ -513,7 +536,7 @@ suite "the Contents layout":
     pass()
     check layoutState(){"chapter"}.getStr() == "*favourites"
 
-  test "a name held is made a favourite, which come first and by numerals of their own":
+  test "a name held is made a favourite, which come first and by their own pages":
     proc shot(name: string): string =
       let canvas = pass()
       if existsEnv("FRAMEOS_LAYOUT_SHOTS"): canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / name & ".png")

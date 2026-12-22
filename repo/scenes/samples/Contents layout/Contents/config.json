@@ -1,7 +1,7 @@
 {
   "name": "Contents",
   "category": "data",
-  "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers, your favourites first in roman numerals. Hold a scene's name to make it one. Search finds one by a word of its name. Every scene is a page of the book, with one thin line at the foot: the page, the scene, the Wi-Fi signal, the battery and the time. Hold an arrow to turn the page, and swipe back for the contents. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+  "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers, your favourites first. Hold a scene's name to make it one. Search finds one by a word of its name. Every scene is a page of the book, with one thin line at the foot: the page, the scene, the Wi-Fi signal, the battery and the time. Hold an arrow to turn the page, and swipe back for the contents. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
   "version": "1.0.0",
   "fields": [],
   "output": [
