@@ -1,4 +1,4 @@
-import std/[json, strutils, unittest]
+import std/[json, math, strutils, unittest]
 import pixie
 
 import frameos/js_runtime/app_runtime
@@ -36,8 +36,8 @@ const
   W = 160
   H = 120
 
-proc newUi(source: string, id: string): Ui =
-  let config = FrameConfig(width: W, height: H, rotate: 0, scalingMode: "cover", debug: true,
+proc newUi(source: string, id: string, scale = 1.0): Ui =
+  let config = FrameConfig(width: W, height: H, rotate: 0, renderScale: scale, scalingMode: "cover", debug: true,
     saveAssets: %*false, assetsPath: "/tmp")
   result.scene = FrameScene(id: id.SceneId, frameConfig: config, state: %*{}, logger: testLogger(config))
   result.owner = AppRoot(nodeId: 1.NodeId, nodeName: "ui", scene: result.scene, frameConfig: config)
@@ -87,13 +87,14 @@ proc differing(a, b: Image, tolerance: int): int =
 proc newCanvas(rgb565: bool): Image =
   if rgb565: newImage565(W, H) else: newImage(W, H)
 
-proc scrollThrough(rgb565: bool, id: string, memory = 0, tolerance = 1): tuple[worst: int, layered: bool, copied: int] =
+proc scrollThrough(rgb565: bool, id: string, memory = 0, tolerance = 1,
+    scale = 1.0): tuple[worst: int, layered: bool, copied: int] =
   forgetPanelFrames()
   availableRenderBytesOverride = memory
   defer: availableRenderBytesOverride = 0
   let
-    ui = newUi(list, id)
-    plain = newUi(list, id & "-plain")
+    ui = newUi(list, id, scale)
+    plain = newUi(list, id & "-plain", scale)
   var bufs: array[3, Image]
   for b in 0 .. 2:
     bufs[b] = newCanvas(rgb565)
@@ -102,7 +103,9 @@ proc scrollThrough(rgb565: bool, id: string, memory = 0, tolerance = 1): tuple[w
     700, 683, 666, 400, 383, 120, 103, 0, 0, 18, 36, 54, 72, 90]
   for i, y in steps:
     ui.scene.state["y"] = %*y
-    plain.scene.state["y"] = %*y
+    # A layer shows at a whole pixel of the canvas: the whole render there too.
+    let down = H.float / round(H.float / scale)
+    plain.scene.state["y"] = %*(round(y.float * down) / down)
     if i == 9:
       ui.scene.state["lit"] = %*20
       plain.scene.state["lit"] = %*20
@@ -144,6 +147,23 @@ suite "scroll layers":
     let (worst, layered, _) = scrollThrough(true, "tests/scroll-layer-565")
     check layered
     check worst == 0
+
+  test "at a render scale the ring is the canvas's pixels: rows copied, as sharp as a whole render":
+    # The ring was the UI's own size, stretched onto the canvas at every
+    # picture: the scene list of a 410x502 watch at 1.5 or 2 crawled under the
+    # finger, and blurred (2026-12-22). 1.28 leaves no edge of a box on a
+    # whole pixel, and a layout rounded to another scale across than down.
+    # There a row's edge between two pixels is a step of its coverage (a
+    # quarter) more or less by a hair of its place, layer or not: one step
+    # allowed, which no blurred letter keeps to.
+    for scale in [2.0, 1.5, 1.28, 0.5]:
+      for rgb565 in [false, true]:
+        let (worst, layered, copied) = scrollThrough(rgb565, "tests/scroll-layer-scale-" & $scale & $rgb565,
+          tolerance = (if scale == 1.28: 64 else: 4), scale = scale)
+        checkpoint "scale " & $scale & " 565 " & $rgb565 & ": " & $worst & " differ, " & $copied & " copied"
+        check layered
+        check worst == 0
+        check copied > 0
 
   test "a ring a little taller than the box: the rows in sight wrap round it":
     # A ring of 130 rows (the box's 104 and a quarter more) of a list 1,100

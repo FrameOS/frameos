@@ -3862,15 +3862,20 @@ proc fromGlyphCache*(path: Path, transform: Mat3, blendMode = NormalBlend): bool
   ## Whether a fill of the glyph path is drawn from the glyph cache (fillGlyph):
   ## the same pixels wherever a whole pixel moves it. False when the cache
   ## does not apply (off, not a glyph, a transform that is not a translation
-  ## and a uniform scale, a blend it does not do, a glyph too large).
+  ## and a scale the same both ways to an eighth of a pixel over the glyph, a
+  ## blend it does not do, a glyph too large). A UI laid out at a render scale
+  ## rounds its width and height each to a whole pixel, so it is stretched a
+  ## hair more one way (410x502 at 320x392: 1.2813 and 1.2806); held to the
+  ## same scale, every letter of it was filled from its outline.
   if glyphCacheBudget <= 0 or path.glyphFace.isNil or glyphOutliner.isNil:
     return false
   if blendMode notin {NormalBlend, OverwriteBlend} or not transform.isAxisAligned():
     return false
-  let s = transform[0, 0]
-  if abs(transform[1, 1] - s) > 0.0001'f32 * s:
+  let
+    s = transform[0, 0]
+    b = path.bounds
+  if abs(transform[1, 1] - s) * max(abs(b.y), abs(b.y + b.h)) > 0.125'f32:
     return false
-  let b = path.bounds
   (b.w * s + 3) * (b.h * s + 3) <= GlyphMaskMaxPixels.float32
 
 proc glyphPlace*(t: float32): int {.inline, raises: [].} =

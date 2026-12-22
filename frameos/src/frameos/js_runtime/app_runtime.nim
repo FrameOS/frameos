@@ -6309,6 +6309,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # What the pointer is divided by: the layout's rounded size, exactly. In
     # float32, as UiTarget keeps it (a double is a library call on an ESP32-S3).
     regionScale = requestedWidth.float32 / max(layoutWidth, 1).float32
+    rowScale = requestedHeight.float32 / max(layoutHeight, 1).float32
     sceneId = if owner.scene.isNil: "" else: owner.scene.id.string
   var
     svg = root # an app's own <svg>, drawn as it is
@@ -6369,7 +6370,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       # corner here is where the last render put this UI in the scene's canvas.
       motionNow = motionClock()
       for pass in 0 .. 2:
-        offerLayers(layersOffered)
+        offerLayers(layersOffered, rowScale)
         regions.setLen(0)
         list = layoutUiDocked(laidOut, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
           regionScale, target.offsetX, target.offsetY, corners)
@@ -6461,7 +6462,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, list, layer.group, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx)
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx,
+          regionScale, rowScale)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true

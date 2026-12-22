@@ -224,7 +224,12 @@ cheap is that the pictures are reconciled, not the code:
   shows it as one picture of the rows in sight, or two where they wrap,
   copied row for row (pixie copies a picture in the target's own format at
   its own size on whole pixels, and bounds it by its box, so it hides what
-  is under it in a repaint box); what the layer redraws in sight reaches the
+  is under it in a repaint box). **The ring is the canvas's pixels at every
+  render scale**: its content is placed as the frame places it (the list's
+  `root`), its pictures go on the canvas from the box's corner rounded to a
+  pixel (`display_list.nim` `layerPlace`), and `sy` and `maxY` are canvas
+  rows. A ring of the UI's own size, stretched at each picture, made every
+  list slow and blurred at 1.5 and 2 (2026-12-22). What the layer redraws in sight reaches the
   frame's records through the pictures' canvas logs. The scroll shows at a
   whole pixel (a glide keeps its fractions). With no room, the ring is
   refused before it is allocated and said once (`render:layer:refused`), and
