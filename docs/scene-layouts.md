@@ -924,10 +924,10 @@ frame as a book. Its home is a contents page, the categories its chapters and
 the scenes its pages, any number of them. The time stands in grey across from
 its title (24-hour unless `twentyFourHour` is off), drawn again as the minute
 turns. The first chapter is the frame's favourites (docs/scene-switcher.md
-"Favourites", the same list), each by the page
-it has in its own chapter, the Scene store always first where it is installed; a name held in any chapter,
-or in the search, opens a menu that adds or removes one, and a favourite has a star after its
-name. The scene that is open, behind the list, has its name underlined, and on
+"Favourites", the same list), each by the page it has in its own chapter, the
+Scene store always first where it is installed; a name held in any chapter, or
+in the search, opens a menu that adds or removes one, and a favourite has a star
+after its name. The scene that is open, behind the list, has its name underlined, and on
 the contents its chapter. `icons`
 (on) draws each scene's own icon before its name, and one for each chapter of
 the store's categories. At the bottom left of the contents stands
