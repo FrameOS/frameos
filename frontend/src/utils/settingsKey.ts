@@ -17,5 +17,5 @@ export function fieldPlaceholder(field: {
   settingsKey?: string | undefined
 }): string | undefined {
   const group = settingsKeyGroup(field.settingsKey)
-  return field.placeholder || (group ? `From your ${settingsKeyTitle(group)} settings` : field.placeholder)
+  return field.placeholder || (group ? `${settingsKeyTitle(group)} settings` : field.placeholder)
 }
