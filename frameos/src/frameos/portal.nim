@@ -1,6 +1,7 @@
 import os, httpclient, json, strformat, strutils, times, threadpool, locks, tables
 import std/[algorithm, monotimes]
 import frameos/config
+import frameos/hdmi_panels
 import frameos/types
 import frameos/scenes
 import frameos/channels
@@ -497,7 +498,7 @@ const hyperPixel4Devices = [
 ]
 
 proc driverNameForDevice(device: string): string =
-  if device == "framebuffer":
+  if isHdmiDevice(device):
     return "frameBuffer"
   if device == "http.upload":
     return "httpUpload"
@@ -620,6 +621,9 @@ proc partialDefaultsForDevice(device: string): tuple[supported: bool, area: floa
 proc setupStepsForDevice(device: string): seq[string] =
   if device == "framebuffer":
     return @["Use the Linux framebuffer output.", "Detect the framebuffer resolution during device setup."]
+  if isHdmiDevice(device):
+    return @["Write the panel's HDMI timings into boot config.", "Use the Linux framebuffer output.",
+      "Read touches from the panel's USB cable as pointer events."]
   if device == "http.upload":
     return @["Upload rendered PNG images to an HTTP endpoint."]
   if device == "pimoroni.hyperpixel2r":
@@ -695,7 +699,8 @@ proc nativeDeviceDimensions(device: string): tuple[width: int, height: int] =
   of "waveshare.rpi_zero_photopainter_7in3e":
     (width: 800, height: 480)
   else:
-    (width: 0, height: 0)
+    let (_, panel) = findHdmiPanel(device)
+    (width: panel.width, height: panel.height)
 
 proc labelForDevice(device: string): string =
   case device
@@ -720,7 +725,10 @@ proc labelForDevice(device: string): string =
   of "waveshare.rpi_zero_photopainter_7in3e":
     "Waveshare RPi Zero PhotoPainter - 7.3\""
   else:
-    if device.startsWith("waveshare."):
+    let (isPanel, panel) = findHdmiPanel(device)
+    if isPanel:
+      panel.label
+    elif device.startsWith("waveshare."):
       "Waveshare " & normalizedWaveshareVariant(device).replace("_", " ")
     elif device.startsWith("pimoroni."):
       "Pimoroni " & device["pimoroni.".len .. ^1].replace("_", " ")
@@ -758,6 +766,8 @@ proc setupDisplayOptions*(frameConfig: FrameConfig): seq[SetupDisplayOption] =
 
   if "frameBuffer" in drivers:
     result.addDisplayOption(makeDisplayOption("framebuffer", "frameBuffer"))
+    for panel in HdmiPanels:
+      result.addDisplayOption(makeDisplayOption(panel.device, "frameBuffer"))
   if "httpUpload" in drivers:
     result.addDisplayOption(makeDisplayOption("http.upload", "httpUpload"))
 

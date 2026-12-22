@@ -390,7 +390,7 @@
   hears it; every hardware preset's map is the button standard's
   (docs/buttons.md, below), never written by hand. A Linux frame never given
   a map runs its device's:
-  every HyperPixel's left/right edge swipe is `back`/`forward` (the scene's
+  every HyperPixel's and HDMI screen's left/right edge swipe is `back`/`forward` (the scene's
   own, never a scene switch), up from the bottom
   the scene switcher and down from the top the frame page (as the SenseCAP
   preset does), every Inky Impression's A to D the standard's
@@ -1247,6 +1247,19 @@
   sent (the hub's `messageForServerRenderedBoard`, the backend's
   `frame_command_wire`). A new way to put scene content on a board checks
   `planeKeepsSceneState` / `is_thin_client_frame` first.
+
+## HDMI panels by name: `docs/hdmi-panels.md`
+
+- A device `hdmi.<maker>_<inches>_<size>` is the `framebuffer` device (the
+  frameBuffer driver) with two facts more: the timings a Pi's firmware has to
+  be told, and its glass (round or not). Ask `isHdmiDevice`, never
+  `device == "framebuffer"`. A new panel is a row in `hdmi_panels.nim`, the
+  backend's `HDMI_PANELS` and the SPA's `hdmiPanels.ts`
+  (`test_hdmi_panels.py` holds the three together; then `list_devices.py
+  --cloud-ts`).
+- The timings stand in config.txt between two marks. Setup writes and removes
+  that block for every device (`setupHdmiPanel`) and never touches timings
+  written by hand.
 
 ## The USB disk: `docs/usb-disk.md`
 

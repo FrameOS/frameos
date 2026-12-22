@@ -8,6 +8,7 @@
  * hardware): the editor then previews the adjustments alone.
  */
 import type { FrameType } from '../../types'
+import { isHdmiDevice } from '../hdmiPanels'
 import { usbDiskDeviceInks, usbDiskDevices } from '../usbDiskDevices'
 import { hexToTriplet, type RgbTriplet } from './profile'
 
@@ -73,7 +74,7 @@ export type PanelPaletteKind =
 export function panelPaletteKindForDevice(device: string | null | undefined, label = ''): PanelPaletteKind {
   const name = (device || '').toLowerCase()
   const text = label.toLowerCase()
-  if (!name || name === 'web_only' || name === 'framebuffer' || name.startsWith('pimoroni.hyperpixel')) {
+  if (!name || name === 'web_only' || isHdmiDevice(name) || name.startsWith('pimoroni.hyperpixel')) {
     return 'none'
   }
   if (spectraDevicePattern.test(name) || text.includes('spectra')) {

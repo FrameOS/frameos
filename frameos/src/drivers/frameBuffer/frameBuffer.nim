@@ -3,6 +3,7 @@ import std/[exitprocs, monotimes, os]
 import frameos/device_setup
 import frameos/driver_context
 import frameos/driver_render_hint
+import frameos/hdmi_panels
 import frameos/utils/process
 import ./panel_push
 
@@ -309,6 +310,15 @@ proc setup*(frameOS: DriverContext = nil): SetupResult =
     addSetupResult(result, runSetupStep("bootConfig", proc(): SetupResult = setupBootConfig(BOOT_CONFIG_LINES)))
   if frameOS.isNil or frameOS.frameConfig.isNil:
     setupLog("FrameOS setup: frameBuffer: driver context unavailable; skipping framebuffer dimension detection")
+    return
+
+  let (isPanel, panel) = findHdmiPanel(frameOS.frameConfig.device)
+  if isPanel:
+    # /dev/fb0 still has the mode of before the reboot that brings the
+    # panel's own (device_setup.setupHdmiPanel): go by the panel.
+    frameOS.frameConfig.width = panel.width
+    frameOS.frameConfig.height = panel.height
+    setupLog("FrameOS setup: frameBuffer: " & panel.label)
     return
 
   try:

@@ -11,6 +11,7 @@ export release_space.frameosInstallDir, release_space.frameosRemoteInstallDir
 import frameos/upgrade_stops
 import frameos/utils/blake2b
 import frameos/device_setup
+from frameos/hdmi_panels import isHdmiDevice
 from frameos/setup import frameosServiceContents, frameosServiceUser
 import frameos/utils/http_client
 import frameos/utils/process
@@ -1086,7 +1087,7 @@ proc assembleReleaseFromArchive(release: FrameOSReleaseInfo, archivePath, workDi
   if not fileExists(staged.frameosReleaseDir / "frameos.service"):
     writeFile(
       staged.frameosReleaseDir / "frameos.service",
-      frameosServiceContents(serviceUser, framebufferConsole = currentFrameConfig(){"device"}.getStr("") == "framebuffer"),
+      frameosServiceContents(serviceUser, framebufferConsole = isHdmiDevice(currentFrameConfig(){"device"}.getStr(""))),
     )
   if withRemote and not fileExists(staged.remoteReleaseDir / "frameos-remote.service"):
     writeFile(staged.remoteReleaseDir / "frameos-remote.service", remoteServiceContents(serviceUser))

@@ -23,6 +23,7 @@
 ## tests run them without a thread or a panel.
 
 import std/[locks, monotimes, os]
+from ./hdmi_panels import isHdmiDevice
 import ./loading_mark
 import ./video/planes
 when defined(linux) and not defined(android):
@@ -203,7 +204,7 @@ proc startMarkThread() =
 proc loadingMarkDevice*(device: string): bool =
   ## The frames whose panel shows a frame the moment it is written: the
   ## framebuffer family (HDMI, DPI, the HyperPixels). Never e-paper.
-  device == "framebuffer" or device == "pimoroni.hyperpixel2r" or
+  isHdmiDevice(device) or device == "pimoroni.hyperpixel2r" or
     device in ["pimoroni.hyperpixel4", "pimoroni.hyperpixel4_touch",
       "pimoroni.hyperpixel4sq", "pimoroni.hyperpixel4sq_touch"]
 

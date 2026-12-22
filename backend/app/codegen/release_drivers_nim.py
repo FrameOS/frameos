@@ -270,7 +270,7 @@ proc shouldLoadDriver(spec: DriverSpec, frameOS: FrameOS): bool =
     return spec.name == ("waveshare_" & normalizedWaveshareVariant(device))
   case spec.name
   of "frameBuffer":
-    return device == "framebuffer"
+    return device == "framebuffer" or device.startsWith("hdmi.")
   of "evdev":
     return evdevEnabledDevice(device)
   of "gpioButton":

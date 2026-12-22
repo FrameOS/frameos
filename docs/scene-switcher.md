@@ -13,7 +13,7 @@ one. A gear in its header opens the frame's own settings page.
 | The event that opens it, `sceneSwitcher` | `docs/events-contract.json` (a `scene-command`), resolved by `frameos/src/frameos/event_loop.nim` |
 | The scene, `system/sceneSwitcher` (the contract's `scenes.switcher`) | a system app ([system-apps.md](system-apps.md)): `frameos/src/system/apps/sceneSwitcher/` (its scene.json, config.json and `app.tsx`), one app for every host |
 | What it lists, and the pictures | the host's: `frameos/scene_switcher_linux.nim`, `embedded/embedded_runtime.nim`, `wasm/wasm_main.nim` |
-| The default bindings | `frameos/device_event_map.nim` (every HyperPixel), the SenseCAP Indicator's, the Sunton S070's and the reTerminal E1003's presets (`fos_board.c` `TOUCH_EDGE_SWIPES` and `INDICATOR_EVENT_MAP`/`ONE_BUTTON_TOGGLE`, `EMBEDDED_HARDWARE_PRESETS`, the SPA's `NewFrame.tsx`) |
+| The default bindings | `frameos/device_event_map.nim` (every HyperPixel and HDMI screen), the SenseCAP Indicator's, the Sunton S070's and the reTerminal E1003's presets (`fos_board.c` `TOUCH_EDGE_SWIPES` and `INDICATOR_EVENT_MAP`/`ONE_BUTTON_TOGGLE`, `EMBEDDED_HARDWARE_PRESETS`, the SPA's `NewFrame.tsx`) |
 | "Button actions" | `frontend/src/utils/frameEventMap.ts` (the action "Scene switcher", and the edges of a touch screen as rows) |
 
 ## Opening and closing it
@@ -308,7 +308,7 @@ the control plane") brings it back with the page.
   the list is drawn once, where it let go (ui/events.nim keeps quiet until
   then).
 - **A round panel** (`frameos/panel_shape.nim` `panelIsRound`: the HyperPixel
-  2.1" Round, whose 480x480 shows and takes touches only inside its circle)
+  2.1" Round and Waveshare's round HDMI LCDs, whose square shows and takes touches only inside its circle)
   keeps everything `ROUND_INSET` (12 px, panel_shape's `RoundInset`) in from the rim, where the bezel
   covers the glass: the list is the square inscribed in that circle and
   scrolls inside it, the arc above holds the title (12 o'clock) and the one

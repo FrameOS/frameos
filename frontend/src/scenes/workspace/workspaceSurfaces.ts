@@ -1,5 +1,6 @@
 import { isCloudMode } from '../../utils/cloudMode'
 import { isInFrameAdminMode } from '../../utils/frameAdmin'
+import { isHdmiDevice } from '../../utils/hdmiPanels'
 
 // Defined here rather than in workspaceLogic (which re-exports it) so this
 // module imports nothing beyond two zero-import mode probes: the cloud app's
@@ -752,7 +753,7 @@ export const displayPowerDevices: readonly string[] = [
 ]
 
 export function deviceSupportsDisplayPower(device?: string | null): boolean {
-  return typeof device === 'string' && displayPowerDevices.includes(device)
+  return typeof device === 'string' && (displayPowerDevices.includes(device) || isHdmiDevice(device))
 }
 
 /**

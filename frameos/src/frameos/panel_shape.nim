@@ -4,7 +4,8 @@
 ## the frame draws over a scene by itself (the scene switcher, the loading
 ## mark) stays `insideRound`, and an edge swipe there starts at the rim
 ## (input/fos_input_state.c `edge_at`). The Waveshare ESP32-S3-Touch-AMOLED-1.75's
-## 466x466 AMOLED is round the same way (`boardPanelRound`). Other glass is a
+## 466x466 AMOLED is round the same way (`boardPanelRound`), and so are
+## Waveshare's round HDMI LCDs (`hdmi_panels.nim`). Other glass is a
 ## rectangle with its corners rounded off (the ESP-Mosaico's AMOLED, the
 ## CrowPanel 2.01" watch's IPS, the AMOLED 2.06" watch's): the corners'
 ## radius is `panelCorners`, and
@@ -13,6 +14,8 @@
 ## change shows as it is drawn) and whether it is paper (it draws in inks).
 
 import std/[math, strutils]
+when not defined(frameosEmbedded):
+  from frameos/hdmi_panels import hdmiPanelIsRound
 
 const RoundInset* = 12
   ## How far in from a round panel's rim what the frame draws by itself stays
@@ -26,7 +29,10 @@ var boardPanelRound* = false
 
 proc panelIsRound*(device: string): bool =
   ## Whether only the circle inscribed in the panel shows and takes touches.
-  boardPanelRound or device == "pimoroni.hyperpixel2r" or device == "amoled.co5300_466x466"
+  if boardPanelRound or device == "pimoroni.hyperpixel2r" or device == "amoled.co5300_466x466":
+    return true
+  when not defined(frameosEmbedded): # an HDMI panel is a Pi's
+    return hdmiPanelIsRound(device)
 
 var boardPanelCorners* = 0
   ## An ESP32 whose own glass has rounded corners: their radius in panel

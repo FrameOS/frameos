@@ -1,5 +1,5 @@
 import json
-from app.drivers.devices import WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE
+from app.drivers.devices import HDMI_PANELS, WAVESHARE_RPI_ZERO_PHOTOPAINTER_7IN3E_DEVICE
 from app.drivers.waveshare import get_variant_keys, convert_waveshare_source
 
 
@@ -15,6 +15,7 @@ def build_groups():
     generic_devices = [
         {"value": 'web_only', "label": 'Web only'},
         {"value": 'framebuffer', "label": 'HDMI / Framebuffer'},
+        *({"value": key, "label": panel["label"]} for key, panel in HDMI_PANELS.items()),
         {"value": 'http.upload', "label": 'HTTP upload'},
         {"value": 'android.frame', "label": 'Android frame (app)'},
         {"value": 'usb.disk', "label": 'USB disk for a display that shows a USB stick (ESP32-S3)'},
