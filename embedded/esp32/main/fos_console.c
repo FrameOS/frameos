@@ -377,8 +377,16 @@ static int cmd_status(int argc, char **argv)
     if (extras && extras->motor_pin >= 0) printf("motor:       GPIO %d, with every note\n", (int)extras->motor_pin);
     printf("click_sounds: %s (touch_beep=%d)\n", fos_config_click_sounds_name(config->click_sounds),
            config->touch_beep ? 1 : 0);
-    printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
-           config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    if (fos_client_screen_dark()) {
+        printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now off\n", config->brightness,
+               config->dim_brightness, (unsigned long)config->dim_after_sec);
+    } else {
+        printf("brightness:  %u%%, %u%% after %lu s idle (0: never), now %d%%\n", config->brightness,
+               config->dim_brightness, (unsigned long)config->dim_after_sec, fos_client_brightness_now());
+    }
+    if (config->dim_render_sec > 0) {
+        printf("dim_render:  dimmed, drawn every %lu s on the clock\n", (unsigned long)config->dim_render_sec);
+    }
     if (fos_frontlight_present()) {
         printf("frontlight:  %u%%, warmth %u%%, now driven %u cool, %u warm of %d\n", config->frontlight,
                config->frontlight_warmth, fos_frontlight_driven(0), fos_frontlight_driven(1), FOS_FRONTLIGHT_DUTY_MAX);

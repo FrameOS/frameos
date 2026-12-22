@@ -433,15 +433,21 @@
       "parity": {"only": "esp32", "why": "The brightness of the ESP32 displays lives in their driver (lcd_qspi_amoled.c); the Linux runtime has no backlight control yet."}
     },
     "dim_after_seconds": {
-      "$comment": "Seconds without a tap, a key or a turn of a knob before the glass dims to dim_brightness, to save power (fos_client.c); the next touch or press brings `brightness` back at once and still does what it does. Counted from boot until the first input. 0 = never (the default). Live, no reboot.",
+      "$comment": "Seconds without a tap, a key or a turn of a knob before the glass dims to dim_brightness, to save power (fos_client.c); the next touch or press at the frame brings `brightness` back at once and does nothing else, as on a dark screen, where the frame runs its scene itself (the dispatcher's rule, docs/events.md \"Display power\"; dimmed to 0 the screen is off: see dim_brightness). Counted from boot, or from the screen coming on, until the first input. 0 = never (the default). Live, no reboot.",
       "rule": {"type": "int", "min": 0, "max": 86400},
       "profiles": {"esp32": {"since": "2026.11.16"}},
       "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
     },
     "dim_brightness": {
-      "$comment": "The glass's brightness in percent while dimmed (dim_after_seconds); 0 is dark (on an AMOLED, no pixel lit). Default 10. Live, no reboot.",
+      "$comment": "The glass's brightness in percent while dimmed (dim_after_seconds). 0 turns the screen off as turnOff does, where the frame runs its scene itself: nothing is drawn while it is dark, and the touch or key that wakes it only wakes it (fos_client.c). Rendered on the server, 0 is a dark glass that still draws. Default 10. Live, no reboot.",
       "rule": {"type": "int", "min": 0, "max": 100},
       "profiles": {"esp32": {"since": "2026.11.16"}},
+      "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
+    },
+    "dim_render_seconds": {
+      "$comment": "While the glass is dimmed (dim_after_seconds, at a dim_brightness above 0), the frame draws at most once every this many seconds, at the clock's whole ones: 60 draws a watch face that ticks every second on the minute, and a touch or press that brings `brightness` back brings the scene's own pace back at once. To save power where drawing costs it (an AMOLED watch). 0 = as the scene asks (the default), so a screen dimmed at night draws as it did. Only where the frame runs its scene itself. Live, no reboot.",
+      "rule": {"type": "int", "min": 0, "max": 3600},
+      "profiles": {"esp32": {"since": "2026.12.8"}},
       "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
     },
     "cpu_mode": {

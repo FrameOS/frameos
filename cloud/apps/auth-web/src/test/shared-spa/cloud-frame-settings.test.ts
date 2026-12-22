@@ -57,6 +57,8 @@ import {
   cloudFrameSupportsEsp32AutoRotate,
   esp32SleepMarkCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32SleepMark,
+  esp32DimRenderCloudFrameSettingsMinVersion,
+  cloudFrameSupportsEsp32DimRender,
   esp32UsbDiskCloudFrameSettingKeys,
   esp32UsbDiskCloudFrameSettingsMinVersion,
   cloudFrameSupportsEsp32UsbDisk,
@@ -124,6 +126,8 @@ import {
   esp32AutoRotateFrameSettingKeys,
   esp32AutoRotateFrameSettingsMinVersion,
   esp32SleepMarkFrameSettingKeys,
+  esp32DimRenderFrameSettingKeys,
+  esp32DimRenderFrameSettingsMinVersion,
   esp32EmdxFrameSettingKeys,
   esp32SoundFrameSettingKeys,
   esp32EmdxFrameSettingsMinVersion,
@@ -246,6 +250,7 @@ describe("cloud settings push", () => {
         !esp32CpuModeFrameSettingKeys.has(key) &&
         !esp32ClickSoundsFrameSettingKeys.has(key) &&
         !esp32BrightnessFrameSettingKeys.has(key) &&
+        !esp32DimRenderFrameSettingKeys.has(key) &&
         !esp32AutoRotateFrameSettingKeys.has(key) &&
         !esp32UsbDiskFrameSettingKeys.has(key) &&
         !esp32SleepMarkFrameSettingKeys.has(key) &&
@@ -441,6 +446,15 @@ describe("cloud settings push", () => {
     expect(esp32AutoRotateCloudFrameSettingsMinVersion).toBe(esp32AutoRotateFrameSettingsMinVersion);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.16")).toBe(false);
     expect(cloudFrameSupportsEsp32AutoRotate("2026.11.17")).toBe(true);
+  });
+
+  it("gates how often a dimmed glass is drawn on its floor", () => {
+    expect([...esp32DimRenderFrameSettingKeys]).toEqual(["dim_render_seconds"]);
+    expect(esp32DimRenderCloudFrameSettingsMinVersion).toBe(esp32DimRenderFrameSettingsMinVersion);
+    expect(cloudFrameSupportsEsp32DimRender("2026.12.7")).toBe(false);
+    expect(cloudFrameSupportsEsp32DimRender("2026.12.8")).toBe(true);
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.7")).not.toContain("dim_render_seconds");
+    expect(esp32CloudFrameSettingKeysForVersion("2026.12.8")).toContain("dim_render_seconds");
   });
 
   it("gates the sleep mark on its floor", () => {

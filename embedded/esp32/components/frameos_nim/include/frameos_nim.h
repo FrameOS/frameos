@@ -259,6 +259,12 @@ void frameos_nim_set_event_map(const char *json);
  * (`touched`) and the lock shows its marks at one: a render is asked for
  * (frameos_nim_render_requested), as for a key the wake replays. */
 void frameos_nim_restore_lock(int rule, bool touched);
+/* The glass dimmed because nobody used the frame, or not (dim_after_seconds,
+ * fos_client.c): the key or touch at the frame that brightens it then goes
+ * nowhere else, as on a dark screen (the dispatcher's `dimmed`, which that
+ * input and a display change clear by themselves). Not from inside a Nim
+ * call: the wait's. */
+void frameos_nim_set_dimmed(bool dimmed);
 /* The frame's own keyboard layout as JSON (keyboard.json, main/fos_bt.c;
  * frameos/keyboard_tables.nim has the shape), "" for none: the firmware
  * knows `us` alone. False when it did not read (the log says why). */

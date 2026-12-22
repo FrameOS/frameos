@@ -2114,6 +2114,7 @@ def embedded_frame_settings(frame: Frame) -> dict:
             ("brightness", ("brightness",), "int"),
             ("dimAfterSeconds", ("dimAfterSeconds", "dim_after_seconds"), "int"),
             ("dimBrightness", ("dimBrightness", "dim_brightness"), "int"),
+            ("dimRenderSeconds", ("dimRenderSeconds", "dim_render_seconds"), "int"),
             ("batteryPin", ("batteryPin", "battery_pin"), "int"),
             ("batteryDivider", ("batteryDivider", "battery_divider"), "float"),
             ("batteryEnablePin", ("batteryEnablePin", "battery_enable_pin"), "int"),

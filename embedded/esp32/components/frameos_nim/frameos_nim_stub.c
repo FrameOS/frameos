@@ -189,6 +189,7 @@ void frameos_nim_set_colors(const char *json) { (void)json; }
 void frameos_nim_set_palette(const char *json) { (void)json; }
 void frameos_nim_set_event_map(const char *json) { (void)json; }
 void frameos_nim_restore_lock(int rule, bool touched) { (void)rule; (void)touched; }
+void frameos_nim_set_dimmed(bool dimmed) { (void)dimmed; }
 bool frameos_nim_set_keyboard_layout_json(const char *json)
 {
     (void)json;

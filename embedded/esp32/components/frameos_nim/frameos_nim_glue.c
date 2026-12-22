@@ -102,6 +102,7 @@ extern void fos_nim_set_colors_impl(const char *json);
 extern void fos_nim_set_palette_impl(const char *json);
 extern void fos_nim_set_event_map_impl(const char *json);
 extern void fos_nim_restore_lock_impl(int rule, bool touched);
+extern void fos_nim_set_dimmed_impl(bool dimmed);
 extern bool fos_nim_set_keyboard_layout_json_impl(const char *json);
 extern void fos_nim_set_status_info_impl(const fos_status_info_t *info);
 extern void fos_nim_set_portal_screen_impl(const char *ssid, const char *pass, const char *ip);
@@ -1363,6 +1364,14 @@ void frameos_nim_restore_lock(int rule, bool touched)
     if (!s_nim_ready) return;
     if (!nim_lock_take()) return;
     fos_nim_restore_lock_impl(rule, touched);
+    nim_lock_give();
+}
+
+void frameos_nim_set_dimmed(bool dimmed)
+{
+    if (!s_nim_ready) return;
+    if (!nim_lock_take()) return;
+    fos_nim_set_dimmed_impl(dimmed);
     nim_lock_give();
 }
 

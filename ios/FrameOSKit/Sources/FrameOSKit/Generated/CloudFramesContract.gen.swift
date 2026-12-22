@@ -58,6 +58,9 @@ enum CloudFramesContractSource {
       "dim_brightness": {
         "since": "2026.11.16"
       },
+      "dim_render_seconds": {
+        "since": "2026.12.8"
+      },
       "emdx_host": {
         "since": "2026.12.7"
       },
@@ -629,6 +632,11 @@ enum CloudFramesContractSource {
     },
     "dim_brightness": {
       "max": 100,
+      "min": 0,
+      "type": "int"
+    },
+    "dim_render_seconds": {
+      "max": 3600,
       "min": 0,
       "type": "int"
     },

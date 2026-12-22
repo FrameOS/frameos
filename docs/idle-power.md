@@ -79,7 +79,7 @@ Awake and waiting, besides the chip and its PSRAM:
 
 | Consumer | Boards | State while waiting | Where |
 |---|---|---|---|
-| Backlight, or a lit AMOLED | every LCD board | on until `dim_after_seconds` / the display's off | `lcd_st7701s_rgb.c`, `lcd_qspi_amoled.c`, `fos_power_brightness` |
+| Backlight, or a lit AMOLED | every LCD board | on until `dim_after_seconds` / the display's off; dimmed to 0 the screen is off and nothing renders, dimmed above 0 it draws once every `dim_render_seconds` where set (60: on the minute) | `lcd_st7701s_rgb.c`, `lcd_qspi_amoled.c`, `fos_power_brightness` |
 | Wi-Fi receiver | all | open on USB; rests between beacons on the cell or on a deep sleeper | `fos_wifi.c` `apply_power_save_policy` |
 | Touch controller | all with touch | on, in its own low-power scan (GT911 "green mode": 3.3 mA, against 8 in use) | `fos_touch.c` |
 | ES7210 microphone ADC | PhotoPainter, 13.3E6, RLCD 4.2, AMOLED 1.75 and 2.06 | off but while recording (was: on) | `fos_codec.c` |

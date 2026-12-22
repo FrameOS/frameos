@@ -415,6 +415,13 @@ export function cloudFrameSupportsEsp32Emdx(frameosVersion: string | null | unde
   return cloudFrameSupportsSettingsFrom(esp32EmdxCloudFrameSettingsMinVersion, frameosVersion)
 }
 
+/** 2026.12.8: how often a dimmed glass is drawn (`dim_render_seconds`, 60: on the minute). Live. */
+export const esp32DimRenderCloudFrameSettingsMinVersion = '2026.12.8'
+
+export function cloudFrameSupportsEsp32DimRender(frameosVersion: string | null | undefined): boolean {
+  return cloudFrameSupportsSettingsFrom(esp32DimRenderCloudFrameSettingsMinVersion, frameosVersion)
+}
+
 /** 2026.12.3: the moon a deep-sleeping e-paper frame draws over its picture (`sleep_mark`, utils/sleepMark.ts). Live. */
 export const esp32SleepMarkCloudFrameSettingsMinVersion = '2026.12.3'
 
@@ -671,6 +678,7 @@ export const numericCloudFrameSettingKeys: readonly CloudFrameSettingKey[] = [
   'brightness',
   'dim_after_seconds',
   'dim_brightness',
+  'dim_render_seconds',
   'battery_pin',
   'battery_divider',
   'battery_enable_pin',

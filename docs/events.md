@@ -503,7 +503,14 @@ its press, its hold and any pair it makes go nowhere, so the Screen key does
 not turn the screen straight off again and a key held opens no scene list in
 the dark. The dispatcher keeps eight such keys and twelve such touches until
 they lift, as many as the input state follows; one more takes the place of the
-oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before. The same holds for a press on the voice chat's
+oldest, whose release never came. A press sent from outside (the API, Home Assistant) acts as before.
+A screen dimmed because nobody used the frame (an ESP32's `dim_after_seconds`,
+[idle-power.md](idle-power.md)) is the same for a press at the frame: the host
+says it dimmed (`EventLoop.dimmed`) and lights the glass at the press, which
+goes nowhere else, the rest of it included, with no `turnOn` (the screen is on);
+anything else goes on as before (an accelerometer's motion lights no glass), and
+the host says when the glass is lit again. Its picture may be a minute old
+(`dim_render_seconds`). The same holds for a press on the voice chat's
 answer drawn across the bottom of an ESP32's panel: the touch driver keeps
 that finger from the dispatcher and the answer comes off
 ([voice-chat.md](voice-chat.md) "Taking the notice off").

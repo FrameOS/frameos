@@ -78,6 +78,11 @@ typedef struct {
     bool *lost;
     bool draining, render_wanted, from_render, watching, watched_ok;
     bool display_on; /* as far as the dispatcher asked for it */
+    /* The glass dimmed because nobody used the frame (the host's: an ESP32's
+     * dim_after_seconds, fos_client.c): a key or a touch at the frame
+     * brightens it and is the screen's, as on a dark screen. The host says
+     * when it is lit otherwise. */
+    bool dimmed;
     bool locked;     /* the screen lock */
     bool lock_stale;  /* a picture was asked for since the lock's was drawn */
     bool hint_wanted; /* a render for the lock's marks alone (fos_dispatch_hint) */
@@ -157,12 +162,13 @@ void fos_dispatch_gate_begin(fos_dispatch_t *d);
 /* each of them: `id` its name, `at_frame` whether it was made at the frame
  * (a driver, or the console standing in for one) and not sent to it. A key
  * or a touch on a dark screen turns it on and goes nowhere else, nor does
- * the rest of that press; a locked screen lets through only what unlocks it,
+ * the rest of that press; on a dimmed one, at the frame, the same, and the
+ * screen is lit again; a locked screen lets through only what unlocks it,
  * and where its marks wait for a key or a touch, a finger down or a key's
  * press brings them. */
 fos_gate_t fos_dispatch_gate(fos_dispatch_t *d, void *ctx, int id, bool at_frame);
-/* The screen is on, after FOS_GATE_WAKE: the key or touch that did it is one
- * to keep from the scene until it lifts. */
+/* The screen is on and lit, after FOS_GATE_WAKE: the key or touch that did
+ * it is one to keep from the scene until it lifts. */
 void fos_dispatch_woke(fos_dispatch_t *d);
 /* and after them: what came up is forgotten. */
 void fos_dispatch_gate_end(fos_dispatch_t *d);

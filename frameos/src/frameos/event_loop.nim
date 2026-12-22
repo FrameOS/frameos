@@ -95,7 +95,7 @@ type
     last_pull: int64
     capacity, dropped, host_runs: int32
     lost: ptr bool ## the input state's `pointerInputLost`
-    draining, render_wanted, display_on, locked, lock_stale, hint_wanted: bool
+    draining, render_wanted, display_on, dimmed, locked, lock_stale, hint_wanted: bool
     lock_icons: uint8 ## `LockIcons`
 
   EventEnvelope* = ref object
@@ -266,6 +266,12 @@ proc displayOn*(loop: EventLoop): bool = loop.c.display_on
   ## flips it, and a touch or a key on a dark screen turns it back on and is
   ## the screen's, never the scene's, until it lifts.
 proc `displayOn=`*(loop: EventLoop, on: bool) = loop.c.display_on = on
+proc dimmed*(loop: EventLoop): bool = loop.c.dimmed
+  ## The glass dimmed because nobody used the frame, as its host said
+  ## (an ESP32's `dim_after_seconds`): the key or touch at the frame that
+  ## brightens it goes nowhere else, as on a dark screen, and lights it here
+  ## (`fos_dispatch_woke`); the host says when anything else lit it.
+proc `dimmed=`*(loop: EventLoop, dimmed: bool) = loop.c.dimmed = dimmed
 proc locked*(loop: EventLoop): bool = loop.c.locked
   ## The screen lock (`screenLock`, docs/buttons.md "The screen lock"): what
   ## a person does at the frame reaches nothing but the rule that unlocks it,
@@ -951,15 +957,23 @@ proc setDisplay(loop: EventLoop, on: bool, origin: EventOrigin, payload: JsonNod
   ## the scene hears what it became (a toggle is a `turnOn` or a `turnOff` to
   ## it, so a scene that pauses on `turnOff` needs to know nothing more).
   loop.c.display_on = on
+  # On or off, the glass is not the dimmed one any more: the host says so
+  # again when it dims (`dimmed=`).
+  loop.c.dimmed = false
   loop.host.displayPower(on)
   let id = if on: eiTurnOn else: eiTurnOff
   discard loop.deliver(newEnvelope(id, if on: evTurnOn else: evTurnOff, payload, origin, target, fromRender),
     eventPolicy(id))
 
-proc wake(loop: EventLoop, target: Option[SceneId]) =
+proc wake(loop: EventLoop, target: Option[SceneId]): bool =
   ## A key, an edge swipe or a touch on a dark screen: the screen turns on,
-  ## and the scene hears `turnOn` from the frame itself.
+  ## and the scene hears `turnOn` from the frame itself. On a dimmed one the
+  ## host has lit the glass already (it does at any input at the frame), and
+  ## nothing else happens: false.
+  if loop.c.display_on:
+    return false
   loop.setDisplay(true, eoSystem, newJObject(), target, false)
+  true
 
 proc notePull(loop: EventLoop, delivery: InputDelivery): bool =
   ## Safe mode (docs/scene-layouts.md): true when this pull is the last of
@@ -1161,9 +1175,9 @@ proc processInput(loop: EventLoop, envelope: EventEnvelope): bool =
     let gate = fos_dispatch_gate(addr loop.c, addr call, ord(delivery.id).cint,
       delivery.origin in {eoDriver, eoSystem})
     if gate == gateWake:
-      loop.wake(envelope.target)
+      if loop.wake(envelope.target):
+        result = true
       fos_dispatch_woke(addr loop.c)
-      result = true
     elif gate == gateHint:
       fos_dispatch_hint(addr loop.c, getMonoTime().ticks)
     elif gate != gateSkip and loop.deliverInput(envelope.target, delivery[], envelope.fromRender):

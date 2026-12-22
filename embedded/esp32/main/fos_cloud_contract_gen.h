@@ -122,6 +122,7 @@ static const fos_rule_t k_fos_rules[] = {
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 5.0f, 100.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 86400.0f},
     {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 100.0f},
+    {FOS_RULE_INT, 0, 1, 1, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 3600.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 29, 3, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, -1, -1, -1, -1, 32, 4, 0, 0, 0, 0, 0.0f, 0.0f},
     {FOS_RULE_STRING, 0, 0, 0, 0, 0, -1, 128, -1, -1, -1, 0, 0, 0, 0, 0, 0, 0.0f, 0.0f},
@@ -218,17 +219,18 @@ static const fos_contract_setting_t k_fos_contract_settings[] = {
     {"brightness", 87, 0, NULL},
     {"dim_after_seconds", 88, 0, NULL},
     {"dim_brightness", 89, 0, NULL},
-    {"cpu_mode", 90, 1, NULL},
-    {"epaper_waveform", 91, 1, NULL},
-    {"epaper_waveform_options", 92, 1, NULL},
-    {"render_mode", 93, 0, NULL},
-    {"mic_clk_pin", 94, 0, NULL},
-    {"mic_data_pin", 95, 0, NULL},
-    {"mic_pwr_pin", 96, 0, NULL},
-    {"led_pin", 97, 0, NULL},
-    {"led_type", 98, 0, NULL},
+    {"dim_render_seconds", 90, 0, NULL},
+    {"cpu_mode", 91, 1, NULL},
+    {"epaper_waveform", 92, 1, NULL},
+    {"epaper_waveform_options", 93, 1, NULL},
+    {"render_mode", 94, 0, NULL},
+    {"mic_clk_pin", 95, 0, NULL},
+    {"mic_data_pin", 96, 0, NULL},
+    {"mic_pwr_pin", 97, 0, NULL},
+    {"led_pin", 98, 0, NULL},
+    {"led_type", 99, 0, NULL},
 };
-#define FOS_CONTRACT_SETTINGS_COUNT 53
+#define FOS_CONTRACT_SETTINGS_COUNT 54
 
 /* Every verb in the contract, with the scope it requires (NULL = none) and
  * whether it is a content verb (refused `backend_managed` when a backend owns the frame). */

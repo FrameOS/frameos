@@ -3,7 +3,7 @@
 // write keeps in from the glass's rounded corners (`pad`).
 import {
   Backdrop, type Face, type Geo, type Info, Label, Moon, type Pal, Progress, Status, box, circle, clockText, corner, DAYS, f,
-  fitted, hourOf, inWords, matrix, mix, matrixWidth, MONTHS, outline, segments, segWidth, stroked, strokeWidth, title, two,
+  fitted, hourOf, inWords, matrix, mix, matrixWidth, MONTHS, outline, quiet, segments, segWidth, stroked, strokeWidth, title, two,
 } from './kit'
 import { stars } from './analog'
 
@@ -96,7 +96,7 @@ const lcd: Face = {
     const ph = y1 - y0
     const ip = pw * 0.06
     const lit = p.ink
-    const ghost = p.flat ? undefined : mix(p.panel as string, p.ink, 0.11)
+    const ghost = quiet(p) ? undefined : mix(p.panel as string, p.ink, 0.11)
     const panel = p.flat ? '#ffffff' : null
     const big = hhmm(t)
     const secW = t.seconds ? pw * 0.2 : 0
@@ -181,8 +181,8 @@ const neon: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path d={stars(g.W, horizon * 0.9, 40, 5, g.S * 0.003)} fill={p.ink} opacity="0.6" />}
-        {!p.flat && (
+        {!quiet(p) && <path d={stars(g.W, horizon * 0.9, 40, 5, g.S * 0.003)} fill={p.ink} opacity="0.6" />}
+        {!quiet(p) && (
           <defs>
             <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="0" y1={f(horizon - sunR)} x2="0" y2={f(horizon)}>
               <stop offset="0" stopColor="#ffd319" />
@@ -190,15 +190,15 @@ const neon: Face = {
             </linearGradient>
           </defs>
         )}
-        <path d={`M${f(g.cx - sunR)} ${f(horizon)}A${f(sunR)} ${f(sunR)} 0 0 1 ${f(g.cx + sunR)} ${f(horizon)}Z`} fill={p.flat ? '#000000' : 'url(#sun)'} />
-        {!p.flat && <path d={stripes} fill={p.bg2 as string} />}
+        <path d={`M${f(g.cx - sunR)} ${f(horizon)}A${f(sunR)} ${f(sunR)} 0 0 1 ${f(g.cx + sunR)} ${f(horizon)}Z`} fill={p.flat ? '#000000' : p.night ? p.accent : 'url(#sun)'} />
+        {!quiet(p) && <path d={stripes} fill={p.bg2 as string} />}
         <rect x="0" y={f(horizon)} width={g.W} height={f(g.H - horizon)} fill={p.flat ? '#ffffff' : p.bg} />
-        {!p.flat && <path d={grid} stroke={p.accent2 as string} strokeWidth={f(sw * 3)} opacity="0.25" />}
+        {!quiet(p) && <path d={grid} stroke={p.accent2 as string} strokeWidth={f(sw * 3)} opacity="0.25" />}
         <path d={grid} stroke={p.flat ? '#000000' : p.accent2 as string} strokeWidth={f(sw)} />
         <path d={`M0 ${f(horizon)}H${g.W}`} stroke={p.flat ? '#000000' : p.accent} strokeWidth={f(sw * 2)} />
-        <Strokes text={text} cx={g.cx} cy={ty} h={h} color={p.flat ? '#000000' : p.ink} pen={0.075} glow={p.accent} flat={p.flat} />
+        <Strokes text={text} cx={g.cx} cy={ty} h={h} color={p.flat ? '#000000' : p.ink} pen={0.075} glow={p.accent} flat={quiet(p)} />
         <Dots text={`${DAYS[t.dow].slice(0, 3)} ${t.day} ${MONTHS[t.month].slice(0, 3)}`} cx={g.cx} cy={dateY}
-          w={g.W - pad * 2} pitch={g.S * 0.009} color={p.flat ? '#000000' : p.accent2 as string} glow={!p.flat} round />
+          w={g.W - pad * 2} pitch={g.S * 0.009} color={p.flat ? '#000000' : p.accent2 as string} glow={!quiet(p)} round />
         <Status t={t} x={g.cx} y={pad} h={g.S * 0.036} color={p.flat ? '#000000' : p.accent2 as string} dim={p.dim} low={p.accent} flat={p.flat} align="center" />
       </g>
     )
@@ -230,7 +230,7 @@ const rugged: Face = {
     const ph = y1 - y0
     const ip = pw * 0.07
     const lit = p.flat ? '#000000' : p.ink
-    const ghost = p.flat ? undefined : mix(p.panel as string, p.ink, 0.08)
+    const ghost = quiet(p) ? undefined : mix(p.panel as string, p.ink, 0.08)
     const panel = p.flat ? '#ffffff' : p.panel as string
     const sr = g.S * 0.018
     const spots = [0, 1, 2, 3].map((k) => corner(g, g.S * 0.04 + sr, k))
@@ -241,7 +241,7 @@ const rugged: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path strokeLinejoin="round" d={outline(g, g.S * 0.02)} fill="none" stroke={p.accent2 as string} strokeWidth={f(g.S * 0.012)} opacity="0.6" />}
+        {!quiet(p) && <path strokeLinejoin="round" d={outline(g, g.S * 0.02)} fill="none" stroke={p.accent2 as string} strokeWidth={f(g.S * 0.012)} opacity="0.6" />}
         <path d={spots.map(([x, y]) => screw(x, y, sr)).join('')} fill={p.flat ? '#ffffff' : p.accent2 as string} stroke="#000000" strokeOpacity={p.flat ? undefined : 0.5} strokeWidth="1.5" />
         <path d={spots.map(([x, y]) => `M${f(x - sr * 0.6)} ${f(y - sr * 0.6)}L${f(x + sr * 0.6)} ${f(y + sr * 0.6)}`).join('')} stroke="#000000" strokeOpacity={p.flat ? undefined : 0.6} strokeWidth={f(Math.max(1, sr * 0.25))} />
         {lab(spots[0][0] + sr * 2, spots[0][1], 'LIGHT', 'start')}
@@ -304,7 +304,7 @@ const terminal: Face = {
     let y = Math.max(pad, (g.H - total) / 2)
     const out: any[] = []
     let scan = ''
-    if (!p.flat) for (let k = 0; k < g.H; k += 4) scan += `M0 ${k}H${g.W}`
+    if (!quiet(p)) for (let k = 0; k < g.H; k += 4) scan += `M0 ${k}H${g.W}`
     lines.forEach((l, i) => {
       const pitch = l.big ? bigPitch : small
       out.push(<Dots text={l.text} cx={x} cy={y + pitch * 3.5} w={avail} pitch={pitch} size={0.9} color={p.flat ? '#000000' : l.color} anchor="start" />)
@@ -317,7 +317,7 @@ const terminal: Face = {
         {out}
         <Dots text="> " cx={x} cy={y + small * 3.5} w={avail} pitch={small} size={0.9} color={p.flat ? '#000000' : p.ink} anchor="start" />
         {cursor && <path d={box(x + small * 12, y, small * 5, small * 7)} fill={p.flat ? '#000000' : p.ink} />}
-        {!p.flat && <path d={scan} stroke="#000000" strokeWidth="1" opacity="0.35" />}
+        {!quiet(p) && <path d={scan} stroke="#000000" strokeWidth="1" opacity="0.35" />}
       </g>
     )
   },
@@ -339,7 +339,7 @@ const led: Face = {
     const text = hhmm(t)
     const pitch = Math.min(avail / matrixWidth(text, 1), g.H * 0.05)
     const small = Math.min(avail / matrixWidth('WED 30 SEP', 1), pitch * 0.5)
-    const ghost = p.flat ? undefined : p.dim
+    const ghost = quiet(p) ? undefined : p.dim
     const color = p.flat ? '#000000' : p.ink
     const cy = g.cy - pitch * 2
     let sec = ''
@@ -354,7 +354,7 @@ const led: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        <Dots text={text} cx={g.cx} cy={cy} w={avail} pitch={pitch} color={color} ghost={ghost} round size={0.78} glow={!p.flat} />
+        <Dots text={text} cx={g.cx} cy={cy} w={avail} pitch={pitch} color={color} ghost={ghost} round size={0.78} glow={!quiet(p)} />
         {ghost && <path d={secOff} fill={ghost} />}
         {t.seconds && <path d={sec} fill={color} />}
         <Dots text={`${DAYS[t.dow].slice(0, 3)} ${t.day} ${MONTHS[t.month].slice(0, 3)}`} cx={g.cx} cy={cy + pitch * 9.5} w={avail} pitch={small} color={p.flat ? '#000000' : p.accent} ghost={ghost} round size={0.78} />
@@ -412,10 +412,10 @@ const nixie: Face = {
       <g>
         <Backdrop g={g} p={p} />
         <path d={glass} fill="#ffffff" fillOpacity={p.flat ? undefined : 0.05} stroke={p.flat ? '#000000' : '#ffffff'} strokeOpacity={p.flat ? undefined : 0.25} strokeWidth={f(Math.max(1, g.S * 0.004))} />
-        {!p.flat && <path d={mesh} stroke="#ffffff" strokeWidth="1" opacity="0.06" />}
-        {!p.flat && <path d={ghost} fill="none" stroke={p.ink} strokeWidth={f(pen * 0.6)} opacity="0.08" strokeLinecap="round" />}
-        {!p.flat && <path d={lit} fill="none" stroke={p.accent} strokeWidth={f(pen * 4)} opacity="0.2" strokeLinecap="round" strokeLinejoin="round" />}
-        {!p.flat && <path d={lit} fill="none" stroke={p.accent} strokeWidth={f(pen * 2)} opacity="0.55" strokeLinecap="round" strokeLinejoin="round" />}
+        {!quiet(p) && <path d={mesh} stroke="#ffffff" strokeWidth="1" opacity="0.06" />}
+        {!quiet(p) && <path d={ghost} fill="none" stroke={p.ink} strokeWidth={f(pen * 0.6)} opacity="0.08" strokeLinecap="round" />}
+        {!quiet(p) && <path d={lit} fill="none" stroke={p.accent} strokeWidth={f(pen * 4)} opacity="0.2" strokeLinecap="round" strokeLinejoin="round" />}
+        {!quiet(p) && <path d={lit} fill="none" stroke={p.accent} strokeWidth={f(pen * 2)} opacity="0.55" strokeLinecap="round" strokeLinejoin="round" />}
         <path d={lit} fill="none" stroke={p.flat ? '#000000' : p.ink} strokeWidth={f(pen)} strokeLinecap="round" strokeLinejoin="round" />
         <path d={sockets} fill={p.flat ? '#000000' : p.panel as string} />
         {colonDots && blink && <path d={colonDots} fill={p.flat ? '#000000' : p.accent} />}
@@ -492,7 +492,7 @@ const binary: Face = {
       <g>
         <Backdrop g={g} p={p} />
         <path d={off} fill={p.flat ? 'none' : p.dim} stroke={p.flat ? '#000000' : undefined} strokeWidth={p.flat ? 1.5 : undefined} />
-        {!p.flat && <path d={on} fill={p.ink} opacity="0.25" stroke={p.ink} strokeWidth={f(cell * 0.12)} />}
+        {!quiet(p) && <path d={on} fill={p.ink} opacity="0.25" stroke={p.ink} strokeWidth={f(cell * 0.12)} />}
         <path d={on} fill={color} />
         {[8, 4, 2, 1].map((v, i) => <Label x={x0 - label * 0.6} y={y0 + i * cell + cell / 2} size={cell * 0.32} color={p.flat ? '#000000' : p.dim} text={String(v)} />)}
         {values.slice(0, cols).map((v, c) => <Label x={x0 + c * cell + Math.floor(c / 2) * gx + cell / 2} y={y0 + cell * 4.45} size={cell * 0.4} color={p.flat ? '#000000' : p.accent} text={String(v)} />)}
@@ -563,7 +563,7 @@ const flip: Face = {
       out.push(
         <g>
           <rect x={f(x)} y={f(y)} width={f(cw)} height={f(ch)} rx={f(g.S * 0.04)} fill={p.flat ? '#ffffff' : p.panel} stroke={p.flat ? '#000000' : undefined} strokeWidth={p.flat ? 2 : undefined} />
-          {!p.flat && <rect x={f(x)} y={f(y + ch / 2)} width={f(cw)} height={f(ch / 2)} rx={f(g.S * 0.04)} fill={p.accent2 as string} />}
+          {!quiet(p) && <rect x={f(x)} y={f(y + ch / 2)} width={f(cw)} height={f(ch / 2)} rx={f(g.S * 0.04)} fill={p.accent2 as string} />}
           <Strokes text={text} cx={x + cw / 2} cy={y + ch / 2} h={dh} color={p.flat ? '#000000' : p.ink} pen={0.14} />
           <path d={`M${f(x)} ${f(y + ch / 2)}H${f(x + cw)}`} stroke={p.flat ? '#ffffff' : p.bg} strokeWidth={f(Math.max(2, g.S * 0.008))} />
           <path d={box(x - g.S * 0.008, y + ch / 2 - g.S * 0.02, g.S * 0.016, g.S * 0.04) + box(x + cw - g.S * 0.008, y + ch / 2 - g.S * 0.02, g.S * 0.016, g.S * 0.04)} fill={p.flat ? '#000000' : p.dim} />
@@ -609,6 +609,7 @@ const arcade: Face = {
   id: 'arcade',
   name: 'Arcade',
   kind: 'digital',
+  inkPanel: true,
   palettes: [
     { name: 'Cabinet', bg: '#000000', ink: '#ffffff', dim: '#3a3a52', accent: '#ff2d55', accent2: '#3cff5a', panel: '#ffd23f' },
     { name: 'Handheld', bg: '#9bbc0f', ink: '#0f380f', dim: '#8bac0f', accent: '#306230', accent2: '#0f380f', panel: '#306230' },
@@ -657,7 +658,7 @@ const arcade: Face = {
     return (
       <g>
         <Backdrop g={g} p={p} />
-        {!p.flat && <path d={clouds} fill={p.dim} />}
+        {!quiet(p) && <path d={clouds} fill={p.dim} />}
         <Dots text="SCORE" cx={pad + avail * 0.25} cy={top - small * 4} w={avail / 2} pitch={small} size={1} color={fx || p.accent} />
         <Dots text="LEVEL" cx={pad + avail * 0.75} cy={top - small * 4} w={avail / 2} pitch={small} size={1} color={fx || p.accent} />
         <Dots text={String((t.h * 3600 + t.min * 60 + (t.seconds ? t.s : 0)) * 10).padStart(6, '0')} cx={pad + avail * 0.25} cy={top + small * 5} w={avail / 2} pitch={small} size={1} color={fx || p.ink} />
@@ -679,6 +680,7 @@ const rings: Face = {
   id: 'rings',
   name: 'Rings',
   kind: 'digital',
+  inkPanel: true,
   palettes: [
     { name: 'Activity', bg: '#000000', ink: '#ffffff', dim: '#1c1c1e', accent: '#fa114f', accent2: '#a6ff00', panel: '#00f0ff' },
     { name: 'Sunset', bg: '#140a1a', ink: '#fff4e8', dim: '#2d1d33', accent: '#ff6b35', accent2: '#ffc93c', panel: '#c86bfa' },
@@ -738,7 +740,7 @@ const sky: Face = {
   draw(g, t, p) {
     const pad = padOf(g)
     const hour = t.h + t.min / 60
-    const [top, bottom] = p.bg ? [p.bg, p.bg2 as string] : skyAt(hour)
+    const [top, bottom] = p.bg ? [p.bg, p.bg2 || p.bg] : skyAt(hour)
     const sun = hour >= 6 && hour < 18
     const k = sun ? (hour - 6) / 12 : ((hour + 6) % 24) / 12
     const arcR = Math.min(g.W / 2 - pad, g.H * 0.32)
@@ -750,10 +752,10 @@ const sky: Face = {
     const color = p.flat ? '#000000' : p.ink
     return (
       <g>
-        <Backdrop g={g} p={p.flat ? p : { ...p, bg: top, bg2: bottom }} />
-        {night && !p.flat && <path d={stars(g.W, g.H * 0.6, 50, 7, g.S * 0.0035)} fill="#ffffff" opacity="0.75" />}
+        <Backdrop g={g} p={quiet(p) ? p : { ...p, bg: top, bg2: bottom }} />
+        {night && !quiet(p) && <path d={stars(g.W, g.H * 0.6, 50, 7, g.S * 0.0035)} fill="#ffffff" opacity="0.75" />}
         {sun ? <path d={circle(bx, by, g.S * 0.05)} fill={p.flat ? '#000000' : p.accent} /> : <Moon x={bx} y={by} r={g.S * 0.04} phase={t.moon} lit={p.flat ? '#000000' : '#f4f1e1'} dark={p.flat ? '#ffffff' : mix(top, '#000000', 0.3)} />}
-        {!p.flat && <path d={`M0 ${f(g.H * 0.78)}C${f(g.W * 0.25)} ${f(g.H * 0.72)} ${f(g.W * 0.45)} ${f(g.H * 0.8)} ${f(g.W * 0.7)} ${f(g.H * 0.74)}S${f(g.W)} ${f(g.H * 0.76)} ${g.W} ${f(g.H * 0.76)}V${g.H}H0Z`} fill="#000000" opacity="0.28" />}
+        {!quiet(p) && <path d={`M0 ${f(g.H * 0.78)}C${f(g.W * 0.25)} ${f(g.H * 0.72)} ${f(g.W * 0.45)} ${f(g.H * 0.8)} ${f(g.W * 0.7)} ${f(g.H * 0.74)}S${f(g.W)} ${f(g.H * 0.76)} ${g.W} ${f(g.H * 0.76)}V${g.H}H0Z`} fill="#000000" opacity="0.28" />}
         <Strokes text={text} cx={g.cx} cy={g.H * 0.56} h={dh} color={color} pen={0.06} />
         <Label x={g.cx} y={g.H * 0.56 + dh / 2 + g.S * 0.06} size={g.S * 0.045} color={color} text={`${title(DAYS[t.dow])} ${t.day} ${title(MONTHS[t.month])}`} />
         <Status t={t} x={g.cx} y={g.H - pad - g.S * 0.05} h={g.S * 0.034} color={color} dim={p.flat ? '#000000' : mix(bottom, '#ffffff', 0.35)} low={p.accent} flat={p.flat} align="center" />

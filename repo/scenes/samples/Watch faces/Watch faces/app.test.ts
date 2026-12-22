@@ -1,4 +1,5 @@
-import { FACES, get, onEvent, stepOf } from './app'
+import { FACES, get, onEvent, paletteOf, stepOf } from './app'
+import { quiet } from './kit'
 
 // Monday 21 December 2026, 10:09:30 in the zone the test runs in.
 const AT = new Date(2026, 11, 21, 10, 9, 30).getTime()
@@ -109,6 +110,68 @@ describe('the faces', () => {
     expect(all(still, 'line').length).toBe(0)
     const fills = all(still, 'rect').map((r) => r.props.fill)
     expect(fills[0]).toBe('#ffffff')
+  })
+})
+
+describe('a dimmed watch', () => {
+  it('leaves its seconds out and asks for a little after the next minute', () => {
+    const dim = makeApp({ state: { face: 'railway' }, frame: { ...WATCH, dimmed: true } })
+    const quiet = at(AT + 400, () => get(dim, makeContext({ cornerRadius: 114 })))
+    expect(all(quiet, 'line').length).toBe(0)
+    expect(dim.nextSleep).toBeCloseTo(29.8, 2)
+  })
+
+  it('shows no seconds on any face: the same picture at :30 and at :50', () => {
+    for (const face of FACES) {
+      const frame = { ...WATCH, dimmed: true }
+      const shot = (ms: number) =>
+        JSON.stringify(at(AT + ms, () => get(makeApp({ state: { face: face.id }, frame }), makeContext({ cornerRadius: 114 }))))
+      expect([face.id, shot(400) === shot(20400)]).toEqual([face.id, true])
+    }
+  })
+
+  // How light a color is, 0 to 1.
+  const luma = (c: string) => {
+    const n = parseInt(c.slice(1), 16)
+    return (((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255
+  }
+
+  it('is drawn on black with inks to read on it, in every color scheme, high contrast asked or not', () => {
+    for (const face of FACES) {
+      for (let colors = 0; colors < face.palettes.length; colors++) {
+        for (const contrast of ['auto', 'high']) {
+          const app = makeApp({ state: { face: face.id, colors, contrast }, frame: { ...WATCH, dimmed: true } })
+          const p = paletteOf(app, face, true)
+          expect([face.id, colors, p.bg, p.bg2, p.flat, quiet(p)]).toEqual([face.id, colors, '#000000', undefined, false, true])
+          // Bright enough to read on black: its brightest channel (a pure red
+          // is as dark as grey by luma and reads well).
+          const lit = Math.max(...[16, 8, 0].map((k) => (parseInt(p.ink.slice(1), 16) >> k) & 255)) / 255
+          expect([face.id, colors, lit > 0.5]).toEqual([face.id, colors, true])
+          expect(draw({ face: face.id, colors, contrast }, { ...WATCH, dimmed: true }, 114).type).toBe('svg')
+        }
+      }
+    }
+  })
+
+  it('turns a light dial\'s dark inks light, and leaves a dark one\'s faint inks faint', () => {
+    const classic = FACES.find((f) => f.id === 'classic')!
+    const cream = classic.palettes[0]
+    expect(luma(cream.bg)).toBeGreaterThan(0.5)
+    const night = paletteOf(makeApp({ state: { face: 'classic', colors: 0 }, frame: WATCH }), classic, true)
+    expect(luma(night.ink)).toBeGreaterThan(0.5)
+    const rings = FACES.find((f) => f.id === 'rings')!
+    const dark = paletteOf(makeApp({ state: { face: 'rings', colors: 0 }, frame: WATCH }), rings, true)
+    expect(dark.dim).toBe(rings.palettes[0].dim)
+    // Its panel is a ring's color, not a surface: kept.
+    expect(dark.panel).toBe(rings.palettes[0].panel)
+  })
+
+  it('leaves out what is faint: ghost segments, glows and scan lines', () => {
+    for (const id of ['lcd', 'neon', 'terminal', 'nixie']) {
+      const day = all(draw({ face: id }, WATCH, 114), 'path').length
+      const night = all(draw({ face: id }, { ...WATCH, dimmed: true }, 114), 'path').length
+      expect([id, night < day]).toEqual([id, true])
+    }
   })
 })
 

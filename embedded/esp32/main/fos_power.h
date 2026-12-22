@@ -92,3 +92,27 @@ void fos_power_decide(const fos_power_input_t *in, fos_power_state_t *state,
  * before the first), `dim` from then on; never dimmer than it would be dimmed
  * and never brighter than `bright`. `dim_after_s` 0 never dims. */
 int fos_power_brightness(int bright, uint32_t dim_after_s, int dim, int64_t idle_us);
+
+/* Dimmed: `dim_after_s` (above 0) passed without input, `idle_us` counted as
+ * fos_power_brightness counts it. */
+bool fos_power_dimmed(uint32_t dim_after_s, int64_t idle_us);
+
+/* A frame set to draw on the clock while dimmed (the setting
+ * `dim_render_seconds`, `every_s` above 0): the milliseconds from now to its
+ * next render. That is the whole `every_s` of the local day (the minute, for
+ * 60) that the scene's own next render, `due_ms` from now, falls in, and never
+ * one that has begun: a watch face that ticks every second draws at the next
+ * minute, one that asks for five minutes at the minute five minutes on, and
+ * the picture never stays more than `every_s` behind. FOS_DIM_PACE_LATE_MS
+ * past the boundary, so a clock drawn then reads the new minute. `day_ms` is
+ * the time of day now, in milliseconds since local midnight. */
+#define FOS_DIM_PACE_LATE_MS 100
+uint32_t fos_power_dim_paced_ms(uint32_t due_ms, int64_t day_ms, uint32_t every_s);
+
+/* Dimmed to 0 is the screen off, as `turnOff` turns it off: true when the
+ * level now (`pct`, fos_power_brightness) is 0, the glass is lit at a level
+ * the client set (`lit_pct` above 0: a display whose level the firmware sets,
+ * never e-paper) and the scene runs on this frame (`scene_here`), whose
+ * dispatcher then keeps the screen dark, draws nothing and lets the touch or
+ * key that wakes it only wake it. Rendered on the server, 0 stays a level. */
+bool fos_power_dims_off(int pct, int lit_pct, bool scene_here);

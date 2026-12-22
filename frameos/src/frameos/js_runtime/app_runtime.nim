@@ -3236,12 +3236,16 @@ when defined(freertos):
   # What only the firmware knows (fos_client.c).
   proc fos_client_battery_percent(): cint {.importc, cdecl.}
   proc fos_client_wifi_rssi(): cint {.importc, cdecl.}
+  proc fos_client_dimmed(): cint {.importc, cdecl.}
 else:
   var hostWifiRssi* = 0
     ## What a host says as the firmware does (`fos_client_wifi_rssi`): 0, the
     ## default, for nothing to tell. The tests set it.
   var hostBatteryPercent* = -1
     ## And of the battery (`fos_client_battery_percent`): -1 for none.
+  var hostDimmed* = -1
+    ## And of the glass's dim after idle (`fos_client_dimmed`): -1 where
+    ## nothing dims it.
 
 var
   layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall.}
@@ -3315,6 +3319,15 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         e.owner.scene.tellsCharge = true
       if charging >= 0:
         result = nimBoolToJS(ctx, charging == 1)
+      else:
+        undef = true
+    of "dimmed":
+      # The glass at its dim level after idle (dim_after_seconds), on an ESP32
+      # that sets its level; undefined elsewhere. The firmware draws a scene
+      # that read it again when the dim comes or goes.
+      let dimmed = when defined(freertos): fos_client_dimmed().int else: hostDimmed
+      if dimmed >= 0:
+        result = nimBoolToJS(ctx, dimmed == 1)
       else:
         undef = true
     of "accelerometer":
@@ -3517,11 +3530,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "cornerRadius sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi " &
-    "accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
+    "dimmed accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 36
+  FrameKeyCount = 37
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3545,8 +3558,8 @@ const
     slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
     slot("tone"), slot("video"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
-  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi accelerometer theme eventMap arrowless " &
-    "inWindow framePage")
+  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi dimmed accelerometer theme eventMap " &
+    "arrowless inWindow framePage")
     ## Read when read (jsGetAppView; `framePage` is the host's every fact,
     ## asked for one yes), and so are `scenes` and `keptOpen` where the frame
     ## lists its scenes, and a system app's `scenes` everywhere.

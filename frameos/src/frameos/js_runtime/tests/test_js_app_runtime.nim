@@ -739,6 +739,20 @@ suite "js app runtime":
       hostWifiRssi = rssi
       check runtime.get(owner, %*{}, context).asString() == shown
 
+  test "app.frame.dimmed is whether the glass dimmed after idle, undefined where nothing dims it":
+    let config = testConfig()
+    let logger = testLogger(config)
+    let scene = FrameScene(id: "tests/js-app-dimmed".SceneId, frameConfig: config, state: %*{}, logger: logger)
+    let owner = AppRoot(nodeId: 17.NodeId, nodeName: "jsDimmed", scene: scene, frameConfig: config)
+    let context = ExecutionContext(scene: scene, event: "render", payload: %*{}, hasImage: false,
+      loopIndex: 0, loopKey: ".", nextSleep: -1)
+    let runtime = newJsAppRuntime(category = "data", outputType = "string",
+      source = "export function get(app) { const frame = app.frame || {}; return String(frame.dimmed) + ' ' + String(frame.dimmed !== true) }")
+    defer: hostDimmed = -1
+    for (dimmed, shown) in [(-1, "undefined true"), (1, "true false"), (0, "false true"), (1, "true false")]:
+      hostDimmed = dimmed
+      check runtime.get(owner, %*{}, context).asString() == shown
+
   test "app.frame.batteryCharging is true, false, or undefined where the frame cannot tell, and marks the scene that asks":
     let config = testConfig()
     let logger = testLogger(config)

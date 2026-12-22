@@ -725,6 +725,14 @@ export const esp32UsbDiskFrameSettingsMinVersion = "2026.12.2";
 export const esp32UsbDiskFrameSettingKeys = new Set<string>(
   [...contractSettingKeysSince("esp32", esp32UsbDiskFrameSettingsMinVersion)].filter((key) => key.startsWith("usb_")),
 );
+// 2026.12.8: `dim_render_seconds`, how often a dimmed glass is drawn (on the
+// clock's whole ones: 60 is on the minute). Live.
+export const esp32DimRenderFrameSettingsMinVersion = "2026.12.8";
+export const esp32DimRenderFrameSettingKeys = new Set<string>(
+  [...contractSettingKeysSince("esp32", esp32DimRenderFrameSettingsMinVersion)].filter(
+    (key) => key === "dim_render_seconds",
+  ),
+);
 // 2026.12.3: `sleep_mark`, the moon a deep-sleeping e-paper frame draws over
 // its picture. Live: switched off, the next wake renders over it.
 export const esp32SleepMarkFrameSettingsMinVersion = "2026.12.3";

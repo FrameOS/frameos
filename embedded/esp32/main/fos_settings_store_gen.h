@@ -98,10 +98,11 @@ const fos_setting_t k_fos_settings[] = {
     {"brightness\000brightness\000brightness\000brightness\000brightness", offsetof(fos_config_t, brightness), sizeof(((fos_config_t *)0)->brightness), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE | FOS_SF_REPORT, 5, 100, {.i = 100}, NULL},
     {"dim_brightness\000dim_bright\000dim_brightness\000dimBrightness\000dim_brightness", offsetof(fos_config_t, dim_brightness), sizeof(((fos_config_t *)0)->dim_brightness), FOS_ST_U8, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_READ_CHECK | FOS_SF_DESCRIBE, 0, 100, {.i = 10}, NULL},
     {"dim_after\000dim_after\000dim_after_seconds\000dimAfterSeconds\000dim_after_seconds", offsetof(fos_config_t, dim_after_sec), sizeof(((fos_config_t *)0)->dim_after_sec), FOS_ST_U32, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_DESCRIBE, 0, 86400, {.i = 0}, NULL},
+    {"dim_render\000dim_render\000dim_render_seconds\000dimRenderSeconds\000dim_render_seconds", offsetof(fos_config_t, dim_render_sec), sizeof(((fos_config_t *)0)->dim_render_sec), FOS_ST_U32, FOS_SH_NONE, FOS_SF_CLAMP | FOS_SF_DESCRIBE, 0, 3600, {.i = 0}, NULL},
     {"frontlight\000frontlight\000\000\000frontlight", offsetof(fos_config_t, frontlight), sizeof(((fos_config_t *)0)->frontlight), FOS_ST_U8, FOS_SH_FRONTLIGHT, FOS_SF_CLAMP | FOS_SF_READ_CHECK, 0, 100, {.i = 0}, NULL},
     {"\000fl_last\000\000\000", offsetof(fos_config_t, frontlight_last), sizeof(((fos_config_t *)0)->frontlight_last), FOS_ST_U8, FOS_SH_NONE, FOS_SF_READ_CHECK, 1, 100, {.i = 50}, NULL},
     {"frontlight_warmth\000fl_warmth\000\000\000frontlight_warmth", offsetof(fos_config_t, frontlight_warmth), sizeof(((fos_config_t *)0)->frontlight_warmth), FOS_ST_U8, FOS_SH_FRONTLIGHT, FOS_SF_CLAMP | FOS_SF_READ_CHECK, 0, 100, {.i = 50}, NULL},
     {"led_pin\000led\000led_pin\000ledPin\000led_pin", offsetof(fos_config_t, led_pin), sizeof(((fos_config_t *)0)->led_pin), FOS_ST_I8, FOS_SH_NONE, FOS_SF_PIN | FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, -1, FOS_GPIO_PIN_MAX, {.i = -1}, NULL},
     {"led_type\000led_type\000led_type\000ledType\000led_type", offsetof(fos_config_t, led_type), sizeof(((fos_config_t *)0)->led_type), FOS_ST_ENUM, FOS_SH_NONE, FOS_SF_CUSTOM_LOAD | FOS_SF_DESCRIBE | FOS_SF_REPORT, 0, 2, {.i = FOS_LED_GPIO}, k_fos_setting_names_led_type},
 };
-#define FOS_SETTINGS_COUNT 85
+#define FOS_SETTINGS_COUNT 86

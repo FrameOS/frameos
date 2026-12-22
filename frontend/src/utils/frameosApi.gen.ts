@@ -90,6 +90,11 @@ export const appInterfaceDeclarations = `interface FrameOSApp {
      * (FrameOS 2026.12.3+; undefined before): draw that, not nothing. Undefined where the frame cannot tell (a
      * Pi, the preview), so check before drawing it (FrameOS 2026.11.5+; undefined before). */
     wifiRssi?: number | null;
+    /** True while the screen is dimmed because nobody touched it (the frame's "Dim when idle" power setting), on
+     * an ESP32 frame that sets its screen's brightness: a watch face can leave its seconds hand out then, as the
+     * frame may draw it only once a minute ("Draw while dimmed"). A scene that reads it is drawn again when the
+     * dim comes or goes. False while lit, undefined elsewhere (FrameOS 2026.12.8+; undefined before). */
+    dimmed?: boolean;
     /** True on a frame with an accelerometer (the reTerminal Sticky, the Waveshare 1.75" and 2.06" AMOLEDs): frameos.accelerometer()
      * reads it, and tilt, flick, shake and orientation are heard. Undefined elsewhere (FrameOS 2026.11.17+). */
     accelerometer?: boolean;
