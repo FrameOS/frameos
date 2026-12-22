@@ -212,7 +212,7 @@ suite "the Contents layout":
     check layoutState(){"menu"}.getStr() == ""
     check favourites() == %*["chess"]
 
-  test "icons stand before the scenes' names when asked for":
+  test "icons stand before the names, unless switched off":
     let listing = windowSceneListing
     defer: windowSceneListing = listing
     windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
@@ -227,6 +227,7 @@ suite "the Contents layout":
     wear("layout-contents")
     saveLayoutState("layout-contents", %*{"chapter": "Games"})
     home("layout-contents")
+    layoutState()["icons"] = %false
     check not inked(pass(), 150)
     layoutState()["icons"] = %true
     let page = pass()

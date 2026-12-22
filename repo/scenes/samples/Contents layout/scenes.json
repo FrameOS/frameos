@@ -42,8 +42,8 @@
       {
         "name": "icons",
         "type": "boolean",
-        "label": "Icons beside the scenes' names",
-        "value": "false",
+        "label": "Icons beside the names",
+        "value": "true",
         "access": "public",
         "persist": "disk"
       },
