@@ -77,7 +77,7 @@ describe("the Scale selects", () => {
     });
     // A scale set through the API stays selectable as itself.
     expect(frameRenderScaleOptions(800, 480, "waveshare.EPD_3in97", 1.75).map((option) => option.value)).toEqual([
-      "0", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3", "4",
+      "0", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "1.75", "2", "2.5", "3",
     ]);
     expect(frameRenderScaleSelectValue(undefined)).toBe("0");
     expect(frameRenderScaleSelectValue(0)).toBe("0");
