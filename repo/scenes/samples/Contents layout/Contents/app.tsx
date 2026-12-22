@@ -57,7 +57,7 @@ const Line = ({ name, page, size, height, bold, onClick }) => (
   </div>
 )
 
-// Beside the page: the signal's strength in solid arcs, the rest thin and a
+// At the end of the foot: the signal's strength in solid arcs, the rest thin and a
 // line through them on no network, and the battery, a bolt in it while it
 // charges. Nothing where the frame cannot tell.
 const ARCS = ['M8.5 16.5A5 5 0 0 1 15.5 16.5', 'M5 13A10 10 0 0 1 19 13', 'M1.5 9.5A15 15 0 0 1 22.5 9.5']
@@ -67,7 +67,7 @@ const Status = ({ frame, size, ink }) => {
   const bars = rssi === null ? -1 : rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
   const left = Math.max(0, Math.min(100, percent))
   return (
-    <div className={`flex shrink-0 items-center gap-[${Math.round(size * 0.6)}px] pr-[${Math.round(size * 0.8)}px]`}>
+    <div className={`flex shrink-0 items-center gap-[${Math.round(size * 0.6)}px]`}>
       {rssi === undefined ? null : (
         <svg viewBox="0 3 24 18" width={Math.round((height * 4) / 3)} height={height}>
           <circle cx={12} cy={19} r={1.9} fill={ink} />
@@ -110,9 +110,9 @@ export function get(app, context) {
       <div className={`flex flex-col w-full h-full ${look}`}>
         <div className="flex flex-col flex-1 min-h-0"><yield /></div>
         <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] border-t-2 ${line}`}>
+          <span className={`shrink-0 font-bold pr-[${Math.round(size * 0.7)}px]`}>{String(page.page)}</span>
           <span className="flex-1 min-w-0 truncate">{chapter.name}</span>
           <Status frame={frame} size={size} ink={frame.paper ? '#000000' : '#ffffff'} />
-          <span className="font-bold">{String(page.page)}</span>
         </div>
       </div>
     )
@@ -126,6 +126,7 @@ export function get(app, context) {
   const height = Math.round(u * 10.5)
   const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
   const foot = Math.round(u * 13)
+  const settings = !open && frame.framePage === true
   const lines = open
     ? open.pages.map((page) => ({ key: page.id, name: page.name, page: page.page, act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
     : chapters.map((chapter) => ({ key: chapter.name, name: chapter.name, page: chapter.page, act: () => {
@@ -138,8 +139,8 @@ export function get(app, context) {
   leaves = Math.ceil(lines.length / fit)
   const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
   return (
-    <div className={`flex flex-col w-full h-full px-[${pad}px] ${look}`}>
-      <div className={`h-[${head}px] pt-[${pad}px]`}>
+    <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
+      <div className={`h-[${head}px] pt-[${pad}px] ${settings ? `pr-[${Math.round(u * 26)}px]` : ''}`}>
         <div className={`text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
       </div>
       {lines.slice(leaf * fit, leaf * fit + fit).map((l) => (
@@ -153,6 +154,12 @@ export function get(app, context) {
         <div className="flex-1" />
         {leaf < leaves - 1 ? <div className="flex items-center h-full" onClick={() => turnLeaf(app, 1)}>Continued</div> : null}
       </div>
+      {settings ? (
+        // Top right, on the title's line. Last in the tree: the keys come to
+        // it last, and Action alone opens the first chapter.
+        <div className={`absolute top-0 right-0 flex items-end justify-end w-[${Math.round(u * 32)}px] h-[${pad + Math.round(titleSize * 1.1)}px] pr-[${pad}px] text-[${Math.round(u * 4)}px]`}
+          onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div>
+      ) : null}
     </div>
   )
 }

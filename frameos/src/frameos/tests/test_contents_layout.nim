@@ -8,6 +8,7 @@ import ../scene_rhythm
 import ../types
 import ../js_runtime/app_runtime
 import frameos/scene_listing
+import frameos/frame_settings_hooks
 from system/apps import systemSceneExport
 import ./repo_scenes
 
@@ -145,3 +146,28 @@ suite "the Contents layout":
       foot(-50, 20, 0), foot(-50, 90, 1)]
     for i in 0 ..< feet.len:
       for j in 0 ..< i: check feet[i] != feet[j]
+
+  test "Settings opens the frame page, and only where there is one":
+    proc tapped(): JsonNode =
+      ## What a tap at the top right sends.
+      wear("layout-contents")
+      home("layout-contents")
+      for event in ["pointerDown", "pointerUp", "tap"]:
+        let at = %*{"x": W - 60, "y": 60, "pointerId": 0, "pointerType": "touch", "button": 0,
+          "buttons": (if event == "pointerDown": 1 else: 0)}
+        systemSceneExport(SceneSwitcherId).runEvent(shown, ExecutionContext(scene: shown, event: event, payload: at,
+          loopIndex: 0, loopKey: ".", nextSleep: -1))
+      while true:
+        let (ok, message) = eventChannel.tryRecv()
+        if not ok: break
+        if message[1] == "sceneSettings": result = message[2]
+    let before = frameSettingsRead
+    defer: frameSettingsRead = before
+    frameSettingsRead = nil
+    check tapped().isNil
+    frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
+    check tapped(){"page"}.getStr() == "frame"
+    # Action alone is the first chapter still, not Settings.
+    home("layout-contents")
+    press("primary")
+    check went().scene == "plans"

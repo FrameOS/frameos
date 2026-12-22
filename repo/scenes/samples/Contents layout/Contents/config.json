@@ -1,7 +1,7 @@
 {
   "name": "Contents",
   "category": "data",
-  "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers. Every scene is a page of the book, with one thin line at the foot: the chapter, the Wi-Fi signal, the battery and the page. Swipe sideways or hold an arrow to turn the page. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+  "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers. Every scene is a page of the book, with one thin line at the foot: the page, the chapter, the Wi-Fi signal and the battery. Swipe sideways or hold an arrow to turn the page. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
   "version": "1.0.0",
   "fields": [],
   "output": [
