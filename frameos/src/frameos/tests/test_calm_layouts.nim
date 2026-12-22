@@ -42,6 +42,11 @@ proc plain(id, name, category: string): JsonNode =
 
 var all = newJArray()
 for (id, name, category) in Scenes: all.add plain(id, name, category)
+block:
+  # A picture that asks for the whole panel, as the photo scenes do.
+  let photo = plain("photo", "Photo", "Photos")
+  photo["settings"]["fullScreen"] = %true
+  all.add photo
 for folder in ["Shortlist", "One question", "Contents", "Day in parts", "Fridge note"]:
   for scene in repoScenes(Samples / (folder & " layout") / "scenes.json"): all.add scene
 setUploadedInterpretedScenes(parseInterpretedScenes($all))
@@ -234,3 +239,16 @@ suite "the Fridge note":
     finger((W - 10, H - 10))
     check pass().ink == written
     check savedLayoutState("layout-fridge-note"){"note", "strokes"}.len == 1
+
+  test "a picture that fills the screen gets the slip too, unless told not to":
+    proc slip(canvas: Image): bool =
+      # Its edge and its paper, where the picture's grey would be.
+      canvas.getPixel(canvas.dataIndex(20, H - 6)).r > 200
+    wear("layout-fridge-note")
+    show("photo")
+    check pass().slip
+    saveLayoutState("layout-fridge-note", %*{"aside": true})
+    show("photo")
+    check not pass().slip
+    show("tick")
+    check pass().slip

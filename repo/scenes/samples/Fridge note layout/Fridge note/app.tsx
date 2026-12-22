@@ -100,7 +100,9 @@ const Slip = memo(({ w, h, src }) => {
 
 export function get(app, context) {
   const frame = app.frame
-  if (frame.systemScene || frame.typing || frame.fullScreen) return <yield />
+  // Under a scene that asks for the whole screen too, unless told not to: a
+  // photo is where a note belongs, and a slip that is gone looks like no layout.
+  if (frame.systemScene || frame.typing || (frame.fullScreen && String(app.state.aside) === 'true')) return <yield />
   const W = context.imageWidth ?? frame.width
   const H = context.imageHeight ?? frame.height
   const u = Math.max(Math.min(W, H) / 100, 3.2)

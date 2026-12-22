@@ -938,8 +938,9 @@ nothing of the battery until there is something to say (the Shortlist, at 15 %).
   stays until the next. The turn comes with the first render in the part: a
   layout's clock wakes no e-paper frame.
 - **`Fridge note`** (`layout-fridge-note`): a slip under every scene to write
-  on with a finger, kept on the frame, torn off at its corner. Its home is the
-  scene list as it is.
+  on with a finger, kept on the frame, torn off at its corner. Under a scene
+  that asks for full screen too (its `aside` field gives those the whole
+  panel). Its home is the scene list as it is.
 
 `test_calm_layouts.nim` uses each by keys and by touch. They share no code on
 purpose: each is one short app.
