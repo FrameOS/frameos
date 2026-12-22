@@ -1975,7 +1975,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
             press and uiKeys([layout.id.string], "Tab") and uiKeys([layout.id.string], "Enter"):
           rhythmMarkDue(layout)
           sendEvent("render", %*{}, eoScene)
-      elif context.event == evBack:
+      elif context.event == evBack and not context.payload{"stay"}.getBool():
+        # (`stay`, a Home key: with nothing to leave it does nothing.)
         runEventInner(self, context)
       return
     if keys:

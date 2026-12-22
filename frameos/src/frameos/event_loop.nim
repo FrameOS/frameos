@@ -1226,6 +1226,19 @@ proc process(loop: EventLoop, envelope: EventEnvelope): bool =
   of eiSceneSwitcher, eiSceneSettings:
     # Opening one is a choice; going back from one says so (`sceneWentBackTo`).
     sceneWentBackTo = ""
+    if envelope.id == eiSceneSwitcher and envelope.origin != eoScene:
+      # A layout with a home of its own over the list (`standsIn`) hears it
+      # first, as a `back` that says `home`: from a page of its own that is the
+      # way to its first one. What it does not take, the list does: it asks for
+      # `sceneSwitcher` itself then, from the scene (so not here again).
+      let showing = loop.shown
+      if not showing.isNil and showing.id.string == SceneSwitcherId and
+          not showing.wornLayout.isNil and showing.wornLayout.standsIn:
+        let heard = newEnvelope(eiBack, evBack, newJObject(), eoEventMap, envelope.target, envelope.fromRender)
+        heard.payload.put("home", newJBool(true))
+        if envelope.payload{"stay"}.getBool():
+          heard.payload.put("stay", newJBool(true))
+        return loop.deliver(heard, eventPolicy(heard.id))
     if envelope.id == eiSceneSwitcher and envelope.payload{"stay"}.getBool():
       # The list is showing: pressed again (a Home pad touched twice), a Home
       # key does nothing, not even draw it again.

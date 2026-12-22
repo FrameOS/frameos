@@ -295,6 +295,10 @@ what a reboot shows is different. What changes is who the frame listens to:
   `forward` and `back`: `onEvent` returning true takes one, to turn a page.
 - **`back` is the layout's first**, to leave a page of its own (return true);
   else it goes back to the scene, as from the list.
+- **`sceneSwitcher` is the layout's first too** (a swipe from the bottom, a Home
+  key), as a `back` whose payload says `home`: from a page of its own the way
+  to its first one. Not taken, it goes back to the scene; asked to `stay`,
+  nothing happens.
 - **It stays until something is picked.** So does the list itself.
   (A restart comes back on the scene, as ever.)
 - **The wait is the layout's**: its `frameos.setNextSleep`, else its refresh
@@ -923,7 +927,8 @@ turns. The first chapter is the frame's favourites (docs/scene-switcher.md
 "Favourites", the same list), numbered i, ii, iii as a book's front matter is,
 the Scene store always i where it is installed; a name held in any chapter
 opens a menu that adds or removes one, and a favourite has a star after its
-name. The scene that is open, behind the list, has its name underlined. `icons`
+name. The scene that is open, behind the list, has its name underlined, and on
+the contents its chapter. `icons`
 (on) draws each scene's own icon before its name, and one for each chapter of
 the store's categories. Settings at the bottom left of the contents opens the
 frame page where the frame offers one, and a tap on the title or the time the
@@ -932,7 +937,9 @@ layout's own settings (`sceneSettings {page: "layout"}`; a runtime from before
 opens on the chapter's page the scene was picked from (kept on disk, so through
 a deep sleep), and on the contents for a scene that is not in that chapter.
 Next goes on: from the contents to the first chapter, from a chapter to the one
-after it, and Home on the last one is back at the contents. A scene has one
+after it, and Home on the last one is back at the contents. Prev is the same way
+back, leaf by leaf (an arrow held does either). A swipe back, or one from the
+bottom, on any page is the contents, and from there the scene. A scene has one
 line at its foot: the page, the chapter, and the Wi-Fi signal and the battery
 where the frame can tell. `test_contents_layout.nim` uses it by keys.
 

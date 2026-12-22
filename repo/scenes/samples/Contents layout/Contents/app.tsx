@@ -153,20 +153,28 @@ const sizeOf = (title, size, width) => {
 }
 
 let leaves = 1 // of the list last drawn
-let onward = null // what its Next does, null where there is none
+let onward = null // what its Next does
+let backward = null // and its Prev, null on the contents' first leaf
 
 const turnLeaf = (app, by) =>
   frameos.setState('leaf', Math.max(0, Math.min(leaves - 1, (Number(app.state.leaf) || 0) + by)))
-const openChapter = (key) => {
+const openChapter = (key, leaf = 0) => {
   frameos.setState('chapter', key)
   frameos.setState('menu', '')
-  frameos.setState('leaf', 0)
+  frameos.setState('leaf', leaf)
 }
 
 export function onEvent(app, context) {
   if (!listShows(app.frame)) return false
-  const { direction, role } = context.payload
+  const { direction, role, home } = context.payload
   if (role) return false // an arrow pressed: the lines' ring
+  // The list asked for while it shows (a swipe from the bottom, a Home key):
+  // the contents, from any page of the book.
+  if (home) {
+    if (!app.state.chapter && !app.state.menu && !Number(app.state.leaf)) return false
+    openChapter('')
+    return true
+  }
   if (app.state.menu) {
     frameos.setState('menu', '')
     return true
@@ -175,12 +183,13 @@ export function onEvent(app, context) {
     if (onward) onward()
     return true
   }
-  if (direction || Number(app.state.leaf) > 0) {
-    turnLeaf(app, -1)
+  // An arrow held is Prev; a swipe back is the way out, to the contents.
+  if (direction) {
+    if (backward) backward()
     return true
   }
-  if (!app.state.chapter) return false
-  frameos.setState('chapter', '')
+  if (!app.state.chapter && !Number(app.state.leaf)) return false
+  openChapter('')
   return true
 }
 
@@ -192,7 +201,8 @@ const clock = (now, twentyFour) =>
 const DOTS = ' .'.repeat(60)
 const STAR = 'M12 2L15 8.7L22 9.5L16.8 14.3L18.2 21.5L12 17.9L5.8 21.5L7.2 14.3L2 9.5L9 8.7Z'
 // `icon` is a scene's own path, '' for one that has none (its name still lines
-// up), undefined for no icons. The scene that is open is underlined.
+// up), undefined for no icons. The scene that is open is underlined, and on
+// the contents its chapter.
 const Line = ({ name, page, size, height, bold, open, star, icon, ink, onClick, onHold }) => (
   <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick} onLongPress={onHold}>
     {icon === undefined ? null : (
@@ -331,7 +341,8 @@ export function get(app, context) {
   const beside = open ? 0 : Math.round(titleSize * (twentyFour ? 2.6 : 3.4) + u * 4)
   const leading = `leading-[${Math.round(titleSize * 1.25)}px]`
   const height = Math.round(u * 10.5)
-  const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
+  const headOf = (size) => pad + Math.round(size * 1.2) + Math.round(u * 6)
+  const head = headOf(titleSize)
   const foot = Math.round(u * 13)
   const settings = !open && frame.framePage === true
   const icons = on(app.state.icons)
@@ -351,6 +362,7 @@ export function get(app, context) {
         key: chapter.key,
         name: chapter.name,
         page: chapter.page,
+        open: chapter.key !== FAVOURITES && chapter.pages.some((page) => page.id === app.state.opened),
         icon: icons ? chapterIcon(chapter) : undefined,
         act: () => {
           // A chapter of one page is that page, but the favourites are a list.
@@ -359,13 +371,26 @@ export function get(app, context) {
           openChapter(chapter.key)
         },
       }))
-  const fit = Math.max(1, Math.floor((H - head - foot - inset) / height))
+  const fitUnder = (top) => Math.max(1, Math.floor((H - top - foot - inset) / height))
+  const fit = fitUnder(head)
   leaves = Math.max(1, Math.ceil(lines.length / fit))
   const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
   // Next is the next leaf, after the contents' last the first chapter, after a
   // chapter's last the chapter after it, and after the last one the contents.
   const after = chapters[open ? chapters.indexOf(open) + 1 : 0]
   onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : () => openChapter(after ? after.key : '')
+  // Prev is the way Next came: the leaf before, before a chapter's first the
+  // last leaf of the one before it, and before the first chapter the contents'.
+  const at = open ? chapters.indexOf(open) : -1
+  const lastLeaf = (count, size) => Math.max(0, Math.ceil(count / fitUnder(headOf(size))) - 1)
+  backward =
+    leaf > 0
+      ? () => turnLeaf(app, -1)
+      : at > 0
+        ? () => openChapter(chapters[at - 1].key, lastLeaf(chapters[at - 1].pages.length, Math.round(u * 8)))
+        : open
+          ? () => openChapter('', lastLeaf(chapters.length, Math.round(u * 10)))
+          : null
   // A name held: its menu, under its line or over it. The lines and the foot
   // are nothing to press while it is up, so the keys walk the menu alone.
   const shown = lines.slice(leaf * fit, leaf * fit + fit)
@@ -421,13 +446,9 @@ export function get(app, context) {
       ) : null}
       <div className="flex-1" />
       <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
-        {leaf > 0 ? (
-          <div className="flex items-center h-full" onClick={free ? () => turnLeaf(app, -1) : undefined}>
-            Earlier
-          </div>
-        ) : open ? (
-          <div className="flex items-center h-full" onClick={free ? () => frameos.setState('chapter', '') : undefined}>
-            Home
+        {backward ? (
+          <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
+            Prev
           </div>
         ) : settings ? (
           <div

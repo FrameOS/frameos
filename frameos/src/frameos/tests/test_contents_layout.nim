@@ -1,6 +1,7 @@
 import std/[json, options, os, strutils, tables, times, unittest]
 import pixie
 import ../channels
+import ../event_loop
 import ../events_gen
 import ../interpreter
 import ../layout_choice
@@ -176,6 +177,64 @@ suite "the Contents layout":
         pass()
       check went().scene == ""
 
+  test "Prev is the way Next came, leaf by leaf":
+    let listing = windowSceneListing
+    defer: windowSceneListing = listing
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      result = newJArray()
+      for i in 1 .. 20: result.add %*{"id": "a" & $i, "name": "A" & $i, "category": "Amber"}
+      result.add %*{"id": "b", "name": "B", "category": "Birch"}
+    proc place(): (string, int) = (layoutState(){"chapter"}.getStr(), layoutState(){"leaf"}.getInt())
+    for (on, back) in [(tapCorner, proc() = touch(60, H - 30)),
+        (proc() = send("forward", %*{"direction": "next"}), proc() = send("back", %*{"direction": "prev"}))]:
+      wear("layout-contents")
+      home("layout-contents")
+      var walked = @[place()]
+      while walked.len < 10:
+        on()
+        pass()
+        if place() == ("", 0): break
+        walked.add place()
+      check walked == @[("", 0), ("*favourites", 0), ("Amber", 0), ("Amber", 1), ("Birch", 0)]
+      # Back at the contents: out again to the last chapter, and all the way.
+      layoutState()["chapter"] = %"Birch"
+      pass()
+      for i in countdown(walked.len - 2, 0):
+        back()
+        pass()
+        check place() == walked[i]
+    # Nothing before the contents' first leaf: the arrow held stays there.
+    send("back", %*{"direction": "prev"})
+    check not went().home
+
+  test "a swipe back, or the list asked for, is the contents from any leaf":
+    let looped = newEventLoop(EventHost(
+      requestRender: proc() = discard,
+      selectScene: proc(payload: JsonNode): bool = true,
+      log: proc(entry: JsonNode) = discard,
+      sceneFor: proc(id: Option[SceneId]): FrameScene = shown,
+      runScene: proc(scene: FrameScene, event: string, payload: JsonNode) = send(event, payload)), config)
+    proc ask(payload: JsonNode) =
+      looped.enqueue(eoEventMap, "sceneSwitcher", copy(payload))
+      discard looped.drain()
+    for payload in [%*{}, %*{"stay": true}]:
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": "Games", "leaf": 0, "menu": "chess"})
+      home("layout-contents")
+      ask(payload)
+      pass()
+      check layoutState(){"chapter"}.getStr() == "" and layoutState(){"menu"}.getStr() == ""
+      check not went().home
+      # On the contents: back to the scene, but a Home key stays.
+      ask(payload)
+      check went().home == not payload.hasKey("stay")
+    wear("layout-contents")
+    saveLayoutState("layout-contents", %*{"chapter": "Games", "leaf": 3})
+    home("layout-contents")
+    send("back")
+    pass()
+    check layoutState(){"chapter"}.getStr() == "" and layoutState(){"leaf"}.getInt() == 0
+
   test "the way back from a scene is the chapter it was opened from":
     proc back(chapter: string, leaf: int, scene: string): (string, int) =
       ## Where the list opens after `scene`, picked with that page open.
@@ -260,6 +319,21 @@ suite "the Contents layout":
             if y < 175: result.chess = true else: result.cards = true
     check under("chess") == (true, false)
     check under("cards") == (false, true)
+
+  test "and its chapter on the contents, the favourites never":
+    discard favouriteScenes("""["chess"]""")
+    defer: discard favouriteScenes("[]")
+    wear("layout-contents")
+    saveLayoutState("layout-contents", %*{"opened": "chess"})
+    home("layout-contents")
+    let marked = pass()
+    layoutState()["opened"] = %""
+    let plain = pass()
+    var lines: set[uint8]
+    for y in 130 ..< H - 60:
+      for x in 0 ..< W:
+        if marked[x, y] != plain[x, y]: lines.incl uint8((y - 125) div 50)
+    check lines == {3'u8} # Favourites, Calendars, Clocks, Games
 
   test "it stays open however long nobody touches it":
     wear("layout-contents")
