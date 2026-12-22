@@ -1193,6 +1193,18 @@ export const cloudFramesContract = {
         }
       }
     },
+    "dim_render_seconds": {
+      "rule": {
+        "type": "int",
+        "min": 0,
+        "max": 3600
+      },
+      "profiles": {
+        "esp32": {
+          "since": "2026.12.8"
+        }
+      }
+    },
     "cpu_mode": {
       "rule": {
         "type": "string",
@@ -1219,7 +1231,8 @@ export const cloudFramesContract = {
           "stock",
           "fastwave",
           "spectra6-fast",
-          "pulse"
+          "pulse",
+          "grey-partial"
         ]
       },
       "profiles": {

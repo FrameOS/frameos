@@ -112,8 +112,9 @@ type
 
   DisplayList* = ref object
     width*, height*: float32 ## the UI's own size, the root's
-    minX*, minY*: float32 ## where its corner is in the units its items are in (a box's layer: its viewport)
     items*: seq[DlItem]
+    root*: Mat3  ## with `rooted`: its units onto the target's pixels, stated (a
+    rooted*: bool ## box's layer, whose units are the canvas's, not its own size's)
 
   Placement = object
     ## A group as one render places it: its content's units onto the
@@ -174,10 +175,10 @@ proc drawingList*(root: SvgNode, width, height: int, spans = false, before: Svg 
 
 proc rootOf(list: DisplayList, width, height: int): Mat3 {.inline.} =
   ## The root's scale, as pixie scaled an SVG of the list's size onto the
-  ## target, and its viewBox's corner moved to the target's.
-  result = scale(vec2(width.float32 / list.width, height.float32 / list.height))
-  if list.minX != 0 or list.minY != 0:
-    result = result * translate(vec2(-list.minX, -list.minY))
+  ## target; a box's layer states its own (`root`).
+  if list.rooted:
+    return list.root
+  scale(vec2(width.float32 / list.width, height.float32 / list.height))
 
 proc join(a, b: Rect): Rect =
   if a.w <= 0 or a.h <= 0: return b
@@ -563,6 +564,8 @@ proc hidesBand(item: DlItem, m: Mat3, clip, window: Rect, top, bottom: var float
   bottom = min(y1, window.y + window.h)
   bottom > top
 
+proc layerPlace(parent: Placement, item: DlItem): Placement {.raises: [].}
+
 proc hiddenUnder(list: DisplayList, placed: Placed, window: Rect): int =
   ## The topmost item under which nothing shows in `window` (0: none): the
   ## lowest of those whose opaque bands, together, cover it (pixie's
@@ -593,10 +596,10 @@ proc hiddenUnder(list: DisplayList, placed: Placed, window: Rect): int =
     let item = list.items[i]
     if item.kind == dlOpen:
       if item.layer.len > 0:
-        # A layer's pictures, drawn for all it holds, in its parent's place.
-        let parent = placed.groups[placed.groupOf[i]]
+        # A layer's pictures, drawn for all it holds.
+        let g = placed.groups[placed.groupOf[i]].layerPlace(item)
         for k in countdown(item.layer.high, 0):
-          band(item.layer[k], parent, i)
+          band(item.layer[k], g, i)
       continue
     if not item.isLeaf:
       continue
@@ -652,14 +655,14 @@ proc renderPlaced(list: DisplayList, placed: Placed, target: Image, originX, ori
         i = stop + 1
         continue
       if item.layer.len > 0:
-        # Its pictures, in its parent's place, for all it holds.
-        let parent = placed.groups[placed.groupOf[i]]
+        # Its pictures, for all it holds.
+        let at = placed.groups[placed.groupOf[i]].layerPlace(item)
         if i >= first:
           for picture in item.layer:
-            if windowed and not picture.boundsUnder(parent.m, parent.clip).meets(window):
+            if windowed and not picture.boundsUnder(at.m, at.clip).meets(window):
               continue
             dropCheck(drawn)
-            target.drawClipped(picture, parent.m, shift, parent.clip)
+            target.drawClipped(picture, at.m, shift, at.clip)
         let stop = i + item.span.int + 1
         for k in i + 1 .. min(stop, list.items.high):
           if list.items[k].kind == dlOpen:
@@ -741,9 +744,9 @@ iterator pictures*(list: DisplayList, placed: Placed): tuple[item: DlItem, m: Ma
         let g = placed.groups[placed.groupOf[i]]
         yield (item, g.m, g.clip)
       elif item.kind == dlOpen and item.layer.len > 0:
-        let parent = placed.groups[placed.groupOf[i]]
+        let g = placed.groups[placed.groupOf[i]].layerPlace(item)
         for picture in item.layer:
-          yield (picture, parent.m, parent.clip)
+          yield (picture, g.m, g.clip)
         i += item.span.int + 1
       elif item.kind == dlText:
         discard
@@ -791,9 +794,9 @@ proc paintedBounds*(list: DisplayList, width, height: int): Rect =
   while i < list.items.len:
     let item = list.items[i]
     if item.kind == dlOpen and item.layer.len > 0:
-      let parent = placed.groups[placed.groupOf[i]]
+      let g = placed.groups[placed.groupOf[i]].layerPlace(item)
       for picture in item.layer:
-        result = result.join(picture.boundsUnder(parent.m, parent.clip))
+        result = result.join(picture.boundsUnder(g.m, g.clip))
       i += item.span.int + 2
       continue
     if item.isLeaf:
@@ -948,6 +951,21 @@ proc groupBox(parent: Placement, item: DlItem): Rect =
     box = rect(min(a.x, b.x), min(a.y, b.y), abs(b.x - a.x), abs(b.y - a.y))
   if parent.clip.w < 0: box else: box.cut(parent.clip)
 
+proc snapped(r: Rect): Rect =
+  ## `r` with its corners on whole pixels, as drawClipped puts a clip's.
+  let (x, y) = (round(r.x), round(r.y))
+  rect(x, y, round(r.x + r.w) - x, round(r.y + r.h) - y)
+
+proc snappedBox(parent: Placement, item: DlItem): Rect {.inline.} =
+  ## The pixels a group's clip shows, what its layer's pictures cover.
+  groupBox(parent, item).snapped
+
+proc layerPlace(parent: Placement, item: DlItem): Placement {.raises: [].} =
+  ## Where a layer's pictures land: they are the target's own pixels, whatever
+  ## the UI's scale, from the corner of the box on it, and show inside it.
+  let a = parent.m * vec2(item.clip.x, item.clip.y)
+  Placement(m: translate(vec2(round(a.x), round(a.y))), clip: snappedBox(parent, item))
+
 proc layerState(item: DlItem): int32 {.inline.} =
   ## What a group holds as a layer, as a number a kept frame compares: its
   ## pictures' version, odd while it has them.
@@ -1065,7 +1083,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
           scratchMatched[at] = true
           last = at
       if not same:
-        boxes.addBox(groupBox(parent, item))
+        boxes.addBox(snappedBox(parent, item))
         full()
       i += item.span.int + 2
       continue
@@ -1162,7 +1180,7 @@ proc diffLists*(previous: DisplayList, placedA: Placed, versions: openArray[(DlI
     let item = a[i]
     if item.kind == dlOpen and item.mark == epoch and item.markAt.int == i:
       if not scratchMatched[i]:
-        boxes.addBox(groupBox(placedA.groups[placedA.groupOf[i]], item))
+        boxes.addBox(snappedBox(placedA.groups[placedA.groupOf[i]], item))
         full()
       i += item.span.int + 2
       continue

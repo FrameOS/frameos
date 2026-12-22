@@ -390,6 +390,10 @@ typedef struct {
     uint8_t brightness;
     uint8_t dim_brightness;
     uint32_t dim_after_sec;
+    /* While dimmed, the frame draws at the clock's whole `dim_render_sec`
+     * (60: on the minute) and no more often, where it runs its scene itself
+     * (fos_power_dim_paced_ms). 0 = as the scene asks (the default). */
+    uint32_t dim_render_sec;
     /* A frontlit e-paper's lamp (fos_frontlight.c): its level in percent,
      * 0 = off (the default), the last one that was on (what `toggleLight`
      * goes back to; default 50), and its warmth (0 cool .. 100 warm, default

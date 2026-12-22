@@ -762,19 +762,20 @@ proc contentOf(list: DisplayList, group: DlItem): tuple[first, last: int] =
     return (0, 0)
   (at + 1, min(at + 1 + group.span.int, list.items.len))
 
-proc docOf(layer: ScrollLayer, list: DisplayList, group: DlItem, vx, vy, vw, total: int,
-    backdrop: ColorRGBA): DisplayList =
+proc docOf(layer: ScrollLayer, list: DisplayList, group: DlItem, vw, total: int, backdrop: ColorRGBA,
+    root: Mat3, box: Rect): DisplayList =
   ## The layer's content as a list of its own: its backdrop, and what the box
   ## holds where the layout put it, the list's corner the box's: in no group
   ## of its own, whose items, many of them new (a piece of a list built),
-  ## would be damage whole.
-  if layer.back.isNil or layer.backdrop != backdrop or layer.total != total:
-    layer.back = DlItem(kind: dlRect, x: vx.float32, y: vy.float32, w: vw.float32, h: total.float32,
-      color: backdrop, opacity: 1)
+  ## would be damage whole. `root`: the UI's units onto the ring's pixels,
+  ## `box` what its backdrop covers in the UI's.
+  if layer.back.isNil or layer.backdrop != backdrop or
+      rect(layer.back.x, layer.back.y, layer.back.w, layer.back.h) != box:
+    layer.back = DlItem(kind: dlRect, x: box.x, y: box.y, w: box.w, h: box.h, color: backdrop, opacity: 1)
     layer.backdrop = backdrop
   result = newDisplayList(vw.float32, total.float32)
-  result.minX = vx.float32
-  result.minY = vy.float32
+  result.root = root
+  result.rooted = true
   let (first, last) = list.contentOf(group)
   result.items = newSeqOfCap[DlItem](last - first + 1)
   result.items.add layer.back
@@ -833,7 +834,8 @@ proc scrollLayersIdle*(budget: int): bool =
   false
 
 proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem, vx, vy, vw, vh, sy, maxY: int,
-    backdrop: ColorRGBA, like: Image, room: int, prebuild = false, canvasX = int.low): int =
+    backdrop: ColorRGBA, like: Image, room: int, prebuild = false, canvasX = int.low, scaleX = 1'f32,
+    scaleY = 1'f32): int =
   ## The box at `key` of `owner`'s UI as a layer: its content (what `group`,
   ## its group in the frame's `list`, holds, at scroll 0) drawn into its ring
   ## where it changed and where it comes into sight, and the pictures of the
@@ -844,7 +846,20 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   ## `prebuild`: a finger on the box that has not moved it: the ring made and
   ## its content kept, to draw between frames (scrollLayersIdle). `canvasX`:
   ## where `vx` is on the canvas, when the box is in one that moved (UiLayer.cx).
-  let canvasX = if canvasX == int.low: vx else: canvasX
+  ## `scaleX`, `scaleY`: the canvas's pixels to one of the UI's (the render
+  ## scale), which `vx`, `vy`, `vw`, `vh` and `canvasX` are in; `sy` and `maxY`
+  ## are the canvas's. The ring is always the canvas's pixels: one of the UI's
+  ## size was stretched at every picture, slow and blurred.
+  let
+    ux = vx.float32
+    uy = vy.float32
+    canvasX = int(round((if canvasX == int.low: ux else: canvasX.float32) * scaleX))
+    left = round(ux * scaleX)
+    top = round(uy * scaleY)
+    root = translate(vec2(-left, -top)) * scale(vec2(scaleX, scaleY))
+    # The box on the canvas, its corners on whole pixels as a clip's are.
+    vw = int(round((ux + vw.float32) * scaleX) - left)
+    vh = int(round((uy + vh.float32) * scaleY) - top)
   if vw <= 0 or vh <= 0 or like.isNil or like.format notin {pfRgbx, pfRgb565}:
     return -1
   let wasKept = keptParses
@@ -852,6 +867,9 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   defer: keptParses = wasKept
   let
     total = vh + maxY
+    # What the backdrop covers: every pixel of the ring wholly, so a pixel
+    # past its edges, which a scale can leave between two.
+    behind = rect(ux - 1 / scaleX, uy - 1 / scaleY, float32(vw + 2) / scaleX, float32(total + 2) / scaleY)
     pixel = like.bytesPerPixel
     largest = availableRenderBytes()
     fits = if largest > 0 or runsAsEmbedded(): min(room, largest) else: room
@@ -919,7 +937,7 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   let height = layer.image.height
   layer.used = true
   if prebuild:
-    layer.pending = layer.docOf(list, group, vx, vy, vw, total, backdrop)
+    layer.pending = layer.docOf(list, group, vw, total, backdrop, root, behind)
     layer.total = total
     layer.held = nil
     (layer.lo, layer.hi) = (0, 0)
@@ -931,7 +949,7 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
   var drew: seq[tuple[y0, y1: int]] # content rows drawn
   try:
     # What it shows, compared with what it holds: the rows its items changed.
-    let doc = layer.docOf(list, group, vx, vy, vw, total, backdrop)
+    let doc = layer.docOf(list, group, vw, total, backdrop, root, behind)
     var rects: seq[tuple[x, y, w, h: int]]
     var placed: Placed
     doc.place(vw, total, placed)
@@ -1002,9 +1020,10 @@ proc drawScrollLayer*(owner: string, key: int, list: DisplayList, group: DlItem,
         at = y mod r
         n = min(sy + vh - y, r - at)
       try:
-        # Opaque: the ring is its backdrop filled first.
+        # Opaque: the ring is its backdrop filled first. From the box's corner
+        # on the canvas, in its pixels (display_list layerPlace).
         let view = layer.image.view(0, at, vw, n)
-        let picture = DlItem(kind: dlPicture, image: view, x: vx.float32, y: float32(vy + y - sy),
+        let picture = DlItem(kind: dlPicture, image: view, x: 0, y: float32(y - sy),
           w: vw.float32, h: n.float32, fit: 1, opaque: true, opacity: 1)
         discard registerCanvas(view)
         layer.pictures.add picture

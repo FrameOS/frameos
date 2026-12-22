@@ -1158,6 +1158,11 @@ EMBEDDED_SEEED_XIAO_EPAPER_7IN5_PINS = {
     "mosi": 10,
     "pwr": -1,
 }
+# The 7.5" V2 glass (UC8179) in four grays, what its boards start with, or in
+# black and white: only glass made after October 2023 has the gray waveform.
+# A frame that names either keeps it.
+EMBEDDED_7IN5_V2_PANEL_CHOICES = ("waveshare.EPD_7in5_V2_gray", "waveshare.EPD_7in5_V2")
+
 EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
     "waveshare_esp32_s3_photopainter": {
         "device": "waveshare.EPD_7in3e",
@@ -1231,7 +1236,8 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         **EMBEDDED_TRMNL_OG_BATTERY,
     },
     "trmnl_og_diy_kit": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "8MB",
         "psramMB": 8,
         "pins": EMBEDDED_XIAO_EPAPER_DRIVER_BOARD_PINS,
@@ -1479,7 +1485,8 @@ EMBEDDED_HARDWARE_PRESETS: dict[str, dict[str, Any]] = {
         "wakeCheckSeconds": 900,
     },
     "seeed_reterminal_e1001": {
-        "device": "waveshare.EPD_7in5_V2",
+        "device": "waveshare.EPD_7in5_V2_gray",
+        "panelChoices": EMBEDDED_7IN5_V2_PANEL_CHOICES,
         "flashSize": "32MB",
         "psramMB": 8,
         "pins": EMBEDDED_SEEED_RETERMINAL_E10XX_PINS,
@@ -1883,14 +1890,13 @@ EMBEDDED_PIXEL_FORMAT_BY_COLOR = {
 }
 # These Waveshare variants are in the Linux catalog but not the ESP32 e-paper
 # SPI component: the 12.48" family uses a different controller stack, and the
-# *_old / *_gray legacy resync variants collide at link time with their
+# *_old legacy resync variants collide at link time with their
 # successors now that one firmware links every driver. (The IT8951's
 # EPD_10in3 has a driver of its own, below.)
 EMBEDDED_UNSUPPORTED_PANELS = {
     "EPD_12in48",
     "EPD_12in48b",
     "EPD_12in48b_V2",
-    "EPD_7in5_V2_gray",
     "EPD_4in2b_V2_old",
     "EPD_7in5b_V2_old",
 }
@@ -1934,6 +1940,9 @@ EMBEDDED_EXTRA_PANELS = {
     # frameos_display/epd_3in97_ssd2677.c), which EPD_3in97 runs where the
     # glass answers as one.
     "EPD_3in97_SSD2677": FOS_PIXEL_1BPP,
+    # The same glass in four greys: picked with `set panel`, never detected;
+    # partial updates only on the grey partial waveform.
+    "EPD_3in97_SSD2677_4G": FOS_PIXEL_2BPP_GRAY,
     # The XTEINK X4 Pro's 4.26" glass by batch (components/frameos_display/
     # xteink_x4pro.c): the panel that asks the controller which it is, and
     # the two UltraChip ones to name (the SSD1677 batches are EPD_4in26).
@@ -2368,9 +2377,13 @@ def apply_embedded_hardware_preset(frame: Frame) -> str:
         return ""
     preset = EMBEDDED_HARDWARE_PRESETS[preset_key]
 
-    # A carrier board (`panelSelectable`) keeps the panel the frame names; on
-    # every other board the preset is the whole hardware.
-    if not (preset.get("panelSelectable") and embedded_panel_for_device(frame.device)):
+    # A carrier board (`panelSelectable`) keeps the panel the frame names, one
+    # with `panelChoices` a panel of that list; on every other board the
+    # preset is the whole hardware.
+    keeps_panel = frame.device in preset.get("panelChoices", ()) or (
+        preset.get("panelSelectable") and embedded_panel_for_device(frame.device)
+    )
+    if not keeps_panel:
         frame.device = preset["device"]
     preset_gpio_buttons = preset.get("gpioButtons")
     if frame.gpio_buttons is None and isinstance(preset_gpio_buttons, list):
@@ -3218,6 +3231,7 @@ def embedded_provisioning_plan(frame: Frame, published_assets: Optional[set[str]
         ("brightness", "brightness", "brightness", 5, 100),
         ("dim_after", "dimAfterSeconds", "dim_after_seconds", 0, 86400),
         ("dim_brightness", "dimBrightness", "dim_brightness", 0, 100),
+        ("dim_render", "dimRenderSeconds", "dim_render_seconds", 0, 3600),
     ):
         level = _embedded_device_config_value(frame, camel, snake)
         if isinstance(level, int) and not isinstance(level, bool):

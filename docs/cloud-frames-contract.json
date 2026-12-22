@@ -433,15 +433,21 @@
       "parity": {"only": "esp32", "why": "The brightness of the ESP32 displays lives in their driver (lcd_qspi_amoled.c); the Linux runtime has no backlight control yet."}
     },
     "dim_after_seconds": {
-      "$comment": "Seconds without a tap, a key or a turn of a knob before the glass dims to dim_brightness, to save power (fos_client.c); the next touch or press brings `brightness` back at once and still does what it does. Counted from boot until the first input. 0 = never (the default). Live, no reboot.",
+      "$comment": "Seconds without a tap, a key or a turn of a knob before the glass dims to dim_brightness, to save power (fos_client.c); the next touch or press at the frame brings `brightness` back at once and does nothing else, as on a dark screen, where the frame runs its scene itself (the dispatcher's rule, docs/events.md \"Display power\"; dimmed to 0 the screen is off: see dim_brightness). Counted from boot, or from the screen coming on, until the first input. 0 = never (the default). Live, no reboot.",
       "rule": {"type": "int", "min": 0, "max": 86400},
       "profiles": {"esp32": {"since": "2026.11.16"}},
       "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
     },
     "dim_brightness": {
-      "$comment": "The glass's brightness in percent while dimmed (dim_after_seconds); 0 is dark (on an AMOLED, no pixel lit). Default 10. Live, no reboot.",
+      "$comment": "The glass's brightness in percent while dimmed (dim_after_seconds). 0 turns the screen off as turnOff does, where the frame runs its scene itself: nothing is drawn while it is dark, and the touch or key that wakes it only wakes it (fos_client.c). Rendered on the server, 0 is a dark glass that still draws. Default 10. Live, no reboot.",
       "rule": {"type": "int", "min": 0, "max": 100},
       "profiles": {"esp32": {"since": "2026.11.16"}},
+      "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
+    },
+    "dim_render_seconds": {
+      "$comment": "While the glass is dimmed (dim_after_seconds, at a dim_brightness above 0), the frame draws at most once every this many seconds, at the clock's whole ones: 60 draws a watch face that ticks every second on the minute, and a touch or press that brings `brightness` back brings the scene's own pace back at once. To save power where drawing costs it (an AMOLED watch). 0 = as the scene asks (the default), so a screen dimmed at night draws as it did. Only where the frame runs its scene itself. Live, no reboot.",
+      "rule": {"type": "int", "min": 0, "max": 3600},
+      "profiles": {"esp32": {"since": "2026.12.8"}},
       "parity": {"only": "esp32", "why": "Idle dimming follows the ESP32 firmware's own input (fos_client.c); the Linux runtime has no backlight control yet."}
     },
     "cpu_mode": {
@@ -450,8 +456,8 @@
       "profiles": {"linux": {"since": "2026.11.15"}, "esp32": {"since": "2026.11.7", "restart": true}}
     },
     "epaper_waveform": {
-      "$comment": "An experimental e-paper waveform in place of the panel's own (docs/epaper-waveforms.md; the ids, panels and credits are docs/epaper-waveforms.json): `stock` (the default) is the panel's own, `fastwave` black and white updates in about a tenth of a second on the SSD1681 / SSD1677 / SSD1683 panels Fastwave measured, `spectra6-fast` a full refresh about a quarter faster on the 7.3\" Spectra 6, built from the table the panel loaded and checked before it is used. `pulse` the reTerminal Sticky's SSD2677 glass in short pulses that settle a picture over several, the panel then fast. A panel that does not offer the waveform keeps its own. On a Linux frame it is frame.json `deviceConfig.epaperWaveform` (where a backend keeps it for every frame), on an ESP32 the NVS `epd_waveform`. The driver reads it at init: the runtime restarts (Linux) or the board reboots (ESP32) to take it. Set from the plane or on the frame page, where it is adopted back. Reported as hardware.epaperWaveform.",
-      "rule": {"type": "string", "enum": ["stock", "fastwave", "spectra6-fast", "pulse"]},
+      "$comment": "An experimental e-paper waveform in place of the panel's own (docs/epaper-waveforms.md; the ids, panels and credits are docs/epaper-waveforms.json): `stock` (the default) is the panel's own, `fastwave` black and white updates in about a tenth of a second on the SSD1681 / SSD1677 / SSD1683 panels Fastwave measured, `spectra6-fast` a full refresh about a quarter faster on the 7.3\" Spectra 6, built from the table the panel loaded and checked before it is used. `pulse` the reTerminal Sticky's SSD2677 glass in short pulses that settle a picture over several, the panel then fast. `grey-partial` the same glass's partial updates driving only the pixels that change, greys kept and, on its four grey panel, made. A panel that does not offer the waveform keeps its own. On a Linux frame it is frame.json `deviceConfig.epaperWaveform` (where a backend keeps it for every frame), on an ESP32 the NVS `epd_waveform`. The driver reads it at init: the runtime restarts (Linux) or the board reboots (ESP32) to take it. Set from the plane or on the frame page, where it is adopted back. Reported as hardware.epaperWaveform.",
+      "rule": {"type": "string", "enum": ["stock", "fastwave", "spectra6-fast", "pulse", "grey-partial"]},
       "profiles": {"linux": {"since": "2026.12.6", "restart": true}, "esp32": {"since": "2026.12.6", "restart": true}}
     },
     "epaper_waveform_options": {

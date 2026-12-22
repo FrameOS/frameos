@@ -44,6 +44,9 @@ export const previewDevices: PreviewDevice[] = [
   { group: "Screens", height: 480, key: "sensecap-indicator", label: 'Seeed SenseCAP Indicator, 4" LCD', panel: null, width: 480 },
   { group: "Screens", height: 480, key: "hyperpixel-4", label: "Pimoroni HyperPixel 4.0", panel: null, width: 800 },
   { group: "Screens", height: 480, key: "hyperpixel-2-round", label: "Pimoroni HyperPixel 2.1 Round", panel: null, round: true, width: 480 },
+  { group: "Screens", height: 1080, inches: 5, key: "waveshare-hdmi-5in-round", label: 'Waveshare 5" HDMI LCD, round', panel: null, round: true, width: 1080 },
+  { group: "Screens", height: 1080, inches: 7, key: "waveshare-hdmi-7in-round", label: 'Waveshare 7" HDMI LCD, round', panel: null, round: true, width: 1080 },
+  { group: "Screens", height: 1080, inches: 8.2, key: "waveshare-hdmi-8in2-round", label: 'Waveshare 8.2" HDMI LCD, round', panel: null, round: true, width: 1080 },
   { corners: 66, group: "Screens", height: 296, key: "crowpanel-watch-2in01", label: 'Elecrow CrowPanel 2.01" watch', panel: null, width: 240 },
   { group: "Screens", height: 240, key: "crowpanel-advance-2in8", label: 'Elecrow CrowPanel Advance 2.8"', panel: null, width: 320 },
   { group: "Screens", height: 360, key: "crowpanel-rotary-1in46", label: 'Elecrow CrowPanel 1.46" rotary, round', panel: null, round: true, width: 360 },
@@ -63,6 +66,15 @@ export const previewDevices: PreviewDevice[] = [
 export function previewDeviceKeyForFrame(device: string | null | undefined): string | undefined {
   if (device === "pimoroni.hyperpixel2r") {
     return "hyperpixel-2-round";
+  }
+  if (device === "hdmi.waveshare_5in0_1080x1080") {
+    return "waveshare-hdmi-5in-round";
+  }
+  if (device === "hdmi.waveshare_7in0_1080x1080") {
+    return "waveshare-hdmi-7in-round";
+  }
+  if (device === "hdmi.waveshare_8in2_1080x1080") {
+    return "waveshare-hdmi-8in2-round";
   }
   if (device === "amoled.co5300_466x466") {
     return "waveshare-amoled-1in75";

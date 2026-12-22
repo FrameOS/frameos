@@ -21,7 +21,10 @@
  * e-readers and the panel makers' "five or six partial updates" have it) or
  * when one tile is FOS_GHOST_DEEP deep (a digit rewritten in place, some 27
  * times on the Sticky's tap counter). A new scene, a picture that mostly
- * changed and an unknown glass are full refreshes anyway.
+ * changed and an unknown glass are full refreshes anyway. A waveform that
+ * leaves fewer ghosts than the panel's own partial update may stand more of
+ * them: its `wear` (docs/epaper-waveforms.json, `tolerance` here)
+ * multiplies both depths.
  *
  * That refresh is seconds in which a tap goes unanswered, so while someone is
  * tapping, or pictures come quickly (fos_pictures_fast: `input_recent` says
@@ -49,6 +52,10 @@
 #define FOS_GHOST_WORN 10
 #define FOS_GHOST_WORN_SHARE 4 /* one tile in this many is a worn glass */
 #define FOS_GHOST_DEEP 160
+/* The deepest a tolerance makes it: twice it (while someone taps) still fits
+ * a tile's count, which stops at UINT16_MAX flips. */
+#define FOS_GHOST_DEEP_MOST (65535u * 10 / FOS_GHOST_TILE_PIXELS / 2)
+#define FOS_GHOST_TOLERANCE_MOST 8
 
 #define FOS_PARTIAL_MAX_BEFORE_FULL 20
 #define FOS_PARTIAL_MAX_WHILE_INPUT 120
@@ -60,21 +67,32 @@ typedef struct {
     size_t rows;
     size_t cols;      /* tiles across */
     size_t tile_rows; /* tiles down */
+    unsigned tolerance; /* how many times FOS_GHOST_WORN and FOS_GHOST_DEEP are worn: 1 (init) to FOS_GHOST_TOLERANCE_MOST */
 } fos_ghost_t;
 
 typedef struct {
     uint32_t deepest; /* the most worn tile's depth, tenths of a flip per pixel */
-    uint32_t worn;    /* tiles FOS_GHOST_WORN deep or more */
+    uint32_t worn;    /* tiles FOS_GHOST_WORN deep or more, times the tolerance */
     uint32_t tiles;
+    uint32_t deep;    /* the depth that is due: FOS_GHOST_DEEP times the tolerance */
 } fos_ghost_wear_t;
 
 /* How many tiles `fos_ghost_t.flips` needs. */
 size_t fos_ghost_tiles(size_t row_bytes, size_t rows);
 void fos_ghost_init(fos_ghost_t *ghost, uint16_t *flips, size_t row_bytes, size_t rows);
 void fos_ghost_clear(fos_ghost_t *ghost);
+/* The waveform's `wear` (0 or anything below 1 is 1): read by the next
+ * fos_ghost_wear. */
+void fos_ghost_set_tolerance(fos_ghost_t *ghost, int tolerance);
 /* Counts what a partial update from `glass` to `next` flips; returns how many
  * bytes differ. */
 size_t fos_ghost_add(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next);
+/* The same where the update does not put `next` on the glass as it is:
+ * `drawn` says what it leaves there for a byte that changes (its byte `byte`
+ * of row `row`), as the SSD2677's grey partial halftones its greys while
+ * pictures come quickly (fos_ssd2677_grey_drawn). */
+size_t fos_ghost_add_drawn(fos_ghost_t *ghost, const uint8_t *glass, const uint8_t *next,
+                           uint8_t (*drawn)(uint8_t was, uint8_t now, size_t byte, size_t row));
 void fos_ghost_wear(const fos_ghost_t *ghost, fos_ghost_wear_t *wear);
 /* Worn enough for a full refresh. */
 bool fos_ghost_due(const fos_ghost_wear_t *wear);

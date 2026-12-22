@@ -1621,6 +1621,13 @@ proc keptSpareBytes(width, height: int): int =
   ## (affordsKeeping), half of it for a smaller one.
   if width * height * 4 > 1024 * 1024: 1024 * 1024 else: 512 * 1024
 
+const KeptDecodeBytes* = 128 * 1024
+  ## Headroom a kept picture leaves for the decode that fills it, which plans
+  ## with what is left once the target is made, or half of it (utils/memory
+  ## refreshDecodeBudget): a 1920x1080 JPEG decoded to a thumbnail takes 47 KB.
+  ## A target that took the last of the room had its own decode refused, and
+  ## the picture never showed.
+
 proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
     width, height: int, atSource: tuple[width, height: int], spare = false): Image =
   ## A kept picture's image, in the canvas's format, when there is room for
@@ -1636,7 +1643,11 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   ## for 2.67 MB). The allocation itself must not fail: on an
   ## ESP32 a failed one aborts the render and leaks what it held, and two in
   ## a row restart the firmware (Gallery on a reTerminal E1003, two kept
-  ## 1.09 MB photos and a third on its way, 2026-11-10). `spare`: only into
+  ## 1.09 MB photos and a third on its way, 2026-11-10). The room is
+  ## decodeHeadroomBytes, the render's reserve left out in the preview too:
+  ## kept pictures filled its simulated board to the last byte, and the next
+  ## 112 the scene asked for ended it (Bluesky, scrolled, 2026-12-22).
+  ## `spare`: only into
   ## memory to spare, with no older one let go for it: a scene of nodes keeps
   ## a picture a node, and each dropping the last kept none (four photos on a
   ## reTerminal E1004).
@@ -1654,8 +1665,8 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       # runtime it is nothing left under the reserve, and an allocation there
       # is an out-of-memory abort (decodeIntoTargetWithDegrade, 2026-11-16).
       if (contiguous <= 0 and not runsAsEmbedded()) or
-          (bytes <= contiguous and (if spare: bytes + keptSpareBytes(w, h) <= decodeHeadroomBytes()
-            else: bytes <= availableRenderHeadroomBytes())):
+          (bytes <= contiguous and
+            bytes + (if spare: keptSpareBytes(w, h) else: KeptDecodeBytes) <= decodeHeadroomBytes()):
         if dropped > 0 or step > 0:
           frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
@@ -1673,7 +1684,7 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   if not spare:
     frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
       "width": width, "height": height, "dropped": dropped,
-      "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()})
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,
@@ -3236,12 +3247,16 @@ when defined(freertos):
   # What only the firmware knows (fos_client.c).
   proc fos_client_battery_percent(): cint {.importc, cdecl.}
   proc fos_client_wifi_rssi(): cint {.importc, cdecl.}
+  proc fos_client_dimmed(): cint {.importc, cdecl.}
 else:
   var hostWifiRssi* = 0
     ## What a host says as the firmware does (`fos_client_wifi_rssi`): 0, the
     ## default, for nothing to tell. The tests set it.
   var hostBatteryPercent* = -1
     ## And of the battery (`fos_client_battery_percent`): -1 for none.
+  var hostDimmed* = -1
+    ## And of the glass's dim after idle (`fos_client_dimmed`): -1 where
+    ## nothing dims it.
 
 var
   layoutWrappedSceneId*: proc(owner: FrameScene): string {.nimcall.}
@@ -3315,6 +3330,15 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         e.owner.scene.tellsCharge = true
       if charging >= 0:
         result = nimBoolToJS(ctx, charging == 1)
+      else:
+        undef = true
+    of "dimmed":
+      # The glass at its dim level after idle (dim_after_seconds), on an ESP32
+      # that sets its level; undefined elsewhere. The firmware draws a scene
+      # that read it again when the dim comes or goes.
+      let dimmed = when defined(freertos): fos_client_dimmed().int else: hostDimmed
+      if dimmed >= 0:
+        result = nimBoolToJS(ctx, dimmed == 1)
       else:
         undef = true
     of "accelerometer":
@@ -3517,11 +3541,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "cornerRadius sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi " &
-    "accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
+    "dimmed accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 36
+  FrameKeyCount = 37
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3545,8 +3569,8 @@ const
     slot("round"), slot("color"), slot("systemScene"), slot("typing"), slot("fullScreen"), slot("wentBack"),
     slot("tone"), slot("video"), slot("scenes")]
     ## Each flag's place in FrameKeys (fvListing: `scenes`).
-  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi accelerometer theme eventMap arrowless " &
-    "inWindow framePage")
+  FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi dimmed accelerometer theme eventMap " &
+    "arrowless inWindow framePage")
     ## Read when read (jsGetAppView; `framePage` is the host's every fact,
     ## asked for one yes), and so are `scenes` and `keptOpen` where the frame
     ## lists its scenes, and a system app's `scenes` everywhere.
@@ -6309,6 +6333,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
     # What the pointer is divided by: the layout's rounded size, exactly. In
     # float32, as UiTarget keeps it (a double is a library call on an ESP32-S3).
     regionScale = requestedWidth.float32 / max(layoutWidth, 1).float32
+    rowScale = requestedHeight.float32 / max(layoutHeight, 1).float32
     sceneId = if owner.scene.isNil: "" else: owner.scene.id.string
   var
     svg = root # an app's own <svg>, drawn as it is
@@ -6369,7 +6394,7 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       # corner here is where the last render put this UI in the scene's canvas.
       motionNow = motionClock()
       for pass in 0 .. 2:
-        offerLayers(layersOffered)
+        offerLayers(layersOffered, rowScale)
         regions.setLen(0)
         list = layoutUiDocked(laidOut, layoutWidth, layoutHeight, target.input, regions, target.memo, sceneId,
           regionScale, target.offsetX, target.offsetY, corners)
@@ -6461,7 +6486,8 @@ proc imageFromJsx(runtime: JsAppRuntime, owner: AppRoot, context: ExecutionConte
       var wanted = 0
       probe(phLayer):
         wanted = drawScrollLayer(layersOf, layer.key, list, layer.group, layer.vx, layer.vy, layer.vw,
-          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx)
+          layer.vh, layer.sy, layer.maxY, layer.backdrop, layerCanvas, layerBytesLeft(), prebuild, layer.cx,
+          regionScale, rowScale)
       if wanted > 0 and not runtime.layerRefused:
         # No room for its ring: drawn as before, and said once.
         runtime.layerRefused = true

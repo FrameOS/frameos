@@ -123,8 +123,10 @@ describe("settings parity between the device planes", () => {
     // draws over its picture; a Pi never sleeps. 34 with the USB disk's
     // Samsung EMDX on the network, `picture_via`, `emdx_host`, `emdx_pin`,
     // `emdx_standby` (2026.12.7): a Pi's EMDX is a display driver of its own,
-    // set on a backend by device_config.
-    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(34);
+    // set on a backend by device_config. 35 with `dim_render_seconds`
+    // (2026.12.8): how often the dimmed glass is drawn, with the ESP32's idle
+    // dim above.
+    expect(counts.esp32 ?? 0).toBeLessThanOrEqual(35);
   });
 });
 

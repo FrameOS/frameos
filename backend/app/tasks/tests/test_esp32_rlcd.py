@@ -69,12 +69,16 @@ def test_the_panel_is_fast_everywhere_by_its_names():
     fast = display[display.index("bool fos_display_fast(void)") :]
     fast = fast[: fast.index("\n}\n")]
     assert 'strncmp(s_panel->name, "RLCD_", 5)' in fast and "fos_display_is_lcd()" in fast
+    # What a scene is told (and the pacing) is fos_display_animates: the fast
+    # panels, and an e-paper's grey partial in its temperatures.
+    animates = display[display.index("bool fos_display_animates(void)") :]
+    assert "{\n    return fos_display_fast() ||" in animates[: animates.index("\n}\n")]
     assert EMBEDDED_DEVICE_PANELS["rlcd.st7305_400x300"].startswith("RLCD_")
     shape = (REPO_ROOT / "frameos" / "src" / "frameos" / "panel_shape.nim").read_text()
     assert 'name.startsWith("rlcd.") or name.startsWith("RLCD_")' in shape
     assert "boardPanelFast or not panelIsPaper(device, rgb565Canvas)" in shape
     embedded_main = (REPO_ROOT / "frameos" / "src" / "embedded" / "embedded_main.nim").read_text()
-    assert "boardPanelFast = displayPresent() and displayFast()" in embedded_main
+    assert "boardPanelFast = displayPresent() and displayAnimates()" in embedded_main
     # Its controller forgets the picture at a reset, as an LCD's does: no
     # picture hash kept over a reboot, and it animates and answers keys as one.
     client = (ESP32_DIR / "main" / "fos_client.c").read_text()
@@ -83,5 +87,5 @@ def test_the_panel_is_fast_everywhere_by_its_names():
     assert persists[: persists.index("\n}\n")].strip().endswith(
         "return !fos_display_fast() && !fos_display_usb_disk();"
     )
-    assert "fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now)" in client
+    assert "fos_animation_wanted(pace, fos_display_animates(), deep_sleep_now)" in client
     assert "if (fos_display_fast() || fos_display_supports_partial()) return;" in client

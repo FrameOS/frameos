@@ -224,7 +224,12 @@ cheap is that the pictures are reconciled, not the code:
   shows it as one picture of the rows in sight, or two where they wrap,
   copied row for row (pixie copies a picture in the target's own format at
   its own size on whole pixels, and bounds it by its box, so it hides what
-  is under it in a repaint box); what the layer redraws in sight reaches the
+  is under it in a repaint box). **The ring is the canvas's pixels at every
+  render scale**: its content is placed as the frame places it (the list's
+  `root`), its pictures go on the canvas from the box's corner rounded to a
+  pixel (`display_list.nim` `layerPlace`), and `sy` and `maxY` are canvas
+  rows. A ring of the UI's own size, stretched at each picture, made every
+  list slow and blurred at 1.5 and 2 (2026-12-22). What the layer redraws in sight reaches the
   frame's records through the pictures' canvas logs. The scroll shows at a
   whole pixel (a glide keeps its fractions). With no room, the ring is
   refused before it is allocated and said once (`render:layer:refused`), and
@@ -692,7 +697,10 @@ export function get(app) {
   nothing, and the app fetches again), then the photo is decoded at its own
   resolution when that is less than the size asked and more than half of it
   (smaller, it would be more than twice blown up on the panel); with no
-  room at all `fetchImage` answers an `error` and no `image`. The size the
+  room at all `fetchImage` answers an `error` and no `image`. Room is what is
+  left beside the render's 1.5 MB reserve, in the preview's simulated board
+  too, and 128 KB for the decode that fills the picture (`KeptDecodeBytes`):
+  pictures kept to the last byte ended a list scrolled on and on. The size the
   photo has comes from the start of the download (`downloadImageWithDataSizedBy`),
   so the gallery's random photo is the one decoded. On a reTerminal E1003
   (8 MB, 1872x1404) a kept full-window photo is 1.09 MB; an unchecked one

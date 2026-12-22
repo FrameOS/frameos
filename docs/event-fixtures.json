@@ -3298,6 +3298,201 @@
     ]
    },
    {
+    "name": "a touch or a key on a dimmed screen only brightens it",
+    "why": "The host says the glass dimmed because nobody used the frame (an ESP32's dim_after_seconds, docs/idle-power.md) and lights it at the next input at the frame. The touch or key that does goes nowhere else, as on a dark screen: its up and the tap it makes included, as nobody could see well what they pressed, and a frame that draws once a minute while dimmed (dim_render_seconds) shows a picture up to a minute old. The screen is on already: no turnOn. The next press is the scene's, and so is one sent to the frame from outside.",
+    "scenes": [
+     {
+      "id": "fixtures/dispatcher/dimmed",
+      "name": "dimmed",
+      "settings": {
+       "execution": "interpreted",
+       "refreshInterval": 300
+      },
+      "nodes": [
+       {
+        "id": "e1",
+        "type": "event",
+        "data": {
+         "keyword": "mouseDown"
+        }
+       },
+       {
+        "id": "a1",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "pressed",
+          "valueJson": true
+         }
+        }
+       },
+       {
+        "id": "e2",
+        "type": "event",
+        "data": {
+         "keyword": "button"
+        }
+       },
+       {
+        "id": "a2",
+        "type": "app",
+        "data": {
+         "keyword": "logic/setAsState",
+         "config": {
+          "stateKey": "heardButton",
+          "valueJson": true
+         }
+        }
+       }
+      ],
+      "edges": [
+       {
+        "id": "x1",
+        "source": "e1",
+        "sourceHandle": "next",
+        "target": "a1",
+        "targetHandle": "prev"
+       },
+       {
+        "id": "x2",
+        "source": "e2",
+        "sourceHandle": "next",
+        "target": "a2",
+        "targetHandle": "prev"
+       }
+      ],
+      "fields": []
+     }
+    ],
+    "scene": "fixtures/dispatcher/dimmed",
+    "steps": [
+     {
+      "dimmed": true,
+      "send": [
+       {
+        "origin": "driver",
+        "event": "mouseDown",
+        "payload": {
+         "button": 0
+        }
+       },
+       {
+        "origin": "driver",
+        "event": "mouseUp",
+        "payload": {
+         "button": 0
+        }
+       }
+      ],
+      "trace": [],
+      "state": {
+       "pressed": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "mouseDown",
+        "payload": {
+         "button": 0
+        }
+       },
+       {
+        "origin": "driver",
+        "event": "mouseUp",
+        "payload": {
+         "button": 0
+        }
+       }
+      ],
+      "trace": [
+       "run dimmed mouseDown"
+      ],
+      "state": {
+       "pressed": true
+      }
+     },
+     {
+      "dimmed": true,
+      "send": [
+       {
+        "origin": "driver",
+        "event": "gpio",
+        "payload": {
+         "pin": 5,
+         "label": "KEY",
+         "level": 0,
+         "action": "down"
+        }
+       },
+       {
+        "origin": "driver",
+        "event": "gpio",
+        "payload": {
+         "pin": 5,
+         "label": "KEY",
+         "level": 1,
+         "action": "up"
+        }
+       }
+      ],
+      "trace": [],
+      "state": {
+       "heardButton": null
+      }
+     },
+     {
+      "send": [
+       {
+        "origin": "driver",
+        "event": "gpio",
+        "payload": {
+         "pin": 5,
+         "label": "KEY",
+         "level": 0,
+         "action": "down"
+        }
+       },
+       {
+        "origin": "driver",
+        "event": "gpio",
+        "payload": {
+         "pin": 5,
+         "label": "KEY",
+         "level": 1,
+         "action": "up"
+        }
+       }
+      ],
+      "trace": [
+       "run dimmed button",
+       "render"
+      ],
+      "state": {
+       "heardButton": true
+      }
+     },
+     {
+      "dimmed": true,
+      "send": [
+       {
+        "origin": "http:write",
+        "event": "button",
+        "payload": {
+         "label": "KEY",
+         "action": "press"
+        }
+       }
+      ],
+      "trace": [
+       "run dimmed button"
+      ]
+     }
+    ]
+   },
+   {
     "name": "two keys held together lock the screen, and only they unlock it",
     "why": "`screenLock` (docs/buttons.md \"The screen lock\") flips the frame's lock and draws again: a locked frame's host draws the lock's picture. While locked, a key, a touch or a swipe at the frame (origin driver or system) reaches nothing, the scene and the frame's map alike (the other pair held opens no scene list), except the rule that makes `screenLock`: here UP and DOWN held together, the Sticky's. Sent from outside (the API) an event acts as ever. Unlocked, a key reaches the scene again.",
     "scenes": [

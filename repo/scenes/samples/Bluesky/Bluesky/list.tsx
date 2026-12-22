@@ -3,7 +3,9 @@
 // On a screen that follows a finger the list is one column that scrolls
 // (docs/jsx-ui.md, "Scrolling and clipping"): every row is measured once at
 // its width (frameos.measure, the layout's own), the rows near what shows
-// are built (a screen above, two below) and the rest are two spacers of the
+// are built (half a screen above, most of one below: what a flick needs
+// before the next render, and no more, since every row built is memory a
+// small board has for the posts' pictures) and the rest are two spacers of the
 // height they add up to, so the box scrolls as if it held them all and the
 // frame keeps a thousand nodes, not tens of thousands. Its onScroll keeps
 // where the reader is and asks for a render only when they come near the
@@ -139,6 +141,9 @@ function scrollValue(view: string, top: number, force: boolean) {
   return value
 }
 
+// How much is built past what shows, in heights of the box.
+const ABOVE = 0.5
+const BELOW = 0.75
 export function scrollingList(b: ListBox, className: string) {
   const heights = heightsOf(b.rows, b.w, b.sig)
   const offs = offsetsOf(heights)
@@ -154,8 +159,8 @@ export function scrollingList(b: ListBox, className: string) {
     }
   }
   top = Math.max(0, Math.min(top, Math.max(0, total - b.h)))
-  const a = b.rows.length ? rowAt(offs, Math.max(0, top - b.h)) : 0
-  let e = b.rows.length ? rowAt(offs, top + 2 * b.h) + 1 : 0
+  const a = b.rows.length ? rowAt(offs, Math.max(0, top - b.h * ABOVE)) : 0
+  let e = b.rows.length ? rowAt(offs, top + (1 + BELOW) * b.h) + 1 : 0
   e = Math.min(b.rows.length, Math.max(e, a))
   const at = b.rows.length ? rowAt(offs, top) : 0
   const win: [string, number][] = []

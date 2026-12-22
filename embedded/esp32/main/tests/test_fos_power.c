@@ -244,9 +244,44 @@ static void test_idle_dims_the_glass(void)
     CHECK(fos_power_brightness(100, 5, 0, 6000000LL) == 0, "dim 0 is dark");
 }
 
+static void test_dimmed_draws_on_the_clock(void)
+{
+    const uint32_t late = FOS_DIM_PACE_LATE_MS;
+    CHECK(!fos_power_dimmed(0, 999999999LL), "dim_after 0 is never dimmed");
+    CHECK(!fos_power_dimmed(15, 14999999LL) && fos_power_dimmed(15, 15000000LL), "dimmed once the 15 s are up");
+    /* 12:00:37.400, a watch face that asks for the next second. */
+    int64_t now = (12 * 3600 + 37) * 1000LL + 400;
+    CHECK(fos_power_dim_paced_ms(600, now, 0) == 600, "0: as the scene asks");
+    CHECK(fos_power_dim_paced_ms(600, now, 60) == 22600 + late, "60: at the next minute");
+    CHECK(fos_power_dim_paced_ms(33, now, 60) == 22600 + late, "an animation's frame too");
+    CHECK(fos_power_dim_paced_ms(22600, now, 60) == 22600 + late, "a scene due on the minute");
+    /* At 12:00:59.500 a tick a second on is in the next minute, which is
+     * drawn: not the one after. */
+    int64_t late_in = (12 * 3600 + 59) * 1000LL + 500;
+    CHECK(fos_power_dim_paced_ms(1000, late_in, 60) == 500 + late, "the minute a tick falls in");
+    /* A scene that draws every minute stays on every minute. */
+    int64_t on = 12 * 3600 * 1000LL + 60000 + late + 200;
+    CHECK(fos_power_dim_paced_ms(60000, on, 60) == 60000 - late - 200 + late, "an interval of 60 s");
+    /* Five minutes on: at the minute that falls in, 12:05. */
+    CHECK(fos_power_dim_paced_ms(300000, now, 60) == 262600 + late, "a long interval keeps its length");
+    CHECK(fos_power_dim_paced_ms(1000, now, 300) == 262600 + late, "300: on the five minutes");
+    CHECK(fos_power_dim_paced_ms(1000, 86399500LL, 60) == 500 + late, "over midnight");
+}
+
+static void test_dim_to_zero_is_the_screen_off(void)
+{
+    CHECK(fos_power_dims_off(0, 60, true), "lit, dimmed to 0, the scene here: the screen goes off");
+    CHECK(!fos_power_dims_off(10, 60, true), "dimmed to 10 stays a level");
+    CHECK(!fos_power_dims_off(0, 0, true), "already at 0: nothing more to do");
+    CHECK(!fos_power_dims_off(0, -1, true), "a glass whose level was never set (e-paper) never goes off");
+    CHECK(!fos_power_dims_off(0, 60, false), "rendered on the server: 0 stays a level");
+}
+
 int main(void)
 {
     test_idle_dims_the_glass();
+    test_dim_to_zero_is_the_screen_off();
+    test_dimmed_draws_on_the_clock();
     test_healthy_cell_sleeps_every_pass();
     test_one_glitch_does_not_switch_deep_sleep_off();
     test_two_low_reads_mean_no_cell();

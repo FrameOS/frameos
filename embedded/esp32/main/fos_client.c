@@ -893,6 +893,10 @@ void fos_client_wake_for_events(void)
  * after it comes back on renders at once. A panel with nothing to switch
  * (e-paper) keeps rendering; the scene still heard the event. */
 static bool s_display_dark = false;
+/* When the screen last came on from dark: the idle dim counts from it too, so
+ * a screen turned on by the schedule, a plane or HTTP is not dark again at
+ * once because nobody touched it (fos_client_apply_brightness). */
+static int64_t s_screen_on_us = 0;
 
 static void display_power(bool on)
 {
@@ -906,9 +910,17 @@ static void display_power(bool on)
     snprintf(line, sizeof(line), "{\"event\":\"display\",\"source\":\"esp32\",\"power\":\"%s\"}",
              on ? "on" : "off");
     frameos_nim_log_hook(line);
-    if (on && was_dark) fos_client_render_now();
+    if (on && was_dark) {
+        s_screen_on_us = esp_timer_get_time();
+        fos_client_render_now();
+    }
     /* Back at the level it should have now: the press that woke it is input. */
     if (on) fos_client_apply_brightness();
+}
+
+bool fos_client_screen_dark(void)
+{
+    return s_display_dark;
 }
 
 void fos_client_set_display_power(int on)
@@ -1036,18 +1048,81 @@ void fos_client_screen_locked(bool locked)
 /* The glass's brightness (the settings `brightness`, `dim_after_seconds`,
  * `dim_brightness`; fos_power_brightness): looked at in every wait slice, a
  * second at most, and at once on input, and sent only when the level changes,
- * so dimming costs no render. A screen turned off stays off. */
+ * so dimming costs no render. A screen turned off stays off.
+ *
+ * Dimmed to 0 the screen is off, as `turnOff` turns it off: a black glass
+ * that drew a picture every second (a clock's second hand: half of every
+ * second of a watch's processor, at 240 MHz) only spent its battery. So where
+ * this frame runs its scene, a level of 0 is owed to the wait as a `turnOff`
+ * from the runtime (`system`), sent from outside any dispatch
+ * (wait_brightness): nothing renders while it is dark, and the touch or key
+ * that wakes it is the dispatcher's rule for a dark screen, which turns it on
+ * and goes nowhere else (fos_dispatch.c), so no tap lands on a button nobody
+ * saw. Rendered on the server, the level goes to 0 as before. */
 static int s_brightness_pct = -1; /* applied, percent; -1: never set */
+static bool s_dark_owed = false;
+/* At the dim level (app.frame.dimmed, and dim_render_seconds' pace), on a
+ * glass whose level this firmware sets; and whether a scene ever read it. */
+static bool s_dimmed = false;
+static bool s_dimmed_asked = false;
+
+int fos_client_dimmed(void)
+{
+    s_dimmed_asked = true;
+    if (s_brightness_pct < 0) return -1;
+    return s_dimmed ? 1 : 0;
+}
 
 void fos_client_apply_brightness(void)
 {
     if (s_display_dark) return;
     const fos_config_t *config = fos_config();
-    int pct = fos_power_brightness(config->brightness, config->dim_after_sec, config->dim_brightness,
-                                   esp_timer_get_time() - s_last_input_us);
+    int64_t since = s_last_input_us > s_screen_on_us ? s_last_input_us : s_screen_on_us;
+    int64_t idle_us = esp_timer_get_time() - since;
+    int pct = fos_power_brightness(config->brightness, config->dim_after_sec, config->dim_brightness, idle_us);
+    /* The dim came or went: a scene that reads it (app.frame.dimmed) is drawn
+     * again now, in its other look, and so is one the frame drew on the clock
+     * while dimmed (dim_render_seconds), whose own pace is back. Nothing else
+     * changes: a screen dimmed at night draws as it did. */
+    bool dimmed = s_brightness_pct >= 0 && fos_power_dimmed(config->dim_after_sec, idle_us);
+    if (dimmed != s_dimmed) {
+        s_dimmed = dimmed;
+        if (renders_locally(config) && (s_dimmed_asked || (!dimmed && config->dim_render_sec > 0))) {
+            fos_client_render_now();
+        }
+    }
+    /* Dimmed to off: the wait turns the screen off at the level it has, which
+     * comes back with it. */
+    if (fos_power_dims_off(pct, s_brightness_pct, renders_locally(config))) {
+        s_dark_owed = true;
+        return;
+    }
     if (pct != s_brightness_pct && fos_display_brightness((uint8_t)(pct * 255 / 100)) == ESP_OK) {
         s_brightness_pct = pct;
     }
+}
+
+/* What the dispatcher was told of the dim (frameos_nim_set_dimmed). */
+static bool s_dimmed_told = false;
+
+/* The wait's: the level of the slice, the dim told to the dispatcher, and the
+ * screen off if it dimmed to 0. Told from here, never from inside a Nim call
+ * (the brightness is set from one, a `turnOn`'s): the dispatcher keeps the
+ * input at the frame that brightens a dimmed glass from the scene, so it
+ * hears of the dim as it starts, in the slice it does, and lights it again
+ * itself at that input (process_input_events lights the glass, then the tick
+ * gates the input, the dispatcher's flag still up). A dim ended otherwise (a
+ * setting, the screen turned on) is told here in the next slice. */
+static void wait_brightness(void)
+{
+    fos_client_apply_brightness();
+    if (s_dimmed != s_dimmed_told && renders_locally(fos_config())) {
+        frameos_nim_set_dimmed(s_dimmed);
+        s_dimmed_told = s_dimmed;
+    }
+    if (!s_dark_owed) return;
+    s_dark_owed = false;
+    if (!s_display_dark) fos_events_dispatch(FOS_ORIGIN_SYSTEM, FOS_EVENT_TURN_OFF, "{}");
 }
 
 int fos_client_brightness_now(void)
@@ -1659,6 +1734,9 @@ int fos_client_press_taken(int wire_x, int wire_y)
 int fos_client_press_find(int wire_x, int wire_y, int box[4])
 {
     if (!fos_display_present()) return -1;
+    /* A dimmed glass: the touch only lights it (the dispatcher's rule), so
+     * nothing under it is shaded or clicks. Read off the render task. */
+    if (__atomic_load_n(&s_dimmed, __ATOMIC_RELAXED) && renders_locally(fos_config())) return 0;
     int x, y;
     wire_to_panel(wire_x, wire_y, &x, &y);
     /* A scene that runs here: the map its last render left
@@ -4887,7 +4965,7 @@ static void animation_wait(fos_config_t *config, int64_t wait_us)
             ? xEventGroupWaitBits(s_events, signals | FRAME_DUE_BIT, pdTRUE, pdFALSE, slice)
             : xEventGroupClearBits(s_events, signals); /* the bits before the clear */
         if (bits & RESTART_NOTICE_BIT) serve_restart_notice();
-        fos_client_apply_brightness();
+        wait_brightness();
         bool nim = renders_locally(config);
         /* A nudge: the link task's pull while it has the round trips, this
          * task's otherwise and for the voice relay, whose release expects
@@ -5651,9 +5729,16 @@ static void client_task(void *arg)
         if (battery_critical && interval < FOS_BATTERY_CRITICAL_SLEEP_SEC) {
             interval = FOS_BATTERY_CRITICAL_SLEEP_SEC;
         }
+        /* Dimmed, a frame set to draw on the clock (dim_render_seconds) draws
+         * at its whole ones and no faster: no animation, and the wait below
+         * runs to the boundary the scene's own time falls in
+         * (fos_power_dim_paced_ms). A touch or press brightens it, and the
+         * dim's end draws at once (fos_client_apply_brightness). */
+        bool dim_paced = own_scene && s_dimmed && !s_display_dark && !deep_sleep_now && config->dim_render_sec > 0;
 
         /* A scene that asks for frames faster than once a second, on an LCD
-         * (the RLCD's 1-bit glass too: fos_display_fast): paced in
+         * (the RLCD's 1-bit glass too: fos_display_fast) or an e-paper on
+         * the grey partial (fos_display_animates): paced in
          * microseconds from here, the whole-second sleep below skipped
          * (fos_animation.h). */
         /* Not under a locked screen: the scene sleeps there, whatever its
@@ -5666,9 +5751,9 @@ static void client_task(void *arg)
         if (own_scene && s_asked_next_s > 0.0 && s_asked_next_s < 1.0 &&
             !(pace > 0.0 && pace <= s_asked_next_s))
             pace = s_asked_next_s;
-        bool animate = renders_locally(config) && !fos_screen_locked &&
+        bool animate = renders_locally(config) && !fos_screen_locked && !dim_paced &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now);
+                       fos_animation_wanted(pace, fos_display_animates(), deep_sleep_now);
         if (fos_animation_update(&s_anim, animate, pace, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);
@@ -5679,7 +5764,7 @@ static void client_task(void *arg)
         }
         /* The same scene on e-paper: the whole-second loop below renders it
          * every pass, and its frames are a burst's (fos_animation.h). */
-        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical && !fos_screen_locked &&
+        fos_animation_set_loop(&s_anim, renders_locally(config) && !battery_critical && !fos_screen_locked && !dim_paced &&
                                             !s_render_paused_for_memory && !deep_sleep_now &&
                                             fos_animation_fast_loop(scene_interval, s_anim.active));
         if (s_anim.active) {
@@ -5698,6 +5783,14 @@ static void client_task(void *arg)
 
         int64_t sleep_decided_us = esp_timer_get_time();
         uint32_t sleep_ms = compute_sleep_ms(interval, due_at_us);
+        if (dim_paced) {
+            struct timeval tv;
+            gettimeofday(&tv, NULL);
+            int64_t utc_ms = (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+            int64_t local_ms = utc_ms + (int64_t)local_offset_minutes_at(tv.tv_sec) * 60000;
+            int64_t day_ms = ((local_ms % 86400000) + 86400000) % 86400000;
+            sleep_ms = fos_power_dim_paced_ms(sleep_ms, day_ms, config->dim_render_sec);
+        }
         if (deep_sleep_now && rendered) {
             /* A pass that outlasted its interval rests as long as it ran
              * (fos_wake_rest_ms) instead of rebooting into the next render. */
@@ -6066,6 +6159,9 @@ static void client_task(void *arg)
             /* The pulses that settle the last picture (the pulse waveform):
              * the next as soon as the glass is free, a tick apart. */
             if (fos_display_pulses_due()) max_slice = 1;
+            /* The grey partial's settle and rest, a second or so off: on time. */
+            uint32_t grey_ms = fos_display_grey_due_ms(esp_timer_get_time());
+            if (grey_ms < max_slice) max_slice = grey_ms;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */
@@ -6109,7 +6205,7 @@ static void client_task(void *arg)
                 if (stock_ms < max_slice) max_slice = stock_ms;
             }
             if (!touching) fos_display_park_if_idle(esp_timer_get_time());
-            fos_client_apply_brightness();
+            wait_brightness();
             /* A box that scrolls has rows to draw before they come into sight
              * (a finger on it, or the way it moved): the wait polls, and each
              * empty poll draws a slice, so a tap still goes first. */

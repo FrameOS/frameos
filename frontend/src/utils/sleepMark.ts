@@ -14,6 +14,7 @@
 export const SLEEP_MARK_PANELS: ReadonlySet<string> = new Set([
   'EPD_3in97',
   'EPD_3in97_SSD2677',
+  'EPD_3in97_SSD2677_4G',
   'EPD_4in2_BW',
   'EPD_4in26_UC8179',
   'EPD_4in26_UC8279',

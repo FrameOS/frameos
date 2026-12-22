@@ -1,5 +1,6 @@
 import type { FrameType } from '../../types'
 import versions from '../../../../versions.json'
+import { isHdmiDevice } from '../../utils/hdmiPanels'
 import { isAdminApiOnlyFrame } from '../workspace/workspaceSurfaces'
 
 export interface ChangeDetail {
@@ -250,7 +251,7 @@ function inferFrameDriverNames(frame?: Partial<FrameType> | null): string[] {
     drivers.add('inkyHyperPixel2r')
   } else if (hyperPixel4Devices.has(device)) {
     drivers.add('hyperPixel4')
-  } else if (device === 'framebuffer') {
+  } else if (isHdmiDevice(device)) {
     drivers.add('frameBuffer')
   } else if (device === 'http.upload') {
     drivers.add('httpUpload')

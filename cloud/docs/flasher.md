@@ -213,12 +213,19 @@ is called (a folder can be named otherwise: `Books` is the ePub reader; the
 folder stays what a pick and a preset name). One the store carries opens its
 store page in a new tab (the store's public listing, matched by that name,
 `sampleList.ts`). Presets tick a
-set (`presetPicks` in `standalone.ts`): "A few to start" (a short list by
+set (`presetPicks` in `standalone.ts`): "Best for Sticky" and "Best for X4
+Pro", first and picked to start with on those two boards alone (the real
+applications and what suits or shows off the board), "Real Applications"
+(apps with something to do in them that need no account, hub or speaker; on a
+board without touch, those its buttons can use), both short lists by hand in
+`scenePicks.ts` (another board's set is a row of `BEST_FOR_BOARD` there),
+"A few to start" (a short list by
 taste: a clock and the weather, plus the frame's tools on a touch board),
 "Interactive LCD scenes" (what needs `touch`, `keys` or `fast`), "Best for
 e-paper" (none of those: a suggestion, never a limit), "Everything" (every
 sample, on any panel) and "Only the Scene store". A preset
-follows the board picked after it; a tick by hand ends that. A preset fills
+follows the board picked after it: the board's own, or the one picked by hand
+where the board has it; a tick by hand ends that. A preset fills
 the board while it has room, one scene's place kept for the layout the scenes
 may wear, and says how many did not fit (the repo's samples are more than one
 set holds, so "Everything" leaves the last of the list out); a set picked by
@@ -266,8 +273,9 @@ switcher, its home. On a board of keys the first picked scene that is not the
 Scene store is marked `default`: a clock, not the shop.
 
 **A layout** (docs/scene-layouts.md) is picked under the presets, in one
-select with each layout's picture: "No layout", then "Made for this board"
-(the layouts whose `settings.devices` name it), "Desktops" and "Full screen".
+select with each layout's picture: "No layout", then "Premium layouts"
+(the layouts whose `settings.devices` name the board: the Pocket reader on the
+Sticky and the X4 Pro), "Desktops" and "Full screen".
 Every repo sample that is one layout a standalone frame can run is offered
 (`flasherLayoutOf` in `sampleCatalog.ts`; build.mjs serves each beside the
 samples, its file fetched only when it is picked). A board starts on the

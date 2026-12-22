@@ -326,8 +326,10 @@ frame that does not deep-sleep, animates:
 - The render task blocks for one tick a second, so the idle task on its core
   runs while a frame slower than the panel never waits.
 
-The same scene on e-paper does not animate: the whole-second loop renders it
-on every pass, a **fast loop** (`fos_animation_fast_loop`). Its timed frames
+The same scene on e-paper does not animate (but on the Sticky's SSD2677 with
+the Grey partial waveform, `fos_display_animates`: docs/epaper-waveforms.md
+"Grey partial"): the whole-second loop renders it on every pass, a **fast
+loop** (`fos_animation_fast_loop`). Its timed frames
 are a burst's (below): one in ten seconds logged in full, the rest quiet, the
 pulls once a second, a `render:burst` line when the scene stops asking. The
 gap that keeps it going is `FOS_ANIMATION_LOOP_GAP_US` (3 s), not the burst's
@@ -1226,7 +1228,10 @@ a small change cost what it should:
   deep (a digit rewritten in place: about 27 times, the Sticky's tap
   counter). The one deep tile waits for the idle frame while someone taps or
   pictures come quickly, up to 32 deep; a worn quarter does not wait, as a
-  page turn does not. Nothing else flashes the glass: no count of updates,
+  page turn does not. An experimental waveform that drives a pixel all the
+  way may stand more: its `wear` option multiplies both depths
+  (`fos_ghost_set_tolerance`; Grey partial's is 3, docs/epaper-waveforms.md). Nothing else
+  flashes the glass: no count of updates,
   no timer on a glass with no ghosts. What it replaced flashed every 20th
   update (120 while someone tapped) and once the updates since the last full
   refresh had moved a panel and a half of bytes, and the idle frame flashed

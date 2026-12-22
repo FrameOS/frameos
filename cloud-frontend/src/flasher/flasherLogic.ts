@@ -62,6 +62,7 @@ import {
   CUSTOM_BOARD,
   boardFromQuery,
   boardLayouts,
+  boardScenePresets,
   defaultBoardLayout,
   defaultScenePreset,
   flasherLayoutGroups,
@@ -81,6 +82,7 @@ import {
   starterSceneSet,
   type FlasherLayoutGroup,
   type PickedScenes,
+  type ScenePreset,
   type ScenePresetKey,
   type StandaloneBoardKind,
   type StandaloneChoices,
@@ -159,6 +161,10 @@ export interface flasherLogicValues {
   storeCovers: Record<string, StoreCover>
   picked: string[]
   preset: ScenePresetKey | null
+  /** Picked from the presets: a board picked after it keeps it, if it has it. */
+  presetByHand: boolean
+  /** The presets the board is offered. */
+  presets: ScenePreset[]
   noRoom: string[]
   query: string
   phase: FlashPhase
@@ -222,7 +228,7 @@ export interface flasherLogicActions {
   setLayout: (layout: string, byHand: boolean) => { layout: string; byHand: boolean }
   togglePicked: (name: string) => { name: string }
   setGroupPicked: (names: string[], picked: boolean) => { names: string[]; picked: boolean }
-  applyPreset: (preset: ScenePresetKey) => { preset: ScenePresetKey }
+  applyPreset: (preset: ScenePresetKey, byHand: boolean) => { preset: ScenePresetKey; byHand: boolean }
   setPicks: (
     picked: string[],
     preset: ScenePresetKey | null,
@@ -279,7 +285,7 @@ export const flasherLogic = kea<flasherLogicType>([
     setLayout: (layout: string, byHand: boolean) => ({ layout, byHand }),
     togglePicked: (name: string) => ({ name }),
     setGroupPicked: (names: string[], picked: boolean) => ({ names, picked }),
-    applyPreset: (preset: ScenePresetKey) => ({ preset }),
+    applyPreset: (preset: ScenePresetKey, byHand: boolean) => ({ preset, byHand }),
     setPicks: (picked: string[], preset: ScenePresetKey | null, noRoom: string[]) => ({ picked, preset, noRoom }),
     setQuery: (query: string) => ({ query }),
     setPhase: (phase: FlashPhase) => ({ phase }),
@@ -334,6 +340,7 @@ export const flasherLogic = kea<flasherLogicType>([
       defaultScenePreset() as ScenePresetKey | null,
       { setPicks: (_, { preset }) => preset, togglePicked: () => null, setGroupPicked: () => null },
     ],
+    presetByHand: [false, { applyPreset: (_, { byHand }) => byHand }],
     noRoom: [
       [] as string[],
       { setPicks: (_, { noRoom }) => noRoom, togglePicked: () => [], setGroupPicked: () => [] },
@@ -373,7 +380,8 @@ export const flasherLogic = kea<flasherLogicType>([
         pins,
         name,
         timeZone,
-        wifi: ssid.trim() ? { ssid: ssid.trim(), password } : null,
+        // As typed: a network's name may end in a space.
+        wifi: ssid.trim() ? { ssid, password } : null,
       }),
     ],
     standaloneIssue: [(s) => [s.choices], (choices: StandaloneChoices): string | null => standaloneProblem(choices)],
@@ -382,6 +390,7 @@ export const flasherLogic = kea<flasherLogicType>([
     // The flasher writes the newest signed release: a set holds what its
     // firmware holds (256 from 2026.11.17), the fewer until the listing is in.
     maxScenes: [(s) => [s.release], (release: string | null): number => standaloneMaxScenes(release)],
+    presets: [(s) => [s.board], (board: string): ScenePreset[] => boardScenePresets(board)],
     // The layout picked, while the board can wear it.
     chosenLayout: [
       (s) => [s.layouts, s.layout, s.board],
@@ -586,7 +595,7 @@ export const flasherLogic = kea<flasherLogicType>([
       setRelease: () => {
         // A preset is ticked again for the scenes the release holds.
         if (values.preset !== null && values.samples) {
-          actions.applyPreset(values.preset)
+          actions.applyPreset(values.preset, values.presetByHand)
         }
       },
       loadStoreCovers: async () => {
@@ -603,13 +612,15 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       setSamples: () => {
-        actions.applyPreset(values.preset ?? defaultScenePreset())
+        actions.applyPreset(values.preset ?? defaultScenePreset(values.board), values.presetByHand)
       },
       setBoard: ({ board }) => {
         // Picks a preset made follow the board (what fits its panel and its
-        // room); picks made by hand stay.
-        if (values.preset !== null && values.samples) {
-          actions.applyPreset(values.preset)
+        // room), and the preset is the board's own ("Best for Sticky") unless
+        // another was picked that this board has too; scenes ticked by hand stay.
+        if (values.preset !== null) {
+          const keep = values.presetByHand && values.presets.some((option) => option.key === values.preset)
+          actions.applyPreset(keep ? values.preset : defaultScenePreset(board), keep)
         }
         // So does the layout: the board's own (the reTerminals'), else none,
         // unless one was picked that this board can wear too.
@@ -623,7 +634,13 @@ export const flasherLogic = kea<flasherLogicType>([
         }
       },
       applyPreset: ({ preset }) => {
-        const { picked, noRoom } = presetPicks(preset, values.boardSamples ?? [], values.boardKind, values.maxScenes)
+        const { picked, noRoom } = presetPicks(
+          preset,
+          values.boardSamples ?? [],
+          values.boardKind,
+          values.maxScenes,
+          values.board
+        )
         actions.setPicks(picked, preset, noRoom)
       },
       runSetup: async () => {
@@ -780,8 +797,8 @@ export const flasherLogic = kea<flasherLogicType>([
         await stopEmbeddedUsbLogStream(FLASHER_FRAME_ID)
       },
       applyToolWifi: async () => {
-        const ssid = values.toolSsid.trim()
-        if (!ssid) {
+        const ssid = values.toolSsid
+        if (!ssid.trim()) {
           actions.setToolMessage('Enter the Wi-Fi network’s name first.')
           return
         }

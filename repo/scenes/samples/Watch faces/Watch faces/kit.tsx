@@ -495,8 +495,11 @@ export type Info = {
   utcH: number
   utcMin: number
   h24: boolean
-  // Whether the face shows seconds: on a panel that is fast.
+  // Whether the face shows seconds: on a panel that is fast, and not dimmed.
   seconds: boolean
+  // The glass dimmed because nobody touched it (app.frame.dimmed): the face
+  // is drawn in its night colors (nightOf), with nothing faint (quiet).
+  dimmed: boolean
   day: number
   dow: number
   month: number
@@ -613,7 +616,7 @@ export function Backdrop(props: { g: Geo; p: Pal; id?: string }) {
 }
 
 // A face's colors. `flat` is the high contrast look: black on white, with
-// nothing faint, glowing or graded.
+// nothing faint, glowing or graded. `night` is a dimmed watch's (nightOf).
 export type Pal = {
   name: string
   bg: string
@@ -624,6 +627,46 @@ export type Pal = {
   accent2?: string
   panel?: string
   flat?: boolean
+  night?: boolean
+}
+
+// Whether a face leaves out what is faint, glowing or graded: ghost
+// segments, glows, stars, scan lines. High contrast does (nothing faint on
+// e-paper), and so does a dimmed watch, whose glass lights every pixel drawn.
+export function quiet(p: Pal): boolean {
+  return !!(p.flat || p.night)
+}
+
+// How light a color is, 0 to 1 (Rec. 601).
+function luma(c: string): number {
+  const n = parseInt(c.slice(1), 16)
+  return (((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255
+}
+
+// The same color as light as it was dark, its hue and saturation kept: each
+// channel moved by as much as takes the lightest and darkest of them from
+// summing to s to summing to 2 - s.
+function flipped(c: string): string {
+  const n = parseInt(c.slice(1), 16)
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+  const d = 255 - Math.max(...ch) - Math.min(...ch)
+  return '#' + ch.map((v) => Math.max(0, Math.min(255, v + d)).toString(16).padStart(2, '0')).join('')
+}
+
+// A face's colors on a dimmed watch: black wherever it was paper, a panel or
+// a gradient (an AMOLED's black is its pixels off). Where the paper or a panel
+// was light, the dark inks drawn on it are made as light as they were dark,
+// to read on the black; a dark face's inks stay as they are, its faint ones
+// faint. `inkPanel`: the face's panel is an ink (Face), kept.
+export function nightOf(p: Pal, inkPanel = false): Pal {
+  const surface = !inkPanel && !!p.panel
+  const light = luma(p.bg) > 0.5 || (surface && luma(p.panel as string) > 0.5)
+  const ink = (c: string) => (light && luma(c) < 0.5 ? flipped(c) : c)
+  return {
+    ...p, bg: '#000000', bg2: undefined, panel: surface ? '#000000' : p.panel,
+    ink: ink(p.ink), dim: ink(p.dim), accent: ink(p.accent), accent2: p.accent2 === undefined ? undefined : ink(p.accent2),
+    flat: false, night: true,
+  }
 }
 
 export type Face = {
@@ -631,6 +674,9 @@ export type Face = {
   name: string
   kind: 'analog' | 'digital'
   palettes: Pal[]
+  // Its `panel` is a color it draws with (a diver's lume, a ring), not a
+  // surface: kept at night (nightOf), where a surface goes black.
+  inkPanel?: boolean
   draw: (g: Geo, t: Info, p: Pal) => any
 }
 
