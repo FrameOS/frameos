@@ -271,7 +271,8 @@ esp_err_t fos_display_init(const fos_display_config_t *config)
      * that offers it; any other runs its own. */
     s_waveforms = EPD_WaveformsForPanel(entry->name);
     int waveform = config->epaper_waveform;
-    if (waveform != EPD_WAVEFORM_STOCK && !(s_waveforms & (1u << waveform))) {
+    if (waveform == EPD_WAVEFORM_UNSET) waveform = EPD_WaveformDefaultForPanel(entry->name);
+    if (waveform != EPD_WAVEFORM_STOCK && (waveform >= EPD_WAVEFORM_COUNT || !(s_waveforms & (1u << waveform)))) {
         ESP_LOGW(TAG, "waveform %s is not one panel %s offers; stock",
                  EPD_WaveformId(waveform) ? EPD_WaveformId(waveform) : "?", entry->name);
         waveform = EPD_WAVEFORM_STOCK;

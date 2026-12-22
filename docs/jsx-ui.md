@@ -1134,7 +1134,7 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   layout gets more room than the panel has and everything is drawn smaller.
   Out-of-range values (above 4) are ignored.
 - **What follows it.** A .tsx/.jsx app's UI (above); the built-in scenes,
-  laid out at it between 0.75 and a 320 px layout and sized for a 480 px
+  laid out at it between 0.75 and a 120 px layout and sized for a 480 px
   panel (sceneSwitcher's `uiRoom` / `panelUnit`, docs/scene-settings.md "At
   the frame's scale"); and the pixel sizes of three Nim apps:
   render/text's font size, padding, border and offsets (rich text's own

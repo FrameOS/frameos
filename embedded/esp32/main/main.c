@@ -62,6 +62,7 @@
 #include "fos_client.h"
 #include "fos_cloud.h"
 #include "fos_config.h"
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_sound.h"
 #include "fos_rotation.h"
 #include "fos_console.h"
@@ -681,6 +682,13 @@ void app_main(void)
     fos_lcd_st7701s_set_pad_claimer(fos_usb_pads_claim);
     if (fos_display_init(&display_config) != ESP_OK) {
         ESP_LOGW(TAG, "display init failed, continuing headless");
+    }
+    /* Nobody chose a waveform and the glass has a default of its own: that is
+     * what the frame page, the planes and the next save are told. Stock stays
+     * unset: a board saved before it knew its panel would keep it for good. */
+    if (config->epaper_waveform == EPD_WAVEFORM_UNSET) {
+        int own = EPD_WaveformDefaultForPanel(fos_display_selected_panel());
+        if (own != EPD_WAVEFORM_STOCK) config->epaper_waveform = (uint8_t)own;
     }
     /* A restart waits for the panel's waveform and puts it to sleep, its
      * high voltage off. */

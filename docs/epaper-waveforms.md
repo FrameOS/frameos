@@ -2,9 +2,10 @@
 
 A frame with one of a few e-paper panels can run a waveform other than the
 panel's own: faster updates, at the panel's risk. It is one setting, off
-(`stock`) by default, with its options beside it, set in a frame's settings on
-either control plane or on the frame's own page, and every place that shows it
-says whose work the waveform is and whose risk it is.
+(`stock`) by default on every panel but the reTerminal Sticky's SSD2677 glass,
+with its options beside it, set in a frame's settings on either control plane
+or on the frame's own page, and every place that shows it says whose work the
+waveform is and whose risk it is.
 
 **Experimental, and at the owner's own risk.** These waveforms drive panels
 outside what their makers sell them for. Fast updates wear the glass, ghosts
@@ -57,6 +58,17 @@ It also holds the cloud contract (`docs/cloud-frames-contract.json`
 The backend suite runs its `--check` (`app/utils/tests/test_epaper_waveform.py`).
 
 ## The setting
+
+**Where nobody chose one**, a panel runs its own waveform, but for a panel in
+a waveform's `defaultPanels`: the reTerminal Sticky's SSD2677 glass runs
+`grey-partial` (owner, 2026-12-22). The ESP32 keeps "nobody chose"
+(`EPD_WAVEFORM_UNSET`, 255) apart from stock and asks
+`EPD_WaveformDefaultForPanel` once the display is up and the glass is known;
+from then on it reports, shows and keeps that waveform. Stock chosen stays
+stock. A board set up before this has stock written in its NVS by its first
+save, which nothing tells from a choice, so it stays on stock until somebody
+picks another. A backend is told of a choice alone: with none held it shows
+the panel's default. The risk and the credit show with it as with one picked.
 
 | where | how |
 |---|---|

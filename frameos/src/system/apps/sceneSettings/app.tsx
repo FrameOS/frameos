@@ -479,6 +479,9 @@ function frameFields(read) {
   if (sect === S_BLUETOOTH && read.bluetooth != null) fields.push(field('bluetooth', 'Bluetooth keyboards and mice', 'boolean'))
   if (sect === S_LAYOUT) layoutFields(fields, read)
   if (sect === S_DISPLAY) {
+    const scale = field('renderScale', 'Scale', 'float')
+    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
+    fields.push(scale)
     const rotate = field('rotate', 'Rotation', 'integer')
     rotate.options = ['0', '90', '180', '270'].map((angle) => option(angle, `${angle}°`))
     fields.push(rotate)
@@ -502,9 +505,6 @@ function frameFields(read) {
         fields.push(typed)
       }
     }
-    const scale = field('renderScale', 'Scale', 'float')
-    scale.options = [option('0', `Automatic (${scaleLabel(autoScale())})`), ...SCALES.map((step) => option(step, scaleLabel(step)))]
-    fields.push(scale)
   }
   // The frame's mute, under its volume's bar, where the host hands it over
   // (what plays now goes under it: frameList).
@@ -812,11 +812,11 @@ const typedIn = (e) => str(e?.value ?? e?.target?.value)
 const grey = () => (L.paper ? '' : 'text-zinc-400')
 
 function button(label, onClick, primary, extra) {
-  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.size)}`
+  let c = `${L.tight ? 'max-w-full' : 'shrink-0'} flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.inset)}`
   c += L.paper ? ' border-2 border-black' : primary ? ' bg-sky-600 active:bg-sky-500' : ' bg-zinc-800 active:bg-zinc-600'
   return (
     <div className={c + (extra || '')} look={primary ? 'primary' : 'button'} onClick={onClick}>
-      {label}
+      {L.tight ? <span className="truncate">{label}</span> : label}
     </div>
   )
 }
@@ -849,7 +849,7 @@ function iconButton(lit, path, onClick, wide) {
 // has the room.
 function gearButton(named, onClick) {
   if (!named) return iconButton(false, GEAR, onClick, true)
-  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.size)}`
+  let c = `shrink-0 flex items-center rounded-full font-bold${px('h', div(L.line * 4, 5))}${px('px', L.inset)}`
   c += px('gap', div(L.size, 2)) + (L.paper ? ' border-2 border-black' : ' bg-zinc-800 active:bg-zinc-600')
   return (
     <div className={c} look="button" onClick={onClick}>
@@ -1166,14 +1166,16 @@ function aboutWords(about, key) {
 // (cut short where it does not fit), and a chevron. The whole row is one
 // button, a stop of the keys' ring.
 function menuRow(label, summary, onClick) {
-  let c = `flex items-center rounded-lg${px('h', L.line)}${px('px', div(L.size * 2, 3))}${px('gap', div(L.size, 2))}`
+  let c = `flex items-center rounded-lg${px('h', L.line)}${px('px', div(L.inset * 2, 3))}${px('gap', div(L.size, 2))}`
   c += L.paper ? ' border-2 border-black' : ' bg-zinc-900 active:bg-zinc-700'
   return (
     <div className={c} look="button" onClick={onClick}>
-      <span className="shrink-0">{label}</span>
-      <span className={`flex-1 min-w-0 truncate text-right ${grey()}`} look="muted">
-        {summary}
-      </span>
+      <span className={L.tight ? 'flex-1 truncate' : 'shrink-0'}>{label}</span>
+      {L.tight ? null : (
+        <span className={`flex-1 min-w-0 truncate text-right ${grey()}`} look="muted">
+          {summary}
+        </span>
+      )}
       {icon(CHEVRON, L.size)}
     </div>
   )
@@ -1669,8 +1671,12 @@ export function get(app, context) {
 
   const paper = !!app.frame.paper
   const unit = unitOf()
-  const size = clamp(div(unit * 4, 100), 14, 28)
-  L = { paper, size, pad: clamp(div(unit * 4, 100), 8, 32), gap: size, line: div(size * 23, 10), color: app.frame.color !== false }
+  const size = Math.min(clamp(div(unit * 4, 100), 14, 28), Math.max(div(width * 15, 100), 10))
+  // Fewer than 11 of its letters across (a large render scale on a small
+  // panel held upright): margins give way, a label is cut short and a row
+  // says its name alone, so that Back and Save are always on the panel.
+  const tight = !app.frame.round && width < size * 11
+  L = { paper, size, tight, inset: tight ? div(width, 30) : size, pad: clamp(div(Math.min(unit, tight ? width : unit) * 4, 100), tight ? 4 : 8, 32), gap: size, line: div(size * 23, 10), color: app.frame.color !== false }
   // On glass with rounded corners (the panel's whole canvas, not a window or a
   // layout's hole) the page keeps clear of them: its margin at least as far in
   // as keeps a row's corner on the glass, the header's buttons where the glass
@@ -1781,14 +1787,14 @@ export function get(app, context) {
   // buttons, the title and the name (36 with the code button beside them).
   const header = (
     <div
-      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', ends)}${px('gap', div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
+      className={`shrink-0 flex items-center${px('h', div(L.line * 3, 2))}${px('px', ends)}${px('gap', tight ? 2 : div(L.gap, 2))}${paper ? ' border-b-2 border-black' : ' border-b border-zinc-800'}`}
       look="bar"
     >
-      {button(back, onBack, false)}
-      <span className="grow truncate text-center font-bold">{title}</span>
-      {coded ? iconButton(false, CODE, onCode, true) : null}
+      {button(back, onBack, false, ' shrink-0')}
+      <span className="grow truncate text-center font-bold">{tight && saves ? '' : title}</span>
+      {coded && !tight ? iconButton(false, CODE, onCode, true) : null}
       {gear ? gearButton(width >= size * (coded ? 36 : 31), onGear) : null}
-      {saves ? button('Save', onSave, saveLit) : null}
+      {saves ? button('Save', onSave, saveLit, ' shrink-0') : null}
     </div>
   )
   const body = frame ? frameList(read, fields, width, height) : formList(L.pad, L.pad)

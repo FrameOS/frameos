@@ -12,7 +12,8 @@ docs/epaper-waveforms.md; the table is docs/epaper-waveforms.json, here as
   with its next deploy, and its Waveshare driver takes it at init.
 
 A panel that does not offer the one picked runs its own. Present-only: unset
-is ``stock`` on both.
+is the panel's default on both: ``stock``, but for a panel in a waveform's
+``defaultPanels`` (the reTerminal Sticky's SSD2677 glass).
 
 Beside it travel the waveform's options (the contract's
 ``epaper_waveform_options``, the doc's "Options"): text the frame alone reads,
@@ -73,3 +74,9 @@ def epaper_waveforms_for_device(device: Any) -> list[str]:
     first."""
     panel = str(device or "").rsplit(".", 1)[-1]
     return [wave["id"] for wave in EPAPER_WAVEFORMS if wave["code"] == 0 or panel in wave["panels"]]
+
+
+def epaper_waveform_default_for_device(device: Any) -> str:
+    """The id a frame's ``device`` runs where nobody chose one."""
+    panel = str(device or "").rsplit(".", 1)[-1]
+    return next((wave["id"] for wave in EPAPER_WAVEFORMS if panel in wave["defaultPanels"]), EPAPER_WAVEFORM_IDS[0])

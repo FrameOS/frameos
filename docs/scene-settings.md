@@ -196,7 +196,7 @@ What the list holds, top to bottom:
 |---|---|---|
 | Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth; a Linux frame with BlueZ, an adapter and the evdev driver) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
-| Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Rotation**, **Auto-rotate**, **Waveform**, **Scale** |
+| Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Scale**, **Rotation**, **Auto-rotate**, **Waveform** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
 | Sounds | the volume (or Muted), Silent or Normal, Recording or Microphone off | the bar **Volume**, **Mute**, **Playing now** (each source with its bar, Mute and Stop: docs/audio.md "The mixer"), **Tap and click sounds**, and on a Pi **Media plays on** and **Signals sound on**, then **Microphone** (on while it works), **Microphone gain** and **Records with** |
 | Power | the battery, else how long a tap keeps it awake | the battery, **Stay awake after a press or tap** |
@@ -370,8 +370,11 @@ as large again with less room, and the pointer is divided back. A bigger
 panel shows more of them at the same size; the scale makes them larger, and
 the automatic one picks it from the panel (2 on the reTerminal E1003's
 1872x1404, docs/jsx-ui.md "Scale"), as it does for every scene. They stop at
-0.75 and at a layout of 320 px, whatever the scale, so the page that sets it
-can always set it back. That is why the frame page's Scale offers every step
+0.75 and at a layout of 120 px (4x on a 480 px panel; 320 px until 2026-12-22,
+when 2x to 4x drew as 1.5x on a reTerminal Sticky), so the page that sets the
+scale can always set it back: where few letters fit across, its margins give
+way, a label is cut short and a row says its name alone (`L.tight`), and the
+scene list has no search. That is why the frame page's Scale offers every step
 whatever the panel (until 2026-11-28 it offered only those leaving a 320 px
 layout: 1.25x at most under 480 px), and names the automatic one for the
 panel.

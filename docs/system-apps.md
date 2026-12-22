@@ -157,7 +157,7 @@ And from the interpreter, what a built-in scene had:
   `utils/place_image.nim` leaves it alone (75 ms of every switcher render on an
   E1002).
 - **A scale it stays usable at**: the frame's render scale held to 3/4 and to
-  no less than 320 px of room (`render_scale.effectiveRenderScale`), so the
+  no less than 120 px of room (`render_scale.effectiveRenderScale`), so the
   settings that set the scale can always set it back.
 - **The keyboard coming and going is a render**: a field's keyboard on the
   screen is the frame's, and an app is not told of it, so a render that

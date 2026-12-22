@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fos_epaper_waveforms_gen.h"
 #include "fos_settings_table.h"
 #include "usb_disk_panel.h"
 
@@ -148,6 +149,16 @@ static void test_console(void)
     CHECK(set(c, "wake_check", "30") == NULL && c->wake_check_sec == 60, "floored: %u", (unsigned)c->wake_check_sec);
     CHECK(set(c, "wake_check", "0") == NULL && c->wake_check_sec == 0, "0 stays");
     CHECK(set(c, "wake_check", "100000") == NULL && c->wake_check_sec == 86400, "capped");
+    /* Nobody chose a waveform: apart from stock, and told as stock until the
+     * panel is known (EPD_WaveformDefaultForPanel). Stock chosen is stock. */
+    CHECK(c->epaper_waveform == EPD_WAVEFORM_UNSET, "waveform unset: %u", c->epaper_waveform);
+    {
+        cJSON *told = cJSON_CreateObject();
+        fos_settings_report(told, c);
+        CHECK(strcmp(cJSON_GetObjectItem(told, "epaperWaveform")->valuestring, "stock") == 0, "unset told as stock");
+        cJSON_Delete(told);
+    }
+    CHECK(set(c, "epaper_waveform", "stock") == NULL && c->epaper_waveform == EPD_WAVEFORM_STOCK, "stock chosen");
     /* An experimental waveform's options (docs/epaper-waveforms.md): text as
      * typed, the driver's to read; "" its own values again. */
     CHECK(set(c, "epaper_waveform_options", "stock_every=100 stock_quiet_ms=1000") == NULL &&

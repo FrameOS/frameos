@@ -1024,7 +1024,8 @@ function header(m, width, size, small, button, lit) {
   // The search, the gear and Close stand in one line, one height.
   const buttonH = g.buttonH
   let search = null
-  if (!m.keysOnly) {
+  // None where it could not hold a word (a large render scale on a small panel).
+  if (!m.keysOnly && width >= small * 14) {
     // What rounded corners take of the header, against square glass's ends,
     // comes off the search's width, so the title keeps its room.
     let c = `shrink min-w-0 rounded-full${px('w', clamp(div(width * 2, 5) - 2 * (g.ends - g.squareEnds), 64, Math.max(small * 16, 64)))}`
