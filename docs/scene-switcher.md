@@ -266,10 +266,9 @@ before, the keys and a finger reach every tile, and a tile keeps its key
 the list scrolls, so a pressed tile stays pressed and the layout's memo
 keeps its answers. Every scroll is a render that builds the pieces again
 around where the list is (a drag, the wheel, the keys' `reveal`, a
-screenful, the round panel's lens); the place is the one the layout will
+screenful); the place is the one the layout will
 keep, so a scroll asked past the end builds the end. The pieces are a
-component of their own (`Pieces`): a finger's scroll into another piece (and
-on a round panel every step, for its lens) sets a signal that runs it alone,
+component of their own (`Pieces`): a finger's scroll into another piece sets a signal that runs it alone,
 no `get()`, the scroll and its time kept out of the state while the finger
 moves and written there at the next `get()` (a whole `get()` of the list was
 about 50 ms of an ESP32-S3's frame, 2026-12-21). The Code editor's
@@ -312,11 +311,10 @@ the control plane") brings it back with the page.
   keeps everything `ROUND_INSET` (12 px, panel_shape's `RoundInset`) in from the rim, where the bezel
   covers the glass: the list is the square inscribed in that circle and
   scrolls inside it, the arc above holds the title (12 o'clock) and the one
-  below Close and the gear (6), each box cut to the chord it sits on. The
-  list is a lens, as a watch's is: a tile is full size at the circle's middle
-  and smaller towards its rim (`lens`, 1 − 0.65 × (dy / radius)², about two
-  thirds at the list's top and bottom edges), its cell and what a tap there
-  does unchanged; every scroll is a render, so the lens follows the finger.
+  below Close and the gear (6), each box cut to the chord it sits on. Every
+  tile is one size wherever it is. (Until 2026-12-22 the list was a lens, its
+  tiles smaller towards the rim: it looked odd on a large panel, and every
+  step of a scroll set every name in type again and repainted every tile.)
   Its scroll bar is an arc along the rim (docs/jsx-ui.md "Scrolling and
   clipping"). The bottom swipe opens it from the rim there
   (`fos_input_state.c` `edge_at`).
