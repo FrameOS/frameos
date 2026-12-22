@@ -121,7 +121,16 @@ second after the last one that drew the video (a list over it, another
 scene) moves the clock on by the gap: the video waits, as for a pause, rather
 than skipping. Frames more than 1.5 s behind the clock (a source the Pi
 cannot decode in real time) move the clock to them, so the time shown stays
-true. A live source (no duration) shows the newest frame there is. The wait
+true. A live source (no duration) shows the newest frame there is, and a
+camera (`rtsp`, `rtsps`) is never made to wait: when the ring is full its
+oldest frame goes, because what is not read queues up in the connection and
+the picture is that much behind for good. One whose renders take under four
+tenths of its frames for 4 s, or whose decoder makes under 85 % of them, is
+opened again at a rate it keeps (`liveRate`: half more than are shown, 5 a
+second at the least). A 30 fps doorbell on a Zero 2 W (2026-12-22, in
+software, 1080x1080) was made at 18.5 frames a second and shown at 6: 20 s
+behind, all four cores busy, 70 C. At 10 a second nothing queued up, ffmpeg
+took 8 % and the board was at 54 C. The wait
 asked for is the next frame's time less how late renders have been coming
 (an average), so frames land on time. A frame not decoded yet (a decoder
 behind the clock) is waited for until the decoder's next one should be in
