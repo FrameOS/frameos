@@ -660,6 +660,8 @@ Pi plays one. Its scenes say `video` among their needs, never `linux`.
   key, when and where at the start.
 - **Camera wall**: up to four live feeds, a tap for one on the whole screen.
 - **Video from URL**: one file, stream or camera on the whole screen, looped.
+  A tap pauses a file, with a large pause mark over it; what is `live` has no
+  pause.
 - **Archive films**: films from an Internet Archive collection, from its
   most watched, the title and year at the start.
 - **Slow movie**: a still every few minutes, each a few seconds of film
