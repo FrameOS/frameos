@@ -148,6 +148,8 @@ def load() -> tuple[str, Table]:
             if wave.get("ghostRule") is True:
                 if "stock_every" in own:
                     raise SystemExit(f"{where}: ghostRule or options.stock_every, not both")
+            elif "wear" in own:
+                raise SystemExit(f"{where}: wear is the frame's count of the wear: ghostRule only")
             elif "stock_every" not in own:
                 raise SystemExit(f"{where}: options.stock_every (or ghostRule: true): something clears the ghosts")
             worst = options_text({name: bounds[name]["max"] for name in own})
@@ -372,16 +374,18 @@ def gen_nim(default: str, waves: list[dict]) -> str:
 
 
 def page_note(wave: dict) -> str:
-    """The frame page's words under the field: what it does, its warning and
-    whose work it is (the credit shows wherever a waveform is picked)."""
-    note = wave["summary"]
-    if wave["warning"]:
-        note += " " + wave["warning"]
+    """The frame page's words under the field, below the risk: whose work it
+    is first (the credit shows wherever a waveform is picked), then what it
+    does and its warning."""
+    words = []
     credit = wave["credit"]
     if credit["author"]:
         url = credit["url"].removeprefix("https://")
-        note += f" From {credit['work']} by {credit['author']} ({credit['license']}): {url}."
-    return note
+        words.append(f"From {credit['work']} by {credit['author']} ({credit['license']}): {url}.")
+    words.append(wave["summary"])
+    if wave["warning"]:
+        words.append(wave["warning"])
+    return " ".join(words)
 
 
 def gen_python(default: str, waves: list[dict]) -> str:

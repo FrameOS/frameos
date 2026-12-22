@@ -1,4 +1,4 @@
-import std/unittest
+import std/[unittest, sequtils]
 import ../panel_damage
 
 proc canvas(width, height: int; value: uint8 = 255): seq[uint8] =
@@ -164,3 +164,63 @@ suite "rotateBits1bpp":
           for px in 0 ..< pw:
             let mask = 0x80'u8 shr (px and 7)
             check (direct[py * rowBytes + px shr 3] and mask) == (turned[py * rowBytes + px shr 3] and mask)
+
+proc packRuns2bpp(gray: ptr UncheckedArray[uint8]; width, height: int; buf: ptr UncheckedArray[uint8];
+    rowBytes: int; runs: openArray[ChangedRun]; rotate: int) =
+  var errors = newSeq[int32](2 * (width + 2))
+  panel_damage.packRuns2bpp(gray, width, height, buf, rowBytes, runs, rotate,
+    cast[ptr UncheckedArray[int32]](errors[0].addr))
+
+proc level(buf: seq[uint8]; rowBytes, px, py: int): int =
+  int((buf[py * rowBytes + (px shr 2)] shr (6 - 2 * (px and 3))) and 3)
+
+suite "packRuns2bpp":
+  test "the four levels, nearest":
+    var gray = newSeq[uint8](8)
+    for i, v in [0'u8, 40, 50, 120, 140, 200, 220, 255]:
+      gray[i] = v
+    var buf = newSeq[uint8](2)
+    # One pixel a run: no error carried to the next.
+    var runs: seq[ChangedRun]
+    for x in 0 ..< 8:
+      runs.add run(0, x, x + 1)
+    packRuns2bpp(pixels(gray), 8, 1, packed(buf), 2, runs, 0)
+    check (0 ..< 8).toSeq.mapIt(level(buf, 2, it, 0)) == @[0, 0, 1, 1, 2, 2, 3, 3]
+
+  test "writes only the pixels of the runs":
+    let gray = canvas(8, 2, 0)
+    var buf = @[0xFF'u8, 0xFF, 0xFF, 0xFF]
+    packRuns2bpp(pixels(gray), 8, 2, packed(buf), 2, [run(1, 2, 5)], 0)
+    # Row 1: pixels 0 and 1 white, 2 and 3 black; 4 black, 5 to 7 white.
+    check buf == @[0xFF'u8, 0xFF, 0xF0, 0x3F]
+
+  test "a whole upright row is the same as pixel by pixel":
+    var gray = newSeq[uint8](16 * 4)
+    for i in 0 ..< gray.len:
+      gray[i] = uint8((i * 53) mod 256)
+    var rows: seq[ChangedRun]
+    for y in 0 ..< 4:
+      rows.add run(y, 0, 16)
+    var whole = newSeq[uint8](4 * 4)
+    packRuns2bpp(pixels(gray), 16, 4, packed(whole), 4, rows, 0)
+    # Turned 180 the same rows take the pixel by pixel path, with the same
+    # error in the canvas's order: each pixel where the turn puts it.
+    var slow = newSeq[uint8](4 * 4)
+    packRuns2bpp(pixels(gray), 16, 4, packed(slow), 4, rows, 180)
+    for y in 0 ..< 4:
+      for x in 0 ..< 16:
+        check level(whole, 4, x, y) == level(slow, 4, 15 - x, 3 - y)
+
+  test "a mid grey between two levels comes out as both":
+    let gray = canvas(8, 8, 128)
+    var buf = newSeq[uint8](2 * 8)
+    var runs: seq[ChangedRun]
+    for y in 0 ..< 8:
+      runs.add run(y, 0, 8)
+    packRuns2bpp(pixels(gray), 8, 8, packed(buf), 2, runs, 0)
+    var counts: array[4, int]
+    for py in 0 ..< 8:
+      for px in 0 ..< 8:
+        inc counts[level(buf, 2, px, py)]
+    check counts[0] == 0 and counts[3] == 0
+    check counts[1] > 0 and counts[2] > 0

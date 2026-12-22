@@ -153,6 +153,28 @@ static void test_flips_are_counted_per_tile(void)
     CHECK(s_flips[1] == 0 && s_flips[51] == 0);
 }
 
+/* An update that leaves its own byte on the glass: here the high half of a
+ * changed byte as it was. */
+static uint8_t keeps_high_half(uint8_t was, uint8_t now, size_t byte, size_t row)
+{
+    (void)byte;
+    (void)row;
+    return (uint8_t)((was & 0xF0) | (now & 0x0F));
+}
+
+static void test_flips_are_counted_as_drawn(void)
+{
+    fos_ghost_t ghost;
+    a_clean_glass(&ghost);
+    /* Every bit of a byte asked; four of them drawn. */
+    s_next[5 * W_BYTES + 2] = 0x00;
+    /* A byte asked that the drawing leaves as it is: not counted. */
+    s_next[20 * W_BYTES + 3] = 0x0F;
+    CHECK(fos_ghost_add_drawn(&ghost, s_glass, s_next, keeps_high_half) == 1);
+    CHECK(s_flips[1] == 4);
+    CHECK(s_flips[50 + 1] == 0);
+}
+
 static void test_a_tile_flipped_whole_is_one_deeper_each_time(void)
 {
     fos_ghost_t ghost;
@@ -304,6 +326,45 @@ static void test_a_controller_that_keeps_the_picture_takes_any_change_while_tapp
     CHECK(fos_partial_refresh_kind(&input) == FOS_REFRESH_FULL_CHANGED);
 }
 
+static void test_a_waveform_that_stands_more_wear_flashes_less(void)
+{
+    /* A waveform's `wear` multiplies both depths: three times the pages
+     * between full refreshes, and three times the rewrites of one place. */
+    fos_ghost_t ghost;
+    a_clean_glass(&ghost);
+    fos_ghost_set_tolerance(&ghost, 3);
+    int partials = 0;
+    while (partials < 1000) {
+        invert_tiles(s_next, 10, 10, 3, 2);
+        if (update(&ghost, false) != FOS_REFRESH_PARTIAL) break;
+        partials++;
+    }
+    CHECK(partials == 3 * FOS_GHOST_DEEP / 10 - 1);
+    /* A quarter of the glass flipped whole, once over each time. */
+    a_clean_glass(&ghost);
+    fos_ghost_set_tolerance(&ghost, 3);
+    partials = 0;
+    while (partials < 100) {
+        invert_tiles(s_next, 0, 0, 50, 8);
+        if (update(&ghost, true) != FOS_REFRESH_PARTIAL) break;
+        partials++;
+    }
+    CHECK(partials == 2);
+    /* Out of its bounds it is brought in; init is the rule's own. */
+    fos_ghost_init(&ghost, s_flips, W_BYTES, H);
+    CHECK(ghost.tolerance == 1);
+    fos_ghost_set_tolerance(&ghost, 0);
+    CHECK(ghost.tolerance == 1);
+    fos_ghost_set_tolerance(&ghost, 99);
+    CHECK(ghost.tolerance == FOS_GHOST_TOLERANCE_MOST);
+    /* At the most, a deep tile while someone taps is still a count a tile
+     * can reach before it stops. */
+    fos_ghost_wear_t wear;
+    fos_ghost_wear(&ghost, &wear);
+    CHECK(wear.deep <= FOS_GHOST_DEEP_MOST);
+    CHECK((uint32_t)2 * wear.deep * FOS_GHOST_TILE_PIXELS / 10 <= UINT16_MAX);
+}
+
 static void test_a_tile_count_saturates(void)
 {
     fos_ghost_t ghost;
@@ -316,6 +377,7 @@ static void test_a_tile_count_saturates(void)
 
 int main(void)
 {
+    test_flips_are_counted_as_drawn();
     test_a_small_change_to_the_same_scene_is_partial();
     test_a_panel_without_the_waveform_is_never_partial();
     test_an_unknown_picture_on_the_glass_is_a_full_refresh();
@@ -331,6 +393,7 @@ int main(void)
     test_pages_of_text_flash_every_fifth();
     test_a_controller_that_keeps_the_picture_counts_updates();
     test_a_controller_that_keeps_the_picture_takes_any_change_while_tapping();
+    test_a_waveform_that_stands_more_wear_flashes_less();
     test_a_tile_count_saturates();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

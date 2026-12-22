@@ -64,6 +64,16 @@ PARTIAL_PANELS = {
         "NULL",
         "NULL",
     ),
+    # The same glass in four greys: partial updates only on the grey partial
+    # waveform (frameos_display.c drops them on any other).
+    "EPD_3in97_SSD2677_4G": (
+        "fos_ssd2677_4g_partial_init",
+        "fos_ssd2677_4g_partial_show",
+        "fos_ssd2677_rest",
+        "NULL",
+        "NULL",
+        "NULL",
+    ),
     # The Elecrow CrowPanel 5.79"'s two SSD1683s in black and white
     # (EPD_5in79_BW, below).
     "EPD_5in79_BW": (
@@ -139,6 +149,20 @@ EXTRA_PANELS = [
         "init": "fos_ssd2677_init",
         "clear": "fos_ssd2677_clear",
         "display": "fos_ssd2677_display",
+        "sleep": "fos_ssd2677_sleep",
+    },
+    {
+        # The same glass in four greys (two bits a pixel): the OTP's
+        # four-grey full refresh; never detected, `set panel` picks it.
+        "name": "EPD_3in97_SSD2677_4G",
+        "width": 800,
+        "height": 480,
+        "format": 4,  # FOS_PIXEL_2BPP_GRAY
+        "bus": 0,
+        "header": "epd_3in97_ssd2677.h",
+        "init": "fos_ssd2677_4g_init",
+        "clear": "fos_ssd2677_4g_clear",
+        "display": "fos_ssd2677_4g_display",
         "sleep": "fos_ssd2677_sleep",
     },
     {

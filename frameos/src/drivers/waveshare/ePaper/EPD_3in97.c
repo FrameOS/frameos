@@ -19,6 +19,10 @@
 ******************************************************************************/
 #include "EPD_3in97.h"
 #include "Debug.h"
+#include "EPD_Waveform.h"
+
+#include <stdlib.h>
+#include <string.h>
 
 /******************************************************************************
 function :	Software reset
@@ -125,11 +129,31 @@ static void EPD_3in97_WaitPending(void)
     }
 }
 
+/* FrameOS divergence: the Fastwave table and its rails are in the
+ * controller's registers (an update on the OTP's loads its own again). */
+static UBYTE EPD_3in97_FastLoaded = 0;
+
+/* FrameOS divergence: the rails down, so that the next table's voltages are
+ * the ones they come up at (the OTP's and Fastwave's differ). */
+static void EPD_3in97_RailsDown(void)
+{
+    if (!EPD_3in97_AnalogOn) return;
+    EPD_3in97_SendCommand(0x22);
+    EPD_3in97_SendData(0x03);
+    EPD_3in97_SendCommand(0x20);
+    EPD_3in97_ReadBusy();
+    EPD_3in97_AnalogOn = 0;
+}
+
 static void EPD_3in97_TurnOnDisplay_Partial(void)
 {
     // The first update after an init reads the temperature, loads the partial
     // waveform and leaves the analog supply on; the ones after it only drive
-    // the panel. EPD_3in97_Sleep turns the supply off.
+    // the panel. EPD_3in97_Sleep turns the supply off. After a Fastwave
+    // update the registers are Fastwave's: the rails go down and the OTP's
+    // waveform is loaded again (FrameOS divergence).
+    if (EPD_3in97_FastLoaded) EPD_3in97_RailsDown();
+    EPD_3in97_FastLoaded = 0;
     EPD_3in97_SendCommand(0x22); // Display Update Control
     EPD_3in97_SendData(EPD_3in97_AnalogOn ? 0x0C : 0xFC);
     EPD_3in97_SendCommand(0x20); // Activate Display Update Sequence
@@ -172,6 +196,64 @@ static void EPD_3in97_SetCursor(UWORD Xstart, UWORD Ystart)
 }
 
 static const DEV_SequenceOps EPD_3in97_Ops = { EPD_3in97_SendCommand, EPD_3in97_SendData, NULL };
+
+/* FrameOS divergence: Fastwave, the experimental black and white waveform
+ * (docs/epaper-waveforms.md; EPD_Waveform.c builds the table, after the
+ * Fastwave e-ink driver by Bootdsc, https://github.com/bootdsc/Fastwave-Eink-Driver,
+ * Apache-2.0, ports/ssd1677-seeed-426), as EPD_4in26 has it: the same
+ * controller. Only the pixels that change are driven, so the old-picture
+ * plane (0x26) holds what the glass shows: the ESP32's partial path is handed
+ * it, and a Pi's full path keeps it here while the frame runs Fastwave (any
+ * init forgets it, so the first refresh after one is stock). */
+static UBYTE *s_glass = NULL;
+static int s_glass_known = 0;
+
+static void EPD_3in97_Remember(const UBYTE *Image)
+{
+    UDOUBLE bytes = (UDOUBLE)(EPD_3in97_WIDTH / 8) * EPD_3in97_HEIGHT;
+    s_glass_known = 0;
+    if (EPD_Waveform() != EPD_WAVEFORM_FASTWAVE) return;
+    if (s_glass == NULL) s_glass = (UBYTE *)malloc(bytes);
+    if (s_glass == NULL) return;
+    memcpy(s_glass, Image, bytes);
+    s_glass_known = 1;
+}
+
+/* The table and the rails it runs at, once until the next init or OTP load.
+ * Rails a stock update left up come down first: they rise again at these. */
+static void EPD_3in97_FastwaveLoad(void)
+{
+    if (EPD_3in97_FastLoaded) return;
+    EPD_3in97_RailsDown();
+    UBYTE lut[EPD_FASTWAVE_SSD1677_BYTES];
+    EPD_Fastwave_SSD1677(lut);
+    EPD_3in97_SendCommand(0x32);
+    EPD_3in97_SendData2(lut, EPD_FASTWAVE_SSD1677_BYTES);
+    EPD_3in97_SendCommand(0x03);
+    EPD_3in97_SendData(EPD_FASTWAVE_VGH_SSD1677);
+    EPD_3in97_SendCommand(0x04);
+    EPD_3in97_SendData(EPD_FASTWAVE_VSH1);
+    EPD_3in97_SendData(EPD_FASTWAVE_VSH2);
+    EPD_3in97_SendData(EPD_FASTWAVE_VSL);
+    EPD_3in97_SendCommand(0x2C);
+    EPD_3in97_SendData(EPD_FASTWAVE_VCOM_SSD1677);
+    EPD_3in97_FastLoaded = 1;
+}
+
+/* One update on the resident table (0x0C: no OTP load, which would put the
+ * stock one back), not waited for. The rails come up with the first and stay
+ * up (0xCC) until EPD_3in97_Rest: dmellok measured them as about 230 ms of a
+ * short update on this glass (sticky-grey-partial-demo), and Fastwave's
+ * table ends on an undriven frame, so nothing is driven while they wait. */
+static void EPD_3in97_Fastwave(void)
+{
+    EPD_3in97_FastwaveLoad();
+    EPD_3in97_SendCommand(0x22);
+    EPD_3in97_SendData(EPD_3in97_AnalogOn ? 0x0C : 0xCC);
+    EPD_3in97_SendCommand(0x20);
+    EPD_3in97_UpdatePending = 1;
+    EPD_3in97_AnalogOn = 1;
+}
 
 /******************************************************************************
 function :	What a full and a partial init share. They differ in the border
@@ -219,6 +301,8 @@ void EPD_3in97_Init(void)
 {
     EPD_3in97_WaitPending();
     EPD_3in97_AnalogOn = 0;
+    EPD_3in97_FastLoaded = 0;
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     EPD_3in97_Reset();
 
     EPD_3in97_ReadBusy();
@@ -235,6 +319,7 @@ parameter:
 void EPD_3in97_Clear(void)
 {
     EPD_3in97_WaitPending();
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     UWORD i;
     UWORD height = EPD_3in97_HEIGHT;
     UWORD width = EPD_3in97_WIDTH/8;
@@ -267,9 +352,28 @@ void EPD_3in97_Display(UBYTE *Image)
     // The rows lie one after another: one write of the plane, not a chip
     // select and a transaction per row (960 of them a partial update, ~30 ms
     // of the reTerminal Sticky's 70, 2026-11-21).
+    UDOUBLE plane = (UDOUBLE)EPD_3in97_HEIGHT * (EPD_3in97_WIDTH / 8);
+    /* FrameOS divergence: Fastwave when the frame picked it (see above). */
+    int fast = s_glass_known && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+    if (fast) {
+        EPD_3in97_SetCursor(0, 0);
+        EPD_3in97_SendCommand(0x26);
+        EPD_3in97_SendData2(s_glass, plane);
+        EPD_3in97_SetCursor(0, 0);
+    }
     EPD_3in97_SendCommand(0x24);   //write RAM for black(0)/white (1)
-    EPD_3in97_SendData2(Image, (UDOUBLE)EPD_3in97_HEIGHT * (EPD_3in97_WIDTH / 8));
-    EPD_3in97_TurnOnDisplay();
+    EPD_3in97_SendData2(Image, plane);
+    if (fast) {
+        EPD_3in97_Fastwave();
+        EPD_3in97_WaitPending();
+        EPD_3in97_Rest();
+    } else {
+        if (EPD_3in97_FastLoaded) EPD_3in97_RailsDown();
+        EPD_3in97_TurnOnDisplay();
+        EPD_3in97_FastLoaded = 0;
+    }
+    EPD_Waveform_Note(fast);
+    EPD_3in97_Remember(Image);
 }
 
 /******************************************************************************
@@ -280,6 +384,8 @@ void EPD_3in97_Init_Partial(void)
 {
     EPD_3in97_WaitPending();
     EPD_3in97_AnalogOn = 0;
+    EPD_3in97_FastLoaded = 0;
+    s_glass_known = 0; /* FrameOS divergence: Fastwave's next refresh is stock */
     EPD_3in97_Reset();
     EPD_3in97_ReadBusy();
 
@@ -306,7 +412,12 @@ void EPD_3in97_Display_Partial(UBYTE *Image, UBYTE *Previous)
     EPD_3in97_SetCursor(0, 0);
     EPD_3in97_SendCommand(0x24);   //write RAM for black(0)/white (1)
     EPD_3in97_SendData2(Image, plane);
-    EPD_3in97_TurnOnDisplay_Partial();
+    /* FrameOS divergence: Fastwave when the frame picked it (see above), the
+     * panel's own partial waveform when a stock refresh is due and otherwise. */
+    int fast = Previous != NULL && EPD_Waveform_Take(EPD_WAVEFORM_FASTWAVE);
+    if (fast) EPD_3in97_Fastwave();
+    else EPD_3in97_TurnOnDisplay_Partial();
+    EPD_Waveform_Note(fast);
 }
 
 /******************************************************************************

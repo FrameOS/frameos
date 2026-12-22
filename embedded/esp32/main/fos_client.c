@@ -5653,7 +5653,8 @@ static void client_task(void *arg)
         }
 
         /* A scene that asks for frames faster than once a second, on an LCD
-         * (the RLCD's 1-bit glass too: fos_display_fast): paced in
+         * (the RLCD's 1-bit glass too: fos_display_fast) or an e-paper on
+         * the grey partial (fos_display_animates): paced in
          * microseconds from here, the whole-second sleep below skipped
          * (fos_animation.h). */
         /* Not under a locked screen: the scene sleeps there, whatever its
@@ -5668,7 +5669,7 @@ static void client_task(void *arg)
             pace = s_asked_next_s;
         bool animate = renders_locally(config) && !fos_screen_locked &&
                        !battery_critical && !s_render_paused_for_memory &&
-                       fos_animation_wanted(pace, fos_display_fast(), deep_sleep_now);
+                       fos_animation_wanted(pace, fos_display_animates(), deep_sleep_now);
         if (fos_animation_update(&s_anim, animate, pace, esp_timer_get_time())) {
             if (s_anim.active) {
                 log_animation("start", false);
@@ -6066,6 +6067,9 @@ static void client_task(void *arg)
             /* The pulses that settle the last picture (the pulse waveform):
              * the next as soon as the glass is free, a tick apart. */
             if (fos_display_pulses_due()) max_slice = 1;
+            /* The grey partial's settle and rest, a second or so off: on time. */
+            uint32_t grey_ms = fos_display_grey_due_ms(esp_timer_get_time());
+            if (grey_ms < max_slice) max_slice = grey_ms;
             /* A JS app's timer (docs/async-js.md) is run by the tick below,
              * on time: the slice ends when it is due. A request's answer
              * wakes the wait itself (fos_js_io.c). */

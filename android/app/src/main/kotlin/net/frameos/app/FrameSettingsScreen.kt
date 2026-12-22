@@ -259,6 +259,10 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                 val chosen = EpaperWaveforms.waveform(picked)
                 if (!chosen.isStock) {
                     Text(EpaperWaveforms.risk, color = StatusColors.bad, fontWeight = FontWeight.Bold)
+                    // Whose work it is, right under the risk.
+                    val uri = LocalUriHandler.current
+                    LinkRow(chosen.credit.work) { uri.openUri(chosen.credit.url) }
+                    LinkRow("by ${chosen.credit.author}") { uri.openUri(chosen.credit.authorUrl) }
                     // The frame alone reads the options: one text field, nothing checked here
                     // (saveSettings trims them, and leaves the stored ones when the panel's own is saved).
                     OutlinedTextField(
@@ -272,9 +276,6 @@ fun FrameSettingsScreen(app: AppModel, model: FrameModel, plane: PlaneKind, open
                         EpaperWaveforms.optionsHelp(chosen),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val uri = LocalUriHandler.current
-                    LinkRow(chosen.credit.work) { uri.openUri(chosen.credit.url) }
-                    LinkRow("by ${chosen.credit.author}") { uri.openUri(chosen.credit.authorUrl) }
                 }
             }
         }

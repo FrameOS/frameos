@@ -12,6 +12,7 @@ const fakeHalDir = currentSourcePath().parentDir / "fake_hal"
 {.passC: "-I" & fakeHalDir.}
 {.compile: "../ePaper/DEV_Debug.c".}
 {.compile: "../ePaper/DEV_Sequence.c".}
+{.compile: "../ePaper/EPD_Waveform.c".}
 {.compile: "../ePaper/EPD_3in97.c".}
 {.compile: "epd_3in97_shim.c".}
 
@@ -37,6 +38,16 @@ proc fake_full_activations(): cint {.importc, cdecl.}
 proc fake_last_error(): cstring {.importc, cdecl.}
 proc fake_full_ms(): UDOUBLE {.importc, cdecl.}
 proc fake_partial_ms(): UDOUBLE {.importc, cdecl.}
+proc fake_lut_loads(): cint {.importc, cdecl.}
+proc fake_rails_down(): cint {.importc, cdecl.}
+proc fake_controls(): cstring {.importc, cdecl.}
+proc EPD_SetWaveform(code: cint) {.importc, cdecl.}
+proc EPD_SetWaveformOptions(text: cstring) {.importc, cdecl.}
+proc EPD_Waveform_Note(custom: cint) {.importc, cdecl.}
+
+const
+  WaveformStock = 0.cint
+  WaveformFastwave = 1.cint
 
 const PlaneBytes = 800 * 480 div 8
 
@@ -139,3 +150,60 @@ suite "EPD_3in97: a partial update is waited for at the next use":
     fake_set_busy_for(100)
     showPartial()
     check fake_violations() > 0
+
+suite "EPD_3in97: Fastwave (docs/epaper-waveforms.md)":
+  ## Each starts as after a full refresh on the panel's own waveform, which
+  ## is what the display layer's first picture is (EPD_Waveform_Note(0)).
+  teardown:
+    EPD_SetWaveform(WaveformStock)
+    EPD_SetWaveformOptions("")
+
+  test "a partial update runs Fastwave's table, not waited for, the rails kept up":
+    EPD_SetWaveform(WaveformFastwave)
+    EPD_SetWaveformOptions("")
+    fromColdPartial()
+    EPD_Waveform_Note(0)
+    showPartial()
+    check fake_lut_loads() == 1
+    check fake_busy() == 1
+    showPartial()                   # the table and the rails stay
+    check fake_lut_loads() == 1
+    check $fake_controls() == "CC 0C"
+    EPD_3in97_Rest()
+    check $fake_controls() == "CC 0C 03"
+    check violations() == ""
+
+  test "between the two tables the rails come down: their voltages differ":
+    EPD_SetWaveform(WaveformFastwave)
+    EPD_SetWaveformOptions("stock_every=3 stock_quiet_ms=0")
+    fromColdPartial()
+    EPD_Waveform_Note(0)
+    for _ in 1 .. 4:
+      showPartial()
+    # Fastwave twice, then the panel's own (the rails down, the OTP's
+    # waveform loaded), then Fastwave (the rails down again).
+    check $fake_controls() == "CC 0C 03 FC 03 CC"
+    check fake_lut_loads() == 2
+    check violations() == ""
+
+  test "a full refresh on the Pi's path runs Fastwave once it knows the glass":
+    EPD_SetWaveform(WaveformFastwave)
+    EPD_SetWaveformOptions("")
+    fake_reset()
+    EPD_3in97_Init()
+    EPD_Waveform_Note(0)
+    show()                          # nothing known of the glass: the panel's own
+    check fake_lut_loads() == 0
+    show()                          # Fastwave, then the rails down
+    check fake_lut_loads() == 1
+    check $fake_controls() == "F7 CC 03"
+    check fake_busy() == 0
+    check violations() == ""
+
+  test "stock, the bus is what it was":
+    EPD_SetWaveform(WaveformStock)
+    fromColdPartial()
+    for _ in 1 .. 3:
+      showPartial()
+    check fake_lut_loads() == 0
+    check $fake_controls() == "FC 0C 0C"

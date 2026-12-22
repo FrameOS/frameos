@@ -1530,11 +1530,14 @@
   draw: presses, a drag taken whole, animation, `<img>` in the render, a
   split's interval, the built-in scenes' taps. `paper` (`panelIsPaper`) and
   `color` decide how it looks. Fast is paper's opposite on every panel but
-  one: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
-  paper (`boardPanelFast`, from the firmware's `fos_display_fast` or a
-  plane's `set_frame` panel name), so never key a speed decision on paper.
-  In the firmware, `fos_display_fast` is the speed (every LCD, that one
-  too) and `fos_display_is_lcd` the RGB/QSPI frame buffers.
+  a few: the Waveshare ESP32-S3-RLCD-4.2's 1-bit reflective LCD is fast and
+  paper, and so is the Sticky's e-paper on a waveform that animates (Pulse,
+  Grey partial in its temperatures) (`boardPanelFast`, from the firmware's
+  `fos_display_animates` at every render or a plane's `set_frame` panel
+  name), so never key a speed decision on paper. In the firmware,
+  `fos_display_fast` is the glass's speed (every LCD, that one too, Pulse),
+  `fos_display_animates` what scenes are told and paced by, and
+  `fos_display_is_lcd` the RGB/QSPI frame buffers.
 - **Every app keeps the tree it rendered** (`docs/jsx-ui.md` "Components
   and their state"; `docs/greenfield.md` step 4): its components, in C
   (`js_runtime/jsx_native.nim`: fibers matched by key, else place and

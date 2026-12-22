@@ -14,18 +14,19 @@ table's `risk`) wherever a waveform is picked: in bold red in both planes'
 settings and the phone apps, and on the frame's own page in bold, red where
 the panel has the color. FrameOS has run only Pulse
 on a panel of its own, one reTerminal Sticky (2026-12-05: about 9.5 pictures a
-second of the DVD logo, ghosting on 8 pulses a change and less on 12); Fastwave
-and Spectra 6 fast refresh not yet: the tables and the checks are tested on
-the host, the drivers' sequences are the authors' own.
+second of the DVD logo, ghosting on 8 pulses a change and less on 12); Fastwave,
+Spectra 6 fast refresh and Grey partial not yet: the tables and the checks are
+tested on the host, the drivers' sequences are the authors' own.
 
 ## The table: `docs/epaper-waveforms.json`
 
 | id | what | panels |
 |---|---|---|
 | `stock` | the panel's own waveforms | every panel |
-| `fastwave` | black and white updates in about 0.1 s, no flash | `EPD_1in54_V2` (SSD1681), `EPD_4in26` and the X4 Pro's SSD1677 batches (`EPD_4in26_X4PRO`), `EPD_5in79` / `EPD_5in79_BW` (two SSD1683s) |
+| `fastwave` | black and white updates in about 0.1 s, no flash | `EPD_3in97` (the reTerminal Sticky's SSD1677), `EPD_1in54_V2` (SSD1681), `EPD_4in26` and the X4 Pro's SSD1677 batches (`EPD_4in26_X4PRO`), `EPD_5in79` / `EPD_5in79_BW` (two SSD1683s) |
 | `spectra6-fast` | a full Spectra 6 color refresh about a quarter shorter | `EPD_7in3e` (SPD1657A) |
 | `pulse` | black and white in short pulses that settle a picture over several; the panel counts as fast | `EPD_3in97_SSD2677` (the reTerminal Sticky's SSD2677) |
+| `grey-partial` | a partial update that keeps the greys, in two passes; black and white in one | `EPD_3in97_SSD2677` and its four-grey mode `EPD_3in97_SSD2677_4G` |
 
 Each entry has a `title`, a `summary`, a `warning`, the `panels` it is offered
 on (driver names as a frame reports them: the Pi's `device` without
@@ -106,6 +107,14 @@ checks the pairs: to them it is text of 128 characters at most (the freeze's
 | `pulse_white`, `pulse_black` | pulses a pixel that turns white, or black, gets | 12 | 1 to 31 |
 | `pulse_first` | pulses a pixel's first change after a full refresh gets | 24 | 1 to 31 |
 | `pulse_frames` | frames a pulse, at 85 Hz | 4 | 1 to 32 |
+| `pulse_rest` | frames at rest after a pulse's drive, the rails kept up; 0: FreeInk's table as it is | 0 | 0 to 4 |
+| `temp_min`, `temp_max` | the temperatures (°C, the board's own sensor) the waveform runs in; outside them the panel's own partial update | 10, 40 (Pulse); 18, 32 (Grey partial) | 0 to 60 |
+| `vcom_offset` | added to the VCOM the panel measured of itself, in the controller's steps | 9 | 0 to 20 |
+| `grey_black`, `grey_white` | frames that drive a pixel to black, and from black to white | 12, 14 | 1 to 31 |
+| `grey_whiten` | frames that whiten a grey before it is driven again | 7 | 1 to 15 |
+| `grey_light`, `grey_dark` | frames from white to light grey, and to dark grey | 2, 4 | 1 to 15 |
+| `grey_quick` | on four greys, while pictures come quickly, a change to a grey goes up black or white in one pass and the greys come once the pictures stop; 0: every update draws its greys | 1 | 0 to 1 |
+| `wear` | how much wear the glass stands before a full refresh, in changes a pixel: a quarter of its tiles changed this many times each, or one tile sixteen times as many (`fos_partial_refresh.h`, `ghostRule` waveforms only) | 1 (Pulse), 3 (Grey partial) | 1 to 8 |
 
 What is not an option stays the author's: the rails, VCOM, the frame rate and
 the tables' shape. A longer drive, a `stock_every` of hundreds and a deeper
@@ -175,6 +184,16 @@ shows: the drivers keep a copy of the last picture while Fastwave is picked (a
 Pi's full path, the 1.54" and 4.26" on both hosts; the ESP32's 5.79" partial
 path is handed it by the display layer), and any write that is not the
 driver's `Display` forgets it, so the next refresh is stock.
+
+The reTerminal Sticky's older glass (`EPD_3in97`, an SSD1677 like the 4.26")
+takes the 4.26"'s table in its partial updates, which the display layer hands
+the picture on the glass; a full refresh stays the panel's own. It keeps the
+rails up between updates (`0x22 0xCC`, then `0x0C`) until the driver's
+`Rest`: dmellok measured raising and lowering them as about 230 ms of a short
+update on this glass, and Fastwave's table ends on an undriven frame, so
+nothing is driven while they wait. SolarOS's measurements of the glass (one
+group execution, the vendor's voltages) are not used: the drive and settle
+frames are the options.
 
 ### Spectra 6 fast refresh
 
@@ -273,16 +292,108 @@ waveform by the panel the board reports, and a Sticky reports `EPD_3in97`
 whichever glass it found: until it reports the glass, Pulse is picked on the
 frame's own page or with `set epaper_waveform pulse` on its console.
 
-## Panels that stay stock
+A pulse's drive frames are the last of its table: FreeInk's table ends the
+moment the drive does. `pulse_rest` adds frames at rest after it, the rails
+still up, the way dmellok's grey partial ends its passes (a pixel driven in a
+waveform's last frame went on being driven while the rails stayed up, on the
+SSD1677 they measured). Outside the temperatures `temp_min` to
+`temp_max` (10 to 40 °C, read off the board's SHT40, every half minute
+at most) a pulse is the panel's own partial update, and the log says so once
+each way: SolarOS's pulse was never measured cold.
 
-- **The Sticky's SSD1677** (`EPD_3in97`, the boards before): Fastwave's Seeed
-  4.26" port has the same controller, on other glass. Its porting guide
-  (`docs/NEW-PANEL.md` upstream) says to measure each panel's frame period,
-  LUT size, byte order and polarity rather than copy another port's. SolarOS
-  adapts that port's phases to this glass (one group execution, the vendor's
-  voltages, `epd_ssd1677_waveform.c` there) and runs it by default on the
-  Sticky: the panel joins the list after a bench run here, with that work
-  credited, not before.
+### Grey partial
+
+dmellok's grey partial for the Sticky's SSD2677 glass
+([sticky-grey-partial-demo](https://github.com/dmellok/sticky-grey-partial-demo),
+from their Tesserae firmware): the panel's own partial update leaves a grey
+pixel black or white, this one keeps it. The driver puts the controller in
+register mode (`PSR 2F 8E`, the panel's own voltages, VCOM below) and sends,
+for the rectangle that changed (`0x83`: columns on eights, rows exact), a
+536-byte waveform made at each update (`fos_ssd2677_grey_table`, the demo's
+`s26_build_table` byte for byte: `test_fos_ssd2677.c` holds it to a copy of
+theirs) and the pixels' codes, in **two passes**: the first takes each
+changed pixel to black or white (a grey whitened first, so it lands where it
+should), the second takes the greys from white to their level. A frame of
+black and white only (`EPD_3in97_SSD2677`, one bit a pixel) is the first
+pass alone. The first pass is waited for, the second runs while the next
+picture is made (`ssd_finish`). Each pass starts once BUSY has fallen after
+its refresh was asked for (`busy_fell`: a command before that is lost), and
+its end is slept towards in ticks and polled for at the last, by how long it
+ran the time before (`grey_pass_wait`): a tick is 10 ms and a frame at 85 Hz
+12. The console's `grey` says what the last update took: sending, each pass,
+in all.
+
+**It animates.** With Grey partial picked and the board in its temperatures,
+a scene that asks for frames faster than once a second is paced by them
+(`fos_display_animates`, the LCDs' pacing in `fos_animation.c`), not by the
+whole-second loop every other e-paper has: each frame is made while the
+last one's waveform runs, and waits for it at the glass. The panel is fast
+to a scene then (`app.frame.fast`, asked again at every render, since it
+follows the temperature): a drag scrolls a list as the finger goes, a press
+shows and a list let go glides, as on an LCD, and it stays paper by its
+look. The rest of the firmware still takes it for e-paper
+(`fos_display_fast`: the picture's hash is kept over a reboot, so a wake
+draws nothing that did not change). On a Sticky at 21 °C the DVD logo
+bounce went from 1 frame a second to 3.3 on four greys, and to 4.4 with
+`grey_quick` (2026-12-20).
+
+**It stands more wear** (`wear` 3): a changed pixel is driven all the way
+to black or white, not part of the way as the panel's own partial update
+does, so the glass takes three times the changes FrameOS allows a partial
+update before the full refresh that clears them. The DVD logo bounce on
+four greys flashed every 10 s at 1 (2026-12-20).
+
+**While it moves, black and white** (`grey_quick`, on by default): on four
+greys, while pictures come quickly (`fos_pictures_fast`: an animation, a
+clock's seconds, somebody tapping), a pixel that changes to a grey goes up
+black or white where it stands, a 2x2 pattern (the dark grey one pixel in
+four white, the light grey three: `fos_ssd2677_halftone`), so an update is
+the first pass alone and its table stays in the controller. The glass copy
+holds what was drawn (`fos_ssd2677_grey_drawn`, which the ghost count reads
+too), the picture the scene drew stays as it was, and the greys are owed:
+the settle draws them once the pictures have stopped for 1.5 s
+(`fos_display_settle_due`, `settle_panel`; the IT8951's GC16 flashes and
+waits 4.5 s, this settle is a pass that flashes nothing), as an update that
+is not quick does. The pass to black and white is then the frame: 189 ms at
+the default drives, 131 ms with `grey 8 10 5` (7 frames a second, paler ends).
+
+**The voltages go down a second after the last update**
+(`FOS_PANEL_GREY_ANALOG_US`, the settle it owes first; every other partial
+waveform keeps them up 10 s). With them up 10 s, the owner's Sticky
+(2026-12-21) saw darker stains creep into the white after grey updates and
+none after a full refresh, which takes them down at once: the register
+mode's VCOM stays on the glass while they are up. Taken down a second after
+the last update, the glass looked good (the same Sticky, 2026-12-22). The
+demo keeps them up
+between partials 1.5 s apart, calls long runs untested, and saw its whites
+read 0.10 lower after some 400 partials, back after twenty minutes' rest.
+
+What a pass's frames do on the glass is the demo's measurement, by webcam, on
+one unit of each controller between 18 and 32 °C: those are the waveform's
+`temp_min` and `temp_max`, and outside them a black and white frame takes the
+panel's own partial update and a four-grey one a full refresh. Under 18 °C
+the dark grey gets a frame more, under 14 every level does (`fos_ssd2677_grey_times`).
+The frames are options (`grey_black`, `grey_white`, `grey_whiten`,
+`grey_light`, `grey_dark`), and the console's `grey [black [white [whiten
+[light [dark]]]]]` sets them until the next boot, from the next update, and
+says the VCOM measured.
+
+**VCOM is the panel's own**: at the first grey partial after a flash the
+driver has the controller measure it (`0x80`, with the OTP's waveform loaded
+and the rails up; between 8 and 60 is believed) and keeps it in NVS
+(`epd_ssd2677` `vcom`), so it is measured once. A grey partial drives at that
+plus `vcom_offset` (9, the demo's). A board whose measurement fails drives at
+the demo's fallback, `0x24`. A full refresh is the panel's own, on its own
+waveform (the panel's init lets the register mode go).
+
+**Four greys**: `set panel EPD_3in97_SSD2677_4G` makes the Sticky's SSD2677 a
+panel of four greys (two bits a pixel, 0 black to 3 white, the canvas
+dithered to 0, 85, 170 and 255: `packRuns2bpp`, only the runs that changed
+with a partial waveform). Its full refresh is the OTP's four-grey waveform
+(`0xFA`, as the demo's `ssd2677_display`), so it needs no custom waveform;
+with Grey partial picked its updates are grey partials, without it every
+picture is a full refresh. `set panel EPD_3in97` goes back: a Sticky detects
+its glass again at the next boot. The planes do not know the panel yet.
 
 ## Credits
 
@@ -300,6 +411,12 @@ links to its repository and the author's name to their GitHub (`authorUrl`).
   for findings several of its results build on. It was discussed on r/eink:
   [the Spectra 6 reverse engineering](https://www.reddit.com/r/eink/comments/1y1vhpy/i_did_some_reverse_engineering_on_e_ink_spectra_6/)
   and [the color panels' waveforms](https://www.reddit.com/r/eink/comments/1y55488/i_reverseengineered_the_waveforms_of_colour/).
+- **Grey partial**: [Grey partial refresh on the reTerminal Sticky](https://github.com/dmellok/sticky-grey-partial-demo)
+  by [dmellok](https://github.com/dmellok), GNU AGPL v3
+  (`docs/licenses/sticky-grey-partial-demo/`: its LICENSE and FrameOS's NOTICE),
+  whose measurements also gave Pulse its `pulse_rest` and the Sticky's
+  Fastwave its rails kept up. `epd_3in97_ssd2677_pack.c` names what it ports
+  and what FrameOS changed.
 - **Pulse**: [SolarOS](https://github.com/nilseuropa/solar_os) by
   [nilseuropa](https://github.com/nilseuropa), Apache License 2.0
   (`docs/licenses/solar_os/`: its LICENSE and FrameOS's NOTICE), which took

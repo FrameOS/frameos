@@ -1,5 +1,5 @@
 ## What changed on a kept gray canvas since it was last packed for a 1-bit
-## panel, and the packing of just that (docs/realtime-rendering.md, "Partial
+## or a four-grey panel, and the packing of just that (docs/realtime-rendering.md, "Partial
 ## refresh on e-paper").
 ##
 ## Floyd-Steinberg carries its error across the picture, so dithering a whole
@@ -135,6 +135,71 @@ proc packRuns1bpp*(pixels: ptr UncheckedArray[uint8]; width, height: int; buf: p
           mask = 0x80'u8 shr (px and 7)
           error = gray - (if white: 255 else: 0)
         buf[at] = if white: buf[at] or mask else: buf[at] and not mask
+        if x + 1 < right:
+          currentError[x + 2] += error * 7
+        nextError[x] += error * 3
+        nextError[x + 1] += error * 5
+        nextError[x + 2] += error
+      inc i
+    swap(currentError, nextError)
+    zeroMem(nextError, errorBytes)
+
+proc packRuns2bpp*(pixels: ptr UncheckedArray[uint8]; width, height: int; buf: ptr UncheckedArray[uint8];
+    rowBytes: int; runs: openArray[ChangedRun]; rotate: int; errors: ptr UncheckedArray[int32]) {.hotLoop.} =
+  ## `packRuns1bpp` for a panel of four greys: two bits a pixel, 0 black to 3
+  ## white, the leftmost pixel in the high bits (the reTerminal Sticky's
+  ## four-grey glass). The levels are 0, 85, 170 and 255, each pixel the
+  ## nearest, its error carried as there.
+  var
+    currentError = errors
+    nextError = cast[ptr UncheckedArray[int32]](errors[width + 2].addr)
+    fromRow = -2
+    i = 0
+  let errorBytes = (width + 2) * sizeof(int32)
+  template levelOf(gray: int32): int32 =
+    (if gray < 43: 0'i32 elif gray < 128: 1'i32 elif gray < 213: 2'i32 else: 3'i32)
+  while i < runs.len:
+    let y = runs[i].y.int
+    if y != fromRow + 1:
+      zeroMem(currentError, errorBytes)
+      zeroMem(nextError, errorBytes)
+    fromRow = y
+    let row = y * width
+    while i < runs.len and runs[i].y.int == y:
+      let
+        left = runs[i].left.int
+        right = runs[i].right.int
+      if rotate == 0 and left == 0 and right == width and (width and 3) == 0:
+        # A whole upright row: four pixels a byte.
+        let outRow = y * rowBytes
+        var x = 0
+        while x < right:
+          var bits = 0'u8
+          for b in 0 ..< 4:
+            let
+              xx = x + b
+              gray = pixels[row + xx].int32 + ashr(currentError[xx + 1] + 8, 4)
+              level = levelOf(gray)
+              error = gray - level * 85
+            bits = bits or uint8(level shl (6 - 2 * b))
+            if xx + 1 < right:
+              currentError[xx + 2] += error * 7
+            nextError[xx] += error * 3
+            nextError[xx + 1] += error * 5
+            nextError[xx + 2] += error
+          buf[outRow + (x shr 2)] = bits
+          x += 4
+        inc i
+        continue
+      for x in left ..< right:
+        let
+          gray = pixels[row + x].int32 + ashr(currentError[x + 1] + 8, 4)
+          level = levelOf(gray)
+          (px, py) = panelPoint(x, y, width, height, rotate)
+          at = py * rowBytes + (px shr 2)
+          shift = 6 - 2 * (px and 3)
+          error = gray - level * 85
+        buf[at] = (buf[at] and not (3'u8 shl shift)) or uint8(level shl shift)
         if x + 1 < right:
           currentError[x + 2] += error * 7
         nextError[x] += error * 3

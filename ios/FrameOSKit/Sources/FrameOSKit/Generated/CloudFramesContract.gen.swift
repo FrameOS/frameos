@@ -653,7 +653,8 @@ enum CloudFramesContractSource {
         "stock",
         "fastwave",
         "spectra6-fast",
-        "pulse"
+        "pulse",
+        "grey-partial"
       ],
       "type": "string"
     },

@@ -88,6 +88,16 @@ bool fos_display_is_rgb(void);
  * the picture at a reset. The pacing asks this (frameos/panel_shape.nim
  * `boardPanelFast`, `app.frame.fast`); the frame buffers ask is_lcd. */
 bool fos_display_fast(void);
+/* True when a scene that asks for frames faster than once a second is paced
+ * by them (fos_animation_wanted): a fast panel, and an e-paper on the grey
+ * partial waveform within its temperatures, whose update is a few hundred ms
+ * and waited for only at the next one (docs/epaper-waveforms.md "Grey
+ * partial"). Such an e-paper is fast to a scene too, while it animates
+ * (`app.frame.fast`, which embedded_main.nim reads at every render: a drag
+ * scrolls as the finger goes, a press shows), and stays paper; the rest of
+ * the firmware (the picture's hash kept over a reboot, the LCD's buffers)
+ * still asks fos_display_fast. */
+bool fos_display_animates(void);
 /* True for a panel that is paper whatever its format: a USB disk's display
  * (USB_DISK), drawn in RGB565 and shown on e-paper (frameos/panel_shape.nim
  * `boardPanelPaper`, `app.frame.paper`). */
@@ -372,6 +382,9 @@ uint32_t fos_display_refresh_ms(void);
 /* Parts of the picture were drawn roughly while someone tapped and nobody has
  * for a while: pack the canvas and hand it to fos_display_update, not as input. */
 bool fos_display_settle_due(int64_t now_us);
+/* In how many ms the grey partial's settle or its voltages' rest is due
+ * (fos_display_park_if_idle), UINT32_MAX for none: the idle wait's slice. */
+uint32_t fos_display_grey_due_ms(int64_t now_us);
 /* The pulse waveform (docs/epaper-waveforms.md "Pulse"): the glass has not
  * reached the last picture, and the next pulse towards it, started and not
  * waited for (nothing while the last one runs). The waits between renders
