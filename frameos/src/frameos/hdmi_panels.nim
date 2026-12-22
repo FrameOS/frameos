@@ -66,7 +66,9 @@ proc hdmiPanelBlock*(device: string): seq[string] =
     return
   # [all]: the lines hold whatever [pi4]-like filter the file ends in.
   # hotplug forced, or a panel that wakes slower than the Pi gets no signal.
-  result = @[BlockBegin, "[all]", "hdmi_force_hotplug=1", "hdmi_group=2", "hdmi_mode=87"]
+  # 16 bits a pixel: the runner draws straight into the panel's own format
+  # (panel_canvas.nim), a third of the time a 32 bit frame took.
+  result = @[BlockBegin, "[all]", "hdmi_force_hotplug=1", "hdmi_group=2", "hdmi_mode=87", "framebuffer_depth=16"]
   result.add(panel.bootLines)
   result.add(BlockEnd)
 

@@ -84,6 +84,15 @@ const
     ## Frames a launch makes before its pace says the decoder is behind.
   SlowPace = 1.2
     ## Behind: a frame takes this many frame times to make (makeSeconds).
+  LivePaceSeconds = 4.0
+    ## How long a camera's launch runs before its rate is held to the renders'.
+  LivePaceShare = 0.4
+    ## A camera whose renders take less than this share of its frames is asked
+    ## for fewer (liveRate): what is dropped unseen was scaled and converted
+    ## for nothing, all four cores of a Zero 2 W of it (2026-12-22).
+  LiveKeepsUp = 0.85
+    ## ... and one whose decoder makes less than this share of them, which is
+    ## further behind by the second.
   DecoderKeep = 32
   PlaneBuffers = 3
     ## A plane's frames in flight: one on the glass, one the reader fills, one
@@ -164,6 +173,8 @@ type
     playLate: int          ## ... more than LateFrames frame times after they were due
     playWorst: float       ## ... the latest, seconds after it was due
     playDropped: int       ## frames decoded and never shown (too late)
+    taken: int             ## frames shown since the player was made (liveRate)
+    takenAt: float         ## monotonic seconds of the last of them
     planeSrcX, planeSrcY: int ## where the picture starts in the frames shown (a decoder's, 0 else)
     # Its sound (docs/audio.md "One read"). Asked for by the render thread:
     soundWant: bool        ## the next launch carries it (not muted, an output for it)
@@ -206,6 +217,7 @@ type
     pixels: VideoPixels
     paused: bool
     loop: bool
+    camera: bool           ## a camera's stream: its frames come when they happen
     maxFps: float
     # The clock: frame `clockSeq` of launch `clockGen` is due at `clockStart`.
     clockGen: int
@@ -576,10 +588,33 @@ proc played(s: ptr Shared, lateBy, frameTime: float) =
   ## A frame shown `lateBy` seconds after it was due (< 0: no clock to say,
   ## the first of a launch, a live stream's). Under the player's lock.
   inc s.playFrames
+  inc s.taken
+  s.takenAt = nowSeconds()
   if lateBy >= 0:
     if lateBy > LateFrames * frameTime:
       inc s.playLate
     s.playWorst = max(s.playWorst, lateBy)
+
+proc liveRate*(shownFps, madeFps, fps: float): float =
+  ## The frames a second to ask a camera for when `madeFps` of its `fps` are
+  ## made and `shownFps` shown: half more than are shown, so there is a new
+  ## one at each render, and fewer than the decoder can make when it does not
+  ## keep up. `fps` itself where that is near enough: a new rate is a new
+  ## connection.
+  result = fps
+  if shownFps < fps * LivePaceShare:
+    result = ceil(shownFps * 1.5)
+  if madeFps < fps * LiveKeepsUp:
+    result = min(result, floor(madeFps * 0.7))
+  result = min(fps, max(result, 5.0))
+
+proc letOldestGo(s: ptr Shared) =
+  ## Room in a full ring for a camera's next frame. A camera does not wait for
+  ## the renders: what is not read queues up on the way here, and the picture
+  ## is that much behind for good. Under the player's lock.
+  s.head = (s.head + 1) mod s.slots
+  dec s.count
+  inc s.playDropped
 
 proc waitUncopied(s: ptr Shared, id: uint32) =
   ## The render thread copies the frame on the glass into the canvas outside
@@ -780,6 +815,11 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
     let frameTime = 1.0 / fps
     let launchedAt = nowSeconds()
     let hardware = decode.decoder.len > 0 or decode.hwaccel.len > 0
+    let live = isLiveScheme(arg.source.scheme)
+    # Since when, and from which count, the renders' pace is measured (liveRate).
+    var paceFrom = 0.0
+    var paceTaken = 0
+    var paceMade: int64 = 0
     # A plane's clock: frame `clockSeq` was shown at `clockStart`.
     var clockStart = 0.0
     var clockSeq: int64 = 0
@@ -836,6 +876,9 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
               if nowSeconds() - s.lastTake > IdleSeconds:
                 result = leIdle
                 break frames
+              if live:
+                s.letOldestGo()
+                break
               s.waitFor(200)
             let slot = (s.head + s.count) mod s.slots
             dst = cast[ptr UncheckedArray[byte]](addr s.buf[slot * fb])
@@ -896,6 +939,21 @@ proc runLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, pixe
             s.messageLen = 0
           behind = not decode.fast and made + 1 >= SlowAfterFrames and
             s.makeSeconds > frameTime * SlowPace
+          if live and not onPlane:
+            if paceFrom <= 0 or arrived - s.takenAt > GapSeconds:
+              # Not showing (paused, a list over it): no pace to go by.
+              paceFrom = arrived
+              paceTaken = s.taken
+              paceMade = made
+            elif arrived - paceFrom >= LivePaceSeconds:
+              let took = arrived - paceFrom
+              let rate = liveRate(float(s.taken - paceTaken) / took, float(made - paceMade) / took, fps)
+              if rate < fps:
+                s.fps = rate
+                behind = true
+              paceFrom = arrived
+              paceTaken = s.taken
+              paceMade = made
         if onPlane:
           # On the glass when it is due.
           case showWhenDue(s, gen, plane, run[], fill, seqNo, media, frameTime, clockStart, clockSeq)
@@ -1068,6 +1126,7 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
         streamEnded = false
         unitFirst, unitLast = -1  ## an access unit waiting for a coded buffer
         splitter: AnnexBSplitter
+        plain: seq[byte]          ## a unit without its color description (withoutColors)
         errBuf: array[2048, char]
         seqNo = firstSeq
         decodedCount: int64 = 0   ## frames out of the decoder past the skip
@@ -1102,6 +1161,9 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
             if not room and nowSeconds() - s.lastTake > IdleSeconds:
               result = leIdle
               break run
+            if not room and isLiveScheme(arg.source.scheme):
+              s.letOldestGo()
+              room = true
             if not room and made > 0:
               # A full ring (a pause, renders slower than the frames): nothing
               # to do until a take. The devices are not polled meanwhile: a
@@ -1153,7 +1215,10 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
           while dec.canFeed():
             if unitFirst < 0 and not splitter.nextUnit(unitFirst, unitLast, eof = streamEnded):
               break
-            dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
+            if withoutColors(splitter.buf.toOpenArray(unitFirst, unitLast - 1), plain):
+              dec.feed(cast[ptr UncheckedArray[byte]](addr plain[0]), plain.len)
+            else:
+              dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
@@ -1419,6 +1484,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
         streamEnded = false
         unitFirst, unitLast = -1
         splitter: AnnexBSplitter
+        plain: seq[byte]          ## a unit without its color description (withoutColors)
         errBuf: array[2048, char]
         kept: int64 = 0           ## frames kept past the skip and the thinning
         decodedCount: int64 = 0   ## frames out of the decoder past the skip
@@ -1648,7 +1714,10 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
           while dec.canFeed():
             if unitFirst < 0 and not splitter.nextUnit(unitFirst, unitLast, eof = streamEnded):
               break
-            dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
+            if withoutColors(splitter.buf.toOpenArray(unitFirst, unitLast - 1), plain):
+              dec.feed(cast[ptr UncheckedArray[byte]](addr plain[0]), plain.len)
+            else:
+              dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
@@ -1857,7 +1926,7 @@ proc readerMain(arg: ReaderArg) {.thread.} =
       if not onPlane:
         dropLingering(s, lingering)
         dropPlaneRun(s, run)
-      let fps = outputFps(probe.fps, maxFps)
+      var fps = outputFps(probe.fps, maxFps)
       # A file plays again from its start inside one ffmpeg; anything else
       # is started again here.
       let loopFile = loop and arg.source.scheme.len == 0 and probe.duration > 0
@@ -1896,6 +1965,8 @@ proc readerMain(arg: ReaderArg) {.thread.} =
               broadcast(s.cond)
             break
         let hardware = decode.decoder.len > 0 or decode.hwaccel.len > 0
+        if isLiveScheme(arg.source.scheme):
+          launchAt = 0 # a camera is only ever now
         if decode.fast and arg.source.scheme.len == 0 and launchAt > 0.5:
           # A slow decoder starts at the keyframe before: an exact start makes
           # it decode every frame from there first (x264's keyframes are 8 s
@@ -1943,6 +2014,9 @@ proc readerMain(arg: ReaderArg) {.thread.} =
         if ended == leSlow:
           fast = true
           launchAt = reached
+          if isLiveScheme(arg.source.scheme):
+            withLock s.lock:
+              fps = s.fps
           continue
         if decode.zeroCopy and not atEnd and
             (ended == leFailed or (ended == leEof and code != 0 and code != -1)):
@@ -2072,7 +2146,7 @@ proc newVideoPlayer*(source: VideoSource, shownSource: string, loop: bool, maxFp
   s.lastTake = nowSeconds()
   s.plane = -1
   result = VideoPlayer(shared: s, loop: loop, maxFps: maxFps, lastUse: nowSeconds(), playbackAt: nowSeconds(),
-    late: 0.004,
+    late: 0.004, camera: isLiveScheme(source.scheme),
     shownMedia: max(startAt, 0), pausedAt: max(startAt, 0), planeSlot: -1)
   result.placeholder = newImage(16, 9)
   result.placeholder.fill(rgbx(0, 0, 0, 255))
@@ -2579,6 +2653,18 @@ proc renderWait*(dueIn, frameSeconds, late: float, decoded: bool, madeIn = 0.0):
   if decoded: max(dueIn - late, 0.002)
   else: max(max(frameSeconds, min(madeIn, 1.0)), 0.002)
 
+proc cameraWait*(sinceFrame, frameSeconds: float, waiting: bool): float =
+  ## How long the scene sleeps before it renders for a camera again: until
+  ## its next frame should be in, a frame after the last one came
+  ## (`sinceFrame` ago), not a whole frame after a render that took most of
+  ## one. A quarter of a frame at the least, so the renders leave the decoder
+  ## time, also with a newer frame `waiting`; one that is long overdue (the
+  ## camera stopped) is asked for once a frame.
+  let least = frameSeconds / 4
+  if waiting: least
+  elif sinceFrame > 2 * frameSeconds: frameSeconds
+  else: max(frameSeconds - sinceFrame, least)
+
 proc nextFrameIn*(player: VideoPlayer): float =
   ## Seconds until the scene should render for this video again, -1 for
   ## never: paused, ended, failed. Asked after a take.
@@ -2619,6 +2705,8 @@ proc nextFrameIn*(player: VideoPlayer): float =
     if decoded and player.clockStart > 0 and s.duration > 0:
       let due = player.clockStart + float(s.slotSeq[s.head] - player.clockSeq) / fps
       wait = renderWait(due - now, 1.0 / fps, player.late, decoded = true)
+    elif player.camera and s.runGen == player.gen and s.arrivedAt > 0:
+      wait = cameraWait(now - s.arrivedAt, 1.0 / fps, waiting = decoded)
     elif decoded:
       # A live stream shows its newest frame: the next in a frame.
       wait = renderWait(1.0 / fps, 1.0 / fps, player.late, decoded = true)

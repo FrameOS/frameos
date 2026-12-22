@@ -16,7 +16,7 @@ suite "HDMI panels by name":
     check first.changed
     check first.content.startsWith(Stock)
     let lines = first.content.splitLines()
-    for line in ["[all]", "hdmi_group=2", "hdmi_mode=87", "hdmi_pixel_freq_limit=356000000",
+    for line in ["[all]", "hdmi_group=2", "hdmi_mode=87", "framebuffer_depth=16", "hdmi_pixel_freq_limit=356000000",
                  "hdmi_timings=1080 0 68 32 100 1080 0 12 4 16 0 0 0 60 0 85500000 0"]:
       check line in lines
     check not applyHdmiPanel(first.content, Five).changed
