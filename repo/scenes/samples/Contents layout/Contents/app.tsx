@@ -81,7 +81,7 @@ const Line = ({ name, page, size, height, bold, star, ink, onClick, onHold }) =>
     <span className={`min-w-0 ${bold ? 'font-bold ' : ''}truncate`}>{name}</span>
     {star ? (
       <div className={`shrink-0 pl-[${Math.round(size * 0.25)}px]`}>
-        <svg viewBox="0 0 24 24" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)}><path d={STAR} fill={ink} /></svg>
+        <svg viewBox="0 0 24 24" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)}><path d={STAR} fill="none" stroke={ink} strokeWidth={2} strokeLinejoin="round" /></svg>
       </div>
     ) : null}
     <div className={`flex flex-1 justify-end overflow-hidden h-[${Math.round(size * 1.3)}px] ml-[${Math.round(size * 0.4)}px]`}>
