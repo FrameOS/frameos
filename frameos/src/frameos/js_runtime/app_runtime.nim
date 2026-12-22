@@ -3373,14 +3373,6 @@ proc jsGetAppView(ctx: ptr JSContext, which: JSValue, key: JSValue): JSValue {.n
         result = jsonToJS(ctx, listing())
       else:
         undef = true
-    of "favourites":
-      # The scenes made favourites in the scene list, by id in the order they
-      # were picked (docs/scene-switcher.md "Favourites"): for a layout whose
-      # home shows a few scenes and not all of them.
-      if not windowSceneListing.isNil:
-        result = jsonToJS(ctx, favouriteScenes())
-      else:
-        undef = true
     of "sound":
       # `{volume, muted, feedback, media}` (docs/audio.md "A scene's API"):
       # the frame's level, and the kind of output each kind of sound goes to.
@@ -3554,11 +3546,11 @@ proc frameShown(e: JsAppEvalEnv): FrameView =
 const
   FrameKeys = "width height rotate assetsPath storages timeZone debug embedded scale fast paper color round " &
     "cornerRadius sceneName systemScene typing fullScreen wentBack batteryPercent batteryCharging wifiRssi " &
-    "dimmed accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen favourites windows status sound video"
+    "dimmed accelerometer tone theme eventMap arrowless inWindow framePage sceneId scenes keptOpen windows status sound video"
     ## Every key `app.frame` can have, in its order, as one text: a string
     ## each was 0.4 KB more of an ESP32's image. test_frameos_api_table.nim
     ## holds docs/frameos-api.json's `frame` to what a view made of it has.
-  FrameKeyCount = 38
+  FrameKeyCount = 37
 
 static: doAssert FrameKeys.count(' ') + 1 == FrameKeyCount
 
@@ -3585,7 +3577,7 @@ const
   FrameLiveSlots = slots("storages batteryPercent batteryCharging wifiRssi dimmed accelerometer theme eventMap " &
     "arrowless inWindow framePage")
     ## Read when read (jsGetAppView; `framePage` is the host's every fact,
-    ## asked for one yes), and so are `scenes`, `keptOpen` and `favourites` where the frame
+    ## asked for one yes), and so are `scenes` and `keptOpen` where the frame
     ## lists its scenes, and a system app's `scenes` everywhere.
 
 proc `==`(a, b: FrameView): bool =
@@ -3725,7 +3717,7 @@ proc buildFrameView(e: JsAppEvalEnv) =
     if f in shown.present and f != fvListing:
       put(FrameFlagSlots[f], nimBoolToJS(ctx, f in shown.flags))
   if fvListing in shown.flags:
-    live.incl slots("scenes keptOpen favourites")
+    live.incl slots("scenes keptOpen")
     if shown.windows > 0: put(slot("windows"), nimIntToJS(ctx, shown.windows.int32))
   elif not e.owner.scene.isNil and e.owner.scene.systemApp:
     live.incl slot("scenes")

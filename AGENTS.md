@@ -1378,11 +1378,9 @@
   `app.frame.fullScreen` and decides (a bare `<yield />`). Never a host's.
 - **A layout may draw a home of its own in the scene list's place** (no
   `<yield />` over `system/sceneSwitcher`; doc section "A home of its own",
-  `standsIn` in `interpreter.nim`): the keys, `back` and the idle way back are
-  then the runtime's rule there, never a layout's or a host's code. A layout's
-  `private` fields with `persist: "disk"` are kept by `keepLayoutFields`
-  beside what the frame page set (`layout_choice.nim`), on every host. The
-  samples are `Shortlist`, `One question`, `Contents` and `Day in parts`.
+  `standsIn` in `interpreter.nim`): the keys and `back` are then the
+  runtime's rule there, never a layout's or a host's code, and it stays until
+  something is picked. The sample is `Contents`.
 - `<Scene id>` and `<yield />` are holes in the canvas wherever they can be
   (`seekHoles` in `ui/layout.nim`, `holesOf` in `app_runtime.nim`; a slot with
   `hole` set): `renderListAround` draws the chrome, each scene goes through

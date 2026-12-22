@@ -57,6 +57,36 @@ const Line = ({ name, page, size, height, bold, onClick }) => (
   </div>
 )
 
+// Beside the page: the signal's strength in solid arcs, the rest thin and a
+// line through them on no network, and the battery, a bolt in it while it
+// charges. Nothing where the frame cannot tell.
+const ARCS = ['M8.5 16.5A5 5 0 0 1 15.5 16.5', 'M5 13A10 10 0 0 1 19 13', 'M1.5 9.5A15 15 0 0 1 22.5 9.5']
+const Status = ({ frame, size, ink }) => {
+  const { wifiRssi: rssi, batteryPercent: percent } = frame
+  const height = Math.round(size * 1.1)
+  const bars = rssi === null ? -1 : rssi >= -60 ? 3 : rssi >= -72 ? 2 : 1
+  const left = Math.max(0, Math.min(100, percent))
+  return (
+    <div className={`flex shrink-0 items-center gap-[${Math.round(size * 0.6)}px] pr-[${Math.round(size * 0.8)}px]`}>
+      {rssi === undefined ? null : (
+        <svg viewBox="0 3 24 18" width={Math.round((height * 4) / 3)} height={height}>
+          <circle cx={12} cy={19} r={1.9} fill={ink} />
+          {ARCS.map((d, i) => <path d={d} fill="none" stroke={ink} strokeWidth={i < bars ? 2.8 : 0.9} />)}
+          {bars < 0 ? <path d="M4 20L20 4" fill="none" stroke={ink} strokeWidth={2.4} /> : null}
+        </svg>
+      )}
+      {typeof percent !== 'number' ? null : (
+        <svg viewBox="0 0 30 18" width={Math.round((height * 5) / 3)} height={height}>
+          <rect x={1.5} y={2.5} width={24} height={13} rx={2} fill="none" stroke={ink} strokeWidth={2} />
+          <rect x={27} y={6} width={2.5} height={6} fill={ink} />
+          {frame.batteryCharging === true ? <path d="M15 4L8.5 10H13L12 14L18.5 8H14Z" fill={ink} />
+            : <rect x={4} y={5} width={(19 * left) / 100} height={8} fill={ink} />}
+        </svg>
+      )}
+    </div>
+  )
+}
+
 export function get(app, context) {
   const frame = app.frame
   const W = context.imageWidth ?? frame.width
@@ -81,6 +111,7 @@ export function get(app, context) {
         <div className="flex flex-col flex-1 min-h-0"><yield /></div>
         <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] border-t-2 ${line}`}>
           <span className="flex-1 min-w-0 truncate">{chapter.name}</span>
+          <Status frame={frame} size={size} ink={frame.paper ? '#000000' : '#ffffff'} />
           <span className="font-bold">{String(page.page)}</span>
         </div>
       </div>

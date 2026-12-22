@@ -1,0 +1,148 @@
+import std/[json, options, os, strutils, tables, times, unittest]
+import pixie
+import ../channels
+import ../events_gen
+import ../interpreter
+import ../layout_choice
+import ../scene_rhythm
+import ../types
+import ../js_runtime/app_runtime
+import frameos/scene_listing
+from system/apps import systemSceneExport
+import ./repo_scenes
+
+# The Contents, a layout with a home of its own (docs/scene-layouts.md "A home
+# of its own"), as the frame runs the sample: used as a person would, by keys,
+# on an upright pocket reader's 480 x 800.
+
+const
+  W = 480
+  H = 800
+  Samples = currentSourcePath().parentDir / "../../../../repo/scenes/samples"
+
+var problems: seq[string]
+let config = FrameConfig(name: "contents", mode: "embedded", width: W, height: H, rotate: 0, scalingMode: "cover",
+  device: "EPD_4in26", settings: %*{}, saveAssets: %*false, assetsPath: getTempDir() / "frameos-contents-assets")
+let logger = Logger(frameConfig: config, enabled: true)
+logger.log = proc(payload: JsonNode) =
+  if "error" in payload{"event"}.getStr(): problems.add $payload
+logger.enable = proc() = discard
+logger.disable = proc() = discard
+
+const Scenes = [("morning", "Dawn", "Weather"), ("plans", "Plans", "Calendars & agendas"),
+  ("chores", "Chores", "Notes & tools"), ("album", "Album", "Photos"), ("tick", "Tick", "Clocks & time"),
+  ("chess", "Chess", "Games"), ("cards", "Cards", "Games"), ("maze", "Maze", "Games")]
+
+proc plain(id, name, category: string): JsonNode =
+  %*{"id": id, "name": name, "settings": {"execution": "interpreted", "refreshInterval": 600, "category": category,
+    "backgroundColor": "#ffffff"}, "fields": [], "app": "p", "apps": {"p": {"name": "p", "category": "data",
+    "version": "1.0.0", "fields": [], "output": [{"name": "image", "type": "image"}], "sources": {
+      "config.json": """{"name": "p", "category": "data", "fields": [], "output": [{"name": "image", "type": "image"}]}""",
+      "app.tsx": "export const get = () => <div className=\"w-full h-full bg-[#808080]\" />"}}}, "nodes": [], "edges": []}
+
+var all = newJArray()
+for (id, name, category) in Scenes: all.add plain(id, name, category)
+for scene in repoScenes(Samples / "Contents layout" / "scenes.json"): all.add scene
+setUploadedInterpretedScenes(parseInterpretedScenes($all))
+resetInterpretedScenes()
+
+windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+  result = newJArray()
+  for (id, name, category) in Scenes: result.add %*{"id": id, "name": name, "category": category}
+
+var shown: FrameScene
+proc pass(canvas = newImage(W, H)): Image {.discardable.} =
+  rhythmClockOverride += 61 # a minute on: the layout is due
+  let context = ExecutionContext(scene: shown, event: "render", payload: %*{}, image: canvas, hasImage: true,
+    loopIndex: 0, loopKey: ".", nextSleep: -1)
+  result = render(shown, context)
+  if problems.len > 0: echo problems
+  check problems.len == 0
+
+proc send(event: string, payload = %*{}) =
+  runEvent(shown, ExecutionContext(scene: shown, event: event, payload: payload, loopIndex: 0, loopKey: ".",
+    nextSleep: -1))
+proc press(role: string) = send("button", %*{"role": role, "action": "press"})
+proc layoutState(): JsonNode = shown.wornLayout.state
+
+proc went(): tuple[scene: string, home: bool] =
+  ## Where the frame was sent since this was last asked.
+  while true:
+    let (ok, message) = eventChannel.tryRecv()
+    if not ok: break
+    if message[1] == "setCurrentScene": result.scene = message[2]{"sceneId"}.getStr()
+    if message[1] == "sceneSwitcher": result.home = true
+
+proc show(id: string) =
+  shown = init(id.SceneId, config, logger, %*{})
+  pass()
+
+proc home(layout: string) =
+  shown = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger, %*{})
+  send("setCurrentScene", %*{"state": {"from": "tick", "layout": {"sceneId": layout}}})
+  pass()
+  discard went()
+  check shown.wornLayout.standsIn
+
+proc wear(layout: string) =
+  saveLayoutState(layout, %*{})
+  rhythmClockOverride = 1000.0
+  problems.setLen(0)
+  chooseLayout(layout)
+
+suite "the Contents layout":
+  teardown:
+    chooseLayout("")
+
+  test "a chapter opens on its scenes, and one of a single page is that page":
+    wear("layout-contents")
+    show("cards")
+    check shown.wornLayout.slots.len == 1 and shown.wornLayout.slots[0].visible[3] < H
+    home("layout-contents")
+    # Calendars & agendas, Clocks & time, Games, Notes & tools, ...
+    press("primary")
+    check went().scene == "plans"
+    press("next")
+    press("next")
+    press("primary")
+    pass()
+    check layoutState(){"chapter"}.getStr() == "Games"
+    # The keys' ring keeps its place down the page: the third line.
+    press("primary")
+    pass()
+    check went().scene == "maze"
+    send("back")
+    pass()
+    check layoutState(){"chapter"}.getStr() == ""
+    check not went().home
+    send("back")
+    check went().home
+
+  test "it stays open however long nobody touches it":
+    wear("layout-contents")
+    home("layout-contents")
+    shown.state["touchedAt"] = %((epochTime() - 7200) * 1000)
+    for _ in 0 ..< 3: pass()
+    let there = went()
+    check not there.home and there.scene == ""
+
+  test "the foot says the signal and the battery, and nothing the frame cannot tell":
+    defer:
+      hostWifiRssi = 0
+      hostBatteryPercent = -1
+      hostBatteryCharging = -1
+    wear("layout-contents")
+    proc foot(rssi, percent, charging: int): string =
+      hostWifiRssi = rssi
+      hostBatteryPercent = percent
+      hostBatteryCharging = charging
+      show("cards")
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"):
+        canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "contents " & $rssi & " " & $percent & " " & $charging & ".png")
+      for y in H - 30 ..< H:
+        for x in W div 2 ..< W: result.add char(canvas.getPixel(canvas.dataIndex(x, y)).r)
+    let feet = [foot(0, -1, -1), foot(-50, -1, -1), foot(-80, -1, -1), foot(1, -1, -1), foot(-50, 90, 0),
+      foot(-50, 20, 0), foot(-50, 90, 1)]
+    for i in 0 ..< feet.len:
+      for j in 0 ..< i: check feet[i] != feet[j]

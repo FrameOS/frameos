@@ -456,9 +456,6 @@ type
       ## On a layout: its last render around the scene list drew no `<yield />`,
       ## a home of its own in the list's place (docs/scene-layouts.md "A home
       ## of its own"). The keys are the layout's then.
-    keptFields*: seq[(string, JsonNode)]
-      ## On a layout: its private fields that say `persist: "disk"` and what
-      ## each held when last kept (interpreter.keepLayoutFields).
     systemScene*: bool
     systemApp*: bool
       ## A system app's scene (system/apps.nim, docs/system-apps.md): its

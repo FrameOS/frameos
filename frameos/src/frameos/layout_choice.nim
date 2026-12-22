@@ -18,9 +18,6 @@ type LayoutEntry* = object
 const
   NoLayout* = "none" ## the choice that takes every layout away
   ChoiceStateId = "frame-layout"
-  FavouritesStateId = "frame-favourites"
-    ## The scene list's favourites (docs/scene-switcher.md "Favourites"): the
-    ## frame's own state of that id, beside the layout choice's.
 
 var
   layoutListing*: proc(): seq[LayoutEntry] {.nimcall, gcsafe.}
@@ -30,7 +27,6 @@ var
   saved {.threadvar.}: JsonNode
   chosen {.threadvar.}: string
   chosenRead {.threadvar.}: bool
-  favourites {.threadvar.}: JsonNode
   missing {.threadvar.}: seq[string]
   missingAt {.threadvar.}: int
   sceneSetGeneration: int
@@ -106,20 +102,6 @@ when not defined(frameosEmbedded):
       layoutId = asked
       isAsked = false
     chooseLayout(layoutId)
-
-proc favouriteScenes*(changed: JsonNode = nil): JsonNode {.discardable.} =
-  ## The ids of the scenes made favourites on the frame, an array in the order
-  ## they were picked; `changed` (`{"ids": [...]}`) keeps another list. Read
-  ## once: a layout asks at every run (`app.frame.favourites`), and looking for
-  ## a state that is not there is a walk of an ESP32's flash.
-  if not changed.isNil:
-    saveLayoutState(FavouritesStateId, changed)
-    favourites = nil
-  if favourites.isNil:
-    favourites = savedLayoutState(FavouritesStateId){"ids"}
-    if favourites.isNil or favourites.kind != JArray:
-      favourites = newJArray()
-  favourites
 
 proc layoutOnFrame(id: string): bool =
   ## Whether the frame holds this layout: a choice outlives the scenes it was

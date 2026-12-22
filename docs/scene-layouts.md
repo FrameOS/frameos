@@ -38,8 +38,7 @@ to the AI. The runtime does not check: a layout with no yield shows no content.
 **Starters.** Every repo sample whose scene is a layout (`Top bar`, `Bottom bar`,
 `Side rail`, `Windows 98`, `Tiling`, `macOS`, `BeOS`, `Classic Mac`, `NeXTSTEP`, `OS/2 Warp`, `Omarchy`,
 `Commander`, `Teletext`, `E-reader`, `Polaroid`, `Front page`, `Terminal`,
-`Gallery wall`, `Pocket reader`, `reTerminal`, `Shortlist`, `One question`,
-`Contents`, `Day in parts`, `Fridge note` in `repo/scenes/samples`) is also one click away on both planes
+`Gallery wall`, `Pocket reader`, `reTerminal`, `Contents` in `repo/scenes/samples`) is also one click away on both planes
 (`frontend/scripts/generateLayoutStarters.mjs`): "New layout" in the frame's
 Layouts group, "Add layout" at the end of the Add scene drawer while it has none,
 and "Add a layout" in its Settings under Layouts. The iOS app offers the same
@@ -242,11 +241,8 @@ scene (`sceneNodes[LayoutSceneKey]`, so teardown and the memory budget see it).
 From then on, one host loop and one scene:
 
 - **The host still knows one scene.** `setCurrentScene`, persisted state, public
-  fields and the scene id on the frame are all the content's. What a layout
-  keeps on disk is its own: its `private` fields with `persist: "disk"`, by
-  its id, beside what was set for it on the frame (`keepLayoutFields`,
-  `layout_choice.nim`; 2026.12.8, before which only what the frame page set
-  was kept). A public field is the install's and the frame page's to say.
+  fields and the scene id on the frame are all the content's. The layout has
+  no state of its own on disk.
 - **A render pass enters the layout**, and the yield runs the content through
   the same schedule as any panel. Chrome and content each render when due
   (`docs/scene-rhythm.md`), the frame wakes for whichever comes first, and what
@@ -295,17 +291,16 @@ what a reboot shows is different. What changes is who the frame listens to:
   Action presses it, and with nothing ringed yet Action presses the first. The
   list's own highlight does not move. (Before 2026.12.8 the unseen list took
   the keys: Action opened a tile nobody saw.)
-- **An arrow pressed is said to the layout first**, as `forward` or `back`
-  with the press's payload and its `direction`: `onEvent` returning true takes
-  it, to ask the next thing or turn a page, and the ring stays. The hold that
-  walks the scenes and the swipes come the same way without a `role`.
+- **The hold that walks the scenes and the swipes are the layout's**, as
+  `forward` and `back`: `onEvent` returning true takes one, to turn a page.
 - **`back` is the layout's first**, to leave a page of its own (return true);
   else it goes back to the scene, as from the list.
-- **Nobody there, it goes back by itself**: five minutes on e-paper, one on a
-  panel that is fast, from the last key or touch. The frame's own home stays.
+- **It stays until something is picked.** The list's idle timeout, which goes
+  back to the scene, is the list's alone: it starts once the layout yields to
+  it. (A deep sleep or a restart comes back on the scene, as ever.)
 - **A way to the whole list is the layout's to give**: a state flag that makes
   it return `<yield />`, which gives the list its keys back. `scenes` lists
-  the scenes and `favourites` the ones picked in the list.
+  the scenes.
 
 Draw it from `app.frame.scenes`, and answer `<yield />` where that is
 undefined (the preview of one scene).
@@ -916,34 +911,13 @@ where a render is free, a worn layout renders when its chrome or its scene is
 due; on e-paper or a deep-sleeping frame the scene's own interval stays the
 fastest it renders, whatever the chrome's clock says.
 
-## Calm layouts for a pocket reader
+## The Contents layout
 
-Five samples for the reTerminal Sticky and the X4 Pro, each another idea of
-what such a frame is than the Pocket reader's bar and grid. The scene has the
-whole glass in the first four but for the Contents' one line, and they say
-nothing of the battery until there is something to say (the Shortlist, at 15 %).
-
-- **`Shortlist`** (`layout-shortlist`): the frame's favourites (docs/scene-switcher.md)
-  as five big words, else its first five scenes, and "Everything".
-- **`One question`** (`layout-one-question`): one scene at a time, "Books?":
-  Action is yes, an arrow asks the next, and after six it offers the list. The
-  order is what was opened in this part of the day (`habits`, a private field
-  on disk: four counts a scene, halved past 40), told to no plane.
-- **`Contents`** (`layout-contents`): a book's contents page, the categories
-  its chapters, the scenes its pages, any number of them; a scene has one line
-  at its foot with the chapter and the page.
-- **`Day in parts`** (`layout-day-in-parts`): a scene for the morning, midday,
-  the afternoon, the evening and the night, picked by holding a part. The
-  frame turns to a part's scene once, when it begins, so one opened by hand
-  stays until the next. The turn comes with the first render in the part: a
-  layout's clock wakes no e-paper frame.
-- **`Fridge note`** (`layout-fridge-note`): a slip under every scene to write
-  on with a finger, kept on the frame, torn off at its corner. Under a scene
-  that asks for full screen too (its `aside` field gives those the whole
-  panel). Its home is the scene list as it is.
-
-`test_calm_layouts.nim` uses each by keys and by touch. They share no code on
-purpose: each is one short app.
+`Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
+frame as a book. Its home is a contents page, the categories its chapters and
+the scenes its pages, any number of them. A scene has one line at its foot:
+the chapter, the Wi-Fi signal and the battery where the frame can tell, and
+the page. `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 
