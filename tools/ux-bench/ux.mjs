@@ -260,6 +260,8 @@ async function boot(under) {
   if (panel.embedded !== false) call('frameos_wasm_set_embedded', null, ['boolean'], [true])
   if (panel.canvasBits) call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [panel.canvasBits])
   call('frameos_wasm_set_frame_page', null, ['boolean'], [true])
+  // As a board's host does: a layout is told the frame's scenes and may draw a home of its own.
+  if (LAYOUT) call('frameos_wasm_set_windowed', null, ['boolean'], [true])
   if (typeof Module._frameos_wasm_note_texts === 'function') call('frameos_wasm_note_texts', null, ['boolean'], [true])
   const frame = {
     eventMap: panel.eventMap && panel.eventMap.length ? panel.eventMap : null,
@@ -822,6 +824,7 @@ async function runBuiltins() {
     if (panel.embedded !== false) call('frameos_wasm_set_embedded', null, ['boolean'], [true])
     if (panel.canvasBits) call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [panel.canvasBits])
     call('frameos_wasm_set_frame_page', null, ['boolean'], [true])
+    if (LAYOUT) call('frameos_wasm_set_windowed', null, ['boolean'], [true])
     if (typeof Module._frameos_wasm_note_texts === 'function') call('frameos_wasm_note_texts', null, ['boolean'], [true])
     call('frameos_wasm_set_frame', 'boolean', ['string'], [JSON.stringify({ eventMap: panel.eventMap?.length ? panel.eventMap : null,
       pixelFormat: panel.pixelFormat, gpioButtons: panel.gpioButtons || [], rotate: panel.rotate || 0, round: !!panel.round, panel: panel.panel })])

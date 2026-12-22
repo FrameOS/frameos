@@ -1,0 +1,75 @@
+[
+  {
+    "id": "layout-contents",
+    "name": "Contents",
+    "settings": {
+      "category": "Device layouts",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#ffffff",
+      "isLayout": true,
+      "devices": [
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
+      ],
+      "icon": "M4,5H6V7H4V5M8,5H20V7H8V5M4,11H6V13H4V11M8,11H20V13H8V11M4,17H6V19H4V17M8,17H16V19H8V17Z"
+    },
+    "fields": [
+      {
+        "name": "title",
+        "type": "string",
+        "label": "Title of the book",
+        "value": "Contents",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "foot",
+        "type": "boolean",
+        "label": "A line at the foot of a scene: the chapter and the page",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "chapter",
+        "type": "string",
+        "value": "",
+        "access": "private"
+      },
+      {
+        "name": "leaf",
+        "type": "integer",
+        "value": "0",
+        "access": "private"
+      },
+      {
+        "name": "all",
+        "type": "boolean",
+        "value": "false",
+        "access": "private"
+      }
+    ],
+    "app": "contentsPage",
+    "apps": {
+      "contentsPage": {
+        "name": "Contents",
+        "category": "data",
+        "description": "The frame as a book. Its home is a contents page: the kinds of scene you have as chapters, each opening on its scenes, with dots and page numbers. Every scene is a page of the book, with one thin line at the foot that says the chapter and the page. Swipe sideways or hold an arrow to turn the page. For a frame that holds a lot of scenes. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Contents/config.json",
+          "app.tsx": "./Contents/app.tsx"
+        },
+        "origin": "contentsPage"
+      }
+    }
+  }
+]

@@ -31,7 +31,7 @@ import frameos/scene_icon
 import frameos/ui/events as ui_events
 from frameos/ui/layout import frameKeyboard, KeyboardDock
 from frameos/ui/keyboard import keyboardHeight, keyboardBox
-from frameos/panel_shape import glassCorners, panelIsRound
+from frameos/panel_shape import glassCorners, panelIsRound, panelIsFast
 import frameos/cursor_shape
 export cursor_shape
 from frameos/ui/theme import themeSource
@@ -469,6 +469,31 @@ proc carryLayoutState*(scene: FrameScene, builtInsGo = false) =
             own.add id
         carriedOpen["openScenes"] = own
 
+proc keepLayoutFields(layout: FrameScene) =
+  ## After a run of a layout: what its app set of its own fields on disk (a
+  ## `private` field with `persist: "disk"`: where a desktop's icons are, a
+  ## home's note) is kept where what is set for it on the frame is, for its
+  ## next instance. No host does it: a layout is never the frame's scene, whose
+  ## state they keep. A public field is the install's and the frame page's to
+  ## say and is not kept from here. State changes by a value put in another's
+  ## place, so a run that set none costs a look at each field's pointer.
+  var changes: JsonNode
+  for field in layout.keptFields.mitems:
+    let value = layout.state{field[0]}
+    if not value.isNil and cast[pointer](value) != cast[pointer](field[1]):
+      if field[1].isNil or value != field[1]:
+        if changes.isNil:
+          changes = newJObject()
+        changes[field[0]] = copy(value)
+      field[1] = value
+  if not changes.isNil:
+    let kept = savedLayoutState(layout.id.string)
+    if not kept.isNil and kept.kind == JObject:
+      for key, value in kept.pairs:
+        if not changes.hasKey(key):
+          changes[key] = value
+    saveLayoutState(layout.id.string, changes)
+
 proc startLayout(owner: FrameScene, layoutId: string, ownId: string, ownState: JsonNode): FrameScene =
   ## The layout `owner` wears, made: what the install set for it, under what
   ## was set on the frame. One that is not on the frame or cannot start leaves
@@ -516,6 +541,10 @@ proc startLayout(owner: FrameScene, layoutId: string, ownId: string, ownState: J
           if not state.hasKey(key):
             result.state[key] = value
         carried = ("", nil)
+      let source {.cursor.} = ExportedInterpretedScene(exported)
+      for name in source.persistedStateKeys:
+        if not source.publicStateFields.anyIt(it.name == name):
+          result.keptFields.add (name, result.state{name})
       # Another layout's scenes, for this one to open: its own kept state, a
       # same layout's carried above, goes first.
       if not carriedOpen.isNil and result.state.kind == JObject and not result.state.hasKey("openScenes"):
@@ -1553,8 +1582,10 @@ proc runEventApps(scene: InterpretedFrameScene, context: ExecutionContext) =
   try:
     inc eventListenersRun
     if onEventDynamicJsApp(scene.app, context):
-      if context.event in ["keyDown", "button"]:
-        keysClaimed = true # its own: no Tab, Enter or Escape of the UI's (keysPlanned)
+      if context.event in ["keyDown", "button", evBack, evForward]:
+        # Its own: no Tab, Enter or Escape of the UI's (keysPlanned), and no
+        # way back for a list a layout stands in for (runEvent).
+        keysClaimed = true
       rhythmMarkDue(scene)
       sendEvent("render", %*{}, eoScene)
   except Exception as e:
@@ -1897,6 +1928,24 @@ proc keysPlanned(self, layout: FrameScene, context: ExecutionContext): bool =
       return false
   uiKeysFor(keyIds(self, layout), context.event, context.payload, dry = true)
 
+proc homeIdle(self: FrameScene, context: ExecutionContext) =
+  ## The scene list with a layout's own home in its place goes back by itself
+  ## once nobody has touched it for a while, as the list does where it is
+  ## drawn (its app's idle timeout, which does not run here). The frame's own
+  ## home stays.
+  if self.state{"home"}.getBool():
+    return
+  let
+    idle = if panelIsFast(self.frameConfig.device, not context.image.isNil and context.image.format == pfRgb565): 60.0 else: 300.0
+    now = epochTime()
+    touched = self.state{"touchedAt"}
+  if touched.isNil:
+    self.state["touchedAt"] = newJFloat(now * 1000)
+  let since = if touched.isNil: 0.0 else: now - touched.getFloat() / 1000
+  if since >= idle:
+    sendEvent(evSceneSwitcher, %*{}, eoSystem)
+  context.nextSleep = max(if since >= idle: idle else: idle - since, 1.0)
+
 proc keysTo(self, layout: FrameScene, context: ExecutionContext) =
   ## The keys' walk, applied: a new picture when it moved anything.
   if uiKeysFor(keyIds(self, layout), context.event, context.payload):
@@ -1960,6 +2009,42 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
     let paged = keys and self.systemApp and not pageWithheld(self) and
       not InterpretedFrameScene(self).appsHear(context.event)
     let ring = if self.systemApp: nil else: layout
+    if not layout.isNil and layout.standsIn and self.id.string == SceneSwitcherId and yieldScene.isNil and
+        (keys or context.event in [evBack, evForward]):
+      # A layout that drew a home of its own over the scene list: nobody sees
+      # the list, so its highlight is not walked. The layout hears the key,
+      # and the ring is its UI's alone; Action with nothing ringed presses the
+      # first element, as a form's Enter does its button. The way back is the
+      # list's when the layout did not take it (a page of its own to leave).
+      uiKeyTaken = keys and uiKeysFor([layout.id.string], context.event, context.payload, dry = true)
+      keysClaimed = false
+      yieldScene = self
+      # Somebody is there: the way back by itself starts over (homeIdle).
+      self.state["touchedAt"] = newJFloat(epochTime() * 1000)
+      runEvent(layout, context)
+      if uiKeyTaken and not keysClaimed:
+        let key = uiKeyOf(context.event, context.payload)
+        if context.event == "button" and key.key == "Tab":
+          # An arrow first is the layout's to turn a page with or to ask the
+          # next thing: `forward` or `back` with the press's own payload and
+          # its direction. Taken, the ring stays where it is.
+          let arrow = copy(context.payload)
+          arrow["direction"] = %(if key.back: "prev" else: "next")
+          runEvent(layout, ExecutionContext(scene: layout, event: if key.back: evBack else: evForward, payload: arrow,
+            parent: context, loopIndex: 0, loopKey: ".", nextSleep: -1))
+      yieldScene = outerYield
+      if keysClaimed:
+        discard
+      elif keys:
+        let press = uiKeyOf(context.event, context.payload).key == "Enter"
+        if uiKeysFor([layout.id.string], context.event, context.payload) or
+            press and uiKeys([layout.id.string], "Tab") and uiKeys([layout.id.string], "Enter"):
+          rhythmMarkDue(layout)
+          sendEvent("render", %*{}, eoScene)
+      elif context.event == evBack:
+        runEventInner(self, context)
+      keepLayoutFields(layout)
+      return
     if keys:
       uiKeyTaken = self of InterpretedFrameScene and self.ownRun.isNil and (paged or not self.systemApp) and
         keysPlanned(self, ring, context)
@@ -2002,7 +2087,10 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         context.nextSleep = -1
         runEvent(layout, context)
         rhythmLeaveChild(saved)
+        layout.standsIn = not layout.slots.anyIt(it.child == self)
         context.nextSleep = parentSleep
+        if layout.standsIn and self.id.string == SceneSwitcherId:
+          homeIdle(self, context)
         if top > 0:
           if context.image != view:
             canvas.draw(context.image) # an image of its own, nothing written through
@@ -2013,6 +2101,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         # back here through the layout's slots. On the frame's keyboard, the
         # keyboard's.
         if not keysTake(self, layout, context):
+          if layout.standsIn and self.id.string == SceneSwitcherId:
+            self.state["touchedAt"] = newJFloat(epochTime() * 1000)
           runEvent(layout, context)
       else:
         runEventInner(self, context)
@@ -2027,6 +2117,8 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
       # hears as any scene does.
       runEventInner(self, ExecutionContext(scene: self, event: evBack, payload: context.payload, parent: context,
         loopIndex: 0, loopKey: ".", nextSleep: -1))
+    if not layout.isNil and layout.keptFields.len > 0:
+      keepLayoutFields(layout)
   finally:
     yieldScene = outerYield
     if rendering:

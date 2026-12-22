@@ -1,0 +1,73 @@
+[
+  {
+    "id": "layout-shortlist",
+    "name": "Shortlist",
+    "settings": {
+      "category": "Device layouts",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#ffffff",
+      "isLayout": true,
+      "devices": [
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
+      ],
+      "icon": "M3,5H15V8H3V5M3,10.5H21V13.5H3V10.5M3,16H11V19H3V16Z"
+    },
+    "fields": [
+      {
+        "name": "count",
+        "type": "select",
+        "label": "How many",
+        "value": "5",
+        "access": "public",
+        "persist": "disk",
+        "options": [
+          {
+            "value": "3",
+            "label": "Three"
+          },
+          {
+            "value": "4",
+            "label": "Four"
+          },
+          {
+            "value": "5",
+            "label": "Five"
+          },
+          {
+            "value": "6",
+            "label": "Six"
+          }
+        ]
+      },
+      {
+        "name": "page",
+        "type": "string",
+        "value": "",
+        "access": "private"
+      }
+    ],
+    "app": "shortlist",
+    "apps": {
+      "shortlist": {
+        "name": "Shortlist",
+        "category": "data",
+        "description": "Five of your scenes as five big words, and nothing else. They are your favourites: hold a scene in the full list and make it one (with none picked yet, the first five of the list). Touch a word, or walk to it with the arrows and press the Action key. \"Everything\" at the foot is the whole scene list. A scene gets the whole glass, with nothing around it. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Shortlist/config.json",
+          "app.tsx": "./Shortlist/app.tsx"
+        },
+        "origin": "shortlist"
+      }
+    }
+  }
+]

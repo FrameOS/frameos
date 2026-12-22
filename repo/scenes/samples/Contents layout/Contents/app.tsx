@@ -1,0 +1,127 @@
+// The frame as a book: a contents page for a home, the kinds of scene as its
+// chapters, and every scene a page with one line at its foot. It holds any
+// number of scenes and never shows more than a page of names.
+//
+// The contents stand in for the scene list (docs/scene-layouts.md "A home of
+// its own"). An arrow pressed walks the lines, held it turns the leaf, and a
+// swipe does too (`forward` / `back`, which here come with no press).
+const listShows = (frame) => frame.systemScene === true && String(frame.sceneId || '').startsWith('system/sceneSwitcher')
+const on = (value) => value !== false && value !== 'false'
+
+// The chapters: the scenes by their category's name, by name, the ones with
+// none last. A scene's page is its place in the book, counted through it.
+export function chaptersOf(scenes) {
+  const by = {}
+  for (const scene of scenes) {
+    const name = String(scene.category || '').trim() || 'Other'
+    ;(by[name] = by[name] || []).push(scene)
+  }
+  const names = Object.keys(by).sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a < b ? -1 : a > b ? 1 : 0))
+  let page = 1
+  return names.map((name) => {
+    const pages = by[name].map((scene) => ({ id: scene.id, name: scene.name, page: page++ }))
+    return { name, page: pages[0].page, pages }
+  })
+}
+
+let leaves = 1 // of the list last drawn
+
+const turnLeaf = (app, by) => frameos.setState('leaf', Math.max(0, Math.min(leaves - 1, (Number(app.state.leaf) || 0) + by)))
+
+export function onEvent(app, context) {
+  if (!listShows(app.frame) || app.state.all) return false
+  const { direction, role } = context.payload
+  if (role) return false // an arrow pressed: the lines' ring
+  if (context.event === 'forward') {
+    turnLeaf(app, 1)
+    return true
+  }
+  if (direction || Number(app.state.leaf) > 0) {
+    turnLeaf(app, -1)
+    return true
+  }
+  if (!app.state.chapter) return false
+  frameos.setState('chapter', '')
+  return true
+}
+
+// A line of the contents: the name, dots, the page.
+const DOTS = ' .'.repeat(60)
+const Line = ({ name, page, size, height, bold, onClick }) => (
+  <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick}>
+    <span className={`min-w-0 ${bold ? 'font-bold ' : ''}truncate`}>{name}</span>
+    <div className={`flex flex-1 justify-end overflow-hidden h-[${Math.round(size * 1.3)}px] ml-[${Math.round(size * 0.4)}px]`}>
+      <span className="shrink-0 whitespace-nowrap">{DOTS}</span>
+    </div>
+    <span className={`shrink-0 pl-[${Math.round(size * 0.4)}px]`}>{String(page)}</span>
+  </div>
+)
+
+export function get(app, context) {
+  const frame = app.frame
+  const W = context.imageWidth ?? frame.width
+  const H = context.imageHeight ?? frame.height
+  const u = Math.max(Math.min(W, H) / 100, 3.2)
+  const inset = Math.ceil((context.cornerRadius || 0) * 0.35)
+  const look = frame.paper ? 'bg-white text-black' : 'bg-black text-white'
+  const line = frame.paper ? 'border-black' : 'border-[#555555]'
+  const chapters = chaptersOf(frame.scenes || [])
+
+  if (!listShows(frame) || !chapters.length) {
+    if (app.state.chapter) frameos.setState('chapter', '')
+    if (app.state.leaf) frameos.setState('leaf', 0)
+    if (app.state.all) frameos.setState('all', false)
+    const chapter = chapters.find((c) => c.pages.some((page) => page.id === frame.sceneId))
+    if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
+    const page = chapter.pages.find((p) => p.id === frame.sceneId)
+    const size = Math.round(u * 3.2)
+    const pad = Math.max(Math.round(u * 4), Math.ceil((context.cornerRadius || 0) * 0.6))
+    return (
+      <div className={`flex flex-col w-full h-full ${look}`}>
+        <div className="flex flex-col flex-1 min-h-0"><yield /></div>
+        <div className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] border-t-2 ${line}`}>
+          <span className="flex-1 min-w-0 truncate">{chapter.name}</span>
+          <span className="font-bold">{String(page.page)}</span>
+        </div>
+      </div>
+    )
+  }
+  if (app.state.all) return <yield />
+
+  const pad = Math.max(Math.round(u * 8), inset)
+  const open = chapters.find((chapter) => chapter.name === app.state.chapter)
+  const titleSize = Math.round(u * (open ? 8 : 10))
+  const title = open ? open.name : String(app.state.title || '').trim() || 'Contents'
+  const height = Math.round(u * 10.5)
+  const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
+  const foot = Math.round(u * 13)
+  const lines = open
+    ? open.pages.map((page) => ({ key: page.id, name: page.name, page: page.page, act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
+    : chapters.map((chapter) => ({ key: chapter.name, name: chapter.name, page: chapter.page, act: () => {
+        // A chapter of one page is that page.
+        if (chapter.pages.length === 1) return frameos.dispatch('setCurrentScene', { sceneId: chapter.pages[0].id })
+        frameos.setState('chapter', chapter.name)
+        frameos.setState('leaf', 0)
+      } }))
+  const fit = Math.max(1, Math.floor((H - head - foot - inset) / height))
+  leaves = Math.ceil(lines.length / fit)
+  const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
+  return (
+    <div className={`flex flex-col w-full h-full px-[${pad}px] ${look}`}>
+      <div className={`h-[${head}px] pt-[${pad}px]`}>
+        <div className={`text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
+      </div>
+      {lines.slice(leaf * fit, leaf * fit + fit).map((l) => (
+        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} onClick={l.act} />
+      ))}
+      <div className="flex-1" />
+      <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
+        {leaf > 0 ? <div className="flex items-center h-full" onClick={() => turnLeaf(app, -1)}>Earlier</div>
+          : open ? <div className="flex items-center h-full" onClick={() => frameos.setState('chapter', '')}>Chapters</div>
+          : <div className="flex items-center h-full" onClick={() => frameos.setState('all', true)}>Everything</div>}
+        <div className="flex-1" />
+        {leaf < leaves - 1 ? <div className="flex items-center h-full" onClick={() => turnLeaf(app, 1)}>Continued</div> : null}
+      </div>
+    </div>
+  )
+}

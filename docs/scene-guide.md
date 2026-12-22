@@ -1928,6 +1928,10 @@ interface FrameOSApp {
      * A desktop keeps such a one's window and closes it once it is gone from here, on a frame that runs scenes
      * side by side (FrameOS 2026.11.14+; undefined before, and where scenes run one at a time). */
     keptOpen?: string[];
+    /** The ids of the scenes made favourites in the frame's scene list, in the order they were picked, one the frame
+     * no longer has among them, on a frame that lists its scenes (scenes above): for a layout whose home shows a few
+     * scenes and not all of them (FrameOS 2026.12.8+; undefined before). */
+    favourites?: string[];
     /** How many of those scenes may run at once, the one in front included, where that is limited (2 on an
      * ESP32 with 8 MB of PSRAM, 1 beside a 13.3-inch colour panel's canvas, 4 with more). A desktop opening
      * one more closes the one that had the focus longest ago. Undefined where there is no limit (a Raspberry

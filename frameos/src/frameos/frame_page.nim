@@ -23,10 +23,6 @@ from ./event_loop import settingsOf
 when not defined(frameosEmbedded):
   import ./app_settings
 
-const FavouritesStateId = "frame-favourites"
-  ## Where the scene list's favourites are kept: the frame's own state of that
-  ## id, beside its layout choice's (layout_choice.nim).
-
 proc put(node: JsonNode, key: string, value: JsonNode) =
   node.fields[key] = value
 
@@ -103,8 +99,9 @@ proc setLayout(scene: FrameScene, ask: JsonNode) =
     id = ask{"id"}.getStr()
     names = ask{"names"}
     changes = ask{"changes"}
-    own = newJObject()
     before = if names.len > 0: savedLayoutState(id) else: nil
+    # What the layout keeps itself (its private fields on disk) stays.
+    own = if before.isNil or before.kind != JObject: newJObject() else: copy(before)
     worn = frameLayout(scene)
     live = not worn.isNil and worn.id.string == id
   var changed = false
@@ -203,6 +200,7 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
       # The scene list's favourites (docs/scene-switcher.md "Favourites"): the
       # frame's own, kept where its layout choice is and told to no plane.
       # A list given is kept (ids, each once); the list kept is the answer.
+      var state: JsonNode
       if text.len > 0:
         let ids = newJArray()
         let asked = parseJson(text)
@@ -210,11 +208,9 @@ proc framePage*(scene: FrameScene, nodeId: int, what, text: string, answer: var 
           for id in asked.elems:
             if id.kind == JString and id.getStr().len in 1 .. 256 and ids.len < 256 and id notin ids.elems:
               ids.elems.add id
-        let state = newJObject()
+        state = newJObject()
         state.put("ids", ids)
-        saveLayoutState(FavouritesStateId, state)
-      let ids = savedLayoutState(FavouritesStateId){"ids"}
-      answer = if ids.isNil or ids.kind != JArray: "[]" else: $ids
+      answer = $favouriteScenes(state)
     else:
       result = false
   except CatchableError:

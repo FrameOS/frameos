@@ -1,0 +1,10 @@
+{
+  "name": "Day in parts layout",
+  "description": "You choose once, and then the frame follows the day. Morning, midday, afternoon, evening and night each have a scene, and the frame turns to it when that part begins. Open another scene and it stays until the next part. The home page is the day as one line, with now in big letters: touch a part to open its scene, hold it to give it another. A sleeping frame turns at its first wake in the new part. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 480,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.8"
+}

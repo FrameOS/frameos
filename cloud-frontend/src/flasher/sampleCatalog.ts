@@ -157,8 +157,13 @@ export function flasherLayoutOf(source: FlasherSampleSource): Omit<FlasherLayout
   }
 }
 
+/** What a board starts with where several layouts are made for it: the one
+ * that says how to get around, listed first (`defaultBoardLayout`). */
+const STARTS_WITH = ['layout-reterminal-sticky', 'layout-reterminal']
+
 function compareFlasherLayouts(a: FlasherLayout, b: FlasherLayout): number {
-  const rank = (layout: FlasherLayout): number => (layout.devices.length > 0 ? 0 : layout.desktop ? 1 : 2)
+  const rank = (layout: FlasherLayout): number =>
+    STARTS_WITH.includes(layout.id) ? 0 : layout.devices.length > 0 ? 1 : layout.desktop ? 2 : 3
   return rank(a) - rank(b) || a.title.localeCompare(b.title)
 }
 

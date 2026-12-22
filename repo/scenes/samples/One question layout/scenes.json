@@ -1,0 +1,68 @@
+[
+  {
+    "id": "layout-one-question",
+    "name": "One question",
+    "settings": {
+      "category": "Device layouts",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#ffffff",
+      "isLayout": true,
+      "devices": [
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
+      ],
+      "icon": "M11,18H13V20H11V18M12,4A5,5 0 0,0 7,9H9.5A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9C14.5,11 10.75,11.25 10.75,15.5H13.25C13.25,12.5 17,12 17,9A5,5 0 0,0 12,4Z"
+    },
+    "fields": [
+      {
+        "name": "name",
+        "type": "string",
+        "label": "Your name, for the greeting",
+        "value": "",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "habits",
+        "type": "json",
+        "value": "{}",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "asked",
+        "type": "integer",
+        "value": "0",
+        "access": "private"
+      },
+      {
+        "name": "all",
+        "type": "boolean",
+        "value": "false",
+        "access": "private"
+      }
+    ],
+    "app": "oneQuestion",
+    "apps": {
+      "oneQuestion": {
+        "name": "One question",
+        "category": "data",
+        "description": "No list and no icons to choose from: the frame greets you and asks for one scene at a time. Action or a touch says yes, an arrow asks the next one. It learns on the frame which scenes you open in the morning, by day, in the evening and at night, and asks for those first. After a handful of questions it offers the whole scene list. A scene gets the whole glass. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./One question/config.json",
+          "app.tsx": "./One question/app.tsx"
+        },
+        "origin": "oneQuestion"
+      }
+    }
+  }
+]

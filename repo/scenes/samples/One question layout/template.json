@@ -1,0 +1,10 @@
+{
+  "name": "One question layout",
+  "description": "No list and no icons to choose from: the frame greets you and asks for one scene at a time. Action or a touch says yes, an arrow asks the next one. It learns on the frame which scenes you open in the morning, by day, in the evening and at night, and asks for those first. After a handful of questions it offers the whole scene list. A scene gets the whole glass. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 480,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.8"
+}

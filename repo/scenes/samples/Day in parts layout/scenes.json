@@ -1,0 +1,74 @@
+[
+  {
+    "id": "layout-day-in-parts",
+    "name": "Day in parts",
+    "settings": {
+      "category": "Device layouts",
+      "execution": "interpreted",
+      "refreshInterval": 60,
+      "backgroundColor": "#ffffff",
+      "isLayout": true,
+      "devices": [
+        "seeed_reterminal_sticky",
+        "xteink_x4_pro"
+      ],
+      "icon": "M12,7A5,5 0 0,1 17,12H7A5,5 0 0,1 12,7M11,2H13V5H11V2M4.2,5.6L5.6,4.2L7.8,6.3L6.3,7.8L4.2,5.6M18.4,4.2L19.8,5.6L17.7,7.8L16.2,6.3L18.4,4.2M2,14H22V16H2V14M6,18H18V20H6V18Z"
+    },
+    "fields": [
+      {
+        "name": "turn",
+        "type": "boolean",
+        "label": "Turn to a part's scene when it begins",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "day",
+        "type": "json",
+        "value": "{}",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
+        "name": "pick",
+        "type": "integer",
+        "value": "-1",
+        "access": "private"
+      },
+      {
+        "name": "leaf",
+        "type": "integer",
+        "value": "0",
+        "access": "private"
+      },
+      {
+        "name": "all",
+        "type": "boolean",
+        "value": "false",
+        "access": "private"
+      }
+    ],
+    "app": "dayInParts",
+    "apps": {
+      "dayInParts": {
+        "name": "Day in parts",
+        "category": "data",
+        "description": "You choose once, and then the frame follows the day. Morning, midday, afternoon, evening and night each have a scene, and the frame turns to it when that part begins. Open another scene and it stays until the next part. The home page is the day as one line, with now in big letters: touch a part to open its scene, hold it to give it another. A sleeping frame turns at its first wake in the new part. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Day in parts/config.json",
+          "app.tsx": "./Day in parts/app.tsx"
+        },
+        "origin": "dayInParts"
+      }
+    }
+  }
+]

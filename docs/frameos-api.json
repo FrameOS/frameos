@@ -364,6 +364,17 @@
       ]
     },
     {
+      "name": "favourites",
+      "kind": "array",
+      "ts": "string[]",
+      "optional": true,
+      "doc": [
+        "The ids of the scenes made favourites in the frame's scene list, in the order they were picked, one the frame",
+        "no longer has among them, on a frame that lists its scenes (scenes above): for a layout whose home shows a few",
+        "scenes and not all of them (FrameOS 2026.12.8+; undefined before)."
+      ]
+    },
+    {
       "name": "windows",
       "kind": "number",
       "ts": "number",

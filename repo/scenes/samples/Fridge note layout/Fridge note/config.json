@@ -1,0 +1,13 @@
+{
+  "name": "Fridge note",
+  "category": "data",
+  "description": "A slip of paper under every scene, to write on with a finger: milk, back at six, call mum. The note stays while the scenes change and through sleep and restarts. Tear it off at the corner for a clean one; for a little while the corner puts it back. A scene that asks for the whole glass gets it. Made for the reTerminal Sticky and the XTEINK X4 Pro, held any way up.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ]
+}
