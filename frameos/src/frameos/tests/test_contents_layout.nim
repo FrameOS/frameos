@@ -192,7 +192,7 @@ suite "the Contents layout":
     home("layout-contents")
     shot("search-0")
     check not up()
-    touch(W - 90, 65) # the search, across from the title
+    touch(W - 55, 65) # the search, across from the title
     shot("search-1")
     check up()
     types("c")
@@ -206,7 +206,7 @@ suite "the Contents layout":
     # A category's name finds its scenes too, a scene's own name first.
     for (typed, first) in [("games", "chess"), (" maze ", "maze"), ("clock ti", "tick")]:
       home("layout-contents")
-      touch(W - 90, 65)
+      touch(W - 55, 65)
       pass()
       check up()
       types(typed)
@@ -214,15 +214,16 @@ suite "the Contents layout":
       check went().scene == first
     # None: said, and the cross empties the field.
     home("layout-contents")
-    touch(W - 90, 65)
+    touch(W - 55, 65)
     pass()
     types("zebra")
     shot("search-none")
     touch(W - 60, 40)
     pass()
-    check query() == ""
+    check query() == "" and not up()
+    shot("search-ended")
     # Back puts the keyboard away, then the search, then goes to the scene.
-    touch(W - 90, 65)
+    touch(W - 55, 65)
     pass()
     types("a")
     send("back")
@@ -483,7 +484,7 @@ suite "the Contents layout":
     # The title and the time open the layout's own, and the search does not.
     check tapped(100, 60){"page"}.getStr() == "layout"
     check tapped(W - 30, H - 15){"page"}.getStr() == "layout"
-    check tapped(W - 90, 65).isNil
+    check tapped(W - 55, 65).isNil
     # A key's walk starts at the chapters all the same.
     home("layout-contents")
     press("next")

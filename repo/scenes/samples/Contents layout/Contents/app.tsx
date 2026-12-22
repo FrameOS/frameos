@@ -292,30 +292,31 @@ const Foot = ({ page, frame, height, size, pad, look, now, twentyFour, onClock }
   </div>
 )
 
-// The contents' search: a field that looks like a button until something is
-// typed. A component of its own, after the lines, so it keeps the keyboard
-// while they change and a key's walk starts at the chapters.
+// The contents' search: a grey lens to press, which is the field already, so a
+// tap brings the keyboard; `open`, it is drawn as one. A component of its own,
+// after the lines, so it keeps the keyboard while they change and a key's walk
+// starts at the chapters.
 const LENS = 'M10 4A6 6 0 1 0 10 16A6 6 0 1 0 10 4M14.5 14.5L20 20'
-const Search = ({ query, top, right, width, height, size, look, ink, onEnter }) => (
+const Search = ({ open, query, top, right, width, height, size, look, ink, onEnter }) => (
   <div className={`absolute top-[${top}px] right-[${right}px] w-[${width}px] h-[${height}px]`}>
     <input
-      className={`w-full h-full pl-[${Math.round(height * 0.95)}px] pr-[${Math.round(height * (query ? 0.95 : 0.3))}px] text-[${size}px] rounded-full border-2 ${look}`}
+      className={`w-full h-full pl-[${open ? Math.round(height * 0.95) : width}px] pr-[${open ? Math.round(height * 0.95) : 0}px] text-[${size}px] ${open ? `rounded-full border-2 ${look}` : ''}`}
       value={query}
-      placeholder="Search"
+      placeholder={open ? 'Search' : ''}
       onChange={(e) => search(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && onEnter) onEnter()
       }}
     />
     <svg
-      className={`absolute left-[${Math.round(height * 0.28)}px] top-[${Math.round(height * 0.23)}px]`}
+      className={`absolute ${open ? `left-[${Math.round(height * 0.28)}px] top-[${Math.round(height * 0.23)}px]` : `right-0 top-[${Math.round(height * 0.1)}px]`}`}
       viewBox="0 0 24 24"
-      width={Math.round(height * 0.55)}
-      height={Math.round(height * 0.55)}
+      width={Math.round(height * (open ? 0.55 : 0.8))}
+      height={Math.round(height * (open ? 0.55 : 0.8))}
     >
-      <path d={LENS} fill="none" stroke={ink} strokeWidth={2.4} strokeLinecap="round" />
+      <path d={LENS} fill="none" stroke={open ? ink : '#808080'} strokeWidth={2.4} strokeLinecap="round" />
     </svg>
-    {query ? (
+    {open ? (
       <div
         className={`absolute top-0 right-0 flex items-center justify-center w-[${height}px] h-full`}
         onClick={() => search('')}
@@ -417,22 +418,24 @@ export function get(app, context) {
   const title = open ? open.name : String(app.state.title || '').trim() || 'Welcome'
   // The foot's time, drawn again as the minute turns.
   frameos.setNextSleep(footHeight ? 60 - now.getSeconds() : 3600)
-  // The search stands across from the contents' title, and in its place once
-  // something is typed. None on a frame whose keys are all there is to press.
+  // The search is a lens across from the contents' title, and a field in the
+  // title's place while the keyboard is up (it takes its rows off the canvas)
+  // or something is typed. None on a frame whose keys are all there is to press.
   const map = frame.eventMap
   const keysOnly =
     frame.paper && Array.isArray(map) && map.length > 0 && map.every((rule) => rule && rule.event === 'button')
   const finds = !open && !keysOnly
   const field = Math.round(u * 9)
-  const fieldWidth = query ? W - 2 * pad : Math.round(u * 33)
+  const searching = finds && (!!query || H < (frame.height || H) * 0.85)
+  const fieldWidth = searching ? W - 2 * pad : Math.round(u * 13)
   const beside = finds ? fieldWidth + Math.round(u * 4) : 0
   const leading = `leading-[${Math.round(titleSize * 1.25)}px]`
   const height = Math.round(u * 10.5)
   const headOf = (size) => pad + Math.round(size * 1.2) + Math.round(u * 6)
-  // Typed into, the keyboard is up as a rule: less over the field, and Prev and
-  // Next only where what was found takes a second leaf.
-  const fieldTop = query ? Math.round(pad / 2) : pad + Math.round((titleSize * 1.25 - field) / 2)
-  const head = query ? fieldTop + field + Math.round(u * 3) : headOf(titleSize)
+  // Less over the field then, and Prev and Next only where the lines take a
+  // second leaf.
+  const fieldTop = searching ? Math.round(pad / 2) : pad + Math.round((titleSize * 1.25 - field) / 2)
+  const head = searching ? fieldTop + field + Math.round(u * 3) : headOf(titleSize)
   const below = footHeight || inset
   const bar = Math.round(u * 13)
   const settings = !open && frame.framePage === true
@@ -470,14 +473,14 @@ export function get(app, context) {
           },
         }))
   const fitUnder = (top, bottom = bar) => Math.max(1, Math.floor((H - top - bottom - below) / height))
-  const foot = query && lines.length <= fitUnder(head, 0) ? 0 : bar
+  const foot = searching && lines.length <= fitUnder(head, 0) ? 0 : bar
   const fit = fitUnder(head, foot)
   leaves = Math.max(1, Math.ceil(lines.length / fit))
   const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
   // Next is the next leaf, after the contents' last the first chapter, after a
   // chapter's last the chapter after it, and after the last one the contents.
   const after = chapters[open ? chapters.indexOf(open) + 1 : 0]
-  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : query ? null : () => openChapter(after ? after.key : '')
+  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : searching ? null : () => openChapter(after ? after.key : '')
   // Prev is the way Next came: the leaf before (a search's first has none), before a chapter's first the
   // last leaf of the one before it, and before the first chapter the contents'.
   const at = open ? chapters.indexOf(open) : -1
@@ -512,7 +515,7 @@ export function get(app, context) {
     <div className={`relative flex flex-col w-full h-full ${look}`}>
       <div className={`flex flex-col flex-1 min-h-0 px-[${pad}px]`}>
         <div className={`flex shrink-0 items-start h-[${head}px] pt-[${pad}px] pr-[${beside}px]`}>
-          {query ? null : (
+          {searching ? null : (
             <div
               className={`flex-1 min-w-0 text-[${sizeOf(title, titleSize, W - 2 * pad - beside)}px] font-bold ${leading} truncate`}
             >
@@ -548,7 +551,7 @@ export function get(app, context) {
               <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
                 Prev
               </div>
-            ) : settings && !query ? (
+            ) : settings && !searching ? (
               <div
                 className="flex items-center h-full"
                 onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}
@@ -580,7 +583,7 @@ export function get(app, context) {
       ) : (
         <div className={`shrink-0 h-[${inset}px]`} />
       )}
-      {settings && !query ? (
+      {settings && !searching ? (
         <div
           className={`absolute top-0 left-0 w-[${W - (finds ? pad + beside : 0)}px] h-[${head - Math.round(u * 3)}px]`}
           onClick={layoutSettings}
@@ -589,6 +592,7 @@ export function get(app, context) {
       {finds ? (
         <Search
           key="search"
+          open={searching}
           query={query}
           top={fieldTop}
           right={pad}

@@ -922,9 +922,9 @@ fastest it renders, whatever the chrome's clock says.
 `Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
 the scenes its pages, any number of them. Across from its title is a
-search (none on a frame with keys alone): a tap brings the keyboard, and what is
-typed lists the scenes whose name or category holds every word, by name first,
-in the chapters' place. Enter opens the only one left; the cross or a swipe back
+search, a grey lens (none on a frame with keys alone): a tap opens its field
+where the title is and brings the keyboard, and what is typed lists the scenes
+whose name or category holds every word, by name first, in the chapters' place. Enter opens the only one left; the cross or a swipe back
 ends the search, and so does opening a scene. The first chapter is the frame's favourites (docs/scene-switcher.md
 "Favourites", the same list), numbered i, ii, iii as a book's front matter is,
 the Scene store always i where it is installed; a name held in any chapter
