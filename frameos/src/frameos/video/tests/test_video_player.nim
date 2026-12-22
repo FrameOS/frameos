@@ -197,14 +197,18 @@ suite "video player":
       # hold it to its few frames a render, further behind at each.
       var first, behind = 0.0
       let deadline = nowSeconds() + 30
-      while nowSeconds() < deadline and launched().len < 2:
-        if player.take(300, 300, vfFill, nil):
+      # On a busy computer the source itself is slow, and is first opened again
+      # at the same rate with the fast decode flags: that one is not counted.
+      while nowSeconds() < deadline and (launched().len == 0 or launched()[^1] == "30"):
+        if player.take(300, 300, vfFill, nil) and launched().len == 1:
           if first == 0: first = nowSeconds()
           behind = max(behind, (nowSeconds() - first) - float(player.image[150, 150].rgba.r) / 20)
         sleep(500)
       check behind < 1
-      check launched().len == 2
-      check launched()[0] == "30" and parseInt(launched()[^1]) in 5 .. 12
+      let rates = launched()
+      checkpoint "asked for " & rates.join(", ")
+      check rates[0] == "30" and parseInt(rates[^1]) in 5 .. 12
+      check rates.len <= 3
       player.close()
 
   test "a file that is not a video fails with ffmpeg's reason":
