@@ -1759,7 +1759,7 @@ proc placeKeys(self, layout: FrameScene, canvas: Image): int =
     # Docked on glass with rounded corners: its last row clear of them.
     k.corners = if floating: 0'f32 else: glassCorners(self.frameConfig.device, canvas.width, canvas.height).float32
     if floating:
-      let rows = keyboardHeight(int(h / scale)).float32 * scale
+      let rows = keyboardHeight(int(w / scale), int(h / scale)).float32 * scale
       k.grip = round(clamp(rows / scale / 10, 12, 24)) * scale
       k.w = round(min(w - 16 * scale, rows * 5 / 2))
       k.h = rows + k.grip

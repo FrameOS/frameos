@@ -91,17 +91,19 @@ const
   TabPath = "M4 12h13m-4-4 4 4-4 4M20 6v12"
     ## Tab: the next field (ui/events.nim `nextField`), held the one before.
 
-proc keyboardHeight*(height: int): int =
-  ## How tall the keyboard is on a UI `height` px tall: four rows of keys a
-  ## finger can hit, and never half of it.
-  let row = clamp(height * 95 div 1000, 28, 60)
+proc keyboardHeight*(width, height: int): int =
+  ## How tall the keyboard is on a UI `width` by `height` px: four rows of keys
+  ## a finger can hit, never half of it, and no key much taller than the tenth
+  ## of the width it has (on a reTerminal Sticky held upright a key was twice as
+  ## tall as wide).
+  let row = clamp(min(height * 95 div 1000, width * 115 div 1000), 28, 60)
   min(4 * row + 3 * max(row div 8, 3) + 2 * max(row div 6, 4), height div 2)
 
 proc keyboardBox*(width, height: int, round = false): (int, int) =
   ## Where the keyboard goes on a `width` x `height` UI: its top and its
   ## height. At the bottom; on a round panel with its last row four fifths of
   ## the way from the circle's centre to its rim, and the UI above it.
-  let tall = keyboardHeight(height)
+  let tall = keyboardHeight(width, height)
   result = (height - tall, tall)
   if round:
     let radius = max(min(width, height) div 2 - RoundInset, 8)

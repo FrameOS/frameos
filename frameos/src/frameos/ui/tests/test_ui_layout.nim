@@ -1197,8 +1197,12 @@ suite "fields, clipping and scrolling":
     state.keyboard = true
     regions.setLen(0)
     let svg = layout.layoutUi(el("div", "bg-slate-900", field), 480, 480, state, regions)
-    let kb = keyboardHeight(480)
+    let kb = keyboardHeight(480, 480)
     check kb > 150 and kb <= 240
+    # Held upright, no key is much taller than wide: the Sticky's 480 x 800 at
+    # 1.25x, a row 44 of a pitch of 38 (it was 60).
+    check keyboardHeight(384, 640) == 4 * 44 + 3 * 5 + 2 * 7
+    check keyboardHeight(800, 480) == kb
     # The UI's page first, over everything, so a key repaints only itself.
     check svg.children[0].tag == "rect" and svg.children[0].attr("height") == "480"
     var keys, letters: int

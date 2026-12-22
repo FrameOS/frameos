@@ -888,7 +888,7 @@ suite "jsx fields":
     discard ui.render()
     # The dispatcher asks where the keyboard is (a press there is never an
     # edge swipe): from its top to the bottom, edge to edge.
-    let kb = keyboardHeight(240)
+    let kb = keyboardHeight(320, 240)
     check keyboardAt(id, 1, float32(240 - kb + 1)) and keyboardAt(id, 319, 239)
     check not keyboardAt(id, 160, float32(240 - kb - 2))
     check not keyboardAt("tests/another-scene", 1, 239)

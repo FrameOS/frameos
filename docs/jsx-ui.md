@@ -1435,13 +1435,14 @@ export function get(app) {
   US layout under the UI, which is laid out in what is left and scrolled so
   the field shows. Its pages are letters (shift for one capital, shift
   tapped twice for all of them), `123` and `#+=`; a `type="number"` field
-  gets a number pad, four keys by four, every key one wide. Its keys stop growing on a wide panel, and every row is
-  then as wide as the page's widest one, the space bar taking what the keys
-  beside it leave (not the panel's width). A key is a region of the UI like a button, so it works
-  with a finger, a pen or the mouse over the preview, and on e-paper too, a
-  refresh a key (it shows no press there). An ESP32 board has no keyboard of
-  its own: a Bluetooth one (`fos_bt.c`) puts the one on the screen away as on
-  a Pi.
+  gets a number pad, four keys by four, every key one wide. Its keys stop
+  growing on a wide panel (on a narrow one a key is about as tall as a tenth
+  of the width), and every row is then as wide as the page's widest one, the
+  space bar taking what the keys beside it leave (not the panel's width). A
+  key is a region of the UI like a button, so it works with a finger, a pen or
+  the mouse over the preview, and on e-paper too, a refresh a key (it shows no
+  press there). An ESP32 board has no keyboard of its own: a Bluetooth one
+  (`fos_bt.c`) puts the one on the screen away as on a Pi.
 - **On a round panel** (the HyperPixel 2.1" Round, `panel_shape.nim`
   `panelIsRound`) a UI that is the whole canvas gets the keyboard higher up,
   its last row four fifths of the way from the circle's centre to its rim,
