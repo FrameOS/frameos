@@ -61,7 +61,8 @@ function png([r, g, b]) {
 }
 
 // The network the runtime's HTTP hook (tools/wasm/frameos_library.js) sees:
-// https://img.test/<n>.png is picture n.
+// https://img.test/<n>.png is picture n, and any https://img.test/list/… the
+// first.
 let asked = []
 globalThis.XMLHttpRequest = class {
   open(method, url) {
@@ -70,7 +71,7 @@ globalThis.XMLHttpRequest = class {
   setRequestHeader() {}
   send() {
     asked.push(this.url)
-    const match = /^https:\/\/img\.test\/(\d+)\.png$/.exec(this.url)
+    const match = /^https:\/\/img\.test\/(\d+)\.png$/.exec(this.url.replace(/\/list\/\d+\.png$/, '/0.png'))
     const bytes = match && COLORS[Number(match[1])] ? png(COLORS[Number(match[1])]) : null
     this.status = bytes ? 200 : 404
     this.response = bytes ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) : new ArrayBuffer(0)
@@ -239,4 +240,44 @@ for (const where of Object.keys(DESKS)) {
   if ((await play(`the browser preview, in a window ${where}`, true, true, where)) !== 2) {
     fail(`the preview in a window ${where} did not draw the pictures in the render after they came`)
   }
+}
+
+// A list scrolled on and on as an 8 MB ESP32 (Bluesky, 2026-12-22): another
+// picture at each render, the ones before kept while there is room. What is
+// kept stops short of the render's reserve, as on the board: filled to the
+// last byte, the next small allocation of the scene's ended the preview
+// ("asked for 112 bytes more").
+{
+  const label = 'pictures kept on a simulated board'
+  const [W, H, LIMIT, RESERVE, RENDERS] = [480, 480, 4 * 1024 * 1024, 1536 * 1024, 24]
+  const long = `export function get() {
+  const n = Number(frameos.recall('n') ?? 0)
+  frameos.remember('n', n + 1)
+  return <div className="flex w-full h-full bg-black"><img src={\`https://img.test/list/\${n}.png\`} className="w-[480px] h-[480px]" /></div>
+}
+`
+  const Module = await createFrameOS({ wasmBinary, print: () => {}, printErr: () => {}, onFrameosLog: () => {} })
+  const call = (name, ret, types, args) => Module.ccall(name, ret, types, args)
+  const lastError = () => call('frameos_wasm_last_error', 'string', [], [])
+  if (!call('frameos_wasm_init', 'boolean', ['number', 'number', 'string', 'string', 'string'], [W, H, 'kept check', 'UTC', '{}'])) {
+    fail(`${label}: init: ${lastError()}`)
+  }
+  call('frameos_wasm_set_embedded', null, ['boolean'], [true])
+  call('frameos_wasm_set_canvas_bits_per_pixel', null, ['number'], [16])
+  const apps = { pictures: { ...config, sources: { 'config.json': JSON.stringify(config), 'app.tsx': long } } }
+  if (call('frameos_wasm_load_scenes', 'number', ['string'], [JSON.stringify([{ ...scene, apps }])]) < 1) {
+    fail(`${label}: load scenes: ${lastError()}`)
+  }
+  call('frameos_wasm_set_memory_limit', null, ['number', 'number'], [LIMIT, 0])
+  asked = []
+  let most = 0
+  for (let i = 0; i < RENDERS; i += 1) {
+    const rc = call('frameos_wasm_render', 'number', [], [])
+    if (rc !== 0) fail(`${label}: render ${i + 1} returned ${rc}: ${lastError()}`)
+    most = Math.max(most, call('frameos_wasm_memory_used', 'number', [], []))
+  }
+  if (new Set(asked).size !== RENDERS) fail(`${label}: asked for ${new Set(asked).size} pictures in ${RENDERS} renders`)
+  // (A tenth of the reserve for what a render leaves beside its pictures.)
+  if (most > LIMIT - RESERVE * 0.9) fail(`${label}: ${LIMIT - most} bytes left of the ${RESERVE} a board keeps`)
+  console.log(`ok: ${label}: ${RENDERS} pictures, ${Math.round((LIMIT - most) / 1024)} KB left at the least`)
 }
