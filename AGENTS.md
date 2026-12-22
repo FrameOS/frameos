@@ -901,6 +901,13 @@
   it (`store_sweep_behind`), and every long hold of the store lock lets go
   between files or 16 KB pieces (`between`), because a render reads its scene
   file under that lock.
+- **`/state` is LittleFS on a board flashed new and SPIFFS on the ones before
+  it** (README "The state partition's file system"), and only
+  `main/fos_state_fs.c` knows which: ask it for the room (`fos_state_fs_info`,
+  `_has_free`), a file's cost and a wipe, never `esp_spiffs_*` or
+  `esp_littlefs_*` (`test_esp32_state_fs.py`), and call `fos_state_fs_freed`
+  after removing something big. There is no migration yet, so the SPIFFS
+  rules here hold: a change is checked on both.
 - A SPIFFS lookup by name (stat/open/remove/rename) is ~0.5 s on the 32 MB
   boards' 24 MB `/state`: the store lists the directory once to learn its slot
   files (never one lookup a slot: 256 of them were two minutes of a boot),

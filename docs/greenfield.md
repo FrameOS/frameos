@@ -57,7 +57,7 @@ are in the doc it names; this page keeps the result and where it lives.*
 | 5.6 The last Nim module out | not planned | 0.1 |
 | 5.7 Shared rules from the wasm build | not started | |
 | 6.1 Drivers as data | in part | the runs as tables (#1311, −4,064 B); the quirks are left |
-| 6.2 `/state` off SPIFFS | not started | |
+| 6.2 `/state` off SPIFFS | in part | a board flashed new has LittleFS (`main/fos_state_fs.c`); the ones in the field keep SPIFFS until there is a migration |
 
 ### The image
 
@@ -517,6 +517,11 @@ switched), over storage chosen for it: a file system whose mount and lookups
 do not grow with the partition (LittleFS, by the bench), or a log of records
 with no names at all. Either reformats `/state`, which for boards in the
 field is a migration behind a required upgrade stop.
+
+**Where it is.** The firmware has both: a blank state partition is made
+LittleFS, one with SPIFFS stays as it is
+(`embedded/esp32/README.md`, "The state partition's file system"). Next: the
+migration, after which SPIFFS and its rules (`fos_spiffs_gc.c`) go.
 
 ## What we keep exactly as it is
 

@@ -9,7 +9,7 @@ server" below).
 
 Reference hardware: ESP32-S3 module with 8MB flash and 8MB+ octal PSRAM.
 The default 8MB profile supports OTA updates with two 3520K app slots and a
-1M SPIFFS state partition for scenes/user data. FrameOS also ships explicit
+1M state partition for scenes/user data. FrameOS also ships explicit
 4MB, 16MB, and 32MB profiles. The 4MB profile has no OTA support because it
 uses a single app slot to leave room for the firmware and state partition.
 
@@ -58,6 +58,8 @@ main/                     boot orchestration + platform modules
                           console's `set`, both planes' pushes, the change log line, the hello's
                           report, walked by one loop each (host-tested)
   fos_scenes.c            /state scene store: a whole set as changes, combined payload, per-scene split, OOM-restart mark, wipe
+  fos_state_fs.c          the state partition's file system, LittleFS or SPIFFS: mount, room, wipe
+  fos_state_usage.c       what LittleFS has in use without a walk of it, and a file's cost there (host-tested)
   fos_slot_cache.c        the scene files read last, kept in PSRAM so a switch skips the SPIFFS lookup (host-tested)
   fos_scene_state.c       scene state across deep sleep: one JSON file per scene under /state (host-tested)
   fos_commands.c          the backend's command queue: pulled once per pass and on a nudge, acked by id;
@@ -1316,8 +1318,9 @@ Sticky, a timer wake reached its scene 3.1 s after the reset instead of
   `fos_assets_sd.c`);
 - the accelerometer sleeps too (`fos_imu_sleep`, power-down instead of 104 Hz
   all night).
-What is left of a wake's boot is SPIFFS: mounting `/state` (1.0 s) and reading
-the scene's file (1.2 s with its parse).
+What is left of such a wake's boot is SPIFFS: mounting `/state` (1.0 s) and
+reading the scene's file (1.2 s with its parse). A board whose `/state` is
+LittleFS has neither ("The state partition's file system").
 
 **Wake on button (2026.8.42).** Right before `esp_deep_sleep` every
 registered `gpio_buttons` pin that sits on a wake-capable pad — an RTC IO
@@ -2428,6 +2431,53 @@ and twice for a free object id), so the first set that needs 70 new slots
 spends 75 s creating them; they are emptied and kept after that, and opening
 one is milliseconds.
 
+### The state partition's file system
+
+`/state` is LittleFS or SPIFFS, whichever the partition holds, and
+`main/fos_state_fs.c` alone knows which: everything else asks it for the room,
+a file's cost or a collection, and never calls `esp_spiffs_*` or
+`esp_littlefs_*`. The boot looks for LittleFS's superblock, then tries SPIFFS,
+and a partition with neither (a new board, an erased one) is made LittleFS. A
+frame in the field keeps its SPIFFS and its scenes: nothing converts one yet.
+The partition table is the same for both (its subtype still says `spiffs`,
+which neither LittleFS nor an update reads). `status` on the console says
+`state_fs: littlefs` or `spiffs`.
+
+Why: a SPIFFS mount and lookup walk the whole partition. On the reTerminal
+Sticky's 24 MB `/state` (a bench firmware, medians of ten wakes from deep
+sleep, 2026-11-29) the mount went from 1,092 ms to 21, and the picture was on
+the panel after 2.51 s instead of 5.03.
+
+To give a board LittleFS, flash it with its flash erased first, which takes
+its scenes and its settings with it, or erase the state partition alone and
+send the scenes again. Its offset and size are the layout's
+(`partitions*.csv`); on the 8 MB one:
+
+```bash
+esptool.py --chip esp32s3 erase_region 0x6f0000 0x100000
+```
+
+**Firmware from before LittleFS formats such a partition** (it mounts SPIFFS
+or makes it), so a board taken back to one loses its scenes.
+
+What differs on LittleFS:
+
+- The scene slots lie in a folder of their own, `/state/s`: LittleFS writes a
+  folder's listing again as a whole when it is full of changes, and a few
+  hundred slots beside the small files that change often made that half a
+  second to a second.
+- An asset's folder is a folder, made by `mkdir` or by the first file written
+  below it, and there are no `.k` markers.
+- There is nothing to collect before a write (`fos_spiffs_gc.c`).
+- LittleFS keeps no count of what is in use, and counting walks every file
+  (0.4 s on that board, at every boot and check-in). So the last count is kept
+  in RTC memory, through a deep sleep, and each block erased since is added:
+  the figure is never under the truth, a removal (`fos_state_fs_freed`) or
+  1/64 of the partition written has it counted again, and "no room" is only
+  ever said after a count (`fos_state_usage.c`, host-tested against LittleFS).
+- Its asserts are out of the image: a file system that is not what it should
+  be fails the call, or the mount, which makes it anew.
+
 ### One scene at a time
 
 A scene can be read, added, replaced or removed on its own (`main/fos_scene_store.c`,
@@ -2498,10 +2548,10 @@ Indicator lost 29 scenes so, its `/state` 89 % full, 2026-12-18); a whole set
 is taken, as it names every scene.
 
 **How much room there is.** `usb_api scene-list` and `GET .../scenes` report
-`storage`: `stateTotalBytes` and `stateUsedBytes` (the SPIFFS partition,
-`esp_spiffs_info`), `scenesBytes` and `sceneCount`, and `sceneBytes`, each
+`storage`: `stateTotalBytes` and `stateUsedBytes` (`fos_state_fs_info`), `scenesBytes` and `sceneCount`, and `sceneBytes`, each
 scene's footprint by id; the index keeps each file's own `bytes`. Every figure
-is in SPIFFS's own units: the pages a file takes, data and index alike, at the
+is in the file system's own units, 4 KB blocks on LittleFS (a scene of 512
+bytes or fewer takes none) and on SPIFFS the pages a file takes, data and index alike, at the
 data a page carries (`fos_spiffs_footprint.c`, checked against IDF's SPIFFS in
 `test_fos_spiffs_gc.c`), so the scenes and the used figure add up. On a 1 MB
 partition (256-byte pages) a 30 KB scene takes about 31 KB; a scene that is
@@ -2884,7 +2934,7 @@ Pico's position too.
 ## OTA
 
 The default 8MB flash profile has an A/B OTA partition table: two 3520K app
-slots (about 3.44MiB each) and a 1M `/state` SPIFFS partition at the end of
+slots (about 3.44MiB each) and a 1M `/state` partition at the end of
 flash for scenes and other user data. The current size-tuned firmware fits in
 either OTA slot, so devices update over the air instead of only USB/browser
 flashing the merged image.

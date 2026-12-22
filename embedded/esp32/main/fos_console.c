@@ -71,6 +71,7 @@
 #include "fos_ota.h"
 #include "fos_scene_state.h"
 #include "fos_scenes.h"
+#include "fos_state_fs.h"
 #include "fos_wifi.h"
 #include "fos_netguard.h"
 #include "fos_tz.h"
@@ -334,6 +335,7 @@ static int cmd_status(int argc, char **argv)
            (int)fos_assets_sd_mounted(), sd_pins,
            (unsigned long)config->assets_sd.max_freq_khz,
            (int)config->assets_sd.autoformat);
+    printf("state_fs:    %s\n", fos_state_fs_name());
     if (fos_assets_flash_active()) {
         printf("assets_flash: on the state partition, %lld KB free for assets\n",
                (long long)(fos_assets_flash_free_bytes() / 1024));
