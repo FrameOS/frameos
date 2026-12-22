@@ -914,11 +914,15 @@ fastest it renders, whatever the chrome's clock says.
 
 `Contents` (`layout-contents`), for the reTerminal Sticky and the X4 Pro: the
 frame as a book. Its home is a contents page, the categories its chapters and
-the scenes its pages, any number of them, and Settings at the bottom right
-opens the frame page where the frame offers one. Next in a chapter goes on to
-the chapter after it, and Home on the last one is back at the contents. A scene has one line at its foot:
-the page, the chapter, and the Wi-Fi signal and the battery where the frame
-can tell. `test_contents_layout.nim` uses it by keys.
+the scenes its pages, any number of them. The first chapter is the frame's
+favourites (docs/scene-switcher.md "Favourites", the same list), numbered i,
+ii, iii as a book's front matter is; a name held in any chapter opens a menu
+that adds or removes one, and a favourite has a star after its name. Settings
+at the bottom right opens the frame page where the frame offers one. Next in a
+chapter goes on to the chapter after it, and Home on the last one is back at
+the contents. A scene has one line at its foot: the page, the chapter, and the
+Wi-Fi signal and the battery where the frame can tell.
+`test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 

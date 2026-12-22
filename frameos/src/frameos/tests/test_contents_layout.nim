@@ -91,13 +91,20 @@ proc wear(layout: string) =
   problems.setLen(0)
   chooseLayout(layout)
 
-proc tapCorner() =
-  ## A finger at the bottom right, where Next, Home and Settings are.
-  for event in ["pointerDown", "pointerUp", "tap"]:
-    let at = %*{"x": W - 60, "y": H - 30, "pointerId": 0, "pointerType": "touch", "button": 0,
+proc touch(x, y: int, events: openArray[string] = ["pointerDown", "pointerUp", "tap"]) =
+  for event in events:
+    let at = %*{"x": x, "y": y, "pointerId": 0, "pointerType": "touch", "button": 0,
       "buttons": (if event == "pointerDown": 1 else: 0)}
     systemSceneExport(SceneSwitcherId).runEvent(shown, ExecutionContext(scene: shown, event: event, payload: at,
       loopIndex: 0, loopKey: ".", nextSleep: -1))
+
+proc hold(x, y: int) = touch(x, y, ["pointerDown", "longPress", "pointerUp"])
+
+proc tapCorner() =
+  ## A finger at the bottom right, where Next, Home and Settings are.
+  touch(W - 60, H - 30)
+
+proc favourites(): JsonNode = parseJson(favouriteScenes())
 
 suite "the Contents layout":
   teardown:
@@ -108,7 +115,9 @@ suite "the Contents layout":
     show("cards")
     check shown.wornLayout.slots.len == 1 and shown.wornLayout.slots[0].visible[3] < H
     home("layout-contents")
-    # Calendars & agendas, Clocks & time, Games, Notes & tools, ...
+    # Favourites, Calendars & agendas, Clocks & time, Games, Notes & tools, ...
+    press("next")
+    press("next")
     press("primary")
     check went().scene == "plans"
     press("next")
@@ -116,10 +125,8 @@ suite "the Contents layout":
     press("primary")
     pass()
     check layoutState(){"chapter"}.getStr() == "Games"
-    # The keys' ring keeps its place down the page: the third line.
-    press("primary")
-    pass()
-    check went().scene == "maze"
+    touch(100, 200)
+    check went().scene == "cards"
     send("back")
     pass()
     check layoutState(){"chapter"}.getStr() == ""
@@ -183,7 +190,56 @@ suite "the Contents layout":
     check tapped().isNil
     frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
     check tapped(){"page"}.getStr() == "frame"
-    # Action alone is the first chapter still, not Settings.
+    # The first line is the first chapter still, not Settings.
     home("layout-contents")
-    press("primary")
-    check went().scene == "plans"
+    touch(100, 150)
+    pass()
+    check layoutState(){"chapter"}.getStr() == "*favourites"
+
+  test "a name held is made a favourite, which come first and by numerals of their own":
+    proc shot(name: string): string =
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"): canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / name & ".png")
+      for y in 0 ..< H:
+        for x in 0 ..< W: result.add char(canvas.getPixel(canvas.dataIndex(x, y)).r)
+    discard favouriteScenes("[]")
+    wear("layout-contents")
+    saveLayoutState("layout-contents", %*{"chapter": "Games"})
+    home("layout-contents")
+    let bare = shot("games")
+    hold(100, 200) # Chess, Cards, Maze
+    discard shot("menu")
+    check layoutState(){"menu"}.getStr() == "cards"
+    check went().scene == ""
+    touch(100, 700) # beside it: shut, and nothing under it pressed
+    check shot("shut") == bare
+    hold(100, 200)
+    pass()
+    send("back") # the menu's alone
+    pass()
+    check layoutState(){"menu"}.getStr() == "" and layoutState(){"chapter"}.getStr() == "Games"
+    for (line, id) in [(200, "cards"), (150, "chess")]:
+      hold(100, line)
+      pass()
+      touch(100, line + 105) # the menu's second
+      pass()
+      check favourites().elems[^1].getStr() == id
+    check shot("starred") != bare
+    send("back")
+    pass()
+    touch(100, 150) # Favourites
+    discard shot("favourites")
+    touch(100, 150) # in the order they were picked
+    check went().scene == "cards"
+    hold(100, 150)
+    pass()
+    touch(100, 255)
+    discard shot("fewer")
+    check favourites() == %*["chess"]
+    # One the frame does not have is kept, and not listed.
+    discard favouriteScenes("""["gone", "chess"]""")
+    pass()
+    touch(100, 150)
+    check went().scene == "chess"
+    discard favouriteScenes("[]")
+    discard shot("none")

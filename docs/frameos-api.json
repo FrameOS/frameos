@@ -1062,6 +1062,20 @@
       ]
     },
     {
+      "name": "favourites",
+      "published": false,
+      "doc": [
+        "A layout's alone, null for any other app: the ids of the scenes made favourites on the frame, in the order they",
+        "were picked, one the frame no longer has among them. A list given is kept in its place (FrameOS 2026.12.8+)."
+      ],
+      "signatures": [
+        {
+          "args": [{"name": "ids", "kind": "array", "optional": true, "ts": "string[]"}],
+          "returns": {"kind": "array", "ts": "string[] | null"}
+        }
+      ]
+    },
+    {
       "name": "hasImage",
       "signatures": [
         {

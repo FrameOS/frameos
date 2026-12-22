@@ -1037,11 +1037,23 @@ proc jsFrame(ctx: ptr JSContext, op: JSValue, arg: JSValue): JSValue {.nimcall.}
   ## a system app: it alone reads the link code it draws, unlinks, and has the
   ## runtime's own side of the page (frame_page.nim), the frame's page being
   ## offered or not.
+  ##
+  ## `frameos.favourites(ids)` is an operation here too, a layout's without
+  ## any permission: which scenes are favourites, and nothing else of the page.
   let e = env(ctx)
   var answer = "!this app's permissions do not include frame"
-  if e != nil and e.runtime.frameGrant:
+  let what = toNimString(ctx, op)
+  if what == "favourites" and e != nil and not e.owner.scene.systemApp:
+    let scene = e.owner.scene
+    answer = ""
+    if scene of InterpretedFrameScene and not InterpretedFrameScene(scene).source.isNil and
+        InterpretedFrameScene(scene).source.isLayout:
+      try:
+        answer = favouriteScenes(toNimString(ctx, arg))
+      except CatchableError:
+        discard
+  elif e != nil and e.runtime.frameGrant:
     let
-      what = toNimString(ctx, op)
       text = toNimString(ctx, arg)
       page = e.owner.scene.systemApp
     answer = "true"
@@ -5270,6 +5282,7 @@ const appJsPrelude* = compactJs("""
       : notes + ":" + (ms ?? 200)),
     storeAction: (action, args) => jsStoreAction(String(action || ""), JSON.stringify(args || {}, __appReplacer)) === true,
     frame: (op, arg) => __frameosOp(jsFrame, "frame", op, arg, op === "apply"),
+    favourites: (ids) => __frameosOp(jsFrame, "favourites", "favourites", ids, !!ids),
     code: (op, arg, j = op === "ask" || op === "save") => __frameosOp(jsCode, "code", op, j ? { ...arg, action: op } : arg, j),
     transfer: (op, arg) => typeof jsTransfer == "function" ? __frameosOp(jsTransfer, "transfer", op, arg, true) : null,
     measureText: (texts, o = {}) => texts.length

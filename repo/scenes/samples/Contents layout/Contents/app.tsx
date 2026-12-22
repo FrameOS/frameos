@@ -10,6 +10,21 @@ const on = (value) => value !== false && value !== 'false'
 
 // The chapters: the scenes by their category's name, by name, the ones with
 // none last. A scene's page is its place in the book, counted through it.
+// A key that is no category's name.
+const FAVOURITES = '*favourites'
+// Numbered as a book's front matter is: i, ii, iii.
+export const roman = (n) =>
+  [[100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]
+    .reduce((said, [worth, letter]) => {
+      for (; n >= worth; n -= worth) said += letter
+      return said
+    }, '')
+
+// The favourites, which a runtime from before 2026.12.8 has not (null): the
+// frame's own list, the same the scene list shows.
+const lovedOf = () => (typeof frameos.favourites === 'function' ? frameos.favourites() : null)
+const love = (id, on) => frameos.favourites((lovedOf() || []).filter((each) => each !== id).concat(on ? [id] : []))
+
 export function chaptersOf(scenes) {
   const by = {}
   for (const scene of scenes) {
@@ -20,7 +35,7 @@ export function chaptersOf(scenes) {
   let page = 1
   return names.map((name) => {
     const pages = by[name].map((scene) => ({ id: scene.id, name: scene.name, page: page++ }))
-    return { name, page: pages[0].page, pages }
+    return { key: name, name, page: pages[0].page, pages }
   })
 }
 
@@ -28,8 +43,9 @@ let leaves = 1 // of the list last drawn
 let onward = null // what its Next does, null where there is none
 
 const turnLeaf = (app, by) => frameos.setState('leaf', Math.max(0, Math.min(leaves - 1, (Number(app.state.leaf) || 0) + by)))
-const openChapter = (name) => {
-  frameos.setState('chapter', name)
+const openChapter = (key) => {
+  frameos.setState('chapter', key)
+  frameos.setState('menu', '')
   frameos.setState('leaf', 0)
 }
 
@@ -37,6 +53,10 @@ export function onEvent(app, context) {
   if (!listShows(app.frame) || app.state.all) return false
   const { direction, role } = context.payload
   if (role) return false // an arrow pressed: the lines' ring
+  if (app.state.menu) {
+    frameos.setState('menu', '')
+    return true
+  }
   if (context.event === 'forward') {
     if (onward) onward()
     return true
@@ -52,9 +72,15 @@ export function onEvent(app, context) {
 
 // A line of the contents: the name, dots, the page.
 const DOTS = ' .'.repeat(60)
-const Line = ({ name, page, size, height, bold, onClick }) => (
-  <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick}>
+const STAR = 'M12 2L15 8.7L22 9.5L16.8 14.3L18.2 21.5L12 17.9L5.8 21.5L7.2 14.3L2 9.5L9 8.7Z'
+const Line = ({ name, page, size, height, bold, star, ink, onClick, onHold }) => (
+  <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick} onLongPress={onHold}>
     <span className={`min-w-0 ${bold ? 'font-bold ' : ''}truncate`}>{name}</span>
+    {star ? (
+      <div className={`shrink-0 pl-[${Math.round(size * 0.25)}px]`}>
+        <svg viewBox="0 0 24 24" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)}><path d={STAR} fill={ink} /></svg>
+      </div>
+    ) : null}
     <div className={`flex flex-1 justify-end overflow-hidden h-[${Math.round(size * 1.3)}px] ml-[${Math.round(size * 0.4)}px]`}>
       <span className="shrink-0 whitespace-nowrap">{DOTS}</span>
     </div>
@@ -104,6 +130,7 @@ export function get(app, context) {
 
   if (!listShows(frame) || !chapters.length) {
     if (app.state.chapter) frameos.setState('chapter', '')
+    if (app.state.menu) frameos.setState('menu', '')
     if (app.state.leaf) frameos.setState('leaf', 0)
     if (app.state.all) frameos.setState('all', false)
     const chapter = chapters.find((c) => c.pages.some((page) => page.id === frame.sceneId))
@@ -125,7 +152,16 @@ export function get(app, context) {
   if (app.state.all) return <yield />
 
   const pad = Math.max(Math.round(u * 8), inset)
-  const open = chapters.find((chapter) => chapter.name === app.state.chapter)
+  const ink = frame.paper ? '#000000' : '#ffffff'
+  // The first chapter: the favourites, in the order they were picked, by
+  // numerals of their own. One the frame no longer has is left out.
+  const loved = lovedOf()
+  if (loved) {
+    const every = chapters.flatMap((chapter) => chapter.pages)
+    const picked = loved.map((id) => every.find((page) => page.id === id)).filter(Boolean)
+    chapters.unshift({ key: FAVOURITES, name: 'Favourites', page: 'i', pages: picked.map((page, i) => ({ ...page, page: roman(i + 1) })) })
+  }
+  const open = chapters.find((chapter) => chapter.key === app.state.chapter)
   const titleSize = Math.round(u * (open ? 8 : 10))
   const title = open ? open.name : String(app.state.title || '').trim() || 'Contents'
   const height = Math.round(u * 10.5)
@@ -133,11 +169,13 @@ export function get(app, context) {
   const foot = Math.round(u * 13)
   const settings = !open && frame.framePage === true
   const lines = open
-    ? open.pages.map((page) => ({ key: page.id, name: page.name, page: page.page, act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
-    : chapters.map((chapter) => ({ key: chapter.name, name: chapter.name, page: chapter.page, act: () => {
-        // A chapter of one page is that page.
-        if (chapter.pages.length === 1) return frameos.dispatch('setCurrentScene', { sceneId: chapter.pages[0].id })
-        openChapter(chapter.name)
+    ? open.pages.map((page) => ({ key: page.id, name: page.name, page: page.page, star: !!loved && loved.includes(page.id),
+        hold: loved ? () => frameos.setState('menu', page.id) : undefined,
+        act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
+    : chapters.map((chapter) => ({ key: chapter.key, name: chapter.name, page: chapter.page, act: () => {
+        // A chapter of one page is that page, but the favourites are a list.
+        if (chapter.key !== FAVOURITES && chapter.pages.length === 1) return frameos.dispatch('setCurrentScene', { sceneId: chapter.pages[0].id })
+        openChapter(chapter.key)
       } }))
   const fit = Math.max(1, Math.floor((H - head - foot - inset) / height))
   leaves = Math.ceil(lines.length / fit)
@@ -145,28 +183,50 @@ export function get(app, context) {
   // Next is the next leaf, after a chapter's last the chapter after it, and
   // after the last chapter the contents again.
   const after = open ? chapters[chapters.indexOf(open) + 1] : null
-  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : open ? () => openChapter(after ? after.name : '') : null
+  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : open ? () => openChapter(after ? after.key : '') : null
+  // A name held: its menu, under its line or over it. The lines and the foot
+  // are nothing to press while it is up, so the keys walk the menu alone.
+  const shown = lines.slice(leaf * fit, leaf * fit + fit)
+  const held = open && app.state.menu ? shown.findIndex((l) => l.key === app.state.menu) : -1
+  const free = held < 0
+  const shut = () => frameos.setState('menu', '')
+  const row = Math.round(u * 12)
+  const under = head + (held + 1) * height
+  const items = free ? [] : [
+    ['Open', shown[held].act],
+    [shown[held].star ? 'Remove from favourites' : 'Add to favourites', () => (love(shown[held].key, !shown[held].star), shut())],
+  ]
   return (
-    <div className={`flex flex-col w-full h-full px-[${pad}px] ${look}`}>
+    <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
       <div className={`h-[${head}px] pt-[${pad}px]`}>
         <div className={`text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
       </div>
-      {lines.slice(leaf * fit, leaf * fit + fit).map((l) => (
-        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} onClick={l.act} />
+      {shown.map((l) => (
+        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} star={l.star} ink={ink}
+          onClick={free ? l.act : undefined} onHold={free ? l.hold : undefined} />
       ))}
+      {open && !shown.length ? <div className={`text-[${Math.round(u * 4.6)}px]`}>Hold a scene's name in any chapter to add it here.</div> : null}
       <div className="flex-1" />
       <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
-        {leaf > 0 ? <div className="flex items-center h-full" onClick={() => turnLeaf(app, -1)}>Earlier</div>
-          : open ? <div className="flex items-center h-full" onClick={() => frameos.setState('chapter', '')}>Chapters</div>
+        {leaf > 0 ? <div className="flex items-center h-full" onClick={free ? () => turnLeaf(app, -1) : undefined}>Earlier</div>
+          : open ? <div className="flex items-center h-full" onClick={free ? () => frameos.setState('chapter', '') : undefined}>Chapters</div>
           : <div className="flex items-center h-full" onClick={() => frameos.setState('all', true)}>Everything</div>}
         <div className="flex-1" />
         {settings ? <div className="flex items-center h-full" onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div> : null}
         {onward ? (
-          <div className={`flex items-center h-full ${settings ? `pl-[${Math.round(u * 6)}px]` : ''}`} onClick={() => onward()}>
+          <div className={`flex items-center h-full ${settings ? `pl-[${Math.round(u * 6)}px]` : ''}`} onClick={free ? () => onward() : undefined}>
             {open && !after && leaf === leaves - 1 ? 'Home' : 'Next'}
           </div>
         ) : null}
       </div>
+      {free ? null : <div className="absolute top-0 left-0 w-full h-full" onClick={shut} />}
+      {free ? null : (
+        <div className={`absolute left-[${pad}px] top-[${under + 2 * row + 4 <= H - inset ? under : under - height - 2 * row - 4}px] w-[${Math.min(W - 2 * pad, Math.round(u * 64))}px] flex flex-col border-2 ${frame.paper ? 'border-black bg-white' : 'border-[#555555] bg-black'}`}>
+          {items.map(([words, act]) => (
+            <div className={`flex items-center h-[${row}px] px-[${Math.round(u * 4)}px] text-[${Math.round(u * 4.6)}px]`} onClick={act}>{words}</div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

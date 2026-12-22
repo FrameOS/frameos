@@ -18,6 +18,7 @@ type LayoutEntry* = object
 const
   NoLayout* = "none" ## the choice that takes every layout away
   ChoiceStateId = "frame-layout"
+  FavouritesStateId = "frame-favourites"
 
 var
   layoutListing*: proc(): seq[LayoutEntry] {.nimcall, gcsafe.}
@@ -47,6 +48,24 @@ proc saveLayoutState*(id: string, state: JsonNode) =
   saved[id] = state
   if not layoutStateWrite.isNil:
     layoutStateWrite(id, state)
+
+proc favouriteScenes*(text = ""): string =
+  ## The scenes made favourites on the frame, ids in the order they were
+  ## picked, as JSON text (docs/scene-switcher.md "Favourites"): the frame's
+  ## own, kept beside its layout choice and told to no plane. A list given is
+  ## kept first (ids, each once, at most 256).
+  if text.len > 0:
+    let ids = newJArray()
+    let asked = parseJson(text)
+    if asked.kind == JArray:
+      for id in asked.elems:
+        if id.kind == JString and id.getStr().len in 1 .. 256 and ids.len < 256 and id notin ids.elems:
+          ids.elems.add id
+    let state = newJObject()
+    state["ids"] = ids
+    saveLayoutState(FavouritesStateId, state)
+  let ids = savedLayoutState(FavouritesStateId){"ids"}
+  if ids.isNil or ids.kind != JArray: "[]" else: $ids
 
 when not defined(frameosEmbedded):
   # The choice is the render thread's. A save on the frame's own API (the

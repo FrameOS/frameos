@@ -470,7 +470,9 @@ keep the frame's layout choice (`frame-layout`, layout_choice.nim): the Pi's
 `state/scene-frame-favourites.json`, an ESP32's scene state store. The
 switcher reads and writes it through `frameos.frame("favourites", ids)`
 (`frame_page.nim`: a list given is kept, the list kept is the answer), an
-operation of the system apps' door, not a native of its own. A favourite the
+operation of the system apps' door, not a native of its own. A layout reads and
+writes the same list with `frameos.favourites(ids)` (2026.12.8), which needs no
+permission and is null for any app that is no layout. A favourite the
 frame no longer has is left out of the list and kept: a scene that comes back
 is a favourite again.
 
