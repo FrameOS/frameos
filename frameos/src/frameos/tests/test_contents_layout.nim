@@ -324,6 +324,19 @@ suite "the Contents layout":
     send("back", %*{"direction": "prev"})
     check not went().home
 
+  test "Up is the contents from any page of a chapter, and stands nowhere else":
+    for chapter in ["*favourites", "Games", "Weather"]:
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": chapter})
+      home("layout-contents")
+      let page = pass()
+      if chapter == "Games" and existsEnv("FRAMEOS_LAYOUT_SHOTS"):
+        page.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "up.png")
+      touch(100, H - 30) # "Prev", a dot, "Up"
+      pass()
+      check layoutState(){"chapter"}.getStr() == ""
+      check went().scene == ""
+
   test "a swipe back, or the list asked for, is the contents from any leaf":
     let looped = newEventLoop(EventHost(
       requestRender: proc() = discard,

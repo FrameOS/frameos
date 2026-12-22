@@ -575,8 +575,19 @@ export function get(app, context) {
       {foot ? (
         <div className={`flex shrink-0 items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
           {backward ? (
-            <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
-              Prev
+            <div className="flex items-center h-full">
+              <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
+                Prev
+              </div>
+              {open ? <span className={`pl-[${Math.round(u * 2.4)}px]`}>·</span> : null}
+              {open ? (
+                <div
+                  className={`flex items-center h-full pl-[${Math.round(u * 2.4)}px] pr-[${Math.round(u * 8)}px]`}
+                  onClick={free ? () => openChapter('') : undefined}
+                >
+                  Up
+                </div>
+              ) : null}
             </div>
           ) : settings && !finds ? (
             <div
