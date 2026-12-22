@@ -70,6 +70,9 @@ export function onEvent(app, context) {
   return true
 }
 
+const two = (n) => String(n).padStart(2, '0')
+const clock = (now, twentyFour) => `${twentyFour ? two(now.getHours()) : now.getHours() % 12 || 12}:${two(now.getMinutes())}`
+
 // A line of the contents: the name, dots, the page.
 const DOTS = ' .'.repeat(60)
 const STAR = 'M12 2L15 8.7L22 9.5L16.8 14.3L18.2 21.5L12 17.9L5.8 21.5L7.2 14.3L2 9.5L9 8.7Z'
@@ -162,6 +165,10 @@ export function get(app, context) {
   const open = chapters.find((chapter) => chapter.key === app.state.chapter)
   const titleSize = Math.round(u * (open ? 8 : 10))
   const title = open ? open.name : String(app.state.title || '').trim() || 'Contents'
+  // The time, beside the contents' title alone: drawn as the minute turns.
+  const now = new Date()
+  const twentyFour = on(app.state.twentyFourHour)
+  if (!open) frameos.setNextSleep(60 - now.getSeconds())
   const height = Math.round(u * 10.5)
   const head = pad + Math.round(titleSize * 1.2) + Math.round(u * 6)
   const foot = Math.round(u * 13)
@@ -196,8 +203,14 @@ export function get(app, context) {
   ]
   return (
     <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
-      <div className={`h-[${head}px] pt-[${pad}px]`}>
-        <div className={`text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
+      <div className={`flex items-start h-[${head}px] pt-[${pad}px]`}>
+        <div className={`flex-1 min-w-0 text-[${titleSize}px] font-bold leading-tight truncate`}>{title}</div>
+        {open ? null : (
+          <div className={`shrink-0 pl-[${Math.round(u * 4)}px] text-[${titleSize}px] leading-tight text-[#808080]`}>
+            {clock(now, twentyFour)}
+            {twentyFour ? null : <span className={`text-[${Math.round(titleSize * 0.45)}px]`}>{now.getHours() < 12 ? ' AM' : ' PM'}</span>}
+          </div>
+        )}
       </div>
       {shown.map((l) => (
         <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} star={l.star} ink={ink}

@@ -32,6 +32,14 @@
         "persist": "disk"
       },
       {
+        "name": "twentyFourHour",
+        "type": "boolean",
+        "label": "24-hour clock",
+        "value": "true",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
         "name": "chapter",
         "type": "string",
         "value": "",

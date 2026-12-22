@@ -134,6 +134,21 @@ suite "the Contents layout":
     send("back")
     check went().home
 
+  test "the time stands in grey beside the contents' title, and nowhere else":
+    proc greys(image: Image): int =
+      ## Pixels of the time's own grey, right of the title.
+      for y in 20 ..< 110:
+        for x in W div 2 ..< W:
+          if image[x, y] == rgbx(128, 128, 128, 255): inc result
+    wear("layout-contents")
+    home("layout-contents")
+    check greys(pass()) > 50
+    layoutState()["twentyFourHour"] = %false
+    check greys(pass()) > 50
+    # A chapter's page has none.
+    layoutState()["chapter"] = %"Games"
+    check greys(pass()) == 0
+
   test "Next goes on through the chapters, and from the last one home":
     for turn in [tapCorner, proc() = send("forward")]:
       wear("layout-contents")
