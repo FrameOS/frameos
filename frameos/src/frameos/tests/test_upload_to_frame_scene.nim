@@ -304,6 +304,49 @@ suite "the Upload to frame scene":
     for problem in problems:
       check "httpRequest failed: offline" in problem
 
+  test "with nowhere to save, says so and gives no code, until there is":
+    # A board with a card slot and no card in: its assets folder is not there
+    # and cannot be made (here: its parent is a file).
+    let blocker = assets & "-slot"
+    writeFile(blocker, "")
+    storageInternalPath = assets
+    defer:
+      storageInternalPath = ""
+      removeFile(blocker)
+    for (w, h) in [(480, 800), (800, 480), (240, 240)]:
+      reset()
+      let config = frame(w, h)
+      config.assetsPath = blocker / "assets"
+      let scene = load(config, %*{"service": Service, "contrast": if h == 800: "high" else: "auto"})
+      let image = draw(scene, config, "no card " & $w & "x" & $h)
+      check relay.sessions == 0
+      check image.dark(0, 0, w, h) > 200
+      # The card is in: Check again finds it, and there is a code.
+      config.assetsPath = assets
+      sleep(450)
+      discard draw(scene, config, "waiting")
+      check relay.sessions == 0
+      for y in countup(h div 2, h - 4, 8):
+        scene.tap(w div 2, y)
+      discard draw(scene, config, "card in")
+      check relay.sessions == 1
+      check not fileExists(assets / ".upload-check")
+
+  test "a code from before stops working when the card is gone":
+    let config = frame(480, 800)
+    let scene = load(config)
+    discard draw(scene, config, "code")
+    check relay.sessions == 1
+    let session = scene.state{"session"}.copy()
+    let blocker = assets & "-slot"
+    writeFile(blocker, "")
+    defer: removeFile(blocker)
+    config.assetsPath = blocker / "assets"
+    let again = load(config, %*{"service": Service, "session": session})
+    discard draw(again, config, "gone")
+    check relay.closed == 1
+    check relay.sessions == 1
+
   test "in high contrast for a panel of inks":
     let config = frame(800, 480)
     let scene = load(config, %*{"service": Service, "contrast": "high", "frameName": "the kitchen frame"})

@@ -69,6 +69,23 @@ export function safeFolder(folder) {
 
 export const pathIn = (folder, name) => (folder ? `${folder}/${name}` : name)
 
+// Why no file can be kept here, or null: { title, text } for the screen. Tried
+// with a file of two bytes, because nothing else says it: a frame with an
+// empty card slot lists its assets folder as empty, and one with no slot
+// keeps its assets in the internal storage, where this works.
+export function savingProblem(app) {
+  const probe = '.upload-check'
+  if (frameos.writeAsset(probe, 'b2s=')) {
+    frameos.deleteAsset(probe)
+    return null
+  }
+  const storages = Array.isArray(app.frame.storages) ? app.frame.storages : []
+  const noCard = storages.length > 0 && !storages.some((s) => s && s.id === 'assets') && !(frameos.listAssets('', { shallow: true }) || []).length
+  return noCard
+    ? { title: 'No TF card', text: 'Files are saved on a TF card, and this frame has none in. Put one in and restart the frame.' }
+    : { title: 'No room for files', text: "The frame's storage is full or cannot be written to. Make some room, then check again." }
+}
+
 // The first of "photo.jpg", "photo (2).jpg", ... that is not there.
 export function freeName(folder, name) {
   if (!frameos.assetExists(pathIn(folder, name))) return name
