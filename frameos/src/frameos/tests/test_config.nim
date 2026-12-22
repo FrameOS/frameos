@@ -212,7 +212,7 @@ block test_a_hyperpixel_never_given_an_event_map_swipes_back_forward_and_to_the_
     # for a frame that has none; the owner's, an empty one included, wins.
     # An Android frame is a touch screen with no keys too.
     for device in ["pimoroni.hyperpixel4sq_touch", "pimoroni.hyperpixel4_touch", "pimoroni.hyperpixel2r",
-                   "android.frame"]:
+                   "framebuffer", "android.frame"]:
         let config = parseFrameConfig($(%*{"device": device}))
         doAssert config.eventMap.kind == JArray
         doAssert config.eventMap.len == 4
@@ -235,7 +235,7 @@ block test_a_hyperpixel_never_given_an_event_map_swipes_back_forward_and_to_the_
     let own = parseFrameConfig($(%*{"device": "pimoroni.hyperpixel4sq_touch", "eventMap": [
         {"event": "tap", "emit": "render", "as": {}}]}))
     doAssert own.eventMap.len == 1 and own.eventMap[0]["event"].getStr == "tap"
-    doAssert parseFrameConfig($(%*{"device": "framebuffer"})).eventMap.isNil
+    doAssert parseFrameConfig($(%*{"device": "web_only"})).eventMap.isNil
 
 block test_an_inky_impression_never_given_an_event_map_has_the_standard_keys:
     # docs/buttons.md: A held is the scene list, D pressed back and held the

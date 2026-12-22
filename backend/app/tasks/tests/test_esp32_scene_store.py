@@ -453,7 +453,7 @@ def test_old_scene_files_are_emptied_off_the_render_task():
     assert "if (s_hooks.between) s_hooks.between();" in store["fos_scene_store_sweep"]
     assert store["apply_and_retire"].count("if (s_hooks.between) s_hooks.between();") == 2
     # One listing, never a lookup a slot.
-    assert "opendir(s_dir)" in store["learn_slot_files"]
+    assert "opendir(slots_dir())" in store["learn_slot_files"]
 
 
 def test_room_on_state_is_made_in_one_walk():

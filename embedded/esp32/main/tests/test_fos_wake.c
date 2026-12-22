@@ -356,6 +356,17 @@ static void test_the_radio_rests_on_the_cell(void)
     CHECK(!fos_wake_radio_rests(false, false), "on USB it listens all the time");
 }
 
+static void test_an_access_point_that_refused_is_asked_again(void)
+{
+    CHECK(fos_wake_same_ap_again(202), "auth_fail: it held the link from before the sleep");
+    CHECK(fos_wake_same_ap_again(203), "assoc_fail");
+    CHECK(fos_wake_same_ap_again(6) && fos_wake_same_ap_again(7), "a frame out of turn");
+    CHECK(!fos_wake_same_ap_again(201), "not found: scan");
+    CHECK(!fos_wake_same_ap_again(200), "its beacons stopped: scan");
+    CHECK(!fos_wake_same_ap_again(2), "no answer in time: scan");
+    CHECK(!fos_wake_same_ap_again(15) && !fos_wake_same_ap_again(204), "a wrong password is not asked twice");
+}
+
 static void test_a_locked_frame_wakes_for_its_unlock_keys_alone(void)
 {
     /* The reTerminal Sticky: AI on GPIO 4, UP and DOWN, its lock, on 5 and 6. */
@@ -405,6 +416,7 @@ int main(void)
     test_a_pass_longer_than_its_interval_rests_as_long();
     test_a_touch_board_never_waits_for_wifi_unless_nobody_tapped();
     test_the_radio_rests_on_the_cell();
+    test_an_access_point_that_refused_is_asked_again();
     printf("%s: %d checks, %d failures\n", g_failures ? "FAILED" : "ok",
            g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

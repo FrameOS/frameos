@@ -421,7 +421,10 @@ and a value typed into the field wins, so one scene can have a key of its own.
 { "name": "apiKey", "label": "API key", "type": "string", "secret": true, "value": "", "settingsKey": "openAI.apiKey" }
 ```
 
-- The app reads `app.config.apiKey` as any field, `""` when there is no key.
+- The app reads `app.config.apiKey` as any field, `""` when there is no key,
+  and puts it in the request itself, to that service alone:
+  ``headers: { Authorization: `Bearer ${app.config.apiKey}` }``. Never draw
+  it, log it or save it in state.
   In a scene that is one app the field may be one of the scene's, read as
   `app.state.apiKey`. In a scene of nodes it goes on the app's field.
 - The keys: `openAI.apiKey`, `unsplash.accessKey`, `homeAssistant.url`,

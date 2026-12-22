@@ -26,6 +26,7 @@ import {
   TOUCH_PRESETS,
   boardFromQuery,
   boardLayouts,
+  boardScenePresets,
   defaultBoardLayout,
   defaultScenePreset,
   flasherLayoutGroups,
@@ -47,6 +48,7 @@ import {
   starterSceneSet,
   type StandaloneChoices,
 } from "../../../../../../cloud-frontend/src/flasher/standalone";
+import { BEST_FOR_BOARD, REAL_APPS } from "../../../../../../cloud-frontend/src/flasher/scenePicks";
 import { storeCoversFromListing } from "../../../../../../cloud-frontend/src/flasher/sampleList";
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from "../../../../../../frontend/src/utils/voiceChat";
 
@@ -156,6 +158,21 @@ describe("standaloneProvisioning", () => {
     ]);
     // Every other board picks from every panel.
     expect(standaloneBoards.find((board) => board.key === "seeed_xiao_ee04")!.panelChoices).toEqual([]);
+  });
+
+  it("offers a 7.5\" V2 in 4 grays unless black and white is picked", () => {
+    for (const key of ["trmnl_og_diy_kit", "seeed_reterminal_e1001"]) {
+      const board = standaloneBoards.find((candidate) => candidate.key === key)!;
+      expect(board.panelSelectable).toBe(true);
+      expect(board.panelChoices.map((choice) => choice.key)).toEqual(["EPD_7in5_V2_gray", "EPD_7in5_V2"]);
+      const own = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2_gray" })).settings;
+      expect(own.map((setting) => setting.key)).not.toContain("panel");
+      const mono = standaloneProvisioning(choices({ board: key, panel: "EPD_7in5_V2" })).settings;
+      expect(mono.slice(0, 2)).toEqual([
+        { key: "hardware", value: key, secret: false },
+        { key: "panel", value: "EPD_7in5_V2", secret: false },
+      ]);
+    }
   });
 
   it("wires any other S3 by its panel, the XIAO's pins unless told", () => {
@@ -308,7 +325,7 @@ describe("the layout picked for a board", () => {
       "Top bar",
     ]);
     expect(flasherLayoutGroups("seeed_reterminal_sticky", layouts).map((group) => group.title)).toEqual([
-      "Made for this board",
+      "Premium layouts",
       "Desktops",
       "Full screen",
     ]);
@@ -413,6 +430,22 @@ describe("the boards' screens", () => {
     });
   });
 });
+
+/** The samples as cloud-frontend/build.mjs reads them. */
+function repoSampleIndex() {
+  const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
+  return flasherSampleIndex(
+    readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => ({
+        name: entry.name,
+        title: entry.name,
+        description: "",
+        hasImage: true,
+        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
+      })),
+  );
+}
 
 describe("the scenes to start with", () => {
   function sample(name: string, overrides: Partial<FlasherSample> = {}): FlasherSample {
@@ -557,18 +590,8 @@ describe("the scenes to start with", () => {
   });
 
   it("ticks of the repo's samples, for Everything, a set a board takes with a layout", () => {
-    // The samples as cloud-frontend/build.mjs reads them: more scenes than a set holds.
-    const root = fileURLToPath(new URL("../../../../../../repo/scenes/samples/", import.meta.url));
-    const sources = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => ({
-        name: entry.name,
-        title: entry.name,
-        description: "",
-        hasImage: true,
-        scenes: readRepoScenes(join(root, entry.name, "scenes.json")),
-      }));
-    const index = flasherSampleIndex(sources);
+    // More scenes than a set holds.
+    const index = repoSampleIndex();
     const board = { touch: true, fast: true, microphone: true, flashSize: "32MB" };
     for (const most of [STANDALONE_MAX_SCENES_BEFORE, STANDALONE_MAX_SCENES]) {
       const { picked, noRoom } = presetPicks("everything", index.samples, board, most);
@@ -577,6 +600,49 @@ describe("the scenes to start with", () => {
       expect(pickedScenesProblem(everything, board, index.samples, most)).toBeNull();
       expect(picked.length + noRoom.length).toBe(index.samples.length);
     }
+  });
+
+  it("has a set of its own for the Sticky and the X4 Pro, first and picked to start with", () => {
+    const labels = (board: string) => boardScenePresets(board).map((preset) => preset.label);
+    expect(labels("seeed_reterminal_sticky").slice(0, 2)).toEqual(["Best for Sticky", "Real Applications"]);
+    expect(labels("xteink_x4_pro").slice(0, 2)).toEqual(["Best for X4 Pro", "Real Applications"]);
+    expect(labels("seeed_reterminal_e1002")[0]).toBe("Real Applications");
+    expect(defaultScenePreset("seeed_reterminal_sticky")).toBe("best");
+    expect(defaultScenePreset("xteink_x4_pro")).toBe("best");
+    expect(defaultScenePreset("seeed_reterminal_e1002")).toBe("starter");
+  });
+
+  it("ticks, for the hand-picked sets, samples the flasher offers, and all of them fit", () => {
+    const { samples: offered, layouts } = repoSampleIndex();
+    const names = offered.map((entry) => entry.name);
+    expect(REAL_APPS.filter((name) => !names.includes(name))).toEqual([]);
+    for (const [board, best] of Object.entries(BEST_FOR_BOARD)) {
+      const listed = [...REAL_APPS, ...best!.scenes];
+      expect(listed.filter((name) => !names.includes(name)), board).toEqual([]);
+      expect(new Set(listed).size, board).toBe(listed.length);
+      const kind = standaloneBoardKind(board);
+      const { picked, noRoom } = presetPicks("best", offered, kind, undefined, board);
+      expect(noRoom, board).toEqual([]);
+      // Every real app the board can run, then the rest.
+      expect(picked).toEqual(expect.arrayContaining(presetPicks("apps", offered, kind).picked));
+      const layout = layouts.find((entry) => entry.devices.includes(board)) ?? null;
+      expect(pickedScenesProblem(pickedScenes(offered, picked, layout), kind, offered), board).toBeNull();
+    }
+    // It has no microphone and no accelerometer.
+    const reader = presetPicks("best", offered, standaloneBoardKind("xteink_x4_pro"), undefined, "xteink_x4_pro").picked;
+    expect(reader).not.toContain("Voice memos");
+    expect(reader).not.toContain("Marble maze");
+  });
+
+  it("leaves an app that takes only taps out of the real applications on a board of keys", () => {
+    const apps = [
+      sample("Scene store", { store: true }),
+      sample("Browser", { needs: ["touch", "keys", "buttons"] }),
+      sample("Sketchbook", { needs: ["touch"] }),
+      sample("Weather"),
+    ];
+    expect(presetPicks("apps", apps, paper).picked).toEqual(["Scene store", "Browser", "Weather"]);
+    expect(presetPicks("apps", apps, stickyKind).picked).toEqual(["Scene store", "Browser", "Sketchbook", "Weather"]);
   });
 
   it("holds as many scenes as the firmware of the release it writes", () => {

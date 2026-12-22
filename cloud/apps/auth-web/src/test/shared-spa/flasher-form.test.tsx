@@ -125,7 +125,7 @@ describe("the flasher's scenes on a board with no microphone", () => {
     );
     expect(flasherLogic.values.boardKind.microphone).toBe(false);
     expect(listed()).toEqual(["Scene store", "Clock"]);
-    actions.applyPreset("everything");
+    actions.applyPreset("everything", true);
     expect(flasherLogic.values.picked).not.toContain("Voice memos");
     // A pick kept from a board that has one does not go to this one.
     actions.setPicks(["Clock", "Voice memos"], null, []);
@@ -135,5 +135,36 @@ describe("the flasher's scenes on a board with no microphone", () => {
     expect(flasherLogic.values.boardKind.microphone).toBe(true);
     expect(listed()).toContain("Voice memos");
     expect(flasherLogic.values.chosenScenes.samples.map((entry) => entry.name)).toContain("Voice memos");
+  });
+});
+
+describe("the flasher's sets of scenes", () => {
+  const preset = () => flasherLogic.values.preset;
+
+  it("start a board on its own set, until another is picked", () => {
+    renderFlasher("Europe/Brussels");
+    const { actions } = flasherLogic;
+    expect(preset()).toBe("starter");
+    actions.setBoard("seeed_reterminal_sticky");
+    expect(preset()).toBe("best");
+    // A board with no set of its own has no such button.
+    actions.setBoard("seeed_reterminal_e1002");
+    expect(preset()).toBe("starter");
+    // One picked by hand stays on the next board.
+    actions.applyPreset("apps", true);
+    actions.setBoard("xteink_x4_pro");
+    expect(preset()).toBe("apps");
+    // Unless that board does not have it.
+    actions.applyPreset("best", true);
+    actions.setBoard("seeed_reterminal_e1002");
+    expect(preset()).toBe("starter");
+    actions.setBoard("seeed_reterminal_sticky");
+    expect(preset()).toBe("best");
+  });
+
+  it("send a network's name as it is typed, spaces and all", () => {
+    renderFlasher("Europe/Brussels");
+    fireEvent.change(screen.getAllByLabelText("Wi-Fi network")[0]!, { target: { value: "Cafe Wifi " } });
+    expect(flasherLogic.values.choices.wifi?.ssid).toBe("Cafe Wifi ");
   });
 });

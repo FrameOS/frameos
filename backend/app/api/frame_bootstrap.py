@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.config import config, normalize_ingress_path
 from app.api.project_scope import project_get_or_404
 from app.database import get_db
+from app.drivers.devices import is_hdmi_device
 from app.models.frame import (
     Frame,
     frame_has_shell_access,
@@ -279,7 +280,7 @@ def _frame_bootstrap_script(db: Session, frame: Frame) -> str:
     frameos_service_after = "After=network.target"
     frameos_service_conflicts = ""
     frameos_service_tty = ""
-    if frame.device == "framebuffer":
+    if is_hdmi_device(frame.device):
         frameos_service_after = "After=network.target getty@tty1.service"
         frameos_service_conflicts = "Conflicts=getty@tty1.service"
         frameos_service_tty = (

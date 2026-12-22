@@ -25,6 +25,24 @@ export const piDeviceGroups: DeviceGroup[] = [
         "label": "HDMI / Framebuffer"
       },
       {
+        "value": "hdmi.waveshare_5in0_1080x1080",
+        "label": "Waveshare 5\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
+        "value": "hdmi.waveshare_7in0_1080x1080",
+        "label": "Waveshare 7\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
+        "value": "hdmi.waveshare_8in2_1080x1080",
+        "label": "Waveshare 8.2\" 1080x1080 Round LCD (HDMI)",
+        "width": 1080,
+        "height": 1080
+      },
+      {
         "value": "http.upload",
         "label": "HTTP upload"
       },
@@ -1309,6 +1327,11 @@ export const esp32Panels: { key: string; label: string; pictureBytes: number }[]
     "key": "EPD_7in5_V2",
     "label": "Waveshare 7.5\" (V2) 800x480 Black/White",
     "pictureBytes": 48000
+  },
+  {
+    "key": "EPD_7in5_V2_gray",
+    "label": "Waveshare 7.5\" (V2 GRAY) 800x480 4 Grayscale",
+    "pictureBytes": 96000
   },
   {
     "key": "EPD_7in5b_V2",

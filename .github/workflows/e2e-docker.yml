@@ -498,6 +498,14 @@ jobs:
             embedded/esp32/main/tests/test_fos_spiffs_gc.c /tmp/spiffs_obj/*.o \
             -o /tmp/test_fos_spiffs_gc
           /tmp/test_fos_spiffs_gc
+          # What /state holds on LittleFS and what a file costs there, against
+          # LittleFS as the image links it (fos_state_usage.c): the sources
+          # the component manager fetched for the build above.
+          lfs=embedded/esp32/managed_components/joltwallet__littlefs/src/littlefs
+          cc -std=c11 -Wall -Wextra -O2 -Iembedded/esp32/main -I"$lfs" \
+            embedded/esp32/main/fos_state_usage.c embedded/esp32/main/tests/test_fos_state_usage.c \
+            "$lfs/lfs.c" "$lfs/lfs_util.c" -o /tmp/test_fos_state_usage
+          /tmp/test_fos_state_usage
           # The JSON depth pre-scan that guards the 8-10 KB parser tasks.
           cc -std=c11 -Wall -Wextra -Werror -O2 -Iembedded/esp32/main \
             embedded/esp32/main/fos_json_guard.c embedded/esp32/main/tests/test_fos_json_guard.c \

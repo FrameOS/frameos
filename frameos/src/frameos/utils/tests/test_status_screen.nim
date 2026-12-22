@@ -89,3 +89,30 @@ suite "status screen":
       for x in 0 ..< a.width:
         if a[x, y] != b[x, y]: inc differing
     check differing > 50
+
+  test "on a round panel nothing is drawn under the bezel, however much there is to say":
+    var rows = @[("Name", "kitchen"), ("Device", "hdmi.waveshare_5in0_1080x1080 · 1080×1080")]
+    for i in 1 .. 9: rows.add ("Remote control", "enabled (no shell access), signed commands")
+    for size in [480, 1080]:
+      for (scenes, coded) in [(0, false), (3, false), (60, false), (60, true)]:
+        var screen = StatusScreen(round: true, dark: true, rows: rows, buttons: {sbScenes, sbSettings},
+          status: "No scenes installed yet. Open http://kitchen.local:8787 or http://192.168.1.50:8787 to add one.",
+          bar: "Last button: Next (GPIO 5) at 14:32:05", footer: "FrameOS v2026.12.7", notes: @["Installed scenes"])
+        for i in 1 .. scenes: screen.notes.add $i & ". A scene"
+        if coded:
+          let qr = newImage(size div 3, size div 3)
+          qr.fill(color(1, 1, 1, 1))
+          screen.aside = StatusAside(title: "Connect to FrameOS Cloud", code: "ABCD-EFGH", qr: qr,
+            hint: "Scan, or enter the code at https://cloud.frameos.net/link")
+        let image = newImage(size, size)
+        let buttons = drawStatusScreen(image, screen)
+        check buttons.len == 2
+        let middle = size.float / 2
+        var outside, inside = 0
+        for y in 0 ..< size:
+          for x in 0 ..< size:
+            if image[x, y].r > 60:
+              if hypot(x.float + 0.5 - middle, y.float + 0.5 - middle) > middle - 12: inc outside
+              else: inc inside
+        check outside == 0
+        check inside > 1000

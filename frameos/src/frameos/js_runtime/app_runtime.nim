@@ -3175,11 +3175,17 @@ proc settingAt(e: JsAppEvalEnv, path: openArray[string]): JsonNode =
       "JS app getSetting: settings namespace \"" & namespace &
       "\" is not declared in the app config's \"settings\" list")
     return nil
-  # A key typed on the frame wins over the one a plane sent (frame_service_keys.nim).
-  result = withServiceKeys(e.owner.frameConfig.settings, namespace)
+  # What a plane sent is every scene's groups together: this one gets those
+  # it was granted. A key typed on the frame wins over the one a plane sent,
+  # and is every scene's (frame_service_keys.nim).
+  let grants = if e.owner.scene.isNil: nil else: e.owner.scene.settingGrants
+  let granted = grants.isNil or (grants.kind == JArray and newJString(namespace) in grants.elems)
+  result = withServiceKeys(if granted: e.owner.frameConfig.settings else: newJObject(), namespace)
   for part in path:
-    if result.isNil: return
+    if result.isNil: break
     result = result{part}
+  if result.isNil and not granted:
+    frameos_apps.logError(e.owner, "JS app getSetting: this scene was not given the \"" & namespace & "\" keys")
 
 proc settingsLinks(e: JsAppEvalEnv, view: int32): seq[tuple[name, key: string]] =
   ## The fields with a `settingsKey` of `app.config`, or of `app.state` in a

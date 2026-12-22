@@ -31,7 +31,6 @@
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_tls_errors.h"
@@ -493,6 +492,8 @@ size_t fos_psram_largest_free_block(void)
 /* main/fos_assets_flash.c, absent from a build without it. */
 extern int64_t fos_assets_flash_free_bytes_at(const char *path) __attribute__((weak));
 extern int64_t fos_assets_flash_changes(void) __attribute__((weak));
+/* main/fos_state_fs.c: the state partition's room, whichever file system it has. */
+extern esp_err_t fos_state_fs_info(size_t *total, size_t *used) __attribute__((weak));
 
 /* How many times the assets on the flash changed (fos_assets_flash.h), -1
  * where the assets are not on the flash: utils/font.nim asks the fonts folder
@@ -508,14 +509,14 @@ int64_t fos_vfs_assets_changes(void)
  * partition (it filled the partition, failed, and disabled the disk tier
  * every boot on the generic 8 MB layout). newlib has no statvfs on the
  * ESP-IDF VFS, so the answer comes from the two mounts the firmware makes:
- * the SPIFFS state partition and the FAT SD card at the assets root. -1 for
+ * the state partition and the FAT SD card at the assets root. -1 for
  * anything else — "unknown", and the write itself stays the last check. */
 int64_t fos_vfs_free_bytes(const char *path)
 {
     if (path == NULL || path[0] != '/') return -1;
     if (strncmp(path, "/state", 6) == 0 && (path[6] == '\0' || path[6] == '/')) {
         size_t total = 0, used = 0;
-        if (esp_spiffs_info("state", &total, &used) != ESP_OK) return -1;
+        if (!fos_state_fs_info || fos_state_fs_info(&total, &used) != ESP_OK) return -1;
         return total > used ? (int64_t)(total - used) : 0;
     }
     /* A path on the state partition's files (the internal storage, and the

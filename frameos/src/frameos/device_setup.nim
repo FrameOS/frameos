@@ -1,4 +1,5 @@
 import std/[json, os, sequtils, sets, strutils, times]
+import frameos/hdmi_panels
 import frameos/privileged
 import frameos/utils/process
 import frameos/utils/system
@@ -409,6 +410,20 @@ proc setupBootConfig*(requestedLines: seq[string], bootConfigPath = ""): SetupRe
     setupLog("FrameOS setup: boot config: already up to date (" & path & ")")
     return
   setupLog("FrameOS setup: boot config: updating " & path)
+  writePrivilegedFile(path, applied.content)
+  result.rebootRequired = true
+
+proc setupHdmiPanel*(device: string, bootConfigPath = ""): SetupResult =
+  ## The HDMI timings of the panel the frame has, and of no other
+  ## (hdmi_panels.nim). Run for every device: a frame moved off such a panel
+  ## must not keep its mode. A host without a config.txt is no Pi: nothing.
+  let path = if bootConfigPath.len > 0: bootConfigPath else: detectBootConfigPath()
+  if not fileExists(path):
+    return
+  let applied = applyHdmiPanel(readFile(path), device)
+  if not applied.changed:
+    return
+  setupLog("FrameOS setup: HDMI panel: updating " & path)
   writePrivilegedFile(path, applied.content)
   result.rebootRequired = true
 

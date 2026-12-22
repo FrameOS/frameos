@@ -25,6 +25,7 @@ import frameos/boot_network
 import frameos/frame_settings_hooks
 from frameos/frame_settings_lock import framePageOffered
 import frameos/app_settings
+import frameos/hdmi_panels
 import frameos/panel_shape
 import frameos/status_buttons
 import frameos/version
@@ -35,17 +36,13 @@ let PUBLIC_STATE_FIELDS*: seq[StateField] = @[]
 let PERSISTED_STATE_KEYS*: seq[string] = @[]
 
 const
-  # HDMI: the mark's three squares cycle the brand colours while this screen
-  # is up — the frame is alive, it just has nothing to show. Paced by how long
-  # a frame takes on this board (render_stats), never by a fixed frame rate.
-  animatedMarkDevices = ["framebuffer"]
   # Plain framebuffer / LCD writes: cheap enough to redraw once a minute for
   # the clock. Everything else (e-ink) keeps the 5-minute refresh and shows
   # the time without seconds — a panel flash a minute is not worth a clock.
   # These are device ids (frame.json's `device`), not driver names: the list
   # used to say "inkyHyperPixel2r", which no frame's device ever is.
+  # HDMI is one too (isHdmiDevice).
   cheapRedrawDevices = [
-    "framebuffer",
     "pimoroni.hyperpixel2r",
     "pimoroni.hyperpixel4",
     "pimoroni.hyperpixel4_touch",
@@ -354,10 +351,10 @@ proc animatesMark*(frameConfig: FrameConfig): bool =
   when defined(frameosWasm) or defined(frameosEmbedded):
     false
   else:
-    frameConfig.device in animatedMarkDevices
+    isHdmiDevice(frameConfig.device)
 
 proc redrawsCheaply*(frameConfig: FrameConfig): bool =
-  frameConfig.device in cheapRedrawDevices
+  frameConfig.device in cheapRedrawDevices or isHdmiDevice(frameConfig.device)
 
 proc markPhaseAt*(epoch: float): float =
   ## Animation phase for wall-clock `epoch`: time-based, so a slow board that

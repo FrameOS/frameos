@@ -563,6 +563,52 @@ static void test_the_store_knows_its_slot_files(void)
     CHECK(!file_exists(FOS_SCENE_STORE_SLOT_TMP_NAME));
 }
 
+static int s_freed = 0;
+static void count_freed(void) { s_freed++; }
+
+/* On LittleFS the slot files lie in a folder of their own (fos_state_fs.h):
+ * the store writes, lists, empties and reads them there, and the index stays
+ * where it was. */
+static void test_slots_in_a_folder_of_their_own(void)
+{
+    fresh_dir();
+    char slots[160];
+    snprintf(slots, sizeof(slots), "%s/s", s_dir);
+    mkdir(slots, 0700);
+    fos_scene_store_set_slots_dir(slots);
+    fos_scene_store_hooks_t hooks = {.freed = count_freed};
+    fos_scene_store_set_hooks(&hooks);
+    s_freed = 0;
+    fos_scene_store_result_t result;
+    CHECK(put_one("{\"id\":\"a\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(put_one("{\"id\":\"b\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(slot_file_exists(slot_of("a")) && file_exists(FOS_SCENE_STORE_INDEX_NAME));
+    char name[32];
+    snprintf(name, sizeof(name), "scene-%d.json", slot_of("a"));
+    CHECK(!file_exists(name));
+    CHECK(s_freed == 0);
+    /* A boot finds them there, and a replaced scene's old file is emptied. */
+    int retired = slot_of("a");
+    fos_scene_store_forget();
+    CHECK(put_one("{\"id\":\"a\",\"name\":\"two\"}", &result) == FOS_SCENE_STORE_OK);
+    CHECK(slot_of("a") != retired);
+    fos_scene_store_sweep();
+    CHECK(slot_file_size(retired) == 0 && s_freed == 1);
+    size_t len = 0;
+    char *body = fos_scene_store_read_scene("b", &len);
+    CHECK(body != NULL && strcmp(body, "{\"id\":\"b\"}") == 0);
+    free(body);
+    for (int slot = 0; slot < FOS_SCENE_STORE_SLOTS; slot++) {
+        char path[192];
+        fos_scene_store_slot_path(slot, path, sizeof(path));
+        remove(path);
+    }
+    rmdir(slots);
+    fos_scene_store_set_slots_dir(NULL);
+    fos_scene_store_hooks_t none = {0};
+    fos_scene_store_set_hooks(&none);
+}
+
 static void test_old_index_without_bytes(void)
 {
     fresh_dir();
@@ -1844,6 +1890,7 @@ int main(void)
     test_a_full_store_still_removes_a_big_scene();
     test_recover_index_after_power_cut();
     test_the_store_knows_its_slot_files();
+    test_slots_in_a_folder_of_their_own();
     test_old_index_without_bytes();
     test_origin_in_the_index();
     test_layouts_and_the_default();

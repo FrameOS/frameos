@@ -36,6 +36,7 @@ from app.models.frame import (
     record_successful_deploy,
     server_scheme_for_frame,
     shipped_frame_settings,
+    with_setting_grants,
     update_frame,
 )
 from app.models.log import new_log
@@ -2607,7 +2608,9 @@ async def apply_frame_sync(
             # Same stamp the stored copy gets, so device and backend agree.
             retire_compiled_scenes(frame_scenes)
             # ...and in the form its runtime reads (utils/retired_apps.py).
-            backend_push_payload["scenes"] = scenes_for_frame(frame_scenes, frame_runtime_version(frame))
+            backend_push_payload["scenes"] = scenes_for_frame(
+                with_setting_grants(frame, frame_scenes), frame_runtime_version(frame)
+            )
 
     if database_changed:
         await update_frame(db, redis, frame)

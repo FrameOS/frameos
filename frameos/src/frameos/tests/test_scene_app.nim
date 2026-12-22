@@ -291,6 +291,43 @@ suite "a field with a settingsKey":
     check said.count("key sk-test") == 1
     check said.count("key none") == 1
 
+suite "the service keys a scene was granted":
+  test "are read off its origin, and another scene's grant is not its own":
+    let app = %*{"sources": {"app.tsx": "export function get(app) { app.log('key ' + (frameos.getSetting('openAI', 'apiKey') ||" &
+        " 'none') + ' field ' + (app.config.apiKey || 'none') + ' state ' + (app.state.token || 'none'));" &
+        " return <div class=\"bg-blue-500 w-full h-full\" /> }",
+      "config.json": $(%*{"name": "App", "category": "data", "settings": ["openAI"],
+        "output": [{"name": "image", "type": "image"}],
+        "fields": [{"name": "apiKey", "type": "string", "value": "", "settingsKey": "openAI.apiKey"}]})}}
+    proc scene(id: string, origin: JsonNode): JsonNode =
+      %*{"id": id, "name": id, "app": "box", "apps": {"box": app}, "origin": origin,
+        "fields": [{"name": "token", "type": "string", "value": "", "settingsKey": "openAI.apiKey"}]}
+    upload(parseInterpretedSceneInputs($(%*[scene("granted", %*{"settings": ["openAI"]}),
+      scene("refused", %*{"settings": []}), scene("own", %*{})]), SceneFiles(kind: sfResident)))
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-test"}}
+    for (id, said) in [("granted", "key sk-test field sk-test state sk-test"),
+        ("refused", "key none field none state none"), ("own", "key sk-test field sk-test state sk-test")]:
+      let store = LogStore()
+      discard renderOnce(interpreter.init(id.SceneId, config, storeLogger(store), %*{}))
+      check ($store.entries).contains(said)
+
+  test "hold an app's field in a scene of nodes too":
+    let app = %*{"sources": {"app.tsx": "export function get(app) { app.log('field ' + (app.config.apiKey || 'none'));" &
+        " return <div class=\"bg-blue-500 w-full h-full\" /> }",
+      "config.json": $(%*{"name": "App", "category": "data", "settings": ["openAI"],
+        "output": [{"name": "image", "type": "image"}],
+        "fields": [{"name": "apiKey", "type": "string", "value": "", "settingsKey": "openAI.apiKey"}]})}}
+    let config = testConfig()
+    config.settings = %*{"openAI": {"apiKey": "sk-test"}}
+    for (grants, said) in [(%*["openAI"], "field sk-test"), (%*[], "field none")]:
+      let one = $(%*[{"id": "graph", "name": "graph", "app": "box", "apps": {"box": app}, "fields": [],
+        "origin": {"settings": grants}}])
+      upload(parseInterpretedSceneInputs(asGraph(one), SceneFiles(kind: sfResident)))
+      let store = LogStore()
+      discard renderOnce(interpreter.init("graph".SceneId, config, storeLogger(store), %*{}))
+      check ($store.entries).contains(said)
+
 suite "the samples":
   test "every offline sample that is one app draws the same written as the graph it stands for":
     var compared, skipped, quiet, failed: seq[string]

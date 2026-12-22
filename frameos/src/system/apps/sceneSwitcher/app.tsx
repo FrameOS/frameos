@@ -109,7 +109,7 @@ function grouped(scenes) {
 function grid(width, height, round, unit, corners) {
   unit = Math.min(unit > 0 ? unit : Math.min(width, height), 480)
   const cu = Math.min(unit, 400)
-  const g = { round: false, lift: 0, beside: false, listX: 0, cx: 0, cy: 0, radius: 0, side: 0 }
+  const g = { round: false, beside: false, listX: 0, cx: 0, cy: 0, radius: 0, side: 0 }
   g.pad = clamp(permille(unit, 35), 4, 24)
   g.gap = clamp(permille(cu, 10), 2, 8)
   g.headerH = clamp(permille(unit, 110), 18, 64)
@@ -173,23 +173,6 @@ function grid(width, height, round, unit, corners) {
   // On a round panel, the columns in the middle of the square inside the circle.
   if (round) g.x0 += div(Math.max(g.side - (g.cols * (g.tileW + g.gap) - g.gap), 0), 2)
   return g
-}
-
-// A round panel's list is a lens: a tile is full size at the circle's middle
-// and smaller towards its rim, a watch's list, following the finger as the list
-// scrolls. `top`: the tile's top in the list. Only what is drawn shrinks: the
-// cell, and what a tap there does, stay.
-function lens(g, top, scroll) {
-  const dy = Math.abs(g.listY + top - scroll + div(g.tileH, 2) - g.cy)
-  const reach = Math.max(g.radius, 1)
-  const k = clamp(1000 - div(div(650 * dy * dy, reach), reach), 550, 1000)
-  if (k >= 1000) return g
-  const l = { ...g }
-  l.icon = Math.max(permille(g.icon, k), 8)
-  l.text = Math.max(permille(g.text, k), 8)
-  l.inner = Math.max(permille(g.inner, k), 1)
-  l.lift = Math.max(div(g.tileH - (5 * l.inner + l.icon + 2 * div(l.text * 5, 4)), 2), 0)
-  return l
 }
 
 const chordHalf = (radius, dy) => (Math.abs(dy) >= radius ? 0 : Math.floor(Math.sqrt(radius * radius - dy * dy)))
@@ -882,8 +865,7 @@ const fitted = new Map()
 // How large the name of a tile is set: a word wider than the room is set
 // smaller, down to 9 px, never broken inside. Its letters say which words
 // might be; only those are set in type to see whether they wrap. Kept by all
-// it depends on: a round panel's lens asks again at every step of a scroll,
-// for every tile, with a handful of sizes.
+// it depends on.
 function nameSize(title, room, size, pad, paper) {
   const key = `${title}\n${room}\n${size}\n${pad}\n${paper}`
   let fit = fitted.get(key)
@@ -987,7 +969,7 @@ function tile(paper, entry, index, col, top, g, hue, lit, showing) {
   let c = at(g.x0 - g.listX + col * (g.tileW + g.gap), top, g.tileW, g.tileH)
   c += px('gap', g.inner) + px('rounded', g.inner * 2)
   if (g.beside) c += px('px', g.inner) + ' flex flex-row items-center'
-  else c += px('pt', g.inner + g.lift) + ' flex flex-col items-center'
+  else c += px('pt', g.inner) + ' flex flex-col items-center'
   if (paper) c += lit ? ' bg-black text-white' : ''
   else c += ' active:bg-sky-400/15'
   // The room the name has: the cell, or beside the icon what the icon leaves.
@@ -1131,8 +1113,7 @@ function roundChrome(m, size, small, button, lit) {
 }
 
 let built = '' // the pieces the last render built tiles in: a scroll that keeps them needs no render
-// Set by a scroll that needs other pieces built (a round panel's lens: every
-// step): the list's pieces run again, alone (Pieces), no get().
+// Set by a scroll that needs other pieces built: the list's pieces run again, alone (Pieces), no get().
 const listMoved = signal(0)
 
 // The list's pieces: only the tiles near what it shows are built, those in it
@@ -1143,8 +1124,7 @@ const Pieces = ({ m, lit }) => {
   listMoved.value
   const g = m.g
   const count = m.entries.length
-  const scroll = scrolled(m)
-  built = shownPieces(m, scroll)
+  built = shownPieces(m, scrolled(m))
   const pieces = []
   let group = -1
   for (let first = 0, p = 0; first < count; first += PIECE, p++) {
@@ -1164,7 +1144,7 @@ const Pieces = ({ m, lit }) => {
       // copy and the scene itself may be in one piece.
       children.push(
         <Tile key={entry.fav ? '*' + entry.id : entry.id} paper={m.paper} entry={entry} index={i} col={col} top={tileTop - top}
-          g={g.round ? lens(g, tileTop, scroll) : g} hue={entry.fav ? entry.hue || 0 : group} lit={i === lit}
+          g={g} hue={entry.fav ? entry.hue || 0 : group} lit={i === lit}
           showing={entry.id === m.opener} />
       )
     }
@@ -1259,9 +1239,8 @@ export function get(app, context) {
       frameos.setState('scroll', y)
       return closeMenu()
     }
-    // The pieces built still cover what shows: nothing to build again (a round
-    // panel's lens changes with every step).
-    if (!g.round && shownPieces(m, y) === built) return false
+    // The pieces built still cover what shows: nothing to build again.
+    if (shownPieces(m, y) === built) return false
     listMoved.value = listMoved.peek() + 1
   }
   let empty = null

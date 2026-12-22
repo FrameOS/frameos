@@ -88,6 +88,20 @@ export function withStoreSceneOrigin<T>(
   });
 }
 
+/**
+ * Every stamped scene with the service key groups its install was granted, as
+ * `origin.settings`. The keys reach a frame as one set, every scene's together
+ * (grantedServiceSettingGroupsUnion), so the runtime needs each scene's own
+ * list to keep one from reading what another was given (`settingGrants`,
+ * frameos/src/frameos/js_runtime/app_runtime.nim).
+ */
+export function withSceneSettingGrants<T>(scenes: readonly T[], granted: readonly string[]): T[] {
+  return scenes.map((scene) => {
+    const origin = (scene as { origin?: object } | null)?.origin;
+    return origin ? { ...scene, origin: { ...origin, settings: [...granted].sort() } } : scene;
+  });
+}
+
 // The template interchange zip with every scene in scenes.json stamped. Only
 // the three files frameos reads survive (same as the other rebuildZip*
 // helpers in store.ts); the manifest and image bytes are copied through.
