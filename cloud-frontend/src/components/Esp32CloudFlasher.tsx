@@ -36,7 +36,7 @@ import {
 import { cloudFrameSupportsEsp32Emdx } from '../../../frontend/src/utils/cloudFrameSettings'
 import { cloudFrameUrl } from '../routes'
 import { TOUCH_PRESETS } from '../flasher/touchPresets'
-import { standaloneBoard } from '../flasher/standalone'
+import { consolePanelKey, esp32PanelChoicesFor } from '../../../frontend/src/utils/esp32PanelChoices'
 import { fetchFrameList, useEnrollmentWatch } from './enrollmentWatch'
 import { StarterScenePicker } from './StarterScenePicker'
 import { browserTimeZone, claimTokenTimeZoneFields } from '../lib/browser-time-zone'
@@ -1016,8 +1016,7 @@ export function Esp32CloudFlasher({
   const chosenBoard = boardChoices.find((choice) => choice.value === panelChoice)
   const firmwarePlatform = firmwarePlatformFor(panelChoice)
   const needsCarrierPanel = Boolean(chosenBoard && 'takesAnyPanel' in chosenBoard)
-  const boardPanels = provisionCommand === 'hardware' ? standaloneBoard(provisionKey) : null
-  const boardPanelChoices = boardPanels?.panelChoices ?? []
+  const boardPanels = provisionCommand === 'hardware' ? esp32PanelChoicesFor(provisionKey) : null
   const drawnByCloud = drawnByCloudFor(panelChoice)
   const onClassic = firmwarePlatform === genericClassicPlatform
   // A board whose screen takes taps is given its network there (the frame's
@@ -1438,7 +1437,7 @@ export function Esp32CloudFlasher({
           })
         }
       }
-      if (panelSelectable && (needsCarrierPanel || boardPanelChoices.length > 0) && carrierPanel) {
+      if (panelSelectable && (needsCarrierPanel || boardPanels) && carrierPanel) {
         // After `set hardware`, which sets the board's default panel.
         commands.push({
           display: `set panel ${carrierPanel}`,
@@ -1659,7 +1658,7 @@ export function Esp32CloudFlasher({
                   </option>
                 ))}
               </select>
-            ) : boardPanelChoices.length > 0 ? (
+            ) : boardPanels ? (
               <>
                 <select
                   aria-label="Panel on this board"
@@ -1668,13 +1667,14 @@ export function Esp32CloudFlasher({
                   onChange={(event) => setCarrierPanel(event.target.value)}
                   value={carrierPanel}
                 >
-                  {boardPanelChoices.map((panel) => (
-                    <option key={panel.key} value={panel.key === boardPanels?.defaultPanel ? '' : panel.key}>
-                      {panel.label}
+                  {/* The first is the board's own: `set hardware` has set it. */}
+                  {boardPanels.panelChoices.map(({ device, label }, index) => (
+                    <option key={device} value={index === 0 ? '' : consolePanelKey(device) ?? ''}>
+                      {label}
                     </option>
                   ))}
                 </select>
-                {boardPanels?.panelHint ? <p className="frameos-muted text-xs">{boardPanels.panelHint}</p> : null}
+                <p className="frameos-muted text-xs">{boardPanels.panelHint}</p>
               </>
             ) : null}
             {usbDiskDevice ? (

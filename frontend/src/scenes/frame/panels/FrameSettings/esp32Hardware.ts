@@ -89,6 +89,7 @@ export {
   INKY_GPIO_BUTTONS,
   configuredGpioButtonsForDevice,
 } from '../../../../utils/deviceGpioButtons'
+import { ESP32_PANEL_CHOICES } from '../../../../utils/esp32PanelChoices'
 
 export const ESP32_XIAO_PIN_LAYOUT: Esp32PinLayout = {
   rst: 5,
@@ -600,16 +601,6 @@ export function esp32PresetTakesPanel(
   )
 }
 
-/** The 7.5" V2 glass's two modes. Mirrors EMBEDDED_7IN5_V2_PANEL_CHOICES in the backend. */
-const PANEL_7IN5_V2_CHOICES: Pick<Esp32HardwarePresetConfig, 'panelChoices' | 'panelHint'> = {
-  panelChoices: [
-    { device: 'waveshare.EPD_7in5_V2', label: 'Black and white (recommended)' },
-    { device: 'waveshare.EPD_7in5_V2_gray', label: '4 grays' },
-  ],
-  panelHint:
-    '4 grays make photos smoother, but the whole screen flashes at every update. It needs a panel made after October 2023.',
-}
-
 // Mirrors EMBEDDED_HARDWARE_PRESETS in backend/app/tasks/embedded_firmware.py
 export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardwarePreset, Esp32HardwarePresetConfig>> = {
   [ESP32_WAVESHARE_PHOTOPAINTER_HARDWARE_PRESET]: {
@@ -662,7 +653,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     label: 'TRMNL 7.5" (OG) DIY Kit (ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_7in5_V2',
-    ...PANEL_7IN5_V2_CHOICES,
+    ...ESP32_PANEL_CHOICES.trmnl_og_diy_kit,
     flashSize: '8MB',
     psramMB: 8,
     pins: ESP32_XIAO_EPAPER_DRIVER_BOARD_PIN_LAYOUT,
@@ -699,17 +690,8 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     label: 'XTEINK X4 Pro (4.26" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_4in26_X4PRO',
-    // The controller goes by batch; the firmware asks it, and one named
-    // here wins over what it answers.
     panelSelectable: true,
-    panelChoices: [
-      { device: 'waveshare.EPD_4in26_X4PRO', label: 'Ask the screen at boot (recommended)' },
-      { device: 'waveshare.EPD_4in26', label: 'SSD1677' },
-      { device: 'waveshare.EPD_4in26_UC8179', label: 'UC8179' },
-      { device: 'waveshare.EPD_4in26_UC8279', label: 'UC8279' },
-    ],
-    panelHint:
-      "The screen's controller changes from batch to batch, and the frame asks it which. Pick one only if the screen stays blank.",
+    ...ESP32_PANEL_CHOICES.xteink_x4_pro,
     flashSize: '16MB',
     psramMB: 8,
     rotate: 270,
@@ -881,7 +863,7 @@ export const ESP32_HARDWARE_PRESET_CONFIGS: Partial<Record<FrameEmbeddedHardware
     label: 'Seeed reTerminal E1001 (7.5" ESP32-S3)',
     platform: EMBEDDED_ESP32_S3,
     device: 'waveshare.EPD_7in5_V2',
-    ...PANEL_7IN5_V2_CHOICES,
+    ...ESP32_PANEL_CHOICES.seeed_reterminal_e1001,
     flashSize: '32MB',
     psramMB: 8,
     pins: ESP32_SEEED_RETERMINAL_E10XX_PIN_LAYOUT,

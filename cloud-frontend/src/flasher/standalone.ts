@@ -3,6 +3,7 @@ import { ESP32_HARDWARE_PRESET_CONFIGS } from '../../../frontend/src/scenes/fram
 import type { ProvisioningCommands } from '../../../frontend/src/scenes/workspace/embeddedFlashRun'
 import type { EmbeddedUsbConfigKey } from '../../../frontend/src/models/embeddedUsbLogsModel'
 import { SCENE_APP_FIRST_RUNTIME, expandSceneApps } from '../../../frontend/src/utils/sceneApp'
+import { consolePanelKey } from '../../../frontend/src/utils/esp32PanelChoices'
 import { EMBEDDED_PRESETS_WITH_MICROPHONE } from '../../../frontend/src/utils/voiceChat'
 import { SCENE_STORE_ID, type FlasherLayout, type FlasherSample } from './sampleCatalog'
 import { TOUCH_PRESETS } from './touchPresets'
@@ -48,12 +49,6 @@ export interface StandaloneBoard {
 /** A panel that redraws fast: an LCD (the reflective 1-bit one too) or an AMOLED. Every other ESP32 panel is e-paper. */
 function deviceIsFast(device: string): boolean {
   return device.startsWith('lcd.') || device.startsWith('rlcd.') || device.startsWith('amoled.')
-}
-
-/** The console's panel key for a device id ('waveshare.EPD_7in5_V2' → 'EPD_7in5_V2'). */
-function consolePanelKey(device: string): string | null {
-  const key = device.split('.').pop() ?? ''
-  return /^[A-Za-z0-9_]+$/.test(key) ? key : null
 }
 
 export const standaloneBoards: StandaloneBoard[] = Object.entries(ESP32_HARDWARE_PRESET_CONFIGS)
