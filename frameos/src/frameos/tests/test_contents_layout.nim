@@ -10,6 +10,9 @@ import ../scene_rhythm
 import ../scenes
 import ../types
 import ../js_runtime/app_runtime
+import ../ui/events
+import ../ui/keyboard
+import ../ui/layout
 import frameos/scene_listing
 import frameos/frame_settings_hooks
 from system/apps import systemSceneExport
@@ -164,6 +167,96 @@ suite "the Contents layout":
     layoutState()["chapter"] = %"Games"
     check greys(pass()) == 0
     check shown.refreshInterval == 3600.0
+
+  test "Search opens a view of its own, the keyboard up, and finds by a word":
+    let before = frameSettingsRead
+    defer: frameSettingsRead = before
+    frameSettingsRead = proc(): JsonNode {.gcsafe.} = %*{"wifi": {}}
+    proc shot(name: string) =
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"): canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / name & ".png")
+    proc query(): string = layoutState(){"query"}.getStr()
+    proc finding(): bool = layoutState(){"finding"}.getBool()
+    proc up(): bool = keyboardShown("layout-contents")
+    proc types(text: string) =
+      ## On the keyboard on the screen, a finger a letter.
+      for letter in text:
+        let target = uiTarget("layout-contents", 2, create = false)
+        for r in target.regions:
+          if r.handlers[ueClick] - 1 == KeyBase + ord(letter):
+            touch(int(frameKeyboard.sceneX + target.offsetX + r.x + r.w / 2),
+              int(frameKeyboard.sceneY + target.offsetY + r.y + r.h / 2))
+            break
+        pass()
+    proc opened() =
+      home("layout-contents")
+      touch(140, H - 30) # "Settings", a dot, "Search"
+      pass()
+      check up() and finding()
+    wear("layout-contents")
+    home("layout-contents")
+    shot("search-0")
+    check not up() and not finding()
+    opened()
+    shot("search-1")
+    types("ch")
+    check query() == "ch" and up()
+    shot("search-2")
+    touch(100, 100) # Chess, Chores
+    check went().scene == "chess"
+    # Every scene before anything is typed, and by a category's name too, a
+    # scene's own first.
+    opened()
+    touch(100, 100)
+    check went().scene == "plans"
+    for (typed, first) in [("games", "chess"), (" maze ", "maze"), ("clock ti", "tick")]:
+      opened()
+      types(typed)
+      touch(100, 100)
+      check went().scene == first
+    # None: said, and the cross is the way out.
+    opened()
+    types("zebra")
+    shot("search-none")
+    touch(W - 60, 40)
+    pass()
+    check query() == "" and not finding() and not up()
+    # Back puts the keyboard away, then leaves the search, then the contents.
+    opened()
+    send("back")
+    shot("search-kept")
+    check not up() and finding()
+    send("back")
+    pass()
+    check not finding()
+    check not went().home
+    send("back")
+    check went().home
+    # A scene opened is the search's end.
+    saveLayoutState("layout-contents", %*{"finding": true, "query": "a"})
+    show("cards")
+    check query() == "" and not finding()
+
+  test "over the keyboard More shows the longer leaf, and Next goes on from there":
+    let listing = windowSceneListing
+    defer: windowSceneListing = listing
+    windowSceneListing = proc(): JsonNode {.closure, gcsafe.} =
+      result = newJArray()
+      for i in 1 .. 20: result.add %*{"id": "a" & $i, "name": "A" & $i, "category": "Amber"}
+    wear("layout-contents")
+    home("layout-contents")
+    touch(60, H - 30) # no Settings here: Search alone
+    let page = pass()
+    if existsEnv("FRAMEOS_LAYOUT_SHOTS"): page.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "search-more.png")
+    check keyboardShown("layout-contents")
+    touch(W - 60, int(frameKeyboard.y) - 30)
+    pass()
+    check not keyboardShown("layout-contents") and layoutState(){"leaf"}.getInt() == 0
+    tapCorner()
+    pass()
+    check layoutState(){"leaf"}.getInt() == 1 and layoutState(){"finding"}.getBool()
+    touch(100, 100) # the second leaf's first, 13 to a leaf
+    check went().scene == "a14"
 
   test "Next goes on through the chapters, and from the last one home":
     for turn in [tapCorner, proc() = send("forward")]:

@@ -158,7 +158,17 @@ let backward = null // and its Prev, null on the contents' first leaf
 
 const turnLeaf = (app, by) =>
   frameos.setState('leaf', Math.max(0, Math.min(leaves - 1, (Number(app.state.leaf) || 0) + by)))
+// The search view: open from the keyboard's coming until it is left, and what
+// is typed there.
+const search = (words, open = true) => {
+  frameos.setState('finding', open)
+  frameos.setState('query', words)
+  frameos.setState('menu', '')
+  frameos.setState('leaf', 0)
+}
 const openChapter = (key, leaf = 0) => {
+  frameos.setState('finding', false)
+  frameos.setState('query', '')
   frameos.setState('chapter', key)
   frameos.setState('menu', '')
   frameos.setState('leaf', leaf)
@@ -171,7 +181,7 @@ export function onEvent(app, context) {
   // The list asked for while it shows (a swipe from the bottom, a Home key):
   // the contents, from any page of the book.
   if (home) {
-    if (!app.state.chapter && !app.state.menu && !Number(app.state.leaf)) return false
+    if (!app.state.chapter && !app.state.finding && !app.state.menu && !Number(app.state.leaf)) return false
     openChapter('')
     return true
   }
@@ -188,7 +198,7 @@ export function onEvent(app, context) {
     if (backward) backward()
     return true
   }
-  if (!app.state.chapter && !Number(app.state.leaf)) return false
+  if (!app.state.chapter && !app.state.finding && !Number(app.state.leaf)) return false
   openChapter('')
   return true
 }
@@ -268,11 +278,75 @@ const Status = ({ frame, size, ink }) => {
   )
 }
 
+// At the bottom left of the contents, "Settings · Search". The word Search is a
+// field already, so a tap brings the keyboard; `open`, the field stands at the
+// top of the search view. It keeps
+// the keyboard on the way as the same field, which is one in the same place of
+// the tree: nothing before it, here or in the page, comes or goes.
+const LENS = 'M10 4A6 6 0 1 0 10 16A6 6 0 1 0 10 4M14.5 14.5L20 20'
+const SettingsLink = ({ size, press }) => (
+  <div className="flex shrink-0 items-center h-full" onClick={press}>
+    <span className="whitespace-nowrap">Settings</span>
+    <span className={`px-[${Math.round(size * 0.6)}px]`}>·</span>
+  </div>
+)
+const Search = ({ open, query, left, top, width, height, size, look, ink, settings, onEnter }) => (
+  <div
+    className={`absolute left-[${left}px] top-[${top}px] h-[${height}px] ${open ? `w-[${width}px] ` : ''}flex items-center text-[${size}px]`}
+  >
+    <div className="shrink-0 h-full">{settings && !open ? <SettingsLink size={size} press={settings} /> : null}</div>
+    <div className={`relative flex items-center h-full ${open ? 'flex-1' : 'shrink-0'}`}>
+      <input
+        className={`absolute top-0 left-0 w-full h-full ${open ? `pl-[${Math.round(height * 0.95)}px] pr-[${Math.round(height * 0.95)}px] rounded-full border-2 ${look}` : ''}`}
+        value={query}
+        placeholder={open ? 'Search' : ''}
+        onChange={(e) => search(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && onEnter) onEnter()
+        }}
+      />
+      {open ? null : <span className="whitespace-nowrap">Search</span>}
+      {open ? (
+        <svg
+          className={`absolute left-[${Math.round(height * 0.28)}px] top-[${Math.round(height * 0.23)}px]`}
+          viewBox="0 0 24 24"
+          width={Math.round(height * 0.55)}
+          height={Math.round(height * 0.55)}
+        >
+          <path d={LENS} fill="none" stroke={ink} strokeWidth={2.4} strokeLinecap="round" />
+        </svg>
+      ) : null}
+      {open ? (
+        <div
+          className={`absolute top-0 right-0 flex items-center justify-center w-[${height}px] h-full`}
+          onClick={() => search('', false)}
+        >
+          <svg viewBox="0 0 24 24" width={Math.round(height * 0.5)} height={Math.round(height * 0.5)}>
+            <path d="M5 5L19 19M19 5L5 19" fill="none" stroke={ink} strokeWidth={2.4} strokeLinecap="round" />
+          </svg>
+        </div>
+      ) : null}
+    </div>
+  </div>
+)
+
+// Every scene in the book's order, or those whose name, or whose chapter's, holds every word typed, the ones
+// whose own name does first.
+export function found(chapters, query) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const holds = (text) => words.every((word) => text.toLowerCase().includes(word))
+  const every = chapters.flatMap((chapter) => chapter.pages.map((page) => ({ ...page, chapter: chapter.name })))
+  if (!words.length) return every
+  const named = every.filter((page) => holds(String(page.name)))
+  return named.concat(every.filter((page) => !named.includes(page) && holds(`${page.name} ${page.chapter}`)))
+}
+
 export function get(app, context) {
   const frame = app.frame
   const W = context.imageWidth ?? frame.width
   const H = context.imageHeight ?? frame.height
-  const u = Math.max(Math.min(W, H) / 100, 3.2)
+  // Of the whole panel: the keyboard takes its rows off the canvas's height.
+  const u = Math.max(Math.min(W, Math.max(H, frame.height || 0)) / 100, 3.2)
   const inset = Math.ceil((context.cornerRadius || 0) * 0.35)
   const look = frame.paper ? 'bg-white text-black' : 'bg-black text-white'
   const line = frame.paper ? 'border-black' : 'border-[#555555]'
@@ -280,6 +354,7 @@ export function get(app, context) {
 
   if (!listShows(frame) || !chapters.length) {
     if (app.state.menu) frameos.setState('menu', '')
+    if (app.state.finding) search('', false)
     // The scene that is open, which the list underlines.
     if (frame.sceneId && !frame.systemScene && app.state.opened !== frame.sceneId)
       frameos.setState('opened', frame.sceneId)
@@ -343,23 +418,42 @@ export function get(app, context) {
     })
   }
   const open = chapters.find((chapter) => chapter.key === app.state.chapter)
+  // The search view (none on a frame whose keys are all there is to press).
+  const map = frame.eventMap
+  const keysOnly =
+    frame.paper && Array.isArray(map) && map.length > 0 && map.every((rule) => rule && rule.event === 'button')
+  const finds = !open && !keysOnly
+  const typing = finds && H < (frame.height || H) * 0.85
+  if (typing && !app.state.finding) search('')
+  const finding = finds && (typing || on(app.state.finding || false))
+  const query = finding ? String(app.state.query || '') : ''
+  const field = Math.round(u * 9)
+  const fieldTop = Math.round(pad / 2)
   const titleSize = Math.round(u * (open ? 8 : 10))
   const title = open ? open.name : String(app.state.title || '').trim() || 'Welcome'
   // The time, beside the contents' title alone: drawn as the minute turns. A
   // chapter's page has nothing that changes by itself.
   const now = new Date()
   const twentyFour = on(app.state.twentyFourHour)
-  frameos.setNextSleep(open ? 3600 : 60 - now.getSeconds())
+  frameos.setNextSleep(open || finding ? 3600 : 60 - now.getSeconds())
   const beside = open ? 0 : Math.round(titleSize * (twentyFour ? 2.6 : 3.4) + u * 4)
   const leading = `leading-[${Math.round(titleSize * 1.25)}px]`
   const height = Math.round(u * 10.5)
   const headOf = (size) => pad + Math.round(size * 1.2) + Math.round(u * 6)
-  const head = headOf(titleSize)
-  const foot = Math.round(u * 13)
+  const head = finding ? fieldTop + field + Math.round(u * 3) : headOf(titleSize)
+  const bar = Math.round(u * 13)
   const settings = !open && frame.framePage === true
   const icons = on(app.state.icons)
-  const lines = open
-    ? open.pages.map((page) => ({
+  const listed = open
+    ? open.pages
+    : finding
+      ? found(
+          chapters.filter((chapter) => chapter.key !== FAVOURITES),
+          query
+        )
+      : null
+  const lines = listed
+    ? listed.map((page) => ({
         key: page.id,
         id: page.id,
         name: page.name,
@@ -383,14 +477,25 @@ export function get(app, context) {
           openChapter(chapter.key)
         },
       }))
-  const fitUnder = (top) => Math.max(1, Math.floor((H - top - foot - inset) / height))
-  const fit = fitUnder(head)
+  const fitUnder = (top, bottom = bar) => Math.max(1, Math.floor((H - top - bottom - inset) / height))
+  // Prev and Next in the search only where what was found takes a second leaf.
+  const foot = finding && lines.length <= fitUnder(head, 0) ? 0 : bar
+  const fit = fitUnder(head, foot)
   leaves = Math.max(1, Math.ceil(lines.length / fit))
-  const leaf = Math.min(leaves - 1, Number(app.state.leaf) || 0)
+  const leaf = typing ? 0 : Math.min(leaves - 1, Number(app.state.leaf) || 0)
   // Next is the next leaf, after the contents' last the first chapter, after a
   // chapter's last the chapter after it, and after the last one the contents.
   const after = chapters[open ? chapters.indexOf(open) + 1 : 0]
-  onward = leaf < leaves - 1 ? () => turnLeaf(app, 1) : () => openChapter(after ? after.key : '')
+  // Over the keyboard it only puts that away, as any press beside it does: a
+  // leaf is longer then.
+  onward =
+    typing && leaves > 1
+      ? () => {}
+      : leaf < leaves - 1
+        ? () => turnLeaf(app, 1)
+        : finding
+          ? null
+          : () => openChapter(after ? after.key : '')
   // Prev is the way Next came: the leaf before, before a chapter's first the
   // last leaf of the one before it, and before the first chapter the contents'.
   const at = open ? chapters.indexOf(open) : -1
@@ -406,7 +511,7 @@ export function get(app, context) {
   // A name held: its menu, under its line or over it. The lines and the foot
   // are nothing to press while it is up, so the keys walk the menu alone.
   const shown = lines.slice(leaf * fit, leaf * fit + fit)
-  const held = open && app.state.menu ? shown.findIndex((l) => l.key === app.state.menu) : -1
+  const held = listed && app.state.menu ? shown.findIndex((l) => l.key === app.state.menu) : -1
   const free = held < 0
   const shut = () => frameos.setState('menu', '')
   const row = Math.round(u * 12)
@@ -422,60 +527,88 @@ export function get(app, context) {
       ].filter(Boolean)
   return (
     <div className={`relative flex flex-col w-full h-full px-[${pad}px] ${look}`}>
-      <div className={`flex items-start h-[${head}px] pt-[${pad}px]`}>
-        <div
-          className={`flex-1 min-w-0 text-[${sizeOf(title, titleSize, W - 2 * pad - beside)}px] font-bold ${leading} truncate`}
-        >
-          {title}
-        </div>
-        {open ? null : (
-          <div className={`shrink-0 pl-[${Math.round(u * 4)}px] text-[${titleSize}px] ${leading} text-[#808080]`}>
-            {clock(now, twentyFour)}
-            {twentyFour ? null : (
-              <span className={`text-[${Math.round(titleSize * 0.45)}px]`}>{now.getHours() < 12 ? ' AM' : ' PM'}</span>
-            )}
-          </div>
-        )}
-      </div>
-      {shown.map((l) => (
-        <Line
-          key={l.key}
-          name={l.name}
-          page={l.page}
-          size={Math.round(u * 4.6)}
-          height={height}
-          bold={!open}
-          open={l.open}
-          star={l.star}
-          icon={l.icon}
-          ink={ink}
-          onClick={free ? l.act : undefined}
-          onHold={free ? l.hold : undefined}
-        />
-      ))}
-      {open && !shown.length ? (
-        <div className={`text-[${Math.round(u * 4.6)}px]`}>Hold a scene's name in any chapter to add it here.</div>
-      ) : null}
-      <div className="flex-1" />
-      <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
-        {backward ? (
-          <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
-            Prev
-          </div>
-        ) : settings ? (
+      {finding ? (
+        <div className={`shrink-0 h-[${head}px]`} />
+      ) : (
+        <div className={`flex items-start h-[${head}px] pt-[${pad}px]`}>
           <div
-            className="flex items-center h-full"
-            onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}
+            className={`flex-1 min-w-0 text-[${sizeOf(title, titleSize, W - 2 * pad - beside)}px] font-bold ${leading} truncate`}
           >
-            Settings
+            {title}
           </div>
-        ) : null}
-        <div className="flex-1" />
-        <div className="flex items-center h-full" onClick={free ? () => onward() : undefined}>
-          {!after && leaf === leaves - 1 ? 'Home' : 'Next'}
+          {open ? null : (
+            <div className={`shrink-0 pl-[${Math.round(u * 4)}px] text-[${titleSize}px] ${leading} text-[#808080]`}>
+              {clock(now, twentyFour)}
+              {twentyFour ? null : (
+                <span className={`text-[${Math.round(titleSize * 0.45)}px]`}>
+                  {now.getHours() < 12 ? ' AM' : ' PM'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
+      )}
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        {shown.map((l) => (
+          <Line
+            key={l.key}
+            name={l.name}
+            page={l.page}
+            size={Math.round(u * 4.6)}
+            height={height}
+            bold={!listed}
+            open={l.open}
+            star={l.star}
+            icon={l.icon}
+            ink={ink}
+            onClick={free ? l.act : undefined}
+            onHold={free ? l.hold : undefined}
+          />
+        ))}
+        {open && !shown.length ? (
+          <div className={`text-[${Math.round(u * 4.6)}px]`}>Hold a scene's name in any chapter to add it here.</div>
+        ) : null}
+        {finding && !shown.length ? <div className={`text-[${Math.round(u * 4.6)}px]`}>No scenes match.</div> : null}
       </div>
-      {settings ? (
+      {finds && (finding || !backward) ? (
+        <Search
+          key="search"
+          open={finding}
+          query={query}
+          left={pad}
+          top={finding ? fieldTop : H - bar - inset}
+          width={W - 2 * pad}
+          height={finding ? field : bar}
+          size={Math.round(u * (finding ? 4.4 : 4))}
+          look={frame.paper ? 'border-black bg-white text-black' : 'border-[#555555] bg-black text-white'}
+          ink={ink}
+          settings={settings ? () => frameos.dispatch('sceneSettings', { page: 'frame' }) : null}
+          onEnter={query && lines.length === 1 ? lines[0].act : null}
+        />
+      ) : null}
+      {foot ? (
+        <div className={`flex shrink-0 items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
+          {backward ? (
+            <div className="flex items-center h-full" onClick={free ? () => backward() : undefined}>
+              Prev
+            </div>
+          ) : settings && !finds ? (
+            <div
+              className="flex items-center h-full"
+              onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}
+            >
+              Settings
+            </div>
+          ) : null}
+          <div className="flex-1" />
+          {onward ? (
+            <div className="flex items-center h-full" onClick={free ? () => onward() : undefined}>
+              {typing ? 'More' : !after && leaf === leaves - 1 ? 'Home' : 'Next'}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {settings && !finding ? (
         <div
           className={`absolute top-0 left-0 w-full h-[${head - Math.round(u * 3)}px]`}
           onClick={() => frameos.dispatch('sceneSettings', { page: 'layout' })}

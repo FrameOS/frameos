@@ -1600,6 +1600,8 @@ inside the scene's `<yield />`:
   as the panel's keyboard would be, across the whole width at the bottom, and
   the layout is laid out in what it leaves above it, so its bars move up or
   shrink with the scene and the focused field is scrolled into sight there. A
+  field of the layout's own runs its whole `get()` as the keyboard comes and
+  goes, with the canvas that is left. A
   layout that returns a bare `<yield />` while `app.frame.typing` is true
   gives the scene all of it (docs/scene-layouts.md, "While a scene types").
   The layout has the whole panel again when the field lets go.

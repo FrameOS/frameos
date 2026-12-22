@@ -930,7 +930,12 @@ opens a menu that adds or removes one, and a favourite has a star after its
 name. The scene that is open, behind the list, has its name underlined, and on
 the contents its chapter. `icons`
 (on) draws each scene's own icon before its name, and one for each chapter of
-the store's categories. Settings at the bottom left of the contents opens the
+the store's categories. At the bottom left of the contents stands
+"Settings · Search". Search (none on a frame with keys alone) opens the search
+view: a field at the top with the keyboard up, over every scene, and what is
+typed leaves those whose name or category holds every word, by name first. Enter
+opens the only one left; the cross, a swipe back once the keyboard is away, or
+opening a scene ends it. Settings opens the
 frame page where the frame offers one, and a tap on the title or the time the
 layout's own settings (`sceneSettings {page: "layout"}`; a runtime from before
 2026.12.8 opens the scene's form). The scene list asked for over a scene
