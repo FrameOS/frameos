@@ -62,6 +62,13 @@
         "persist": "disk"
       },
       {
+        "name": "opened",
+        "type": "string",
+        "value": "",
+        "access": "private",
+        "persist": "disk"
+      },
+      {
         "name": "menu",
         "type": "string",
         "value": "",

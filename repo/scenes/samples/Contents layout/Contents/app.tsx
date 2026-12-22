@@ -118,15 +118,15 @@ const clock = (now, twentyFour) => `${twentyFour ? two(now.getHours()) : now.get
 const DOTS = ' .'.repeat(60)
 const STAR = 'M12 2L15 8.7L22 9.5L16.8 14.3L18.2 21.5L12 17.9L5.8 21.5L7.2 14.3L2 9.5L9 8.7Z'
 // `icon` is a scene's own path, '' for one that has none (its name still lines
-// up), undefined for no icons.
-const Line = ({ name, page, size, height, bold, star, icon, ink, onClick, onHold }) => (
+// up), undefined for no icons. The scene that is open is underlined.
+const Line = ({ name, page, size, height, bold, open, star, icon, ink, onClick, onHold }) => (
   <div className={`flex items-center h-[${height}px] text-[${size}px]`} onClick={onClick} onLongPress={onHold}>
     {icon === undefined ? null : (
       <div className={`shrink-0 w-[${Math.round(size * 1.3)}px] h-[${Math.round(size * 1.3)}px] mr-[${Math.round(size * 0.5)}px]`}>
         {icon ? <svg viewBox="0 0 24 24" width={Math.round(size * 1.3)} height={Math.round(size * 1.3)}><path d={icon} fill={ink} /></svg> : null}
       </div>
     )}
-    <span className={`min-w-0 ${bold ? 'font-bold ' : ''}truncate`}>{name}</span>
+    <span className={`min-w-0 ${bold ? 'font-bold ' : ''}${open ? 'underline ' : ''}truncate`}>{name}</span>
     {star ? (
       <div className={`shrink-0 pl-[${Math.round(size * 0.25)}px]`}>
         <svg viewBox="0 0 24 24" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)}><path d={STAR} fill="none" stroke={ink} strokeWidth={2} strokeLinejoin="round" /></svg>
@@ -181,6 +181,8 @@ export function get(app, context) {
 
   if (!listShows(frame) || !chapters.length) {
     if (app.state.menu) frameos.setState('menu', '')
+    // The scene that is open, which the list underlines.
+    if (frame.sceneId && !frame.systemScene && app.state.opened !== frame.sceneId) frameos.setState('opened', frame.sceneId)
     const chapter = chapters.find((c) => c.pages.some((page) => page.id === frame.sceneId))
     // The book stays open where the scene was picked, for the way back to it. A
     // scene of another chapter was picked elsewhere: the contents, from the top.
@@ -228,7 +230,7 @@ export function get(app, context) {
   const settings = !open && frame.framePage === true
   const icons = on(app.state.icons)
   const lines = open
-    ? open.pages.map((page) => ({ key: page.id, id: page.id, name: page.name, page: page.page, icon: icons ? page.icon : undefined, star: !!loved && loved.includes(page.id),
+    ? open.pages.map((page) => ({ key: page.id, id: page.id, name: page.name, page: page.page, open: page.id === app.state.opened, icon: icons ? page.icon : undefined, star: !!loved && loved.includes(page.id),
         hold: loved ? () => frameos.setState('menu', page.id) : undefined,
         act: () => frameos.dispatch('setCurrentScene', { sceneId: page.id }) }))
     : chapters.map((chapter) => ({ key: chapter.key, name: chapter.name, page: chapter.page, icon: icons ? chapterIcon(chapter) : undefined, act: () => {
@@ -267,14 +269,14 @@ export function get(app, context) {
         )}
       </div>
       {shown.map((l) => (
-        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} star={l.star} icon={l.icon} ink={ink}
+        <Line key={l.key} name={l.name} page={l.page} size={Math.round(u * 4.6)} height={height} bold={!open} open={l.open} star={l.star} icon={l.icon} ink={ink}
           onClick={free ? l.act : undefined} onHold={free ? l.hold : undefined} />
       ))}
       {open && !shown.length ? <div className={`text-[${Math.round(u * 4.6)}px]`}>Hold a scene's name in any chapter to add it here.</div> : null}
       <div className="flex-1" />
       <div className={`flex items-center h-[${foot}px] mb-[${inset}px] text-[${Math.round(u * 4)}px]`}>
         {leaf > 0 ? <div className="flex items-center h-full" onClick={free ? () => turnLeaf(app, -1) : undefined}>Earlier</div>
-          : open ? <div className="flex items-center h-full" onClick={free ? () => frameos.setState('chapter', '') : undefined}>Chapters</div>
+          : open ? <div className="flex items-center h-full" onClick={free ? () => frameos.setState('chapter', '') : undefined}>Home</div>
           : settings ? <div className="flex items-center h-full" onClick={() => frameos.dispatch('sceneSettings', { page: 'frame' })}>Settings</div>
           : null}
         <div className="flex-1" />

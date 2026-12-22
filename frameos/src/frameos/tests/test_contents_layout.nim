@@ -5,6 +5,7 @@ import ../events_gen
 import ../interpreter
 import ../layout_choice
 import ../scene_rhythm
+import ../scenes
 import ../types
 import ../js_runtime/app_runtime
 import frameos/scene_listing
@@ -74,11 +75,18 @@ proc went(): tuple[scene: string, home: bool] =
     if message[1] == "setCurrentScene": result.scene = message[2]{"sceneId"}.getStr()
     if message[1] == "sceneSwitcher": result.home = true
 
+proc letGo() =
+  ## The scene before, its interpreters with it, as a host does at a switch.
+  if not shown.isNil: cleanupSceneRuntime(shown)
+  shown = nil
+
 proc show(id: string) =
+  letGo()
   shown = init(id.SceneId, config, logger, %*{})
   pass()
 
 proc home(layout: string) =
+  letGo()
   shown = systemSceneExport(SceneSwitcherId).init(SceneSwitcherId.SceneId, config, logger, %*{})
   send("setCurrentScene", %*{"state": {"from": "tick", "layout": {"sceneId": layout}}})
   pass()
@@ -233,6 +241,25 @@ suite "the Contents layout":
     let page = pass()
     # Cards has none: nothing drawn for it.
     check inked(page, 150) and not inked(page, 200)
+
+  test "the scene that is open has its name underlined in its chapter":
+    proc under(scene: string): tuple[chess, cards: bool] =
+      ## Which name of the chapter differs from the chapter with none open.
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"chapter": "Games"})
+      show(scene)
+      check layoutState(){"opened"}.getStr() == scene
+      saveLayoutState("layout-contents", copy(layoutState()))
+      home("layout-contents")
+      let marked = pass()
+      layoutState()["opened"] = %""
+      let plain = pass()
+      for y in 130 ..< 220:
+        for x in 0 ..< W:
+          if marked[x, y] != plain[x, y]:
+            if y < 175: result.chess = true else: result.cards = true
+    check under("chess") == (true, false)
+    check under("cards") == (false, true)
 
   test "it stays open however long nobody touches it":
     wear("layout-contents")
