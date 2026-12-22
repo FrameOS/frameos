@@ -1,4 +1,4 @@
-import { get, planPicture, readKept } from './app'
+import { captionPlan, get, planPicture, readKept } from './app'
 import { fromApi, fromPost, needsMedia, nextDue, secondsToNextLook, shouldLook } from './apod'
 
 // A science.nasa.gov APOD post as its WordPress API answers it (the request's
@@ -252,6 +252,17 @@ describe('the scene', () => {
     expect(words).toContain('November 28, 2026')
     expect(words).toContain('Credit: Gene Cernan')
     expect(images(ui).length).toBe(1)
+  })
+
+  it('centers a wide picture shown whole on a tall screen in the room above the bar', () => {
+    nasa({ science: () => mock.json([post({ content: { rendered: content(DYN, 2000, 1000) } })]) })
+    mock.fetchImage(() => mock.image({ width: 480, height: 240 }))
+    mock.releaseImage(() => true)
+    const app = makeApp({ state: {}, frame: { width: 480, height: 800 } })
+    const ui = at(NOW, () => get(app, makeContext({ imageWidth: 480, imageHeight: 800 })))
+    const bar = captionPlan(readKept(app.state.apod).picture, 480, 800, 1, false, true).height
+    const place = /top-\[(\d+)px\] w-\[480px\] h-\[240px\]/.exec(images(ui)[0].props.className)
+    expect(Number(place[1])).toBe(Math.round((800 - bar - 240) / 2))
   })
 
   it('asks a video day’s media entry for its still’s sizes, and downloads one as listed', () => {
