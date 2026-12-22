@@ -93,3 +93,168 @@ proc nextUnit*(sp: var AnnexBSplitter, first, last: var int, eof = false): bool 
 proc pending*(sp: AnnexBSplitter): int =
   ## Bytes not handed out yet.
   sp.len - sp.start
+
+# A VideoCore's decoder makes no frame of some streams whose sequence
+# parameter set describes their colors (video_signal_type in its VUI): a
+# UniFi doorbell's hung on a Zero 2 W, and played with those bits alone gone
+# (firmware of April 2024, 2026-12-22). They change no picture's decoding.
+
+type
+  SpsBits = object
+    data: seq[byte]    ## the parameter set after its NAL header, unescaped
+    at: int            ## in bits
+    bad: bool          ## it ended early, or says what no stream does
+
+proc bit(b: var SpsBits): int =
+  if b.at >= b.data.len * 8:
+    b.bad = true
+    return 0
+  result = int(b.data[b.at shr 3] shr (7 - (b.at and 7))) and 1
+  inc b.at
+
+proc bits(b: var SpsBits, count: int): int =
+  for _ in 0 ..< count:
+    result = (result shl 1) or b.bit()
+
+proc golomb(b: var SpsBits): int =
+  var zeros = 0
+  while not b.bad and b.bit() == 0:
+    inc zeros
+    if zeros > 31:
+      b.bad = true
+  if b.bad: 0 else: (1 shl zeros) - 1 + b.bits(zeros)
+
+proc skipScaling(b: var SpsBits, size: int) =
+  ## A scaling list (7.3.2.1.1.1).
+  var last, next = 8
+  for _ in 0 ..< size:
+    if b.bad: return
+    if next != 0:
+      let code = b.golomb()
+      let delta = if (code and 1) == 1: (code + 1) div 2 else: -(code div 2)
+      next = ((last + delta) mod 256 + 256) mod 256
+    if next != 0:
+      last = next
+
+proc colorBits(b: var SpsBits): tuple[first, last: int] =
+  ## Where the set's color description is, its flag included; (0, 0): none.
+  let profile = b.bits(8)
+  discard b.bits(16)
+  discard b.golomb()
+  if profile in [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]:
+    let chroma = b.golomb()
+    if chroma == 3: discard b.bit()
+    discard b.golomb()
+    discard b.golomb()
+    discard b.bit()
+    if b.bit() == 1:
+      for i in 0 ..< (if chroma == 3: 12 else: 8):
+        if b.bit() == 1:
+          b.skipScaling(if i < 6: 16 else: 64)
+  discard b.golomb()
+  case b.golomb()
+  of 0:
+    discard b.golomb()
+  of 1:
+    discard b.bit()
+    discard b.golomb()
+    discard b.golomb()
+    let count = b.golomb()
+    if count > 255: b.bad = true
+    for _ in 0 ..< min(count, 255):
+      discard b.golomb()
+  else:
+    discard
+  discard b.golomb()
+  discard b.bit()
+  discard b.golomb()
+  discard b.golomb()
+  if b.bit() == 0: discard b.bit()
+  discard b.bit()
+  if b.bit() == 1:
+    for _ in 0 ..< 4: discard b.golomb()
+  if b.bit() == 0: return
+  if b.bit() == 1 and b.bits(8) == 255: discard b.bits(32)
+  if b.bit() == 1: discard b.bit()
+  let first = b.at
+  if b.bit() == 0: return
+  discard b.bits(4)
+  if b.bit() == 1: discard b.bits(24)
+  if not b.bad:
+    result = (first, b.at)
+
+proc addWithoutColors(dst: var seq[byte], nal: openArray[byte]): bool =
+  ## The parameter set `nal` (its header first) added to `dst` without its
+  ## color description; false, and nothing added, when it has none.
+  var b: SpsBits
+  var zeros = 0
+  for i in 1 ..< nal.len:
+    if zeros >= 2 and nal[i] == 3:
+      zeros = 0
+      continue
+    b.data.add nal[i]
+    zeros = if nal[i] == 0: zeros + 1 else: 0
+  let (first, last) = b.colorBits()
+  if b.bad or last <= first:
+    return false
+  # Up to its stop bit, the last 1 there is.
+  var stop = b.data.len * 8 - 1
+  while stop > last and ((b.data[stop shr 3] shr (7 - (stop and 7))) and 1) == 0:
+    dec stop
+  if stop < last:
+    return false
+  dst.add nal[0]
+  var value, filled: int
+  zeros = 0
+  template put(one: int) =
+    value = (value shl 1) or one
+    inc filled
+    if filled == 8:
+      if zeros >= 2 and value <= 3:
+        dst.add 3
+        zeros = 0
+      dst.add byte(value)
+      zeros = if value == 0: zeros + 1 else: 0
+      value = 0
+      filled = 0
+  b.at = 0
+  while b.at < first:
+    put(b.bit())
+  put(0)
+  b.at = last
+  while b.at <= stop:
+    put(b.bit())
+  while filled != 0:
+    put(0)
+  true
+
+proc withoutColors*(unit: openArray[byte], dst: var seq[byte]): bool =
+  ## The access unit with its parameter sets' color descriptions gone, in
+  ## `dst`; false when there are none (the unit is good as it is). Only the
+  ## start of a unit is looked at: its parameter sets come before its picture.
+  dst.setLen(0)
+  var copied, i = 0
+  while i + 4 <= unit.len:
+    if not (unit[i] == 0 and unit[i + 1] == 0 and unit[i + 2] == 1):
+      inc i
+      continue
+    let nal = i + 3
+    let kind = int(unit[nal] and 0x1f)
+    if kind >= 1 and kind <= 5:
+      break
+    i = nal
+    if kind == 7:
+      var last = nal
+      while last < unit.len and not (last + 3 <= unit.len and unit[last] == 0 and unit[last + 1] == 0 and
+          unit[last + 2] <= 1):
+        inc last
+      let before = dst.len
+      dst.add unit.toOpenArray(copied, nal - 1)
+      if dst.addWithoutColors(unit.toOpenArray(nal, last - 1)):
+        copied = last
+        result = true
+      else:
+        dst.setLen(before)
+      i = last
+  if result and copied < unit.len:
+    dst.add unit.toOpenArray(copied, unit.len - 1)

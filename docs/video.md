@@ -489,6 +489,11 @@ found on a Pi Zero W (2026-11-24):
 - Frames are NV12: the ISP rounds a YUV420 stride up (a 480 px wide video's
   frames would be too small for it) and takes NV12's as the decoder writes
   it. A stride they still disagree on leaves the video to ffmpeg.
+- A stream whose parameter set describes its colors (`video_signal_type`)
+  can get no frame at all: a UniFi doorbell's hung the decoder of a Zero 2 W
+  (firmware of April 2024, 2026-12-22), and played with those bits alone
+  gone. They are taken out before a unit is fed (`withoutColors` in
+  `video/annexb.nim`); no picture decodes differently for it.
 - A new frame size needs a new ISP: its buffer sizes stay with the open
   device.
 - The ISP's crop keeps a size and drops the corner: `cover` is the picture

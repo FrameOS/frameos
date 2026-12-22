@@ -1125,6 +1125,7 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
         streamEnded = false
         unitFirst, unitLast = -1  ## an access unit waiting for a coded buffer
         splitter: AnnexBSplitter
+        plain: seq[byte]          ## a unit without its color description (withoutColors)
         errBuf: array[2048, char]
         seqNo = firstSeq
         decodedCount: int64 = 0   ## frames out of the decoder past the skip
@@ -1213,7 +1214,10 @@ proc runIspLaunch(arg: ReaderArg, gen: int, width, height: int, fit: VideoFit, p
           while dec.canFeed():
             if unitFirst < 0 and not splitter.nextUnit(unitFirst, unitLast, eof = streamEnded):
               break
-            dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
+            if withoutColors(splitter.buf.toOpenArray(unitFirst, unitLast - 1), plain):
+              dec.feed(cast[ptr UncheckedArray[byte]](addr plain[0]), plain.len)
+            else:
+              dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
@@ -1479,6 +1483,7 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
         streamEnded = false
         unitFirst, unitLast = -1
         splitter: AnnexBSplitter
+        plain: seq[byte]          ## a unit without its color description (withoutColors)
         errBuf: array[2048, char]
         kept: int64 = 0           ## frames kept past the skip and the thinning
         decodedCount: int64 = 0   ## frames out of the decoder past the skip
@@ -1708,7 +1713,10 @@ proc runZeroCopyLaunch(arg: ReaderArg, gen: int, probe: ProbeResult, caps: Decod
           while dec.canFeed():
             if unitFirst < 0 and not splitter.nextUnit(unitFirst, unitLast, eof = streamEnded):
               break
-            dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
+            if withoutColors(splitter.buf.toOpenArray(unitFirst, unitLast - 1), plain):
+              dec.feed(cast[ptr UncheckedArray[byte]](addr plain[0]), plain.len)
+            else:
+              dec.feed(cast[ptr UncheckedArray[byte]](addr splitter.buf[unitFirst]), unitLast - unitFirst)
             unitFirst = -1
           if streamEnded and unitFirst < 0 and splitter.pending == 0 and not dec.draining:
             if dec.fed == 0:
