@@ -233,7 +233,7 @@ const Line = ({ name, page, size, height, bold, open, star, icon, ink, onClick, 
   </div>
 )
 
-// At the end of the foot: the signal's strength in solid arcs, the rest thin and a
+// Near the end of the foot: the signal's strength in solid arcs, the rest thin and a
 // line through them on no network, and the battery, a bolt in it while it
 // charges. Nothing where the frame cannot tell.
 const ARCS = ['M8.5 16.5A5 5 0 0 1 15.5 16.5', 'M5 13A10 10 0 0 1 19 13', 'M1.5 9.5A15 15 0 0 1 22.5 9.5']
@@ -298,6 +298,12 @@ export function get(app, context) {
     if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
     const page = chapter.pages.find((p) => p.id === frame.sceneId)
     const size = Math.round(u * 3.2)
+    // The time last, on a screen that can turn it each minute (only this line
+    // is drawn again). On a slow one it would be as old as the picture.
+    const now = new Date()
+    const twentyFour = on(app.state.twentyFourHour)
+    const ticks = frame.fast === true
+    if (ticks) frameos.setNextSleep(60 - now.getSeconds())
     const pad = Math.max(Math.round(u * 4), Math.ceil((context.cornerRadius || 0) * 0.6))
     return (
       <div className={`flex flex-col w-full h-full ${look}`}>
@@ -308,8 +314,14 @@ export function get(app, context) {
           className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] border-t-2 ${line}`}
         >
           <span className={`shrink-0 font-bold pr-[${Math.round(size * 0.7)}px]`}>{String(page.page)}</span>
-          <span className="flex-1 min-w-0 truncate">{chapter.name}</span>
+          <span className="flex-1 min-w-0 truncate">{page.name}</span>
           <Status frame={frame} size={size} ink={frame.paper ? '#000000' : '#ffffff'} />
+          {ticks ? (
+            <span className={`shrink-0 whitespace-nowrap pl-[${Math.round(size * 0.7)}px]`}>
+              {clock(now, twentyFour)}
+              {twentyFour ? '' : now.getHours() < 12 ? ' AM' : ' PM'}
+            </span>
+          ) : null}
         </div>
       </div>
     )

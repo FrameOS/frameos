@@ -5,6 +5,7 @@ import ../event_loop
 import ../events_gen
 import ../interpreter
 import ../layout_choice
+import ../panel_shape
 import ../scene_rhythm
 import ../scenes
 import ../types
@@ -362,6 +363,30 @@ suite "the Contents layout":
       foot(-50, 20, 0), foot(-50, 90, 1)]
     for i in 0 ..< feet.len:
       for j in 0 ..< i: check feet[i] != feet[j]
+
+  test "the time ends the foot where the screen can turn it, and nowhere else":
+    defer:
+      boardPanelFast = false
+      hostBatteryPercent = -1
+    hostBatteryPercent = 64
+    proc rightmost(fast: bool, hours: bool): string =
+      ## The end of the foot, as wide as "23:59" and no wider.
+      boardPanelFast = fast
+      wear("layout-contents")
+      saveLayoutState("layout-contents", %*{"twentyFourHour": hours})
+      show("cards")
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"):
+        canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "foot " & $fast & " " & $hours & ".png")
+      for y in H - 26 ..< H:
+        for x in W - 60 ..< W: result.add char(canvas.getPixel(canvas.dataIndex(x, y)).r)
+    let slow = rightmost(false, true)
+    let wait = shown.refreshInterval
+    check wait > 60 # a slow screen waits for the scene
+    check rightmost(true, true) != slow
+    # Up again as the minute turns.
+    check shown.refreshInterval <= 60
+    check rightmost(true, false) != slow
 
   test "Settings opens the frame page, and only where there is one":
     proc tapped(x = 60, y = H - 30): JsonNode =

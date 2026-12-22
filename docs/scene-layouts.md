@@ -940,8 +940,10 @@ Next goes on: from the contents to the first chapter, from a chapter to the one
 after it, and Home on the last one is back at the contents. Prev is the same way
 back, leaf by leaf (an arrow held does either). A swipe back, or one from the
 bottom, on any page is the contents, and from there the scene. A scene has one
-line at its foot: the page, the chapter, and the Wi-Fi signal and the battery
-where the frame can tell. `test_contents_layout.nim` uses it by keys.
+line at its foot: the page, the scene's name, the Wi-Fi signal and the battery
+where the frame can tell, and the time, turned each minute, on a panel that is
+`app.frame.fast` (a slow one draws the foot with its scene alone, so the time
+would be the picture's). `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 
