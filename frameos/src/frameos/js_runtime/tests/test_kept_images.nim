@@ -527,7 +527,8 @@ proc head(body: string): string =
   body[0 ..< min(body.len, SourceProbeBytes)]
 
 template withRoom(bytes: int, body: untyped) =
-  availableRenderBytesOverride = bytes
+  ## Room for a picture of `bytes`, beside what its decode is left.
+  availableRenderBytesOverride = bytes + KeptDecodeBytes
   try:
     body
   finally:
@@ -546,6 +547,10 @@ suite "kept images sized by the start of the download":
     withRoom(400 * 300 * 4):                      # exactly enough
       made = probeSourceTarget(head(encoded(240, 180)), targetFor)
     check (made.width, made.height) == (400, 300)
+    # A byte less, and its own decode would be the one with no room.
+    withRoom(400 * 300 * 4 - 1):
+      made = probeSourceTarget(head(encoded(240, 180)), targetFor)
+    check (made.width, made.height) == (240, 180)
     # Unknown memory (a host without the numbers): as asked too.
     made = probeSourceTarget(head(encoded(240, 180)), targetFor)
     check (made.width, made.height) == (400, 300)

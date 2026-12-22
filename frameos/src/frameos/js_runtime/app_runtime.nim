@@ -1621,6 +1621,13 @@ proc keptSpareBytes(width, height: int): int =
   ## (affordsKeeping), half of it for a smaller one.
   if width * height * 4 > 1024 * 1024: 1024 * 1024 else: 512 * 1024
 
+const KeptDecodeBytes* = 128 * 1024
+  ## Headroom a kept picture leaves for the decode that fills it, which plans
+  ## with what is left once the target is made, or half of it (utils/memory
+  ## refreshDecodeBudget): a 1920x1080 JPEG decoded to a thumbnail takes 47 KB.
+  ## A target that took the last of the room had its own decode refused, and
+  ## the picture never showed.
+
 proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
     width, height: int, atSource: tuple[width, height: int], spare = false): Image =
   ## A kept picture's image, in the canvas's format, when there is room for
@@ -1636,7 +1643,11 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   ## for 2.67 MB). The allocation itself must not fail: on an
   ## ESP32 a failed one aborts the render and leaks what it held, and two in
   ## a row restart the firmware (Gallery on a reTerminal E1003, two kept
-  ## 1.09 MB photos and a third on its way, 2026-11-10). `spare`: only into
+  ## 1.09 MB photos and a third on its way, 2026-11-10). The room is
+  ## decodeHeadroomBytes, the render's reserve left out in the preview too:
+  ## kept pictures filled its simulated board to the last byte, and the next
+  ## 112 the scene asked for ended it (Bluesky, scrolled, 2026-12-22).
+  ## `spare`: only into
   ## memory to spare, with no older one let go for it: a scene of nodes keeps
   ## a picture a node, and each dropping the last kept none (four photos on a
   ## reTerminal E1004).
@@ -1654,8 +1665,8 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
       # runtime it is nothing left under the reserve, and an allocation there
       # is an out-of-memory abort (decodeIntoTargetWithDegrade, 2026-11-16).
       if (contiguous <= 0 and not runsAsEmbedded()) or
-          (bytes <= contiguous and (if spare: bytes + keptSpareBytes(w, h) <= decodeHeadroomBytes()
-            else: bytes <= availableRenderHeadroomBytes())):
+          (bytes <= contiguous and
+            bytes + (if spare: keptSpareBytes(w, h) else: KeptDecodeBytes) <= decodeHeadroomBytes()):
         if dropped > 0 or step > 0:
           frameos_apps.log(owner, %*{"event": "js:keptImages", "dropped": dropped,
             "reason": "no room", "width": w, "height": h, "askedWidth": width,
@@ -1673,7 +1684,7 @@ proc keptPictureTarget(runtime: JsAppRuntime, owner: AppRoot, like: Image,
   if not spare:
     frameos_apps.log(owner, %*{"event": "js:keptImages", "refused": "no room",
       "width": width, "height": height, "dropped": dropped,
-      "contiguousBytes": availableRenderBytes(), "headroomBytes": availableRenderHeadroomBytes()})
+      "contiguousBytes": availableRenderBytes(), "headroomBytes": decodeHeadroomBytes()})
   nil
 
 proc keptTargetFor*(runtime: JsAppRuntime, owner: AppRoot, like: Image,

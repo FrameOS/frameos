@@ -692,7 +692,10 @@ export function get(app) {
   nothing, and the app fetches again), then the photo is decoded at its own
   resolution when that is less than the size asked and more than half of it
   (smaller, it would be more than twice blown up on the panel); with no
-  room at all `fetchImage` answers an `error` and no `image`. The size the
+  room at all `fetchImage` answers an `error` and no `image`. Room is what is
+  left beside the render's 1.5 MB reserve, in the preview's simulated board
+  too, and 128 KB for the decode that fills the picture (`KeptDecodeBytes`):
+  pictures kept to the last byte ended a list scrolled on and on. The size the
   photo has comes from the start of the download (`downloadImageWithDataSizedBy`),
   so the gallery's random photo is the one decoded. On a reTerminal E1003
   (8 MB, 1872x1404) a kept full-window photo is 1.09 MB; an unchecked one
