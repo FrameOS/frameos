@@ -150,9 +150,10 @@ suite "system/index scene":
         ("pimoroni.hyperpixel4sq_touch", 720, 720, scenes, true, @["sceneSwitcher", "sceneSettings"]),
         ("pimoroni.hyperpixel4_touch", 480, 800, scenes, true, @["sceneSwitcher", "sceneSettings"]),
         ("pimoroni.hyperpixel2r", 480, 480, scenes, true, @["sceneSwitcher", "sceneSettings"]),
-        # Its touch is a USB cable that may not be plugged in: buttons once a
-        # pointer is attached (none here), as on any HDMI screen.
-        ("hdmi.waveshare_5in0_1080x1080", 1080, 1080, scenes, true, newSeq[string]()),
+        # Its touch is a USB cable that may not be plugged in: buttons where a
+        # pointer is attached (a CI runner has one), as on any HDMI screen.
+        ("hdmi.waveshare_5in0_1080x1080", 1080, 1080, scenes, true,
+          if pointerAttached(): @["sceneSwitcher", "sceneSettings"] else: newSeq[string]()),
         # No list to open, and a page its control plane turned off.
         ("pimoroni.hyperpixel4sq_touch", 720, 720, "[]", true, @["sceneSettings"]),
         ("pimoroni.hyperpixel4sq_touch", 720, 720, scenes, false, @["sceneSwitcher"])]:
