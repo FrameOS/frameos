@@ -938,6 +938,33 @@ describe("scenes_patch", () => {
     device.ws.close();
   });
 
+  it("sends a change asked on the frame beside its own scenes, and takes off only the cloud's", async () => {
+    const { frame, privateKey, token } = await createFrameFixture();
+    const device = await openDevice(token);
+    await handshake(device, privateKey, {
+      ...esp32,
+      frameos_version: "2026.12.8",
+      hardware: { ...esp32.hardware, storage: { sceneBytes: { mine: 512, other: 512 }, sceneCount: 2 } },
+      scenes_checksum: "local",
+    });
+    const quiz = { name: "Quiz", id: "quiz", nodes: [] };
+    const radar = { name: "Radar", id: "radar", nodes: [] };
+    const send = async (payload: Record<string, unknown>) => {
+      const row = await enqueueFrameCommand(db, { frameId: frame.id, payload: { beside: true, ...payload }, type: "set_scenes" });
+      const message = await device.next((msg) => msg.id === row?.id, String(payload.checksum));
+      await settle(device, frame.id, row?.id, String(payload.checksum));
+      expect(message).toMatchObject({ checksum: payload.checksum, keep: true, type: "scenes_patch" });
+      expect(message.beside ?? message.beside_hashes ?? message.scenes ?? message.order).toBeUndefined();
+      return { put: message.put, remove: message.remove, scene_id: message.scene_id };
+    };
+    expect(await send({ checksum: "b1", scene_id: "quiz", scenes: [quiz] })).toEqual({ put: [quiz], scene_id: "quiz" });
+    // Only what changed goes, whatever else the cloud has there.
+    expect(await send({ checksum: "b2", scenes: [quiz, radar] })).toEqual({ put: [radar] });
+    expect(await send({ checksum: "b3", scenes: [radar] })).toEqual({ remove: ["quiz"] });
+    expect(await send({ checksum: "b4", scenes: [] })).toEqual({ remove: ["radar"] });
+    device.ws.close();
+  });
+
   it("refuses an AI preview to firmware that cannot keep the set it does not know", async () => {
     const { frame, privateKey, token } = await createFrameFixture();
     const device = await openDevice(token);

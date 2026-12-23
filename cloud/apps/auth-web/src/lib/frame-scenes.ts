@@ -465,6 +465,7 @@ export async function assignScenesToFrame(
     actor,
     frame,
     replaceOwnScenes,
+    besideOwnScenes,
     requested,
     via,
   }: {
@@ -487,6 +488,9 @@ export async function assignScenesToFrame(
     // The owner said the scenes the frame holds and the cloud does not may go
     // (own-scenes.ts). Without it a push that would remove any is refused.
     replaceOwnScenes?: boolean | undefined;
+    // Asked on the frame itself: the push goes beside the frame's own scenes
+    // (scenes-patch.ts buildScenesBesideMessage) in place of being refused.
+    besideOwnScenes?: boolean | undefined;
     requested: RequestedScene[];
     // Recorded on the audit event so a scene set pushed by the chat agent is
     // distinguishable from one a human deployed.
@@ -584,7 +588,7 @@ export async function assignScenesToFrame(
       if ("error" in built) {
         throw new PayloadBuildError(built.error);
       }
-      if (!replaceOwnScenes) {
+      if (!replaceOwnScenes && !besideOwnScenes) {
         const removed = await ownScenesRemovedBy(tx, frame, built.scenes);
         if (removed > 0) {
           throw new OwnScenesError(removed);
@@ -703,6 +707,7 @@ export async function assignScenesToFrame(
       ...(pushSceneId ? { scene_id: pushSceneId } : {}),
       ...(showSceneId && activeState ? { state: activeState } : {}),
       ...(replaceOwnScenes ? { replace_own: true } : {}),
+      ...(besideOwnScenes ? { beside: true } : {}),
     },
     type: "set_scenes",
   });
@@ -835,12 +840,15 @@ export async function updateAssignedScenesToLatest(
     accountId,
     activeSceneId,
     actor,
+    besideOwnScenes,
     frame,
     sceneIds,
   }: {
     accountId: string;
     activeSceneId?: string | undefined;
     actor: unknown;
+    // As assignScenesToFrame's.
+    besideOwnScenes?: boolean | undefined;
     frame: FrameRow;
     sceneIds: readonly string[];
   },
@@ -913,6 +921,7 @@ export async function updateAssignedScenesToLatest(
     accountId,
     ...(activeSceneId ? { activeSceneId } : {}),
     actor,
+    besideOwnScenes,
     frame,
     requested: existing.map((entry) => {
       const version = moves.get(entry.sceneId);

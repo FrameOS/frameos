@@ -19,6 +19,11 @@ export const scenesPatchMinVersion = "2026.11.6";
 // frame whose set it does not know cannot be sent without replacing that set.
 export const scenesKeepMinVersion = "2026.11.17";
 
+// The first ESP32 firmware whose `keep` patch also takes scenes away
+// (`remove`: ids): what a Remove or a Discard asked on the frame needs where
+// the frame holds scenes of its own, whose whole list nobody can send.
+export const scenesKeepRemoveMinVersion = "2026.12.8";
+
 // The first ESP32 firmware that opens a pushed scene (set_scenes' or
 // scenes_patch's `scene_id`) with the push's `state`; before it the values
 // travel as a set_current_scene behind the push (frame-scenes.ts).
@@ -191,6 +196,8 @@ export function buildScenesPatchMessage(
     add: _add,
     replace_own: _replaceOwn,
     kept_beside: _keptBeside,
+    beside: _beside,
+    beside_hashes: _besideHashes,
     ...rest
   } = payload as Record<string, unknown>;
   if (!Array.isArray(scenes) || scenes.length === 0 || typeof rest.checksum !== "string" || !rest.checksum) {
@@ -245,6 +252,90 @@ export function addedSceneIds(payload: unknown): string[] | null {
   return ids.length > 0 ? ids : null;
 }
 
+/** A row's digest by scene, as queued: `scene_hashes`, or what a beside push kept of it. */
+function digestsOf(payload: Record<string, unknown>): Record<string, string> {
+  const hashes = payload.scene_hashes ?? payload.beside_hashes;
+  return hashes && typeof hashes === "object" && !Array.isArray(hashes) ? (hashes as Record<string, string>) : {};
+}
+
+/**
+ * The scenes the cloud has put on a frame that also holds its own, each with
+ * its digest: read off the acked set_scenes rows, newest first. A row that
+ * carried the cloud's whole list ends the walk; one that only added scenes (a
+ * preview, `add`) does not.
+ */
+export function cloudScenesOnFrame(ackedPayloads: readonly unknown[]): Record<string, string> {
+  const on: Record<string, string> = {};
+  for (const payload of ackedPayloads) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      continue;
+    }
+    const row = payload as Record<string, unknown>;
+    for (const [id, hash] of Object.entries(digestsOf(row))) {
+      on[id] ??= hash;
+    }
+    if (row.beside === true || row.scene_hashes) {
+      break;
+    }
+  }
+  return on;
+}
+
+/**
+ * A push of the cloud's list to a frame that holds scenes of its own beside
+ * it (`beside`: a change asked on the frame's own screen, panel-scenes.ts):
+ * a `keep` patch of the scenes that differ from what the cloud put there
+ * (`on`), and the ids of the cloud's that left the list. Nothing else on the
+ * frame is touched. `hashes` is what the cloud has there afterwards.
+ */
+export function buildScenesBesideMessage(
+  command: { id: string; payload: unknown },
+  on: Record<string, string>,
+  { canRemove }: { canRemove: boolean },
+): { hashes: Record<string, string>; message: Record<string, unknown> } | null {
+  const payload = command.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return null;
+  }
+  const row = payload as Record<string, unknown>;
+  const { scenes, checksum, scene_id: show, state } = row;
+  if (!Array.isArray(scenes) || typeof checksum !== "string" || !checksum) {
+    return null;
+  }
+  const kept = digestsOf(row);
+  const digests = sceneHashes(scenes);
+  if (digests === null) {
+    return null;
+  }
+  const hashes = Object.fromEntries(Object.keys(digests).map((id) => [id, kept[id] ?? (digests[id] as string)]));
+  const gone = Object.keys(on).filter((id) => !(id in hashes));
+  let put = scenes.filter((scene) => hashes[sceneId(scene) as string] !== on[sceneId(scene) as string]);
+  const remove = canRemove ? gone : [];
+  // A patch says something: with no change, the scene to show is put again.
+  if (put.length === 0 && remove.length === 0) {
+    put = scenes.filter((scene) => sceneId(scene) === show);
+    if (put.length === 0) {
+      put = scenes.slice(0, 1);
+    }
+  }
+  if (put.length === 0 && remove.length === 0) {
+    return null;
+  }
+  return {
+    // What this firmware cannot take away stays the cloud's to take later.
+    hashes: canRemove ? hashes : { ...Object.fromEntries(gone.map((id) => [id, on[id] as string])), ...hashes },
+    message: {
+      checksum,
+      id: command.id,
+      keep: true,
+      ...(put.length > 0 ? { put } : {}),
+      ...(remove.length > 0 ? { remove } : {}),
+      ...(typeof show === "string" && show ? { scene_id: show, ...(state ? { state } : {}) } : {}),
+      type: "scenes_patch",
+    },
+  };
+}
+
 /**
  * The `scenes_patch` with `keep: true` that puts a row's added scenes beside
  * whatever the frame holds, or null when the row adds nothing it carries.
@@ -265,6 +356,8 @@ export function buildScenesKeepMessage(command: { id: string; payload: unknown }
     add: _add,
     replace_own: _replaceOwn,
     kept_beside: _keptBeside,
+    beside: _beside,
+    beside_hashes: _besideHashes,
     preview: _preview,
     ...rest
   } = payload as Record<string, unknown>;
@@ -419,6 +512,8 @@ export function nextScenesPart(
     add: _add,
     replace_own: _replaceOwn,
     kept_beside: _keptBeside,
+    beside: _beside,
+    beside_hashes: _besideHashes,
     ...rest
   } = payload as Record<string, unknown>;
   const target = rest.checksum;

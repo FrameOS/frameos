@@ -2805,15 +2805,25 @@ static void ws_handle_set_scenes(const cJSON *root, const cJSON *id, bool patch,
      * else changes (no `order`, no base): what a provider sends for a scene
      * it adds without knowing the frame's set, such as the AI's preview on a
      * frame whose scenes came from elsewhere. Sent whole, that push was the
-     * provider's list (nothing) plus the preview, and every other scene went. */
+     * provider's list (nothing) plus the preview, and every other scene went.
+     * `remove` (ids) takes scenes the provider put there off again. */
     bool keep = patch && cJSON_IsTrue(cJSON_GetObjectItem(root, "keep"));
     if (keep) {
         const cJSON *put = cJSON_GetObjectItem(root, "put");
-        if (!cJSON_IsString(checksum) || !cJSON_IsArray(put) || cJSON_GetArraySize(put) == 0) {
+        const cJSON *gone = cJSON_GetObjectItem(root, "remove"), *one = NULL;
+        bool puts = cJSON_GetArraySize(put) > 0;
+        if (!cJSON_IsString(checksum) || (put && !cJSON_IsArray(put)) || (gone && !cJSON_IsArray(gone)) ||
+            (!puts && cJSON_GetArraySize(gone) == 0)) {
             ws_ack(id, false, "invalid_patch");
             return;
         }
-        err = fos_scenes_apply_patch(put, NULL, FOS_SCENES_SOURCE_CLOUD, NULL, select);
+        err = puts ? fos_scenes_apply_patch(put, NULL, FOS_SCENES_SOURCE_CLOUD, NULL, select) : ESP_OK;
+        cJSON_ArrayForEach(one, gone) {
+            if (err != ESP_OK) break;
+            if (!cJSON_IsString(one)) continue;
+            err = fos_scenes_delete(one->valuestring, FOS_SCENES_SOURCE_CLOUD);
+            if (err == ESP_ERR_NOT_FOUND) err = ESP_OK; /* gone already: what was asked */
+        }
         if (err != ESP_OK) {
             ws_ack(id, false, err == ESP_ERR_NO_MEM ? "no_room" : "patch_refused");
             return;

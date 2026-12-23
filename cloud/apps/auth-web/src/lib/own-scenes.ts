@@ -8,6 +8,10 @@
 // the push is then refused (`frame_has_own_scenes`) unless the owner said to
 // replace them (`replace_own_scenes`).
 //
+// A change asked on the frame's own screen (panel-scenes.ts) is never refused
+// for them: it goes beside them (`beside`, scenes-patch.ts
+// buildScenesBesideMessage), and only the cloud's own scenes change.
+//
 // A Linux frame keeps its own scenes beside the cloud's, so it loses none.
 //
 // Next-free: the frame hub asks the same question as it sends.
@@ -96,8 +100,10 @@ export async function ownScenesRemovedBy(
     if (row.status !== "acked") {
       continue;
     }
-    for (const id of isRecord(payload.scene_hashes) ? Object.keys(payload.scene_hashes) : []) {
-      sent.add(id);
+    for (const hashes of [payload.scene_hashes, payload.beside_hashes]) {
+      for (const id of isRecord(hashes) ? Object.keys(hashes) : []) {
+        sent.add(id);
+      }
     }
     for (const id of Array.isArray(payload.add) ? payload.add : []) {
       if (typeof id === "string") {
