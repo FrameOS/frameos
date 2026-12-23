@@ -156,9 +156,9 @@ runtime; a JS app the owner lets have them reads and uses the same three
 
 | Hook | What |
 |---|---|
-| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `volume` (0 to 100) and `muted` (only on a frame that is heard: an ESP32 with a buzzer or a codec's speaker, a Pi with a sound output; docs/audio.md) with `soundOutputs` (each `id`, `kind`, `name`, `present`, and `media` / `feedback` where that kind of sound goes now), and on a Pi `soundMedia` and `soundFeedback` (the output ids chosen, "" automatic), `soundSources` (the mixer's sources, as `app.frame.sound.sources`: a Pi, and an ESP32 that plays or records), `soundInputs` (each `id`, `kind`, `name`, `present`, and `record` / `voice` where that use hears now) with `microphoneOff` and `inputGain` (-12 to 24 dB), and on a Pi `soundRecord` (the input id chosen, "" automatic; `soundVoice` likewise on a host with a voice chat and more than one input: an ESP32 has one), only where there is an input or one was chosen, `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 and a Linux frame with BlueZ `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image, or on a Pi no BlueZ, no adapter or no evdev driver); `about`, what the frame is (below, "About") |
+| `frameSettingsRead` | on every render: nil when the host offers no page (a plane's render of a board) or the frame's control plane turned it off (below); else `wifi` (`state`: connected, connecting, notFound, auth, hotspot, unset, off; `ssid`, `hotspot`, `asked` and `switching` ("The setup hotspot", below), `rssi`, `ip`, `networks` in range, `scanning`, `password`: one is saved; absent: no Wi-Fi to set here), `rotate`, `renderScale`, `managedBy`, `version`, `actions` (what the page may offer besides Render again and Reboot: `restart` on a Pi, with `hotspotOn` or `hotspotOff`; `linkCloud` and `adopt`, below), `cloudLink` (`code`, `uri`) and `adopt` (`address`, `seconds`) while a link is under way, `note` (what the last Save could not do), `clickSounds` (`silent`, `normal`: only on a frame that makes sounds), `volume` (0 to 100) and `muted` (only on a frame that is heard: an ESP32 with a buzzer or a codec's speaker, a Pi with a sound output; docs/audio.md) with `soundOutputs` (each `id`, `kind`, `name`, `present`, and `media` / `feedback` where that kind of sound goes now), and on a Pi `soundMedia` and `soundFeedback` (the output ids chosen, "" automatic), `soundSources` (the mixer's sources, as `app.frame.sound.sources`: a Pi, and an ESP32 that plays or records), `soundInputs` (each `id`, `kind`, `name`, `present`, and `record` / `voice` where that use hears now) with `microphoneOff` and `inputGain` (-12 to 24 dB), and on a Pi `soundRecord` (the input id chosen, "" automatic; `soundVoice` likewise on a host with a voice chat and more than one input: an ESP32 has one), only where there is an input or one was chosen, `awakeAfterInputSeconds` (0 to 3600: only on a frame that deep-sleeps), `sleepMark` (only on one of those whose panel draws the moon), `brightness` (5 to 100: only where the glass can dim), `frontlight` and `frontlightWarmth` (0 to 100: only on a frontlit e-paper), and on an ESP32 `clock` and `updateState` (0 idle, 1 checking, 2 current, 3 available, 4 failed, 5 installing; `fos_ota_check_t`) with `updateVersion`, and on an S3 and a Linux frame with BlueZ `bluetooth` (`on`, `ready`, `pairing`, `devices`: each bond's `address`, `name`, `keyboard`, `mouse`, `connected`; while pairing `found`: each new device heard, `address`, `name`, `keyboard`, `mouse`, `connecting`; absent: no Bluetooth in the image, or on a Pi no BlueZ, no adapter or no evdev driver); `about`, what the frame is (below, "About") |
 | `frameSettingsApply` | Save: what changed, `wifiSsid` with `wifiPassword`, `rotate`, `renderScale`, `clickSounds`, `muted`, `soundMedia`, `soundFeedback`, `microphoneOff`, `inputGain`, `soundRecord`, `soundVoice`, `awakeAfterInputSeconds`, `sleepMark`, `clock`, `bluetooth`; and with no Save, `brightness`, `frontlight`, `frontlightWarmth` or `volume` as its bar moves (`live: true` while a finger drags it: set, not kept; the volume sounds one note at its level when the finger lifts); and with no Save, a source's `sourceLevel` (`{source, volume, muted, live}`, its bar and Mute) and `stopSource` (a source's key, its Stop) |
-| `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>` |
+| `frameSettingsAction` | `open` and `close` as the page comes and goes, `scan`, `checkUpdate`, `installUpdate`, `linkCloud`, `adopt`, `cancelLink`, `btPair` / `btStop` (a minute of pairing), `btConnect <address>` (pair with one found), `btForget <address>`, `hotspotOn` / `hotspotOff` |
 
 The page is for somebody at the frame. A key or a tap that came in over the
 frame's HTTP API with the frame access key (origin `http:write`,
@@ -182,7 +182,7 @@ What the list holds, top to bottom:
 - **The buttons**, above the rows (which can run longer than the panel):
   **Render again**, **Restart FrameOS** (where the host lists it) and
   **Reboot**. Restart, Reboot, and on their sections Install update, Update
-  scenes and Unlink ask for a second tap ("Tap again", red); anything else in
+  scenes, Turn on setup hotspot and Unlink ask for a second tap ("Tap again", red); anything else in
   between asks again. Render, Restart and Reboot send the contract's device
   commands from the origin `panel` (`docs/events-contract.json`), so every
   host runs the restart and reboot it runs for a schedule. An Android frame
@@ -194,7 +194,7 @@ What the list holds, top to bottom:
 
 | Row | What it says | Its page |
 |---|---|---|
-| Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Wi-Fi network** and **Password** |
+| Wi-Fi | how the frame is doing on it: connected to what, can't find it, wrong password?, connecting, the setup hotspot | a card (Wi-Fi, signal, address), **Turn on setup hotspot** / **Turn off setup hotspot** (a Pi: "The setup hotspot"), **Wi-Fi network** and **Password** |
 | Bluetooth | Off, On, or how many keyboards and mice are connected (an ESP32 S3 with Bluetooth; a Linux frame with BlueZ, an adapter and the evdev driver) | **Bluetooth keyboards and mice**, and while it is on the **Bluetooth** card (below) |
 | Display | the rotation (or Auto-rotate) and the scale | the bars **Brightness**, **Light** and **Light color**, then **Scale**, **Rotation**, **Auto-rotate**, **Waveform** |
 | Layout | the layout the frame shows its scenes in (a frame with layouts on it) | the **Layout** select, and under it the fields of the layout picked (`docs/scene-layouts.md` "On the frame") |
@@ -390,6 +390,32 @@ was off can still be fixed at the frame, the device has the last word:
   `/boot/firmware`), while it is there (`frame_settings_lock.nim`);
 - an ESP32: `set settings_unlock 1` on the USB console, until `set
   settings_unlock 0`.
+
+### The setup hotspot
+
+A Pi's Wi-Fi section turns its setup hotspot (`portal.nim`) on and off.
+**Turn on setup hotspot** asks twice, as the frame leaves its Wi-Fi network
+for it: the hotspot's own screen comes up with its name, its password and the
+two QR codes, and "Set up Wi-Fi here" there leads back to this page. It goes
+when a join works, when its time is up (`network.wifiHotspotTimeoutSeconds`)
+or with **Turn off setup hotspot**, and the frame is then back on the network
+it had. A hotspot that ran out of time leaves this page up when it shows.
+
+**Joining a network while it is on.** The radio is the hotspot then, so Save
+lets it go, waits until the network picked is heard (five scans at most: a
+network the radio has not seen yet fails at once), joins it, and raises the
+hotspot again when that fails, without leaving the page. What the page shows
+through all of it is the network picked: the host says it as `asked`, from
+Save until the frame is on it, or until the page is opened again. `ssid` is
+never the hotspot's own name (it was, and the field went back to it at every
+Save, which looked as if the choice was lost). After a failure the card says
+"Could not join", and a password typed alone is for the network picked.
+
+`hotspotOn` and `hotspotOff` are the page's alone: `frameos.frame('action',
+...)` refuses them in any other app, as it does `unlink`. A Pi has them and an
+ESP32 does not: its hotspot takes the panel and parks every scene, this page
+included, until a network answers, and a board with a touch screen never
+raises one ("A boot that does not wait for the network", below).
 
 ### About
 

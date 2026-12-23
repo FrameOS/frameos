@@ -336,7 +336,7 @@ function collect(fields, values) {
 // A frame field's value: as changed on the page, else as the host has it.
 function current(edits, read, name) {
   if (edits[name] !== undefined) return edits[name]
-  if (name === 'wifiSsid') return read.wifi?.ssid
+  if (name === 'wifiSsid') return read.wifi?.asked || read.wifi?.ssid
   if (name === 'cloudUrl') return read.link?.server
   if (name === 'bluetooth') return read.bluetooth?.on
   if (name === 'microphone') return typeof read.microphoneOff === 'boolean' ? !read.microphoneOff : undefined
@@ -344,6 +344,13 @@ function current(edits, read, name) {
 }
 
 // -------------------------------------------------------- the frame page
+
+// The setup hotspot, under the Wi-Fi form: what turning it on does, and what
+// picking a network while it is on does.
+const HOTSPOT_WORDS =
+  'The setup hotspot lets you set up this frame from a phone. The frame leaves its Wi-Fi network while it is on.'
+const HOTSPOT_ON_WORDS =
+  'Pick a network and press Save: the hotspot turns off while the frame joins it, and comes back if that fails.'
 
 // How the frame is doing on Wi-Fi, in words.
 function wifiLine(wifi) {
@@ -469,7 +476,7 @@ function frameFields(read) {
   if (sect === S_WIFI && isObj(wifi)) {
     // Those in range, the saved one first when it is not among them, and a
     // name to type.
-    const held = str(wifi.ssid)
+    const held = str(wifi.asked || wifi.ssid)
     const networks = arr(wifi.networks)
     const network = field('wifiSsid', 'Wi-Fi network', 'string')
     network.options = held && !networks.includes(held) ? [held] : []
@@ -1509,6 +1516,10 @@ function frameList(read, fields, width, height) {
       if (typeof wifi.rssi === 'number') card.push(line('Signal', `${Math.trunc(wifi.rssi)} dBm`))
       card.push(line('Address', str(wifi.ip)))
     }
+    // The setup hotspot (a Pi): on, the frame leaves its network, so it asks.
+    if (wifi.switching) card.push(line('Setup hotspot', wifi.switching === 'on' ? 'Turning on' : 'Turning off'))
+    if (offers('hotspotOn')) buttons.push(pressButton('Turn on setup hotspot', () => hostAction('hotspotOn'), 'hotspotOn'))
+    if (offers('hotspotOff')) buttons.push(pressButton('Turn off setup hotspot', () => hostAction('hotspotOff')))
   } else if (sect === S_POWER) card.push(line('Battery', charge))
   else if (sect === S_UPDATES) {
     card.push(line('Version', version), line('Update', release))
@@ -1670,6 +1681,8 @@ function frameList(read, fields, width, height) {
         )
       )
   }
+  if (sect === S_WIFI && offers('hotspotOn')) page.push(note(HOTSPOT_WORDS))
+  if (sect === S_WIFI && offers('hotspotOff')) page.push(note(HOTSPOT_ON_WORDS))
   // The keyboards and mice, under their switch while it is on.
   const bluetooth = read.bluetooth
   if (sect === S_BLUETOOTH && isObj(bluetooth) && bluetooth.on === true && bluetooth.devices != null) page.push(bluetoothCard(bluetooth))
