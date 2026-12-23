@@ -344,6 +344,20 @@ suite "the frame's automatic fit":
       referenceFit(slowView, 0, 0, slowView.width, slowView.height)
       check samePixels(fastBase, slowBase)
 
+  test "the fit leaves what is clear clear, and a color under its alpha":
+    let image = newImage(64, 64)
+    for y in 0 ..< 64:
+      for x in 0 ..< 64:
+        let v = uint8(x * 3 + 20)
+        image[x, y] = if y < 16: rgbx(0, 0, 0, 0) elif y < 32: rgba(v, v, v, 128).rgbx else: rgbx(v, v, v, 255)
+    applyAssetColors(image, AssetColorProfile(whites: -40, blacks: 40))
+    for x in 0 ..< 64:
+      check image[x, 0] == rgbx(0, 0, 0, 0)
+      let (half, whole) = (image[x, 20], image[x, 40])
+      check half.a == 128
+      check half.r <= half.a
+      check abs(half.r.int * 255 div 128 - whole.r.int) <= 4
+
   test "a level more or less at a picture's darkest tone hardly moves the fit of color inks":
     proc curve(lo, hi: int): array[256, uint8] =
       var histogram: array[256, int]

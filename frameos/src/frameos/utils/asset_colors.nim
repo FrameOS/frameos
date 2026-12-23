@@ -346,6 +346,15 @@ proc lutRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raise
         cell = if dither: ((index.uint32 * 0x9E3779B1'u32) shr 28).int else: 0
       px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or job.t5[cell][p and 31]
 
+proc lutUnder(lut: array[256, uint8], value, alpha: uint8): uint8 {.inline.} =
+  ## A channel of a pixel one sees through: it is stored times its alpha, so
+  ## the table is asked for the color itself. Mapped as stored, a clear pixel
+  ## got a color without an alpha, and a mask drew specks of it along its edge.
+  let
+    a = alpha.int
+    color = min(255, (value.int * 255 + a div 2) div a)
+  uint8((lut[color].int * a + 127) div 255)
+
 proc lutRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
   let job = cast[ptr FitRowsJob](ctx)
   let px = job.rgbx
@@ -353,9 +362,15 @@ proc lutRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, rais
     if worker == 0: breathe()
     let rowStart = job.base + job.step * r
     for index in rowStart ..< rowStart + job.width:
-      px[index].r = job.lut[px[index].r]
-      px[index].g = job.lut[px[index].g]
-      px[index].b = job.lut[px[index].b]
+      let alpha = px[index].a
+      if alpha == 255:
+        px[index].r = job.lut[px[index].r]
+        px[index].g = job.lut[px[index].g]
+        px[index].b = job.lut[px[index].b]
+      elif alpha > 0:
+        px[index].r = lutUnder(job.lut[], px[index].r, alpha)
+        px[index].g = lutUnder(job.lut[], px[index].g, alpha)
+        px[index].b = lutUnder(job.lut[], px[index].b, alpha)
 
 proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int) =
   let width = xEnd - xStart
@@ -408,7 +423,10 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
       let rowStart = image.dataIndex(xStart, y)
       for index in rowStart ..< rowStart + width:
         let p = image.getPixel(index)
-        image.setPixel(index, rgbx(lut[p.r], lut[p.g], lut[p.b], p.a))
+        if p.a == 255:
+          image.setPixel(index, rgbx(lut[p.r], lut[p.g], lut[p.b], 255))
+        elif p.a > 0:
+          image.setPixel(index, rgbx(lutUnder(lut, p.r, p.a), lutUnder(lut, p.g, p.a), lutUnder(lut, p.b, p.a), p.a))
 
 {.pop.}
 
@@ -813,8 +831,9 @@ proc applyAssetColors*(image: Image, profile: AssetColorProfile,
     x0 = 0, y0 = 0, width = -1, height = -1) =
   ## Adjusts every pixel of `image` — or of one rectangle of it, for an image
   ## decoded straight into the render canvas that only owns the fitted part —
-  ## in place. Alpha is kept; the colors are taken as straight (a photo has
-  ## no transparency to speak of).
+  ## in place. Alpha is kept, and a pixel one sees through keeps to it where
+  ## the profile is the end points alone; the other adjustments take colors
+  ## as straight (a photo has no transparency to speak of).
   if image.isNil or image.width <= 0 or image.height <= 0 or not profile.hasAdjustments():
     return
   let
