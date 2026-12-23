@@ -1,0 +1,88 @@
+{
+  "$comment": "When a schedule entry is due (docs/schedule.md). `expect` maps a local minute, \"<weekday 1 Monday to 7 Sunday> HH:MM\", to the ids that fire in it, in the schedule's order. Runners: frameos/src/frameos/tests/test_schedule_fixtures.nim (scheduler.nim over schedule/fos_schedule_due.h, the ESP32's rule too) and cloud/apps/auth-web/src/test/shared-spa/schedule-loops.test.ts (frontend/src/utils/scheduleLoops.ts, the panel's and the virtual frames').",
+  "cases": [
+    {
+      "name": "three scenes ten minutes each, until the next scene",
+      "events": [
+        {"id": "a", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 0},
+        {"id": "b", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 10},
+        {"id": "c", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 20},
+        {"id": "evening", "hour": 18, "minute": 0, "weekday": 0, "event": "setCurrentScene"}
+      ],
+      "expect": {"1 07:50": [], "1 08:00": ["a"], "1 08:05": [], "1 08:10": ["b"], "1 08:20": ["c"], "1 08:30": ["a"], "1 17:50": ["c"], "1 18:00": ["evening"], "1 18:10": [], "2 07:50": [], "2 08:00": ["a"]}
+    },
+    {
+      "name": "a loop runs over midnight and starts over at its next start",
+      "events": [
+        {"id": "a", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 0},
+        {"id": "b", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 10},
+        {"id": "c", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 30, "at": 20}
+      ],
+      "expect": {"1 23:50": ["c"], "2 00:00": ["a"], "2 00:10": ["b"], "2 07:50": ["c"], "2 08:00": ["a"]}
+    },
+    {
+      "name": "a weekday loop runs through the weekend when nothing else is scheduled",
+      "events": [
+        {"id": "a", "hour": 18, "minute": 0, "weekday": 8, "event": "setCurrentScene", "every": 120, "at": 0},
+        {"id": "b", "hour": 18, "minute": 0, "weekday": 8, "event": "setCurrentScene", "every": 120, "at": 60},
+        {"id": "morning", "hour": 8, "minute": 0, "weekday": 8, "event": "setCurrentScene"}
+      ],
+      "expect": {"5 18:00": ["a"], "5 19:00": ["b"], "6 08:00": ["a"], "7 23:00": ["b"], "1 07:00": ["b"], "1 08:00": ["morning"], "1 09:00": [], "1 18:00": ["a"]}
+    },
+    {
+      "name": "a turn of a day in a loop that starts once a week",
+      "events": [
+        {"id": "a", "hour": 0, "minute": 0, "weekday": 1, "event": "setCurrentScene", "every": 4320, "at": 0},
+        {"id": "b", "hour": 0, "minute": 0, "weekday": 1, "event": "setCurrentScene", "every": 4320, "at": 1440},
+        {"id": "c", "hour": 0, "minute": 0, "weekday": 1, "event": "setCurrentScene", "every": 4320, "at": 2880}
+      ],
+      "expect": {"1 00:00": ["a"], "2 00:00": ["b"], "3 00:00": ["c"], "4 00:00": ["a"], "7 00:00": ["a"], "2 12:00": []}
+    },
+    {
+      "name": "a new loop ends the one before it",
+      "events": [
+        {"id": "a", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 0},
+        {"id": "b", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 10},
+        {"id": "c", "hour": 9, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 10, "at": 0},
+        {"id": "d", "hour": 9, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 10, "at": 5}
+      ],
+      "expect": {"3 08:50": ["b"], "3 09:00": ["c"], "3 09:05": ["d"], "3 09:10": ["c"]}
+    },
+    {
+      "name": "a restart, a volume or a custom event ends no loop",
+      "events": [
+        {"id": "a", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 0},
+        {"id": "b", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 10},
+        {"id": "mute", "hour": 8, "minute": 15, "weekday": 0, "event": "setVolume"},
+        {"id": "nightly", "hour": 8, "minute": 20, "weekday": 0, "event": "restart"}
+      ],
+      "expect": {"1 08:15": ["mute"], "1 08:20": ["a", "nightly"], "1 08:30": ["b"]}
+    },
+    {
+      "name": "a loop of one scene shows it again each turn",
+      "events": [
+        {"id": "a", "hour": 6, "minute": 30, "weekday": 9, "event": "setCurrentScene", "every": 15, "at": 0}
+      ],
+      "expect": {"6 06:30": ["a"], "6 06:45": ["a"], "6 06:50": [], "1 06:30": ["a"]}
+    },
+    {
+      "name": "an entry that is off runs no turn and ends no loop",
+      "events": [
+        {"id": "a", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 0},
+        {"id": "b", "hour": 8, "minute": 0, "weekday": 0, "event": "setCurrentScene", "every": 20, "at": 10},
+        {"id": "off", "hour": 8, "minute": 15, "weekday": 0, "event": "setCurrentScene", "disabled": true}
+      ],
+      "expect": {"1 08:15": [], "1 08:20": ["a"]}
+    },
+    {
+      "name": "entries of their own fire at their minute, on their days",
+      "events": [
+        {"id": "daily", "hour": 7, "minute": 0, "weekday": 0, "event": "setCurrentScene"},
+        {"id": "week", "hour": 7, "minute": 0, "weekday": 8, "event": "setCurrentScene"},
+        {"id": "weekend", "hour": 7, "minute": 0, "weekday": 9, "event": "setCurrentScene"},
+        {"id": "sunday", "hour": 7, "minute": 0, "weekday": 7, "event": "setCurrentScene"}
+      ],
+      "expect": {"1 07:00": ["daily", "week"], "6 07:00": ["daily", "weekend"], "7 07:00": ["daily", "weekend", "sunday"], "7 07:01": []}
+    }
+  ]
+}

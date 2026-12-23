@@ -459,6 +459,17 @@
   makes its locked pass the same way; a new input path goes through
   `processInput`; a new producer of renders must not wake a locked scene.
 
+## The schedule and its loops: `docs/schedule.md`
+
+- A loop on a frame's schedule is N ordinary `setCurrentScene` entries of one
+  start with `every` and `at` (and `loop`, the panel's id for them), never an
+  entry of a new kind. When an entry is due is one rule off the clock alone:
+  `frameos/src/frameos/schedule/fos_schedule_due.h` (a Pi and the ESP32) and
+  its port `frontend/src/utils/scheduleLoops.ts` (the panel, the cloud's
+  virtual frames), held together by `docs/schedule-fixtures.json`. Whatever
+  lists a schedule goes by `scheduleRows`, and a change to a loop writes all
+  its entries (`numberedLoop`).
+
 ## System apps: `docs/system-apps.md`
 
 - The frame's own screens are JSX apps shipped in the image and run in the

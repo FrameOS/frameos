@@ -115,6 +115,24 @@ public struct ScheduleEvent: Identifiable, Hashable, Sendable {
         set { if newValue { raw["disabled"] = .bool(true) } else { raw.removeValue(forKey: "disabled") } }
     }
 
+    /// Which entries are one loop, the whole round and this entry's place in it, in minutes (docs/schedule.md).
+    public var loop: String? { raw["loop"]?.stringValue }
+    public var every: Int { raw["every"]?.intValue ?? 0 }
+    public var at: Int { raw["at"]?.intValue ?? 0 }
+
+    /// The schedule as it is listed: an entry of its own, or a loop's entries together in their order.
+    public static func rows(_ events: [ScheduleEvent]) -> [[ScheduleEvent]] {
+        var rows: [[ScheduleEvent]] = []
+        for event in events {
+            if let loop = event.loop, let row = rows.firstIndex(where: { $0[0].loop == loop }) {
+                rows[row].append(event)
+            } else {
+                rows.append([event])
+            }
+        }
+        return rows.map { row in row.sorted { $0.at < $1.at } }
+    }
+
     public static let weekdayNames = ["Every day", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
                                       "Sunday", "Weekdays", "Weekends"]
 }

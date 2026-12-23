@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SceneRenderOptions, SceneRenderResult } from "../../auth-web/src/lib/scene-render";
-import { createVirtualRenderQueue, localMinute, scheduleWeekdayMatches } from "./virtual-device";
+import { createVirtualRenderQueue, localMinute } from "./virtual-device";
 
 describe("the schedule's clock", () => {
   it("reads the wall clock of the frame's time zone", () => {
@@ -13,16 +13,6 @@ describe("the schedule's clock", () => {
     expect(localMinute(new Date("2026-11-08T00:05:00Z"), "UTC")).toEqual({ hour: 0, minute: 5, weekday: 7 });
     // A zone nobody has heard of falls back to UTC instead of throwing.
     expect(localMinute(at, "Mars/Olympus_Mons")).toEqual({ hour: 6, minute: 30, weekday: 2 });
-  });
-
-  it("matches the schedule's weekday numbers", () => {
-    for (let weekday = 1; weekday <= 7; weekday += 1) {
-      expect(scheduleWeekdayMatches(0, weekday)).toBe(true);
-      expect(scheduleWeekdayMatches(weekday, weekday)).toBe(true);
-      expect(scheduleWeekdayMatches(8, weekday)).toBe(weekday <= 5);
-      expect(scheduleWeekdayMatches(9, weekday)).toBe(weekday >= 6);
-    }
-    expect(scheduleWeekdayMatches(3, 4)).toBe(false);
   });
 });
 

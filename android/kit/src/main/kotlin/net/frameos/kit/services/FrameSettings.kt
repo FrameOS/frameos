@@ -40,6 +40,11 @@ data class ScheduleEvent(val raw: Map<String, JsonValue>) {
     val sceneId: String? get() = raw["payload"]["sceneId"].string
     val disabled: Boolean get() = raw["disabled"].bool == true
 
+    /** Which entries are one loop, the whole round and this entry's place in it, in minutes (docs/schedule.md). */
+    val loop: String? get() = raw["loop"].string
+    val every: Int get() = raw["every"].int ?: 0
+    val at: Int get() = raw["at"].int ?: 0
+
     /** The same entry at another time, what else it holds kept. */
     fun at(hour: Int = this.hour, minute: Int = this.minute, weekday: Int = this.weekday) =
         ScheduleEvent(raw + jsonObject("hour" to hour, "minute" to minute, "weekday" to weekday).entries)
@@ -51,6 +56,11 @@ data class ScheduleEvent(val raw: Map<String, JsonValue>) {
         val weekdayNames = listOf(
             "Every day", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Weekdays", "Weekends",
         )
+
+        /** The schedule as it is listed: an entry of its own, or a loop's entries together in their order. */
+        fun rows(events: List<ScheduleEvent>): List<List<ScheduleEvent>> =
+            events.withIndex().groupBy { (index, event) -> event.loop ?: index }.values
+                .map { row -> row.map { it.value }.sortedBy { it.at } }
 
         fun new(sceneId: String, hour: Int, minute: Int, weekday: Int) = ScheduleEvent(
             jsonObject(

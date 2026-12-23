@@ -22,9 +22,27 @@ import { sceneStateFields } from '../../../../utils/refreshInterval'
 import { visiblePublicStateFields } from '../../../../utils/showIf'
 import { type GeoLocation, locatedValues, locationFieldPair } from '../../../../utils/geolocation'
 import { sceneNodes } from '../../../../utils/sceneApp'
+import {
+  numberedLoop,
+  scheduleLoopDefaultMinutes,
+  scheduleLoopMinutes,
+  scheduleRows,
+  withLoop,
+  type ScheduleRow,
+} from '../../../../utils/scheduleLoops'
 
 export interface ScheduleLogicProps {
   frameId: FrameId
+}
+
+/** What the turns of a loop have in common, as its form changes it. */
+export interface LoopChange {
+  /** How long each scene stays. */
+  minutes?: number
+  hour?: number
+  minute?: number
+  weekday?: number
+  disabled?: boolean
 }
 
 const defaultScheduleMinute = 14 * 60
@@ -37,12 +55,14 @@ export interface scheduleLogicValues {
   customEventGroups: ScheduledCustomEventGroup[]
   disabled: boolean
   dropIndex: number | null
+  dropLoop: string | null
   dropZoneVisible: boolean
   editingEvents: Record<string, boolean>
   eventCountsByScene: Record<string, number>
   events: ScheduledEvent[]
   fieldsForScene: Record<string, StateField[]>
   filteredScenes: FrameScene[]
+  rows: ScheduleRow<ScheduledEvent>[]
   sceneSearch: string
   scenes: FrameScene[] | undefined
   schedule: FrameSchedule | undefined
@@ -62,8 +82,43 @@ export interface scheduleLogicActions {
     event: ScheduledEvent
     insertIndex: number | null | undefined
   }
-  addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => {
+  addLoop: () => {
     event: ScheduledEvent
+  }
+  addSceneToLoop: (
+    loop: string,
+    sceneId: string,
+    index?: number | null
+  ) => {
+    event: {
+      at?: number
+      disabled?: boolean
+      event: string
+      every?: number
+      hour: number
+      id: string
+      loop: string
+      minute: number
+      payload: {
+        muted?: boolean
+        sceneId?: string
+        state?: Record<string, any>
+        volume?: number
+      }
+      weekday: number
+    }
+    index: number | null | undefined
+    loop: string
+  }
+  addSystemEvent: (systemEvent: ScheduledSettingEventName | ScheduledSystemEventName) => {
+    event: ScheduledEvent
+  }
+  changeLoop: (
+    loop: string,
+    change: LoopChange
+  ) => {
+    change: LoopChange
+    loop: string
   }
   closeEvent: (id: string) => {
     id: string
@@ -71,14 +126,36 @@ export interface scheduleLogicActions {
   deleteEvent: (id: string) => {
     id: string
   }
+  deleteLoop: (loop: string) => {
+    loop: string
+  }
   editEvent: (id: string) => {
     id: string
   }
   hideDropZone: () => {
     value: true
   }
+  moveLoopScene: (
+    loop: string,
+    id: string,
+    by: number
+  ) => {
+    by: number
+    id: string
+    loop: string
+  }
+  removeLoopScene: (
+    loop: string,
+    id: string
+  ) => {
+    id: string
+    loop: string
+  }
   setDropIndex: (dropIndex: number | null) => {
     dropIndex: number | null
+  }
+  setDropLoop: (dropLoop: string | null) => {
+    dropLoop: string | null
   }
   setEventLocation: (
     id: string,
@@ -93,6 +170,9 @@ export interface scheduleLogicActions {
   ) => {
     eventType: string
     id: string
+  }
+  setEvents: (events: ScheduledEvent[]) => {
+    events: ScheduledEvent[]
   }
   setSceneSearch: (sceneSearch: string) => {
     sceneSearch: string
@@ -116,6 +196,7 @@ export interface scheduleLogicMeta {
     fieldsForScene: (frame: FrameType, frameForm: Partial<FrameType>) => Record<string, StateField[]>
     eventCountsByScene: (events: ScheduledEvent[]) => Record<string, number>
     sortedEvents: (events: ScheduledEvent[]) => ScheduledEvent[]
+    rows: (sortedEvents: ScheduledEvent[]) => ScheduleRow<ScheduledEvent>[]
   }
 }
 
@@ -142,6 +223,19 @@ export const scheduleLogic = kea<scheduleLogicType>([
     addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => ({
       event: newSystemScheduledEvent(systemEvent),
     }),
+    /** An empty loop (utils/scheduleLoops.ts): scenes are dropped into it. */
+    addLoop: () => ({ event: newLoopEvent() }),
+    addSceneToLoop: (loop: string, sceneId: string, index?: number | null) => ({
+      loop,
+      event: { ...newScheduledEvent(sceneId), loop },
+      index,
+    }),
+    moveLoopScene: (loop: string, id: string, by: number) => ({ loop, id, by }),
+    removeLoopScene: (loop: string, id: string) => ({ loop, id }),
+    changeLoop: (loop: string, change: LoopChange) => ({ loop, change }),
+    deleteLoop: (loop: string) => ({ loop }),
+    /** Every entry of the schedule at once: what the loop actions come down to. */
+    setEvents: (events: ScheduledEvent[]) => ({ events }),
     /** Switch an existing entry between showing a scene, a system action and a scene's custom event. */
     setEventType: (id: string, eventType: string) => ({ id, eventType }),
     /** The locate button on a scene change's latitude/longitude fields. */
@@ -152,6 +246,8 @@ export const scheduleLogic = kea<scheduleLogicType>([
     showDropZone: true,
     hideDropZone: true,
     setDropIndex: (dropIndex: number | null) => ({ dropIndex }),
+    /** The loop a dragged scene is over. */
+    setDropLoop: (dropLoop: string | null) => ({ dropLoop }),
   }),
 
   reducers({
@@ -159,9 +255,21 @@ export const scheduleLogic = kea<scheduleLogicType>([
       null as number | null,
       {
         setDropIndex: (_, { dropIndex }) => dropIndex,
+        setDropLoop: () => null,
         hideDropZone: () => null,
         addEventForScene: () => null,
         addSystemEvent: () => null,
+        addSceneToLoop: () => null,
+      },
+    ],
+    dropLoop: [
+      null as string | null,
+      {
+        setDropLoop: (_, { dropLoop }) => dropLoop,
+        setDropIndex: () => null,
+        hideDropZone: () => null,
+        addEventForScene: () => null,
+        addSceneToLoop: () => null,
       },
     ],
     dropZoneVisible: [
@@ -171,6 +279,7 @@ export const scheduleLogic = kea<scheduleLogicType>([
         hideDropZone: () => false,
         addEventForScene: () => false,
         addSystemEvent: () => false,
+        addSceneToLoop: () => false,
       },
     ],
     sceneSearch: [
@@ -185,6 +294,7 @@ export const scheduleLogic = kea<scheduleLogicType>([
         addEventForScene: (state, { event, insertIndex }) =>
           insertIndex === undefined || insertIndex === null ? { ...state, [event.id]: true } : state,
         addSystemEvent: (state, { event }) => ({ ...state, [event.id]: true }),
+        addLoop: (state, { event }) => ({ ...state, [event.loop ?? event.id]: true }),
         editEvent: (state, { id }) => ({ ...state, [id]: true }),
         closeEvent: (state, { id }) => {
           const { [id]: _, ...rest } = state
@@ -269,19 +379,58 @@ export const scheduleLogic = kea<scheduleLogicType>([
       (events: scheduleLogicValues['events']) =>
         [...events].sort((a, b) => (a.hour === b.hour ? a.minute - b.minute : a.hour - b.hour)),
     ],
+    /** What the panel lists: each loop is one row (utils/scheduleLoops.ts). */
+    rows: [
+      (s) => [s.sortedEvents],
+      (sortedEvents: scheduleLogicValues['sortedEvents']): ScheduleRow<ScheduledEvent>[] => scheduleRows(sortedEvents),
+    ],
   }),
 
   listeners(({ actions, values }) => ({
     addEventForScene: ({ event, insertIndex }) => {
-      const effectiveInsertIndex = eventInsertIndex(values.sortedEvents, insertIndex)
-      const nextEvent = configureEventForInsert(event, values.sortedEvents, effectiveInsertIndex)
-      actions.setFrameFormValues({
-        ...values.frameForm,
-        schedule: {
-          ...values.schedule,
-          events: insertEvent(values.events, values.sortedEvents, nextEvent, effectiveInsertIndex),
-        },
-      })
+      actions.setEvents(eventsWithInserted(values.events, values.rows, event, insertIndex))
+    },
+    addLoop: ({ event }) => {
+      actions.setEvents(eventsWithInserted(values.events, values.rows, event))
+    },
+    addSceneToLoop: ({ loop, event, index }) => {
+      const turns = loopTurns(values.rows, loop)
+      if (turns.length === 0) {
+        return
+      }
+      // The empty loop's one entry names no scene: the first scene takes its place.
+      const scenes = turns.filter((turn) => turn.payload?.sceneId)
+      const next = [...scenes]
+      next.splice(index ?? scenes.length, 0, event)
+      actions.setEvents(withLoop(values.events, loop, renumbered(next, turns)))
+    },
+    moveLoopScene: ({ loop, id, by }) => {
+      const turns = loopTurns(values.rows, loop)
+      const from = turns.findIndex((turn) => turn.id === id)
+      const to = from + by
+      if (from < 0 || to < 0 || to >= turns.length) {
+        return
+      }
+      const next = [...turns]
+      next.splice(to, 0, ...next.splice(from, 1))
+      actions.setEvents(withLoop(values.events, loop, renumbered(next, turns)))
+    },
+    removeLoopScene: ({ loop, id }) => {
+      const turns = loopTurns(values.rows, loop)
+      const next = turns.filter((turn) => turn.id !== id)
+      // The last scene gone leaves the loop where it is, empty.
+      const left = next.length > 0 ? next : turns.map((turn) => ({ ...turn, payload: { sceneId: '', state: {} } }))
+      actions.setEvents(withLoop(values.events, loop, renumbered(left, turns)))
+    },
+    changeLoop: ({ loop, change: { minutes, ...shared } }) => {
+      const turns = loopTurns(values.rows, loop).map((turn) => ({ ...turn, ...shared }))
+      actions.setEvents(withLoop(values.events, loop, numberedLoop(turns, minutes ?? scheduleLoopMinutes(turns))))
+    },
+    deleteLoop: ({ loop }) => {
+      actions.setEvents(withLoop(values.events, loop, []))
+    },
+    setEvents: ({ events }) => {
+      actions.setFrameFormValues({ ...values.frameForm, schedule: { ...values.schedule, events } })
     },
     addSystemEvent: ({ event }) => {
       // Keeps its own 04:00 default rather than slotting in next to the last
@@ -421,6 +570,35 @@ function insertEvent(
   return nextEvents
 }
 
+/** `event` in the place `insertIndex` of the listed rows, at a time between its neighbors. */
+function eventsWithInserted(
+  events: ScheduledEvent[],
+  rows: ScheduleRow<ScheduledEvent>[],
+  event: ScheduledEvent,
+  insertIndex?: number | null
+): ScheduledEvent[] {
+  const listed = rows.map((row) => row.first)
+  const index = eventInsertIndex(listed, insertIndex)
+  return insertEvent(events, listed, configureEventForInsert(event, listed, index), index)
+}
+
+function loopTurns(rows: ScheduleRow<ScheduledEvent>[], loop: string): ScheduledEvent[] {
+  return rows.find((row) => row.loop && row.id === loop)?.loop ?? []
+}
+
+/** `next` as the loop `turns` was: its start, its days, its switch and its pace. */
+function renumbered(next: ScheduledEvent[], turns: ScheduledEvent[]): ScheduledEvent[] {
+  const { hour, minute, weekday, disabled } = turns[0]
+  return numberedLoop(
+    next.map((turn) => ({ ...turn, hour, minute, weekday, disabled })),
+    scheduleLoopMinutes(turns)
+  )
+}
+
+function newLoopEvent(): ScheduledEvent {
+  return { ...newScheduledEvent(), loop: uuidv4(), every: scheduleLoopDefaultMinutes, at: 0 }
+}
+
 function newScheduledEvent(sceneId = ''): ScheduledEvent {
   return {
     id: uuidv4(),
@@ -435,7 +613,14 @@ function newScheduledEvent(sceneId = ''): ScheduledEvent {
 function newSystemScheduledEvent(systemEvent: ScheduledSystemEventName | ScheduledSettingEventName): ScheduledEvent {
   if (systemEvent === 'setVolume') {
     // Quiet hours start here: mute at 22:00, and a second entry unmutes.
-    return { id: uuidv4(), hour: 22, minute: 0, weekday: 0, event: systemEvent, payload: scheduledVolumePayload('mute') }
+    return {
+      id: uuidv4(),
+      hour: 22,
+      minute: 0,
+      weekday: 0,
+      event: systemEvent,
+      payload: scheduledVolumePayload('mute'),
+    }
   }
   // 04:00 — the hour a nightly restart is least likely to be noticed; the
   // cron the self-hosted backend installs for the same job defaults there too.

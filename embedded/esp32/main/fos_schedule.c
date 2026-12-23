@@ -1,5 +1,6 @@
 #include "fos_schedule.h"
 #include "fos_schedule_catchup.h"
+#include "fos_schedule_due.h"
 #include "fos_tz.h"
 
 #include <stdio.h>
@@ -35,9 +36,7 @@ static const char *TAG = "fos_schedule";
 #define SCHEDULE_PAYLOAD_LEN 512
 
 typedef struct {
-    int8_t minute;   /* 0-59 */
-    int8_t hour;     /* 0-23 */
-    int8_t weekday;  /* 0 daily, 1-7 mon-sun, 8 weekdays, 9 weekends */
+    fos_schedule_when_t when; /* first: fos_schedule_due steps over the array */
     char event[SCHEDULE_EVENT_NAME_LEN];
     char payload[SCHEDULE_PAYLOAD_LEN];
 } schedule_event_t;
@@ -108,6 +107,12 @@ int fos_schedule_event_count(void)
     return s_event_count;
 }
 
+static int number_or(const cJSON *item, const char *name, int fallback)
+{
+    const cJSON *number = cJSON_GetObjectItem(item, name);
+    return cJSON_IsNumber(number) ? number->valueint : fallback;
+}
+
 /* Parse into a fresh array; returns count or -1 on structural failure.
  * Individual malformed events are skipped, mirroring the tolerant Pi
  * loader. Accepts either the events object or {"schedule": {...}}. */
@@ -134,22 +139,24 @@ static int parse_events(const char *json, size_t len, schedule_event_t **out)
     const cJSON *item = NULL;
     cJSON_ArrayForEach(item, events) {
         if (count >= cap) break;
-        const cJSON *minute = cJSON_GetObjectItem(item, "minute");
-        const cJSON *hour = cJSON_GetObjectItem(item, "hour");
-        const cJSON *weekday = cJSON_GetObjectItem(item, "weekday");
+        int minute = number_or(item, "minute", -1);
+        int hour = number_or(item, "hour", -1);
+        int weekday = number_or(item, "weekday", 0);
         const cJSON *event = cJSON_GetObjectItem(item, "event");
-        if (!cJSON_IsNumber(minute) || minute->valuedouble < 0 || minute->valuedouble > 59 ||
-            !cJSON_IsNumber(hour) || hour->valuedouble < 0 || hour->valuedouble > 23 ||
+        if (minute < 0 || minute > 59 || hour < 0 || hour > 23 || weekday < 0 || weekday > 9 ||
             !cJSON_IsString(event) || !event->valuestring[0] ||
             strlen(event->valuestring) >= SCHEDULE_EVENT_NAME_LEN) {
             continue;
         }
-        int wd = cJSON_IsNumber(weekday) ? (int)weekday->valuedouble : 0;
-        if (wd < 0 || wd > 9) continue;
         schedule_event_t *dst = &parsed[count];
-        dst->minute = (int8_t)minute->valuedouble;
-        dst->hour = (int8_t)hour->valuedouble;
-        dst->weekday = (int8_t)wd;
+        dst->when = (fos_schedule_when_t){
+            .every = number_or(item, "every", 0),
+            .at = number_or(item, "at", 0),
+            .minute = (int8_t)minute,
+            .hour = (int8_t)hour,
+            .weekday = (int8_t)weekday,
+            .shows = strcmp(event->valuestring, "setCurrentScene") == 0,
+        };
         strlcpy(dst->event, event->valuestring, sizeof(dst->event));
         const cJSON *payload = cJSON_GetObjectItem(item, "payload");
         if (cJSON_IsObject(payload)) {
@@ -336,31 +343,13 @@ esp_err_t fos_schedule_init(void)
     return ESP_OK;
 }
 
-/* 1=Monday..7=Sunday, from a local-time struct tm (tm_wday: 0=Sunday). */
-static int weekday_mon_sun(const struct tm *tm_local)
-{
-    return tm_local->tm_wday == 0 ? 7 : tm_local->tm_wday;
-}
-
-static bool weekday_matches(int event_weekday, int today)
-{
-    switch (event_weekday) {
-        case 0: return true;
-        case 1: case 2: case 3: case 4: case 5: case 6: case 7:
-            return event_weekday == today;
-        case 8: return today >= 1 && today <= 5;
-        case 9: return today >= 6 && today <= 7;
-        default: return false;
-    }
-}
-
 static void fire_event(const schedule_event_t *event)
 {
     char line[256];
     snprintf(line, sizeof(line),
              "{\"event\":\"schedule:fire\",\"source\":\"esp32\","
              "\"name\":\"%s\",\"hour\":%d,\"minute\":%d}",
-             event->event, event->hour, event->minute);
+             event->event, event->when.hour, event->when.minute);
     frameos_nim_log_hook(line);
     /* `restart` and `reboot` (the contract's schedule.endsRuntime): the
      * firmware does not come back from the dispatch below, so the minute is
@@ -419,19 +408,25 @@ bool fos_schedule_tick(void)
     bool fired = false;
     if (!ensure_lock()) return false;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    for (int64_t key = from; key <= minute_key; key++) {
-        time_t minute_local = (time_t)key * 60;
-        struct tm tm_local;
-        gmtime_r(&minute_local, &tm_local); /* offset already applied */
-        int today = weekday_mon_sun(&tm_local);
+    /* A loop's turns missed in a sleep or a slow render are not played one
+     * after the other: only the last, unless a scene was scheduled since. */
+    const schedule_event_t *turn = NULL;
+    /* The minute of the week, from Monday: the epoch was a Thursday. */
+    int now_minute = (int)(((uint32_t)from + 3 * FOS_SCHEDULE_DAY) % (7 * FOS_SCHEDULE_DAY));
+    for (int left = (int)(minute_key - from); left >= 0; left--) {
         for (int i = 0; i < s_event_count; i++) {
             const schedule_event_t *event = &s_events[i];
-            if (event->minute == tm_local.tm_min && event->hour == tm_local.tm_hour &&
-                weekday_matches(event->weekday, today)) {
-                fire_event(event);
-                fired = true;
-            }
+            if (!fos_schedule_due(&event->when, s_events, s_event_count, sizeof(*s_events), now_minute)) continue;
+            if (event->when.shows) turn = event->when.every > 0 ? event : NULL;
+            if (turn == event) continue;
+            fire_event(event);
+            fired = true;
         }
+        if (++now_minute == 7 * FOS_SCHEDULE_DAY) now_minute = 0;
+    }
+    if (turn != NULL) {
+        fire_event(turn);
+        fired = true;
     }
     xSemaphoreGive(s_lock);
     return fired;

@@ -10,6 +10,18 @@ import frameos/utils/local_time
 import sequtils
 import os
 
+# When an entry is due is one C rule, the ESP32's too (docs/schedule.md).
+const scheduleDir = currentSourcePath().parentDir / "schedule"
+{.passC: "-I" & scheduleDir.}
+{.compile: "schedule/fos_schedule_due.c".}
+
+type ScheduleWhen {.importc: "fos_schedule_when_t", header: "fos_schedule_due.h".} = object
+  every, at: int32
+  minute, hour, weekday: int8
+  shows: bool
+
+proc fos_schedule_entry_due(entries: ptr ScheduleWhen, count, index, now: cint): bool {.importc, cdecl.}
+
 var thread: Thread[FrameOS]
 
 # Returns the weekday as 1=Monday..7=Sunday
@@ -37,6 +49,23 @@ proc weekdayMatches(eventWeekday: int, dt: DateTime): bool =
   else:
     # If for some reason out of range, just ignore
     return false
+
+proc dueEvents*(schedule: FrameSchedule, dt: DateTime): seq[ScheduledEvent] =
+  ## The entries that fire in the minute of `dt`, in the schedule's order.
+  var whens: seq[ScheduleWhen]
+  var events: seq[ScheduledEvent]
+  for ev in schedule.events:
+    if ev.disabled or ev.minute notin 0 .. 59 or ev.hour notin 0 .. 23 or ev.weekday notin 0 .. 9:
+      continue
+    events.add(ev)
+    whens.add(ScheduleWhen(
+      every: clamp(ev.every, 0, int32.high.int).int32, at: clamp(ev.at, -1, int32.high.int).int32,
+      minute: ev.minute.int8, hour: ev.hour.int8, weekday: ev.weekday.int8,
+      shows: ev.event == "setCurrentScene"))
+  let now = (dt.weekday.ord * 24 + dt.hour) * 60 + dt.minute
+  for i in 0 ..< events.len:
+    if fos_schedule_entry_due(addr whens[0], whens.len.cint, i.cint, now.cint):
+      result.add(events[i])
 
 proc nextDueDescription*(schedule: FrameSchedule, dt: DateTime): string =
   ## "Mon 01:02 reboot" for the entry that fires soonest after `dt`; "" when
@@ -127,9 +156,7 @@ proc handleSchedule*(self: Scheduler, dt: DateTime) =
   # frame with the switch off went on switching scenes every five minutes.
   if schedule.disabled:
     return
-  let matched = schedule.events.filter(proc(ev: ScheduledEvent): bool =
-    not ev.disabled and ev.minute == dt.minute and ev.hour == dt.hour and weekdayMatches(ev.weekday, dt)
-  )
+  let matched = schedule.dueEvents(dt)
 
   if self.frameConfig.debug and len(matched) > 0:
     log(%*{

@@ -57,6 +57,7 @@ import {
   storableSceneState,
   virtualFrameSize,
 } from "../../auth-web/src/lib/virtual-frames";
+import { dueScheduleEntries } from "../../../../frontend/src/utils/scheduleLoops";
 import { raiseAlert } from "./alerts";
 import { errorField, logError, logWarn } from "./log";
 import { isRecord } from "./protocol";
@@ -178,20 +179,6 @@ export function localMinute(at: Date, timeZone: string): { hour: number; minute:
     // 1-7 = Monday-Sunday, the schedule's own numbering.
     weekday: weekdays.indexOf(part("weekday")) + 1,
   };
-}
-
-/** Whether a schedule entry's weekday (0 daily, 1-7 Mon-Sun, 8 weekdays, 9 weekends) covers `weekday`. */
-export function scheduleWeekdayMatches(entry: number, weekday: number): boolean {
-  if (entry === 0) {
-    return true;
-  }
-  if (entry === 8) {
-    return weekday >= 1 && weekday <= 5;
-  }
-  if (entry === 9) {
-    return weekday === 6 || weekday === 7;
-  }
-  return entry === weekday;
 }
 
 export class VirtualDevice {
@@ -860,18 +847,13 @@ export class VirtualDevice {
     const timeZone = typeof settings.timezone === "string" ? settings.timezone : "UTC";
     for (let at = from; at <= minute; at += 1) {
       const local = localMinute(new Date(at * 60_000), timeZone);
-      for (const entry of events) {
-        if (
-          entry.hour === local.hour &&
-          entry.minute === local.minute &&
-          scheduleWeekdayMatches(entry.weekday, local.weekday)
-        ) {
-          this.handling = this.handling.then(() =>
-            this.fireScheduled(entry.event, entry.payload).catch((error: unknown) => {
-              logError("virtual.schedule_failed", { error: errorField(error), frameId: this.frameId });
-            }),
-          );
-        }
+      const minuteOfWeek = ((local.weekday - 1) * 24 + local.hour) * 60 + local.minute;
+      for (const entry of dueScheduleEntries(events, minuteOfWeek)) {
+        this.handling = this.handling.then(() =>
+          this.fireScheduled(entry.event, entry.payload).catch((error: unknown) => {
+            logError("virtual.schedule_failed", { error: errorField(error), frameId: this.frameId });
+          }),
+        );
       }
     }
   }

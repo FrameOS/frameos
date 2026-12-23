@@ -284,6 +284,8 @@ type
     event*: string
     payload*: JsonNode
     disabled*: bool ## the panel's switch on one entry: kept, never fired
+    every*: int     ## a turn of a loop: minutes between its turns (docs/schedule.md)
+    at*: int        ## and minutes from the loop's start to its first
 
   # Part of FrameConfig
   HttpHeaderPair* = object

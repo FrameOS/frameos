@@ -19,6 +19,7 @@
 
 import { isContractEvent, schedulableContractEvents } from './eventsContract'
 import { CUSTOM_EVENT_MAX_NAME_LENGTH } from './eventsContract.gen'
+import type { ScheduleRow } from './scheduleLoops'
 
 export type ScheduledEventName = 'setCurrentScene' | 'restart' | 'reboot' | 'setVolume'
 export type ScheduledSystemEventName = 'restart' | 'reboot'
@@ -202,4 +203,19 @@ export function scheduledEventTitle(
   }
   const sceneId = event.payload?.sceneId
   return (sceneId ? sceneName(sceneId) : null) || fallback
+}
+
+/** The title of one line of the schedule (scheduleRows): a loop names its scenes in their order. */
+export function scheduleRowTitle(
+  row: ScheduleRow,
+  sceneName: (sceneId: string) => string | null | undefined,
+  fallback = 'Unknown scene'
+): string {
+  if (!row.loop) {
+    return scheduledEventTitle(row.first, sceneName, fallback)
+  }
+  const scenes = row.loop.filter((turn) => turn.payload?.sceneId)
+  return scenes.length > 0
+    ? `Loop: ${scenes.map((turn) => scheduledEventTitle(turn, sceneName, fallback)).join(', ')}`
+    : 'Empty loop'
 }
