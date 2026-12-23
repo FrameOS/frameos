@@ -2053,9 +2053,16 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
         if not keysTake(self, layout, context):
           runEvent(layout, context)
       else:
-        runEventInner(self, context)
+        # An element pressed or typed into by its key is in one UI: the
+        # layout's when the target names it, else the scene's. Run on both,
+        # words were typed twice and a toggle came back to where it was.
+        let element = context.event == evUiAction
+        let layouts = element and context.payload{"target"}.getStr().endsWith(":" & layout.id.string)
+        if not layouts:
+          runEventInner(self, context)
         # What is said to the scene's state is the scene's alone.
-        if context.event != "setCurrentScene" and context.event != "setSceneState" and context.event != "uiTimer":
+        if layouts or not element and context.event != "setCurrentScene" and context.event != "setSceneState" and
+            context.event != "uiTimer":
           runEvent(layout, context)
     if keys and uiKeyTaken and not keysClaimed:
       keysTo(self, ring, context)

@@ -16,6 +16,7 @@ import {
   createDb,
   aiUsageRecords,
   frameCommands,
+  frameSceneAssignments,
   frames,
   photoShares,
   storeScenes,
@@ -100,7 +101,7 @@ import { POST as setVoicePermissions } from "../../../app/api/frames/[frameId]/v
 import { POST as assignFrameScenes } from "../../../app/api/frames/[frameId]/scenes/route";
 import { POST as voiceRoute } from "../../../app/api/frames/[frameId]/voice/[sessionId]/route";
 import { POST as saveAccountSettings } from "../../../app/api/settings/route";
-import { TRANSCRIPTION_URL, voiceChatId } from "../../lib/ai/voice";
+import { TRANSCRIPTION_URL, voiceChatId, voiceSessions } from "../../lib/ai/voice";
 import { OPENAI_RESPONSES_URL } from "../../lib/ai/openai";
 import { DECISION_MODEL } from "../../lib/ai/voice-actions";
 import { buildSystemPrompt } from "../../lib/ai/prompts";
@@ -908,6 +909,25 @@ describe("POST /api/frames/{id}/voice/{session}", () => {
       ["assistant", "voice"],
     ]);
     expect(rows[1]!.content).toContain('"target":"2:20"');
+  });
+
+  it("reads the frame's scenes as the screen comes, not once the words are known", async () => {
+    const frame = await activeFrame();
+    await saveOpenAiKey();
+    const todo = await createStoreScene(frame.accountId, "To-do", "todo-rt");
+    const calendar = await createStoreScene(frame.accountId, "Calendar", "calendar-rt");
+    await assignScenes(frame.frame_id, [todo.id, calendar.id]);
+    heard.text = "Add oat milk.";
+    decider.output = JSON.stringify({ field: "f1", kind: "fill", replace: false, submit: true, words: "w1" });
+    await screenDigest(frame.frame_id, frame.access_token, "sess-va03", TODO_SCREEN);
+    const read = await voiceSessions.screenScenesOf(frame.frame_id, "sess-va03");
+    expect(read?.scenes.map((scene) => scene.name)).toEqual(["To-do", "Calendar"]);
+    expect(read?.scene?.id).toBe("todo-rt");
+    // Read again at the closing chunk, the set would be empty now.
+    await db.delete(frameSceneAssignments).where(eq(frameSceneAssignments.frameId, frame.frame_id));
+    const response = await chunk(frame.frame_id, frame.access_token, "sess-va03", 0, true, SECOND);
+    expect(((await response.json()) as { tools: string[] }).tools).toEqual(["voice_action"]);
+    expect(JSON.stringify(decider.asked[0]!.input)).toContain("- s0: Calendar");
   });
 
   it("hands several things to the chat, which steers with the screen tools", async () => {

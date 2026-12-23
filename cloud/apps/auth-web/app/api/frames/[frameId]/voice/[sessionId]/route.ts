@@ -57,6 +57,7 @@ import {
   type VoiceProgress,
   type VoiceQueue,
   type VoiceScene,
+  type VoiceScreenScenes,
   type VoiceSettingsUpdate,
 } from "../../../../../../src/lib/ai/voice";
 import { meterAiUsageInBackground } from "../../../../../../src/lib/billing";
@@ -223,7 +224,12 @@ export async function POST(
     // One that cannot be read is dropped, and the turn goes on without it.
     const digest = readScreen(raw);
     if (digest) {
-      voiceSessions.setScreen(frame.id, sessionId, digest);
+      // Read while the talking goes on: the bundle of a frame with a hundred
+      // scenes is seconds of storage reads, which stood between the transcript
+      // and the answer. A failed read is tried again at the closing chunk.
+      const reading = screenScenesForVoice(db, frame.id, digest.scene);
+      reading.catch(() => undefined);
+      voiceSessions.setScreen(frame.id, sessionId, digest, reading);
     }
     return NextResponse.json({ ok: true, screen: digest !== null }, { status: 202 });
   }
@@ -258,6 +264,7 @@ export async function POST(
     return NextResponse.json({ bytes: appended.received, ok: true }, { status: 202 });
   }
   const screen: VoiceScreen | undefined = voiceSessions.screenOf(frame.id, sessionId);
+  const readingScenes = voiceSessions.screenScenesOf(frame.id, sessionId);
   const pcm = voiceSessions.take(frame.id, sessionId);
   if (!pcm) {
     return jsonError("unknown_session", 409);
@@ -336,15 +343,14 @@ export async function POST(
     // What the frame was sent, by its runtime ids: the scene the screen belongs
     // to (its custom events) and the scenes a switch can name. The frame
     // dispatches what comes back itself, so the ids are the device's.
-    const screenScenes = screen ? await deviceScenesForVoice(db, frame.id) : null;
-    let screenScene: JsonObject | null =
-      screen && screenScenes ? (screenScenes.find((scene) => scene.id === screen.scene) ?? null) : null;
-    if (screen && !screenScene) {
-      // The standing preview (docs/scene-previews.md) rides along with every push.
-      const shown = (await scenePreviewScene(db, frame.id))?.scene as JsonObject | undefined;
-      screenScene = shown && shown.id === screen.scene ? shown : null;
+    if (screen) {
+      screen.framePage = readFrameSettings(frame.settings).frame_settings_on_screen !== false;
     }
-    if (screen && screenScenes && permissions.use_scenes) {
+    const readScenes = () => (screen ? screenScenesForVoice(db, frame.id, screen.scene) : null);
+    const behind = screen ? await (readingScenes ? readingScenes.catch(readScenes) : readScenes()) : null;
+    const scenesMs = Date.now() - startedAt;
+    const screenScene = behind?.scene ?? null;
+    if (screen && behind && permissions.use_scenes) {
       // The fast path: a small model picks from the screen, the frame acts.
       // Only on the owner's "use installed scenes" (what it does is a use of
       // the scene showing), only with a screen.
@@ -364,7 +370,7 @@ export async function POST(
           }),
         now,
         scene: screenScene,
-        scenes: screenScenes.map((scene) => ({ id: String(scene.id), name: String(scene.name ?? scene.id) })),
+        scenes: behind.scenes,
         screen,
         transcript,
       });
@@ -386,7 +392,7 @@ export async function POST(
           });
           await appendChatMessage(db, chat.id, { content: plan.reply, role: "assistant", tool: VOICE_TURN_TOOL });
         }
-        logInfo("frames.voice_action", { frameId: frame.id, kind: plan.kind, ms: decided.ms });
+        logInfo("frames.voice_action", { frameId: frame.id, kind: plan.kind, ms: decided.ms, scenesMs });
         return { events: plan.events, ok: true, reply: plan.reply, tools: plan.tools, transcript };
       }
     }
@@ -828,19 +834,25 @@ export async function POST(
 }
 
 /** The scenes the frame was sent (the assigned bundle), by runtime id, that a
- * voice request can switch to: no layouts (docs/scene-layouts.md). */
-async function deviceScenesForVoice(
-  db: Parameters<typeof buildScenesPayloadForFrame>[0],
+ * voice request can switch to: no layouts (docs/scene-layouts.md). And the
+ * one the screen belongs to, whole. The rest of the bundle is let go. */
+async function screenScenesForVoice(
+  db: Parameters<typeof scenePreviewScene>[0],
   frameId: string,
-): Promise<JsonObject[]> {
+  showing: string,
+): Promise<VoiceScreenScenes> {
   const built = await buildScenesPayloadForFrame(db, frameId);
-  if ("error" in built) {
-    return [];
-  }
-  return built.scenes.filter(
+  const held = ("error" in built ? [] : built.scenes).filter(
     (scene): scene is JsonObject =>
       Boolean(scene) &&
       typeof scene === "object" &&
       !((scene as JsonObject).settings as JsonObject | undefined)?.isLayout,
   );
+  let scene = held.find((candidate) => candidate.id === showing) ?? null;
+  if (!scene) {
+    // The standing preview (docs/scene-previews.md) rides along with every push.
+    const shown = (await scenePreviewScene(db, frameId))?.scene as JsonObject | undefined;
+    scene = shown && shown.id === showing ? shown : null;
+  }
+  return { scene, scenes: held.map(({ id, name }) => ({ id: String(id), name: String(name ?? id) })) };
 }

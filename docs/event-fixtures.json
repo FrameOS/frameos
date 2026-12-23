@@ -249,6 +249,21 @@
     "allowed": true
    },
    {
+    "origin": "voice",
+    "event": "sceneSwitcher",
+    "allowed": true
+   },
+   {
+    "origin": "voice",
+    "event": "sceneSettings",
+    "allowed": true
+   },
+   {
+    "origin": "cloud",
+    "event": "sceneSettings",
+    "allowed": false
+   },
+   {
     "origin": "driver",
     "event": "sceneSwitcher",
     "allowed": false

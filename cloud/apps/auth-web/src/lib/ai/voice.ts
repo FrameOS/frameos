@@ -85,7 +85,13 @@ export type VoiceSession = {
    * "Voice actions", voice-actions.ts readScreen); absent from a frame that
    * sends none. */
   screen?: VoiceScreen;
+  /** What the cloud holds behind that screen, being read since it came. */
+  screenScenes?: Promise<VoiceScreenScenes>;
 };
+
+/** What a voice action needs of the scenes a frame was sent: the ones to
+ * switch to by runtime id, and the one the screen belongs to. */
+export type VoiceScreenScenes = { scene: JsonObject | null; scenes: { id: string; name: string }[] };
 
 export type VoiceAppendError = "seq_mismatch" | "session_too_long" | "unknown_session";
 
@@ -140,7 +146,12 @@ export class VoiceSessionStore {
 
   /** The screen digest for a session, before (or between) its chunks: it
    * starts the session when it is the first to arrive. */
-  setScreen(frameId: string, sessionId: string, screen: VoiceScreen): VoiceSession {
+  setScreen(
+    frameId: string,
+    sessionId: string,
+    screen: VoiceScreen,
+    screenScenes?: Promise<VoiceScreenScenes>,
+  ): VoiceSession {
     this.sweep();
     const key = `${frameId}:${sessionId}`;
     let session = this.sessions.get(key);
@@ -149,6 +160,9 @@ export class VoiceSessionStore {
       this.sessions.set(key, session);
     }
     session.screen = screen;
+    if (screenScenes) {
+      session.screenScenes = screenScenes;
+    }
     session.updatedAt = this.now();
     return session;
   }
@@ -156,6 +170,11 @@ export class VoiceSessionStore {
   /** The session's screen digest, if the frame sent one. */
   screenOf(frameId: string, sessionId: string): VoiceScreen | undefined {
     return this.sessions.get(`${frameId}:${sessionId}`)?.screen;
+  }
+
+  /** The scenes behind that screen, if they are being read. */
+  screenScenesOf(frameId: string, sessionId: string): Promise<VoiceScreenScenes> | undefined {
+    return this.sessions.get(`${frameId}:${sessionId}`)?.screenScenes;
   }
 
   /** The finished session's audio, removed from the store: the audio is kept

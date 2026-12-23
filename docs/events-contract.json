@@ -769,13 +769,14 @@
     {
       "name": "sceneSwitcher",
       "class": "scene-command",
-      "$comment": "swap: what the list over the scene settings always is since 2026.12.8 (the list, not back to the scene), for a runtime from before (a taskbar's Start). stay: the list from anywhere, and once it shows nothing more: a Home key that is easily pressed twice (the XTEINK X4 Pro's touch pad).",
+      "$comment": "swap: what the list over the scene settings always is since 2026.12.8 (the list, not back to the scene), for a runtime from before (a taskbar's Start). stay: the list from anywhere, and once it shows nothing more: a Home key that is easily pressed twice (the XTEINK X4 Pro's touch pad). home (with stay): a layout with a home of its own comes up on its first page, not on the one the scene was picked from (\"go home\" by voice): over a scene it hears a `back` that says `home` before the switch.",
       "description": "Show the scene switcher (`scenes.switcher`, docs/scene-switcher.md): every scene on the frame as a tile with its title, in the frame's scene list order, to tap or to pick with the buttons. While it shows, go back to the scene it was opened from instead; over the scene settings, open the list in their place. With `stay` the list that shows already stays. The frame's event map binds it to a swipe in from the bottom edge on a touch screen.",
       "listen": false,
       "dispatch": true,
       "payload": [
         {"name": "swap", "label": "Swap", "type": "boolean", "required": false},
-        {"name": "stay", "label": "Stay", "type": "boolean", "required": false}
+        {"name": "stay", "label": "Stay", "type": "boolean", "required": false},
+        {"name": "home", "label": "Home", "type": "boolean", "required": false}
       ],
       "origins": ["preview", "scene", "schedule", "http:write", "http:admin", "system", "eventMap", "voice"],
       "renderAfter": "always",
@@ -794,7 +795,7 @@
       "payload": [
         {"name": "page", "label": "Page", "type": "string", "required": false}
       ],
-      "origins": ["preview", "scene", "schedule", "http:write", "http:admin", "system", "eventMap"],
+      "origins": ["preview", "scene", "schedule", "http:write", "http:admin", "system", "eventMap", "voice"],
       "renderAfter": "always",
       "coalesce": "none",
       "log": "full",

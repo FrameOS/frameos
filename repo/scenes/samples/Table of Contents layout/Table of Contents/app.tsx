@@ -159,8 +159,12 @@ const openChapter = (key, leaf = 0) => {
 }
 
 export function onEvent(app, context) {
-  if (!listShows(app.frame)) return false
   const { direction, role, home } = context.payload
+  if (!listShows(app.frame)) {
+    // "Go home" said over a scene: the contents come up, not its chapter.
+    if (home) openChapter('')
+    return false
+  }
   if (role) return false // an arrow pressed: the lines' ring
   // The list asked for while it shows (a swipe from the bottom, a Home key):
   // the contents, from any page of the book.

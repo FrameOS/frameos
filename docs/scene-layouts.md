@@ -300,7 +300,8 @@ what a reboot shows is different. What changes is who the frame listens to:
 - **`sceneSwitcher` is the layout's first too** (a swipe from the bottom, a Home
   key), as a `back` whose payload says `home`: from a page of its own the way
   to its first one. Not taken, it goes back to the scene; asked to `stay`,
-  nothing happens.
+  nothing happens. Asked for over a scene with `home` ("go home" by voice), the
+  layout hears that `back` before the list shows: go to the first page then too.
 - **It stays until something is picked.** So does the list itself.
   (A restart comes back on the scene, as ever.)
 - **The wait is the layout's**: its `frameos.setNextSleep`, else its refresh

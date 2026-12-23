@@ -512,7 +512,7 @@ const
       linux: true, esp32: true, wasm: true),
     EventPolicy( # sceneSettings
       class: ecSceneCommand, device: edNone, listen: false, dispatch: true,
-      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap},
+      origins: {eoPreview, eoScene, eoSchedule, eoHttpWrite, eoHttpAdmin, eoSystem, eoEventMap, eoVoice},
       renderAfter: raAlways, coalesceLatest: false, log: elFull,
       aliasOfIndex: -1,
       linux: true, esp32: true, wasm: true),

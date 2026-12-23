@@ -1090,6 +1090,12 @@
         "label": "Stay",
         "type": "boolean",
         "required": false
+      },
+      {
+        "name": "home",
+        "label": "Home",
+        "type": "boolean",
+        "required": false
       }
     ]
   },

@@ -428,6 +428,7 @@ async def api_embedded_device_voice(
         screen_digest = session.screen
         screen_scene = None
         if screen_digest is not None:
+            screen_digest = {**screen_digest, "framePage": frame.frame_settings_on_screen is not False}
             showing = screen_digest.get("scene") or active_scene_id
             screen_scene = next(
                 (s for s in [*(frame.scenes or []), *([preview_scene] if preview_scene else [])]
