@@ -399,6 +399,8 @@ describe("importing a frame's own scenes", () => {
     await db
       .update(frames)
       .set({
+        // A scene store of 32, the fewest any firmware has.
+        frameosVersion: "2026.11.6",
         hardware: {
           platform: "esp32-s3",
           storage: { sceneBytes: Object.fromEntries(held.map((scene) => [scene.id, 512])), sceneCount: held.length },
@@ -412,7 +414,7 @@ describe("importing a frame's own scenes", () => {
     expect(asked).toMatchObject({
       failure: {
         code: "frame_has_own_scenes",
-        detail: { count: 5, fits: 40, saved: 45, unsaved: 0 },
+        detail: { count: 13, fits: 32, max: 32, saved: 45, unsaved: 0 },
         status: 409,
       },
       ok: false,
@@ -424,8 +426,8 @@ describe("importing a frame's own scenes", () => {
 
     // The owner's yes: nothing is minted twice, and what shows stays, in its layout.
     const done = await importFor(accountId, frame.id, true);
-    expect(done).toMatchObject({ ok: true, result: { assigned: 40, imported: [] } });
-    expect(await assignmentsOf()).toHaveLength(40);
+    expect(done).toMatchObject({ ok: true, result: { assigned: 32, imported: [] } });
+    expect(await assignmentsOf()).toHaveLength(32);
     const [push] = await db.select().from(frameCommands).where(eq(frameCommands.frameId, frame.id));
     const payload = push!.payload as { replace_own?: boolean; scene_id: string; scenes: Record<string, unknown>[] };
     expect(payload.replace_own).toBe(true);

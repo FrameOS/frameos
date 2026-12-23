@@ -7,7 +7,7 @@ import { reportedActiveSceneId } from "./frame-events";
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   redeployAssignedScenesToFrame,
   sceneUpdateTarget,
   updateAssignedScenesToLatest,
@@ -316,8 +316,8 @@ export async function runPanelSceneAction(
         ? { body: { already_assigned: true, command_id: outcome.result.commandId, ok: true, status: "queued" }, status: 200 }
         : refused(outcome.failure.code, outcome.failure.status, outcome.failure.detail);
     }
-    if (existing.length >= maxScenesPerFrame) {
-      return refused("too_many_scenes", 409, { max: maxScenesPerFrame });
+    if (existing.length >= maxScenesForFrame(frame)) {
+      return refused("too_many_scenes", 409, { max: maxScenesForFrame(frame) });
     }
     const scene = await publicStoreSceneForFrame(db, frame, sceneId);
     if ("error" in scene) {

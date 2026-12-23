@@ -45,7 +45,7 @@ import {
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   type RequestedScene,
 } from "./frame-scenes";
 import { declaredServiceSettingGroups, pinnedSceneVersion } from "./frames";
@@ -464,6 +464,7 @@ export async function importDeviceScenes(
     // whole push, so it is left out here and stays a draft.
     const existing = await currentSceneAssignments(db, frame.id);
     const assignedIds = new Set(existing.map((entry) => entry.sceneId));
+    const max = maxScenesForFrame(frame);
     const requested: RequestedScene[] = [...existing];
     const notAssigned = new Map<string, string>();
     // NO service-key grant rides an import. What a scene declares is the
@@ -482,7 +483,7 @@ export async function importDeviceScenes(
     const place = (entry: Entry) =>
       entry === activeEntry ? 0 : wornLayout && entry.scene.id === wornLayout.sceneId ? 1 : 2;
     const byPlace = [...entries].sort((a, b) => place(a) - place(b));
-    for (const entry of requested.length + entries.length > maxScenesPerFrame ? byPlace : entries) {
+    for (const entry of requested.length + entries.length > max ? byPlace : entries) {
       const resolved = entry.resolved;
       if (!resolved || assignedIds.has(resolved.sceneId)) {
         continue;
@@ -492,7 +493,7 @@ export async function importDeviceScenes(
         notAssigned.set(resolved.sceneId, "scene_not_allowed");
         continue;
       }
-      if (requested.length >= maxScenesPerFrame) {
+      if (requested.length >= max) {
         notAssigned.set(resolved.sceneId, "frame_full");
         continue;
       }
@@ -537,6 +538,7 @@ export async function importDeviceScenes(
                   detail: {
                     ...outcome.failure.detail,
                     fits: requested.length,
+                    max,
                     saved: entries.filter((entry) => entry.resolved).length,
                     unsaved: entries.filter((entry) => !entry.resolved && entry.skipped !== "duplicate").length,
                   },

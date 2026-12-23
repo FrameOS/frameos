@@ -95,6 +95,12 @@ export function esp32SceneStoreScenesFor(frameosVersion: string | null | undefin
   return esp32SceneStoreFor(frameosVersion).scenes;
 }
 
+/** Whether a board running `frameosVersion` takes a set bigger than one message, in parts. */
+export function esp32TakesScenesInParts(frameosVersion: string | null | undefined): boolean {
+  const runs = versionParts(frameosVersion);
+  return runs !== null && atLeast(runs, versionParts(esp32SceneStoreSlotsVersion) as number[]);
+}
+
 function sceneId(scene: unknown): string | null {
   if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
     return null;

@@ -279,7 +279,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
           .describe("Copy this frame's scenes onto the new one at enrollment."),
         scene_ids: z
           .array(z.string().uuid())
-          .max(40)
+          .max(250)
           .optional()
           .describe("Store scenes the new frame starts with, by id, in the order it lists them."),
         timezone: z.string().max(64).optional().describe("IANA zone for the new frame."),
@@ -345,7 +345,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Replace a frame's whole scene list (order = display order, max 40). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
+        "Replace a frame's whole scene list (order = display order, max 250). Requires confirm=true (it deploys to the device). Omitting a scene removes it; scene_version pins a version. An unpinned scene the frame already has is pushed again at the version the frame holds — replacing the list never updates a scene as a side effect; latest=true moves that one scene to the newest published version the frame's FrameOS runs (what frame_scene_update does for a single scene), and a scene new to the frame starts at the newest version. active_scene_id (a store scene id or runtime scene id) chooses which scene shows after the deploy. Per scene, settings_groups GRANTS it the account's service API keys it declares (unsplash, openAI, homeAssistant, immich, github, frameOS): a scene's own declaration is only a request, and a store scene is only delivered the groups the owner granted. Omitted: an already-assigned scene keeps its grant, a newly added one gets none. Deploys to the device as one set_scenes command.",
       inputSchema: {
         active_scene_id: z.string().max(256).optional(),
         confirm: z
@@ -370,7 +370,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
               layouts: sceneLayouts,
             }),
           )
-          .max(40),
+          .max(250),
         replace_own_scenes: replaceOwnScenes,
       },
     },
@@ -425,7 +425,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
         scene_ids: z
           .array(uuid())
           .min(1)
-          .max(40)
+          .max(250)
           .optional()
           .describe(
             "Several STORE scene ids to update in one push, instead of scene_id. Only the scenes named move.",

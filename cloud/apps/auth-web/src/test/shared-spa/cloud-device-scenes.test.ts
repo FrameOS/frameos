@@ -264,11 +264,15 @@ describe("a frame whose own scenes the cloud does not hold", () => {
     const push = ownScenesQuestion({ count: 133 });
     expect(push.confirmLabel).toBe("Remove 133 scenes");
     expect(push.message).toMatch(/no copy here to bring back/);
-    const fits = ownScenesQuestion({ count: 93, fits: 40, saved: 130, unsaved: 3 });
-    expect(fits.message).toMatch(/^130 scenes are saved in your account now\./);
-    expect(fits.message).toMatch(/3 scenes could not be saved\. They have no copy in your account and would be lost\./);
-    expect(ownScenesQuestion({ count: 5, fits: 40, saved: 45, unsaved: 0 }).message).not.toMatch(/lost/);
-    expect(deviceScenesOfferDetail(report({ scene_count: 133 }))).toMatch(/you are asked before any leave the frame/);
+    const fits = ownScenesQuestion({ count: 33, fits: 100, max: 250, saved: 100, unsaved: 33 });
+    expect(fits.message).toMatch(/^100 scenes are saved in your account now\. 100 would stay on the frame, .* 33 would be removed from it\./);
+    expect(fits.message).toMatch(/33 scenes could not be saved\. They have no copy in your account and would be lost\./);
+    expect(fits.message).not.toMatch(/can have/);
+    const full = ownScenesQuestion({ count: 13, fits: 32, max: 32, saved: 45, unsaved: 0 });
+    expect(full.message).toMatch(/This frame can have 32 scenes here\./);
+    expect(full.message).not.toMatch(/lost/);
+    expect(deviceScenesOfferDetail(report({ scene_count: 133 }))).toMatch(/sent back to the frame/);
+    expect(deviceScenesOfferDetail(report({ scene_count: 256 }))).toMatch(/you are asked before any leave the frame/);
     expect(deviceScenesOfferDetail(report())).toMatch(/sent back to the frame/);
   });
 
@@ -288,7 +292,7 @@ describe("a frame whose own scenes the cloud does not hold", () => {
     );
     expect(lines).toHaveLength(2);
     expect(lines[1]).toBe(
-      "93 scenes are not on the frame, which has the 40 it can have. They are saved in your account.",
+      "93 scenes are not on the frame, which has as many as it can. They are saved in your account.",
     );
   });
 

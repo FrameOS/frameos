@@ -22,6 +22,7 @@ import { type createDb, frames, storeScenes } from "@frameos-cloud/db";
 import {
   assignScenesToFrame,
   currentSceneAssignments,
+  maxScenesForFrame,
   maxScenesPerFrame,
   type RequestedScene,
 } from "./frame-scenes";
@@ -96,7 +97,7 @@ export async function applyProvisioningScenes(
     requested = [
       ...requested,
       ...starters.filter((sceneId) => !copied.has(sceneId)).map((sceneId) => ({ sceneId, sceneVersion: null })),
-    ].slice(0, maxScenesPerFrame);
+    ].slice(0, maxScenesForFrame(input.frame));
     const assign = () =>
       assignScenesToFrame(db, {
         accountId: input.accountId,

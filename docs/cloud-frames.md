@@ -249,7 +249,8 @@ POST {provider}/api/frames/claim-tokens
 Add frame's ESP32 flasher sends the ones picked under "Scenes to start with"
 (`StarterScenePicker.tsx`, `starterScenes.ts` in `cloud-frontend`): a few by
 default, another few for a board that takes taps, any of the store's that run
-on an ESP32, or none. At most 40 (`maxScenesPerFrame`), each the account's own
+on an ESP32, or none. At most 250 (`maxScenesPerFrame`; an ESP32 on firmware before 2026.11.17
+holds 128, before 2026.11.12 32, and gets the first ones), each the account's own
 or public (`400 invalid_scenes` otherwise), installed in that order after a
 source frame's, at the same moment and through the same gates
 (`starter_scene_ids` on the token and the frame, migration 0090). One
@@ -855,6 +856,16 @@ reboots a frame in a loop until the TTL runs out. `scene_event` because it is
 the one verb that is not idempotent: it carries a button press or a scene's
 `nextPage`, and a lost press is one the person sees did nothing and makes
 again, while a doubled one turns two pages.
+
+### How big a set may be
+
+250 scenes a frame (`maxScenesForFrame`): an ESP32 on older firmware has fewer
+(128 before 2026.11.17, 32 before 2026.11.12), refused as `409
+too_many_scenes` with `max`. The scenes together are 12 MiB at most on an
+ESP32 that takes its set in parts (firmware 2026.11.12), whose `/state` may
+have room for less, and 3 MiB on every other frame: a Linux frame takes a push
+as one message, and the renderer of a frame drawn on the server loads the
+whole set for each picture. Over it is `400 scenes_payload_too_large`.
 
 ### A set in parts
 
@@ -1848,7 +1859,7 @@ later attempt can get past (the daily new-scene budget, a full account, a
 moderation outage) — the report then stays `ready`, the same call finishes the
 job, and the ledger makes it skip what already landed. More scenes than a frame
 may have here are all saved, and then nothing is pushed: the call answers
-`409 frame_has_own_scenes` with `count` (would leave the frame), `fits`,
+`409 frame_has_own_scenes` with `count` (would leave the frame), `fits`, `max`,
 `saved` and `unsaved`, and the same call with `replace_own_scenes: true` puts
 the ones that fit on the frame, the scene on screen and the layout it wears
 first. Each keeps the button map and layout the frame's copy had. One import per frame

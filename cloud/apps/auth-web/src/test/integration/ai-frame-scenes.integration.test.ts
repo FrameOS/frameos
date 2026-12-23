@@ -338,8 +338,13 @@ describe("add_scene_to_frame", () => {
 
   it("refuses when the frame is full", async () => {
     const accountId = await account();
+    // An ESP32 whose firmware holds 32 scenes, under the cloud's own 250.
     const frame = await activeFrame(accountId);
-    for (let index = 0; index < 40; index += 1) {
+    await db
+      .update(frames)
+      .set({ frameosVersion: "2026.11.6", hardware: { platform: "esp32-s3" } })
+      .where(eq(frames.id, frame.id));
+    for (let index = 0; index < 32; index += 1) {
       const filler = await storeScene(accountId, { name: `Filler ${index}` });
       await db.insert(frameSceneAssignments).values({
         frameId: frame.id,
@@ -355,7 +360,7 @@ describe("add_scene_to_frame", () => {
       scene_id: scene.id,
     });
 
-    expect(result.error).toMatch(/at most 40 scenes/);
+    expect(result.error).toMatch(/at most 32 scenes/);
     expect(proposals).toHaveLength(0);
   });
 });

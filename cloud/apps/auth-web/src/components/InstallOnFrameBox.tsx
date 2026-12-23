@@ -224,7 +224,7 @@ function installError(code: string | undefined, max: number | undefined) {
     case "frame_not_active":
       return "That frame is not active yet — confirm it under Frames first.";
     case "too_many_scenes":
-      return `A frame can hold at most ${max ?? 40} scenes. Remove one first.`;
+      return `A frame can hold at most ${max ?? 250} scenes. Remove one first.`;
     case "scene_not_allowed":
       return "This scene version runs shell commands, which the cloud never pushes. Install it from the frame itself.";
     case "scene_not_found":

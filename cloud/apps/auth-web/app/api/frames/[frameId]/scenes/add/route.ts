@@ -10,7 +10,7 @@ import {
 import {
   assignScenesToFrame,
   currentSceneAssignments,
-  maxScenesPerFrame,
+  maxScenesForFrame,
   readSettingsGroupsField,
 } from "../../../../../../src/lib/frame-scenes";
 import {
@@ -127,8 +127,8 @@ export async function POST(
           : entry,
       )
     : [...existing, added];
-  if (requested.length > maxScenesPerFrame) {
-    return jsonError("too_many_scenes", 409, { max: maxScenesPerFrame });
+  if (requested.length > maxScenesForFrame(frame)) {
+    return jsonError("too_many_scenes", 409, { max: maxScenesForFrame(frame) });
   }
 
   const outcome = await assignScenesToFrame(db, {

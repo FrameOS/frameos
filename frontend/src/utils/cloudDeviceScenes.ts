@@ -65,7 +65,7 @@ export function deviceScenesOffer(deviceScenes: CloudDeviceScenes): string {
 }
 
 /** Mirrors maxScenesPerFrame (cloud/apps/auth-web/src/lib/frame-scenes.ts). */
-export const CLOUD_FRAME_MAX_SCENES = 40
+export const CLOUD_FRAME_MAX_SCENES = 250
 
 /** What the offer says happens to the scenes. */
 export function deviceScenesOfferDetail(deviceScenes: CloudDeviceScenes): string {
@@ -82,6 +82,8 @@ export interface OwnScenesRefusal {
   count: number
   /** An import's: how many go onto the frame, are in the account now, and could not be saved. */
   fits?: number
+  /** The most scenes this frame can have. */
+  max?: number
   saved?: number
   unsaved?: number
 }
@@ -97,7 +99,7 @@ export function ownScenesQuestion(refusal: OwnScenesRefusal): {
   confirmLabel: string
   cancelLabel: string
 } {
-  const { count, fits, saved, unsaved } = refusal
+  const { count, fits, max, saved, unsaved } = refusal
   const labels = { cancelLabel: 'Keep them', confirmLabel: `Remove ${sceneCount(count)}` }
   if (fits === undefined) {
     return {
@@ -112,14 +114,15 @@ export function ownScenesQuestion(refusal: OwnScenesRefusal): {
   }
   return {
     ...labels,
-    title: 'Not all of them fit on the frame',
+    title: 'Some of them would leave the frame',
     message:
       `${sceneCount(saved ?? 0)} ${saved === 1 ? 'is' : 'are'} saved in your account now. ` +
-      `A frame can have ${CLOUD_FRAME_MAX_SCENES} scenes here: ${fits} would stay on it, the one on its screen among them, and ${count} would be removed from it.` +
+      `${fits} would stay on the frame, the one on its screen among them, and ${count} would be removed from it.` +
+      (max !== undefined && (saved ?? 0) > fits ? ` This frame can have ${max} scenes here.` : '') +
       (unsaved
         ? `\n\n${sceneCount(unsaved)} could not be saved. ${
             unsaved === 1 ? 'It has' : 'They have'
-          } no copy in your account and would be lost.`
+          } no copy in your account and would be lost. Keep them on the frame to import the rest later.`
         : ''),
   }
 }
@@ -167,7 +170,7 @@ export function deviceSceneSkipReason(reason: string): string {
     case 'scene_not_allowed':
       return 'it runs shell commands, which a cloud frame never receives — it is saved as a draft only'
     case 'frame_full':
-      return 'the frame already holds 40 scenes, so it is saved as a draft only'
+      return 'the frame has as many scenes as it can, so it is saved as a draft only'
     default:
       return reason.replace(/_/g, ' ')
   }
@@ -212,7 +215,7 @@ export function deviceScenesImportSummary(result: CloudDeviceScenesImportResult)
   for (const [reason, names] of byReason(notOnFrame)) {
     if (reason === 'frame_full' && names.length > 3) {
       lines.push(
-        `${names.length} scenes are not on the frame, which has the ${CLOUD_FRAME_MAX_SCENES} it can have. They are saved in your account.`
+        `${names.length} scenes are not on the frame, which has as many as it can. They are saved in your account.`
       )
       continue
     }

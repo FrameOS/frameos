@@ -41,7 +41,7 @@ import { sceneEventMapsOf, type SceneEventMaps } from "./scene-event-map";
 import { sceneLayoutsOf, type SceneLayouts } from "./scene-layouts";
 import { reportError } from "./log";
 import { frameHasOwnScenes, ownScenesDetail, ownScenesRemovedBy } from "./own-scenes";
-import { esp32PushedStateMinVersion } from "./scenes-patch";
+import { esp32PushedStateMinVersion, esp32SceneStoreScenesFor } from "./scenes-patch";
 import { frameosVersionSatisfies } from "./store-versions";
 
 // A switch waits this long for its frame, as the event route's do.
@@ -60,7 +60,16 @@ function firstRuntimeSceneOf(scenes: readonly unknown[], storeSceneId: string): 
   return undefined;
 }
 
-export const maxScenesPerFrame = 40;
+// The most scenes any frame has here. Under the 256 an ESP32's scene store
+// holds (esp32SceneStoreScenes), so a preview always has a place beside them.
+export const maxScenesPerFrame = 250;
+
+/** The most scenes this frame has here: an ESP32 on older firmware holds fewer. */
+export function maxScenesForFrame(frame: { frameosVersion: string | null; hardware: unknown }): number {
+  return frameContractProfile(frame) === "esp32"
+    ? Math.min(maxScenesPerFrame, esp32SceneStoreScenesFor(frame.frameosVersion))
+    : maxScenesPerFrame;
+}
 
 type Database = ReturnType<typeof createDb>;
 type FrameRow = typeof frames.$inferSelect;
@@ -489,6 +498,10 @@ export async function assignScenesToFrame(
   }
   if (requested.length > maxScenesPerFrame) {
     return { ok: false, failure: { code: "invalid_scenes", status: 400 } };
+  }
+  const max = maxScenesForFrame(frame);
+  if (requested.length > max) {
+    return { ok: false, failure: { code: "too_many_scenes", detail: { max }, status: 409 } };
   }
   const seen = new Set<string>();
   for (const entry of requested) {

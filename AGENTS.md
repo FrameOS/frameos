@@ -939,8 +939,8 @@
   what it adds (`add`), and the SPA posts through `postFrameScenes`, which
   asks. A frame's `scenes_get` answer is its set whole or an error, never an
   empty list for one it could not send (`fos_scene_store_stream`: a scene in
-  memory at a time). A cloud frame has 40 scenes at most
-  (`maxScenesPerFrame`; the SPA's, the flasher's and the MCP's numbers follow).
+  memory at a time). A cloud frame has 250 scenes at most, fewer on an
+  ESP32 whose firmware holds fewer (`maxScenesForFrame`; the SPA's, the flasher's and the MCP's numbers follow).
 
 ## Voice chat: `docs/voice-chat.md` is the contract
 
