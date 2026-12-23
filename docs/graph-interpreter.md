@@ -131,7 +131,8 @@ here (`tests`: "Held to the boards", below):
   painted over its photo, or put more than one together, is run. An address
   that redirects is asked where it led (`bring`, `M.from`; not with headers of
   the app's, which were for the address it named), and where it was first when
-  that has gone. Local Image does not step on.
+  that has gone. Local Image does not step on, and does not use up the step
+  its `stepStateKey` asks for (-1 the picture before, 0 the same one).
 - **Such a photo is not kept on the SD card.** Both ways were built and
   measured on an E1002 set up as an E1004 (#1376, 2026-12-17). The download
   kept there is decoded again at each render, and the decode is the half

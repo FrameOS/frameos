@@ -53,6 +53,7 @@ const baseSdCardImageScene: FrameScene = {
       type: 'integer',
       value: '0',
     },
+    { access: 'private', label: 'Step of the next render', name: 'step', type: 'json', value: '' },
     {
       name: 'search',
       label: 'Search in filename',
@@ -118,6 +119,7 @@ const baseSdCardImageScene: FrameScene = {
         },
         config: {
           counterStateKey: 'counter',
+          stepStateKey: 'step',
         },
         keyword: 'data/localImage',
       },
@@ -271,6 +273,74 @@ const baseSdCardImageScene: FrameScene = {
       dragging: false,
     },
     {
+      id: '5b0c1a52-7f0e-4c5b-9a57-2f1d6c0f8e11',
+      type: 'event',
+      position: {
+        x: -219,
+        y: 500,
+      },
+      data: {
+        keyword: 'forward',
+      },
+      width: 209,
+      height: 98,
+    },
+    {
+      id: 'c7a3e0d4-19c2-4d0f-8a6e-61b9f2d47a32',
+      type: 'event',
+      position: {
+        x: -219,
+        y: 630,
+      },
+      data: {
+        keyword: 'back',
+      },
+      width: 209,
+      height: 98,
+    },
+    {
+      id: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      type: 'app',
+      position: {
+        x: 90,
+        y: 480,
+      },
+      data: {
+        keyword: 'logic/setAsState',
+        config: {
+          stateKey: 'step',
+        },
+      },
+      width: 260,
+      height: 150,
+    },
+    {
+      id: '0d84c7fe-52ab-4e39-9d16-b7c1e6a90f74',
+      type: 'code',
+      position: {
+        x: 90,
+        y: 660,
+      },
+      data: {
+        code: '',
+        codeArgs: [],
+        codeOutputs: [
+          {
+            name: 'step',
+            type: 'json',
+          },
+        ],
+        codeJS:
+          "(Number(state.step) || 0) +\n(context.event === 'back' || ['prev', 'up', 'left'].includes((context.payload || {}).role) ? -1\n: (context.payload || {}).label === 'REFRESH' ? 0 : 1)",
+      },
+      width: 640,
+      height: 140,
+      style: {
+        width: 640,
+        height: 140,
+      },
+    },
+    {
       id: 'fd229865-6d11-4a7a-b8d1-b4167e27a29b',
       type: 'dispatch',
       position: {
@@ -360,9 +430,41 @@ const baseSdCardImageScene: FrameScene = {
       id: '2d6987e3-b914-45bb-9493-74a657688fe5',
       source: 'd1cae7f2-ee6b-4412-966d-a5c14ef075f8',
       sourceHandle: 'next',
+      target: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      targetHandle: 'prev',
+      type: 'appNodeEdge',
+    },
+    {
+      id: 'a1d2f6b0-0c43-4b7e-8f25-3e9c70b15d01',
+      source: '5b0c1a52-7f0e-4c5b-9a57-2f1d6c0f8e11',
+      sourceHandle: 'next',
+      target: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      targetHandle: 'prev',
+      type: 'appNodeEdge',
+    },
+    {
+      id: 'a1d2f6b0-0c43-4b7e-8f25-3e9c70b15d02',
+      source: 'c7a3e0d4-19c2-4d0f-8a6e-61b9f2d47a32',
+      sourceHandle: 'next',
+      target: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      targetHandle: 'prev',
+      type: 'appNodeEdge',
+    },
+    {
+      id: 'a1d2f6b0-0c43-4b7e-8f25-3e9c70b15d03',
+      source: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      sourceHandle: 'next',
       target: 'fd229865-6d11-4a7a-b8d1-b4167e27a29b',
       targetHandle: 'prev',
       type: 'appNodeEdge',
+    },
+    {
+      id: 'a1d2f6b0-0c43-4b7e-8f25-3e9c70b15d04',
+      source: '0d84c7fe-52ab-4e39-9d16-b7c1e6a90f74',
+      sourceHandle: 'fieldOutput',
+      target: 'e2f96b18-3d7a-4b1c-b0c5-94a8d35e7c53',
+      targetHandle: 'fieldInput/valueJson',
+      type: 'codeNodeEdge',
     },
   ],
 }

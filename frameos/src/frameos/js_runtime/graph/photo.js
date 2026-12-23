@@ -14,6 +14,8 @@ var INTO = " cover contain stretch center top-left top-center top-right center-l
 // through a restart and a deep sleep. The picture after `place`, how many of
 // its round came before it, and the place to keep; past the last one, and for
 // a place that is none, a new round, and not with the picture just shown.
+// `step` -1: the picture before `place` in its round, 0: the one at it; null
+// where there is none.
 var KEYS = 0x100000000
 // 53 bits with the key: what a number holds exactly.
 var SEEDS = 0x200000
@@ -22,19 +24,27 @@ var mixed = (v) => {
   v = Math.imul(v ^ (v >>> 13), 0xc2b2ae35)
   return (v ^ (v >>> 16)) >>> 0
 }
-var drawn = (names, place) => {
+var drawn = (names, place, step) => {
   var seed = place > 0 && place < KEYS * SEEDS ? Math.floor(place / KEYS) : 0
   var last = seed ? place % KEYS : 0, shown = -1, next = { at: 0, before: 0, place: 0 }
   for (var tries = 0; tries < 17; tries++) {
     if (seed) {
-      var at = -1, before = 0, lowest = KEYS
+      var at = -1, before = 0, lowest = KEYS, highest = 0
       var start = mixed(seed)
       for (var i = 0; i < names.length; i++) {
         var name = names[i]
         var key = start
         for (var j = 0; j < name.length; j++) key = Math.imul(key ^ name.charCodeAt(j), 16777619)
         key = mixed(key) || 1
-        if (key <= last) {
+        if (step < 1) {
+          if (key < last + 1 + step) {
+            before++
+            if (key > highest) {
+              at = i
+              highest = key
+            }
+          }
+        } else if (key <= last) {
           before++
           if (key == last) shown = i
         } else if (key < lowest) {
@@ -42,11 +52,13 @@ var drawn = (names, place) => {
           lowest = key
         }
       }
+      if (step < 1) return at < 0 ? null : { at, before: before - 1, place: seed * KEYS + highest }
       if (at >= 0) {
         next = { at, before, place: seed * KEYS + lowest }
         if (last || at != shown || names.length == 1) return next
       }
     }
+    if (step < 1) return null
     seed = 1 + Math.floor(Math.random() * (SEEDS - 1))
     last = 0
   }
@@ -76,10 +88,12 @@ return {
   // remembered, so it outlives the interpreter. `again`: the node's cache
   // still wants the picture it had, so the photo shown is loaded again and
   // nothing steps on; a scene drawn again before it is due shows it too.
+  // The step is one on, or the number the step's state key holds, used once:
+  // -1 the picture before, 0 the same one, 3 for three presses in one render.
   localImage(c, fit, id, again) {
     var path = read(c.path, "s", ""), search = read(c.search, "s", "")
     var random = read(c.order, "s", "random") == "random"
-    var counterKey = read(c.counterStateKey, "s", ""), metaKey = read(c.metadataStateKey, "s", "")
+    var counterKey = read(c.counterStateKey, "s", ""), metaKey = read(c.metadataStateKey, "s", ""), stepKey = read(c.stepStateKey, "s", "")
     // What the runtime decodes: an ESP32 has neither QOI nor PPM.
     var kinds = S.app.frame.embedded ? KINDS : KINDS + "qoi.ppm."
     var isPicture = (f) => {
@@ -124,22 +138,40 @@ return {
     var empty = (at) => !(api.assetSize(files[at], where) > 0)
     var at = last, index = last, tries = 0
     if (!same) {
+      var step = 1, asked = stepKey ? S.app.state[stepKey] : null
+      if (typeof asked == "number") step = Math.max(-n, Math.min(n, Math.trunc(asked)))
+      if (asked != null && asked !== "") api.setState(stepKey, null)
       if (random) {
         var names = files.map((f) => f.slice(from))
+        var way = Math.sign(step), left = Math.abs(step)
         do {
-          if (tries++ >= 2 * n) return none()
-          var next = drawn(names, m.counter)
+          if (tries++ >= 3 * n) return none()
+          var next = drawn(names, m.counter, way)
+          // Back from a round's first picture is the last one of the round
+          // before, while that is remembered; else the picture stays.
+          if (!next && way < 0 && m.past) {
+            next = drawn(names, m.past, 0)
+            m.past = 0
+          }
+          if (!next) {
+            next = drawn(names, m.counter, 0) || drawn(names, m.counter, 1)
+            way = left = 1
+          }
+          if (way > 0 && Math.floor(next.place / KEYS) != Math.floor(m.counter / KEYS)) m.past = m.counter
           at = next.at
           index = next.before
           m.counter = next.place
-        } while (empty(at))
+          var skip = empty(at)
+          if (skip) way = way || 1
+          else left--
+        } while (skip || left > 0)
       } else {
         // A place in a round of random order is no counter.
         var counter = m.counter < KEYS / 2 ? m.counter | 0 : 0
-        at = last >= 0 ? (last + 1) % n : ((counter % n) + n) % n
+        at = (((last >= 0 ? last : counter - 1) + step) % n + n) % n
         while (empty(at)) {
           if (++tries >= n) return none()
-          at = (at + 1) % n
+          at = (at + (step < 0 ? n - 1 : 1)) % n
         }
         index = at
         m.counter = (at + 1) % n

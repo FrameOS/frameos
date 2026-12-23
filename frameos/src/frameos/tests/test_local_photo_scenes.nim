@@ -26,6 +26,7 @@ import ../interpreter
 import ../types
 import ../utils/resample
 import ../js_runtime/app_runtime
+import ./repo_scenes
 
 const Samples = "../repo/scenes/samples/"
 
@@ -387,3 +388,91 @@ suite "frameos.placeImage: part of a kept picture in the canvas":
 
   test "no picture, no canvas":
     check ask(@["assets"], %*{"ask": "placeNothing"}).answer == %*[nil, nil]
+
+suite "the SD card image sample's keys":
+  setup:
+    removeDir(base)
+    for i in 0 ..< 6: picture(assetsDir / "photo" & $i & ".png", "red")
+  teardown:
+    removeDir(base)
+
+  proc sample(order: string, more = newJObject()): FrameScene =
+    var state = %*{"imageFolder": assetsDir, "imageOrder": order}
+    for key, value in more: state[key] = value
+    start($repoScenes(Samples & "SD card image/scenes.json"), state)
+
+  proc press(scene: FrameScene, role: string, label = "") =
+    var context = ExecutionContext(scene: scene, event: "button", hasImage: false, loopKey: ".",
+      payload: %*{"pin": 1, "label": label, "role": role, "action": "press"})
+    runEvent(scene, context)
+
+  proc send(scene: FrameScene, event: string) =
+    var context = ExecutionContext(scene: scene, event: event, payload: %*{}, hasImage: false, loopKey: ".")
+    runEvent(scene, context)
+
+  proc shown(scene: FrameScene): string =
+    discard scene.draw()
+    scene.state{"localImageMetadata", "filename"}.getStr()
+
+  test "by name: next, previous, Action and Refresh, and the timer's next":
+    let scene = sample("alphabetical")
+    check scene.shown() == "photo0.png"
+    scene.press("next")
+    check scene.shown() == "photo1.png"
+    scene.press("primary", "AI")
+    check scene.shown() == "photo2.png"
+    scene.press("prev")
+    check scene.shown() == "photo1.png"
+    scene.press("primary", "REFRESH")
+    check scene.shown() == "photo1.png"
+    check scene.shown() == "photo2.png"
+    scene.send("back")
+    check scene.shown() == "photo1.png"
+    scene.send("forward")
+    check scene.shown() == "photo2.png"
+    # Presses one render answers add up, and wrap round the folder.
+    for _ in 0 ..< 3: scene.press("prev")
+    check scene.shown() == "photo5.png"
+    scene.press("next")
+    scene.press("prev")
+    check scene.shown() == "photo5.png"
+    check errors().len == 0
+
+  test "at random: back over the pictures shown, the round before's last too":
+    let scene = sample("random")
+    var seen: seq[string]
+    for _ in 0 ..< 8: seen.add scene.shown()
+    check seen[0 .. 5].toHashSet().len == 6
+    for i in countdown(6, 3):
+      scene.press("prev")
+      check scene.shown() == seen[i]
+    scene.press("primary", "REFRESH")
+    check scene.shown() == seen[3]
+    scene.press("next")
+    check scene.shown() == seen[4]
+    for _ in 0 ..< 3: scene.press("prev")
+    check scene.shown() == seen[1]
+    # Before the first picture there is none: it stays.
+    for _ in 0 ..< 3: scene.press("prev")
+    check scene.shown() == seen[0]
+    check errors().len == 0
+
+  test "a frame that slept knows the picture it showed from its state alone":
+    for order in ["alphabetical", "random"]:
+      let before = sample(order)
+      var seen: seq[string]
+      for _ in 0 ..< 3: seen.add before.shown()
+      let counter = %*{"counter": before.state["counter"]}
+      for (role, label, want) in [("prev", "", seen[1]), ("primary", "REFRESH", seen[2])]:
+        let woken = sample(order, counter)
+        woken.press(role, label)
+        check woken.shown() == want
+
+  test "a file with nothing in it is passed over both ways":
+    writeFile(assetsDir / "photo1.png", "")
+    let scene = sample("alphabetical")
+    check scene.shown() == "photo0.png"
+    scene.press("next")
+    check scene.shown() == "photo2.png"
+    scene.press("prev")
+    check scene.shown() == "photo0.png"
