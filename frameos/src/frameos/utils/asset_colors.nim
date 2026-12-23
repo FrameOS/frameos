@@ -851,8 +851,10 @@ proc lightFitLut*(histogram: array[256, int], total: int,
   ## `endPointsOf`) go to the panel's, and what lies between keeps its share
   ## of the light between them. Stretched between the sRGB numbers, a midtone
   ## came out half as bright again as it was. No picture is stretched further
-  ## than the Whites and Blacks sliders go (`EndPointRange`). None for a flat
-  ## rectangle.
+  ## than the Whites and Blacks sliders go (`EndPointRange`). Nothing goes
+  ## below the black ink: no panel shows it, and the sRGB numbers down there
+  ## are so far apart that one level of a picture became seventeen. None for a
+  ## flat rectangle.
   let ends = levelsOf(histogram, total)
   if ends.hi - ends.lo < 3:
     return
@@ -874,7 +876,7 @@ proc lightFitLut*(histogram: array[256, int], total: int,
     scale = (dstHi - dstLo) / (srcHi - srcLo)
   var lut: array[256, uint8]
   for level in 0 .. 255:
-    let light = dstLo + (lightLevel(level) - srcLo) * scale
+    let light = dstLo + max(0'f32, lightLevel(level) - srcLo) * scale
     lut[level] = numbers[max(0, min(LightTop, int(round(light * LightTop.float32))))]
   some(lut)
 

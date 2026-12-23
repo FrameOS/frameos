@@ -344,6 +344,17 @@ suite "the frame's automatic fit":
       referenceFit(slowView, 0, 0, slowView.width, slowView.height)
       check samePixels(fastBase, slowBase)
 
+  test "a level more or less at a picture's darkest tone hardly moves the fit of color inks":
+    proc curve(lo, hi: int): array[256, uint8] =
+      var histogram: array[256, int]
+      for level in lo .. hi: histogram[level] = 100
+      lightFitLut(histogram, 100 * (hi - lo + 1), spectra6ColorPalette).get()
+    for (lo, hi) in [(0, 255), (30, 157), (54, 182), (90, 140)]:
+      let (one, other) = (curve(lo, hi), curve(lo + 1, hi))
+      for level in 0 .. 255:
+        check abs(one[level].int - other[level].int) <= 8 # 17 below the black ink
+        if level > 0: check one[level] >= one[level - 1]
+
   test "the fit of color inks keeps a midtone's share of the light":
     var histogram: array[256, int]
     histogram[0] = 500
