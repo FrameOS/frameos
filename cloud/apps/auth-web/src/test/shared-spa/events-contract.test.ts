@@ -80,8 +80,10 @@ describe("the helpers", () => {
     expect(eventOffersSceneState("nextPage")).toBe(false);
   });
 
-  it("offer the schedule panel a scene change, what ends the runtime, then the volume", () => {
+  it("offer the schedule panel the display, a scene change, what ends the runtime, then the volume", () => {
     expect(schedulableContractEvents().map(({ name }) => name)).toEqual([
+      "turnOn",
+      "turnOff",
       "setCurrentScene",
       "restart",
       "reboot",

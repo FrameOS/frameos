@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { cloudFrameSupportsSettingsFrom } from "../../../../../../frontend/src/utils/cloudFrameSettings";
 import {
   isScheduledCustomEvent,
+  isScheduledDisplayEvent,
   isScheduledSettingEvent,
   isScheduledSystemEvent,
   schedulableCustomEventGroups,
+  scheduledDisplayEvents,
   scheduledEventIsSceneChange,
   scheduledEventOptions,
   scheduledEventTitle,
@@ -29,6 +31,8 @@ describe("scheduled system events", () => {
     ]);
     expect(scheduledEventOptions.map((option) => option.value)).toEqual([
       "setCurrentScene",
+      "turnOff",
+      "turnOn",
       "restart",
       "reboot",
       "setVolume",
@@ -37,6 +41,20 @@ describe("scheduled system events", () => {
     expect(isScheduledSystemEvent("reboot")).toBe(true);
     expect(isScheduledSystemEvent("setCurrentScene")).toBe(false);
     expect(isScheduledSystemEvent(undefined)).toBe(false);
+  });
+
+  it("switch the display off and on, never as a scene change", () => {
+    expect(scheduledDisplayEvents.map(({ value, label, since }) => ({ value, label, since }))).toEqual([
+      { value: "turnOff", label: "Display off", since: "2026.9.21" },
+      { value: "turnOn", label: "Display on", since: "2026.9.21" },
+    ]);
+    for (const event of ["turnOff", "turnOn"]) {
+      expect(isScheduledDisplayEvent(event)).toBe(true);
+      expect(isScheduledSystemEvent(event)).toBe(false);
+      expect(isScheduledSettingEvent(event)).toBe(false);
+      expect(scheduledEventIsSceneChange({ event, payload: {} })).toBe(false);
+    }
+    expect(scheduledEventTitle({ event: "turnOff", payload: {} }, () => "Morning news")).toBe("Display off");
   });
 
   it("set the volume or the mute at a time, never as a scene change (docs/audio.md)", () => {

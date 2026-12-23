@@ -6,14 +6,14 @@ import { ScheduledEvent, StateField, FrameId } from '../../../../types'
 import { frameLogic } from '../../frameLogic'
 import {
   isScheduledCustomEvent,
+  isScheduledDisplayEvent,
   isScheduledSettingEvent,
   isScheduledSystemEvent,
   schedulableCustomEventGroups,
   scheduledEventIsSceneChange,
   scheduledVolumePayload,
   ScheduledCustomEventGroup,
-  ScheduledSettingEventName,
-  ScheduledSystemEventName,
+  ScheduledActionEventName,
 } from '../../../../utils/scheduleEvents'
 import type { FrameType } from '../../../../types'
 import type { DeepPartial } from 'kea-forms/lib/types'
@@ -62,7 +62,7 @@ export interface scheduleLogicActions {
     event: ScheduledEvent
     insertIndex: number | null | undefined
   }
-  addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => {
+  addSystemEvent: (systemEvent: ScheduledActionEventName) => {
     event: ScheduledEvent
   }
   closeEvent: (id: string) => {
@@ -138,8 +138,8 @@ export const scheduleLogic = kea<scheduleLogicType>([
       event: newScheduledEvent(sceneId),
       insertIndex,
     }),
-    /** A restart / reboot entry (no scene, no state), or a setting's (Set the volume) — see utils/scheduleEvents.ts. */
-    addSystemEvent: (systemEvent: ScheduledSystemEventName | ScheduledSettingEventName) => ({
+    /** A restart / reboot or display entry (no scene, no state), or a setting's (Set the volume) — see utils/scheduleEvents.ts. */
+    addSystemEvent: (systemEvent: ScheduledActionEventName) => ({
       event: newSystemScheduledEvent(systemEvent),
     }),
     /** Switch an existing entry between showing a scene, a system action and a scene's custom event. */
@@ -432,10 +432,22 @@ function newScheduledEvent(sceneId = ''): ScheduledEvent {
   }
 }
 
-function newSystemScheduledEvent(systemEvent: ScheduledSystemEventName | ScheduledSettingEventName): ScheduledEvent {
+function newSystemScheduledEvent(systemEvent: ScheduledActionEventName): ScheduledEvent {
   if (systemEvent === 'setVolume') {
     // Quiet hours start here: mute at 22:00, and a second entry unmutes.
-    return { id: uuidv4(), hour: 22, minute: 0, weekday: 0, event: systemEvent, payload: scheduledVolumePayload('mute') }
+    return {
+      id: uuidv4(),
+      hour: 22,
+      minute: 0,
+      weekday: 0,
+      event: systemEvent,
+      payload: scheduledVolumePayload('mute'),
+    }
+  }
+  if (isScheduledDisplayEvent(systemEvent)) {
+    // A dark night: off at 23:00, on at 07:00.
+    const hour = systemEvent === 'turnOff' ? 23 : 7
+    return { id: uuidv4(), hour, minute: 0, weekday: 0, event: systemEvent, payload: {} }
   }
   // 04:00 — the hour a nightly restart is least likely to be noticed; the
   // cron the self-hosted backend installs for the same job defaults there too.
@@ -449,12 +461,12 @@ function newSystemScheduledEvent(systemEvent: ScheduledSystemEventName | Schedul
   }
 }
 
-/** Keep id/time/enabled, swap what the entry does. A system action and a custom event carry no payload. */
+/** Keep id/time/enabled, swap what the entry does. A system action, the display and a custom event carry no payload. */
 export function withEventType(event: ScheduledEvent, eventType: string): ScheduledEvent {
   if (event.event === eventType) {
     return event
   }
-  if (isScheduledSystemEvent(eventType) || isScheduledCustomEvent(eventType)) {
+  if (isScheduledSystemEvent(eventType) || isScheduledDisplayEvent(eventType) || isScheduledCustomEvent(eventType)) {
     return { ...event, event: eventType, payload: {} }
   }
   if (isScheduledSettingEvent(eventType)) {
