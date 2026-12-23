@@ -1325,6 +1325,16 @@ describe("SceneLivePreviewPanel panel dither", () => {
     expect(window.localStorage.getItem("frameos.preview.panel")).toBe("");
   });
 
+  it("starts on the frame's panel over the one this browser remembers, and leaves that alone", async () => {
+    window.localStorage.setItem("frameos.preview.panel", "spectra6");
+    render(<SceneLivePreviewPanel framePanel="fourGray" sceneId="scene-1" scenes={[clockScene]} />);
+    await waitFor(() => expect(previews).toHaveLength(1));
+    expect(previews[0]!.options.panelPalette).toBe("fourGray");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Dither" }));
+    expect(previews[0]!.setPanelPalette).toHaveBeenLastCalledWith(null);
+    expect(window.localStorage.getItem("frameos.preview.panel")).toBe("spectra6");
+  });
+
   it("boots a restarted runtime through the panel it was left on", async () => {
     window.localStorage.setItem("frameos.preview.panel", "blackWhite");
     await open();

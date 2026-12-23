@@ -6,6 +6,7 @@ import { apiFetch } from '../utils/apiFetch'
 import { assetUrl } from '../utils/assetUrl'
 import { isCloudMode } from '../utils/cloudMode'
 import { isFrameControlMode } from '../utils/frameControlMode'
+import { framePanelSignature, pixelsOnFramePanel } from '../utils/framePanelPreview'
 import { getBasePath } from '../utils/getBasePath'
 import { projectApiPath } from '../utils/projectApi'
 import { onSettingsChanged } from '../utils/settingsInvalidation'
@@ -111,15 +112,22 @@ export async function previewProxy(frameId: FrameId): Promise<PreviewProxy> {
   }
 }
 
-function capturedFrameToDataUrl(frame: CapturedFrame): string {
+/** The cache key of a frame's scene preview (scenePreviews). */
+export function scenePreviewKey(frame: FrameType, sceneId: string): string {
+  return wasmPreviewCacheKey(frame, sceneId, framePanelSignature(frame))
+}
+
+/** The picture as the frame's panel shows it, as a PNG. */
+function capturedFrameToDataUrl(captured: CapturedFrame, frame: FrameType): string {
   const canvas = document.createElement('canvas')
-  canvas.width = frame.width
-  canvas.height = frame.height
+  const { width, height, buffer } = captured
+  canvas.width = width
+  canvas.height = height
   const context = canvas.getContext('2d')
   if (!context) {
     throw new Error('no 2d canvas context')
   }
-  context.putImageData(new ImageData(new Uint8ClampedArray(frame.buffer), frame.width, frame.height), 0, 0)
+  context.putImageData(new ImageData(pixelsOnFramePanel(buffer, width, height, frame), width, height), 0, 0)
   return canvas.toDataURL('image/png')
 }
 
@@ -164,7 +172,7 @@ async function renderSceneToDataUrl(frame: FrameType, sceneId: string): Promise<
         return
       }
       try {
-        resolve(capturedFrameToDataUrl(latestFrame))
+        resolve(capturedFrameToDataUrl(latestFrame, frame))
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)))
       }
@@ -252,7 +260,7 @@ export const wasmPreviewModel = kea<wasmPreviewModelType>([
     setScenePreview: (key: string, dataUrl: string | null) => ({ key, dataUrl }),
   }),
   reducers({
-    // Cache key (utils/wasmScenePreview.wasmPreviewCacheKey) -> PNG data URL,
+    // Cache key (scenePreviewKey) -> PNG data URL,
     // or null for a failed render (tombstone).
     scenePreviews: [
       {} as Record<string, string | null>,
@@ -270,7 +278,7 @@ export const wasmPreviewModel = kea<wasmPreviewModelType>([
       if (!frame) {
         return
       }
-      const key = wasmPreviewCacheKey(frame, sceneId)
+      const key = scenePreviewKey(frame, sceneId)
       if (key in values.scenePreviews) {
         return
       }

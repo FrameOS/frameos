@@ -6,6 +6,8 @@
 // planes draw the same thing; what differs is passed in (the editor column,
 // the actions) or set once per plane (lib/host.ts).
 
+import type { PanelPaletteKey } from "frameos-wasm";
+
 import {
   ArrowLeft,
   MoreHorizontal,
@@ -463,6 +465,8 @@ export type SceneEditorPreviewOptions = {
   /** What the panel starts on, and whether it uses this browser's
    * remembered settings (SceneLivePreviewPanel's props of those names). */
   initialDevice?: string | undefined;
+  /** The frame's panel, which the preview is dithered to (SceneLivePreviewPanel's prop). */
+  framePanel?: PanelPaletteKey | null | undefined;
   /** The frame's panel diagonal (renderScale.ts `panelInches`): the preview's automatic scale is the frame's. */
   panelInches?: number | undefined;
   initialMemoryDevice?: string | undefined;
@@ -1208,6 +1212,7 @@ export function SceneEditorWorkspace({
                 settingsUrl={preview.settingsUrl}
                 width={width}
                 {...(preview.initialDevice !== undefined ? { initialDevice: preview.initialDevice } : {})}
+                {...(preview.framePanel !== undefined ? { framePanel: preview.framePanel } : {})}
                 {...(preview.panelInches !== undefined ? { panelInches: preview.panelInches } : {})}
                 {...(preview.initialMemoryDevice !== undefined
                   ? { initialMemoryDevice: preview.initialMemoryDevice }

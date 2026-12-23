@@ -32,13 +32,14 @@ export function wasmPreviewDimensions(frame: Pick<FrameType, 'width' | 'height' 
  * Cache key for one rendered bitmap. The scene version (from the store-scene
  * assignment that hydrated this runtime scene) and the render dimensions are
  * part of the key, so a pinned-version bump or a resize re-renders while the
- * 15s fleet poll keeps hitting the cache.
+ * 15s fleet poll keeps hitting the cache. So is the panel it is dithered to
+ * (framePanelPreview.framePanelSignature), '' for a full-color display.
  */
-export function wasmPreviewCacheKey(frame: PreviewFrame, sceneId: string): string {
+export function wasmPreviewCacheKey(frame: PreviewFrame, sceneId: string, panel = ''): string {
   const source = frame.cloud_scene_sources?.[sceneId]
   const version = source?.held_version ?? source?.scene_version ?? 'latest'
   const { width, height } = wasmPreviewDimensions(frame)
-  return `${frame.id}:${sceneId}:${version}:${width}x${height}`
+  return `${frame.id}:${sceneId}:${version}:${width}x${height}${panel ? `:${panel}` : ''}`
 }
 
 /**

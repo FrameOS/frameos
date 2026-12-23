@@ -179,6 +179,46 @@ export function paletteDeviceOf(frame: Pick<FrameType, 'device' | 'hardware'>): 
   return frame.device || ''
 }
 
+/** The panel family of a packed format (the firmware's `fos_pixel_format_t`); null for one not known here. */
+export function panelPaletteKindForPixelFormat(pixelFormat: unknown): PanelPaletteKind | null {
+  switch (pixelFormat) {
+    case 1:
+      return 'blackWhite'
+    case 2:
+      return 'blackWhiteRed'
+    case 3:
+      return 'blackWhiteYellow'
+    case 4:
+      return 'gray4'
+    case 5:
+      return 'fourColor'
+    case 6:
+      return 'sevenColor'
+    case 7:
+      return 'spectra6'
+    case 8:
+      return 'gray16'
+    case 9:
+      return 'none'
+    default:
+      return null
+  }
+}
+
+/**
+ * The format an ESP32's panel is packed in, which says its colors where a
+ * name does not (the reTerminal Sticky's glass runs in black and white or in
+ * four greys): what a cloud frame's board reports, or what a backend works
+ * out for the device it holds, as long as that is still the device asked about.
+ */
+function panelPixelFormatOf(frame: Pick<FrameType, 'device' | 'embedded' | 'hardware'>): number | null {
+  if (typeof frame.hardware?.pixelFormat === 'number') {
+    return frame.hardware.pixelFormat
+  }
+  const ram = frame.embedded?.layout?.ram
+  return ram?.panel && `waveshare.${ram.panel}` === paletteDeviceOf(frame) ? (ram.pixelFormat ?? null) : null
+}
+
 /** The virtual frame's chosen color mode, as a panel family. */
 function panelPaletteKindForColorMode(mode: unknown): PanelPaletteKind {
   return mode === 'spectra6'
@@ -227,7 +267,10 @@ export function panelPaletteKindForFrame(
   if (inks !== null) {
     return inks === 'spectra6' ? 'spectra6' : 'none'
   }
-  return panelPaletteKindForDevice(paletteDeviceOf(frame), deviceLabel)
+  return (
+    panelPaletteKindForPixelFormat(panelPixelFormatOf(frame)) ??
+    panelPaletteKindForDevice(paletteDeviceOf(frame), deviceLabel)
+  )
 }
 
 export function panelPaletteForFrame(

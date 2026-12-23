@@ -6,12 +6,11 @@ import { ArrowPathIcon, MagnifyingGlassPlusIcon, MoonIcon } from '@heroicons/rea
 import { frameCheckin, frameCheckinDescription, frameStatusWithSpinner } from '../decorators/frame'
 import { framesModel } from '../models/framesModel'
 import { entityImagesModel, useEntityImage } from '../models/entityImagesModel'
-import { wasmPreviewModel } from '../models/wasmPreviewModel'
+import { scenePreviewKey, wasmPreviewModel } from '../models/wasmPreviewModel'
 import { urls } from '../urls'
 import { isFrameControlMode } from '../utils/frameControlMode'
 import { sceneCarriesNim } from '../utils/sceneApps'
 import { carriesNimMessage } from '../utils/sceneExecution'
-import { wasmPreviewCacheKey } from '../utils/wasmScenePreview'
 import type { FrameId, FrameType } from '../types'
 import { SceneIcon } from './SceneIcon'
 
@@ -96,7 +95,7 @@ function WasmScenePreviewFallback({
   const { scenePreviews } = useValues(wasmPreviewModel)
   const { requestScenePreview } = useActions(wasmPreviewModel)
   const [requested, setRequested] = useState(false)
-  const cacheKey = wasmPreviewCacheKey(frame, sceneId)
+  const cacheKey = scenePreviewKey(frame, sceneId)
   // Honesty first: nothing runs Nim since FrameOS 2026.12.0, so a scene that
   // still carries some is missing those parts here, as on the frame.
   const skipsNim = sceneCarriesNim(frame.scenes?.find((scene) => scene.id === sceneId) ?? {})

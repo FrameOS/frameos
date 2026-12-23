@@ -27,6 +27,7 @@ export default tseslint.config(
       // package tsconfig for its pre-strict FrameEvent typing; the project
       // service therefore cannot parse it. Vitest still runs it.
       "**/src/test/shared-spa/duplicate-scenes.test.ts",
+      "**/src/test/shared-spa/frame-panel-preview.test.ts",
       "**/src/test/shared-spa/frame-secrets-mirror.test.ts",
       // Mounts the real frameLogic and framesModel, as above.
       "**/src/test/shared-spa/frame-form-after-broadcast.test.ts",

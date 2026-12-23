@@ -238,6 +238,18 @@ describe("panel palette for a frame", () => {
     expect(paletteDeviceOf({ device: "waveshare.EPD_7in3f" })).toBe("waveshare.EPD_7in3f");
   });
 
+  it("goes by the panel format an ESP32 reports before its name", () => {
+    // The Sticky's glass in four greys: its name matches no four-grey device.
+    const sticky = { device: "", hardware: { platform: "esp32-s3", device: "EPD_3in97_SSD2677_4G", pixelFormat: 4 } };
+    expect(panelPaletteForFrame(sticky)).toEqual([0, 85, 170, 255].map((v) => [v, v, v]));
+    expect(panelPaletteForFrame({ ...sticky, hardware: { ...sticky.hardware, pixelFormat: 1 } })).toHaveLength(2);
+    expect(panelPaletteForFrame({ ...sticky, hardware: { ...sticky.hardware, pixelFormat: 9 } })).toBeNull();
+    // A backend's reading counts while it is of the device asked about.
+    const embedded = { layout: { ram: { panel: "EPD_5in79", pixelFormat: 4 } } };
+    expect(panelPaletteForFrame({ device: "waveshare.EPD_5in79", embedded })).toHaveLength(4);
+    expect(panelPaletteForFrame({ device: "waveshare.EPD_7in5_V2", embedded })).toHaveLength(2);
+  });
+
   it("fits by default on the color-ink families alone, as the device does", () => {
     // panelPaletteForDevice (asset_colors.nim) returns a palette for these
     // three families and nothing for the rest; the editor's default must say

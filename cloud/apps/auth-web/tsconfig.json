@@ -28,6 +28,10 @@
     // (frontend/src components) predates this package's strict compiler
     // options. Vitest still runs it; only tsc leaves it out.
     "src/test/shared-spa/esp32-frame-controls.test.tsx",
+    // Imports frontend/src/utils/framePanelPreview, which looks a panel up in
+    // frontend/src/devices: typing that predates exactOptionalPropertyTypes.
+    // Vitest still runs it.
+    "src/test/shared-spa/frame-panel-preview.test.ts",
     // Builds a photo album scene through frontend/src/utils/sceneApps, whose
     // typing predates exactOptionalPropertyTypes. Vitest still runs it.
     "src/test/shared-spa/photos.test.ts",
