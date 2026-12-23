@@ -311,7 +311,7 @@ export function get(app, context) {
   const theme = themeOf(app, byTeam)
   const v: V = {
     t: theme,
-    u: unitOf(W, H),
+    u: unitOf(W, H, Number(app.frame.scale) || 1),
     W,
     H,
     round: context.round === true || app.frame.round === true,
@@ -574,7 +574,7 @@ function driversScreen(v: V): Screen {
     const rows = table.d.map((dr, i) => {
       const fav = isFav(v.fav, dr.id, dr.tm)
       const color = v.color(dr.tm, dr.c)
-      const wide = fit.cw >= u(330)
+      const wide = fit.cw >= u(380)
       const wider = fit.cw >= u(440)
       return (
         <div onClick={() => tapOpen(`driver:${dr.id}`)} className={`flex items-center h-[${fit.rh}px] gap-[${u(6)}px] pr-[${u(8)}px] ${rowLook(v, i, fav, selOf(v, i))}`}>
@@ -702,7 +702,7 @@ function RaceBody({ v, w, h, result, shown }: { v: V; w: number; h: number; resu
   const wide = w >= h * 1.25
   // A podium where there is room for one; on a round or a small panel the
   // first three are rows like the rest.
-  const podium = !v.round && h >= u(240) && rows.length >= 3
+  const podium = !v.round && h >= u(wide ? 240 : 340) && rows.length >= 3
   const skip = podium ? 3 : 0
   const podiumW = !podium ? 0 : wide ? Math.round(w * 0.42) : w
   const podiumH = !podium ? 0 : wide ? Math.min(h, u(360)) : Math.round(Math.min(h * 0.42, u(210)))
@@ -1006,7 +1006,7 @@ function weekendScreen(v: V, race: Race, isNext: boolean): Screen {
       <div className={`flex flex-col w-[${w}px] h-[${h}px] gap-[${u(14)}px]`}>
         {title}
         {clock}
-        <div className="flex-1 min-h-0 overflow-hidden">{sessions(left)}</div>
+        <div className="flex-1 min-h-0 overflow-hidden">{left >= u(24) ? sessions(left) : null}</div>
         {factRow}
       </div>
     )

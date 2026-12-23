@@ -1150,6 +1150,12 @@ Handwriting notes, which grew themselves, while the setting moved only some).
   Sketchbook and Pixel art each had one, up to 2.25x, until 2026-11-27). A
   picture meant to fill the canvas (a clock face, a poster, a board game)
   may size itself to it: it fills the panel at any scale.
+  One that shrinks on a small panel shrinks by the panel's own size, the
+  canvas times `app.frame.scale`: by the canvas alone, a 480 px panel at 1.5x
+  looks like a small one, the UI shrinks by as much, and the setting does
+  nothing (15 samples did, until 2026-12-23). Where a page has no more room it
+  stops growing, and is never smaller on the glass than at 1.
+  `test_sample_scales.nim` draws nine of them at every scale.
 - **What a scaled app sees.** `context.imageWidth` / `imageHeight`,
   `targetWidth` / `targetHeight` and `app.frame.width` / `height`, divided by
   the scale and rounded. Every app, scaled or not, reads the scale as
