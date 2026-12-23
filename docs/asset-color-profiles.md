@@ -166,10 +166,11 @@ photo; both are display only and remembered per browser.
 
 ## Dithering in light
 
-**Being tried on panels: the runtime alone has it.** The editor's preview, the
+**The runtime alone has it.** It was judged picture by picture on a 13.3"
+Spectra 6 beside the old dither and OpenDisplay's (2026-12-23). The editor's preview, the
 preview package, the cloud's packer and the backend's still dither over sRGB
 numbers, so what they show and what they pack for a board they render for is
-the old look until this is settled.
+the old look until they are ported.
 
 A panel of color inks (Spectra 6, seven colors, black / white / yellow / red)
 is dithered in light (`frameos/src/frameos/utils/ink_light.nim`; every
@@ -185,16 +186,26 @@ and black / white / one accent dither as they did.
   turned the lit side of a face yellow. Where staying as bright would cost
   most of the color it gets darker instead (`InkLightWeight`), so a pure red
   is the red ink's red, not pink.
+* **A pure red, yellow, green, blue or cyan aims at its own ink**, cyan (which
+  has none) at 45 % blue, 35 % white and 20 % green. Hue and brightness alone
+  made yellow an olive and cyan nearly white. The bands are narrow (9 to 32
+  degrees of hue, from a saturation of 0.6 up): every saturated color sent to
+  an ink made an orange hat tan. A palette has the bands of the inks it has.
 * **White is the white ink and black the black ink, solid**, and so is every
-  ink's own color.
-* **Grey is a true grey.** Spectra 6's white is a little cyan, so greys near
-  it get some red. `-d:frameosPaperNeutral` builds the other choice, the
-  panel's own white as neutral, to compare the two on a panel; it is not a
-  setting.
+  ink's own color: such a pixel takes no error from its neighbours and passes
+  none on.
+* **Grey is the panel's own white, darkened.** Spectra 6's is a little cyan. A
+  true grey beside it needs red dots, and faces came out red.
+* **The pick is jittered by up to 40 levels of interleaved gradient noise**,
+  not the 8 of the hash the other palettes have: a cheek lay in one uniform
+  patch of red and green dots with those.
 * **The automatic fit is in light too** (`lightFitLut`): the same percentiles
   go to the panel's darkest and brightest inks, and a midtone keeps its share
-  of the light between them. The editor's Auto preset is sliders and stays as
-  it is.
+  of the light between them, then lifted by a power of 0.75 of the sRGB
+  numbers (without it faces were too dark, with the old fit bleached). And it
+  **warms the photo**: 12 % of the light by which blue is less than red is
+  taken off the blue (`warmedBlue`), so skin and wood get warmer and greys and
+  blues stay. The editor's Auto preset is sliders and stays as it is.
 
 Where a color goes is read from an 18³ grid of sRGB (17 KB, worked out once
 per palette and thread), between the four corners around it; whether the inks

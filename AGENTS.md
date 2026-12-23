@@ -2177,10 +2177,14 @@
 - **A palette of color inks is dithered in light** (`utils/ink_light.nim`, the
   doc's "Dithering in light"): the error rows are linear light, a color the
   inks cannot mix keeps its hue (never the nearest mix by distance: it turned
-  faces yellow), and white, black and each ink stay solid. Both walks
+  faces yellow), grey is the panel's own white darkened, pure colors aim at
+  their ink in narrow bands of hue (wider ones turned an orange hat tan), and
+  white, black and each ink are solid. The fit lifts midtones and warms photos
+  a little. Every number of it was judged by the owner on a 13.3" Spectra 6
+  (2026-12-23), so a change to one is judged on glass again. Both walks
   (`forEachPaletteDithered`, `palette_pack.nim`) read the same tables. The
-  runtime alone has it while it is tried on panels; the SPA's, the preview
-  package's, the cloud's and the backend's dithers are the old ones until then.
+  runtime alone has it for now; the SPA's, the preview package's, the cloud's
+  and the backend's dithers are the old ones until they are ported.
 
 ## Photos: `docs/photos.md` is the contract
 

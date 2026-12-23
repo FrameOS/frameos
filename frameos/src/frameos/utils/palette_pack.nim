@@ -166,7 +166,7 @@ type PaletteRowsJob = object
   palR, palG, palB: ptr UncheckedArray[int]
   light: ptr InkLight ## the caller's, read by both cores
   paletteLen: int
-  jitterAmp: int
+  jitterAmp, inkAmp: int ## the hash's, and the inks' own (dither.nim)
   rows: ptr UncheckedArray[int16] ## `paletteRing` adjusted rows, 3 values a pixel
   buf: ptr UncheckedArray[uint8]
   rowBytes, bits, pixelsPerByte: int
@@ -241,6 +241,8 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
     inkG = cast[ptr UncheckedArray[int]](job.light.inkG[0].addr)
     inkB = cast[ptr UncheckedArray[int]](job.light.inkB[0].addr)
     amp = job.jitterAmp
+    inkAmp = job.inkAmp
+    inkRow = inkJitterRow(y)
     buf = job.buf
     bits = job.bits
     pixelsPerByte = job.pixelsPerByte
@@ -254,9 +256,11 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
   when not defined(frameosEmbedded) and not defined(emscripten):
     var spins = 0
   template push(row: ptr UncheckedArray[int16], rx: int, er, eg, eb: int, weight: int) =
-    row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 0].int + (er * weight div 16))))
-    row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
-    row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
+    let first = row[rx * 3 + 0].int
+    if first < SolidInk: # a solid ink takes no error
+      row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, first + (er * weight div 16))))
+      row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
+      row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
   for xx in 0 ..< width:
     let need = min(xx + 3, width)
     while ready < need:
@@ -268,18 +272,25 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
       imageR = cur[xx * 3 + 0].int
       imageG = cur[xx * 3 + 1].int
       imageB = cur[xx * 3 + 2].int
-      jitter = if amp > 0: ditherJitterFor(rowIndex + xx, amp) else: 0
+      solid = imageR >= SolidInk
+      jitter =
+        if inkAmp > 0: inkJitterFor(inkRow, xx, inkAmp)
+        elif amp > 0: ditherJitterFor(rowIndex + xx, amp)
+        else: 0
       pickR = paletteClip(numbers[max(0, min(lightTop, imageR))].int + jitter).int
       pickG = paletteClip(numbers[max(0, min(lightTop, imageG))].int + jitter).int
       pickB = paletteClip(numbers[max(0, min(lightTop, imageB))].int + jitter).int
     var
       palIndex = 0
       bestDistance = high(int)
-    for i in 0 ..< paletteLen:
-      let distance = abs(pickR - palR[i]) + abs(pickG - palG[i]) + abs(pickB - palB[i])
-      if distance < bestDistance:
-        bestDistance = distance
-        palIndex = i
+    if solid:
+      palIndex = imageR - SolidInk
+    else:
+      for i in 0 ..< paletteLen:
+        let distance = abs(pickR - palR[i]) + abs(pickG - palG[i]) + abs(pickB - palB[i])
+        if distance < bestDistance:
+          bestDistance = distance
+          palIndex = i
     let
       errorR = imageR - inkR[palIndex]
       errorG = imageG - inkG[palIndex]
@@ -295,14 +306,15 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
       buf[outputIndex] = value
     else:
       buf[outputIndex] = buf[outputIndex] or value
-    if xx + 1 < width:
-      push(cur, xx + 1, errorR, errorG, errorB, 7)
-    if hasNext:
-      if xx - 1 >= 0:
-        push(next, xx - 1, errorR, errorG, errorB, 3)
-      push(next, xx, errorR, errorG, errorB, 5)
+    if not solid:
       if xx + 1 < width:
-        push(next, xx + 1, errorR, errorG, errorB, 1)
+        push(cur, xx + 1, errorR, errorG, errorB, 7)
+      if hasNext:
+        if xx - 1 >= 0:
+          push(next, xx - 1, errorR, errorG, errorB, 3)
+        push(next, xx, errorR, errorG, errorB, 5)
+        if xx + 1 < width:
+          push(next, xx + 1, errorR, errorG, errorB, 1)
     if (xx + 1) mod palettePublishEvery == 0 and xx + 1 < width:
       slotStore(mine, rowIndex + xx + 1, slotRelease)
   # The row's end, and its last store into the slot (see above).
@@ -357,6 +369,7 @@ proc packPaletteRows(
     paletteLen: palette.len,
     light: inkLightFor(palette),
     jitterAmp: ditherJitterAmp,
+    inkAmp: (if inkLightFor(palette).mixes: ditherJitterAmp * InkJitterTimes else: 0),
     rows: (if rowsInternal.isNil: cast[ptr UncheckedArray[int16]](rowsSeq[0].addr)
            else: cast[ptr UncheckedArray[int16]](rowsInternal)),
     buf: buf, rowBytes: rowBytes, bits: bits, pixelsPerByte: 8 div bits)

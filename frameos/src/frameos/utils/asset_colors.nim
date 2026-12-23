@@ -276,6 +276,9 @@ type FitRowsJob = object
   t5: ptr array[16, array[32, uint16]]
   t6: ptr array[16, array[64, uint16]]
   dither: bool
+  light: ptr InkLight ## a photo's fit on color inks: its blues are warmed; nil otherwise
+  warm5: ptr UncheckedArray[uint8] ## the warmed blue's number for (red shl 5) or blue, of 565
+  store5: ptr UncheckedArray[uint8] ## the 5 bits a number is stored as: 256 a dither cell
 
 proc histogramRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
   let job = cast[ptr FitRowsJob](ctx)
@@ -344,7 +347,10 @@ proc lutRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raise
       let
         p = px[index].int
         cell = if dither: ((index.uint32 * 0x9E3779B1'u32) shr 28).int else: 0
-      px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or job.t5[cell][p and 31]
+        blue =
+          if job.light.isNil: job.t5[cell][p and 31]
+          else: job.store5[cell * 256 + job.warm5[((p shr 11) shl 5) or (p and 31)].int].uint16
+      px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or blue
 
 proc lutUnder(lut: array[256, uint8], value, alpha: uint8): uint8 {.inline.} =
   ## A channel of a pixel one sees through: it is stored times its alpha, so
@@ -367,12 +373,21 @@ proc lutRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, rais
         px[index].r = job.lut[px[index].r]
         px[index].g = job.lut[px[index].g]
         px[index].b = job.lut[px[index].b]
+        if not job.light.isNil:
+          px[index].b = job.light.warmedBlue(px[index].r.int, px[index].b.int)
       elif alpha > 0:
         px[index].r = lutUnder(job.lut[], px[index].r, alpha)
         px[index].g = lutUnder(job.lut[], px[index].g, alpha)
         px[index].b = lutUnder(job.lut[], px[index].b, alpha)
+        if not job.light.isNil:
+          let # the colors themselves, as lutUnder has them
+            red = min(255, (px[index].r.int * 255 + alpha.int div 2) div alpha.int)
+            blue = min(255, (px[index].b.int * 255 + alpha.int div 2) div alpha.int)
+          px[index].b = uint8((job.light.warmedBlue(red, blue).int * alpha.int + 127) div 255)
 
-proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int) =
+proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int,
+    light: ptr InkLight = nil) =
+  ## `light`: a photo's fit on color inks, which warms it too (`warmedBlue`).
   let width = xEnd - xStart
   case image.format
   of pfRgb565:
@@ -403,11 +418,26 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
         t5[cell][v] = pack(lut[Expand5[v]]) shr 11
       for v in 0 ..< 64:
         t6[cell][v] = (pack(lut[Expand6[v]]) shr 5) and 63
+    var warm5, store5: seq[uint8]
+    if not light.isNil:
+      warm5 = newSeq[uint8](32 * 32)
+      for r in 0 ..< 32:
+        for b in 0 ..< 32:
+          warm5[(r shl 5) or b] = light.warmedBlue(lut[Expand5[r]].int, lut[Expand5[b]].int)
+      store5 = newSeq[uint8](cells * 256)
+      for cell in 0 ..< cells:
+        for v in 0 .. 255:
+          let c = rgbx(0, 0, v.uint8, 255)
+          store5[cell * 256 + v] = uint8((if image.ditherStores: rgbxToRgb565Dithered(c, at[cell])
+            else: rgbxToRgb565(c)) and 31)
     var job = FitRowsJob(
       data16: image.data16,
       base: image.dataIndex(xStart, yStart),
       step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, t5: t5.addr, t6: t6.addr, dither: image.ditherStores)
+      width: width, t5: t5.addr, t6: t6.addr, dither: image.ditherStores, light: light)
+    if not light.isNil:
+      job.warm5 = cast[ptr UncheckedArray[uint8]](warm5[0].addr)
+      job.store5 = cast[ptr UncheckedArray[uint8]](store5[0].addr)
     runRows(lutRows565, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
   of pfRgbx:
     var lutCopy = lut
@@ -415,7 +445,7 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
       rgbx: image.data,
       base: image.dataIndex(xStart, yStart),
       step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, lut: lutCopy.addr)
+      width: width, lut: lutCopy.addr, light: light)
     runRows(lutRowsRgbx, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
   else:
     for y in yStart ..< yEnd:
@@ -868,8 +898,9 @@ proc lightFitLut*(histogram: array[256, int], total: int,
   ## The fit of a panel dithered in light (ink_light.nim), in light too: the
   ## picture's darkest and brightest greys (the same percentiles as
   ## `endPointsOf`) go to the panel's, and what lies between keeps its share
-  ## of the light between them. Stretched between the sRGB numbers, a midtone
-  ## came out half as bright again as it was. No picture is stretched further
+  ## of the light between them, lifted by a power of 0.75 of the sRGB numbers
+  ## from a little above the black ink up: with the light alone faces were too
+  ## dark on a panel, and stretched between the numbers they were bleached. No picture is stretched further
   ## than the Whites and Blacks sliders go (`EndPointRange`). Nothing goes
   ## below the black ink: no panel shows it, and the sRGB numbers down there
   ## are so far apart that one level of a picture became seventeen. None for a
@@ -891,12 +922,19 @@ proc lightFitLut*(histogram: array[256, int], total: int,
       dstLo = min(dstLo, y)
       dstHi = max(dstHi, y)
   let
-    numbers = inkLightFor(palette).numbersOf
+    numbers = inkLightForFit(palette).numbersOf
     scale = (dstHi - dstLo) / (srcHi - srcLo)
+    inkLo = numbers[int(dstLo * LightTop.float32)].float32
+    inkHi = numbers[int(dstHi * LightTop.float32)].float32
+    liftFrom = inkLo + (inkHi - inkLo) * 0.05'f32
+    liftSpan = inkHi - liftFrom
   var lut: array[256, uint8]
   for level in 0 .. 255:
     let light = dstLo + max(0'f32, lightLevel(level) - srcLo) * scale
     lut[level] = numbers[max(0, min(LightTop, int(round(light * LightTop.float32))))]
+    let share = (lut[level].float32 - liftFrom) / liftSpan
+    if share > 0 and share < 1:
+      lut[level] = uint8(round(liftFrom + liftSpan * pow(share, 0.75'f32)))
   some(lut)
 
 proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
@@ -909,11 +947,11 @@ proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
     for r in rects:
       fitHistogram(canvas, r[0], r[1], r[2], r[3], histogram)
       total += (r[2] - r[0]) * (r[3] - r[1])
-    if inkLightFor(assetColorsPanelPalette).mixes:
+    if inkLightForFit(assetColorsPanelPalette).mixes:
       let lut = lightFitLut(histogram, total, assetColorsPanelPalette)
       if lut.isSome:
         for r in rects:
-          applyLut(canvas, lut.get(), r[0], r[1], r[2], r[3])
+          applyLut(canvas, lut.get(), r[0], r[1], r[2], r[3], inkLightForFit(assetColorsPanelPalette))
       return
     let endPoints = endPointsOf(histogram, total, assetColorsPanelPalette)
     if endPoints.isSome:

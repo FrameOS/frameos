@@ -120,17 +120,19 @@ proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
     for x in 0 ..< width:
       let
         i = y * width + x
-        jitter = if ditherJitterAmp > 0: ditherJitterFor(i, ditherJitterAmp) else: 0
+        solid = values[i * 3] >= SolidInk
+        jitter = if ditherJitterAmp > 0: inkJitterFor(inkJitterRow(y), x, ditherJitterAmp * InkJitterTimes) else: 0
       proc pick(c: int): int = max(0, min(255, numbers[max(0, min(LightTop, values[i * 3 + c]))].int + jitter))
       let
-        index = closestPalette(palette, pick(0), pick(1), pick(2))[0]
+        index = if solid: values[i * 3] - SolidInk else: closestPalette(palette, pick(0), pick(1), pick(2))[0]
         ink = [light.inkR[index], light.inkG[index], light.inkB[index]]
       if palette.len <= 4:
         result[y * rowWidth + x div 4] = result[y * rowWidth + x div 4] or uint8(index shl ((3 - x mod 4) * 2))
       else:
         result[y * rowWidth + x div 2] = result[y * rowWidth + x div 2] or uint8(index shl ((1 - x mod 2) * 4))
       for (dx, dy, weight) in [(1, 0, 7), (-1, 1, 3), (0, 1, 5), (1, 1, 1)]:
-        if x + dx in 0 ..< width and y + dy < height:
+        if not solid and x + dx in 0 ..< width and y + dy < height and
+            values[(i + dy * width + dx) * 3] < SolidInk:
           for c in 0 .. 2:
             let at = (i + dy * width + dx) * 3 + c
             values[at] = max(light.low, min(light.high, values[at] + (values[i * 3 + c] - ink[c]) * weight div 16))
@@ -400,23 +402,49 @@ suite "a palette of color inks is dithered in light":
     check not inkLightFor(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).mixes
     check not inkLightFor(@[(0, 0, 0), (80, 80, 80), (160, 160, 160), (255, 255, 255)]).mixes
 
-  when not InkPaperNeutral:
-    test "a grey gives back its own light":
-      for level in [64, 96, 128]:
+  test "a grey gives back its light, in the panel's own white":
+    for palette in [spectra6ColorPalette, saturated7ColorPalette]:
+      let white = lightOf(palette[1])
+      let bright = 0.2126 * white.r + 0.7152 * white.g + 0.0722 * white.b
+      for level in [80, 96, 128]:
         let
           want = lightOf((level, level, level)).r
-          got = shown(flat((level, level, level)), spectra6ColorPalette)
-        check abs(got.r - want) < 0.015
-        check abs(got.g - want) < 0.015
-        check abs(got.b - want) < 0.015
+          got = shown(flat((level, level, level)), palette)
+        check abs(got.r - want * white.r / bright) < 0.015
+        check abs(got.g - want * white.g / bright) < 0.015
+        check abs(got.b - want * white.b / bright) < 0.02
 
-    test "every ink, white and black are solid":
-      for palette in [spectra6ColorPalette, saturated7ColorPalette, saturated4ColorPalette]:
-        for index, color in palette:
-          if color[0] < 999:
-            check picks(flat(color), palette) == {index.uint8}
-        check picks(flat((0, 0, 0)), palette) == {0'u8}
-        check picks(flat((255, 255, 255)), palette) == {1'u8}
+  test "every ink, white and black are solid, whatever is beside them":
+    for palette in [spectra6ColorPalette, saturated7ColorPalette, saturated4ColorPalette]:
+      var solids = @[((0, 0, 0), 0), ((255, 255, 255), 1)]
+      for index, color in palette:
+        if color[0] < 999: solids.add (color, index)
+      for (color, index) in solids:
+        check picks(flat(color), palette) == {index.uint8}
+        # A square of it in a picture: no error comes in, none goes out.
+        let around = newImage(48, 48)
+        for y in 0 ..< 48:
+          for x in 0 ..< 48:
+            around[x, y] = if x in 16 ..< 32 and y in 16 ..< 32: rgbx(color[0].uint8, color[1].uint8, color[2].uint8, 255)
+              else: rgbx(uint8(x * 5), uint8(y * 5), 120, 255)
+        var stray = 0
+        around.forEachPaletteDithered(palette, x, y, got):
+          if x in 16 ..< 32 and y in 16 ..< 32 and got != index: inc stray
+        check stray == 0
+
+  test "a color no ink is does not lie in a uniform patch":
+    # The hash alone left a cheek of one lattice of red and green dots: rows
+    # repeating every few pixels. No short step repeats the picks here.
+    let image = flat((150, 96, 78), 128)
+    var picked = newSeq[int](128 * 128)
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): picked[y * 128 + x] = index
+    for (dx, dy) in [(2, 0), (3, 0), (4, 0), (0, 2), (0, 3), (1, 1), (2, 2), (1, 2), (2, 1)]:
+      var (same, all) = (0, 0)
+      for y in 32 ..< 120:
+        for x in 8 ..< 120:
+          inc all
+          if picked[y * 128 + x] == picked[(y + dy) * 128 + x + dx]: inc same
+      check same.float / all.float < 0.75
 
   test "a face does not turn yellow":
     # CIELAB hue, 45 a red orange and 90 yellow, the shown one seen against
@@ -445,3 +473,42 @@ suite "a palette of color inks is dithered in light":
     check red.r > 3 * red.g
     let green = shown(flat((0, 255, 0)), spectra6ColorPalette)
     check green.g > 1.3 * green.r and green.g > 1.3 * green.b
+    let yellow = shown(flat((255, 255, 0)), spectra6ColorPalette)
+    check yellow.r > 0.9 * lightOf(spectra6ColorPalette[2]).r # solid, not olive
+    check yellow.b < 0.03
+    let cyan = shown(flat((0, 255, 255)), spectra6ColorPalette)
+    check cyan.b > 1.5 * cyan.r # not nearly white
+    check cyan.g > cyan.r
+
+  test "a palette with no blue sends a blue to no other ink":
+    let blue = shown(flat((0, 0, 255)), saturated4ColorPalette)
+    check blue.b >= blue.r - 0.05
+
+  test "colors beside a pure one change smoothly":
+    # Along the hues at full saturation and from grey to a pure color, a step
+    # of a few levels never jumps from one mix to another.
+    let light = inkLightFor(spectra6ColorPalette)
+    proc becomes(r, g, b: int): array[3, int] =
+      var row = [r.int16, g.int16, b.int16]
+      light.rowIntoLight(cast[ptr UncheckedArray[int16]](row[0].addr), 1)
+      if row[0].int >= SolidInk:
+        let ink = row[0].int - SolidInk
+        return [light.inkR[ink], light.inkG[ink], light.inkB[ink]]
+      [row[0].int, row[1].int, row[2].int]
+    var worst = 0
+    template walk(steps: int, color: untyped) =
+      var last: array[3, int]
+      for i {.inject.} in 0 .. steps:
+        let c = color
+        let now = becomes(c[0], c[1], c[2])
+        if i > 0:
+          for k in 0 .. 2: worst = max(worst, abs(now[k] - last[k]))
+        last = now
+    walk(100, [220, 20 + i * 2, 20])
+    walk(100, [20 + i * 2, 220, 20])
+    walk(100, [20, 220, 20 + i * 2])
+    walk(100, [20, 20 + i * 2, 220])
+    walk(100, [200, 200, 200 - i * 2])
+    walk(100, [200 - i * 2, 200, 200])
+    checkpoint "the largest step: " & $worst
+    check worst < 320

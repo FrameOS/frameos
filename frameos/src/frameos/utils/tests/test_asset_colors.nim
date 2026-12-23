@@ -166,7 +166,7 @@ suite "asset colour profiles":
 
   test "the dither of a small gradient, pinned":
     # forEachPaletteDithered on the same gradient against the Spectra table
-    # (hole included), jitter amplitude 8. The TypeScript port
+    # (hole included), the inks' jitter. The TypeScript port
     # (frontend/src/utils/assetColors/dither.ts) still has the dither over
     # sRGB numbers, and its own vector (docs/asset-color-profiles.md
     # "Dithering in light").
@@ -174,8 +174,8 @@ suite "asset colour profiles":
     var indices: seq[int] = @[]
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
       indices.add(index)
-    check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 6, 5, 6, 5, 6, 3, 3, 3,
-      6, 6, 6, 1, 3, 1, 2, 3, 6, 6, 6, 6, 6, 6, 6, 2]
+    check indices == @[0, 0, 0, 3, 0, 3, 3, 3, 6, 5, 6, 1, 3, 0, 3, 3,
+      6, 0, 6, 0, 6, 1, 2, 3, 6, 6, 0, 6, 6, 3, 0, 1]
 
 suite "the frame's automatic fit":
   setup:
@@ -275,7 +275,10 @@ suite "the frame's automatic fit":
       for y in y0 ..< y0 + height:
         for x in x0 ..< x0 + width:
           let p = image.unsafe[x, y]
-          image.unsafe[x, y] = rgbx(lut[p.r], lut[p.g], lut[p.b], p.a)
+          var blue = lut[p.b]
+          if inkLightFor(assetColorsPanelPalette).mixes:
+            blue = inkLightFor(assetColorsPanelPalette).warmedBlue(lut[p.r].int, blue.int)
+          image.unsafe[x, y] = rgbx(lut[p.r], lut[p.g], blue, p.a)
 
     proc photoInto(image: Image) =
       for y in 0 ..< image.height:
@@ -366,17 +369,22 @@ suite "the frame's automatic fit":
     for (lo, hi) in [(0, 255), (30, 157), (54, 182), (90, 140)]:
       let (one, other) = (curve(lo, hi), curve(lo + 1, hi))
       for level in 0 .. 255:
-        check abs(one[level].int - other[level].int) <= 8 # 17 below the black ink
+        # 12 is a picture of 50 levels stretched to the panel's 170, by the
+        # black ink, where the lift is steepest. Below that ink it was 17.
+        check abs(one[level].int - other[level].int) <= (if hi - lo > 100: 8 else: 12)
         if level > 0: check one[level] >= one[level - 1]
 
-  test "the fit of color inks keeps a midtone's share of the light":
+  test "the fit of color inks: a midtone between its share of the light and of the numbers":
     var histogram: array[256, int]
     histogram[0] = 500
     histogram[255] = 500
     let lut = lightFitLut(histogram, 1000, spectra6ColorPalette).get()
     let (dark, grey, bright) = (lightOf((lut[0].int, 0, 0)).r, lightOf((lut[128].int, 0, 0)).r,
       lightOf((lut[255].int, 0, 0)).r)
-    check abs((grey - dark) / (bright - dark) - lightOf((128, 0, 0)).r) < 0.01
+    check (grey - dark) / (bright - dark) > lightOf((128, 0, 0)).r + 0.05 # faces were too dark
+    check lut[128].int < (lut[0].int + lut[255].int) div 2 + 24           # and bleached
+    for level in 1 .. 255:
+      check lut[level] >= lut[level - 1]
     # Nothing to fit in a flat picture, and a dull one is not torn apart.
     var one: array[256, int]
     one[90] = 1000
@@ -384,6 +392,45 @@ suite "the frame's automatic fit":
     one[110] = 1000
     let dull = lightFitLut(one, 2000, spectra6ColorPalette).get()
     check dull[110].int - dull[90].int < 100
+
+  test "the fit of color inks warms skin, and leaves greys and blues":
+    let light = inkLightForFit(@[spectra6ColorPalette[0], spectra6ColorPalette[1], spectra6ColorPalette[2],
+      spectra6ColorPalette[3], spectra6ColorPalette[5], spectra6ColorPalette[6]])
+    for level in 0 .. 255:
+      check light.warmedBlue(level, level).int == level
+      check light.warmedBlue(level div 2, level).int == level
+    let blue = light.warmedBlue(200, 130).int
+    check blue in 115 .. 127
+    check light.warmedBlue(255, 1).int <= 1
+    # Under an alpha, the color itself is what is warmed.
+    setAssetColorsPanelPalette(spectra6ColorPalette)
+    let image = newImage(64, 64)
+    for y in 0 ..< 64:
+      for x in 0 ..< 64:
+        let v = uint8(x * 3 + 20)
+        image[x, y] = rgba(v, v div 2, v div 3, if y < 32: 128 else: 255).rgbx
+    applyAutoFitToDrawn(image, 0, 0, 64, 64)
+    for x in 0 ..< 64:
+      let (half, whole) = (image[x, 10], image[x, 50])
+      check half.a == 128
+      check half.r <= half.a and half.b <= half.a
+      check abs(half.b.int * 255 div 128 - whole.b.int) <= 8 # a level at half alpha is two, in the red and in the blue
+
+  test "the fit and the dither share one set of tables":
+    var noHole: seq[(int, int, int)]
+    for color in spectra6ColorPalette:
+      if color[0] < 999: noHole.add color
+    # Made for the fit first: the dither's picture is what it is without.
+    let image = gradient(16, 8)
+    var alone, after: seq[int]
+    discard inkLightFor(saturated7ColorPalette)
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): alone.add index
+    let kept = inkLightFor(spectra6ColorPalette).inkR.len
+    check inkLightForFit(noHole).inkR.len == kept # the dither's, hole and all
+    discard inkLightFor(saturated7ColorPalette)
+    check inkLightForFit(noHole).inkR.len == noHole.len
+    image.forEachPaletteDithered(spectra6ColorPalette, x, y, index): after.add index
+    check alone == after
 
   test "a drawn photo is fitted by default on a palette panel and left alone elsewhere":
     let canvas = gradient(16, 16)

@@ -153,6 +153,18 @@ template ditherJitterFor*(index, amp: int): int =
   ## pixel index (a pattern keyed on x alone would repeat row over row).
   ((((index.uint32 * 0x9E3779B1'u32) shr 24).int * (2 * amp + 1)) shr 8) - amp
 
+# A palette of color inks dithers in light (ink_light.nim) and needs more than
+# the hash: a cheek lying between two mixes settled into one uniform patch of
+# red and green dots (seen on a 13.3" Spectra 6). Five times the amplitude in
+# interleaved gradient noise (Jimenez) breaks it, where a hash that strong is
+# grain: neighbours there differ about evenly, so the noise is all fine.
+const InkJitterTimes* = 5
+
+template inkJitterRow*(y: int): uint32 = y.uint32 * 25070368'u32 ## 0.00583715 of 2^32
+template inkJitterFor*(row: uint32, x, amp: int): int =
+  ## In [-amp, amp]: frac(52.9829 * frac(0.0671106 x + 0.0058372 y)).
+  (((((row + x.uint32 * 288237660'u32) shr 8) * 13564'u32) shr 24).int * (2 * amp + 1) shr 8) - amp
+
 proc floydSteinberg*(pixels: var seq[float], width, height: int,
     jitterUnit: float = 0.0) =
   ## `jitterUnit` is the float value of one 8-bit unit on this scale (pass
@@ -253,6 +265,7 @@ template forEachPaletteDithered*(
         palBSeq[i] = palette[i][2]
       let
         light = inkLightFor(palette)
+        inkAmp = if light.mixes: ditherJitterAmp * InkJitterTimes else: 0
         numbers = light.numbersOf
         lightTop = light.top
         lightLow = light.low
@@ -329,16 +342,20 @@ template forEachPaletteDithered*(
             row[rx * 3 + 2] = p.b.int16
         light.rowIntoLight(row, ditherWidth)
       template push(row: ptr UncheckedArray[int16], rx: int, er, eg, eb: int, weight: int) =
-        row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 0].int + (er * weight div 16))))
-        row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
-        row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
+        let first = row[rx * 3 + 0].int
+        if first < SolidInk: # a solid ink takes no error
+          row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, first + (er * weight div 16))))
+          row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
+          row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
       loadRow(curRow, 0)
       for yy in 0 ..< ditherHeight:
         breathe()
         let hasNext = yy + 1 < ditherHeight
         if hasNext:
           loadRow(nextRow, yy + 1)
-        let rowIndex = yy * ditherWidth
+        let
+          rowIndex = yy * ditherWidth
+          inkRow = inkJitterRow(yy)
         for xx in 0 ..< ditherWidth:
           let
             imageR = curRow[xx * 3 + 0].int
@@ -347,8 +364,11 @@ template forEachPaletteDithered*(
             # The jitter moves only which palette colour is picked; the
             # error the neighbours inherit is measured against the true
             # value, so the mean stays exact (threshold modulation).
+            solid = imageR >= SolidInk
             jitter =
-              if ditherJitterAmp > 0:
+              if inkAmp > 0:
+                inkJitterFor(inkRow, xx, inkAmp)
+              elif ditherJitterAmp > 0:
                 ditherJitterFor(rowIndex + xx, ditherJitterAmp)
               else:
                 0
@@ -359,11 +379,14 @@ template forEachPaletteDithered*(
           var
             palIndex = 0
             bestDistance = high(int)
-          for i in 0 ..< paletteLen:
-            let distance = abs(pickR - palRs[i]) + abs(pickG - palGs[i]) + abs(pickB - palBs[i])
-            if distance < bestDistance:
-              bestDistance = distance
-              palIndex = i
+          if solid:
+            palIndex = imageR - SolidInk
+          else:
+            for i in 0 ..< paletteLen:
+              let distance = abs(pickR - palRs[i]) + abs(pickG - palGs[i]) + abs(pickB - palBs[i])
+              if distance < bestDistance:
+                bestDistance = distance
+                palIndex = i
           let
             errorR = imageR - inkRs[palIndex]
             errorG = imageG - inkGs[palIndex]
@@ -374,14 +397,15 @@ template forEachPaletteDithered*(
               y {.inject.} = yy
               index {.inject.} = palIndex
             body
-          if xx + 1 < ditherWidth:
-            push(curRow, xx + 1, errorR, errorG, errorB, 7)
-          if hasNext:
-            if xx - 1 >= 0:
-              push(nextRow, xx - 1, errorR, errorG, errorB, 3)
-            push(nextRow, xx, errorR, errorG, errorB, 5)
+          if not solid:
             if xx + 1 < ditherWidth:
-              push(nextRow, xx + 1, errorR, errorG, errorB, 1)
+              push(curRow, xx + 1, errorR, errorG, errorB, 7)
+            if hasNext:
+              if xx - 1 >= 0:
+                push(nextRow, xx - 1, errorR, errorG, errorB, 3)
+              push(nextRow, xx, errorR, errorG, errorB, 5)
+              if xx + 1 < ditherWidth:
+                push(nextRow, xx + 1, errorR, errorG, errorB, 1)
         swap(curRow, nextRow)
 
 proc packGray4Canvas*(image: Image; buf: ptr UncheckedArray[uint8];
