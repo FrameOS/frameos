@@ -1,0 +1,125 @@
+[
+  {
+    "id": "homey-issues",
+    "name": "Homey issues",
+    "fields": [
+      {
+        "name": "homeyAddress",
+        "label": "Homey address",
+        "type": "string",
+        "value": "",
+        "placeholder": "http://192.168.1.50",
+        "hint": "Your Homey Pro's address on your network: its IP address (Homey app: Settings, General) or http://homey-xxxxxx.local.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "apiKey",
+        "label": "Homey API key",
+        "type": "string",
+        "value": "",
+        "secret": true,
+        "settingsKey": "homey.apiKey",
+        "placeholder": "An API key from Homey",
+        "hint": "Make one in the Homey web app (my.homey.app): Settings, API keys, New API key. Let it view devices, zones and apps. It needs no permission to control anything.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "sortBy",
+        "label": "Sort by",
+        "type": "select",
+        "value": "severity",
+        "options": [
+          {
+            "value": "severity",
+            "label": "Severity"
+          },
+          {
+            "value": "room",
+            "label": "Room"
+          }
+        ],
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "silentHours",
+        "label": "Not reporting after (hours)",
+        "type": "integer",
+        "value": 24,
+        "hint": "A device not heard from for this long is a problem. 0 turns this check off.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "everyDevice",
+        "label": "Expect every device to report",
+        "type": "boolean",
+        "value": false,
+        "hint": "Normally only devices that measure something, or that Homey says when it last saw, are expected to report. Turn this on to include the rest, such as a button or a door sensor nobody used.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "lowBattery",
+        "label": "Battery is low at (%)",
+        "type": "integer",
+        "value": 20,
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "checkApps",
+        "label": "Check apps",
+        "type": "boolean",
+        "value": true,
+        "hint": "List Homey apps that crashed. The API key has to be allowed to view apps.",
+        "access": "public",
+        "persist": "disk"
+      },
+      {
+        "name": "ignored",
+        "label": "Ignored",
+        "type": "text",
+        "value": "",
+        "rows": 6,
+        "placeholder": "Garden sensor\nroom: Garage\nbattery: Hall motion sensor",
+        "hint": "What is not listed, one per line. The menu on a problem writes here. By hand: a device's name, room: and a room's name, or battery:, silent:, unavailable:, alarm:, warning: or app: and a name to ignore only that.",
+        "access": "public",
+        "persist": "disk"
+      }
+    ],
+    "settings": {
+      "category": "Home & dashboards",
+      "execution": "interpreted",
+      "refreshInterval": 600,
+      "backgroundColor": "#0f172a",
+      "windowSize": "800x480",
+      "icon": "M12 2 1 21h22zM11 9h2v6h-2zM11 16.5h2v2h-2z"
+    },
+    "app": "homeyIssues",
+    "apps": {
+      "homeyIssues": {
+        "name": "Homey issues",
+        "category": "data",
+        "description": "Lists the problems of a Homey Pro on your network, by severity or room, with an ignore list.",
+        "version": "1.0.0",
+        "fields": [],
+        "output": [
+          {
+            "name": "image",
+            "type": "image"
+          }
+        ],
+        "sources": {
+          "config.json": "./Homey issues/config.json",
+          "app.tsx": "./Homey issues/app.tsx",
+          "homey.ts": "./Homey issues/homey.ts",
+          "app.test.ts": "./Homey issues/app.test.ts"
+        }
+      }
+    },
+    "customEvents": []
+  }
+]

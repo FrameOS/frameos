@@ -1,0 +1,22 @@
+{
+  "name": "Homey issues",
+  "category": "data",
+  "description": "Lists the problems of a Homey Pro on your network, by severity or room, with an ignore list.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "button",
+    "keyDown"
+  ],
+  "settings": [
+    "homey"
+  ],
+  "permissions": []
+}
