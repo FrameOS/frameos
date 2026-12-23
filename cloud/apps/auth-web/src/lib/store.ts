@@ -28,7 +28,8 @@ export { maxSceneZipEntries, maxSceneZipUncompressedBytes } from "./zip-bounded"
 import { sceneNodes } from "../../../../../frontend/src/utils/sceneApp";
 export const maxPreviewImageBytes = 4 * 1024 * 1024;
 export const maxImagesPerScene = 10;
-export const maxScenesPerAccount = 200;
+// Four full frames of them (maxScenesPerFrame).
+export const maxScenesPerAccount = 1000;
 // The byte quota moved to src/lib/usage.ts (maxPrivateSceneBytesPerAccount,
 // 200 MiB, private scenes only — public scenes are free).
 // Versions are immutable, but they are Postgres blobs: keep the newest 20 per
