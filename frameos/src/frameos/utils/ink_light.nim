@@ -573,8 +573,9 @@ proc photoRow*(light: ptr InkLight, colors: ptr UncheckedArray[uint32], lumas: p
   ## * leaves and grass: more than half of the way from green to yellow, and a
   ##   fifth of the blue off: calmer, and as warm as they were (paler too, a
   ##   forest was cold);
-  ## * skin: a fifth less color, a little more light in the shade and a tenth
-  ##   less where it is bright; lips, which are pinker, lose more color, or
+  ## * skin: a fifth less color, and up to three fifths where it is strong, as
+  ##   in warm light indoors (faces there were red), with more light; else a
+  ##   little more light in the shade and a tenth less where it is bright; lips, which are pinker, lose more color, or
   ##   they stood out red in a paler face;
   ## * whites: a pale blue nearly as bright as the white ink is made whiter, or
   ##   a flag's white in the shade is blue and grey dots.
@@ -629,9 +630,10 @@ proc photoRow*(light: ptr InkLight, colors: ptr UncheckedArray[uint32], lumas: p
         var y = (lr * 54 + lg * 183 + lb * 19) shr 8
         let lips = pink * (256 - skin) shr 8 # pinker than skin
         if skin + pink > 0:
-          let kept = ((256 - (skin * 51 shr 8)) * (256 - (pink shr 2)) shr 8) * (256 - (lips * 51 shr 8)) shr 8
+          let strong = share256((saturation - 70) * 4) * max(skin, lips) shr 8
+          let kept = ((256 - (skin * 51 shr 8) - (strong * 110 shr 8)) * (256 - (pink shr 2)) shr 8) * (256 - (lips * 51 shr 8)) shr 8
           skin = max(skin, lips)
-          let gain = 4096 + (123 - 532 * share256((y - 819) * 5 div 16) div 256) * skin div 256 # 1.03 to 0.9
+          let gain = 4096 + (strong * 900 shr 8) + (123 - 532 * share256((y - 819) * 5 div 16) div 256) * skin div 256 # 1.03 to 0.9
           lr = (y + ((lr - y) * kept) div 256) * gain shr 12
           lg = (y + ((lg - y) * kept) div 256) * gain shr 12
           lb = (y + ((lb - y) * kept) div 256) * gain shr 12
