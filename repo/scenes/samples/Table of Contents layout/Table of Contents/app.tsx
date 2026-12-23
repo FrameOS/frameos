@@ -334,10 +334,13 @@ export function get(app, context) {
   // The canvas's height with no keyboard, which takes its rows off it: the side
   // of the panel (as it is made, not as it is turned) that is not its width.
   const whole = Math.max(H, Math.abs(W - frame.width) <= Math.abs(W - frame.height) ? frame.height : frame.width)
-  const u = Math.max(Math.min(W, whole) / 100, 3.2)
+  const short = Math.min(W, whole)
+  const u = Math.max(short / 100, 3.2)
+  // Under 320 px the letters stop shrinking, and the room around them gives way
+  // instead: 1 where there is enough of it, 0.6 on 192 px (a Sticky at 2.5x).
+  const room = Math.min(1, short / 320)
   const inset = Math.ceil((context.cornerRadius || 0) * 0.35)
   const look = frame.paper ? 'bg-white text-black' : 'bg-black text-white'
-  const line = frame.paper ? 'border-black' : 'border-[#555555]'
   const chapters = chaptersOf(frame.scenes || [])
 
   if (!listShows(frame) || !chapters.length) {
@@ -360,18 +363,20 @@ export function get(app, context) {
       openChapter('')
     if (!chapter || frame.systemScene || frame.typing || frame.fullScreen || !on(app.state.foot)) return <yield />
     const page = chapter.pages.find((p) => p.id === frame.sceneId)
-    const size = Math.round(u * 3.2)
+    // As big at a scale of 1 as the page's own words are, and no bigger on a
+    // larger panel than its share.
+    const size = Math.round(Math.max(11, Math.min(short * 0.048, Math.max(short * 0.032, 23))))
     // The time last, on a screen that can turn it each minute (only this line
     // is drawn again). On a slow one it would be as old as the picture.
     const now = new Date()
     const twentyFour = on(app.state.twentyFourHour)
     const ticks = frame.fast === true
     if (ticks) frameos.setNextSleep(60 - now.getSeconds())
-    const pad = Math.max(Math.round(u * 4), Math.ceil((context.cornerRadius || 0) * 0.6))
+    const pad = Math.max(Math.round(u * 4 * room), Math.ceil((context.cornerRadius || 0) * 0.6))
     const top = app.state.lineAt === 'top'
     const bar = (
       <div
-        className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] ${top ? 'border-b-2' : 'border-t-2'} ${line}`}
+        className={`flex shrink-0 items-center h-[${Math.round(size * 1.75)}px] px-[${pad}px] text-[${size}px] ${top ? 'border-b-2' : 'border-t-2'} border-[#808080]`}
       >
         <span className={`shrink-0 font-bold pr-[${Math.round(size * 0.7)}px]`}>{String(page.page)}</span>
         <span className="flex-1 min-w-0 truncate">{page.name}</span>
@@ -395,7 +400,7 @@ export function get(app, context) {
     )
   }
 
-  const pad = Math.max(Math.round(u * 8), inset)
+  const pad = Math.max(Math.round(u * 8 * room * room), inset)
   const ink = frame.paper ? '#000000' : '#ffffff'
   // The first chapter: the favourites, in the order they were picked, each by
   // the page it has in its own chapter. One the frame no longer has is left out.
@@ -422,19 +427,20 @@ export function get(app, context) {
   const query = finding ? String(app.state.query || '') : ''
   const field = Math.round(u * 9)
   const fieldTop = Math.round(pad / 2)
-  const titleSize = Math.round(u * (open ? 8 : 10))
+  const sizes = [Math.round(u * (6 + 4 * room)), Math.round(u * (5 + 3 * room))] // the contents' title, a chapter's
+  const titleSize = sizes[open ? 1 : 0]
   const title = open ? open.name : String(app.state.title || '').trim() || 'Welcome'
   // The time, beside the contents' title alone: drawn as the minute turns. A
   // chapter's page has nothing that changes by itself.
   const now = new Date()
   const twentyFour = on(app.state.twentyFourHour)
   frameos.setNextSleep(open || finding ? 3600 : 60 - now.getSeconds())
-  const beside = open ? 0 : Math.round(titleSize * (twentyFour ? 2.6 : 3.4) + u * 4)
+  const beside = open ? 0 : Math.round(titleSize * (twentyFour ? 2.6 : 3.4) + u * 4 * room)
   const leading = `leading-[${Math.round(titleSize * 1.25)}px]`
-  const height = Math.round(u * 10.5)
-  const headOf = (size) => pad + Math.round(size * 1.2) + Math.round(u * 6)
-  const head = finding ? fieldTop + field + Math.round(u * 3) : headOf(titleSize)
-  const bar = Math.round(u * 13)
+  const height = Math.round(u * (5.5 + 5 * room))
+  const headOf = (size) => pad + Math.round(size * 1.2) + Math.round(u * 6 * room * room)
+  const head = finding ? fieldTop + field + Math.round(u * 3 * room) : headOf(titleSize)
+  const bar = Math.round(u * (6 + 7 * room))
   const settings = !open && frame.framePage === true
   const icons = on(app.state.icons)
   const listed = open
@@ -497,9 +503,9 @@ export function get(app, context) {
     leaf > 0
       ? () => turnLeaf(app, -1)
       : at > 0
-        ? () => openChapter(chapters[at - 1].key, lastLeaf(chapters[at - 1].pages.length, Math.round(u * 8)))
+        ? () => openChapter(chapters[at - 1].key, lastLeaf(chapters[at - 1].pages.length, sizes[1]))
         : open
-          ? () => openChapter('', lastLeaf(chapters.length, Math.round(u * 10)))
+          ? () => openChapter('', lastLeaf(chapters.length, sizes[0]))
           : null
   // A name held: its menu, under its line or over it. The lines and the foot
   // are nothing to press while it is up, so the keys walk the menu alone.
@@ -530,7 +536,7 @@ export function get(app, context) {
             {title}
           </div>
           {open ? null : (
-            <div className={`shrink-0 pl-[${Math.round(u * 4)}px] text-[${titleSize}px] ${leading} text-[#808080]`}>
+            <div className={`shrink-0 pl-[${Math.round(u * 4 * room)}px] text-[${titleSize}px] ${leading} text-[#808080]`}>
               {clock(now, twentyFour)}
               {twentyFour ? null : (
                 <span className={`text-[${Math.round(titleSize * 0.45)}px]`}>
@@ -614,7 +620,7 @@ export function get(app, context) {
       ) : null}
       {settings && !finding ? (
         <div
-          className={`absolute top-0 left-0 w-full h-[${head - Math.round(u * 3)}px]`}
+          className={`absolute top-0 left-0 w-full h-[${head - Math.round(u * 3 * room)}px]`}
           onClick={() => frameos.dispatch('sceneSettings', { page: 'layout' })}
         />
       ) : null}

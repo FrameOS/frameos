@@ -538,6 +538,44 @@ suite "the Table of Contents layout":
       check (canvas.inkAt(true) > 50) == (at == "top")
       check (canvas.inkAt(false) > 50) == (at != "top")
 
+  test "zoomed in, the room around the names gives way":
+    let before = config.renderScale
+    defer:
+      config.renderScale = before
+      boardPanelFast = false
+      hostBatteryPercent = -1
+      hostWifiRssi = 0
+    boardPanelFast = true
+    hostBatteryPercent = 80
+    hostWifiRssi = -50
+    proc left(image: Image): int =
+      ## The first column with ink in it.
+      for x in 0 ..< W:
+        for y in 0 ..< H:
+          if image.getPixel(image.dataIndex(x, y)).r < 100: return x
+    proc lineTall(image: Image): int =
+      ## The rows of a scene's line at its foot, under its rule: a grey one.
+      for y in countdown(H - 1, 0):
+        let c = image.getPixel(image.dataIndex(2, y)).r
+        if c < 200:
+          check c.int in 120 .. 136
+          return H - 1 - y
+    var tall: seq[int]
+    for scale in [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]:
+      config.renderScale = scale
+      wear("layout-contents")
+      home("layout-contents")
+      let index = pass()
+      show("cards")
+      let scene = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"):
+        index.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "index " & $scale & ".png")
+        scene.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "scene " & $scale & ".png")
+      check index.left <= 42 # as much as at 1x, no more (64 px at 2.5x once)
+      tall.add scene.lineTall
+    check tall[0] in 34 .. 44 # 29 once
+    for i in 1 ..< tall.len: check tall[i] >= tall[i - 1] - 3
+
   test "Settings opens the frame page, and only where there is one":
     proc tapped(x = 60, y = H - 30): JsonNode =
       ## What a tap at the bottom left, or at `x` and `y`, sends.

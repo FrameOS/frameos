@@ -956,7 +956,9 @@ the contents' first leaf a swipe back, or one from the bottom, is the scene. A s
 line at its foot (at its head with `lineAt` "top"): the page, the scene's name, the Wi-Fi signal and the battery
 where the frame can tell, and the time, turned each minute, on a panel that is
 `app.frame.fast` (a slow one draws the foot with its scene alone, so the time
-would be the picture's). `test_contents_layout.nim` uses it by keys.
+would be the picture's). Where the canvas is
+under 320 px (a scale of 2 and up on these) the letters keep their size and the
+room around them gives way (`room`). `test_contents_layout.nim` uses it by keys.
 
 ## Made for a device: the reTerminal and Pocket reader layouts
 
