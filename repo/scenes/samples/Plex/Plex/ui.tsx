@@ -7,10 +7,16 @@
 // Lengths are written for a panel about 480 px on its shorter side and made
 // smaller below that. A big panel gets bigger through the frame's render
 // scale, never here.
-export function measures(W: number, H: number) {
-  const unit = Math.min(1, Math.max(0.55, Math.min(W, H) / 480))
+// The frame's scale has divided W and H: shrunk by those, a scene takes back the
+// scale its owner set. So they shrink by the panel's own size, and grow with
+// the scale for as long as `need` (w by h px at full size) has room.
+// Never smaller on the glass than at scale 1.
+export function measures(W: number, H: number, scale = 1, need = [240, 240]) {
+  const short = Math.min(W, H)
+  const least = Math.max(0.55 / scale, Math.min(1, short / 480))
+  const unit = Math.max(least, Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
   // Words never go below 11 px, however small the panel.
-  return { W, H, unit, px: (n: number) => Math.max(1, Math.round(n * unit)), fs: (n: number) => Math.max(11, Math.round(n * unit)) }
+  return { W, H, unit, px: (n: number) => Math.max(1, Math.round(n * unit)), fs: (n: number) => Math.max(Math.ceil(11 / scale), Math.round(n * unit)) }
 }
 export type Measures = ReturnType<typeof measures>
 

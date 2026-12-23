@@ -118,8 +118,14 @@ export function themeOf(app): Theme {
 // (a big panel is made larger by the frame's render scale, not here), times
 // the Text size setting.
 export type Sizes = { k: number; s: (px: number) => number }
-export function sizesOf(W: number, H: number, text = 1): Sizes {
-  const k = Math.max(0.62, Math.min(1, Math.min(W, H) / 480)) * text
+// The frame's scale has divided W and H: shrunk by those, a scene takes back the
+// scale its owner set. So they shrink by the panel's own size, and grow with
+// the scale for as long as `need` (w by h px at full size) has room.
+// Never smaller on the glass than at scale 1.
+export function sizesOf(W: number, H: number, text = 1, scale = 1, need = [270, 240]): Sizes {
+  const short = Math.min(W, H)
+  const least = Math.max(0.62 / scale, Math.min(1, short / 480))
+  const k = Math.max(least, Math.min(1, (short * scale) / 480, W / need[0], H / need[1])) * text
   return { k, s: (px: number) => Math.max(1, Math.round(px * k)) }
 }
 

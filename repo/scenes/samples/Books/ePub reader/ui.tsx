@@ -32,7 +32,9 @@ export function uiOf(app, context, prefs) {
   // twice that size or more at render scale 1 (a 13.3" e-paper) twice as
   // large here, so its whole panel is used, not its corner.
   const shortSide = Math.min(width, height)
-  Z.zoom = shortSide >= 900 ? 2 : Math.max(0.75, Math.min(1, Math.round((shortSide / 480) * 4) / 4))
+  // Smaller by the panel's own size, not by the size told, which the frame's
+  // scale has divided: shrunk by that, it took back part of that scale.
+  Z.zoom = shortSide >= 900 ? 2 : Math.max(0.75 / (app.frame.scale || 1), Math.min(1, Math.round(((shortSide * (app.frame.scale || 1)) / 480) * 4) / 4, shortSide / 240))
   const side = context && context.round === true ? Math.floor((Math.min(width, height) / 2 - 12) * Math.SQRT2) : 0
   if (side) ROUND.canvas = { width, height, side }
   const themeName = prefs && THEMES[prefs.theme] ? prefs.theme : 'light'

@@ -277,7 +277,7 @@ export function get(app: any, context: any) {
   }
   const s = settingsOf(app)
   const look = lookOf(s.contrast, frame)
-  const m = sizeOf(W, H, round)
+  const m = sizeOf(W, H, round, scale)
 
   // The frame's own name at Jellyfin, made once.
   let device = textOf(app, 'client')
@@ -313,6 +313,7 @@ export function get(app: any, context: any) {
   const model: Model = {
     app,
     m,
+    scale,
     look,
     now,
     base,
@@ -702,7 +703,9 @@ export function get(app: any, context: any) {
   const Hc = full || m.round || side ? H : H - size
   // A round panel: home has its own; the rest in the square inside the circle.
   const inner = m.round && top.v !== 'home' ? insideCircle(W, H) : 0
-  if (inner) model.m = sizeOf(inner, inner, false)
+  if (inner) model.m = sizeOf(inner, inner, false, scale)
+  // The fullest pages: a title with its buttons, the remote.
+  else if (!m.round && (top.v === 'item' || top.v === 'remote')) model.m = sizeOf(W, H, false, scale, H > W * 1.2 ? [320, 500] : W < H * 1.2 ? [400, 380] : [520, 320])
   const draw = () => {
     if (nav.rail && m.round) return RoundTabs({ model, W, H })
     if (!inner) return content(Wc, Hc)

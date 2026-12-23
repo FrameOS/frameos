@@ -12,8 +12,14 @@ import type { Mix, Signal } from './energycharts'
 
 // Lengths for about 480 px of the shorter side, smaller on a smaller canvas
 // (a big panel is made larger by the frame's render scale, not here).
-export function unitsOf(W: number, H: number) {
-  const k = Math.max(0.6, Math.min(1, Math.min(W, H) / 480))
+// The frame's scale has divided W and H: shrunk by those, a scene takes back the
+// scale its owner set. So they shrink by the panel's own size, and grow with
+// the scale for as long as `need` (w by h px at full size) has room.
+// Never smaller on the glass than at scale 1.
+export function unitsOf(W: number, H: number, scale = 1, need = H > W * 1.2 ? [280, 460] : W < H * 1.2 ? [300, 340] : [480, 320]) {
+  const short = Math.min(W, H)
+  const least = Math.max(0.6 / scale, Math.min(1, short / 480))
+  const k = Math.max(least, Math.min(1, (short * scale) / 480, W / need[0], H / need[1]))
   return (px: number) => Math.round(px * k)
 }
 export type U = (px: number) => number
