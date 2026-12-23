@@ -2004,6 +2004,15 @@ check "the_frame_page_has_the_layout_and_scans_on_the_network_line":
   doAssert savedLayoutState("layouts/bar") == %*{"seconds": true}, $savedLayoutState("layouts/bar")
   doAssert chosenLayout() == "" and applied.len == 0 and edits().isNil
   doAssert scene.state["section"].getInt() == -1, "a layout saved is done with: the list"
+  # And back to what the install says: saved as well, on the layout at once.
+  for on in [false, true]:
+    scene.openSection(SLayout)
+    discard scene.draw()
+    scene.tap(regionWith(2002))
+    discard scene.draw()
+    scene.tap(regionWith(1))
+    doAssert scene.wornLayout.settings == %*{"side": "top", "seconds": on}, $scene.wornLayout.settings
+    doAssert savedLayoutState("layouts/bar") == %*{"seconds": on}, $savedLayoutState("layouts/bar")
   scene.openSection(SLayout)
   # Another layout picked: its settings in their place before anything is
   # saved, what was changed of the last one's let go. A field may be called as
