@@ -1,4 +1,6 @@
 import math, pixie
+import ink_light
+export ink_light
 
 when defined(frameosEmbedded):
   # The ESP32's internal SRAM, for the few KB of working rows the streamed
@@ -230,6 +232,11 @@ template forEachPaletteDithered*(
   ## reference, on RGBX, 565 and views). Measured on the 2026-08-27 E1004
   ## log the old loop cost ~22 s per 1200x1600 render, half the awake time
   ## of every battery wake.
+  ##
+  ## A palette of color inks is dithered in light, held to what the inks can
+  ## mix (ink_light.nim): the rows hold light then, and the picked ink's light
+  ## is what the error is measured from. Any other palette has the sRGB
+  ## numbers in its rows, as before.
   block:
     let
       ditherWidth = image.width
@@ -245,6 +252,14 @@ template forEachPaletteDithered*(
         palGSeq[i] = palette[i][1]
         palBSeq[i] = palette[i][2]
       let
+        light = inkLightFor(palette)
+        numbers = light.numbersOf
+        lightTop = light.top
+        lightLow = light.low
+        lightHigh = light.high
+        inkRs = cast[ptr UncheckedArray[int]](light.inkR[0].addr)
+        inkGs = cast[ptr UncheckedArray[int]](light.inkG[0].addr)
+        inkBs = cast[ptr UncheckedArray[int]](light.inkB[0].addr)
         palRs = cast[ptr UncheckedArray[int]](palRSeq[0].addr)
         palGs = cast[ptr UncheckedArray[int]](palGSeq[0].addr)
         palBs = cast[ptr UncheckedArray[int]](palBSeq[0].addr)
@@ -253,20 +268,20 @@ template forEachPaletteDithered*(
       # version stored back into the image.
       var
         rowsInternal: pointer = nil
-        curRowSeq: seq[uint8]
-        nextRowSeq: seq[uint8]
-        curRow: ptr UncheckedArray[uint8]
-        nextRow: ptr UncheckedArray[uint8]
+        curRowSeq: seq[int16]
+        nextRowSeq: seq[int16]
+        curRow: ptr UncheckedArray[int16]
+        nextRow: ptr UncheckedArray[int16]
       when defined(frameosEmbedded):
-        rowsInternal = fosNimInternalAlloc(csize_t(ditherWidth * 6))
+        rowsInternal = fosNimInternalAlloc(csize_t(ditherWidth * 12))
       if rowsInternal != nil:
-        curRow = cast[ptr UncheckedArray[uint8]](rowsInternal)
-        nextRow = cast[ptr UncheckedArray[uint8]](cast[uint](rowsInternal) + uint(ditherWidth * 3))
+        curRow = cast[ptr UncheckedArray[int16]](rowsInternal)
+        nextRow = cast[ptr UncheckedArray[int16]](cast[uint](rowsInternal) + uint(ditherWidth * 6))
       else:
-        curRowSeq = newSeq[uint8](ditherWidth * 3)
-        nextRowSeq = newSeq[uint8](ditherWidth * 3)
-        curRow = cast[ptr UncheckedArray[uint8]](curRowSeq[0].addr)
-        nextRow = cast[ptr UncheckedArray[uint8]](nextRowSeq[0].addr)
+        curRowSeq = newSeq[int16](ditherWidth * 3)
+        nextRowSeq = newSeq[int16](ditherWidth * 3)
+        curRow = cast[ptr UncheckedArray[int16]](curRowSeq[0].addr)
+        nextRow = cast[ptr UncheckedArray[int16]](nextRowSeq[0].addr)
       defer:
         when defined(frameosEmbedded):
           if rowsInternal != nil: fosNimInternalFree(rowsInternal)
@@ -274,7 +289,7 @@ template forEachPaletteDithered*(
         is565 = image.isRgb565
         isGray = image.isGray8
         isGray4 = image.format == pfGray4
-      template loadRow(row: ptr UncheckedArray[uint8], ry: int) =
+      template loadRow(row: ptr UncheckedArray[int16], ry: int) =
         # Rows are contiguous within themselves for owners and views alike
         # (`dataIndex` = origin + stride * y + x), so one base index per row
         # and a plain walk is exactly what `unsafe[rx, ry]` would address.
@@ -288,20 +303,20 @@ template forEachPaletteDithered*(
               r5 = (p shr 11) and 31
               g6 = (p shr 5) and 63
               b5 = p and 31
-            row[rx * 3 + 0] = ((r5 shl 3) or (r5 shr 2)).uint8
-            row[rx * 3 + 1] = ((g6 shl 2) or (g6 shr 4)).uint8
-            row[rx * 3 + 2] = ((b5 shl 3) or (b5 shr 2)).uint8
+            row[rx * 3 + 0] = ((r5 shl 3) or (r5 shr 2)).int16
+            row[rx * 3 + 1] = ((g6 shl 2) or (g6 shr 4)).int16
+            row[rx * 3 + 2] = ((b5 shl 3) or (b5 shr 2)).int16
         elif isGray:
           let src = image.data8
           for rx in 0 ..< ditherWidth:
-            let luma = src[rowStart + rx]
+            let luma = src[rowStart + rx].int16
             row[rx * 3 + 0] = luma
             row[rx * 3 + 1] = luma
             row[rx * 3 + 2] = luma
         elif isGray4:
           let src = image.data8
           for rx in 0 ..< ditherWidth:
-            let luma = gray4Level(src, rowStart + rx) * 17
+            let luma = int16(gray4Level(src, rowStart + rx) * 17)
             row[rx * 3 + 0] = luma
             row[rx * 3 + 1] = luma
             row[rx * 3 + 2] = luma
@@ -309,13 +324,14 @@ template forEachPaletteDithered*(
           let src = image.data
           for rx in 0 ..< ditherWidth:
             let p = src[rowStart + rx]
-            row[rx * 3 + 0] = p.r
-            row[rx * 3 + 1] = p.g
-            row[rx * 3 + 2] = p.b
-      template push(row: ptr UncheckedArray[uint8], rx: int, er, eg, eb: int, weight: int) =
-        row[rx * 3 + 0] = clip8(row[rx * 3 + 0].int + (er * weight div 16))
-        row[rx * 3 + 1] = clip8(row[rx * 3 + 1].int + (eg * weight div 16))
-        row[rx * 3 + 2] = clip8(row[rx * 3 + 2].int + (eb * weight div 16))
+            row[rx * 3 + 0] = p.r.int16
+            row[rx * 3 + 1] = p.g.int16
+            row[rx * 3 + 2] = p.b.int16
+        light.rowIntoLight(row, ditherWidth)
+      template push(row: ptr UncheckedArray[int16], rx: int, er, eg, eb: int, weight: int) =
+        row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 0].int + (er * weight div 16))))
+        row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
+        row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
       loadRow(curRow, 0)
       for yy in 0 ..< ditherHeight:
         breathe()
@@ -336,9 +352,9 @@ template forEachPaletteDithered*(
                 ditherJitterFor(rowIndex + xx, ditherJitterAmp)
               else:
                 0
-            pickR = clip8(imageR + jitter).int
-            pickG = clip8(imageG + jitter).int
-            pickB = clip8(imageB + jitter).int
+            pickR = clip8(numbers[max(0, min(lightTop, imageR))].int + jitter).int
+            pickG = clip8(numbers[max(0, min(lightTop, imageG))].int + jitter).int
+            pickB = clip8(numbers[max(0, min(lightTop, imageB))].int + jitter).int
           # closestPalette, inlined: first minimum of the Manhattan distance.
           var
             palIndex = 0
@@ -349,9 +365,9 @@ template forEachPaletteDithered*(
               bestDistance = distance
               palIndex = i
           let
-            errorR = imageR - palRs[palIndex]
-            errorG = imageG - palGs[palIndex]
-            errorB = imageB - palBs[palIndex]
+            errorR = imageR - inkRs[palIndex]
+            errorG = imageG - inkGs[palIndex]
+            errorB = imageB - inkBs[palIndex]
           block:
             let
               x {.inject.} = xx

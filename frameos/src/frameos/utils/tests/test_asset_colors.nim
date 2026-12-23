@@ -164,16 +164,18 @@ suite "asset colour profiles":
       0, 160, 83, 116, 177, 87, 240, 190, 130, 248, 198, 135,
       0, 238, 1, 190, 255, 71, 252, 255, 110, 255, 255, 114]
 
-  test "dither parity vector for the frontend preview":
+  test "the dither of a small gradient, pinned":
     # forEachPaletteDithered on the same gradient against the Spectra table
-    # (hole included), jitter amplitude 8: the indices the TypeScript port
-    # (frontend/src/utils/assetColors/dither.ts) must reproduce exactly.
+    # (hole included), jitter amplitude 8. The TypeScript port
+    # (frontend/src/utils/assetColors/dither.ts) still has the dither over
+    # sRGB numbers, and its own vector (docs/asset-color-profiles.md
+    # "Dithering in light").
     let image = gradient(8, 4)
     var indices: seq[int] = @[]
     image.forEachPaletteDithered(spectra6ColorPalette, x, y, index):
       indices.add(index)
-    check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 5, 5, 5, 5, 1, 3, 1, 3,
-      6, 6, 1, 2, 1, 1, 2, 1, 5, 6, 6, 1, 2, 1, 2, 1]
+    check indices == @[0, 0, 0, 3, 3, 3, 3, 3, 6, 5, 6, 5, 6, 3, 3, 3,
+      6, 6, 6, 1, 3, 1, 2, 3, 6, 6, 6, 6, 6, 6, 6, 2]
 
 suite "the frame's automatic fit":
   setup:
@@ -267,7 +269,9 @@ suite "the frame's automatic fit":
       var profile = AssetColorProfile()
       profile.whites = endPoints.get().whites
       profile.blacks = endPoints.get().blacks
-      let lut = linearLut(profile)
+      var lut = linearLut(profile)
+      if inkLightFor(assetColorsPanelPalette).mixes:
+        lut = lightFitLut(histogram, total, assetColorsPanelPalette).get()
       for y in y0 ..< y0 + height:
         for x in x0 ..< x0 + width:
           let p = image.unsafe[x, y]
@@ -339,6 +343,22 @@ suite "the frame's automatic fit":
       applyAutoFitToDrawn(fastView, 0, 0, fastView.width, fastView.height)
       referenceFit(slowView, 0, 0, slowView.width, slowView.height)
       check samePixels(fastBase, slowBase)
+
+  test "the fit of color inks keeps a midtone's share of the light":
+    var histogram: array[256, int]
+    histogram[0] = 500
+    histogram[255] = 500
+    let lut = lightFitLut(histogram, 1000, spectra6ColorPalette).get()
+    let (dark, grey, bright) = (lightOf((lut[0].int, 0, 0)).r, lightOf((lut[128].int, 0, 0)).r,
+      lightOf((lut[255].int, 0, 0)).r)
+    check abs((grey - dark) / (bright - dark) - lightOf((128, 0, 0)).r) < 0.01
+    # Nothing to fit in a flat picture, and a dull one is not torn apart.
+    var one: array[256, int]
+    one[90] = 1000
+    check lightFitLut(one, 1000, spectra6ColorPalette).isNone
+    one[110] = 1000
+    let dull = lightFitLut(one, 2000, spectra6ColorPalette).get()
+    check dull[110].int - dull[90].int < 100
 
   test "a drawn photo is fitted by default on a palette panel and left alone elsewhere":
     let canvas = gradient(16, 16)

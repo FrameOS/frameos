@@ -560,25 +560,28 @@ proc autoEndPoints*(image: Image, x0, y0, width, height: int,
   fitHistogram(image, xStart, yStart, xEnd, yEnd, histogram)
   endPointsOf(histogram, (xEnd - xStart) * (yEnd - yStart), palette)
 
-proc endPointsOf(histogram: array[256, int], total: int,
-    palette: seq[(int, int, int)]): Option[tuple[whites, blacks: float]] =
-  ## autoEndPoints' answer from a histogram of `total` pixels.
+proc levelsOf(histogram: array[256, int], total: int): tuple[lo, hi: int] =
+  ## The luminance percentiles 0.5 and 99.5 of `total` pixels.
   let
     loCount = (total.float * 0.005).int
     hiCount = (total.float * 0.995).int
   var
     seen = 0
-    lo = 0
-    hi = 255
     loFound = false
+  result = (0, 255)
   for level in 0 .. 255:
     seen += histogram[level]
     if not loFound and seen > loCount:
-      lo = level
+      result.lo = level
       loFound = true
     if seen >= hiCount:
-      hi = level
+      result.hi = level
       break
+
+proc endPointsOf(histogram: array[256, int], total: int,
+    palette: seq[(int, int, int)]): Option[tuple[whites, blacks: float]] =
+  ## autoEndPoints' answer from a histogram of `total` pixels.
+  let (lo, hi) = levelsOf(histogram, total)
   if hi - lo < 3:
     return none(tuple[whites, blacks: float])
   let
@@ -841,6 +844,40 @@ proc applyAssetColors*(image: Image, profile: AssetColorProfile,
 
 # ----------------------------------------------------------------- hooks
 
+proc lightFitLut*(histogram: array[256, int], total: int,
+    palette: seq[(int, int, int)]): Option[array[256, uint8]] =
+  ## The fit of a panel dithered in light (ink_light.nim), in light too: the
+  ## picture's darkest and brightest greys (the same percentiles as
+  ## `endPointsOf`) go to the panel's, and what lies between keeps its share
+  ## of the light between them. Stretched between the sRGB numbers, a midtone
+  ## came out half as bright again as it was. No picture is stretched further
+  ## than the Whites and Blacks sliders go (`EndPointRange`). None for a flat
+  ## rectangle.
+  let ends = levelsOf(histogram, total)
+  if ends.hi - ends.lo < 3:
+    return
+  proc lightLevel(level: int): float32 = lightOf((level, 0, 0)).r
+  const limit = int(EndPointRange * 255)
+  let
+    srcLo = lightLevel(min(ends.lo, limit))
+    srcHi = lightLevel(max(ends.hi, 255 - limit))
+  var dstLo = 1'f32
+  var dstHi = 0'f32
+  for color in palette:
+    if color[0] < 999:
+      let ink = lightOf(color)
+      let y = 0.2126'f32 * ink.r + 0.7152'f32 * ink.g + 0.0722'f32 * ink.b
+      dstLo = min(dstLo, y)
+      dstHi = max(dstHi, y)
+  let
+    numbers = inkLightFor(palette).numbersOf
+    scale = (dstHi - dstLo) / (srcHi - srcLo)
+  var lut: array[256, uint8]
+  for level in 0 .. 255:
+    let light = dstLo + (lightLevel(level) - srcLo) * scale
+    lut[level] = numbers[max(0, min(LightTop, int(round(light * LightTop.float32))))]
+  some(lut)
+
 proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
   ## The fit, for both hooks below: one histogram of the rectangles (x0, y0,
   ## x1, y1, inside the canvas), the Whites and Blacks it gives
@@ -851,6 +888,12 @@ proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
     for r in rects:
       fitHistogram(canvas, r[0], r[1], r[2], r[3], histogram)
       total += (r[2] - r[0]) * (r[3] - r[1])
+    if inkLightFor(assetColorsPanelPalette).mixes:
+      let lut = lightFitLut(histogram, total, assetColorsPanelPalette)
+      if lut.isSome:
+        for r in rects:
+          applyLut(canvas, lut.get(), r[0], r[1], r[2], r[3])
+      return
     let endPoints = endPointsOf(histogram, total, assetColorsPanelPalette)
     if endPoints.isSome:
       var profile = AssetColorProfile()

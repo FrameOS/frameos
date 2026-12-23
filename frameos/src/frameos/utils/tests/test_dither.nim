@@ -1,4 +1,4 @@
-import std/unittest
+import std/[math, unittest]
 import pixie
 
 import ../dither
@@ -99,9 +99,45 @@ suite "dither helpers":
 # ---------------------------------------------------------------------------
 # The row-streamed dither must produce the bytes the in-place version did.
 # The reference below IS the old implementation, kept here so the equivalence
-# is checked rather than remembered.
+# is checked rather than remembered. A palette of color inks is dithered in
+# light since (ink_light.nim), which this reference has written out plainly:
+# whole-picture arrays, `rowIntoLight` a pixel at a time.
+
+proc referenceLight(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
+  let
+    light = inkLightFor(palette)
+    numbers = light.numbersOf
+    (width, height) = (image.width, image.height)
+    rowWidth = if palette.len <= 4: (width + 3) div 4 else: (width + 1) div 2
+  result = newSeq[uint8](height * rowWidth)
+  var values = newSeq[int](width * height * 3)
+  for i in 0 ..< width * height:
+    let p = image.unsafe[i mod width, i div width]
+    var pixel = [p.r.int16, p.g.int16, p.b.int16]
+    light.rowIntoLight(cast[ptr UncheckedArray[int16]](pixel[0].addr), 1)
+    for c in 0 .. 2: values[i * 3 + c] = pixel[c].int
+  for y in 0 ..< height:
+    for x in 0 ..< width:
+      let
+        i = y * width + x
+        jitter = if ditherJitterAmp > 0: ditherJitterFor(i, ditherJitterAmp) else: 0
+      proc pick(c: int): int = max(0, min(255, numbers[max(0, min(LightTop, values[i * 3 + c]))].int + jitter))
+      let
+        index = closestPalette(palette, pick(0), pick(1), pick(2))[0]
+        ink = [light.inkR[index], light.inkG[index], light.inkB[index]]
+      if palette.len <= 4:
+        result[y * rowWidth + x div 4] = result[y * rowWidth + x div 4] or uint8(index shl ((3 - x mod 4) * 2))
+      else:
+        result[y * rowWidth + x div 2] = result[y * rowWidth + x div 2] or uint8(index shl ((1 - x mod 2) * 4))
+      for (dx, dy, weight) in [(1, 0, 7), (-1, 1, 3), (0, 1, 5), (1, 1, 1)]:
+        if x + dx in 0 ..< width and y + dy < height:
+          for c in 0 .. 2:
+            let at = (i + dy * width + dx) * 3 + c
+            values[at] = max(light.low, min(light.high, values[at] + (values[i * 3 + c] - ink[c]) * weight div 16))
 
 proc referencePaletteIndexed(image: Image, palette: seq[(int, int, int)]): seq[uint8] =
+  if inkLightFor(palette).mixes:
+    return referenceLight(image, palette)
   let
     img = image.copy
     width = img.width
@@ -333,3 +369,79 @@ suite "render palette override":
     clearRenderPaletteOverride()
     check activePalette(spectra6ColorPalette) == spectra6ColorPalette
 
+
+suite "a palette of color inks is dithered in light":
+  proc flat(color: (int, int, int), size = 96): Image =
+    result = newImage(size, size)
+    result.fill(rgbx(color[0].uint8, color[1].uint8, color[2].uint8, 255))
+
+  proc shown(image: Image, palette: seq[(int, int, int)]): tuple[r, g, b: float] =
+    ## The light the dots average to, past the first rows.
+    var count = 0
+    image.forEachPaletteDithered(palette, x, y, index):
+      if y >= 16:
+        let ink = lightOf(palette[index])
+        result.r += ink.r
+        result.g += ink.g
+        result.b += ink.b
+        inc count
+    result.r /= count.float
+    result.g /= count.float
+    result.b /= count.float
+
+  proc picks(image: Image, palette: seq[(int, int, int)]): set[uint8] =
+    image.forEachPaletteDithered(palette, x, y, index): result.incl index.uint8
+
+  test "which palettes":
+    check inkLightFor(spectra6ColorPalette).mixes
+    check inkLightFor(saturated7ColorPalette).mixes
+    check inkLightFor(saturated4ColorPalette).mixes
+    check not inkLightFor(@[(0, 0, 0), (255, 255, 255)]).mixes
+    check not inkLightFor(@[(0, 0, 0), (255, 0, 0), (255, 255, 255)]).mixes
+    check not inkLightFor(@[(0, 0, 0), (80, 80, 80), (160, 160, 160), (255, 255, 255)]).mixes
+
+  when not InkPaperNeutral:
+    test "a grey gives back its own light":
+      for level in [64, 96, 128]:
+        let
+          want = lightOf((level, level, level)).r
+          got = shown(flat((level, level, level)), spectra6ColorPalette)
+        check abs(got.r - want) < 0.015
+        check abs(got.g - want) < 0.015
+        check abs(got.b - want) < 0.015
+
+    test "every ink, white and black are solid":
+      for palette in [spectra6ColorPalette, saturated7ColorPalette, saturated4ColorPalette]:
+        for index, color in palette:
+          if color[0] < 999:
+            check picks(flat(color), palette) == {index.uint8}
+        check picks(flat((0, 0, 0)), palette) == {0'u8}
+        check picks(flat((255, 255, 255)), palette) == {1'u8}
+
+  test "a face does not turn yellow":
+    # CIELAB hue, 45 a red orange and 90 yellow, the shown one seen against
+    # the panel's own white. The nearest mix by distance, #1257's rule, made
+    # a dark cheek of 46 degrees one of 70.
+    proc hue(c, white: tuple[r, g, b: float]): float =
+      proc f(c: tuple[r, g, b: float]): array[3, float] =
+        [0.4125 * c.r + 0.3576 * c.g + 0.1804 * c.b, 0.2127 * c.r + 0.7152 * c.g + 0.0722 * c.b,
+          0.0193 * c.r + 0.1192 * c.g + 0.9503 * c.b]
+      var v = f(c)
+      let w = f(white)
+      for i in 0 .. 2: v[i] = cbrt(v[i] / w[i])
+      radToDeg(arctan2(200 * (v[1] - v[2]), 500 * (v[0] - v[1])))
+    proc wide(c: (int, int, int)): tuple[r, g, b: float] =
+      let light = lightOf(c)
+      (light.r.float, light.g.float, light.b.float)
+    for skin in [(224, 172, 140), (200, 130, 98), (176, 104, 76), (150, 90, 65), (110, 65, 45)]:
+      let
+        want = hue(wide(skin), (1.0, 1.0, 1.0))
+        got = hue(shown(flat(skin), spectra6ColorPalette), wide(spectra6ColorPalette[1]))
+      check got > 25
+      check got < want + 12
+
+  test "a pure color keeps its color rather than its brightness":
+    let red = shown(flat((255, 0, 0)), spectra6ColorPalette)
+    check red.r > 3 * red.g
+    let green = shown(flat((0, 255, 0)), spectra6ColorPalette)
+    check green.g > 1.3 * green.r and green.g > 1.3 * green.b

@@ -164,6 +164,46 @@ frame while a panel is chosen: **Auto colors** (on by default) and a
 preview has only the finished frame, so the whole picture stands in for the
 photo; both are display only and remembered per browser.
 
+## Dithering in light
+
+**Being tried on panels: the runtime alone has it.** The editor's preview, the
+preview package, the cloud's packer and the backend's still dither over sRGB
+numbers, so what they show and what they pack for a board they render for is
+the old look until this is settled.
+
+A panel of color inks (Spectra 6, seven colors, black / white / yellow / red)
+is dithered in light (`frameos/src/frameos/utils/ink_light.nim`; every
+palette whose colors are a body in RGB, `inkLightFor(palette).mixes`). The eye
+averages the light of the dots, and the average of two sRGB numbers is not the
+number of their average light: a flat grey of 96 came out like 120, and faces
+washed out. The error rows hold linear light, 12 bits a channel; the ink is
+picked by the distance between sRGB numbers, as before. Black and white, greys
+and black / white / one accent dither as they did.
+
+* **A color the inks cannot mix keeps its hue.** It moves towards the grey of
+  its own brightness until the inks reach it. The nearest mix by distance
+  turned the lit side of a face yellow. Where staying as bright would cost
+  most of the color it gets darker instead (`InkLightWeight`), so a pure red
+  is the red ink's red, not pink.
+* **White is the white ink and black the black ink, solid**, and so is every
+  ink's own color.
+* **Grey is a true grey.** Spectra 6's white is a little cyan, so greys near
+  it get some red. `-d:frameosPaperNeutral` builds the other choice, the
+  panel's own white as neutral, to compare the two on a panel; it is not a
+  setting.
+* **The automatic fit is in light too** (`lightFitLut`): the same percentiles
+  go to the panel's darkest and brightest inks, and a midtone keeps its share
+  of the light between them. The editor's Auto preset is sliders and stays as
+  it is.
+
+Where a color goes is read from an 18³ grid of sRGB (17 KB, worked out once
+per palette and thread), between the four corners around it; whether the inks
+can mix it is integer arithmetic against the hull's faces. The rows are
+`int16`, so the dither's working rows take twice the bytes they did (28.8 KB
+for the four of a 1200-pixel pack on two cores). Counted in ESP-IDF's ESP32-S3
+emulator (not yet timed on a board): the pack is 666 instructions a pixel
+where it was 415, and the tables 20 M once per boot or wake.
+
 ## The dither palette override
 
 `palette` replaces the colors the panel dither quantises against, for this

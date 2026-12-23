@@ -164,9 +164,10 @@ type PaletteRowsJob = object
   data8: ptr UncheckedArray[uint8]
   base, step: int ## dataIndex(0, y) = base + step * y
   palR, palG, palB: ptr UncheckedArray[int]
+  light: ptr InkLight ## the caller's, read by both cores
   paletteLen: int
   jitterAmp: int
-  rows: ptr UncheckedArray[uint8] ## `paletteRing` adjusted rows, 3 bytes a pixel
+  rows: ptr UncheckedArray[int16] ## `paletteRing` adjusted rows, 3 values a pixel
   buf: ptr UncheckedArray[uint8]
   rowBytes, bits, pixelsPerByte: int
   slots: array[paletteRing, int] ## slotLoad / slotStore alone
@@ -174,8 +175,9 @@ type PaletteRowsJob = object
 template paletteClip(value: int): uint8 =
   (let v = value; if v < 0: 0'u8 elif v > 255: 255'u8 else: v.uint8)
 
-proc loadPaletteRow(job: ptr PaletteRowsJob, row: ptr UncheckedArray[uint8], ry: int) {.hotLoop.} =
-  ## forEachPaletteDithered's loadRow: the canvas row as 8-bit RGB.
+proc loadPaletteRow(job: ptr PaletteRowsJob, row: ptr UncheckedArray[int16], ry: int) {.hotLoop.} =
+  ## forEachPaletteDithered's loadRow: the canvas row as 8-bit RGB,
+  ## then as what the dither works on (ink_light.nim).
   let
     rowStart = job.base + job.step * ry
     width = job.width
@@ -188,20 +190,20 @@ proc loadPaletteRow(job: ptr PaletteRowsJob, row: ptr UncheckedArray[uint8], ry:
         r5 = (p shr 11) and 31
         g6 = (p shr 5) and 63
         b5 = p and 31
-      row[rx * 3 + 0] = ((r5 shl 3) or (r5 shr 2)).uint8
-      row[rx * 3 + 1] = ((g6 shl 2) or (g6 shr 4)).uint8
-      row[rx * 3 + 2] = ((b5 shl 3) or (b5 shr 2)).uint8
+      row[rx * 3 + 0] = ((r5 shl 3) or (r5 shr 2)).int16
+      row[rx * 3 + 1] = ((g6 shl 2) or (g6 shr 4)).int16
+      row[rx * 3 + 2] = ((b5 shl 3) or (b5 shr 2)).int16
   of pfGray8:
     let src = job.data8
     for rx in 0 ..< width:
-      let luma = src[rowStart + rx]
+      let luma = src[rowStart + rx].int16
       row[rx * 3 + 0] = luma
       row[rx * 3 + 1] = luma
       row[rx * 3 + 2] = luma
   of pfGray4:
     let src = job.data8
     for rx in 0 ..< width:
-      let luma = gray4Level(src, rowStart + rx) * 17
+      let luma = int16(gray4Level(src, rowStart + rx) * 17)
       row[rx * 3 + 0] = luma
       row[rx * 3 + 1] = luma
       row[rx * 3 + 2] = luma
@@ -209,9 +211,10 @@ proc loadPaletteRow(job: ptr PaletteRowsJob, row: ptr UncheckedArray[uint8], ry:
     let src = job.rgbx
     for rx in 0 ..< width:
       let p = src[rowStart + rx]
-      row[rx * 3 + 0] = p.r
-      row[rx * 3 + 1] = p.g
-      row[rx * 3 + 2] = p.b
+      row[rx * 3 + 0] = p.r.int16
+      row[rx * 3 + 1] = p.g.int16
+      row[rx * 3 + 2] = p.b.int16
+  job.light.rowIntoLight(row, width)
 
 proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
   ## One row, pixel by pixel behind the row above (see above). Not inlined into
@@ -219,8 +222,8 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
   let
     width = job.width
     stride = width * 3
-    cur = cast[ptr UncheckedArray[uint8]](job.rows[(y and (paletteRing - 1)) * stride].addr)
-    next = cast[ptr UncheckedArray[uint8]](job.rows[((y + 1) and (paletteRing - 1)) * stride].addr)
+    cur = cast[ptr UncheckedArray[int16]](job.rows[(y and (paletteRing - 1)) * stride].addr)
+    next = cast[ptr UncheckedArray[int16]](job.rows[((y + 1) and (paletteRing - 1)) * stride].addr)
     hasNext = y + 1 < job.height
     rowIndex = y * width
     mine = job.slots[y and (paletteRing - 1)].addr
@@ -230,6 +233,13 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
     palG = job.palG
     palB = job.palB
     paletteLen = job.paletteLen
+    numbers = job.light.numbersOf
+    lightTop = job.light.top
+    lightLow = job.light.low
+    lightHigh = job.light.high
+    inkR = cast[ptr UncheckedArray[int]](job.light.inkR[0].addr)
+    inkG = cast[ptr UncheckedArray[int]](job.light.inkG[0].addr)
+    inkB = cast[ptr UncheckedArray[int]](job.light.inkB[0].addr)
     amp = job.jitterAmp
     buf = job.buf
     bits = job.bits
@@ -243,10 +253,10 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
   var ready = if y == 0: width else: 0
   when not defined(frameosEmbedded) and not defined(emscripten):
     var spins = 0
-  template push(row: ptr UncheckedArray[uint8], rx: int, er, eg, eb: int, weight: int) =
-    row[rx * 3 + 0] = paletteClip(row[rx * 3 + 0].int + (er * weight div 16))
-    row[rx * 3 + 1] = paletteClip(row[rx * 3 + 1].int + (eg * weight div 16))
-    row[rx * 3 + 2] = paletteClip(row[rx * 3 + 2].int + (eb * weight div 16))
+  template push(row: ptr UncheckedArray[int16], rx: int, er, eg, eb: int, weight: int) =
+    row[rx * 3 + 0] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 0].int + (er * weight div 16))))
+    row[rx * 3 + 1] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 1].int + (eg * weight div 16))))
+    row[rx * 3 + 2] = int16(max(lightLow, min(lightHigh, row[rx * 3 + 2].int + (eb * weight div 16))))
   for xx in 0 ..< width:
     let need = min(xx + 3, width)
     while ready < need:
@@ -259,9 +269,9 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
       imageG = cur[xx * 3 + 1].int
       imageB = cur[xx * 3 + 2].int
       jitter = if amp > 0: ditherJitterFor(rowIndex + xx, amp) else: 0
-      pickR = paletteClip(imageR + jitter).int
-      pickG = paletteClip(imageG + jitter).int
-      pickB = paletteClip(imageB + jitter).int
+      pickR = paletteClip(numbers[max(0, min(lightTop, imageR))].int + jitter).int
+      pickG = paletteClip(numbers[max(0, min(lightTop, imageG))].int + jitter).int
+      pickB = paletteClip(numbers[max(0, min(lightTop, imageB))].int + jitter).int
     var
       palIndex = 0
       bestDistance = high(int)
@@ -271,9 +281,9 @@ proc ditherPaletteRow(job: ptr PaletteRowsJob, y: int) {.hotLoop.} =
         bestDistance = distance
         palIndex = i
     let
-      errorR = imageR - palR[palIndex]
-      errorG = imageG - palG[palIndex]
-      errorB = imageB - palB[palIndex]
+      errorR = imageR - inkR[palIndex]
+      errorG = imageG - inkG[palIndex]
+      errorB = imageB - inkB[palIndex]
       outputIndex = outRow + xx div pixelsPerByte
       value =
         case bits
@@ -323,14 +333,14 @@ proc packPaletteRows(
     palRSeq[i] = palette[i][0]
     palGSeq[i] = palette[i][1]
     palBSeq[i] = palette[i][2]
-  let ringBytes = paletteRing * width * 3
+  let ringBytes = paletteRing * width * 3 * sizeof(int16)
   var
     rowsInternal: pointer = nil
-    rowsSeq: seq[uint8]
+    rowsSeq: seq[int16]
   when defined(frameosEmbedded):
     rowsInternal = fosNimInternalAlloc(csize_t(ringBytes))
   if rowsInternal.isNil:
-    rowsSeq = newSeq[uint8](ringBytes)
+    rowsSeq = newSeq[int16](paletteRing * width * 3)
   defer:
     when defined(frameosEmbedded):
       if not rowsInternal.isNil: fosNimInternalFree(rowsInternal)
@@ -345,9 +355,10 @@ proc packPaletteRows(
     palG: cast[ptr UncheckedArray[int]](palGSeq[0].addr),
     palB: cast[ptr UncheckedArray[int]](palBSeq[0].addr),
     paletteLen: palette.len,
+    light: inkLightFor(palette),
     jitterAmp: ditherJitterAmp,
-    rows: (if rowsInternal.isNil: cast[ptr UncheckedArray[uint8]](rowsSeq[0].addr)
-           else: cast[ptr UncheckedArray[uint8]](rowsInternal)),
+    rows: (if rowsInternal.isNil: cast[ptr UncheckedArray[int16]](rowsSeq[0].addr)
+           else: cast[ptr UncheckedArray[int16]](rowsInternal)),
     buf: buf, rowBytes: rowBytes, bits: bits, pixelsPerByte: 8 div bits)
   for i in 0 ..< paletteRing:
     slotStore(job.slots[i].addr, low(int) div 2, slotRelaxed)

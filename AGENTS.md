@@ -2174,6 +2174,14 @@
   (`docs/cloud-frames-contract.json` + generator), the backend column, the SPA
   key lists AND the settings nav list in `FrameWorkspace.tsx`.
 
+- **A palette of color inks is dithered in light** (`utils/ink_light.nim`, the
+  doc's "Dithering in light"): the error rows are linear light, a color the
+  inks cannot mix keeps its hue (never the nearest mix by distance: it turned
+  faces yellow), and white, black and each ink stay solid. Both walks
+  (`forEachPaletteDithered`, `palette_pack.nim`) read the same tables. The
+  runtime alone has it while it is tried on panels; the SPA's, the preview
+  package's, the cloud's and the backend's dithers are the old ones until then.
+
 ## Photos: `docs/photos.md` is the contract
 
 - Photos (the rail button after Apps) is a library of albums on the control
