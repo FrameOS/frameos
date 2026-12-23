@@ -42,7 +42,8 @@ entry that shows a scene (one of another loop included) has started since. So:
   set right carries on with the scene whose turn comes next.
 - A loop's own next start is a start: every day's loop begins with its first
   scene each day. One that should go on through the week starts once a week.
-- A restart, a volume or a custom event ends no loop. Neither does a scene
+- A restart, a volume, the display's off and on or a custom event ends no
+  loop: behind a dark display it goes on, and lights nothing. Neither does a scene
   somebody switched to by hand: the loop goes on at its next turn.
 - A frame that slept through turns (an ESP32's deep sleep, a slow e-paper
   refresh) shows the last of them, not each. The schedule wakes no frame that

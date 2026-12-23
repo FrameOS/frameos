@@ -24,6 +24,8 @@ import {
   ArrowPathRoundedSquareIcon,
   BoltIcon,
   CalendarDaysIcon,
+  LightBulbIcon,
+  MoonIcon,
   PowerIcon,
   SpeakerWaveIcon,
   SpeakerXMarkIcon,
@@ -31,10 +33,13 @@ import {
 import { FrameScene, ScheduledEvent, StateField, FrameId } from '../../../../types'
 import {
   isScheduledCustomEvent,
+  isScheduledDisplayEvent,
   isScheduledSettingEvent,
   isScheduledSystemEvent,
   ScheduledCustomEventGroup,
+  ScheduledDisplayEventName,
   ScheduledSystemEventName,
+  scheduledDisplayEvents,
   scheduledEventIsSceneChange,
   scheduledEventOptions,
   scheduledSettingEvents,
@@ -48,7 +53,7 @@ import {
 } from '../../../../utils/scheduleEvents'
 import { scheduleLoopMinVersion } from '../../../../utils/scheduleLoops'
 import { cloudFrameSupportsSettingsFrom } from '../../../../utils/cloudFrameSettings'
-import { workspaceMode } from '../../../workspace/workspaceSurfaces'
+import { deviceSwitchesDisplay, frameDisplayDevice, workspaceMode } from '../../../workspace/workspaceSurfaces'
 import type { GeoLocation } from '../../../../utils/geolocation'
 import { Switch } from '../../../../components/Switch'
 import clsx from 'clsx'
@@ -59,7 +64,7 @@ import { buildSceneDependencyEntries, buildSceneDependencyGraph } from '../../..
 import { sceneChildExpansionKey, sceneChildExpansionPath, workspaceLogic } from '../../../workspace/workspaceLogic'
 
 function entryTitle(event: ScheduledEvent, scene: FrameScene | null | undefined): string {
-  return isScheduledSystemEvent(event.event)
+  return isScheduledSystemEvent(event.event) || isScheduledDisplayEvent(event.event)
     ? scheduledSystemEventLabel(event.event)
     : event.event === 'setVolume'
       ? scheduledVolumeTitle(event.payload)
@@ -85,6 +90,11 @@ const volumeChoiceOptions: { value: ScheduledVolumeChoice; label: string }[] = [
 
 function SystemEventIcon({ event, className }: { event: ScheduledSystemEventName; className?: string }): JSX.Element {
   return event === 'reboot' ? <PowerIcon className={className} /> : <ArrowPathIcon className={className} />
+}
+
+/** The frame menu's icons for the same two. */
+function DisplayEventIcon({ event, className }: { event: ScheduledDisplayEventName; className?: string }): JSX.Element {
+  return event === 'turnOff' ? <MoonIcon className={className} /> : <LightBulbIcon className={className} />
 }
 
 function entryCountLabel(count: number): string {
@@ -318,6 +328,10 @@ function ScheduleEntryCard({ frameId, event, scene, className }: ScheduleEntryCa
           <div className="flex h-full w-full items-center justify-center">
             <SystemEventIcon event={event.event} className="h-7 w-7 text-slate-500" />
           </div>
+        ) : isScheduledDisplayEvent(event.event) ? (
+          <div className="flex h-full w-full items-center justify-center">
+            <DisplayEventIcon event={event.event} className="h-7 w-7 text-slate-500" />
+          </div>
         ) : isScheduledSettingEvent(event.event) ? (
           <div className="flex h-full w-full items-center justify-center">
             <VolumeEventIcon event={event} className="h-7 w-7 text-slate-500" />
@@ -368,6 +382,9 @@ interface EditRowProps {
   /** null = system actions are not available for this frame (reason in systemEventsUnavailableReason). */
   systemEventsUnavailableReason: string | null
   /** null = the setting actions (Set the volume) are available for this frame. */
+  /** Whether this frame's display can be switched off and on at all. */
+  displayEventsOffered: boolean
+  displayEventsUnavailableReason: string | null
   settingEventsUnavailableReason: string | null
   closeEvent: (id: string) => void
   deleteEvent: (id: string) => void
@@ -382,6 +399,8 @@ function EditRow({
   eventFields,
   customEventGroups,
   systemEventsUnavailableReason,
+  displayEventsOffered,
+  displayEventsUnavailableReason,
   settingEventsUnavailableReason,
   closeEvent,
   deleteEvent,
@@ -389,16 +408,22 @@ function EditRow({
   setEventLocation,
 }: EditRowProps) {
   const systemEvent = isScheduledSystemEvent(event.event)
+  const displayEvent = isScheduledDisplayEvent(event.event)
   const settingEvent = isScheduledSettingEvent(event.event)
   const customEvent = isScheduledCustomEvent(event.event)
   // An entry that already IS a system action stays editable even below the
-  // firmware floor — hiding it would hide what the schedule will do.
+  // firmware floor — hiding it would hide what the schedule will do. The same
+  // goes for a display entry on a display that cannot be switched.
+  const offeredOptions = scheduledEventOptions.filter(
+    (option) => option.value === event.event || displayEventsOffered || !isScheduledDisplayEvent(option.value)
+  )
   const actionOptions = [
-    ...scheduledEventOptions.map((option) => ({
+    ...offeredOptions.map((option) => ({
       ...option,
       disabled:
         option.value !== event.event &&
         ((isScheduledSystemEvent(option.value) && systemEventsUnavailableReason !== null) ||
+          (isScheduledDisplayEvent(option.value) && displayEventsUnavailableReason !== null) ||
           (isScheduledSettingEvent(option.value) && settingEventsUnavailableReason !== null)),
     })),
     ...customEventGroups,
@@ -429,6 +454,13 @@ function EditRow({
             {systemEvent ? (
               <div className="frame-tool-muted mt-1 text-xs">
                 {scheduledSystemEvents.find((option) => option.value === event.event)?.description}
+              </div>
+            ) : null}
+            {displayEvent ? (
+              <div className="frame-tool-muted mt-1 text-xs">
+                {displayEventsOffered
+                  ? scheduledDisplayEvents.find((option) => option.value === event.event)?.description
+                  : "This frame's display cannot be switched off and on, so this entry does nothing."}
               </div>
             ) : null}
             {settingEvent ? (
@@ -596,7 +628,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
     setSceneSearch,
     showDropZone,
   } = useActions(scheduleLogic({ frameId }))
-  const { frame } = useValues(frameLogic)
+  const { frame, frameForm } = useValues(frameLogic)
   // Cloud-managed frames: older firmware fires restart/reboot entries onto
   // the scene as a no-op, so below the floor the buttons are disabled with a
   // reason, never hidden (the settings panel's convention). Backend frames get
@@ -607,6 +639,18 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       ? frame.frameos_version
         ? `Scheduled restarts and reboots need FrameOS ${scheduledSystemEventsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to schedule them here.`
         : `Scheduled restarts and reboots need FrameOS ${scheduledSystemEventsMinVersion} or newer on the frame. It has not reported a version yet.`
+      : null
+  // The display's off and on, where its driver switches it (never on e-paper,
+  // which holds its picture unpowered), and on their own floor.
+  const displayEventsOffered = deviceSwitchesDisplay(frameForm.device ?? frameDisplayDevice(frame))
+  const displayEventsMinVersion = scheduledDisplayEvents[0]?.since ?? ''
+  const displayEventsUnavailableReason =
+    workspaceMode() === 'cloud' &&
+    displayEventsMinVersion &&
+    !cloudFrameSupportsSettingsFrom(displayEventsMinVersion, frame.frameos_version)
+      ? frame.frameos_version
+        ? `Switching the display on a schedule needs FrameOS ${displayEventsMinVersion} or newer on the frame (this one reports ${frame.frameos_version}). Update the frame to schedule it here.`
+        : `Switching the display on a schedule needs FrameOS ${displayEventsMinVersion} or newer on the frame. It has not reported a version yet.`
       : null
   // The same rule for the setting actions, each on its own floor (Set the
   // volume: the FrameOS that has a volume).
@@ -751,10 +795,26 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
     <div className="frame-tool-card overflow-hidden rounded-[22px]">
       <div className="p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <div className="text-sm font-semibold">Maintenance</div>
+          <div className="text-sm font-semibold">Frame actions</div>
           <div className="frame-tool-muted text-xs">No scene, just an action</div>
         </div>
         <div className="flex flex-wrap gap-2" title={systemEventsUnavailableReason ?? undefined}>
+          {displayEventsOffered
+            ? scheduledDisplayEvents.map((option) => (
+                <Button
+                  key={option.value}
+                  color="secondary"
+                  size="small"
+                  disabled={displayEventsUnavailableReason !== null}
+                  onClick={() => addSystemEvent(option.value)}
+                  title={displayEventsUnavailableReason ?? option.description}
+                  className="flex items-center gap-1.5"
+                >
+                  <DisplayEventIcon event={option.value} className="h-4 w-4" />
+                  {option.label}
+                </Button>
+              ))
+            : null}
           {scheduledSystemEvents.map((option) => (
             <Button
               key={option.value}
@@ -787,6 +847,9 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
         {systemEventsUnavailableReason ? (
           <div className="frame-tool-muted mt-2 text-xs">{systemEventsUnavailableReason}</div>
         ) : null}
+        {displayEventsOffered && displayEventsUnavailableReason ? (
+          <div className="frame-tool-muted mt-2 text-xs">{displayEventsUnavailableReason}</div>
+        ) : null}
         {settingEventsUnavailableReason && settingEventsUnavailableReason !== systemEventsUnavailableReason ? (
           <div className="frame-tool-muted mt-2 text-xs">{settingEventsUnavailableReason}</div>
         ) : null}
@@ -808,7 +871,7 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
       ) : null}
       {rows.length === 0 ? (
         <div className="frame-tool-card rounded-[22px] border-dashed p-5 text-center">
-          <div className="text-sm font-semibold">Nothing scheduled. Drag a scene here, or add a maintenance entry.</div>
+          <div className="text-sm font-semibold">Nothing scheduled. Drag a scene here, or add a frame action.</div>
         </div>
       ) : null}
       {rows.map((row, sortedIndex) => {
@@ -847,6 +910,8 @@ export function Schedule({ scrollContainer = true, drawerMode = false }: Schedul
                       eventFields={(sceneId ? fieldsForScene[sceneId] : undefined) ?? []}
                       customEventGroups={customEventGroups}
                       systemEventsUnavailableReason={systemEventsUnavailableReason}
+                      displayEventsOffered={displayEventsOffered}
+                      displayEventsUnavailableReason={displayEventsUnavailableReason}
                       settingEventsUnavailableReason={settingEventsUnavailableReason}
                       closeEvent={closeEvent}
                       deleteEvent={deleteEvent}

@@ -807,7 +807,7 @@ export function registerFrameTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { idempotentHint: true },
       description:
-        "Replace the frame's schedule. Each event: {id, minute 0–59, hour 0–23, weekday? 0–9, event (e.g. \"setCurrentScene\"), payload? (e.g. {\"sceneId\": \"<store scene id>\"}), disabled?}. Max 64 events. A loop that cycles through N scenes, M minutes each, until the next scheduled scene is N setCurrentScene events with the same hour, minute, weekday and loop id, every = N*M, and at = 0, M, 2*M, … Hours are in the frame's local time; utc_offset_minutes overrides the offset used when the device lacks a zone.",
+        "Replace the frame's schedule. Each event: {id, minute 0–59, hour 0–23, weekday? 0–9, event (e.g. \"setCurrentScene\", or \"turnOff\" / \"turnOn\" for the display of an LCD or HDMI frame), payload? (e.g. {\"sceneId\": \"<store scene id>\"}), disabled?}. Max 64 events. A loop that cycles through N scenes, M minutes each, until the next scheduled scene is N setCurrentScene events with the same hour, minute, weekday and loop id, every = N*M, and at = 0, M, 2*M, … Hours are in the frame's local time; utc_offset_minutes overrides the offset used when the device lacks a zone.",
       inputSchema: {
         confirm: confirmed("changes when the physical frame switches scenes"),
         frame_id: frameId,

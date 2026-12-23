@@ -504,7 +504,9 @@ struct ScheduleView: View {
 
     func describe(_ row: [ScheduleEvent]) -> String {
         let event = row[0]
-        guard event.event == "setCurrentScene" else { return event.event }
+        guard event.event == "setCurrentScene" else {
+            return ButtonBindings.actionTitles[event.event] ?? event.event
+        }
         let names = row.map { event in
             scenes.first { $0.id == event.sceneId || $0.storeSceneId == event.sceneId }?.name ?? event.sceneId ?? "a scene"
         }.joined(separator: ", ")

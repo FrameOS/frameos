@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import net.frameos.kit.contracts.ButtonBindings
 import net.frameos.kit.models.InstalledScene
 import net.frameos.kit.services.FrameSchedule
 import net.frameos.kit.services.ScheduleEvent
@@ -114,7 +115,7 @@ private fun LazyListScope.scheduleRows(schedule: FrameSchedule, scenes: List<Ins
 
 private fun describe(turns: List<ScheduleEvent>, scenes: List<InstalledScene>): String {
     val first = turns.first()
-    if (first.event != "setCurrentScene") return first.event
+    if (first.event != "setCurrentScene") return ButtonBindings.actionTitles[first.event] ?: first.event
     val names = turns.joinToString(", ") { event ->
         scenes.firstOrNull { it.id == event.sceneId || it.storeSceneId == event.sceneId }?.name ?: event.sceneId ?: "a scene"
     }

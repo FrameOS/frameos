@@ -7,7 +7,8 @@
 // `schedule` block (docs/events-contract.json): `setCurrentScene` is handled
 // by the runner, `restart` exits the runtime (systemd brings it back),
 // `reboot` runs the device's privileged reboot. On the ESP32 the last two are
-// the same esp_restart(). `setVolume` sets the frame's volume or its mute
+// the same esp_restart(). `turnOff` / `turnOn` switch the display, offered
+// only on a frame whose driver can (`deviceSwitchesDisplay`). `setVolume` sets the frame's volume or its mute
 // (docs/audio.md "Commands"): two entries of it are quiet hours. What a
 // device *accepts* from a schedule is wider —
 // every event whose `origins` list "schedule" — so this is still a UI list,
@@ -21,10 +22,15 @@ import { isContractEvent, schedulableContractEvents } from './eventsContract'
 import { CUSTOM_EVENT_MAX_NAME_LENGTH } from './eventsContract.gen'
 import type { ScheduleRow } from './scheduleLoops'
 
-export type ScheduledEventName = 'setCurrentScene' | 'restart' | 'reboot' | 'setVolume'
+export type ScheduledEventName = 'setCurrentScene' | ScheduledDisplayEventName | 'restart' | 'reboot' | 'setVolume'
 export type ScheduledSystemEventName = 'restart' | 'reboot'
+/** The display off and on: two entries of them are a dark night. */
+export type ScheduledDisplayEventName = 'turnOff' | 'turnOn'
 /** A schedulable device command that changes a setting of the frame and leaves the scene be. */
 export type ScheduledSettingEventName = 'setVolume'
+
+/** What the panel adds without a scene. */
+export type ScheduledActionEventName = ScheduledSystemEventName | ScheduledDisplayEventName | ScheduledSettingEventName
 
 export interface ScheduledEventLike {
   event: string
@@ -41,6 +47,24 @@ export const scheduledSystemEvents: { value: ScheduledSystemEventName; label: st
       description: spec.schedule?.description ?? '',
     }))
 
+const displayEventNames: readonly string[] = ['turnOff', 'turnOn'] satisfies ScheduledDisplayEventName[]
+
+/** Schedulable events that switch the display, off first. They carry no payload. */
+export const scheduledDisplayEvents: {
+  value: ScheduledDisplayEventName
+  label: string
+  description: string
+  since: string
+}[] = schedulableContractEvents()
+  .filter(({ name }) => displayEventNames.includes(name))
+  .map(({ name, spec }) => ({
+    value: name as ScheduledDisplayEventName,
+    label: spec.schedule?.label ?? name,
+    description: spec.schedule?.description ?? '',
+    since: spec.schedule?.since ?? spec.since ?? '',
+  }))
+  .sort((a, b) => displayEventNames.indexOf(a.value) - displayEventNames.indexOf(b.value))
+
 /**
  * Schedulable events that change a setting of the frame and leave the scene
  * be: the contract's schedulable device commands that do not end the runtime
@@ -52,7 +76,9 @@ export const scheduledSettingEvents: {
   description: string
   since: string
 }[] = schedulableContractEvents()
-  .filter(({ name, spec }) => name !== 'setCurrentScene' && !spec.schedule?.endsRuntime)
+  .filter(
+    ({ name, spec }) => name !== 'setCurrentScene' && !displayEventNames.includes(name) && !spec.schedule?.endsRuntime
+  )
   .map(({ name, spec }) => ({
     value: name as ScheduledSettingEventName,
     label: spec.schedule?.label ?? name,
@@ -60,9 +86,16 @@ export const scheduledSettingEvents: {
     since: spec.schedule?.since ?? spec.since ?? '',
   }))
 
-export const scheduledEventOptions: { value: ScheduledEventName; label: string }[] = schedulableContractEvents().map(
-  ({ name, spec }) => ({ value: name as ScheduledEventName, label: spec.schedule?.label ?? name })
-)
+/** Every action an entry can have: the scene change first, then the display, then the rest in contract order. */
+export const scheduledEventOptions: { value: ScheduledEventName; label: string }[] = [
+  ...schedulableContractEvents()
+    .filter(({ name }) => name === 'setCurrentScene')
+    .map(({ name, spec }) => ({ value: name as ScheduledEventName, label: spec.schedule?.label ?? name })),
+  ...[...scheduledDisplayEvents, ...scheduledSystemEvents, ...scheduledSettingEvents].map(({ value, label }) => ({
+    value,
+    label,
+  })),
+]
 
 /**
  * Cloud-managed frames: firmware from here on runs scheduled `restart` and
@@ -77,6 +110,10 @@ export const scheduledSystemEventsMinVersion =
 
 export function isScheduledSystemEvent(event: string | null | undefined): event is ScheduledSystemEventName {
   return scheduledSystemEvents.some((option) => option.value === event)
+}
+
+export function isScheduledDisplayEvent(event: string | null | undefined): event is ScheduledDisplayEventName {
+  return scheduledDisplayEvents.some((option) => option.value === event)
 }
 
 export function isScheduledSettingEvent(event: string | null | undefined): event is ScheduledSettingEventName {
@@ -127,6 +164,7 @@ export function isScheduledCustomEvent(event: string | null | undefined): boolea
 export function scheduledEventIsSceneChange(event: ScheduledEventLike): boolean {
   return (
     !isScheduledSystemEvent(event.event) &&
+    !isScheduledDisplayEvent(event.event) &&
     !isScheduledSettingEvent(event.event) &&
     !isScheduledCustomEvent(event.event)
   )
@@ -178,8 +216,12 @@ export function schedulableCustomEventGroups(
   return groups
 }
 
+/** The label of an entry that is an action of the frame's: maintenance, or the display. */
 export function scheduledSystemEventLabel(event: string | null | undefined): string {
-  return scheduledSystemEvents.find((option) => option.value === event)?.label ?? (event || 'Unknown action')
+  return (
+    [...scheduledSystemEvents, ...scheduledDisplayEvents].find((option) => option.value === event)?.label ??
+    (event || 'Unknown action')
+  )
 }
 
 /**
@@ -192,7 +234,7 @@ export function scheduledEventTitle(
   sceneName: (sceneId: string) => string | null | undefined,
   fallback = 'Unknown scene'
 ): string {
-  if (isScheduledSystemEvent(event.event)) {
+  if (isScheduledSystemEvent(event.event) || isScheduledDisplayEvent(event.event)) {
     return scheduledSystemEventLabel(event.event)
   }
   if (event.event === 'setVolume') {
