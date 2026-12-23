@@ -620,6 +620,11 @@ static void run(const char *job)
                             : ask_plane(url, auth, backend, job, strcmp(job, "discard") == 0 ? from : store, show,
                                         status, sizeof(status), shown, sizeof(shown));
             if (strcmp(status, "up_to_date") == 0) done = "uptodate";
+            /* A scene of the frame's own, which the cloud does not hold and
+             * so has nothing to say about: it goes here. */
+            if (error != NULL && !backend && strcmp(job, "remove") == 0 && strcmp(error, "scene_not_assigned") == 0) {
+                error = remove_here(store, id);
+            }
         } else if (strcmp(job, "remove") == 0) {
             error = remove_here(store, id);
         } else if (strcmp(job, "discard") == 0) {

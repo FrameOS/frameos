@@ -105,7 +105,11 @@ import {
   nextScenesPart,
   patchLeavesPanel,
   scenesPartRecord,
+  buildScenesBesideMessage,
+  cloudScenesOnFrame,
+  sceneHashes,
   scenesKeepMinVersion,
+  scenesKeepRemoveMinVersion,
   scenesPatchMinVersion,
   type HeldScenes,
   type ScenesPartRecord,
@@ -1163,7 +1167,32 @@ export async function startFrameHub(
     if (!frameosVersionSatisfies(scenesKeepMinVersion, frameosVersion)) {
       return { fail: "frame_scenes_unknown" };
     }
-    const message = buildScenesKeepMessage(command);
+    // A change asked on the frame's screen (`beside`) is the cloud's list
+    // against what the cloud has there; a preview is the scenes it adds.
+    let message: Record<string, unknown> | null;
+    let hashes: Record<string, string> = {};
+    if (isRecord(command.payload) && command.payload.beside === true) {
+      const acked = await db
+        .select({ payload: frameCommands.payload })
+        .from(frameCommands)
+        .where(
+          and(
+            eq(frameCommands.frameId, frameId),
+            eq(frameCommands.type, "set_scenes"),
+            eq(frameCommands.status, "acked"),
+          ),
+        )
+        .orderBy(desc(frameCommands.createdAt))
+        .limit(200);
+      const built = buildScenesBesideMessage(command, cloudScenesOnFrame(acked.map((row) => row.payload)), {
+        canRemove: frameosVersionSatisfies(scenesKeepRemoveMinVersion, frameosVersion),
+      });
+      message = built?.message ?? null;
+      hashes = built?.hashes ?? {};
+    } else {
+      message = buildScenesKeepMessage(command);
+      hashes = (message && sceneHashes(message.put as unknown[])) ?? {};
+    }
     if (!message) {
       return { fail: "invalid_patch" };
     }
@@ -1172,7 +1201,9 @@ export async function startFrameHub(
     }
     await db
       .update(frameCommands)
-      .set({ payload: sql`(${frameCommands.payload} - 'scene_hashes') || '{"kept_beside": true}'::jsonb` })
+      .set({
+        payload: sql`(${frameCommands.payload} - 'scene_hashes') || ${JSON.stringify({ beside_hashes: hashes, kept_beside: true })}::jsonb`,
+      })
       .where(and(eq(frameCommands.id, command.id), eq(frameCommands.frameId, frameId)));
     return { message };
   }
@@ -1193,7 +1224,7 @@ export async function startFrameHub(
     if (command.type === "set_scenes" && isRecord(command.payload) && command.payload.part === undefined) {
       const [frame] = await db.select().from(frames).where(eq(frames.id, session.frame.id)).limit(1);
       const adds =
-        addedSceneIds(command.payload) !== null &&
+        (command.payload.beside === true || addedSceneIds(command.payload) !== null) &&
         frame !== undefined &&
         !planeKeepsSceneState(frame) &&
         (await scenesHeldByFrame(frame.id, frame.scenesChecksum, null, true)) === null;
@@ -1259,6 +1290,13 @@ export async function startFrameHub(
         // row's list replaced every scene the cloud never saw.
         if (base === null && part === null && addedSceneIds(command.payload) !== null) {
           return scenesKeepMessage(session.frame.id, command, frame.frameosVersion);
+        }
+        // Asked on the frame, which holds scenes of its own: beside them.
+        if (base === null && part === null && command.payload.beside === true) {
+          const [row] = await db.select().from(frames).where(eq(frames.id, session.frame.id)).limit(1);
+          if (row && (await ownScenesRemovedBy(db, row, [])) > 0) {
+            return scenesKeepMessage(session.frame.id, command, frame.frameosVersion);
+          }
         }
         const patch = base
           ? buildScenesPatchMessage(command, { ...base, slots: esp32SceneStoreSlotsFor(frame.frameosVersion) })

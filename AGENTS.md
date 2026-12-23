@@ -961,7 +961,8 @@
   would remove: `assignScenesToFrame` refuses it (`frame_has_own_scenes`)
   until the owner's `replace_own_scenes`, and the hub asks again as it sends.
   A new way to send a list goes through `assignScenesToFrame`, a preview names
-  what it adds (`add`), and the SPA posts through `postFrameScenes`, which
+  what it adds (`add`), a change asked on the frame's own screen is never refused
+  for them and goes beside them (`besideOwnScenes`, `panel-scenes.ts`), and the SPA posts through `postFrameScenes`, which
   asks. A frame's `scenes_get` answer is its set whole or an error, never an
   empty list for one it could not send (`fos_scene_store_stream`: a scene in
   memory at a time). A cloud frame has 250 scenes at most, fewer on an

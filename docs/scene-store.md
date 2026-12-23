@@ -342,6 +342,9 @@ What a frame may ask is narrower than what its owner may:
 - **Nothing while the settings on the frame's screen are off** (`panel_locked`):
   the planes refuse, and so does the device before it asks them.
 - **A frame keeps one scene** (`last_scene`).
+- **Scenes of the frame's own never stop it.** On a cloud frame that holds
+  scenes the cloud does not, each of these goes beside them
+  (docs/cloud-frames.md "Scenes a push would remove").
 - Sixty changes a quarter of an hour per frame, and 120 `updates` reads in a
   bucket of their own, so reading never costs a tap.
 

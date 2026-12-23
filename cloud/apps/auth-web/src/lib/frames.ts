@@ -3317,10 +3317,13 @@ export async function redeployAssignedScenesToFrame(
   {
     accountId,
     activeSceneId,
+    besideOwnScenes,
     frame,
     state,
   }: {
     accountId: string;
+    // Asked on the frame itself: as assignScenesToFrame's.
+    besideOwnScenes?: boolean | undefined;
     // A runtime id from the deployed scenes.json; omitted, the device
     // activates the first scene of the push (the hub's empty-store resync
     // has no better answer — the device remembers nothing).
@@ -3364,6 +3367,7 @@ export async function redeployAssignedScenesToFrame(
       scenes: built.scenes,
       ...(activeSceneId ? { scene_id: activeSceneId } : {}),
       ...(state ? { state } : {}),
+      ...(besideOwnScenes ? { beside: true } : {}),
     },
     type: "set_scenes",
   });
