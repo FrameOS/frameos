@@ -240,7 +240,7 @@ can mix it is integer arithmetic against the hull's faces. The rows are
 `int16`, so the dither's working rows take twice the bytes they did (28.8 KB
 for the four of a 1200-pixel pack on two cores). Counted in ESP-IDF's ESP32-S3
 emulator (not yet timed on a board): the pack is 820 instructions a pixel
-where it was 415, a photo's fit 370 where it was 85, and the tables 20 M once
+where it was 415, a photo's fit 370 where it was 85, and the tables 24 M once
 per boot or wake. The emulator's clock jumps by half a million ticks now and
 then: take the lowest of several runs.
 
