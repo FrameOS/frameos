@@ -45,9 +45,10 @@ export const maxPublishesPerHour = 60;
 export const maxSceneEditsPer15Minutes = 240;
 export const maxSceneEditsPerHour = 400;
 // New scenes an account may create in 24 hours (versions of a scene it
-// already has are not new). A superadmin has no such cap
+// already has are not new): a whole frame of them (maxScenesPerFrame) can be
+// imported in one go. A superadmin has no such cap
 // (newSceneDailyLimit in store-publish-limit.ts).
-export const maxNewScenesPerDay = 100;
+export const maxNewScenesPerDay = 250;
 export const maxReportsPerDay = 20;
 export const maxReportReasonLength = 1000;
 
