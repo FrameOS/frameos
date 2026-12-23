@@ -517,7 +517,9 @@ the frame page or the system, never from a scene, whose sound is a share of
 the frame's. No preset binds them; a frame-map rule that does takes its key
 from every scene. A plane sets `volume` and `muted` as settings instead.
 
-**Display power.** `turnOn` and `turnOff` ask the host to switch the panel,
+**Display power.** `turnOn` and `turnOff` ask the host to switch the panel
+(a schedule has both, "Display off" and "Display on": two entries are a dark
+night, offered where the display's driver switches it),
 and `toggleScreen` switches it to what it is not; the dispatcher keeps which
 (`displayOn`), and the scene hears the `turnOn` or `turnOff` it became. A
 press on a dark screen turns it back on and goes nowhere else: its down, its

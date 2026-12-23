@@ -493,7 +493,7 @@ struct ScheduleView: View {
             let name = scenes.first { $0.id == event.sceneId || $0.storeSceneId == event.sceneId }?.name ?? event.sceneId ?? "a scene"
             return "Show \(name)"
         }
-        return event.event
+        return ButtonBindings.actionTitles[event.event] ?? event.event
     }
 }
 
