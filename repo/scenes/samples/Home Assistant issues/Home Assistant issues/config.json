@@ -1,0 +1,22 @@
+{
+  "name": "Home Assistant issues",
+  "category": "data",
+  "description": "Lists the problems of a Home Assistant, by severity or area, with an ignore list.",
+  "version": "1.0.0",
+  "fields": [],
+  "output": [
+    {
+      "name": "image",
+      "type": "image"
+    }
+  ],
+  "events": [
+    "back",
+    "button",
+    "keyDown"
+  ],
+  "settings": [
+    "homeAssistant"
+  ],
+  "permissions": []
+}

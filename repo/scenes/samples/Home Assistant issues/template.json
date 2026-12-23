@@ -1,0 +1,10 @@
+{
+  "name": "Home Assistant issues",
+  "description": "What is wrong in your Home Assistant, in one list: integrations that failed, devices that are unavailable or have not reported in a long time, empty batteries, smoke, water and other alarms, repairs and updates. Sort it by severity or by area. Hold a problem for a menu that ignores it until it is fixed, for a week or always, or ignores the device or the whole area. Uses the Home Assistant URL and access token in your settings; the token has to be an administrator's.",
+  "config": null,
+  "image": "./image.jpg",
+  "imageWidth": 800,
+  "imageHeight": 480,
+  "scenes": "./scenes.json",
+  "frameosVersion": "2026.12.3"
+}

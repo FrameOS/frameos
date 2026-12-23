@@ -34,6 +34,7 @@ export const excludedTemplates = new Set([
   "Garmin running",
   "Google Photos",
   "Haiku of the hour",
+  "Home Assistant issues",
   "Home Assistant remote",
   // A Home Assistant's address and access token, like the remote above.
   "Home Assistant thermostat",
