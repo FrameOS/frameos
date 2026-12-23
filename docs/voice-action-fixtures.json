@@ -653,7 +653,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -779,7 +779,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -905,7 +905,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1031,7 +1031,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1151,7 +1151,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1271,7 +1271,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1396,7 +1396,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1516,7 +1516,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1621,7 +1621,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1726,7 +1726,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1831,7 +1831,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -1936,7 +1936,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2041,7 +2041,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2167,7 +2167,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2291,7 +2291,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -2415,7 +2415,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3311,7 +3311,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3416,7 +3416,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3521,7 +3521,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3626,7 +3626,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3731,7 +3731,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3837,7 +3837,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
@@ -3902,7 +3902,7 @@
         "apps": {
           "jsxUi": {
             "sources": {
-              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.0\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
+              "config.json": "{\n  \"name\": \"To-do\",\n  \"category\": \"data\",\n  \"description\": \"A to-do list with reminders: tick, edit, delete and add to-dos, \\\"milk at 5\\\" due at five. The list scrolls and is kept.\",\n  \"version\": \"1.4.1\",\n  \"fields\": [],\n  \"output\": [\n    {\n      \"name\": \"image\",\n      \"type\": \"image\"\n    }\n  ],\n  \"permissions\": [],\n  \"events\": [\n    \"back\"\n  ]\n}\n"
             }
           }
         }
