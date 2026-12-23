@@ -8,6 +8,7 @@ import {
 } from "@frameos-cloud/db";
 import { NextRequest, NextResponse } from "next/server";
 import {
+  CustomKeysTooLargeError,
   filterAccountSettings,
   sealAccountSettingsForWrite,
   storedAccountSettings,
@@ -178,11 +179,15 @@ export async function POST(request: NextRequest) {
   // form from the response stay consistent.
   const keys = Object.keys(filtered.settings);
   if (keys.length > 0) {
-    const settings: FilteredAccountSettings = await sealAccountSettingsForWrite(
-      db,
-      session.accountId,
-      filtered.settings,
-    );
+    let settings: FilteredAccountSettings;
+    try {
+      settings = await sealAccountSettingsForWrite(db, session.accountId, filtered.settings);
+    } catch (error) {
+      if (error instanceof CustomKeysTooLargeError) {
+        return jsonError("settings_value_too_large", 400);
+      }
+      throw error;
+    }
     for (const key of keys) {
       await db
         .insert(accountSettings)

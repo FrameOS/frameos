@@ -713,6 +713,20 @@
   (`withAppPermissions`), so grants, tags and what a plane ships know nothing
   new. A state field of a scene of nodes has none: any code node reads it.
 
+## The owner's own service keys: `docs/service-keys.md`
+
+- A key for a service FrameOS does not know (`todoist.token`) is in ONE
+  settings group, `custom: {service: {field: value}}`: a backend's settings
+  row, the cloud's sealed account row, frame.json, both planes' answers to a
+  frame. A scene never sees that group: it names the service (`settingsKey`,
+  `getSetting`), declares it and is granted it, and `settingAt` finds it
+  there. A new service needs no code anywhere. What may be a name is one rule
+  in two ports (`utils/settingsKey.ts`, `app/utils/custom_keys.py`), pinned by
+  `docs/custom-key-fixtures.json`; a new settings group goes on both reserved
+  lists. Every value is a secret: masked, sealed on the cloud, never logged.
+  What lists the groups a scene may be granted asks `isServiceKeyGroup` /
+  `isDeliverableGroup`, never the six by name.
+
 ## A scene reads the service keys it was granted
 
 - The keys a plane sends a frame are one set, every scene's groups together,

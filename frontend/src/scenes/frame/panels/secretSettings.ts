@@ -3,6 +3,7 @@ import { sceneAppToAppConfig } from '../../../utils/sceneApps'
 // Titles shared with the scene tags ("uses OpenAI key"), so the two cannot drift.
 import { settingsKeyTitle } from '../../../utils/sceneAccess'
 import { sceneNodes } from '../../../utils/sceneApp'
+import { CUSTOM_KEYS_GROUP, customKeyFieldsInScenes, isCustomKeyService, isServiceKeyGroup } from '../../../utils/settingsKey'
 
 export const settingsDetails: Record<
   string,
@@ -58,6 +59,27 @@ export const settingsDetails: Record<
   },
 }
 
+/**
+ * What a form shows for a settings group a scene asks for: a service every frame knows, or one of the owner's own with
+ * the keys `scenes` name and those the settings have.
+ */
+export function settingsDetailsFor(
+  group: string,
+  scenes: readonly unknown[] = [],
+  settings: FrameOSSettings | null = null
+): (typeof settingsDetails)[string] | null {
+  if (!isCustomKeyService(group)) {
+    return settingsDetails[group] ?? null
+  }
+  const names = new Set([...customKeyFieldsInScenes(scenes, group), ...Object.keys(settings?.custom?.[group] ?? {})])
+  return {
+    title: group,
+    tagLabel: `${group} key missing`,
+    description: 'A key of your own. Every scene you allow to use it reads it from here.',
+    fields: [...names].map((name) => ({ label: name, secret: true, path: [CUSTOM_KEYS_GROUP, group, name] })),
+  }
+}
+
 export function resolveAppConfig(apps: Record<string, AppConfig>, keyword?: string): AppConfig | undefined {
   if (!keyword) {
     return undefined
@@ -97,7 +119,7 @@ export function collectSecretSettingsFromScenes(
         const sceneApp = keyword ? scene.apps?.[keyword] : undefined
         const appConfig = sceneApp ? sceneAppToAppConfig(sceneApp) : resolveAppConfig(apps, keyword)
         for (const setting of appConfig?.settings ?? []) {
-          if (settingsDetails[setting]) {
+          if (isServiceKeyGroup(setting)) {
             settingsKeys.add(setting)
           }
         }
@@ -113,6 +135,13 @@ export function getMissingSecretSettingKeys(
 ): Set<string> {
   const missing = new Set<string>()
   for (const settingKey of settingKeys) {
+    if (isCustomKeyService(settingKey)) {
+      const keys = Object.values(settings?.custom?.[settingKey] ?? {})
+      if (!keys.some(hasValue)) {
+        missing.add(settingKey)
+      }
+      continue
+    }
     const details = settingsDetails[settingKey]
     if (!details) {
       continue

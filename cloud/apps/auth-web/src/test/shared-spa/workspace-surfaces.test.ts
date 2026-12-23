@@ -185,6 +185,7 @@ describe("cloud mode hides everything the protocol cannot do", () => {
       "settings-github",
       "settings-immich",
       "settings-unsplash",
+      "settings-custom-keys",
       "settings-ssh",
     ]);
     for (const section of [

@@ -105,6 +105,14 @@ suite "frameos app helpers":
     check other.applyServiceSettings("{}")
     check other.settings{"immich"} == nil
 
+  test "applyServiceSettings keeps the owner's own keys by service, whole":
+    let config = FrameConfig(settings: %*{"custom": {"plex": {"token": "old"}}})
+    check config.applyServiceSettings(%*{"custom": {"todoist": {"token": "td", "empty": "", "odd": 1}, "none": {}, "odd": "x"}})
+    check config.settings["custom"] == %*{"todoist": {"token": "td"}}
+    check config.applyServiceSettings(%*{"custom": {"todoist": {"token": "td"}}}) == false
+    check config.applyServiceSettings(%*{})
+    check config.settings{"custom"} == nil
+
   test "applyServiceSettings ignores an unparseable payload":
     let config = FrameConfig(settings: %*{"openAI": {"apiKey": "keep"}})
     check config.applyServiceSettings("{\"openAI\": ") == false

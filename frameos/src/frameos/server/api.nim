@@ -14,6 +14,7 @@ import frameos/apps
 import frameos/channels
 import frameos/layout_choice
 import frameos/local_access
+import frameos/frame_service_keys
 import frameos/types
 import frameos/utils/image
 import frameos/utils/font
@@ -261,6 +262,10 @@ proc persistFrameAdminSettingsUpdate*(payload: JsonNode): JsonNode =
         if settings{section} == nil or settings{section}.kind != JObject:
           settings[section] = %*{}
         settings[section][field] = copy(sectionPayload[field])
+    # The owner's own keys, from the plane that holds them: replaced whole.
+    if payload.hasKey(CustomKeysGroup):
+      let own = customKeys(payload[CustomKeysGroup])
+      if own.isNil: settings.delete(CustomKeysGroup) else: settings[CustomKeysGroup] = own
 
     configJson["settings"] = settings
     writeTextFileAtomically(configPath, pretty(configJson, indent = 4) & "\n")
@@ -521,12 +526,12 @@ proc persistScenesPayload*(scenes: JsonNode) =
   writeTextFileAtomically(target.path, body)
 
 # The settings groups a cloud provider owns on a cloud-managed frame
-# (docs/cloud-frames.md, "Service settings"): exactly the sections of
-# frameAdminEditableSettingsFields, which the static block below pins. Every
+# (docs/cloud-frames.md, "Service settings"): the sections of
+# frameAdminEditableSettingsFields and the owner's own keys, which the static block below pins. Every
 # other settings key stays under local control and is never touched by a cloud
 # service-settings pull.
 const frameCloudServiceSettingsGroups* = [
-  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash",
+  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", CustomKeysGroup,
 ]
 
 static:
@@ -540,6 +545,8 @@ proc cloudServiceSettingsGroup(group: string, payload: JsonNode): JsonNode =
   ## for that group, only non-empty strings. nil when nothing usable is left —
   ## the caller then deletes the group, exactly as it treats an absent one
   ## (the provider omits empty values for the same reason).
+  if group == CustomKeysGroup:
+    return customKeys(payload)
   if payload == nil or payload.kind != JObject:
     return nil
   var fields = newJObject()
@@ -555,11 +562,11 @@ proc persistCloudServiceSettingsUpdate*(settings: JsonNode): bool {.discardable.
   ## Applies one cloud service-settings pull (docs/cloud-frames.md) to
   ## frame.json and to the live config, and reports whether anything changed.
   ##
-  ## `settings` is the pull's `settings` object (group → field → value). The six
+  ## `settings` is the pull's `settings` object (group → field → value). The
   ## groups above are cloud-owned: each one present is REPLACED wholesale and
   ## each one absent is DELETED — revoking a key in the provider account, or
   ## dropping the last scene that used it, has to take the key off the device.
-  ## `nil` (or a non-object) clears all six, which is what the provider's
+  ## `nil` (or a non-object) clears them all, which is what the provider's
   ## `403 insufficient_scope` means. Nothing else in `settings`, and nothing
   ## else in frame.json, is read or written.
   withLock frameConfigWriteLock:

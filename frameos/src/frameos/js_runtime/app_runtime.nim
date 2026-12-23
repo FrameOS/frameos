@@ -3193,7 +3193,10 @@ proc settingAt(e: JsAppEvalEnv, path: openArray[string]): JsonNode =
   # and is every scene's (frame_service_keys.nim).
   let grants = if e.owner.scene.isNil: nil else: e.owner.scene.settingGrants
   let granted = grants.isNil or (grants.kind == JArray and newJString(namespace) in grants.elems)
-  result = withServiceKeys(if granted: e.owner.frameConfig.settings else: newJObject(), namespace)
+  let sent = if granted: e.owner.frameConfig.settings else: newJObject()
+  result = withServiceKeys(sent, namespace)
+  if namespace == CustomKeysGroup or result{namespace}.isNil:
+    result = sent{CustomKeysGroup} # one of the owner's own, never all of them
   for part in path:
     if result.isNil: break
     result = result{part}

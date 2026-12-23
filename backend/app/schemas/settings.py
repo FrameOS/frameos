@@ -1,6 +1,8 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import ConfigDict, RootModel, BaseModel
+from pydantic import ConfigDict, RootModel, BaseModel, field_validator
+
+from app.utils.custom_keys import clean_custom_keys
 
 
 class SettingsResponse(RootModel):
@@ -26,9 +28,16 @@ class SettingsUpdateRequest(BaseModel):
     personal: Optional[Dict[str, Any]] = None
     ssh_keys: Optional[Dict[str, Any]] = None
     unsplash: Optional[Dict[str, Any]] = None
+    # Keys of the owner's own: {service: {field: value}} (utils/custom_keys.py).
+    custom: Optional[Dict[str, Any]] = None
     buildEnvironment: Optional[Dict[str, Any]] = None
     buildHost: Optional[Dict[str, Any]] = None
     modalSandbox: Optional[Dict[str, Any]] = None
+
+    @field_validator("custom")
+    @classmethod
+    def _custom_keys(cls, value: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        return clean_custom_keys(value or {})
 
     def to_dict(self) -> Dict[str, Any]:
         return self.model_dump(exclude_unset=True)

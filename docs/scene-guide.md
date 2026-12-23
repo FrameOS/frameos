@@ -433,8 +433,11 @@ and a value typed into the field wins, so one scene can have a key of its own.
 - Its group goes in the app's `config.json`, `"settings": ["openAI"]`: that
   list is what the owner is asked to allow, and without it the field stays
   empty. The scene editor adds it on save.
-- Mark a key `"secret": true`. A key for a service not listed here is a plain
-  secret field the owner fills in.
+- **Any other service** has a key of the owner's own: name it
+  `service.key`, `"settingsKey": "todoist.token"` with `"settings": ["todoist"]`
+  (letters, digits and `_`, a letter first). The owner saves it once under that
+  name, in Settings, "Your own keys", or types it into the field.
+- Mark a key `"secret": true`.
 - FrameOS 2026.12.8 and later; before, the field stays empty.
   `frameos.getSetting("openAI", "apiKey")` reads the same key on every frame.
 

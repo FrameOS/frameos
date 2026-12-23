@@ -19,9 +19,9 @@
     "label": "API token",
     "type": "string",
     "value": "",
+    "settingsKey": "todoist.token",
     "secret": true,
-    "placeholder": "Your Todoist API token",
-    "hint": "In Todoist: Settings, Integrations, Developer, Copy API token. It is kept in this scene's settings on the frame, like a password.",
+    "hint": "In Todoist: Settings, Integrations, Developer, Copy API token. It is kept in this scene's settings on the frame, like a password. Left empty, the key saved as todoist.token in your settings is used.",
     "access": "public",
     "persist": "disk"
    },

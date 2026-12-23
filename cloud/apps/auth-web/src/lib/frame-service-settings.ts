@@ -9,6 +9,7 @@
 // carries a zero-payload `refresh_service_settings` nudge.
 
 import { createHash } from "node:crypto";
+import { CUSTOM_KEYS_GROUP, isCustomKeyService } from "../../../../../frontend/src/utils/settingsKey";
 
 // group -> the fields a DEVICE may receive. Deliberately its own list rather
 // than a reuse of storableAccountSettingsFields: the account may one day
@@ -27,8 +28,15 @@ export const deviceDeliverableFields: ReadonlyMap<
   ["unsplash", new Set(["accessKey"])],
 ]);
 
+// Whether a group may reach a device at all: one of those six, or a service of
+// the owner's own (docs/service-keys.md), whose every key is a device's.
+export function isDeliverableGroup(group: string): boolean {
+  return deviceDeliverableFields.has(group) || isCustomKeyService(group);
+}
+
 export type ServiceSettingsPayload = {
-  settings: Record<string, Record<string, string>>;
+  // The six by group; the owner's own keys by service, together in `custom`.
+  settings: Record<string, Record<string, string | Record<string, string>>>;
   groups: string[];
 };
 
@@ -76,31 +84,38 @@ export function serviceSettingsEtag(body: string): string {
  * The six groups are cloud-owned on a managed frame: a group that is granted
  * but the account has not filled in is absent from `settings`, and the
  * device deletes its local copy rather than keeping a stale key.
+ *
+ * `custom: false` leaves the owner's own keys out: a firmware from before them
+ * drops them but keeps the answer's ETag, so after its update it would be told
+ * that nothing changed.
  */
 export function buildServiceSettingsPayload(
   grantedGroups: readonly string[],
   storedSettings: Record<string, Record<string, string>>,
+  { custom = true }: { custom?: boolean } = {},
 ): ServiceSettingsPayload {
   const groups = [...new Set(grantedGroups)]
-    .filter((group) => deviceDeliverableFields.has(group))
+    .filter(isDeliverableGroup)
     .sort();
 
-  const settings: Record<string, Record<string, string>> = {};
+  const settings: ServiceSettingsPayload["settings"] = {};
   for (const group of groups) {
     const allowedFields = deviceDeliverableFields.get(group);
     const stored = storedSettings[group];
-    if (!allowedFields || !stored) {
+    if (!stored || (!allowedFields && !custom)) {
       continue;
     }
     const fields: Record<string, string> = {};
     for (const [field, value] of Object.entries(stored)) {
       // Empty strings are "not configured", not a credential worth shipping.
-      if (allowedFields.has(field) && typeof value === "string" && value !== "") {
+      if ((!allowedFields || allowedFields.has(field)) && typeof value === "string" && value !== "") {
         fields[field] = value;
       }
     }
-    if (Object.keys(fields).length > 0) {
+    if (Object.keys(fields).length > 0 && allowedFields) {
       settings[group] = fields;
+    } else if (Object.keys(fields).length > 0) {
+      settings[CUSTOM_KEYS_GROUP] = { ...settings[CUSTOM_KEYS_GROUP], [group]: fields };
     }
   }
 

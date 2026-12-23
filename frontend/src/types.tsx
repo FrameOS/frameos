@@ -1781,6 +1781,8 @@ export interface FrameOSSettings {
   unsplash?: {
     accessKey?: string
   }
+  /** Keys of the owner's own, by service (docs/service-keys.md). */
+  custom?: Record<string, Record<string, string>>
   buildEnvironment?: {
     provider?: 'none' | 'docker' | 'buildHost' | 'modal'
   }

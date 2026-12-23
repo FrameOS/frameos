@@ -146,7 +146,7 @@ export function sceneAppWithOrigin(sceneApp: SceneApp, fallbackOrigin?: string):
     ...sceneAppWithoutLegacySource,
     origin: canonicalOrigin || origin,
     sources,
-  })
+  }) as SceneApp
 }
 
 export function normalizeSceneApps(sceneApps?: Record<string, SceneApp> | null): Record<string, SceneApp> {
@@ -169,7 +169,7 @@ export function sceneAppToAppConfig(sceneApp: SceneApp): AppConfig {
     output: sceneApp.output || sourceConfig.output,
     cache: sceneApp.cache || sourceConfig.cache,
     origin,
-  }
+  } as AppConfig
 }
 
 export function sceneAppsToAppConfigs(scene?: FrameScene | null): Record<string, AppConfig> {

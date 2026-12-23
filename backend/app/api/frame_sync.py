@@ -41,6 +41,7 @@ from app.models.frame import (
 )
 from app.models.log import new_log
 from app.models.settings import get_settings_dict
+from app.utils.custom_keys import CUSTOM_KEYS_GROUP
 from app.schemas.frames import FrameAdoptRequest, FrameSyncApplyRequest, FrameUpdateRequest
 from app.tasks.buildroot_image import (
     buildroot_sd_image_config_fingerprint,
@@ -1601,6 +1602,9 @@ def service_settings_push_payload(frame: Frame, db: Session) -> dict[str, dict[s
             payload.setdefault(section, {})[field] = group[field]
         elif section in previously_shipped and not (isinstance(group, dict) and group):
             payload.setdefault(section, {})[field] = ""
+    # The owner's own keys: the device replaces the group whole.
+    if shipped.get(CUSTOM_KEYS_GROUP) or CUSTOM_KEYS_GROUP in previously_shipped:
+        payload[CUSTOM_KEYS_GROUP] = shipped.get(CUSTOM_KEYS_GROUP) or {}
     return payload
 
 

@@ -76,6 +76,7 @@ const allSettingsNavSections: readonly SettingsNavSection[] = [
       ['GitHub', '#settings-github'],
       ['Immich', '#settings-immich'],
       ['Unsplash API', '#settings-unsplash'],
+      ['Your own keys', '#settings-custom-keys'],
     ],
   },
   {

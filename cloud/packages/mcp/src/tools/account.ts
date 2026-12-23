@@ -32,6 +32,13 @@ function maskSettings(
       for (const [field, fieldValue] of Object.entries(
         value as Record<string, unknown>,
       )) {
+        if (group === "custom" && fieldValue && typeof fieldValue === "object") {
+          // The owner's own keys, by service: every one a secret.
+          fields[field] = Object.fromEntries(
+            Object.entries(fieldValue).map(([name, key]) => [name, maskSecret(String(key))]),
+          );
+          continue;
+        }
         fields[field] =
           typeof fieldValue === "string" &&
           fieldValue &&
@@ -94,7 +101,7 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { readOnlyHint: true },
       description:
-        "Account-level service settings that scenes and the AI use: openAI (apiKey, backendApiKey, chatModel, chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
+        "Account-level service settings that scenes and the AI use: openAI (apiKey, backendApiKey, chatModel, chatReasoningEffort), unsplash.accessKey, homeAssistant (url, accessToken), immich (url, apiKey), github.api_key, frameOS.apiKey, custom (the account's own keys for any other service, by service: custom.todoist.token), ssh_keys. Secrets are always masked (`••••••••cdef`): the cloud never reveals a stored key to an API token. account_settings_update can replace one.",
       inputSchema: {},
     },
     async () =>
@@ -114,10 +121,10 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
     {
       annotations: { destructiveHint: false, idempotentHint: true },
       description:
-        "Set account-level service settings. Pass only the groups and fields to change, e.g. {\"openAI\": {\"apiKey\": \"sk-…\"}} or {\"unsplash\": {\"accessKey\": \"…\"}}; other fields in a group are preserved. Cloud-managed frames re-pull the keys automatically.",
+        "Set account-level service settings. Pass only the groups and fields to change, e.g. {\"openAI\": {\"apiKey\": \"sk-…\"}} or {\"unsplash\": {\"accessKey\": \"…\"}}; other fields in a group are preserved. A key for any other service goes in custom, by service: {\"custom\": {\"todoist\": {\"token\": \"…\"}}}; a service given is replaced whole, and {} removes it. Cloud-managed frames re-pull the keys automatically.",
       inputSchema: {
         settings: z
-          .record(z.string(), z.record(z.string(), z.string()))
+          .record(z.string(), z.record(z.string(), z.union([z.string(), z.record(z.string(), z.string())])))
           .describe("{group: {field: value}} — string values only; an empty string clears a field."),
       },
     },
@@ -129,16 +136,18 @@ export function registerAccountTools(server: McpServer, ctx: ToolContext) {
           "GET",
           "/api/settings",
         );
-        const body: Record<string, Record<string, string>> = {};
+        const body: Record<string, Record<string, string | Record<string, string>>> = {};
         for (const [group, fields] of Object.entries(settings)) {
           const existing = current[group];
-          const merged: Record<string, string> = {};
+          const merged: Record<string, string | Record<string, string>> = {};
           if (existing && typeof existing === "object" && !Array.isArray(existing)) {
             for (const [key, value] of Object.entries(
               existing as Record<string, unknown>,
             )) {
               if (typeof value === "string") {
                 merged[key] = value;
+              } else if (group === "custom" && value && typeof value === "object") {
+                merged[key] = value as Record<string, string>;
               }
             }
           }

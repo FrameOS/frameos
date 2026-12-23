@@ -21,6 +21,8 @@ import {
 import { booleanFieldValue } from '../../../../utils/booleanField'
 import { fieldValueText, isMarkdownEntry, type AppConfigEntry } from '../../../../utils/appConfigForm'
 import { selectFieldOptions, selectOptionsFromText, selectOptionsToText } from '../../../../utils/selectOptions'
+import { customKeyName, customKeyNames } from '../../../../utils/settingsKey'
+import { settingsLogic } from '../../../settings/settingsLogic'
 import { settingsDetails } from '../secretSettings'
 import { ShowIfEditor, type ShowIfConditions } from '../Fields/ShowIfEditor'
 import { appConfigFormLogic } from './appConfigFormLogic'
@@ -223,13 +225,55 @@ function isSecretSettingsKey(settingsKey: string): boolean {
   return SETTINGS_KEYS.some(({ value, secret }) => secret && value === settingsKey)
 }
 
-function settingsKeyOptions(current: string | undefined): { value: string; label: string }[] {
-  const known = SETTINGS_KEYS.map(({ value, label }) => ({ value, label }))
+const OTHER_KEY = 'other'
+
+/** The services every frame knows, then the owner's own keys where the settings are loaded (the editor alone has none). */
+function settingsKeyOptions(): { value: string; label: string }[] {
   return [
     { value: '', label: 'Nothing' },
-    ...known,
-    ...(current && !known.some(({ value }) => value === current) ? [{ value: current, label: current }] : []),
+    ...SETTINGS_KEYS.map(({ value, label }) => ({ value, label })),
+    ...customKeyNames(settingsLogic.findMounted()?.values.savedSettings).map((name) => ({ value: name, label: name })),
+    { value: OTHER_KEY, label: 'Another key...' },
   ]
+}
+
+/** `settingsKey` is "" while a key's name is still to be typed. */
+function SettingsKeyInput({
+  value,
+  onChange,
+}: {
+  value: string | undefined
+  onChange: (settingsKey: string | undefined, secret: boolean) => void
+}): JSX.Element {
+  const options = settingsKeyOptions()
+  const listed = value === undefined || (value !== '' && options.some((option) => option.value === value))
+  return (
+    <div className="space-y-2">
+      <Select
+        value={listed ? (value ?? '') : OTHER_KEY}
+        options={options}
+        onChange={(next) =>
+          next === OTHER_KEY
+            ? onChange('', true)
+            : onChange(next || undefined, isSecretSettingsKey(next) || customKeyName(next) !== null)
+        }
+      />
+      {!listed ? (
+        <>
+          <TextInput
+            aria-label="Name of the key"
+            placeholder="todoist.token"
+            value={value}
+            onChange={(name) => onChange(name.trim(), true)}
+          />
+          <p className={value && !customKeyName(value) ? 'text-xs text-red-500' : 'frameos-muted text-xs'}>
+            A service and a key, like todoist.token. Whoever uses the scene saves theirs under that name in Settings,
+            Your own keys.
+          </p>
+        </>
+      ) : null}
+    </div>
+  )
 }
 
 function DefaultValueInput({ field, onChange }: { field: AppConfigField; onChange: (value: unknown) => void }) {
@@ -365,15 +409,9 @@ function FieldEditor({
           label="When empty, use"
           hint="A key from your settings. Its group is added to the app's Settings when you save."
         >
-          <Select
-            value={field.settingsKey ?? ''}
-            options={settingsKeyOptions(field.settingsKey)}
-            onChange={(settingsKey) =>
-              update({
-                settingsKey: settingsKey || undefined,
-                ...(isSecretSettingsKey(settingsKey) ? { secret: true } : {}),
-              })
-            }
+          <SettingsKeyInput
+            value={field.settingsKey}
+            onChange={(settingsKey, secret) => update({ settingsKey, ...(secret ? { secret: true } : {}) })}
           />
         </Row>
       ) : null}

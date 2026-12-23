@@ -21,6 +21,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from app.utils.custom_keys import CUSTOM_KEYS_GROUP
+
 MASK_BULLETS = "••••••••"
 
 # Secret leaves by group, mirroring the `secret` markers on the settings form
@@ -80,6 +82,13 @@ def mask_settings(settings: dict[str, Any]) -> dict[str, Any]:
         for field in fields:
             if isinstance(value.get(field), str):
                 value[field] = mask_setting_value(value[field])
+    if isinstance(masked.get(CUSTOM_KEYS_GROUP), dict):
+        # Every key of the owner's own is a secret.
+        masked[CUSTOM_KEYS_GROUP] = {
+            service: {field: mask_setting_value(str(value)) for field, value in fields.items()}
+            for service, fields in masked[CUSTOM_KEYS_GROUP].items()
+            if isinstance(fields, dict)
+        }
     if SSH_KEYS_GROUP in masked:
         masked[SSH_KEYS_GROUP] = _mask_ssh_keys(masked[SSH_KEYS_GROUP])
     return masked
@@ -108,6 +117,18 @@ def _resolve_ssh_keys(posted: Any, stored: Any) -> Any:
     return resolved
 
 
+def _resolve_custom_keys(posted: dict[str, Any], stored: Any) -> dict[str, Any]:
+    resolved: dict[str, Any] = {}
+    for service, fields in posted.items():
+        current = stored.get(service) if isinstance(stored, dict) else None
+        for field, value in (fields if isinstance(fields, dict) else {}).items():
+            if is_masked_setting_value(value):
+                value = current.get(field) if isinstance(current, dict) else None
+            if value:
+                resolved.setdefault(service, {})[field] = value
+    return resolved
+
+
 def resolve_masked_settings(payload: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
     """The POST side: a secret posted as its own mask keeps the stored value
     (or is dropped when nothing is stored). Returns a new payload."""
@@ -125,6 +146,8 @@ def resolve_masked_settings(payload: dict[str, Any], stored: dict[str, Any]) -> 
                 value[field] = current
             else:
                 value.pop(field, None)
+    if isinstance(resolved.get(CUSTOM_KEYS_GROUP), dict):
+        resolved[CUSTOM_KEYS_GROUP] = _resolve_custom_keys(resolved[CUSTOM_KEYS_GROUP], stored.get(CUSTOM_KEYS_GROUP))
     if SSH_KEYS_GROUP in resolved:
         resolved[SSH_KEYS_GROUP] = _resolve_ssh_keys(resolved[SSH_KEYS_GROUP], stored.get(SSH_KEYS_GROUP))
     return resolved

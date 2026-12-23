@@ -7,10 +7,12 @@ import { TextInput } from '../../../components/TextInput'
 import clsx from 'clsx'
 import { FrameOSSettings } from '../../../types'
 import { urls } from '../../../urls'
-import { getSettingsValue, settingsDetails } from './secretSettings'
+import { getSettingsValue, settingsDetailsFor } from './secretSettings'
 
 interface SecretSettingsModalProps {
   activeSettingsKey: string | null
+  /** The scenes that ask for it: they name the keys of a service of the owner's own. */
+  scenes?: readonly unknown[]
   onClose: () => void
   settings: FrameOSSettings | null
   savedSettings: FrameOSSettings | null
@@ -21,6 +23,7 @@ interface SecretSettingsModalProps {
 
 export function SecretSettingsModal({
   activeSettingsKey,
+  scenes,
   onClose,
   settings,
   savedSettings,
@@ -28,7 +31,7 @@ export function SecretSettingsModal({
   setSettingsValue,
   submitSettings,
 }: SecretSettingsModalProps): JSX.Element | null {
-  const activeSettings = activeSettingsKey ? settingsDetails[activeSettingsKey] : null
+  const activeSettings = activeSettingsKey ? settingsDetailsFor(activeSettingsKey, scenes, savedSettings) : null
 
   if (!activeSettings) {
     return null

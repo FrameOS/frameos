@@ -9,6 +9,7 @@ from typing import Any, Optional
 from sqlalchemy import JSON
 from sqlalchemy import ForeignKey, Integer, String, Double, DateTime, Boolean, Text
 from sqlalchemy.orm import Session, mapped_column, object_session
+from app.utils.custom_keys import CUSTOM_KEYS_GROUP, is_custom_key_service
 from app.utils.scene_execution import scene_carries_nim
 from app.database import Base
 
@@ -1017,7 +1018,8 @@ def scene_declared_setting_groups(scene: Any, app_configs: dict) -> set[str]:
 
 # The service settings groups a scene's apps can be granted: the six every
 # runtime knows (CloudServiceSettingsGroups in frameos/src/frameos/apps.nim,
-# the SPA's settingsDetails, which its install grants from).
+# the SPA's settingsDetails, which its install grants from), beside the owner's
+# own (utils/custom_keys.py).
 SERVICE_SETTING_GROUPS = ("frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash")
 
 
@@ -1027,14 +1029,18 @@ def grant_store_scene_setting_groups(frame: "Frame", scenes: list, app_configs: 
     store does; returns the groups newly granted. For the scenes an adoption
     takes over with the frame: the owner adopted it, at the frame, with the
     code it showed, and a scene of the owner's own gets what it declares
-    without a grant. Only the six service groups, whatever a scene declares."""
+    without a grant. Only service groups, whatever a scene declares."""
     app_configs = app_configs if app_configs is not None else cached_app_configs()
     declared: set[str] = set()
     for scene in scenes or []:
         if scene_is_from_store(scene):
             declared |= scene_declared_setting_groups(scene, app_configs)
     granted = [str(group) for group in (frame.service_setting_groups or []) if isinstance(group, str) and group]
-    granting = [group for group in SERVICE_SETTING_GROUPS if group in declared and group not in granted]
+    granting = [
+        group
+        for group in sorted(group for group in declared if isinstance(group, str))
+        if (group in SERVICE_SETTING_GROUPS or is_custom_key_service(group)) and group not in granted
+    ]
     if granting:
         frame.service_setting_groups = granted + granting
     return granting
@@ -1088,8 +1094,16 @@ def shipped_frame_settings(frame: "Frame", all_settings: dict, app_configs: Opti
         if key in granted_to_store_scenes:
             setting_keys.add(key)
 
-    final_settings = {}
-    for key in setting_keys:
+    final_settings: dict[str, Any] = {}
+    all_custom = all_settings.get(CUSTOM_KEYS_GROUP)
+    for key in sorted(setting_keys, key=str):
+        if key == CUSTOM_KEYS_GROUP:
+            continue  # every key of the owner's own at once: no scene's to ask for
+        if is_custom_key_service(key):
+            own = all_custom.get(key) if isinstance(all_custom, dict) else None
+            if isinstance(own, dict) and own:
+                final_settings.setdefault(CUSTOM_KEYS_GROUP, {})[key] = own
+            continue
         value = all_settings.get(key, None)
         if key == "homeAssistant" and isinstance(value, dict):
             # Frame apps only need the URL + token; keep the backend sync

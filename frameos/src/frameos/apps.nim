@@ -5,6 +5,7 @@ import math
 import os
 import checksums/md5
 from pixie import Image, ownerOf
+import frameos/frame_service_keys
 import frameos/types
 from frameos/panel_shape import roomCorners
 import frameos/utils/memory
@@ -129,7 +130,7 @@ proc maxImageResponseBytes*(self: AppRoot): int {.inline.} =
 ## looking for keys themselves.
 
 const CloudServiceSettingsGroups* = [
-  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash",
+  "frameOS", "github", "homeAssistant", "immich", "openAI", "unsplash", CustomKeysGroup,
 ]
   ## The settings groups a cloud provider owns on a cloud-managed frame
   ## (docs/cloud-frames.md, "Service settings"). Everything else in
@@ -159,6 +160,8 @@ proc cloudServiceSettingsGroup(group: string, payload: JsonNode): JsonNode =
   ## for that group, only non-empty strings. nil when nothing usable is left —
   ## the caller then deletes the group, exactly as it treats an absent one (the
   ## provider omits empty values for the same reason).
+  if group == CustomKeysGroup:
+    return customKeys(payload)
   if payload == nil or payload.kind != JObject:
     return nil
   var fields = newJObject()
@@ -174,11 +177,11 @@ proc applyServiceSettings*(config: FrameConfig, settings: JsonNode): bool {.disc
   ## Applies one cloud service-settings pull (docs/cloud-frames.md) to the live
   ## config, and reports whether anything changed.
   ##
-  ## `settings` is the pull's `settings` object (group → field → value). The six
+  ## `settings` is the pull's `settings` object (group → field → value). The
   ## groups above are cloud-owned: each one present is REPLACED wholesale and
   ## each one absent is DELETED — revoking a key in the provider account, or
   ## dropping the last scene that used it, has to take the key off the device.
-  ## `nil` or an empty object clears all six, which is what the provider's
+  ## `nil` or an empty object clears them all, which is what the provider's
   ## `403 insufficient_scope` means. No other settings key is read or written.
   ##
   ## The Linux counterpart is `persistCloudServiceSettingsUpdate` in
