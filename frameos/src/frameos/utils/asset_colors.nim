@@ -276,9 +276,6 @@ type FitRowsJob = object
   t5: ptr array[16, array[32, uint16]]
   t6: ptr array[16, array[64, uint16]]
   dither: bool
-  light: ptr InkLight ## a photo's fit on color inks: its blues are warmed; nil otherwise
-  warm5: ptr UncheckedArray[uint8] ## the warmed blue's number for (red shl 5) or blue, of 565
-  store5: ptr UncheckedArray[uint8] ## the 5 bits a number is stored as: 256 a dither cell
 
 proc histogramRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raises: [], hotLoop.} =
   let job = cast[ptr FitRowsJob](ctx)
@@ -347,10 +344,7 @@ proc lutRows565(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, raise
       let
         p = px[index].int
         cell = if dither: ((index.uint32 * 0x9E3779B1'u32) shr 28).int else: 0
-        blue =
-          if job.light.isNil: job.t5[cell][p and 31]
-          else: job.store5[cell * 256 + job.warm5[((p shr 11) shl 5) or (p and 31)].int].uint16
-      px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or blue
+      px[index] = (job.t5[cell][p shr 11] shl 11) or (job.t6[cell][(p shr 5) and 63] shl 5) or job.t5[cell][p and 31]
 
 proc lutUnder(lut: array[256, uint8], value, alpha: uint8): uint8 {.inline.} =
   ## A channel of a pixel one sees through: it is stored times its alpha, so
@@ -373,21 +367,12 @@ proc lutRowsRgbx(ctx: pointer, worker, first, last: int32) {.cdecl, gcsafe, rais
         px[index].r = job.lut[px[index].r]
         px[index].g = job.lut[px[index].g]
         px[index].b = job.lut[px[index].b]
-        if not job.light.isNil:
-          px[index].b = job.light.warmedBlue(px[index].r.int, px[index].b.int)
       elif alpha > 0:
         px[index].r = lutUnder(job.lut[], px[index].r, alpha)
         px[index].g = lutUnder(job.lut[], px[index].g, alpha)
         px[index].b = lutUnder(job.lut[], px[index].b, alpha)
-        if not job.light.isNil:
-          let # the colors themselves, as lutUnder has them
-            red = min(255, (px[index].r.int * 255 + alpha.int div 2) div alpha.int)
-            blue = min(255, (px[index].b.int * 255 + alpha.int div 2) div alpha.int)
-          px[index].b = uint8((job.light.warmedBlue(red, blue).int * alpha.int + 127) div 255)
 
-proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int,
-    light: ptr InkLight = nil) =
-  ## `light`: a photo's fit on color inks, which warms it too (`warmedBlue`).
+proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int) =
   let width = xEnd - xStart
   case image.format
   of pfRgb565:
@@ -418,26 +403,11 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
         t5[cell][v] = pack(lut[Expand5[v]]) shr 11
       for v in 0 ..< 64:
         t6[cell][v] = (pack(lut[Expand6[v]]) shr 5) and 63
-    var warm5, store5: seq[uint8]
-    if not light.isNil:
-      warm5 = newSeq[uint8](32 * 32)
-      for r in 0 ..< 32:
-        for b in 0 ..< 32:
-          warm5[(r shl 5) or b] = light.warmedBlue(lut[Expand5[r]].int, lut[Expand5[b]].int)
-      store5 = newSeq[uint8](cells * 256)
-      for cell in 0 ..< cells:
-        for v in 0 .. 255:
-          let c = rgbx(0, 0, v.uint8, 255)
-          store5[cell * 256 + v] = uint8((if image.ditherStores: rgbxToRgb565Dithered(c, at[cell])
-            else: rgbxToRgb565(c)) and 31)
     var job = FitRowsJob(
       data16: image.data16,
       base: image.dataIndex(xStart, yStart),
       step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, t5: t5.addr, t6: t6.addr, dither: image.ditherStores, light: light)
-    if not light.isNil:
-      job.warm5 = cast[ptr UncheckedArray[uint8]](warm5[0].addr)
-      job.store5 = cast[ptr UncheckedArray[uint8]](store5[0].addr)
+      width: width, t5: t5.addr, t6: t6.addr, dither: image.ditherStores)
     runRows(lutRows565, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
   of pfRgbx:
     var lutCopy = lut
@@ -445,7 +415,7 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
       rgbx: image.data,
       base: image.dataIndex(xStart, yStart),
       step: image.dataIndex(xStart, yStart + 1) - image.dataIndex(xStart, yStart),
-      width: width, lut: lutCopy.addr, light: light)
+      width: width, lut: lutCopy.addr)
     runRows(lutRowsRgbx, job.addr, yEnd - yStart, 16, width * (yEnd - yStart) >= fitRowsSharedPixels)
   else:
     for y in yStart ..< yEnd:
@@ -457,6 +427,168 @@ proc applyLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: 
           image.setPixel(index, rgbx(lut[p.r], lut[p.g], lut[p.b], 255))
         elif p.a > 0:
           image.setPixel(index, rgbx(lutUnder(lut, p.r, p.a), lutUnder(lut, p.g, p.a), lutUnder(lut, p.b, p.a), p.a))
+
+const
+  SharpReach = 4 ## rows and pixels to each side the sharpening looks at
+  SharpRows = 2 * SharpReach + 2 ## of brightness kept: what one row more needs
+  SharpColors = SharpReach + 1 ## rows of colors kept: the row stored and those ahead of it
+
+proc blurRow(lumas, blurred: ptr UncheckedArray[uint8], width: int) {.gcsafe, raises: [], hotLoop.} =
+  ## Each pixel's mean with four to each side, weighted 1 2 3 4 5 4 3 2 1 (a
+  ## Gaussian of 2 pixels, near enough), by running sums.
+  template at(i: int): int = lumas[max(0, min(width - 1, i))].int
+  var ahead, behind, sum = 0
+  for i in 1 .. 5: ahead += at(i)
+  for i in -4 .. 0: behind += at(i)
+  for i in -4 .. 4: sum += at(i) * (5 - abs(i))
+  for x in 0 ..< width:
+    blurred[x] = uint8((sum * 41943 + (1 shl 19)) shr 20) # a 25th
+    sum += ahead - behind
+    if x >= 4 and x < width - 6:
+      ahead += lumas[x + 6].int - lumas[x + 1].int
+      behind += lumas[x + 1].int - lumas[x - 4].int
+    else:
+      ahead += at(x + 6) - at(x + 1)
+      behind += at(x + 1) - at(x - 4)
+
+proc sharpenRow(colors: ptr UncheckedArray[uint32], lumas: ptr UncheckedArray[uint8],
+    sums: ptr UncheckedArray[int16], width: int) {.gcsafe, raises: [], hotLoop.} =
+  ## Half of what a pixel differs from its surroundings by is added to it, 24
+  ## levels at most, and none on skin. The dither of six inks lost a tenth to
+  ## a fifth of the contrast of leaves and grass; this is that much.
+  for x in 0 ..< width:
+    let
+      color = colors[x]
+      skin = int(color shr 24)
+      off = max(-1200, min(1200, 25 * lumas[x].int - sums[x].int)) * (255 - skin)
+      add = (off * 41 + (1 shl 18)) shr 19 # a 12750th
+    if add != 0:
+      template channel(shift: int): uint32 =
+        max(0, min(255, int((color shr shift) and 255) + add)).uint32 shl shift
+      colors[x] = channel(0) or channel(8) or channel(16)
+
+proc sumRows(sums, ahead, behind: ptr UncheckedArray[int16], enters, middle, leaves: ptr UncheckedArray[uint8],
+    next: ptr UncheckedArray[uint8], width: int) {.gcsafe, raises: [], hotLoop.} =
+  ## The running sums of `blurRow`, down the rows: from row y's to y + 1's.
+  for x in 0 ..< width:
+    ahead[x] += enters[x].int16 - middle[x].int16
+    sums[x] += ahead[x] - behind[x]
+    behind[x] += next[x].int16 - leaves[x].int16
+
+proc loadPhotoRow(image: Image, start, width: int, lut: array[256, uint8],
+    colors: ptr UncheckedArray[uint32]) {.hotLoop.} =
+  if image.format == pfRgb565:
+    let px = image.data16
+    for x in 0 ..< width:
+      let p = px[start + x].int
+      colors[x] = lut[Expand5[p shr 11]].uint32 or (lut[Expand6[(p shr 5) and 63]].uint32 shl 8) or
+        (lut[Expand5[p and 31]].uint32 shl 16)
+  else:
+    let px = image.data
+    var clear = 0'u32 # a pixel with no color of its own takes the last one's: no halo beside it
+    for x in 0 ..< width:
+      let p = px[start + x]
+      if p.a == 255:
+        clear = lut[p.r].uint32 or (lut[p.g].uint32 shl 8) or (lut[p.b].uint32 shl 16)
+      elif p.a > 0:
+        let a = p.a.int
+        template own(v: uint8): uint32 = lut[min(255, (v.int * 255 + a div 2) div a)].uint32
+        clear = own(p.r) or (own(p.g) shl 8) or (own(p.b) shl 16)
+      colors[x] = clear
+
+proc storePhotoRow(image: Image, start, width: int, colors: ptr UncheckedArray[uint32],
+    store5, store6: ptr UncheckedArray[uint8]) {.hotLoop.} =
+  if image.format == pfRgb565:
+    let px = image.data16
+    let dither = image.ditherStores
+    for x in 0 ..< width:
+      let
+        c = colors[x]
+        cell = if dither: (((start + x).uint32 * 0x9E3779B1'u32) shr 28).int * 256 else: 0
+      px[start + x] = (store5[cell + int(c and 255)].uint16 shl 11) or
+        (store6[cell + int((c shr 8) and 255)].uint16 shl 5) or store5[cell + int((c shr 16) and 255)].uint16
+  else:
+    let px = image.data
+    for x in 0 ..< width:
+      let
+        c = colors[x]
+        a = px[start + x].a
+      template under(shift: int): uint8 =
+        (let v = int((c shr shift) and 255);
+         if a == 255: v.uint8 else: uint8((v * a.int + 127) div 255))
+      if a > 0:
+        px[start + x] = rgbx(under(0), under(8), under(16), a)
+
+proc applyPhotoLut(image: Image, lut: array[256, uint8], xStart, yStart, xEnd, yEnd: int, light: ptr InkLight) =
+  ## A photo's fit on color inks: the table, what makes it look natural there
+  ## (`photoRow`) and a little sharpening. In place, a row at a time: a row is
+  ## stored once the four below it have been read, so what is kept is a few
+  ## rows (36 bytes a pixel of the width, 43 KB on a 1200 pixel canvas),
+  ## never a second picture.
+  if image.format notin {pfRgb565, pfRgbx}: # greys have no colors to look after
+    applyLut(image, lut, xStart, yStart, xEnd, yEnd)
+    return
+  let
+    width = xEnd - xStart
+    height = yEnd - yStart
+    base = image.dataIndex(xStart, yStart)
+    step = image.dataIndex(xStart, yStart + 1) - base
+  var store5, store6: seq[uint8]
+  if image.format == pfRgb565:
+    # The bits a number is stored as, 256 a dither cell (applyLut's tables).
+    let cells = if image.ditherStores: 16 else: 1
+    store5 = newSeq[uint8](cells * 256)
+    store6 = newSeq[uint8](cells * 256)
+    var index, found = 0
+    var seen: array[16, bool]
+    while found < cells:
+      let cell = if cells == 1: 0 else: ((index.uint32 * 0x9E3779B1'u32) shr 28).int
+      if not seen[cell]:
+        seen[cell] = true
+        inc found
+        for v in 0 .. 255:
+          let c = rgbx(v.uint8, v.uint8, v.uint8, 255)
+          let stored = if image.ditherStores: rgbxToRgb565Dithered(c, index) else: rgbxToRgb565(c)
+          store5[cell * 256 + v] = uint8(stored and 31)
+          store6[cell * 256 + v] = uint8((stored shr 5) and 63)
+      inc index
+  var
+    colors = newSeq[uint32](width * SharpColors)
+    lumas = newSeq[uint8](width * SharpColors)
+    blurred = newSeq[uint8](width * SharpRows)
+    sums = newSeq[int16](width * 3) # the row's sum, the five rows ahead, the five behind
+  template colorsAt(row: int): ptr UncheckedArray[uint32] =
+    cast[ptr UncheckedArray[uint32]](colors[(row mod SharpColors) * width].addr)
+  template lumasAt(row: int): ptr UncheckedArray[uint8] =
+    cast[ptr UncheckedArray[uint8]](lumas[(row mod SharpColors) * width].addr)
+  template blurredAt(row: int): ptr UncheckedArray[uint8] =
+    cast[ptr UncheckedArray[uint8]](blurred[(max(0, min(height - 1, row)) mod SharpRows) * width].addr)
+  template sumsAt(which: int): ptr UncheckedArray[int16] =
+    cast[ptr UncheckedArray[int16]](sums[which * width].addr)
+  proc read(row: int) =
+    if row < height:
+      image.loadPhotoRow(base + step * row, width, lut, colorsAt(row))
+      light.photoRow(colorsAt(row), lumasAt(row), width)
+      blurRow(lumasAt(row), blurredAt(row), width)
+  for row in 0 ..< SharpReach: read(row)
+  for y in 0 ..< height:
+    breathe()
+    if y == 0:
+      read(SharpReach)
+      for k in -4 .. 4:
+        let row = blurredAt(k)
+        for x in 0 ..< width:
+          sums[x] += int16(row[x].int * (5 - abs(k)))
+          if k >= 0: sums[width + x] += row[x].int16 # rows 0 .. 4: row 5 enters and 0 leaves
+          if k <= 0: sums[2 * width + x] += row[x].int16
+    else:
+      # The colors of the row stored last make room for the one read now.
+      read(y + SharpReach)
+      sumRows(sumsAt(0), sumsAt(1), sumsAt(2), blurredAt(y + 4), blurredAt(y - 1), blurredAt(y - 5), blurredAt(y), width)
+    sharpenRow(colorsAt(y), lumasAt(y), sumsAt(0), width)
+    image.storePhotoRow(base + step * y, width, colorsAt(y),
+      (if store5.len > 0: cast[ptr UncheckedArray[uint8]](store5[0].addr) else: nil),
+      (if store6.len > 0: cast[ptr UncheckedArray[uint8]](store6[0].addr) else: nil))
 
 {.pop.}
 
@@ -934,8 +1066,35 @@ proc lightFitLut*(histogram: array[256, int], total: int,
     lut[level] = numbers[max(0, min(LightTop, int(round(light * LightTop.float32))))]
     let share = (lut[level].float32 - liftFrom) / liftSpan
     if share > 0 and share < 1:
-      lut[level] = uint8(round(liftFrom + liftSpan * pow(share, 0.75'f32)))
+      let
+        lifted = pow(share, 0.75'f32)
+        near = min(1'f32, max(0'f32, (lifted - 0.5'f32) / 0.46'f32)) # near whites are white, not grey dots
+      lut[level] = uint8(round(liftFrom + liftSpan * min(1'f32, lifted + 0.04'f32 * near * near * (3 - 2 * near))))
   some(lut)
+
+type FittedRect = tuple[buffer: pointer, x0, y0, x1, y1: int]
+var fittedPhotos {.threadvar.}: seq[FittedRect]
+  ## Where this render's photos were fitted, by buffer: a view of the canvas is
+  ## the canvas. What is drawn over one and leaves some of it to see (a
+  ## caption, a sticker) is left as drawn: fitted again, the photo below got
+  ## paler and lost its color each time (docs/asset-color-profiles.md).
+
+proc forgetFittedPhotos*() =
+  ## A render starts: its photos are drawn again (interpreter.nim `runEvent`).
+  fittedPhotos.setLen(0)
+
+proc fittedRect(canvas: Image, r: array[4, int]): FittedRect =
+  let
+    at = canvas.dataIndex(r[0], r[1])
+    stride = max(1, canvas.dataIndex(0, 1) - canvas.dataIndex(0, 0))
+    buffer = if canvas.format == pfRgb565: cast[pointer](canvas.data16) else: cast[pointer](canvas.data)
+  (buffer, at mod stride, at div stride, at mod stride + r[2] - r[0], at div stride + r[3] - r[1])
+
+proc overFittedPhoto(canvas: Image, r: array[4, int]): bool =
+  let own = canvas.fittedRect(r)
+  for f in fittedPhotos:
+    if f.buffer == own.buffer and f.x0 < own.x1 and own.x0 < f.x1 and f.y0 < own.y1 and own.y0 < f.y1:
+      return true
 
 proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
   ## The fit, for both hooks below: one histogram of the rectangles (x0, y0,
@@ -951,7 +1110,8 @@ proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
       let lut = lightFitLut(histogram, total, assetColorsPanelPalette)
       if lut.isSome:
         for r in rects:
-          applyLut(canvas, lut.get(), r[0], r[1], r[2], r[3], inkLightForFit(assetColorsPanelPalette))
+          applyPhotoLut(canvas, lut.get(), r[0], r[1], r[2], r[3], inkLightForFit(assetColorsPanelPalette))
+          if canvas.format in {pfRgb565, pfRgbx}: fittedPhotos.add canvas.fittedRect(r)
       return
     let endPoints = endPointsOf(histogram, total, assetColorsPanelPalette)
     if endPoints.isSome:
@@ -961,11 +1121,13 @@ proc fitRects(canvas: Image, rects: openArray[array[4, int]]) =
       for r in rects:
         applyAssetColors(canvas, profile, r[0], r[1], r[2] - r[0], r[3] - r[1])
 
-proc applyAutoFitToDrawn*(canvas: Image, x0, y0, width, height: int, source: Image = nil) =
+proc applyAutoFitToDrawn*(canvas: Image, x0, y0, width, height: int, source: Image = nil,
+    over = false) =
   ## The consumer's half: called by whoever just drew an image onto the
   ## canvas, with the rectangle it landed on. Fits that rectangle into the
   ## panel's range when the frame asks for it and the source was not graded
-  ## by its own sidecar. Nothing is allocated beyond a histogram.
+  ## by its own sidecar. `over`: what was drawn may leave what was there
+  ## before it to see, as a UI does; a `source` with holes is seen to here.
   if canvas.isNil or not autoFitActive():
     return
   if not source.isNil and isImageGraded(source):
@@ -979,7 +1141,10 @@ proc applyAutoFitToDrawn*(canvas: Image, x0, y0, width, height: int, source: Ima
     xEnd = min(canvas.width, x0 + width)
     yEnd = min(canvas.height, y0 + height)
   if xEnd > xStart and yEnd > yStart:
-    fitRects(canvas, [[xStart, yStart, xEnd, yEnd]])
+    let rect = [xStart, yStart, xEnd, yEnd]
+    if canvas.overFittedPhoto(rect) and (over or (not source.isNil and not source.isOpaque)):
+      return
+    fitRects(canvas, [rect])
 
 proc rectsAround*(width, height: int, around: openArray[array[4, int]]): seq[array[4, int]] =
   ## The canvas but for the rectangles `around` (x0, y0, x1, y1), as

@@ -42,6 +42,7 @@ from frameos/frame_settings_hooks import framePageWithheld
 import std/hashes
 from frameos/utils/app_images import paintPendingBackground
 from frameos/utils/place_image import placeImage
+from frameos/utils/asset_colors import forgetFittedPhotos
 import tables, json, os, zippy, chroma, pixie, sequtils, options, strutils, times, math
 import frameos/utils/json_depth
 import frameos/utils/json_text
@@ -1925,6 +1926,7 @@ proc runEvent*(self: FrameScene, context: ExecutionContext) =
   # whether they are due (scene_rhythm.nim).
   let rendering = context.event == "render"
   let passStarted = rendering and rhythmEnterRender(self, if context.hasImage: context.image else: nil)
+  if passStarted: forgetFittedPhotos()
   if passStarted:
     frameKeyboard.desktop = false # until a desktop's pass says so (placeKeys)
     frameKeyboard.front = ""

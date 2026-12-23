@@ -26,7 +26,8 @@
 ##   cyan nearly white.
 ##
 ## Grey is the panel's own white, darkened: a Spectra 6's is a little cyan,
-## and a true grey beside it has red dots in it, which faces showed most.
+## and a true grey beside it has red dots in it, which faces showed most. The
+## darks have only a part of that tint (`InkDarkPaper`): all of it was green.
 ##
 ## White is the white ink, black the black one and an ink's own color that
 ## ink, solid: such a pixel takes no error and passes none on (`SolidInk`).
@@ -68,6 +69,16 @@ const InkLightWeight = 0.1'f32
   ## was white and an orange pale pink; at 0.1 they are green and orange, and
   ## faces are as good (seven photos: mean CIELAB distance 17.1 -> 14.0).
 
+const InkBlueLightWeight = 0.5'f32
+  ## The same for a blue: it keeps its brightness more than its color. The
+  ## white of a flag, a little blue in the photo, was grey, and a ray on blue
+  ## sand could not be told from the sand.
+
+const InkDarkPaper = 0.6'f32
+  ## How much of the panel white's tint a dark grey has; a light one has all of
+  ## it. With all of it in the darks, brown hair had no red left and shadows
+  ## looked green beside a room's own greys; with 0.4 faces were too red.
+
 type
   Vec = array[3, float32]
   InkFace = object
@@ -94,6 +105,7 @@ type
     bands: seq[InkBand]
     solids: array[3, array[256, uint16]] ## which inks a channel's number can be
     whiteIndex, blackIndex: int
+    bright: int   ## the white ink's brightness, in light
     grid: seq[uint8] ## at each grid point of sRGB, the color it becomes: 3 bytes, r major
 
 proc linear(level: int): float32 =
@@ -107,6 +119,12 @@ proc mix(a, b: Vec, t: float32): Vec =
 
 proc lightOf*(color: (int, int, int)): tuple[r, g, b: float32] =
   (linear(color[0]), linear(color[1]), linear(color[2]))
+
+proc paperShare(y: float32): float32 =
+  ## The panel white's share in a grey of brightness `y`: `InkDarkPaper` up to
+  ## a quarter of white's light, 1 from a little over half.
+  let t = min(1'f32, max(0'f32, (y - 0.25'f32) / 0.3'f32))
+  InkDarkPaper + (1 - InkDarkPaper) * t * t * (3 - 2 * t)
 
 proc isInk(color: (int, int, int)): bool =
   color[0] in 0 .. 255 and color[1] in 0 .. 255 and color[2] in 0 .. 255
@@ -244,7 +262,8 @@ proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
     ## is the black ink and the white one.
     let mixed = mix(black, white, (y - dark) / max(1e-6'f32, bright - dark))
     var grey: Vec
-    for c in 0 .. 2: grey[c] = neutral[c] * y
+    let share = paperShare(y)
+    for c in 0 .. 2: grey[c] = (1 + (neutral[c] - 1) * share) * y
     mix(mixed, grey, reach(faces, mixed, grey))
   # Worked out once per wake of a battery frame, on an FPU with no division:
   # so what a face says of the greys and of a color is worked out once, and a
@@ -299,6 +318,9 @@ proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
             chroma = sqrt(offA * offA + offB * offB)
             # The cube root of `first`: both scale with it.
             root = if y > bright: cbrt(first) else: 1'f32
+            # A blue by how far it stands above the other two, in light.
+            blue = min(1'f32, max(0'f32, 1.6'f32 - 2 * max(plain[0], plain[1]) / max(1e-6'f32, plain[2])))
+            lightWeight = InkLightWeight + (InkBlueLightWeight - InkLightWeight) * blue
           var best = Inf.float32
           for step in 0 ..< InkDarkSteps:
             let
@@ -306,7 +328,7 @@ proc fillGrid(light: var InkLight, black, white: Vec) {.hotLoop.} =
               share = first * left * left * left # a sixteenth of the lightness less a step
               stepY = y * share
               lostLight = lightness * root * (1'f32 - left)
-              costLight = InkLightWeight * lostLight * lostLight
+              costLight = lightWeight * lostLight * lostLight
             if costLight >= best or (step > 0 and stepY < dark):
               break
             let
@@ -381,9 +403,11 @@ proc initInkLight*(palette: seq[(int, int, int)], grid = true): InkLight =
     if luma(ink) < luma(black): black = ink
   for channel in 0 .. 2:
     for v in 0 .. 255:
+      let own = result.light[v].float32
       result.adapted[channel][v] = int16(min(LightTop.float32,
-        round(result.light[v].float32 * white[channel] / luma(white))))
+        round(own * (1 + (white[channel] / luma(white) - 1) * paperShare(own / LightTop.float32)))))
   result.bands = inkBands(inks, black, white)
+  result.bright = int(luma(white) * LightTop.float32)
   for index, color in palette:
     if color.isInk:
       let ink = lightOf(color)
@@ -429,15 +453,6 @@ proc inkLightForFit*(palette: seq[(int, int, int)]): ptr InkLight =
   if not same or at != palette.len:
     inkLightKept = initInkLight(palette, grid = false)
   inkLightKept.addr
-
-proc warmedBlue*(light: ptr InkLight, r, b: int): uint8 {.inline.} =
-  ## The blue of a photo's pixel (sRGB numbers), an eighth of the light by
-  ## which it is less than the red taken off: skin and wood get warmer, greys
-  ## and blues stay. On the panel photos looked cold without it.
-  let
-    lit = light.light[b].int
-    over = light.light[r].int - lit
-  if over <= 0: b.uint8 else: light.numbers[lit - min((over * 31) shr 8, lit * 3 div 5)]
 
 proc numbersOf*(light: ptr InkLight): ptr UncheckedArray[uint8] =
   cast[ptr UncheckedArray[uint8]](light.numbers[0].addr)
@@ -531,5 +546,94 @@ proc rowIntoLight*(light: ptr InkLight, row: ptr UncheckedArray[int16], width: i
     row[x * 3 + 0] = lastR
     row[x * 3 + 1] = lastG
     row[x * 3 + 2] = lastB
+
+template share256(v: int): int = max(0, min(256, v))
+
+proc photoRow*(light: ptr InkLight, colors: ptr UncheckedArray[uint32], lumas: ptr UncheckedArray[uint8],
+    width: int) {.gcsafe, raises: [], hotLoop.} =
+  ## A row of a fitted photo (sRGB numbers, red in the low byte) as it looks
+  ## natural on color inks. Each part was judged on a 13.3" Spectra 6, beside
+  ## the photo (docs/asset-color-profiles.md "What the fit does to a photo"):
+  ##
+  ## * warmth: an eighth of the light by which blue is less than red comes off
+  ##   the blue, never more than twice what green is less than red, so grass
+  ##   gets none, and pink none either, whose lips it made red;
+  ## * leaves and grass: a third of the way from green to yellow, and a fifth
+  ##   less color;
+  ## * skin: a fifth less color, a little more light in the shade and a tenth
+  ##   less where it is bright; lips, which are pinker, lose more color, or
+  ##   they stood out red in a paler face;
+  ## * whites: a pale blue nearly as bright as the white ink is made whiter, or
+  ##   a flag's white in the shade is blue and grey dots.
+  ##
+  ## A red jacket is too saturated to be skin, and a pure green to be a leaf.
+  ## What a pixel has of skin, 0 .. 255, is left in the high byte, and the
+  ## number of its brightness in `lumas`: `applyPhotoLut` sharpens by them.
+  var lastKey, lastColor = 0'u32
+  var lastLuma = 0'u8 # black is black
+  for x in 0 ..< width:
+    let key = colors[x] and 0xffffff'u32
+    if key != lastKey:
+      lastKey = key
+      let
+        r = int(key and 255)
+        g = int((key shr 8) and 255)
+        b = int(key shr 16)
+        top = max(r, max(g, b))
+        span = top - min(r, min(g, b))
+      if span == 0:
+        lastColor = key
+        lastLuma = r.uint8
+      else:
+        let saturation = span * 256 div top
+        var skin, pink = 0
+        if top == r:
+          let hue = 960 * (g - b) div span # sixteenths of a degree
+          if hue > -640 and hue < 832:
+            let known = (eased(share256((saturation - 15) * 10)) * eased(share256((200 - saturation) * 5)) shr 8) *
+              eased(share256((top - 40) * 41 div 8)) shr 8
+            pink = (eased(share256((hue + 640) * 16 div 15)) * eased(share256((192 - hue) * 8 div 5)) shr 8) * known shr 8
+            skin = (eased(share256((hue - 32) * 2)) * eased(share256((832 - hue) * 4 div 3)) shr 8) * known shr 8
+        var
+          lr = light.light[r].int
+          lg = light.light[g].int
+          lb = light.light[b].int
+        let over = min(lr - lb, 2 * (lr - lg))
+        if over > 0:
+          lb -= min((over * 31 * (256 - pink)) shr 16, lb * 3 div 5)
+        if lg > lb and lg * 4 > lr * 3:
+          let leaf = (share256((lg * 256 div max(1, lr) - 192) * 5) * share256((lg - lb) * 256 div lg * 5) shr 8) *
+            share256((236 - saturation) * 5) shr 8
+          if leaf > 0:
+            lg -= max(0, lg - max(lr, lb)) * leaf * 90 shr 16
+            let
+              y = (lr * 54 + lg * 183 + lb * 19) shr 8
+              kept = 256 - (leaf * 51 shr 8)
+            lr = y + ((lr - y) * kept) div 256
+            lg = y + ((lg - y) * kept) div 256
+            lb = y + ((lb - y) * kept) div 256
+        var y = (lr * 54 + lg * 183 + lb * 19) shr 8
+        let lips = pink * (256 - skin) shr 8 # pinker than skin
+        if skin + pink > 0:
+          let kept = ((256 - (skin * 51 shr 8)) * (256 - (pink shr 2)) shr 8) * (256 - (lips * 51 shr 8)) shr 8
+          skin = max(skin, lips)
+          let gain = 4096 + (123 - 532 * share256((y - 819) * 5 div 16) div 256) * skin div 256 # 1.03 to 0.9
+          lr = (y + ((lr - y) * kept) div 256) * gain shr 12
+          lg = (y + ((lg - y) * kept) div 256) * gain shr 12
+          lb = (y + ((lb - y) * kept) div 256) * gain shr 12
+          y = y * gain shr 12
+        if top == b and saturation < 102:
+          let from5 = light.bright * 5 div 8
+          if y > from5:
+            let whiter = (share256((y - from5) * 1376 div light.bright) * share256((102 - saturation) * 5) shr 8) * 205 shr 8
+            lr += (y - lr) * whiter div 256
+            lg += (y - lg) * whiter div 256
+            lb += (y - lb) * whiter div 256
+        lastColor = light.numbers[max(0, min(LightTop, lr))].uint32 or
+          (light.numbers[max(0, min(LightTop, lg))].uint32 shl 8) or
+          (light.numbers[max(0, min(LightTop, lb))].uint32 shl 16) or (min(255, skin).uint32 shl 24)
+        lastLuma = light.numbers[max(0, min(LightTop, y))]
+    colors[x] = lastColor
+    lumas[x] = lastLuma
 
 {.pop.}

@@ -185,7 +185,9 @@ and black / white / one accent dither as they did.
   its own brightness until the inks reach it. The nearest mix by distance
   turned the lit side of a face yellow. Where staying as bright would cost
   most of the color it gets darker instead (`InkLightWeight`), so a pure red
-  is the red ink's red, not pink.
+  is the red ink's red, not pink. A blue keeps more of its brightness
+  (`InkBlueLightWeight`): a flag's white in the shade, a little blue in the
+  photo, was grey, and a ray could not be told from the blue sand under it.
 * **A pure red, yellow, green, blue or cyan aims at its own ink**, cyan (which
   has none) at 45 % blue, 35 % white and 20 % green. Hue and brightness alone
   made yellow an olive and cyan nearly white. The bands are narrow (9 to 32
@@ -195,25 +197,52 @@ and black / white / one accent dither as they did.
   ink's own color: such a pixel takes no error from its neighbours and passes
   none on.
 * **Grey is the panel's own white, darkened.** Spectra 6's is a little cyan. A
-  true grey beside it needs red dots, and faces came out red.
+  true grey beside it needs red dots, and faces came out red. A dark grey has
+  six tenths of that tint (`InkDarkPaper`): with all of it brown hair and
+  shadows were green.
 * **The pick is jittered by up to 40 levels of interleaved gradient noise**,
   not the 8 of the hash the other palettes have: a cheek lay in one uniform
   patch of red and green dots with those.
 * **The automatic fit is in light too** (`lightFitLut`): the same percentiles
   go to the panel's darkest and brightest inks, and a midtone keeps its share
   of the light between them, then lifted by a power of 0.75 of the sRGB
-  numbers (without it faces were too dark, with the old fit bleached). And it
-  **warms the photo**: 12 % of the light by which blue is less than red is
-  taken off the blue (`warmedBlue`), so skin and wood get warmer and greys and
-  blues stay. The editor's Auto preset is sliders and stays as it is.
+  numbers (without it faces were too dark, with the old fit bleached), and
+  near whites a little more, so they are white and not grey dots. The editor's
+  Auto preset is sliders and stays as it is.
+
+### What the fit does to a photo
+
+On color inks the fit also looks after a photo's colors (`photoRow` in
+`ink_light.nim`), each part judged on the panel beside the photo:
+
+* **Warmth**: an eighth of the light by which blue is less than red comes off
+  the blue, so skin and wood get warmer. Greys, blues and grass stay, and so
+  does pink: the warmth made lips red.
+* **Leaves and grass** go a third of the way from green to yellow and lose a
+  fifth of their color. As they were, they came out too green.
+* **Skin** loses a fifth of its color, gets a little lighter in the shade and
+  a tenth darker where it is bright. Lips lose more, or they stood out red. A
+  red jacket is too saturated to be skin and stays red.
+* **A pale blue nearly as bright as the white ink** is made whiter.
+* **Sharpening**: half of how much a pixel is brighter or darker than what is
+  around it (`sharpenRow`, a 9 x 9 blur, 24 levels at most) is added, so
+  leaves have detail. Skin gets none.
+
+It is done in place, a row at a time, with 36 bytes a pixel of the width kept
+(43 KB on a 1200-pixel canvas), never a second picture. A grey canvas gets the
+curve alone. What is drawn over a fitted photo in the same render and leaves
+some of it to see, a caption or a picture with holes, is not fitted at all
+(`fittedPhotos`): the photo got paler and lost color each time.
 
 Where a color goes is read from an 18³ grid of sRGB (17 KB, worked out once
 per palette and thread), between the four corners around it; whether the inks
 can mix it is integer arithmetic against the hull's faces. The rows are
 `int16`, so the dither's working rows take twice the bytes they did (28.8 KB
 for the four of a 1200-pixel pack on two cores). Counted in ESP-IDF's ESP32-S3
-emulator (not yet timed on a board): the pack is 666 instructions a pixel
-where it was 415, and the tables 20 M once per boot or wake.
+emulator (not yet timed on a board): the pack is 820 instructions a pixel
+where it was 415, a photo's fit 370 where it was 85, and the tables 20 M once
+per boot or wake. The emulator's clock jumps by half a million ticks now and
+then: take the lowest of several runs.
 
 ## The dither palette override
 
