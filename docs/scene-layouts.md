@@ -946,7 +946,7 @@ after it, and Home on the last one is back at the contents. Prev is the same way
 back, leaf by leaf; an arrow held and a swipe do either. Up, beside a chapter's
 Prev, is the contents at once, and so is a swipe from the bottom on any page. On
 the contents' first leaf a swipe back, or one from the bottom, is the scene. A scene has one
-line at its foot: the page, the scene's name, the Wi-Fi signal and the battery
+line at its foot (at its head with `lineAt` "top"): the page, the scene's name, the Wi-Fi signal and the battery
 where the frame can tell, and the time, turned each minute, on a panel that is
 `app.frame.fast` (a slow one draws the foot with its scene alone, so the time
 would be the picture's). `test_contents_layout.nim` uses it by keys.

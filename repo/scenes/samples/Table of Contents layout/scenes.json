@@ -26,10 +26,35 @@
       {
         "name": "foot",
         "type": "boolean",
-        "label": "A line at the foot of a scene: page, title, Wi-Fi, battery, time",
+        "label": "A line on every scene: page, title, Wi-Fi, battery, time",
         "value": "true",
         "access": "public",
         "persist": "disk"
+      },
+      {
+        "name": "lineAt",
+        "type": "select",
+        "label": "Where the line is",
+        "value": "bottom",
+        "access": "public",
+        "persist": "disk",
+        "options": [
+          {
+            "value": "bottom",
+            "label": "At the bottom"
+          },
+          {
+            "value": "top",
+            "label": "At the top"
+          }
+        ],
+        "showIf": [
+          {
+            "field": "foot",
+            "operator": "eq",
+            "value": "true"
+          }
+        ]
       },
       {
         "name": "twentyFourHour",

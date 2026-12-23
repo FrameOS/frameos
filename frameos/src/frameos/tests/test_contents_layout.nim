@@ -521,6 +521,23 @@ suite "the Table of Contents layout":
     check shown.refreshInterval <= 60
     check rightmost(true, false) != slow
 
+  test "the line is at the foot of a scene, or at its head":
+    proc inkAt(canvas: Image, top: bool): int =
+      ## Dark pixels in the rows the line would take: the scene is all grey.
+      let first = if top: 0 else: H - 28
+      for y in first ..< first + 28:
+        for x in 0 ..< W:
+          if canvas.getPixel(canvas.dataIndex(x, y)).r < 60: inc result
+    for at in ["", "bottom", "top"]:
+      wear("layout-contents")
+      if at.len > 0: saveLayoutState("layout-contents", %*{"lineAt": at})
+      show("cards")
+      let canvas = pass()
+      if existsEnv("FRAMEOS_LAYOUT_SHOTS"):
+        canvas.writeFile(getEnv("FRAMEOS_LAYOUT_SHOTS") / "line at " & at & ".png")
+      check (canvas.inkAt(true) > 50) == (at == "top")
+      check (canvas.inkAt(false) > 50) == (at != "top")
+
   test "Settings opens the frame page, and only where there is one":
     proc tapped(x = 60, y = H - 30): JsonNode =
       ## What a tap at the bottom left, or at `x` and `y`, sends.

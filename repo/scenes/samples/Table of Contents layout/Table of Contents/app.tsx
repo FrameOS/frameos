@@ -1,6 +1,6 @@
 // The frame as a book: a contents page for a home, the kinds of scene as its
-// chapters, and every scene a page with one line at its foot. It holds any
-// number of scenes and never shows more than a page of names.
+// chapters, and every scene a page with one line at its foot, or its head. It
+// holds any number of scenes and never shows more than a page of names.
 //
 // The contents stand in for the scene list (docs/scene-layouts.md "A home of
 // its own"). An arrow pressed walks the lines, held it turns the leaf, and a
@@ -368,24 +368,29 @@ export function get(app, context) {
     const ticks = frame.fast === true
     if (ticks) frameos.setNextSleep(60 - now.getSeconds())
     const pad = Math.max(Math.round(u * 4), Math.ceil((context.cornerRadius || 0) * 0.6))
+    const top = app.state.lineAt === 'top'
+    const bar = (
+      <div
+        className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] ${top ? 'border-b-2' : 'border-t-2'} ${line}`}
+      >
+        <span className={`shrink-0 font-bold pr-[${Math.round(size * 0.7)}px]`}>{String(page.page)}</span>
+        <span className="flex-1 min-w-0 truncate">{page.name}</span>
+        <Status frame={frame} size={size} ink={frame.paper ? '#000000' : '#ffffff'} />
+        {ticks ? (
+          <span className={`shrink-0 whitespace-nowrap pl-[${Math.round(size * 0.7)}px]`}>
+            {clock(now, twentyFour)}
+            {twentyFour ? '' : now.getHours() < 12 ? ' AM' : ' PM'}
+          </span>
+        ) : null}
+      </div>
+    )
     return (
       <div className={`flex flex-col w-full h-full ${look}`}>
+        {top ? bar : null}
         <div className="flex flex-col flex-1 min-h-0">
           <yield />
         </div>
-        <div
-          className={`flex shrink-0 items-center h-[${Math.round(u * 6.5)}px] px-[${pad}px] text-[${size}px] border-t-2 ${line}`}
-        >
-          <span className={`shrink-0 font-bold pr-[${Math.round(size * 0.7)}px]`}>{String(page.page)}</span>
-          <span className="flex-1 min-w-0 truncate">{page.name}</span>
-          <Status frame={frame} size={size} ink={frame.paper ? '#000000' : '#ffffff'} />
-          {ticks ? (
-            <span className={`shrink-0 whitespace-nowrap pl-[${Math.round(size * 0.7)}px]`}>
-              {clock(now, twentyFour)}
-              {twentyFour ? '' : now.getHours() < 12 ? ' AM' : ' PM'}
-            </span>
-          ) : null}
-        </div>
+        {top ? null : bar}
       </div>
     )
   }
